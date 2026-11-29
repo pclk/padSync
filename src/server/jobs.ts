@@ -9,7 +9,7 @@ import type { Sql } from "./db";
 // Claude Code or Codex locally, and streams the answer back. Claiming and every state change are
 // single SQL statements. Stale reclaim can overlap execution during network partitions.
 
-export const AGENTS = ["claude", "codex"] as const;
+export const AGENTS = ["claude", "codex", "antigravity"] as const;
 export type Agent = (typeof AGENTS)[number];
 export type JobStatus = "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
 /** "ask": a question about notebook sections. "chat": a turn in a chat thread. */

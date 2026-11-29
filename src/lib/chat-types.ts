@@ -1,8 +1,11 @@
 // Chat threads (docs/chat-panel-2026-11-17.md): shared by the API routes, the client wrapper
 // (src/lib/chat-api.ts) and the side panel. Each turn is one `jobs` row with kind "chat".
 
-export type ChatAgent = "claude" | "codex";
+export type ChatAgent = "claude" | "codex" | "antigravity";
 export type TurnStatus = "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
+
+/** Models hidden from the chat model picker, per account id (e.g. { claude: ["haiku"] }). */
+export type DisabledModels = Record<string, string[]>;
 
 export interface ChatOptions {
   model?: string;

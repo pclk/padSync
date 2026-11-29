@@ -49,12 +49,13 @@ describe("bridge catalog discovery", () => {
     await writeFile(join(home, name, "config.toml"), 'model = "gpt-a"\nmodel_reasoning_effort = "max"\n[projects."x"]\nmodel = "nope"\n');
   };
 
-  it("finds every Codex home with a login and skips backups and half-set-up folders", async () => {
+  it("finds named Codex homes with a login and skips default, backups and half-set-up folders", async () => {
     await codexDir(".codex");
+    await codexDir(".codex_personal");
     await codexDir(".codex_work");
     await codexDir(".codex_work_setup_backup");
     await codexDir(".codex_empty", false);
-    expect(Object.keys(await codexHomes(home)).sort()).toEqual(["codex", "codex_work"]);
+    expect(Object.keys(await codexHomes(home)).sort()).toEqual(["codex_personal", "codex_work"]);
     expect(await codexHomes(home, { extra: "/opt/x", "../bad": "/etc" })).toMatchObject({ extra: "/opt/x" });
   });
 
@@ -208,7 +209,7 @@ describe("chat UI decisions", () => {
   });
 
   it("falls back to the built-in model list", () => {
-    expect(fallbackCatalog().map((a) => a.id)).toEqual(["claude", "codex"]);
+    expect(fallbackCatalog().map((a) => a.id)).toEqual(["claude", "codex", "antigravity_personal", "antigravity_work"]);
     expect(fallbackCatalog()[0].models.every((m) => m.id)).toBe(true);
   });
 });

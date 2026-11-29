@@ -1,7 +1,8 @@
 "use client";
+import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { CatalogAccount, CatalogModel, ChatAgent, ChatOptions } from "@/lib/chat-types";
-import { EFFORTS, chooseModel, describeModel, filterModels, modelChoice, sameModel, type ModelChoice } from "@/lib/chat-ui";
+import type { CatalogAccount, CatalogModel, ChatAgent, ChatOptions, DisabledModels } from "@/lib/chat-types";
+import { EFFORTS, chooseModel, describeModel, filterEnabledAccounts, filterModels, modelChoice, sameModel, type ModelChoice } from "@/lib/chat-ui";
 import { Icon } from "../Icons";
 import { usePopover } from "./Popover";
 
@@ -13,6 +14,7 @@ const tokens = (n?: number) => (!n ? "" : n >= 1_000_000 ? `${n / 1_000_000}M` :
 /** The composer's model button: every login on the Mac, its models, and the reasoning effort. */
 export function ModelPicker(p: {
   accounts: CatalogAccount[];
+  disabledModels?: DisabledModels;
   /** The list is the built-in one (no bridge has reported its logins yet). */
   fallback: boolean;
   value: Settings;
@@ -26,7 +28,8 @@ export function ModelPicker(p: {
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [custom, setCustom] = useState("");
   const current = describeModel(p.accounts, p.value);
-  const shown = useMemo(() => filterModels(p.accounts, q), [p.accounts, q]);
+  const enabled = useMemo(() => filterEnabledAccounts(p.accounts, p.disabledModels ?? {}), [p.accounts, p.disabledModels]);
+  const shown = useMemo(() => filterModels(enabled, q), [enabled, q]);
   const efforts = current.model?.efforts ?? EFFORTS[p.value.agent];
   const multipleOfAgent = (agent: ChatAgent) => p.accounts.filter((a) => a.agent === agent).length > 1;
   const isDefault = sameModel(p.value, p.defaultModel);
@@ -104,6 +107,13 @@ export function ModelPicker(p: {
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
+            <Link
+              href="/settings#models"
+              className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              onClick={() => setOpen(false)}
+            >
+              Manage
+            </Link>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
             {p.fallback && (
@@ -135,7 +145,20 @@ export function ModelPicker(p: {
                 </div>
               );
             })}
-            {!shown.length && <p className="px-2.5 py-3 text-center text-xs text-slate-500">No model matches “{q}”.</p>}
+            {!shown.length && (
+              <p className="px-2.5 py-3 text-center text-xs text-slate-500">
+                {q ? (
+                  <>No model matches “{q}”.</>
+                ) : (
+                  <>
+                    All models are disabled.{" "}
+                    <Link href="/settings#models" className="font-medium text-brand-600 hover:underline" onClick={() => setOpen(false)}>
+                      Enable models in Settings
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
           </div>
           <div className="space-y-2 border-t border-slate-200 p-2.5">
             <div className="flex min-h-8 items-center gap-2 text-xs">

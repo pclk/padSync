@@ -386,7 +386,7 @@ export function bundleSignature(title: string, sections: Pick<SectionInput, "id"
 export interface AskRequest {
   notebookId: string;
   sectionId: string | null;
-  agent: "claude" | "codex";
+  agent: "claude" | "codex" | "antigravity";
   question: string;
   options: { model?: string; effort?: string; webSearch?: boolean };
 }

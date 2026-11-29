@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { SectionEntity } from "@/lib/types";
 import { renderMarkdown } from "@/lib/markdown";
 import { ReturnedFiles } from "./ReturnedFiles";
-type Agent = "claude" | "codex";
+type Agent = "claude" | "codex" | "antigravity";
 interface JobOptions {
   model?: string;
   effort?: string;
@@ -84,7 +84,7 @@ export function EarlierQuestions({
           >
             <div className="mb-1 flex items-center gap-2 text-xs text-slate-500">
               <span className="font-medium text-slate-700">
-                {j.agent === "claude" ? "Claude Code" : "Codex"}
+                {j.agent === "claude" ? "Claude Code" : j.agent === "antigravity" ? "Antigravity" : "Codex"}
               </span>
               {(j.options?.model || j.options?.effort) && (
                 <span>

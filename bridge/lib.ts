@@ -10,8 +10,8 @@ import { basename, dirname, extname, join, relative, resolve, sep } from "node:p
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
 import type { LiveCapability } from "./live-query.ts";
 
-export type Agent = "claude" | "codex";
-export const AGENTS: Agent[] = ["claude", "codex"];
+export type Agent = "claude" | "codex" | "antigravity";
+export const AGENTS: Agent[] = ["claude", "codex", "antigravity"];
 /** A recorded voice message attached to a chat turn (src/lib/context.ts VOICE_PATH_RE). */
 export const VOICE_PATH_RE = /^voice-message\.(?:m4a|webm|ogg|wav|mp3)$/;
 /** Server-side cap on a job's answer (src/server/jobs.ts MAX_OUTPUT). */
@@ -71,8 +71,11 @@ export interface BridgeConfig {
   agents?: Agent[];
   claudeBin?: string;
   codexBin?: string;
-  /** Extra Codex logins besides the ~/.codex* folders found automatically: account id → CODEX_HOME. */
+  antigravityBin?: string;
+  /** Extra Codex logins besides the ~/.codex_* folders found automatically: account id → CODEX_HOME. */
   codexHomes?: Record<string, string>;
+  /** Extra Antigravity logins besides the ~/.gemini_* folders found automatically: account id → GEMINI_HOME. */
+  antigravityHomes?: Record<string, string>;
   /** Voice messages (bridge/speech.ts). `false` turns them off; `model` picks another Parakeet. */
   speech?: false | { uvBin?: string; model?: string };
 }
@@ -536,6 +539,38 @@ export function parseCodexLine(line: string): AgentUpdate | null {
   return null;
 }
 
+/** `agy -p --output-format stream-json` */
+export function parseAntigravityLine(line: string): AgentUpdate | null {
+  const ev = safeJson(line);
+  if (!ev) return null;
+  if (ev.type === "step_update") {
+    const d = ev.delta;
+    if (d?.type === "text_delta" && typeof d.text === "string" && d.text) return { delta: d.text };
+    if (typeof ev.text_delta === "string" && ev.text_delta) return { delta: ev.text_delta };
+    if (d?.type === "thinking_delta" && typeof d.thinking === "string" && d.thinking) return { thinkingDelta: d.thinking };
+    if (typeof ev.thinking_delta === "string" && ev.thinking_delta) return { thinkingDelta: ev.thinking_delta };
+    if (ev.step_type === "tool_use" || ev.step_type === "tool_call" || ev.tool) return { tool: true };
+    const u: AgentUpdate = {
+      ...(typeof ev.thinking === "string" && ev.thinking ? { thinking: ev.thinking } : {}),
+      ...(typeof ev.text === "string" && ev.text ? { text: ev.text } : {}),
+    };
+    return Object.keys(u).length ? u : null;
+  }
+  if (ev.type === "assistant" || ev.type === "stream_event") return parseClaudeLine(line);
+  if (ev.type === "result") {
+    if (ev.is_error || ev.status === "ERROR" || (typeof ev.subtype === "string" && ev.subtype !== "success")) {
+      const msg = typeof ev.error === "string" ? ev.error : ev.error?.message ?? (typeof ev.result === "string" ? ev.result : undefined);
+      return { error: msg || `Antigravity stopped: ${ev.subtype ?? ev.status ?? "error"}` };
+    }
+    const final = typeof ev.result === "string" ? ev.result : typeof ev.text === "string" ? ev.text : undefined;
+    return final !== undefined ? { final, complete: true } : { complete: true };
+  }
+  if (ev.type === "error") {
+    return { error: (typeof ev.error === "string" ? ev.error : ev.error?.message) ?? ev.message ?? "Antigravity error" };
+  }
+  return null;
+}
+
 function safeJson(line: string) {
   const t = line.trim();
   if (!t.startsWith("{")) return null;
@@ -563,11 +598,12 @@ const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
 const EFFORTS: Record<Agent, string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
+  antigravity: ["low", "medium", "high", "xhigh", "max"],
 };
 
 /** Drops anything the agent's CLI would not accept, so a bad option falls back to its default. */
 export function cleanOptions(agent: Agent, o: JobOptions = {}): JobOptions {
-  const effort = agent === "claude" && o.effort === "ultra" ? "max" : o.effort;
+  const effort = (agent === "claude" || agent === "antigravity") && o.effort === "ultra" ? "max" : o.effort;
   return {
     model: typeof o.model === "string" && MODEL_RE.test(o.model) ? o.model : undefined,
     effort: effort && EFFORTS[agent].includes(effort) ? effort : undefined,
@@ -596,8 +632,21 @@ export function claudeThinkingSupported(bin = "claude"): boolean {
 }
 
 /** `claudeThinking`: pass --thinking-display summarized (see claudeThinkingSupported). */
-export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" | "codexBin"> & { claudeThinking?: boolean }, images: boolean | string[], options?: JobOptions): AgentCommand {
+export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" | "codexBin" | "antigravityBin"> & { claudeThinking?: boolean }, images: boolean | string[], options?: JobOptions): AgentCommand {
   const o = cleanOptions(agent, options);
+  if (agent === "antigravity") {
+    return {
+      bin: cfg.antigravityBin ?? "agy",
+      args: [
+        "-p", "--output-format", "stream-json",
+        "--disable-slash-commands",
+        ...(o.model ? ["--model", o.model] : []),
+        ...(o.effort ? ["--effort", o.effort] : []),
+        ...(o.allowEdits ? ["--mode", "accept-edits"] : ["--sandbox"]),
+      ],
+      parse: parseAntigravityLine,
+    };
+  }
   if (agent === "claude") {
     const web = o.webSearch ? ["WebSearch", "WebFetch"] : [];
     const edit = o.allowEdits ? ["Write", "Edit"] : [];
@@ -998,6 +1047,7 @@ export function parseSessionId(line: string): string | undefined {
   const e = safeJson(line);
   if (e?.type === 'thread.started' && typeof e.thread_id === 'string') return e.thread_id;
   if ((e?.type === 'system' || e?.type === 'result') && typeof e.session_id === 'string') return e.session_id;
+  if (typeof e?.conversation_id === 'string' && e.conversation_id) return e.conversation_id;
 }
 export function chatHistory(history: {question:string;output:string}[]): string {
   const text = history.map(t => `## User\n${t.question}\n\n## Assistant\n${t.output}`).join('\n\n');
@@ -1006,6 +1056,7 @@ export function chatHistory(history: {question:string;output:string}[]): string 
 }
 export function resumeCommand(command: AgentCommand, agent: Agent, sessionId: string): AgentCommand {
   if (agent === 'claude') return {...command,args:[...command.args,'--resume',sessionId]};
+  if (agent === 'antigravity') return {...command,args:[...command.args,'--conversation',sessionId]};
   // Keep exec-level flags before the subcommand; resume accepts the session and stdin prompt.
   return {...command,args:[...command.args,'resume',sessionId,'-']};
 }

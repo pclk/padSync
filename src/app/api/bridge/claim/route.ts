@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   const parsed = claimSchema.safeParse(await req.json().catch(() => null));
   const auth = await requireDevice(req, parsed.success ? parsed.data.info : undefined);
   if (auth instanceof Response) return auth;
-  if (!parsed.success) return Response.json({ error: "agents: non-empty list of claude|codex" }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: `agents: non-empty list of ${AGENTS.join("|")}` }, { status: 400 });
   const features = (parsed.data.features ?? []).filter((f): f is (typeof BRIDGE_FEATURES)[number] => (BRIDGE_FEATURES as readonly string[]).includes(f));
   const job = await claimJob(auth.sql, auth.device.id, parsed.data.agents, features);
   const body = { job: job ? { ...job, ...(job.kind === 'chat' ? await chatJobContext(auth.sql, job.id) : {}) } : null };

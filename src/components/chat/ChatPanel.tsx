@@ -231,6 +231,7 @@ export function ChatPanel(
           setSettings={c.setSettings}
           defaultModel={c.defaultModel}
           setDefaultModel={c.setDefaultModel}
+          disabledModels={c.disabledModels}
           accounts={c.accounts}
           fallbackModels={c.fallbackModels}
           send={c.send}

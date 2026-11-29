@@ -1,12 +1,17 @@
-// What this Mac can run: the Claude Code logins and every Codex home (~/.codex, ~/.codex_work, …),
-// each with the models its own CLI cache lists. The bridge sends this to padSync so the model
-// picker shows real choices, and maps a job's `account` back to its local profile. Only labels, model
-// metadata and the account email/plan are read; tokens never leave auth.json.
+// What this Mac can run: the Claude Code logins, every named Codex home (~/.codex_personal,
+// ~/.codex_work, …), and Antigravity profiles (~/.gemini_personal, ~/.gemini_work, …), each with
+// its models. The bridge sends this to padSync so the model picker shows real choices, and maps a
+// job's `account` back to its local profile. Only labels, model metadata and the account email/plan
+// are read; tokens never leave auth.json.
 
+import { execFile } from "node:child_process";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { Agent } from "./lib.ts";
+
+const execFileAsync = promisify(execFile);
 
 export interface CatalogModel {
   id: string;
@@ -37,6 +42,8 @@ export interface Catalog {
   /** account id → CODEX_HOME. Stays on this Mac. */
   homes: Record<string, string>;
   claudeWorkHome?: string;
+  /** account id → GEMINI_HOME for Antigravity. Stays on this Mac. */
+  antigravityHomes?: Record<string, string>;
 }
 
 export const ACCOUNT_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
@@ -131,17 +138,53 @@ const CLAUDE_FALLBACK: CatalogModel[] = [
   { id: "haiku", label: "Haiku", description: "Fastest for quick answers", efforts: ["low", "medium", "high", "xhigh", "max"] },
 ];
 
+/** Built-in Antigravity models when `agy models` is unavailable or not yet signed in. */
+const ANTIGRAVITY_PERSONAL_FALLBACK: CatalogModel[] = [
+  { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high" },
+  { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)", efforts: [] },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+];
+const ANTIGRAVITY_WORK_FALLBACK: CatalogModel[] = [
+  { id: "gemini-4-carbon", label: "Gemini 4 Carbon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+  { id: "gemini-4-argon", label: "Gemini 4 Argon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+];
+
 function codexLabel(id: string) {
   const name = id.replace(/^codex_?/, "").replace(/[_-]+/g, " ").trim();
   return `Codex · ${name ? name[0].toUpperCase() + name.slice(1) : "Default"}`;
 }
 
-/** ~/.codex and ~/.codex_<name> folders that hold a login (backups and half-set-up ones don't). */
+function antigravityLabel(id: string) {
+  const name = id.replace(/^antigravity_?/, "").replace(/[_-]+/g, " ").trim();
+  return `Antigravity · ${name ? name[0].toUpperCase() + name.slice(1) : "Personal"}`;
+}
+
+/** Parses `agy models` stdout into CatalogModels when signed in. */
+export function parseAgyModels(output: string): CatalogModel[] {
+  const seen = new Set<string>();
+  const out: CatalogModel[] = [];
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^(available|models|error:|usage:|─|-+$|id\s)/i.test(line)) continue;
+    const parts = line.split(/\s{2,}|\t|\s+-\s+/).map((p) => p.trim()).filter(Boolean);
+    const id = parts[0]?.replace(/^[*•]\s*/, "");
+    if (!id || !MODEL_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    const label = str(parts[1], 60) ?? id;
+    const description = str(parts.slice(2).join(" · "), 200);
+    out.push({ id, label, ...(description ? { description } : {}), efforts: ["low", "medium", "high", "xhigh", "max"] });
+    if (out.length >= MAX_MODELS) break;
+  }
+  return out;
+}
+
+/** Named ~/.codex_<name> folders that hold a login (~/.codex default, backups and half-set-up ones are skipped). */
 export async function codexHomes(home: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   const names = await readdir(home).catch(() => [] as string[]);
   for (const name of names.sort()) {
-    if (!/^\.codex(_[A-Za-z0-9_-]+)?$/.test(name) || /_backup$/i.test(name)) continue;
+    if (!/^\.codex_[A-Za-z0-9_-]+$/.test(name) || /_backup$/i.test(name)) continue;
     const dir = join(home, name);
     if (!(await stat(join(dir, "auth.json")).catch(() => null))?.isFile()) continue;
     out[name.slice(1)] = dir;
@@ -150,7 +193,41 @@ export async function codexHomes(home: string, extra: Record<string, string> = {
   return out;
 }
 
-export async function discoverCatalog(opts: { home?: string; agents: Agent[]; codexHomes?: Record<string, string> }): Promise<Catalog> {
+/** ~/.gemini_<name> folders for Antigravity profiles, plus explicit entries from bridge.json. */
+export async function antigravityHomes(home: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const names = await readdir(home).catch(() => [] as string[]);
+  for (const name of names.sort()) {
+    if (!/^\.gemini_[A-Za-z0-9_-]+$/.test(name) || /_backup$/i.test(name)) continue;
+    const dir = join(home, name);
+    if (!(await stat(dir).catch(() => null))?.isDirectory()) continue;
+    const suffix = name.slice(".gemini_".length);
+    const id = `antigravity_${suffix}`;
+    if (ACCOUNT_RE.test(id)) out[id] = dir;
+  }
+  for (const [id, dir] of Object.entries(extra)) if (ACCOUNT_RE.test(id) && typeof dir === "string") out[id] = dir;
+  return out;
+}
+
+async function probeAgyModels(bin: string, dir: string): Promise<CatalogModel[]> {
+  try {
+    const { stdout } = await execFileAsync(bin, ["models"], {
+      timeout: 8000,
+      env: { ...process.env, GEMINI_HOME: dir },
+    });
+    return parseAgyModels(stdout);
+  } catch {
+    return [];
+  }
+}
+
+export async function discoverCatalog(opts: {
+  home?: string;
+  agents: Agent[];
+  codexHomes?: Record<string, string>;
+  antigravityHomes?: Record<string, string>;
+  antigravityBin?: string;
+}): Promise<Catalog> {
   const home = opts.home ?? homedir();
   const accounts: CatalogAccount[] = [];
   let claudeWorkHome: string | undefined;
@@ -190,5 +267,21 @@ export async function discoverCatalog(opts: { home?: string; agents: Agent[]; co
       models: codexModels(await readJson(join(dir, "models_cache.json"))),
     });
   }
-  return { accounts, homes, claudeWorkHome };
+  const agHomes = opts.agents.includes("antigravity") ? await antigravityHomes(home, opts.antigravityHomes) : {};
+  if (opts.agents.includes("antigravity")) {
+    const agIds = Array.from(new Set(["antigravity_personal", "antigravity_work", ...Object.keys(agHomes)]));
+    const bin = opts.antigravityBin ?? "agy";
+    for (const id of agIds) {
+      const dir = agHomes[id];
+      const live = dir ? await probeAgyModels(bin, dir) : [];
+      const fallback = id === "antigravity_work" ? ANTIGRAVITY_WORK_FALLBACK : ANTIGRAVITY_PERSONAL_FALLBACK;
+      accounts.push({
+        id,
+        agent: "antigravity",
+        label: antigravityLabel(id),
+        models: live.length ? live : fallback,
+      });
+    }
+  }
+  return { accounts, homes, claudeWorkHome, ...(opts.agents.includes("antigravity") ? { antigravityHomes: agHomes } : {}) };
 }

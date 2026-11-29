@@ -3,7 +3,7 @@ import {
   MAX_FILE_BYTES,
   MAX_TOTAL_BYTES,
 } from "@/lib/uploads";
-import type { CatalogAccount, ChatAgent, ChatOptions, ThreadSummary, Turn } from "@/lib/chat-types";
+import type { CatalogAccount, ChatAgent, ChatOptions, DisabledModels, ThreadSummary, Turn } from "@/lib/chat-types";
 
 export type ThreadFilter = "notebook" | "all" | "archived";
 export function sortThreads(threads: ThreadSummary[]) {
@@ -159,10 +159,20 @@ export const MODELS = {
     ["gpt-6-sol", "GPT-6 Sol"],
     ["gpt-6-luna", "GPT-6 Luna"],
   ],
+  antigravity: [
+    ["", "Default model"],
+    ["gemini-4-neon", "Gemini 4 Neon"],
+    ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)"],
+    ["claude-opus-5-5", "Claude Opus 5.5"],
+    ["gemini-4-carbon", "Gemini 4 Carbon"],
+    ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
+    ["gemini-4-argon", "Gemini 4 Argon"],
+  ],
 };
 export const EFFORTS = {
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: ["low", "medium", "high", "xhigh", "max", "ultra"],
+  antigravity: ["low", "medium", "high", "xhigh", "max"],
 };
 export function hasNewOutput(previous: Turn[], next: Turn[]) {
   return next.some(
@@ -222,14 +232,36 @@ export function validateAttachments(
 
 /** The built-in choices, for when no bridge has sent its catalog yet. */
 export function fallbackCatalog(): CatalogAccount[] {
-  return (["claude", "codex"] as const).map((agent) => ({
-    id: agent,
-    agent,
-    label: agent === "claude" ? "Claude" : "Codex",
-    models: MODELS[agent]
-      .filter(([id]) => id)
-      .map(([id, label]) => ({ id, label, efforts: EFFORTS[agent] })),
-  }));
+  return [
+    ...(["claude", "codex"] as const).map((agent) => ({
+      id: agent,
+      agent,
+      label: agent === "claude" ? "Claude" : "Codex",
+      models: MODELS[agent]
+        .filter(([id]) => id)
+        .map(([id, label]) => ({ id, label, efforts: EFFORTS[agent] })),
+    })),
+    {
+      id: "antigravity_personal",
+      agent: "antigravity" as const,
+      label: "Antigravity · Personal",
+      models: [
+        { id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high" },
+        { id: "gemini-pro-orchestrator-neon", label: "Orchestrator (Neon)", efforts: [] },
+        { id: "claude-opus-5-5", label: "Claude Opus 5.5", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+      ],
+    },
+    {
+      id: "antigravity_work",
+      agent: "antigravity" as const,
+      label: "Antigravity · Work",
+      models: [
+        { id: "gemini-4-carbon", label: "Gemini 4 Carbon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+        { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+        { id: "gemini-4-argon", label: "Gemini 4 Argon", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+      ],
+    },
+  ];
 }
 
 /** The account a thread runs on: its named login, else the agent's default one. */
@@ -254,7 +286,8 @@ export function describeModel(
   const account = accountFor(accounts, s);
   const id = s.options.model || account?.defaultModel;
   const model = account?.models.find((m) => m.id === id);
-  const label = model?.label ?? s.options.model ?? (s.agent === "claude" ? "Claude" : "Codex");
+  const agentName = s.agent === "claude" ? "Claude" : s.agent === "antigravity" ? "Antigravity" : "Codex";
+  const label = model?.label ?? s.options.model ?? agentName;
   const effort = s.options.effort || undefined;
   return { account, model, label, effort };
 }
@@ -291,6 +324,52 @@ export function filterModels(accounts: CatalogAccount[], q: string) {
       }),
     }))
     .filter((a) => a.models.length);
+}
+
+/** Whether a model under `accountId` is disabled in settings. */
+export function isModelDisabled(disabled: DisabledModels, accountId: string, modelId: string): boolean {
+  return !!disabled[accountId]?.includes(modelId);
+}
+
+/** Returns a new DisabledModels map with `modelId` under `accountId` enabled or disabled. */
+export function toggleModelDisabled(
+  disabled: DisabledModels,
+  accountId: string,
+  modelId: string,
+  enabled: boolean,
+): DisabledModels {
+  const current = new Set(disabled[accountId] ?? []);
+  if (enabled) current.delete(modelId);
+  else current.add(modelId);
+  const next: DisabledModels = { ...disabled };
+  if (current.size) next[accountId] = [...current];
+  else delete next[accountId];
+  return next;
+}
+
+/** Enables or disables every model in `account`. */
+export function setAccountModelsEnabled(
+  disabled: DisabledModels,
+  account: Pick<CatalogAccount, "id" | "models">,
+  enabled: boolean,
+): DisabledModels {
+  const next: DisabledModels = { ...disabled };
+  if (enabled) delete next[account.id];
+  else if (account.models.length) next[account.id] = account.models.map((m) => m.id);
+  return next;
+}
+
+/** Filters out disabled models (and accounts whose models are all disabled) for the chat model picker. */
+export function filterEnabledAccounts(accounts: CatalogAccount[], disabled: DisabledModels): CatalogAccount[] {
+  if (!Object.keys(disabled).length) return accounts;
+  return accounts
+    .map((a) => {
+      const hidden = disabled[a.id];
+      if (!hidden?.length) return a;
+      const set = new Set(hidden);
+      return { ...a, models: a.models.filter((m) => !set.has(m.id)) };
+    })
+    .filter((a) => a.models.length > 0);
 }
 
 /** Web search and code are on unless the thread turned them off. */

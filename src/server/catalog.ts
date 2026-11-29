@@ -26,7 +26,7 @@ export const catalogSchema = z.object({
     .array(
       z.object({
         id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),
-        agent: z.enum(["claude", "codex"]),
+        agent: z.enum(["claude", "codex", "antigravity"]),
         label: text(60),
         detail: text(160).optional(),
         defaultModel: z.string().regex(ID_RE).optional().catch(undefined),

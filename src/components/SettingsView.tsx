@@ -13,6 +13,7 @@ import { SyncTimingSettings } from "./SyncTimingSettings";
 import { DeviceTokens } from "./DeviceTokens";
 import { Icon } from "./Icons";
 import { LassoSettingsPanel } from "./LassoSettingsPanel";
+import { ModelSettings } from "./ModelSettings";
 
 interface Status {
   db: boolean;
@@ -131,6 +132,7 @@ export default function SettingsView() {
         <LassoSettingsPanel ipad={deviceKind() === "ipad"} />
       </section>
 
+      {status?.authed && <ModelSettings />}
       {status?.authed && <SyncTimingSettings />}
       {status?.authed && <DeviceTokens />}
 

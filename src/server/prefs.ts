@@ -21,6 +21,13 @@ export const PREF_SCHEMAS = {
     })
     .strict()
     .nullable(),
+  /** Models hidden from the chat model picker, per account id (e.g. { claude: ["haiku"] }). */
+  "chat.disabledModels": z
+    .record(
+      z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),
+      z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/)).max(100),
+    )
+    .nullable(),
   /** One kind of device's own settings (src/lib/device-settings.ts), kept apart per kind. */
   "device.ipad": deviceSettings,
   "device.desktop": deviceSettings,

@@ -4,12 +4,12 @@ import { z } from "zod";
 import { MAX_UPLOAD_FILES, MAX_TOTAL_CHARS } from "@/lib/uploads";
 import { VOICE_PATH_RE } from "@/lib/context";
 import type { Sql } from "./db";
-import { NOW_MS, jobOptionsSchema, traceSchema } from "./jobs";
+import { AGENTS, NOW_MS, jobOptionsSchema, traceSchema } from "./jobs";
 import type { ThreadSummary, Turn } from "@/lib/chat-types";
 export const threadSchema = z.object({
   notebookId: z.string().max(100).default(""),
   title: z.string().max(200).default(""),
-  agent: z.enum(["claude", "codex"]),
+  agent: z.enum(AGENTS),
   options: jobOptionsSchema.default({}),
 });
 export const patchSchema = threadSchema

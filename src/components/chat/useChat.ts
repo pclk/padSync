@@ -6,6 +6,7 @@ import type {
   CatalogAccount,
   ChatAgent,
   ChatOptions,
+  DisabledModels,
   ThreadPatch,
   ThreadSummary,
   Turn,
@@ -62,6 +63,9 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   // shows it instantly while the server's is fetched.
   const [defaultModel, setDefaultModelState] = useState<ModelChoice | null>(() =>
     readStored("padsync.chat.defaultModel", null),
+  );
+  const [disabledModels, setDisabledModels] = useState<DisabledModels>(() =>
+    readStored("padsync.chat.disabledModels", {}),
   );
   /** A model picked before the first message of a new chat: used for that chat only. */
   const [pendingSettings, setPendingSettings] = useState<{ agent: ChatAgent; options: ChatOptions } | null>(null);
@@ -180,9 +184,12 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         .getPrefs()
         .then(({ prefs }) => {
           const next = (prefs["chat.defaultModel"] as ModelChoice | undefined) ?? null;
+          const nextDisabled = (prefs["chat.disabledModels"] as DisabledModels | undefined) ?? {};
           prefsAt.current = Date.now();
           setDefaultModelState(next);
           writeStored("padsync.chat.defaultModel", next);
+          setDisabledModels(nextDisabled);
+          writeStored("padsync.chat.disabledModels", nextDisabled);
         })
         .catch(() => {});
     load();
@@ -585,6 +592,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     setSettings,
     defaultModel,
     setDefaultModel,
+    disabledModels,
     accounts,
     fallbackModels: !catalog?.length,
     modelLabel,

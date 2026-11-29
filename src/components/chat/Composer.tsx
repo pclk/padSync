@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composerAction, toolsOf, validateAttachments, type ModelChoice } from "@/lib/chat-ui";
 import type { uploadTurnInputs } from "@/lib/chat-api";
-import type { CatalogAccount, ChatAgent, ChatOptions } from "@/lib/chat-types";
+import type { CatalogAccount, ChatAgent, ChatOptions, DisabledModels } from "@/lib/chat-types";
 import {
   ContextPicker,
   type ContextHandle,
@@ -29,6 +29,7 @@ export function Composer(
     setSettings(next: Settings): void;
     defaultModel: ModelChoice | null;
     setDefaultModel(next: ModelChoice | null): void;
+    disabledModels?: DisabledModels;
     accounts: CatalogAccount[];
     fallbackModels: boolean;
     send(
@@ -370,6 +371,7 @@ export function Composer(
           <div className="ml-auto flex min-w-0 items-center gap-1">
             <ModelPicker
               accounts={p.accounts}
+              disabledModels={p.disabledModels}
               fallback={p.fallbackModels}
               value={p.settings}
               onChange={p.setSettings}

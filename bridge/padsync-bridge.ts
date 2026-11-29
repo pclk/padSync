@@ -97,7 +97,7 @@ function flag(name: string) {
 }
 
 function available(agent: Agent, cfg: BridgeConfig) {
-  const bin = agent === "claude" ? (cfg.claudeBin ?? "claude") : (cfg.codexBin ?? "codex");
+  const bin = agent === "claude" ? (cfg.claudeBin ?? "claude") : agent === "antigravity" ? (cfg.antigravityBin ?? "agy") : (cfg.codexBin ?? "codex");
   const r = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 15_000 });
   return r.status === 0 ? r.stdout.trim().split("\n")[0] : null;
 }
@@ -118,10 +118,13 @@ async function status() {
   const cfg = await loadConfig();
   if (!cfg) return console.log("Not set up. Run: pbpaste | node bridge/padsync-bridge.ts setup --server <url>");
   console.log(`server  ${cfg.server}\ntoken   ${maskToken(cfg.token)}\nconfig  ${configPath()}`);
-  for (const a of cfg.agents ?? AGENTS) console.log(`${a.padEnd(7)} ${available(a, cfg) ?? "not found"}`);
-  console.log(`speech  ${cfg.speech === false ? "off" : (uvVersion(cfg.speech?.uvBin) ?? "uv not found (brew install uv)")}`);
-  const catalog = await discoverCatalog({ agents: cfg.agents ?? AGENTS, codexHomes: cfg.codexHomes });
-  for (const a of catalog.accounts) console.log(`account ${a.id.padEnd(16)} ${a.label}${a.detail ? ` (${a.detail})` : ""}: ${a.models.length} models${catalog.homes[a.id] ? `, ${catalog.homes[a.id]}` : ""}`);
+  for (const a of cfg.agents ?? AGENTS) console.log(`${a.padEnd(11)} ${available(a, cfg) ?? "not found"}`);
+  console.log(`speech      ${cfg.speech === false ? "off" : (uvVersion(cfg.speech?.uvBin) ?? "uv not found (brew install uv)")}`);
+  const catalog = await discoverCatalog({ agents: cfg.agents ?? AGENTS, codexHomes: cfg.codexHomes, antigravityHomes: cfg.antigravityHomes, antigravityBin: cfg.antigravityBin });
+  for (const a of catalog.accounts) {
+    const dir = catalog.homes[a.id] ?? catalog.antigravityHomes?.[a.id];
+    console.log(`account ${a.id.padEnd(20)} ${a.label}${a.detail ? ` (${a.detail})` : ""}: ${a.models.length} models${dir ? `, ${dir}` : ""}`);
+  }
   try {
     const me = await new BridgeApi(cfg).whoami();
     console.log(`auth    ok (device "${me.device.name}")`);
@@ -194,14 +197,18 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   log(`job ${job.id} (${job.agent}${how ? `: ${how}` : ""}): ${job.question.slice(0, 80)}`);
   const profileHome = job.agent === "claude"
     ? (o.account === "claude_work" ? catalog.claudeWorkHome : undefined)
-    : (o.account && Object.hasOwn(catalog.homes, o.account) ? catalog.homes[o.account] : undefined);
+    : job.agent === "antigravity"
+      ? (o.account && catalog.antigravityHomes && Object.hasOwn(catalog.antigravityHomes, o.account) ? catalog.antigravityHomes[o.account] : undefined)
+      : (o.account && Object.hasOwn(catalog.homes, o.account) ? catalog.homes[o.account] : undefined);
   if (o.account && !profileHome) {
     await update({ status: "error", error: `Account "${o.account}" isn't set up for ${job.agent} on this Mac. Pick another model.` }).catch(() => {});
     return;
   }
   const env = agentEnv();
   if (job.agent === "claude") env.CLAUDE_CONFIG_DIR = profileHome;
-  else if (profileHome) env.CODEX_HOME = profileHome;
+  else if (job.agent === "antigravity") {
+    if (profileHome) env.GEMINI_HOME = profileHome;
+  } else if (profileHome) env.CODEX_HOME = profileHome;
   const abort = new AbortController();
   const onShutdown = () => abort.abort();
   shutdown.signal.addEventListener("abort", onShutdown);
@@ -370,7 +377,7 @@ async function run() {
     log(`${a}: ${v ?? "not found, skipping"}`);
     return !!v;
   });
-  if (!agents.length) throw new Error("neither claude nor codex is on PATH");
+  if (!agents.length) throw new Error("none of claude, codex, or agy is on PATH");
   claudeThinking = agents.includes("claude") && claudeThinkingSupported(cfg.claudeBin);
   if (agents.includes("claude")) log(claudeThinking ? "claude: thinking summaries on" : "claude: this version can't show thinking (no --thinking-display)");
   const api = new BridgeApi(cfg);
@@ -408,7 +415,7 @@ async function run() {
   // claim loop so a slow server never delays a job.
   const refreshCatalog = async () => {
     catalogAt = Date.now();
-    catalog = await discoverCatalog({ agents, codexHomes: cfg.codexHomes }).catch(() => catalog);
+    catalog = await discoverCatalog({ agents, codexHomes: cfg.codexHomes, antigravityHomes: cfg.antigravityHomes, antigravityBin: cfg.antigravityBin }).catch(() => catalog);
     const body = JSON.stringify(catalog.accounts);
     if (body === sentCatalog) return;
     sentCatalog = body;
