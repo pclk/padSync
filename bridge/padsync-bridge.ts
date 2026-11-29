@@ -201,7 +201,10 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       ? (o.account && catalog.antigravityHomes && Object.hasOwn(catalog.antigravityHomes, o.account) ? catalog.antigravityHomes[o.account] : undefined)
       : (o.account && Object.hasOwn(catalog.homes, o.account) ? catalog.homes[o.account] : undefined);
   if (o.account && !profileHome) {
-    await update({ status: "error", error: `Account "${o.account}" isn't set up for ${job.agent} on this Mac. Pick another model.` }).catch(() => {});
+    const hint = job.agent === "antigravity"
+      ? ` Run: mkdir -p ~/.gemini_${o.account.replace(/^antigravity_/, "")} && GEMINI_HOME=~/.gemini_${o.account.replace(/^antigravity_/, "")} agy`
+      : " Pick another model.";
+    await update({ status: "error", error: `Account "${o.account}" isn't set up for ${job.agent} on this Mac.${hint}` }).catch(() => {});
     return;
   }
   const env = agentEnv();

@@ -47,10 +47,12 @@ describe("antigravity bridge support", () => {
   });
 
   it("parses agy models output and builds agy CLI commands", () => {
-    const parsed = parseAgyModels("Available models:\n  gemini-4-neon   Gemini 4 Neon   Fast reasoning\n  gemini-4-carbon   Gemini 4 Carbon\n");
-    expect(parsed.map((m) => [m.id, m.label])).toEqual([
-      ["gemini-4-neon", "Gemini 4 Neon"],
-      ["gemini-4-carbon", "Gemini 4 Carbon"],
+    const parsed = parseAgyModels(
+      "\r⠋ Fetching available models...\rgemini-4-neon-high   Gemini 4 Neon (High)\ngemini-4-neon-low    Gemini 4 Neon (Low)\ngemini-pro-orchestrator-neon   Orchestrator (Neon)\n",
+    );
+    expect(parsed.map((m) => [m.id, m.label, m.efforts])).toEqual([
+      ["gemini-4-neon", "Gemini 4 Neon", ["low", "high"]],
+      ["gemini-pro-orchestrator-neon", "Orchestrator (Neon)", []],
     ]);
 
     const cmd = agentCommand("antigravity", { antigravityBin: "/usr/local/bin/agy" }, false, {
@@ -60,6 +62,8 @@ describe("antigravity bridge support", () => {
       account: "antigravity_personal",
     });
     expect(cmd.bin).toBe("/usr/local/bin/agy");
+    expect(cmd.promptFlag).toBe("--print");
+    expect(cmd.args).not.toContain("-p");
     expect(cmd.args).toContain("--model");
     expect(cmd.args).toContain("gemini-4-neon");
     expect(cmd.args).toContain("--effort");
@@ -72,11 +76,12 @@ describe("antigravity bridge support", () => {
   });
 
   it("parses Antigravity stream-json lines and conversation_id", () => {
-    expect(parseSessionId(JSON.stringify({ type: "init", conversation_id: "c_1" }))).toBe("c_1");
-    expect(parseAntigravityLine(JSON.stringify({ type: "step_update", delta: { type: "text_delta", text: "Hi" } }))).toEqual({ delta: "Hi" });
-    expect(parseAntigravityLine(JSON.stringify({ type: "step_update", step_type: "tool_use" }))).toEqual({ tool: true });
-    expect(parseAntigravityLine(JSON.stringify({ type: "result", status: "SUCCESS", result: "Done" }))).toEqual({ final: "Done", complete: true });
-    expect(parseAntigravityLine(JSON.stringify({ type: "result", status: "ERROR", error: "Auth required" }))).toEqual({ error: "Auth required" });
+    expect(parseSessionId(JSON.stringify({ event: "init", conversation_id: "c_1" }))).toBe("c_1");
+    expect(parseSessionId(JSON.stringify({ event: "result", result: { conversation_id: "c_2", status: "SUCCESS" } }))).toBe("c_2");
+    expect(parseAntigravityLine(JSON.stringify({ event: "step_update", step_update: { step_type: "agent_response", text_delta: "Hi" } }))).toEqual({ delta: "Hi" });
+    expect(parseAntigravityLine(JSON.stringify({ event: "step_update", step_update: { step_type: "tool_use" } }))).toEqual({ tool: true });
+    expect(parseAntigravityLine(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "Done" } }))).toEqual({ final: "Done", complete: true });
+    expect(parseAntigravityLine(JSON.stringify({ event: "result", result: { status: "ERROR", error: "Auth required" } }))).toEqual({ error: "Auth required" });
   });
 });
 

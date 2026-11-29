@@ -539,33 +539,26 @@ export function parseCodexLine(line: string): AgentUpdate | null {
   return null;
 }
 
-/** `agy -p --output-format stream-json` */
+/** `agy --output-format stream-json --print <prompt>` */
 export function parseAntigravityLine(line: string): AgentUpdate | null {
   const ev = safeJson(line);
   if (!ev) return null;
-  if (ev.type === "step_update") {
-    const d = ev.delta;
-    if (d?.type === "text_delta" && typeof d.text === "string" && d.text) return { delta: d.text };
-    if (typeof ev.text_delta === "string" && ev.text_delta) return { delta: ev.text_delta };
-    if (d?.type === "thinking_delta" && typeof d.thinking === "string" && d.thinking) return { thinkingDelta: d.thinking };
-    if (typeof ev.thinking_delta === "string" && ev.thinking_delta) return { thinkingDelta: ev.thinking_delta };
-    if (ev.step_type === "tool_use" || ev.step_type === "tool_call" || ev.tool) return { tool: true };
-    const u: AgentUpdate = {
-      ...(typeof ev.thinking === "string" && ev.thinking ? { thinking: ev.thinking } : {}),
-      ...(typeof ev.text === "string" && ev.text ? { text: ev.text } : {}),
-    };
-    return Object.keys(u).length ? u : null;
+  if (ev.event === "step_update" && ev.step_update && typeof ev.step_update === "object") {
+    const su = ev.step_update as Record<string, unknown>;
+    if (typeof su.thinking_delta === "string" && su.thinking_delta) return { thinkingDelta: su.thinking_delta };
+    if (typeof su.text_delta === "string" && su.text_delta) return { delta: su.text_delta };
+    if (su.step_type === "tool_use" || su.step_type === "tool_call" || typeof su.tool_name === "string") return { tool: true };
+    return null;
   }
-  if (ev.type === "assistant" || ev.type === "stream_event") return parseClaudeLine(line);
-  if (ev.type === "result") {
-    if (ev.is_error || ev.status === "ERROR" || (typeof ev.subtype === "string" && ev.subtype !== "success")) {
-      const msg = typeof ev.error === "string" ? ev.error : ev.error?.message ?? (typeof ev.result === "string" ? ev.result : undefined);
-      return { error: msg || `Antigravity stopped: ${ev.subtype ?? ev.status ?? "error"}` };
+  if (ev.event === "result" && ev.result && typeof ev.result === "object") {
+    const r = ev.result as Record<string, unknown>;
+    if (r.status === "ERROR" || (typeof r.error === "string" && r.error)) {
+      return { error: typeof r.error === "string" && r.error ? r.error : "Antigravity error" };
     }
-    const final = typeof ev.result === "string" ? ev.result : typeof ev.text === "string" ? ev.text : undefined;
+    const final = typeof r.response === "string" ? r.response : undefined;
     return final !== undefined ? { final, complete: true } : { complete: true };
   }
-  if (ev.type === "error") {
+  if (ev.event === "error" || ev.type === "error") {
     return { error: (typeof ev.error === "string" ? ev.error : ev.error?.message) ?? ev.message ?? "Antigravity error" };
   }
   return null;
@@ -592,6 +585,8 @@ export interface AgentCommand {
   finalFile?: string;
   /** Images (relative to cwd) sent inside the prompt message: Claude's stream-json input. */
   inlineImages?: string[];
+  /** Flag that passes the prompt as an argument (e.g. "--print" for agy) instead of stdin. */
+  promptFlag?: string;
 }
 
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
@@ -638,12 +633,13 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
     return {
       bin: cfg.antigravityBin ?? "agy",
       args: [
-        "-p", "--output-format", "stream-json",
+        "--output-format", "stream-json",
         "--disable-slash-commands",
         ...(o.model ? ["--model", o.model] : []),
         ...(o.effort ? ["--effort", o.effort] : []),
         ...(o.allowEdits ? ["--mode", "accept-edits"] : ["--sandbox"]),
       ],
+      promptFlag: "--print",
       parse: parseAntigravityLine,
     };
   }
@@ -752,7 +748,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   const input = await agentInput(opts.cwd, opts.prompt, command.inlineImages);
   if (opts.signal?.aborted) return { status: "cancelled", output: "" };
   return new Promise((resolve) => {
-    const child = spawn(command.bin, command.args, { cwd: opts.cwd, env: (opts.env ?? agentEnv()) as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+    const args = command.promptFlag ? [...command.args, command.promptFlag, input] : command.args;
+    const child = spawn(command.bin, args, { cwd: opts.cwd, env: (opts.env ?? agentEnv()) as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
     let sessionId: string | undefined;
     // Finished text blocks, and the deltas of the one being written.
     let streamed = "";
@@ -896,7 +893,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     });
 
     child.stdin.on("error", () => {}); // agent may exit before reading stdin
-    child.stdin.end(input);
+    child.stdin.end(command.promptFlag ? undefined : input);
   });
 }
 
@@ -1048,6 +1045,8 @@ export function parseSessionId(line: string): string | undefined {
   if (e?.type === 'thread.started' && typeof e.thread_id === 'string') return e.thread_id;
   if ((e?.type === 'system' || e?.type === 'result') && typeof e.session_id === 'string') return e.session_id;
   if (typeof e?.conversation_id === 'string' && e.conversation_id) return e.conversation_id;
+  if (typeof e?.result?.conversation_id === 'string' && e.result.conversation_id) return e.result.conversation_id;
+  if (typeof e?.step_update?.conversation_id === 'string' && e.step_update.conversation_id) return e.step_update.conversation_id;
 }
 export function chatHistory(history: {question:string;output:string}[]): string {
   const text = history.map(t => `## User\n${t.question}\n\n## Assistant\n${t.output}`).join('\n\n');

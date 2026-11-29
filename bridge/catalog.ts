@@ -160,23 +160,40 @@ function antigravityLabel(id: string) {
   return `Antigravity · ${name ? name[0].toUpperCase() + name.slice(1) : "Personal"}`;
 }
 
-/** Parses `agy models` stdout into CatalogModels when signed in. */
+/** Parses `agy models` stdout into CatalogModels, grouping per-effort variants (e.g. -low/-medium/-high). */
 export function parseAgyModels(output: string): CatalogModel[] {
-  const seen = new Set<string>();
-  const out: CatalogModel[] = [];
-  for (const raw of output.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || /^(available|models|error:|usage:|─|-+$|id\s)/i.test(line)) continue;
+  const byId = new Map<string, CatalogModel>();
+  const effortOrder = (a: string, b: string) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b);
+  for (const raw of output.split(/\n/)) {
+    // agy writes a carriage-return spinner before the first model line.
+    const line = (raw.split("\r").pop() ?? "").trim();
+    if (!line || /^(available|models|error:|usage:|fetching|─|-+$|id\s)/i.test(line)) continue;
     const parts = line.split(/\s{2,}|\t|\s+-\s+/).map((p) => p.trim()).filter(Boolean);
-    const id = parts[0]?.replace(/^[*•]\s*/, "");
-    if (!id || !MODEL_RE.test(id) || seen.has(id)) continue;
-    seen.add(id);
-    const label = str(parts[1], 60) ?? id;
+    const fullId = parts[0]?.replace(/^[*•]\s*/, "");
+    if (!fullId || !MODEL_RE.test(fullId)) continue;
+    const rawLabel = str(parts[1], 60) ?? fullId;
     const description = str(parts.slice(2).join(" · "), 200);
-    out.push({ id, label, ...(description ? { description } : {}), efforts: ["low", "medium", "high", "xhigh", "max"] });
-    if (out.length >= MAX_MODELS) break;
+    const variant = fullId.match(/^(.+)-(low|medium|high|xhigh|max)$/);
+    const id = variant ? variant[1] : fullId;
+    const effort = variant ? variant[2] : undefined;
+    const label = variant ? rawLabel.replace(/\s*\((?:Low|Medium|High|XHigh|Max)\)\s*$/i, "").trim() || id : rawLabel;
+    const existing = byId.get(id);
+    if (existing) {
+      if (effort && !existing.efforts.includes(effort)) {
+        existing.efforts = [...existing.efforts, effort].sort(effortOrder);
+      }
+      continue;
+    }
+    if (byId.size >= MAX_MODELS) break;
+    byId.set(id, {
+      id,
+      label,
+      ...(description ? { description } : {}),
+      efforts: effort ? [effort] : [],
+      ...(effort ? { defaultEffort: effort } : {}),
+    });
   }
-  return out;
+  return [...byId.values()];
 }
 
 /** Named ~/.codex_<name> folders that hold a login (~/.codex default, backups and half-set-up ones are skipped). */
