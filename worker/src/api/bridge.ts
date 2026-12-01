@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
 import type { CatalogAccount, CatalogResponse } from "../../../src/lib/chat-types";
+import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { equal, makeToken, sign } from "../auth";
 import { AGENTS, BRIDGE_FEATURES, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
 import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
@@ -132,10 +133,14 @@ export const bridge: Area = {
         if (!parsed.success) return error(400, `agents: non-empty list of ${AGENTS.join("|")}`);
         const features = (parsed.data.features ?? []).filter((f) => (BRIDGE_FEATURES as readonly string[]).includes(f));
         const { deviceId } = device(ctx);
-        const job = await ctx.room<ClaimedJob | null>("jobs", "claim", { deviceId, agents: parsed.data.agents, features, info: parsed.data.info });
+        const [job, config] = await Promise.all([
+          ctx.room<ClaimedJob | null>("jobs", "claim", { deviceId, agents: parsed.data.agents, features, info: parsed.data.info }),
+          ctx.room<SyncConfig>("account", "syncConfig"),
+        ]);
         // serverTime lets the bridge line its clock up with ours for latency traces; livePass lets it
-        // renew its socket ticket without a token lookup (/api/bridge/live).
-        return json({ job, serverTime: Date.now(), livePass: await createLivePass(deviceId, ctx.env) });
+        // renew its socket ticket without a token lookup (/api/bridge/live); flushMs is how often to
+        // send reply text (the performance preset, src/lib/sync-policy.ts).
+        return json({ job, serverTime: Date.now(), livePass: await createLivePass(deviceId, ctx.env), flushMs: config.bridgeFlushMs });
       },
     },
     {

@@ -985,7 +985,7 @@ export class BridgeApi {
 
   async claim(agents: Agent[], info: { hostname?: string; version?: string }, features?: string[]) {
     // "voice": it transcribes voice messages, so it may claim a turn whose question is still empty.
-    const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"] });
+    const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string; flushMs?: number }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"] });
     if (res.livePass) this.livePass = res.livePass;
     return res;
   }

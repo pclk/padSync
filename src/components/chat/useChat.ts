@@ -291,9 +291,15 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   }, [id, p.visible, tabVisible]);
   useEffect(() => {
     if (!id || !p.visible || !tabVisible) return;
-    // The room says when a thread changes, over the sync socket.
+    // The room says when a thread changes, over the sync socket. While a reply streams the new text
+    // comes with it; anything else, or a gap, is fetched.
     return onRoomFrame((f) => {
-      if (f.t === "chat" && f.threadId === id) detailPoll.current?.refresh();
+      if (f.t !== "chat" || f.threadId !== id) return;
+      const delta = f.delta as api.TurnDelta | undefined;
+      const next = delta ? api.applyTurnDelta(turnsRef.current, delta) : null;
+      if (!next) return detailPoll.current?.refresh();
+      turnsRef.current = next;
+      setTurns((old) => api.applyTurnDelta(old, delta!) ?? old);
     });
   }, [id, p.visible, tabVisible]);
   const run = (fn: () => Promise<unknown>) => {

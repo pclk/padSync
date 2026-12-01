@@ -62,6 +62,8 @@ const LIVE_POLL_MS = 30 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
 // How often new text goes to padSync while the agent writes (only the new part is sent).
 const FLUSH_MS = 250;
+// padSync's choice, from each claim (its performance preset): Saver sends less often, Fast more.
+let flushMs = FLUSH_MS;
 // Even with no new text, check in this often: it is how a silent agent learns it was cancelled,
 // and it keeps the job from looking stale (and being reclaimed) during long thinking.
 const HEARTBEAT_MS = 5000;
@@ -246,7 +248,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   };
   const ticker = setInterval(() => {
     flushing ??= flush().finally(() => (flushing = null));
-  }, FLUSH_MS);
+  }, flushMs);
 
   try {
     // Large inputs come in parts; once fetched they are ordinary job files for withJobDir.
@@ -469,7 +471,8 @@ async function run() {
     woken = false;
     try {
       const claimSent = Date.now();
-      active = api.claim(agents, info, features).then(async ({ job, serverTime }) => {
+      active = api.claim(agents, info, features).then(async ({ job, serverTime, flushMs: chosen }) => {
+        if (typeof chosen === "number" && chosen >= 50 && chosen <= 2000) flushMs = chosen;
         if (!job) return false;
         const claimed = Date.now();
         // Server clock minus ours, from this round trip, so traces line up across machines.

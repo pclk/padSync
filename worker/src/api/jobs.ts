@@ -209,8 +209,20 @@ export const BRIDGE_FEATURES = ["chat", "voice"] as const;
 /** Tells the Mac bridge a job can be claimed, over its socket to this room (bridge/room.ts). */
 export const wakeBridge = (room: RoomContext) => room.sendBridges({ t: "jobs" });
 /** Tells devices a chat thread changed; an open chat fetches its turns (src/components/chat/useChat.ts). */
-export const chatHint = (room: RoomContext, threadId: string | null) => {
-  if (threadId) room.sendDevices({ t: "chat", threadId, at: room.now() });
+/** Streamed text that rides on a chat hint, so an open chat shows it without fetching
+ *  (src/lib/chat-api.ts applyTurnDelta). Offsets and text are in code points, like the polls. */
+export interface TurnDelta {
+  jobId: string; turn: number; status: JobStatus; updatedAt: string;
+  output: { offset: number; text: string };
+  thinking: { offset: number; text: string };
+}
+/** Longer deltas (a whole answer resent) stay out of the frame; the device fetches them. */
+const MAX_DELTA_CHARS = 32_000;
+
+export const chatHint = (room: RoomContext, threadId: string | null, delta?: TurnDelta) => {
+  if (!threadId) return;
+  const small = delta && delta.output.text.length + delta.thinking.text.length <= MAX_DELTA_CHARS;
+  room.sendDevices({ t: "chat", threadId, at: room.now(), ...(small ? { delta } : {}) });
 };
 
 /** When any active device token was last used: the bridge counts as online if this is recent. */
@@ -400,6 +412,8 @@ export const jobs: Area = {
       if (r.output === "" && (u.output ?? u.append ?? "") !== "" && trace["server.first_output"] === undefined) trace["server.first_output"] = now;
       if (finishing) trace["server.finished"] = now;
       const status = u.status ?? r.status;
+      const output = cpLeft(u.output ?? r.output + (u.append ?? ""), MAX_OUTPUT);
+      const thinking = cpLeft(u.thinking ?? r.thinking + (u.thinkingAppend ?? ""), MAX_THINKING);
       room.transaction(() => {
         room.sql.exec(
           `update jobs set question = ?, transcribed = ?, trace = ?, output = ?, thinking = ?, status = ?, error = ?, updated_at = ?,
@@ -407,8 +421,8 @@ export const jobs: Area = {
           transcript ? u.question! : r.question,
           r.transcribed || transcript ? 1 : 0,
           JSON.stringify(trace),
-          cpLeft(u.output ?? r.output + (u.append ?? ""), MAX_OUTPUT),
-          cpLeft(u.thinking ?? r.thinking + (u.thinkingAppend ?? ""), MAX_THINKING),
+          output,
+          thinking,
           status,
           u.error ?? r.error,
           now,
@@ -434,7 +448,20 @@ export const jobs: Area = {
         }
       });
       // A heartbeat or a trace changes nothing anyone is looking at.
-      if ([u.output, u.append, u.thinking, u.thinkingAppend, u.status, u.question, u.error].some((v) => v !== undefined)) chatHint(room, r.thread_id);
+      if ([u.output, u.append, u.thinking, u.thinkingAppend, u.status, u.question, u.error].some((v) => v !== undefined)) {
+        // While it streams, the new text goes with the hint. A finish (result files, times) or a
+        // transcribed question is fetched.
+        const streaming = r.thread_id && !finishing && u.question === undefined;
+        const part = (next: string, prev: string, replaced: boolean) => {
+          const offset = replaced ? 0 : cpLength(prev);
+          return { offset, text: offset ? cpSlice(next, offset) : next };
+        };
+        chatHint(room, r.thread_id, streaming ? {
+          jobId: r.id, turn: r.turn!, status, updatedAt: iso(now)!,
+          output: part(output, r.output, u.output !== undefined),
+          thinking: part(thinking, r.thinking, u.thinking !== undefined),
+        } : undefined);
+      }
       if (finishing) wakeIfThreadWaiting(room, r.thread_id);
       return { ok: true, status };
     },

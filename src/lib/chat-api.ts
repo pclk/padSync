@@ -119,6 +119,33 @@ export function mergeTurns(prev: Turn[], incoming: Turn[]): Turn[] {
   return [...map.values()].sort((a, b) => a.turn - b.turn);
 }
 
+/** Streamed text from the room's chat hint (worker/src/api/jobs.ts TurnDelta). */
+export interface TurnDelta {
+  jobId: string;
+  turn: number;
+  status: Turn["status"];
+  updatedAt: string;
+  output: { offset: number; text: string };
+  thinking: { offset: number; text: string };
+}
+/** The turns with `d` applied, or null when this device lacks what it extends (it should fetch). */
+export function applyTurnDelta(turns: Turn[], d: TurnDelta): Turn[] | null {
+  const old = turns.find((t) => t.turn === d.turn && t.jobId === d.jobId);
+  if (!old) return null;
+  if (old.updatedAt >= d.updatedAt) return turns;
+  const out = Array.from(old.output);
+  const th = Array.from(old.thinking ?? "");
+  if (d.output.offset > out.length || d.thinking.offset > th.length) return null;
+  const next: Turn = {
+    ...old,
+    status: d.status,
+    updatedAt: d.updatedAt,
+    output: out.slice(0, d.output.offset).join("") + d.output.text,
+    thinking: th.slice(0, d.thinking.offset).join("") + d.thinking.text,
+  };
+  return turns.map((t) => (t === old ? next : t));
+}
+
 /** Streaming offsets use Unicode code points, matching PostgreSQL length/substring. */
 export function pollCursor(turns: Turn[]): string {
   return turns.map((t) => `${t.turn}:${Array.from(t.output).length}:${Array.from(t.thinking ?? "").length}`).join(",");

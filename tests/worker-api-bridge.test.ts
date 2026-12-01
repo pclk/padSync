@@ -107,3 +107,11 @@ describe("pricing", () => {
     expect((await t.fetch("/api/chat/pricing")).status).toBe(401);
   });
 });
+
+it("tells the bridge how often to send reply text, from the performance preset", async () => {
+  const { token } = await bridgeToken(t, "Mac");
+  const claim = async () => (await call(t, "POST", "/api/bridge/claim", { agents: ["claude"] }, { bearer: token })).body.flushMs;
+  expect(await claim()).toBe(250);
+  await call(t, "PUT", "/api/sync-config", { bridgeFlushMs: 100 });
+  expect(await claim()).toBe(100);
+});

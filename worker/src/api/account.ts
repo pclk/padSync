@@ -59,7 +59,11 @@ function readPrefs(room: RoomContext, login: string) {
   return { prefs, updatedAt };
 }
 
+// Sync timing is one JSON row (sync_settings), so a new field needs no column. Rooms from before it
+// still have their four fields in sync_config, read when sync_settings has no row yet.
 function readSyncConfig(room: RoomContext): SyncConfig {
+  const json = room.sql.exec<{ value: string }>("select value from sync_settings where id = 1").toArray()[0];
+  if (json) return normalizeSyncConfig(JSON.parse(json.value));
   const r = room.sql.exec<{ debounce_ms: number; visible_poll_ms: number; hidden_poll_ms: number; retry_base_ms: number }>("select debounce_ms, visible_poll_ms, hidden_poll_ms, retry_base_ms from sync_config where id = 1").toArray()[0];
   return normalizeSyncConfig({ debounceMs: r?.debounce_ms, visiblePollMs: r?.visible_poll_ms, hiddenPollMs: r?.hidden_poll_ms, retryBaseMs: r?.retry_base_ms });
 }
@@ -69,6 +73,7 @@ export const account: Area = {
   schema: [
     "create table if not exists user_prefs (login text not null, key text not null, value text not null, updated_at integer not null, primary key (login, key))",
     "create table if not exists sync_config (id integer primary key check (id = 1), debounce_ms integer, visible_poll_ms integer, hidden_poll_ms integer, retry_base_ms integer)",
+    "create table if not exists sync_settings (id integer primary key check (id = 1), value text not null)",
   ],
   ops: {
     prefs: (room, a: { login: string }) => readPrefs(room, a.login),
@@ -90,14 +95,11 @@ export const account: Area = {
     },
     /** Partial update: fields left out keep their value, so older clients don't overwrite newer controls. */
     setSyncConfig(room, a: Partial<SyncConfig>) {
-      const next = { ...readSyncConfig(room), ...a };
-      room.sql.exec(
-        `insert into sync_config (id, debounce_ms, visible_poll_ms, hidden_poll_ms, retry_base_ms) values (1, ?, ?, ?, ?)
-         on conflict (id) do update set debounce_ms = excluded.debounce_ms, visible_poll_ms = excluded.visible_poll_ms,
-           hidden_poll_ms = excluded.hidden_poll_ms, retry_base_ms = excluded.retry_base_ms`,
-        next.debounceMs, next.visiblePollMs, next.hiddenPollMs, next.retryBaseMs,
-      );
-      return readSyncConfig(room);
+      const next = normalizeSyncConfig({ ...readSyncConfig(room), ...a });
+      room.sql.exec("insert into sync_settings (id, value) values (1, ?) on conflict (id) do update set value = excluded.value", JSON.stringify(next));
+      // Open devices take it at once rather than at their next config check.
+      room.sendDevices({ t: "config", config: next });
+      return next;
     },
   },
   routes: [

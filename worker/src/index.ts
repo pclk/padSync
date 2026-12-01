@@ -16,6 +16,8 @@ import { parseImport, parseSync, SyncStore, type Broadcast, type Sql, type SyncB
 //   room → client  {t: "sync", id, ...result}   {changes, cursor, more}, or {error, status}
 //   room → client  {t: "rows", from, to, changes}  everything in (from, to], after another device's push
 //   room → bridge  {t: "jobs"}                  a job was queued (worker/src/api/jobs.ts wakeBridge)
+//   client → room  {t: "ink", ...}              a stroke still being drawn; passed to the other devices
+//                                               as is and never stored (src/lib/live-ink.ts)
 // "ping" is answered "pong" by the runtime without waking the room. Device sockets (/ws) and the Mac
 // bridge's (/bridge) are told apart by their hibernation tags; a bridge socket can't sync.
 
@@ -23,6 +25,8 @@ export type { Env };
 const PRODUCTION_ORIGIN = "https://p.siew.dev";
 /** Hibernation tags: a device that syncs, or the Mac bridge waiting for jobs. */
 const DEVICE = "device", BRIDGE = "bridge";
+/** A live ink frame carries a few dozen points; anything bigger is not one. */
+const MAX_INK_FRAME = 64 * 1024;
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 function allowedOrigin(env: Env, origin: string | null) {
@@ -143,6 +147,10 @@ export class SyncRoom extends DurableObject<Env> {
     if (typeof message !== "string" || this.ctx.getTags(ws).includes(BRIDGE)) return;
     let msg: { t?: unknown; id?: unknown; body?: unknown };
     try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
+    if (msg.t === "ink") {
+      if (message.length <= MAX_INK_FRAME) this.relay(message, ws);
+      return;
+    }
     if (msg.t !== "sync") return;
     const parsed = parseSync(msg.body);
     if (!parsed.success) return ws.send(JSON.stringify({ t: "sync", id: msg.id, status: 400, error: parsed.error.issues.slice(0, 5) }));
@@ -162,6 +170,14 @@ export class SyncRoom extends DurableObject<Env> {
 
   webSocketClose(ws: WebSocket, code: number) {
     try { ws.close(code === 1005 ? 1000 : code); } catch { /* already closed */ }
+  }
+
+  /** A frame for every other device, as it came: live ink is only drawn, never stored. */
+  private relay(frame: string, from: WebSocket) {
+    for (const ws of this.ctx.getWebSockets(DEVICE)) {
+      if (ws === from) continue;
+      try { ws.send(frame); } catch { /* a closing socket misses a preview, not a stroke */ }
+    }
   }
 
   private broadcast(b: Broadcast | null, except?: WebSocket) {

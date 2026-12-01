@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { normalizeSyncConfig, presetOf, SYNC_PRESETS } from "../src/lib/sync-policy";
 import { testRoom } from "./helpers/room";
 import { tokenLogin } from "../worker/src/auth";
 
@@ -63,6 +64,22 @@ it("reads defaults, and only the admin changes sync timing, field by field", asy
   const next = await (await t.fetch("/api/sync-config", { method: "PUT", as: "session", body: JSON.stringify({ debounceMs: 500 }) })).json();
   expect(next).toMatchObject({ debounceMs: 500, visiblePollMs: 5000 });
   expect((await t.fetch("/api/sync-config", { method: "PUT", as: "session", body: JSON.stringify({ debounceMs: -1 }) })).status).toBe(400);
+});
+
+it("stores a performance preset as one row, keeps older rooms' timing, and tells open devices", async () => {
+  const t = testRoom();
+  // A room from before sync_settings: its four fields still count.
+  t.room.sql.exec("insert into sync_config (id, debounce_ms, visible_poll_ms, hidden_poll_ms, retry_base_ms) values (1, 100, 2000, 60000, 2000)");
+  const old = await (await t.fetch("/api/sync-config", { as: "session" })).json();
+  expect(old).toMatchObject({ debounceMs: 100, visiblePollMs: 2000, liveInkMs: 0, bridgeFlushMs: 250 });
+  expect(presetOf(normalizeSyncConfig(old))).toBeNull();
+  t.sent.devices.length = 0;
+  const fast = await (await t.fetch("/api/sync-config", { method: "PUT", as: "session", body: JSON.stringify(SYNC_PRESETS.fast.config) })).json();
+  expect(fast).toMatchObject({ debounceMs: 50, liveInkMs: 33, bridgeFlushMs: 100, visiblePollMs: 2000 });
+  expect(presetOf(normalizeSyncConfig(fast))).toBe("fast");
+  expect(t.sent.devices).toEqual([{ t: "config", config: normalizeSyncConfig(fast) }]);
+  expect(await (await t.fetch("/api/sync-config", { as: "session" })).json()).toMatchObject({ liveInkMs: 33 });
+  expect((await t.fetch("/api/sync-config", { method: "PUT", as: "session", body: JSON.stringify({ bridgeFlushMs: 10 }) })).status).toBe(400);
 });
 
 it("issues a same-host socket ticket and syncs over HTTP in the same room", async () => {

@@ -1,7 +1,8 @@
 import { emitActivity, hlcDevice, isInking, onInkEnd, type ActivityKind } from "./activity";
 import { deviceId } from "./db";
 import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming, recordRemoteApplied, recordSyncDebug, syncDebugEnabled, updateSyncDebugRequest } from "./sync-debug";
-import { SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncSocket } from "./sync-socket";
+import { setLiveInkInterval } from "./live-ink";
+import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncSocket } from "./sync-socket";
 import { NATIVE_COVER_EVENT, pageShown } from "./native";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
@@ -81,6 +82,7 @@ export function setSyncDebounce(value: number) {
 export function setSyncConfig(value: Partial<SyncConfig>) {
   config = normalizeSyncConfig({ ...config, ...value });
   debounceMs = config.debounceMs;
+  setLiveInkInterval(config.liveInkMs);
   // A faster configuration advances an existing poll without delaying queued writes.
   if (started) schedule(pollDelay());
 }
@@ -161,6 +163,8 @@ export function startSync() {
     if (wasLive && next !== 'live') schedule(pollDelay());
     listeners.forEach(listener => listener());
   };
+  // An admin changed the timing (a performance preset): take it now, not at the next config check.
+  const offConfig = onRoomFrame(f => { if (f.t === "config" && f.config && typeof f.config === "object") setSyncConfig(f.config as Partial<SyncConfig>); });
   socket = startSyncSocket({
     onRows: msg => { void applyRows(msg); },
     onStatus: realtimeChanged,
@@ -177,6 +181,7 @@ export function startSync() {
   document.addEventListener("visibilitychange", visible);
   window.addEventListener(NATIVE_COVER_EVENT, visible);
   stopWakeListeners = () => {
+    offConfig();
     window.removeEventListener("online", wake);
     document.removeEventListener('visibilitychange', stateChanged);
     window.removeEventListener('focus', stateChanged);

@@ -32,6 +32,11 @@ export function onRoomFrame(listener: (frame: RoomFrame) => void) {
 }
 /** Whether the sync socket is open now, so its frames would arrive. */
 export const roomSocketOpen = () => socketOpen;
+let sendFrame: ((text: string) => boolean) | null = null;
+/** Sends a frame the room passes to the other devices (live ink); false while the socket isn't open. */
+export function sendRoomFrame(frame: RoomFrame) {
+  return sendFrame?.(JSON.stringify(frame)) ?? false;
+}
 
 const PING_MS = 25_000;
 const PONG_TIMEOUT_MS = 10_000;
@@ -150,6 +155,12 @@ export function startSyncSocket(handlers: {
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener(NATIVE_COVER_EVENT, visibility);
   void connect();
+  const send = (text: string) => {
+    if (!live || !ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(text);
+    return true;
+  };
+  sendFrame = send;
 
   return {
     request(body) {
@@ -171,6 +182,7 @@ export function startSyncSocket(handlers: {
     },
     stop() {
       stopped = true;
+      if (sendFrame === send) sendFrame = null;
       close("stopped", "suspended");
       window.removeEventListener("online", wake);
       window.removeEventListener("offline", suspend);

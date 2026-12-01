@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { mergeTurns, pollCursor, uploadSpecs, uploadTurnInputs } from "../src/lib/chat-api";
+import { applyTurnDelta, mergeTurns, pollCursor, uploadSpecs, uploadTurnInputs } from "../src/lib/chat-api";
 import type { Turn } from "../src/lib/chat-types";
 import { PART_CHARS } from "../src/lib/uploads";
 import { testRoom, type TestRoom } from "./helpers/room";
@@ -346,6 +346,27 @@ describe("realtime hints", () => {
     }
   });
 
+  it("streamed text rides on the hint, as code-point deltas a device can apply", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await claim();
+    const last = () => hints().at(-1) as Json;
+    await update(a.jobId, { append: "Hi 😀" });
+    expect(last().delta).toMatchObject({ jobId: a.jobId, turn: 1, status: "running", output: { offset: 0, text: "Hi 😀" }, thinking: { offset: 0, text: "" } });
+    await update(a.jobId, { append: " there", thinkingAppend: "hm" });
+    expect(last().delta).toMatchObject({ output: { offset: 4, text: " there" }, thinking: { offset: 0, text: "hm" } });
+    const shown = await turns(th.id);
+    // Later than what the device holds: a delta from the same millisecond would be ignored as old.
+    t.setNow(Date.now() + 1000);
+    await update(a.jobId, { append: "!" });
+    expect(applyTurnDelta(shown, last().delta)![0].output).toBe("Hi 😀 there!");
+    // A whole answer resent, and the finish, go without text: the device fetches them.
+    await update(a.jobId, { output: "x".repeat(40_000) });
+    expect(last().delta).toBeUndefined();
+    await update(a.jobId, { status: "done" });
+    expect(last().delta).toBeUndefined();
+  });
+
   it("a heartbeat, a trace or an ask job sends no chat hint; cancelling and uploads do", async () => {
     const th = await newThread();
     const a = await turnOf(th.id, { uploads: [{ path: "x.pdf", mime: "application/pdf", size: 4, parts: 1 }] });
@@ -400,5 +421,16 @@ describe("stored once", () => {
     await update(first.jobId, { status: "done", output: "ok" });
     await turnOf(th.id, { question: "third" });
     expect(row<{ f: string | null }>("select chat_files as f from jobs where id = ?", first.jobId)[0].f).toBeNull();
+  });
+});
+
+describe("applyTurnDelta", () => {
+  const turn = { jobId: "j", turn: 1, status: "running", output: "ab😀", thinking: "", updatedAt: "2026-12-01T00:00:01.000Z" } as Json;
+  const d = (o: Json) => ({ jobId: "j", turn: 1, status: "running", updatedAt: "2026-12-01T00:00:02.000Z", output: { offset: 3, text: "c" }, thinking: { offset: 0, text: "" }, ...o });
+  it("extends by code points, ignores an older delta, and asks for a fetch on a gap or an unknown turn", () => {
+    expect(applyTurnDelta([turn], d({}))![0].output).toBe("ab😀c");
+    expect(applyTurnDelta([turn], d({ updatedAt: "2026-12-01T00:00:00.000Z" }))![0].output).toBe("ab😀");
+    expect(applyTurnDelta([turn], d({ output: { offset: 9, text: "x" } }))).toBeNull();
+    expect(applyTurnDelta([turn], d({ jobId: "other" }))).toBeNull();
   });
 });

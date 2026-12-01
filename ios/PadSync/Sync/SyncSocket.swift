@@ -30,6 +30,17 @@ final class SyncSocket {
     private(set) var status: Status = .suspended
     var onStatus: (Status) -> Void = { _ in }
     var onRows: (RoomRows) -> Void = { _ in }
+    /// A new sync config from the room ({t: "config"}), as JSON.
+    var onConfig: (Data) -> Void = { _ in }
+
+    /// Sends a frame the room passes on to the other devices (live ink). False while not live.
+    @discardableResult
+    func sendFrame(_ frame: [String: Any]) -> Bool {
+        guard status == .live, let connection,
+              let data = try? JSONSerialization.data(withJSONObject: frame), let text = String(data: data, encoding: .utf8) else { return false }
+        connection.send(text)
+        return true
+    }
 
     /// In the foreground. Turning it on connects; off closes the socket.
     var active = false {
@@ -123,6 +134,8 @@ final class SyncSocket {
             guard let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
                   let changes = msg["changes"] as? [[String: Any]] else { return }
             onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:))))
+        } else if kind == "config", let config = msg["config"], let body = try? JSONSerialization.data(withJSONObject: config) {
+            onConfig(body)
         } else if kind == "sync", let id = msg["id"] as? String, let waiter = pending.removeValue(forKey: id) {
             if let code = (msg["status"] as? NSNumber)?.intValue, code >= 400 {
                 waiter.resume(throwing: Refused(status: code))

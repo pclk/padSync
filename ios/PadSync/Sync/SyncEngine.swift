@@ -2,12 +2,29 @@ import Foundation
 import Network
 import Observation
 
-/// Sync timing from /api/sync-config, in ms (src/lib/sync-policy.ts).
+/// Sync timing from /api/sync-config, in ms (src/lib/sync-policy.ts). A field the server leaves
+/// out keeps its default, so an older or newer server still decodes.
 struct SyncConfig: Decodable, Sendable, Equatable {
     var debounceMs = 2000
     var visiblePollMs = 5000
     var hiddenPollMs = 60000
     var retryBaseMs = 2000
+    /// How often a stroke in progress goes to other devices; 0 is off (LiveInk).
+    var liveInkMs = 0
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = SyncConfig()
+        debounceMs = try c.decodeIfPresent(Int.self, forKey: .debounceMs) ?? d.debounceMs
+        visiblePollMs = try c.decodeIfPresent(Int.self, forKey: .visiblePollMs) ?? d.visiblePollMs
+        hiddenPollMs = try c.decodeIfPresent(Int.self, forKey: .hiddenPollMs) ?? d.hiddenPollMs
+        retryBaseMs = try c.decodeIfPresent(Int.self, forKey: .retryBaseMs) ?? d.retryBaseMs
+        liveInkMs = try c.decodeIfPresent(Int.self, forKey: .liveInkMs) ?? d.liveInkMs
+    }
+
+    private enum CodingKeys: String, CodingKey { case debounceMs, visiblePollMs, hiddenPollMs, retryBaseMs, liveInkMs }
 }
 
 /// How the engine reaches the server; a stub in tests.
@@ -202,6 +219,13 @@ final class SyncEngine {
         guard let (data, code) = try? await transport.send("GET", "/api/sync-config", body: nil), code == 200,
               let next = try? JSONDecoder().decode(SyncConfig.self, from: data) else { return }
         config = next
+    }
+
+    /// An admin changed the timing (a performance preset), sent down the socket: take it now.
+    func apply(config data: Data) {
+        guard let next = try? JSONDecoder().decode(SyncConfig.self, from: data) else { return }
+        config = next
+        configCheckedAt = .now
     }
 
     /// One push+pull round trip; true when there's more to do.

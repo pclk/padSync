@@ -1,7 +1,9 @@
 import { emitActivity, setInking, whenIdle } from "@/lib/activity";
 import { renderFlag } from "@/lib/render-flags";
 import { db, deviceId } from "@/lib/db";
+import { LiveInkSender, type LiveInkView } from "@/lib/live-ink";
 import { logEvent, moveStrokes, newEntity, putEntities, setDeleted } from "@/lib/store";
+import { nanoid } from "nanoid";
 import { cropImage, imageBox, imageElement, lassoImages, placeImage } from "@/lib/page-images";
 import { PAGE_WIDTH, STROKE_STRIDE, type ImageData, type ImageEntity, type StrokeData, type StrokeEntity } from "@/lib/types";
 import { isStrayDot, type Contact } from "./filters";
@@ -94,7 +96,7 @@ export interface InkClip {
 export type LassoShape = "free" | "rect";
 
 type Gesture =
-  | { type: "ink"; sec: SectionHandle; rect: DOMRect; data: StrokeData; predicted: number[]; t0: number; contact: Contact; pointerId: number }
+  | { type: "ink"; id: string; sec: SectionHandle; rect: DOMRect; data: StrokeData; predicted: number[]; t0: number; contact: Contact; pointerId: number; live?: LiveInkSender }
   | { type: "erase"; sec: SectionHandle; rect: DOMRect; last: [number, number]; erased: Set<string>; at: [number, number]; pointerId: number }
   | { type: "lasso"; sec: SectionHandle; rect: DOMRect; poly: number[][]; pointerId: number }
   | { type: "drag"; sec: SectionHandle; rect: DOMRect; start: [number, number]; dx: number; dy: number; strokes: StrokeEntity[]; images: ImageEntity[]; pointerId: number }
@@ -134,7 +136,10 @@ const round = (v: number, f: number) => Math.round(v * f) / f;
 /** The pointerId of a lasso drawn by a held finger: fed from touch events, it matches no pointer. */
 export const FINGER_LASSO = -1;
 
-export class InkController {
+/** How long a finished remote stroke's copy waits for the saved one to paint. */
+const REMOTE_KEPT_MS = 30_000;
+
+export class InkController implements LiveInkView {
   tool: ToolState;
   zoom = 1;
   notebookId: string;
@@ -162,6 +167,9 @@ export class InkController {
   private gesture: Gesture | null = null;
   private hover: { sec: SectionHandle; x: number; y: number } | null = null;
   private pending = new Map<string, Pending>();
+  /** Other devices' strokes still being drawn (src/lib/live-ink.ts), by stroke id. */
+  private remote = new Map<string, { sectionId: string; data: StrokeData; path: Path2D; until: number }>();
+  private remoteTick: ReturnType<typeof setTimeout> | null = null;
   private frame = 0;
   // The overlay is a full-window bitmap (22-29 MB); it only has one while something is on it.
   private liveSized = false;
@@ -205,6 +213,7 @@ export class InkController {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.pending.clear();
+      this.remote.clear();
       this.setGesture(null);
       this.hover = null;
     }
@@ -245,7 +254,7 @@ export class InkController {
     if (!this.liveSized || this.liveRelease || !renderFlag("lazyOverlay")) return;
     this.liveRelease = setTimeout(() => {
       this.liveRelease = null;
-      if (this.gesture || this.pending.size || this.hover || !this.live) return;
+      if (this.gesture || this.pending.size || this.remote.size || this.hover || !this.live) return;
       this.liveSized = false;
       this.live.width = 0;
       this.live.height = 0;
@@ -260,8 +269,22 @@ export class InkController {
   /** Called by tiles after they paint, so the overlay copy of a just-committed stroke can go. */
   ackPainted(ids: Iterable<string>) {
     let changed = false;
-    for (const id of ids) changed = this.pending.delete(id) || changed;
+    for (const id of ids) changed = this.pending.delete(id) || this.remote.delete(id) || changed;
     if (changed) this.requestFrame();
+  }
+
+  showRemote(id: string, sectionId: string, data: StrokeData) {
+    this.remote.set(id, { sectionId, data, path: strokePath(data), until: Infinity });
+    this.requestFrame();
+  }
+
+  hideRemote(id: string, next?: string) {
+    const r = this.remote.get(id);
+    this.remote.delete(id);
+    // Kept: the copy stays, under the saved stroke's id, until that paints, unless it already has.
+    const painted = next !== undefined && !!this.sectionById(r?.sectionId ?? "")?.strokes().some((s) => s.id === next);
+    if (r && next !== undefined && !painted) this.remote.set(next, { ...r, until: performance.now() + REMOTE_KEPT_MS });
+    this.requestFrame();
   }
 
   isDrawing() {
@@ -337,7 +360,10 @@ export class InkController {
         device: this.device ?? deviceId(),
         ...(hl || !Object.keys(this.penOverrides).length ? {} : { pen: this.penOverrides }),
       };
-      const g: Extract<Gesture, { type: "ink" }> = { type: "ink", sec, rect, data, predicted: [], t0: e.timeStamp, contact: { durationMs: 0, maxPressure: 0 }, pointerId: e.pointerId };
+      const id = nanoid();
+      const g: Extract<Gesture, { type: "ink" }> = { type: "ink", id, sec, rect, data, predicted: [], t0: e.timeStamp, contact: { durationMs: 0, maxPressure: 0 }, pointerId: e.pointerId };
+      // Only stored strokes go live: the Pencil lab and replay keep theirs to themselves.
+      if (this.persist) g.live = new LiveInkSender(id, this.notebookId, sec.id, data);
       this.setGesture(g);
       this.addPoints(g, [e]);
     }
@@ -804,15 +830,18 @@ export class InkController {
       const [x, y] = this.local(ev, g.rect);
       appendPoint(pts, x, y, ev, g.t0, this.pen.dropOutOfOrder);
     }
+    g.live?.update();
   }
 
   private async commitInk(g: Extract<Gesture, { type: "ink" }>) {
-    if (!g.data.pts.length) return;
+    if (!g.data.pts.length) return g.live?.end(false);
     // Pencil bounce, a resting tip or a cancelled Scribble touch: not ink.
     if (isStrayDot(g.data, g.contact, this.pen)) {
+      g.live?.end(false);
       this.cb.onDiscard?.(g.sec.id, g.data);
       return;
     }
+    g.live?.end(true);
     if (!this.persist) {
       // Not stored: the host paints it (and acks the id) or only inspects it.
       const id = `unsaved-${++this.unsaved}`;
@@ -821,7 +850,7 @@ export class InkController {
       if (this.live) this.pending.set(id, { data: g.data, path: strokePath(g.data), sec: g.sec, until: performance.now() + 1500 });
       return;
     }
-    const stroke = newEntity<"stroke", StrokeData>("stroke", this.notebookId, g.sec.id, g.data);
+    const stroke = newEntity<"stroke", StrokeData>("stroke", this.notebookId, g.sec.id, g.data, g.id);
     this.cb.onCommit?.(g.sec.id, g.data, stroke.id);
     const path = strokePath(g.data);
     this.pending.set(stroke.id, { data: g.data, path, sec: g.sec, until: performance.now() + 1500 });
@@ -914,14 +943,14 @@ export class InkController {
     const ctx = this.ctx;
     const canvas = this.live;
     if (!ctx || !canvas) return;
-    if (this.gesture || this.pending.size || this.hover) this.wakeLive();
+    if (this.gesture || this.pending.size || this.remote.size || this.hover) this.wakeLive();
     else this.releaseLiveLater();
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     // Section rects are in client coordinates; the overlay is not always at (0, 0) on iOS (e.g.
     // while the keyboard shifts the visual viewport).
-    const origin = this.gesture || this.pending.size || this.hover ? canvas.getBoundingClientRect() : null;
+    const origin = this.gesture || this.pending.size || this.remote.size || this.hover ? canvas.getBoundingClientRect() : null;
 
     const toSection = (rect: DOMRect) => {
       ctx.setTransform(dpr * this.zoom, 0, 0, dpr * this.zoom, dpr * (rect.left - origin!.left), dpr * (rect.top - origin!.top));
@@ -943,6 +972,22 @@ export class InkController {
       paintStroke(ctx, p.data, p.path);
     }
     if (this.pending.size) this.requestFrame();
+
+    for (const [id, r] of this.remote) {
+      const el = this.sectionById(r.sectionId)?.el as HTMLElement | null | undefined;
+      if (now > r.until) {
+        this.remote.delete(id);
+        continue;
+      }
+      // Not on screen here (another section, scrolled away): drawn once it mounts.
+      if (!el) continue;
+      toSection(el.getBoundingClientRect());
+      paintStroke(ctx, r.data, r.path);
+    }
+    // A kept copy must disappear at its deadline even when nothing else redraws.
+    if (!this.remoteTick && [...this.remote.values()].some((r) => r.until !== Infinity)) {
+      this.remoteTick = setTimeout(() => { this.remoteTick = null; this.requestFrame(); }, 1000);
+    }
 
     const g = this.gesture;
     if (g?.type === "ink" && g.data.pts.length) {

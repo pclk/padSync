@@ -77,6 +77,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var editor: TextBoxEditor?
     private let textTap = UITapGestureRecognizer()
     let canvas = QuietCanvasView()
+    /// The stroke being drawn, sent live to other devices (LiveInk).
+    private let liveWatcher = LiveInkWatcher(target: nil, action: nil)
     let selectionView = SelectionBoxView()
     /// Whether the ink, blocks and PDF page have loaded, for drawing the section off screen.
     private(set) var strokesLoaded = false
@@ -145,6 +147,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         canvas.drawingPolicy = Tools.drawingPolicy
         canvas.scrollsToTop = false
         canvas.delegate = self
+        liveWatcher.ink = LiveInk(context: context, sectionId: section.id)
+        canvas.addGestureRecognizer(liveWatcher)
         addSubview(canvas)
         selectionView.isHidden = true
         selectionView.onDrag = { [weak self] d, state in
@@ -469,6 +473,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         var unmatched = idsByKey
         var nextKeys: [StrokeCodec.Key: [String]] = [:]
         var writes: [Entity] = []
+        var drawn: String?
         let device = context.database.device
 
         for stroke in canvasView.drawing.strokes {
@@ -496,6 +501,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 let e = Entity(id: newId(), kind: .stroke, notebookId: context.notebookId, parentId: section.id,
                                data: StrokeCodec.data(for: stroke, device: device), hlc: "", deleted: false, dirty: true)
                 writes.append(e)
+                drawn = drawn ?? e.id
                 nextKeys[key, default: []].append(e.id)
                 transforms[e.id] = stroke.transform
                 colors[e.id] = stroke.ink.color.hex
@@ -512,6 +518,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             }
         }
         idsByKey = nextKeys
+        // The stroke the Pencil just drew: the live copy elsewhere waits for this one.
+        if let drawn { liveWatcher.ink?.saved(drawn) }
         guard !writes.isEmpty else { return }
         do {
             // Synchronous, so `known` matches before the store's observation reports this write.

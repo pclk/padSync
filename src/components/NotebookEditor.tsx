@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { watchLiveInk } from "@/lib/live-ink";
 import { InkController, type Selection, type ToolState } from "@/ink/controller";
 import type { Box } from "@/ink/geometry";
 import type { ContextTarget } from "./chat/ContextPicker";
@@ -156,6 +157,8 @@ function Editor({ notebookId }: { notebookId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [notebookId],
   );
+  // Other devices' strokes as they are drawn (src/lib/live-ink.ts).
+  useEffect(() => watchLiveInk(controller), [controller]);
   const sidebarW = variant === "sidebar" ? (sidebarOpen ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed) : 0;
   const layout = useLayoutMode(sidebarW);
   const panelWidth = isIpad ? 360 : layout.width;

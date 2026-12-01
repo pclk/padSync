@@ -9,6 +9,8 @@ const sock = vi.hoisted(() => ({
   reply: vi.fn(),
 }));
 vi.mock("@/lib/sync-socket", () => ({
+  onRoomFrame: () => () => {},
+  sendRoomFrame: () => false,
   SocketSyncError: class extends Error { constructor(readonly status: number, m: string) { super(m); } },
   startSyncSocket: (h: typeof sock.handlers) => { sock.handlers = h; return { request: (body: unknown) => sock.reply(body), ready: async () => {}, stop: () => {} }; },
 }));

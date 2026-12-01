@@ -52,6 +52,7 @@ final class AppModel {
         sync.socket = socket
         socket.onRows = { [sync] rows in Task { await sync.applyRows(rows) } }
         socket.onStatus = { [sync] status in sync.socketLive = status == .live }
+        socket.onConfig = { [sync] data in sync.apply(config: data) }
         sync.onWake = { [socket] reason in if reason == "online" { socket.wake() } }
         cookieWatcher.onSessionChange = { [sync, socket] in
             sync.wake(reason: "signed in")
