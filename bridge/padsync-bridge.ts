@@ -373,14 +373,20 @@ const LECTERN_REPORT_MS = 10 * 60_000;
 async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
   let url: string | null = null;
   let sent: string | null | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   const send = () => {
+    clearTimeout(retry);
     const now = url;
     api.lectern(now).then(
       () => {
         if (sent !== now) log(now ? "lectern: padSync's Lecture tab can play from here" : "lectern: told padSync the lectures are offline");
         sent = now;
       },
-      (e: Error) => log(`lectern: could not tell padSync the address: ${e.message}`),
+      (e: Error) => {
+        log(`lectern: could not tell padSync the address: ${e.message}; trying again in 30s`);
+        // a deploy or a blip; without this the Lecture tab would wait for the next 10-minute report
+        if (now === url && !shutdown.signal.aborted) retry = setTimeout(send, 30_000);
+      },
     );
   };
   const stop = await startLectern({
@@ -393,6 +399,7 @@ async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
   const timer = setInterval(() => { if (url) send(); }, LECTERN_REPORT_MS);
   return () => {
     clearInterval(timer);
+    clearTimeout(retry);
     stop();
     if (url) {
       url = null;
