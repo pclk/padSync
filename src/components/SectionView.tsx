@@ -14,7 +14,7 @@ import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, ty
 
 import type { LassoAction } from "@/lib/lasso-settings";
 import { PdfBackground } from "./PdfBackground";
-import { Blocks, MarginColumn, SectionHeader } from "./SectionContent";
+import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
 import { CropFrame } from "./CropFrame";
 import { ResizeHandles } from "./ResizeHandles";
 
@@ -119,10 +119,20 @@ export const SectionView = memo(function SectionView(p: Props) {
     >
       {section.data.pdf && <PdfBackground page={section.data.pdf} zoom={p.zoom} />}
       {margin && <MarginColumn margin={margin} width={marginPx} />}
-      <div ref={contentRef} className="section-content absolute top-0 px-14 pt-8 pb-6" style={{ left: margin?.side === "left" ? marginPx : 0, right: margin && margin.side !== "left" ? marginPx : 0 }}>
-        {!section.data.pdf && <SectionHeader section={section} index={p.index} />}
-        <Blocks blocks={section.data.blocks} />
-      </div>
+      {section.data.html ? (
+        // A padSync HTML page: the page on the left, the pad (the rest of the section) on the right.
+        <>
+          <HtmlBackdrop html={section.data.html} />
+          <div ref={contentRef} className="section-content absolute left-0 top-0">
+            <HtmlColumn html={section.data.html} />
+          </div>
+        </>
+      ) : (
+        <div ref={contentRef} className="section-content absolute top-0 px-14 pt-8 pb-6" style={{ left: margin?.side === "left" ? marginPx : 0, right: margin && margin.side !== "left" ? marginPx : 0 }}>
+          {!section.data.pdf && <SectionHeader section={section} index={p.index} />}
+          <Blocks blocks={section.data.blocks} />
+        </div>
+      )}
 
       {/* Pictures sit under the ink, so they can be written on. */}
       {images.map((im) => (

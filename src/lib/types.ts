@@ -46,6 +46,18 @@ export interface FolderData {
 
 export type Template = "plain" | "dots" | "grid" | "lines";
 
+/** The page side of a padSync HTML page section (src/lib/html-page.ts). */
+export interface HtmlSide {
+  /** Sanitised HTML of the section's body. */
+  body: string;
+  /** The page's stylesheet (every <style>), shared by its sections, scoped on render. */
+  css: string;
+  /** The concept id from data-concept; how a regenerated page finds this section again. */
+  concept?: string;
+  /** The page's share of the section's width, 0.3–0.8 (default 0.5); the pad takes the rest. */
+  width?: number;
+}
+
 /** Stable lecture references supplied by the parent provenance integration. */
 export interface LectureSource {
   attachmentId: string;
@@ -72,6 +84,8 @@ export interface SectionData {
   objectives?: string[];
   /** A ruled column beside the content for handwritten annotations. */
   margin?: SectionMargin;
+  /** A padSync HTML page on the left, the pad on the right (html-page.ts). Blocks are empty then. */
+  html?: HtmlSide;
   minHeight: number;
   createdAt: number;
 }

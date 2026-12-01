@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CS1231S · Week 5 Reference (sample)</title>
+<meta name="padsync-doc" content="cs1231s/w05/reference">
+<meta name="padsync-width" content="0.5">
+<!--
+  A sample padSync HTML page (format: docs/html-pages.md). The quotations are placeholders written
+  for this sample, not real textbook text; a generated page quotes the course's own sources.
+-->
+<style>
+  :root {
+    --ink: #1f2937; --muted: #64748b; --rule: #e2e8f0;
+    --notes: #2563eb; --book: #7c3aed; --lecture: #0891b2; --ai: #b45309;
+  }
+  body { color: var(--ink); }
+  header.concept { display: flex; align-items: baseline; gap: 10px; border-bottom: 2px solid var(--rule); padding-bottom: 6px; margin-bottom: 14px; }
+  header.concept h2 { margin: 0; }
+  .cid { font: 600 13px/1 ui-monospace, monospace; color: var(--muted); background: #f1f5f9; border-radius: 4px; padding: 3px 6px; }
+  .prio { margin-left: auto; font-size: 13px; font-weight: 600; color: #b91c1c; }
+  .question { background: #fefce8; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 12px; font-size: 16px; }
+  .question b { color: #a16207; }
+  blockquote.src { margin: 14px 0; padding: 8px 14px; border-left: 4px solid var(--c, var(--notes)); background: color-mix(in srgb, var(--c, var(--notes)) 6%, white); border-radius: 0 8px 8px 0; color: var(--ink); }
+  blockquote.src cite { display: block; margin-top: 6px; font-size: 14px; font-style: normal; color: var(--c, var(--notes)); font-weight: 600; }
+  blockquote.notes { --c: var(--notes); }
+  blockquote.book { --c: var(--book); }
+  blockquote.lecture { --c: var(--lecture); }
+  aside.commentary { margin: 12px 0; padding: 8px 12px; border: 1px dashed var(--ai); border-radius: 8px; font-size: 16px; color: #78350f; }
+  aside.commentary::before { content: "AI commentary on the sources"; display: block; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ai); margin-bottom: 4px; }
+  figure { text-align: center; }
+  figcaption { font-size: 14px; color: var(--muted); }
+  .problem { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 14px; margin-top: 16px; }
+  .problem h3 { margin-top: 0; font-size: 16px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+</style>
+</head>
+<body>
+
+<section data-concept="C5.1" data-title="Equivalence relations">
+  <header class="concept"><h2>Equivalence relations</h2><span class="cid">C5.1</span><span class="prio">High priority</span></header>
+  <p class="question"><b>Your question:</b> why do we need all three properties — wouldn't symmetric and transitive imply reflexive?</p>
+
+  <blockquote class="src notes">
+    A relation <span data-math>R</span> on a set <span data-math>A</span> is an <em>equivalence relation</em> if it is reflexive, symmetric and transitive.
+    <cite>Lecture notes (sample source)</cite>
+  </blockquote>
+  <blockquote class="src book">
+    Think of an equivalence relation as a way of declaring when two elements are "the same for our purposes": every element is the same as itself, sameness goes both ways, and it chains.
+    <cite>Textbook (sample source)</cite>
+  </blockquote>
+
+  <div data-math="display">\forall x \in A,\; xRx \qquad xRy \Rightarrow yRx \qquad (xRy \land yRz) \Rightarrow xRz</div>
+
+  <aside class="commentary">The notes give the formal definition; the textbook gives the intuition. Your question is about the gap between them: symmetry and transitivity only give <span data-math>xRx</span> for an <span data-math>x</span> that is related to <em>something</em>.</aside>
+
+  <div class="problem">
+    <h3>Problem T4.2(a)</h3>
+    <p>Let <span data-math>R = \{(x, y) \in \mathbb{Z}^2 : 3 \mid x - y\}</span>. Prove that <span data-math>R</span> is an equivalence relation.</p>
+  </div>
+</section>
+
+<section data-concept="C5.2" data-title="Equivalence classes and partitions">
+  <header class="concept"><h2>Equivalence classes and partitions</h2><span class="cid">C5.2</span></header>
+
+  <blockquote class="src notes">
+    The equivalence class of <span data-math>a</span> is <span data-math>[a] = \{x \in A : xRa\}</span>. The distinct equivalence classes of <span data-math>R</span> form a partition of <span data-math>A</span>.
+    <cite>Lecture notes (sample source)</cite>
+  </blockquote>
+
+  <figure>
+    <svg viewBox="0 0 420 220" width="420" role="img" aria-label="The integers partitioned into three classes modulo 3">
+      <rect x="4" y="4" width="412" height="170" rx="16" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+      <line x1="141" y1="4" x2="141" y2="174" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 5"/>
+      <line x1="279" y1="4" x2="279" y2="174" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 5"/>
+      <g font-family="ui-sans-serif, system-ui" font-size="18" text-anchor="middle">
+        <text x="72" y="40" fill="#2563eb" font-weight="700">[0]</text>
+        <text x="72" y="80">…, −3, 0</text><text x="72" y="110">3, 6, …</text>
+        <text x="210" y="40" fill="#7c3aed" font-weight="700">[1]</text>
+        <text x="210" y="80">…, −2, 1</text><text x="210" y="110">4, 7, …</text>
+        <text x="348" y="40" fill="#0891b2" font-weight="700">[2]</text>
+        <text x="348" y="80">…, −1, 2</text><text x="348" y="110">5, 8, …</text>
+      </g>
+      <text x="210" y="206" font-family="ui-sans-serif, system-ui" font-size="15" fill="#64748b" text-anchor="middle">ℤ, cut into the classes of R from T4.2(a)</text>
+    </svg>
+    <figcaption>Every integer is in exactly one class: the classes cover ℤ and never overlap.</figcaption>
+  </figure>
+
+  <blockquote class="src lecture">
+    "So the classes are like boxes: every element goes in exactly one box, and two elements share a box exactly when they're related."
+    <cite>Lecture 9, 23:14 (sample transcript) · watch on the Mac</cite>
+  </blockquote>
+</section>
+
+<section data-concept="C5.3" data-title="Partial orders">
+  <header class="concept"><h2>Partial orders</h2><span class="cid">C5.3</span></header>
+  <blockquote class="src notes">
+    A relation is a <em>partial order</em> if it is reflexive, antisymmetric and transitive: if <span data-math>xRy</span> and <span data-math>yRx</span> then <span data-math>x = y</span>.
+    <cite>Lecture notes (sample source)</cite>
+  </blockquote>
+  <figure>
+    <svg viewBox="0 0 300 200" width="300" role="img" aria-label="Hasse diagram of the divisors of 12">
+      <g stroke="#475569" stroke-width="2">
+        <line x1="150" y1="180" x2="90" y2="130"/><line x1="150" y1="180" x2="210" y2="130"/>
+        <line x1="90" y1="130" x2="90" y2="75"/><line x1="90" y1="130" x2="210" y2="75"/>
+        <line x1="210" y1="130" x2="210" y2="75"/><line x1="90" y1="75" x2="150" y2="22"/><line x1="210" y1="75" x2="150" y2="22"/>
+      </g>
+      <g font-family="ui-sans-serif, system-ui" font-size="16" text-anchor="middle">
+        <circle cx="150" cy="180" r="15" fill="#fff" stroke="#475569" stroke-width="2"/><text x="150" y="186">1</text>
+        <circle cx="90" cy="130" r="15" fill="#fff" stroke="#475569" stroke-width="2"/><text x="90" y="136">2</text>
+        <circle cx="210" cy="130" r="15" fill="#fff" stroke="#475569" stroke-width="2"/><text x="210" y="136">3</text>
+        <circle cx="90" cy="75" r="15" fill="#fff" stroke="#475569" stroke-width="2"/><text x="90" y="81">4</text>
+        <circle cx="210" cy="75" r="15" fill="#fff" stroke="#475569" stroke-width="2"/><text x="210" y="81">6</text>
+        <circle cx="150" cy="22" r="15" fill="#fff" stroke="#475569" stroke-width="2"/><text x="150" y="28">12</text>
+      </g>
+    </svg>
+    <figcaption>Divisibility on the divisors of 12: a Hasse diagram.</figcaption>
+  </figure>
+  <aside class="commentary">Compare with C5.1: only one property changes (symmetric → antisymmetric), and the picture changes from boxes to a hierarchy.</aside>
+</section>
+
+</body>
+</html>

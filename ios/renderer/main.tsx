@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { Blocks, MarginColumn, SectionHeader } from "@/components/SectionContent";
+import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
 import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
 import { DEFAULT_CONTEXT, buildBundle, type BundleInput, type ContextOptions } from "@/lib/context";
 import { readView } from "@/lib/section-span";
@@ -15,6 +15,14 @@ const root = createRoot(document.getElementById("root")!);
 function Section({ section, index }: { section: SectionEntity; index: number }) {
   const margin = section.data.margin;
   const marginPx = margin ? Math.round(PAGE_WIDTH * (margin.width ?? 0.3)) : 0;
+  if (section.data.html)
+    return (
+      <section className="paper relative" style={{ width: PAGE_WIDTH, background: "transparent" }}>
+        <div id="content" className="section-content">
+          <HtmlColumn html={section.data.html} />
+        </div>
+      </section>
+    );
   return (
     <section className="paper relative" style={{ width: PAGE_WIDTH, background: "transparent" }}>
       {margin && <MarginColumn margin={margin} width={marginPx} />}

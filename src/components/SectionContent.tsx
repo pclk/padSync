@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
+import { htmlWidth, renderHtmlBody, scopeCss, type HtmlSide } from "@/lib/html-page";
 import { highlight, renderInline, renderMarkdown } from "@/lib/markdown";
-import { SPACE_PX, type Block, type SectionData, type SectionEntity } from "@/lib/types";
+import { PAGE_WIDTH, SPACE_PX, type Block, type SectionData, type SectionEntity } from "@/lib/types";
 import { StudyBlock } from "./StudyBlocks";
 
 // A section's printed content: header, study blocks and the annotation column. Shared by the
@@ -55,6 +56,26 @@ export function MarginColumn({ margin, width }: { margin: NonNullable<SectionDat
       ))}
     </aside>
   );
+}
+
+/** The width in page px of a section's HTML page side (the pad is the rest). */
+export const htmlPx = (html: HtmlSide) => Math.round(PAGE_WIDTH * htmlWidth(html));
+
+/** A padSync HTML page's side of a section: its sanitised HTML under its own scoped stylesheet. */
+export const HtmlColumn = memo(function HtmlColumn({ html }: { html: HtmlSide }) {
+  const css = useMemo(() => scopeCss(html.css), [html.css]);
+  const body = useMemo(() => renderHtmlBody(html.body), [html.body]);
+  return (
+    <div data-html-page className="html-page" style={{ width: htmlPx(html) }}>
+      {css && <style>{css}</style>}
+      <div dangerouslySetInnerHTML={{ __html: body }} />
+    </div>
+  );
+});
+
+/** The page side's white background and the line between it and the pad; purely visual. */
+export function HtmlBackdrop({ html }: { html: HtmlSide }) {
+  return <div aria-hidden data-html-backdrop className="pointer-events-none absolute inset-y-0 left-0 border-r border-slate-200 bg-white" style={{ width: htmlPx(html) }} />;
 }
 
 export const Blocks = memo(function Blocks({ blocks }: { blocks: Block[] }) {

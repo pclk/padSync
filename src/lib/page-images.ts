@@ -20,6 +20,15 @@ export function placeImage(width: number, height: number, x: number, y: number):
   return { x: Math.round(Math.min(Math.max(0, x - w / 2), PAGE_WIDTH - w)), y: Math.round(Math.max(0, y - h / 2)), w: Math.round(w), h: Math.round(h) };
 }
 
+/** Where a picture lassoed from a padSync HTML page goes: on the pad beside the page (which starts
+ *  at `padLeft`), level with what was taken, and no wider than the pad. Returns the picture sized
+ *  for `placeImage` and the centre to place it at. */
+export function besidePage<P extends { width: number; height: number }>(picture: P, padLeft: number, top: number, gap = 32) {
+  const w = Math.max(24, Math.min(PASTE_MAX_W, PAGE_WIDTH - padLeft - 2 * gap, picture.width / 2));
+  const h = (w * picture.height) / Math.max(1, picture.width);
+  return { picture: { ...picture, width: 2 * w, height: 2 * h }, x: padLeft + gap + w / 2, y: top + h / 2 };
+}
+
 /** The pictures a lasso picks: "touch" takes any it crosses or that holds it, "enclose" those
  *  whose centre it circles. */
 export function lassoImages(images: ImageEntity[], poly: number[][], mode: LassoMode): ImageEntity[] {

@@ -5,6 +5,7 @@ import { nanoid } from 'nanoid';
 import { cachePdf, pdfEngine } from '@/lib/pdf';
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/pdf-meta';
 import { createNotebook } from '@/lib/store';
+import { isHtmlFile, parseHtmlPage } from '@/lib/html-page';
 import { openNotebookNative } from '@/lib/native';
 import { Icon } from './Icons';
 async function api(body: unknown, signal?: AbortSignal) {
@@ -31,6 +32,7 @@ export default function PdfImport({ folderId, ref }: { folderId?: string; ref?: 
   useEffect(() => { const update = () => setOffline(!navigator.onLine); update(); window.addEventListener('online',update); window.addEventListener('offline',update); return () => { window.removeEventListener('online',update); window.removeEventListener('offline',update); cancel.current?.abort(); }; },[]);
   /** Imports one PDF as a notebook and returns its id. `say` prefixes progress with the file's place in the queue. */
   async function importOne(file: File, signal: AbortSignal, say: (s: string) => void, into: string) {
+    if (isHtmlFile(file)) return importPage(file, say, into);
     let remoteId = '', committed = false;
     try {
       if (file.size > MAX_PDF_BYTES || !pdfSignature(new Uint8Array(await file.slice(0,5).arrayBuffer()))) throw new Error('Choose a PDF up to 100 MiB.');
@@ -68,6 +70,13 @@ export default function PdfImport({ folderId, ref }: { folderId?: string; ref?: 
       committed = true; return notebookId;
     } finally { if (remoteId && !committed) await api({ action: 'abort', id: remoteId }).catch(() => {}); }
   }
+  /** A padSync HTML page (src/lib/html-page.ts): one section per concept, the page beside the pad. */
+  async function importPage(file: File, say: (s: string) => void, into: string) {
+    say('Reading page…');
+    const page = parseHtmlPage(await file.text(), file.name);
+    say('Saving notebook…');
+    return createNotebook(page.title, page.sections, page.warnings.join(' ') || undefined, undefined, undefined, into || undefined);
+  }
   useImperativeHandle(ref, () => ({ importFiles: (files, into) => void run(files, into) }));
   async function run(list?: FileList | File[] | null, into = folderId ?? '') {
     const files = Array.from(list ?? []);
@@ -97,15 +106,15 @@ export default function PdfImport({ folderId, ref }: { folderId?: string; ref?: 
     onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}>
     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-xl text-rose-600"><Icon name="file" /></span>
     <div className="min-w-0 flex-1 basis-56">
-      <p className="font-medium text-slate-900">Import PDFs</p>
-      <p className="text-sm text-slate-500">Drop one or more PDFs here; each becomes a notebook, one page per section. Up to 100 MiB each.</p>
+      <p className="font-medium text-slate-900">Import PDFs or pages</p>
+      <p className="text-sm text-slate-500">Drop one or more PDFs here; each becomes a notebook, one page per section. Up to 100 MiB each. A padSync HTML page (.html) becomes a notebook with the page beside the pad.</p>
     </div>
     <label className="ml-auto flex items-center gap-2 text-sm text-slate-600" title="The PDF stays on this device and is not uploaded">
       <input type="checkbox" checked={local} disabled={busy} onChange={e => setLocal(e.target.checked)} /> Local only
     </label>
     <label className={`btn btn-secondary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
-      <Icon name="upload" />Choose PDFs
-      <input aria-label="Import PDFs" type="file" accept="application/pdf,.pdf" multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
+      <Icon name="upload" />Choose files
+      <input aria-label="Import PDFs or pages" type="file" accept="application/pdf,.pdf,text/html,.html,.htm" multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
     </label>
     {(busy || status || offline) && <div className="w-full space-y-2 border-t border-slate-100 pt-3">
       {offline && <p className="text-sm text-amber-700">Offline — local import is available.</p>}

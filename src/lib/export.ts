@@ -3,6 +3,7 @@ import { strokeBox, unionBox } from "@/ink/geometry";
 import { paintStrokes } from "@/ink/render";
 import { studyBlockMarkdown } from "./blocks";
 import { db } from "./db";
+import { htmlText } from "./html-page";
 import { liveChildren } from "./store";
 import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxEntity } from "./types";
 
@@ -65,6 +66,7 @@ export async function sectionSource(section: SectionEntity, includeSolution = fa
   const head = [d.title, d.marks != null ? `[${d.marks} marks]` : null].filter(Boolean).join(" ");
   if (d.pdf) lines.push(`PDF: ${d.pdf.name}, page ${d.pdf.page}`, d.pdf.text);
   if (head) lines.push(`## ${head}`);
+  if (d.html) lines.push(htmlText(d.html.body));
   for (const b of d.blocks) {
     if (b.type === "markdown") lines.push(b.text);
     else if (b.type === "code") lines.push("```" + (b.language ?? "") + "\n" + b.code + "\n```");

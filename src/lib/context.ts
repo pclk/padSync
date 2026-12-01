@@ -1,5 +1,6 @@
 import { maskAnswers, studyBlockMarkdown } from "./blocks";
 import { viewNote, type ScreenView } from "./section-span";
+import { htmlText } from "./html-page";
 import { SCHEMA_VERSION, type Block, type SectionData } from "./types";
 import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, fileBytes, type BundleMime } from "./bundle";
 
@@ -269,6 +270,7 @@ function notebookText(input: BundleInput, picked: SectionInput[], o: ContextOpti
     const d = s.data;
     md.push(sectionHeading(i, d));
     if (d.pdf) md.push(`PDF: ${d.pdf.name} · page ${d.pdf.page}`, d.pdf.text);
+    if (d.html) md.push(`_The page on the left${d.html.concept ? ` (concept ${d.html.concept})` : ""}; my writing is on the pad to its right._`, htmlText(d.html.body));
     const meta = [`id: ${s.id}`, d.tags?.length ? `tags: ${d.tags.join(", ")}` : null, d.timeLimitMinutes ? `time limit: ${d.timeLimitMinutes} min` : null].filter(Boolean);
     md.push(`<!-- ${meta.join(" · ")} -->`);
     const render = renderPath(i, d.title);

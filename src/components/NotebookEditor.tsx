@@ -33,7 +33,8 @@ import { LassoCircle } from "./LassoCircle";
 import { DEFAULT_RAIL, normalizeRail, railFloats, railThickness, type RailLayout } from "@/lib/rail-layout";
 import { Icon } from "./Icons";
 import { viewFromRects } from "@/lib/section-span";
-import { encodeImage } from "@/lib/page-images";
+import { besidePage, encodeImage } from "@/lib/page-images";
+import { htmlPx } from "./SectionContent";
 import { cropPng } from "@/lib/ask-bundle";
 import type { LassoAction } from "@/lib/lasso-settings";
 
@@ -760,6 +761,14 @@ function Editor({ notebookId }: { notebookId: string }) {
         void png.then(encodeImage).then((pic) => {
           if (!pic) return note("That area is too large to copy");
           controller.setSelection(null);
+          // Taken from a padSync HTML page: it goes straight onto the pad beside it, to annotate.
+          const html = section.data.html;
+          const sec = controller.sectionById(section.id);
+          if (html && sec && box.minX < htmlPx(html)) {
+            const at = besidePage(pic, htmlPx(html), box.minY);
+            void controller.pasteImage(sec, at.x, at.y, at.picture);
+            return note("Pasted beside the page");
+          }
           setPasting(pic);
         });
       }

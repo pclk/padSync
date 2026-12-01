@@ -27,7 +27,8 @@ export const CALLOUTS: Record<string, string> = {
 const COLOR_MACROS = Object.fromEntries(MD_COLORS.map((c) => [`\\${c}`, `\\htmlClass{md-c-${c}}{#1}`]));
 const trustColour = (ctx: { command: string; class?: string }) => ctx.command === "\\htmlClass" && /^md-c-[a-z]+$/.test(ctx.class ?? "");
 
-function tex(src: string, displayMode: boolean) {
+/** LaTeX to KaTeX HTML, with the same colour macros as Markdown (also used by padSync HTML pages). */
+export function tex(src: string, displayMode: boolean) {
   return katex.renderToString(src, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...COLOR_MACROS } });
 }
 
