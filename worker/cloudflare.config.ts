@@ -19,6 +19,8 @@ export default defineConfig({
       SYNC: bindings.durableObject({ worker: "padsync-sync", exportName: "SyncRoom" }),
       // Shared with Vercel, which signs tickets and its own calls with it (src/server/auth.ts).
       SYNC_SECRET: bindings.secret(),
+      // Signs the padsync_session cookie (src/api/router.ts) and the PDF part and download URLs (src/api/files.ts).
+      SESSION_SECRET: bindings.secret(),
       ALLOWED_GITHUB_LOGIN: bindings.text("pclk"),
       // The frontend (npm run build:static → ../out).
       ASSETS: bindings.assets(),
