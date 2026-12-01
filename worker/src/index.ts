@@ -36,7 +36,7 @@ export default {
     if (url.pathname === "/health") return json({ ok: true });
     // The app's API (worker/src/api), and the static frontend for everything else that isn't sync.
     if (url.pathname.startsWith("/api/")) return handleApi(req, env, exec);
-    const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/internal/notebooks", "/internal/jobs"];
+    const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/admin/op", "/internal/notebooks", "/internal/jobs"];
     if (env.ASSETS && !syncPaths.includes(url.pathname)) return env.ASSETS.fetch(req);
     if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);
 
@@ -49,7 +49,7 @@ export default {
     if (!login) return json({ error: "unauthorized" }, 401);
 
     const route = `${req.method} ${url.pathname}`;
-    const known = upgrade ? url.pathname === "/ws" || url.pathname === "/bridge" : ["POST /sync", "POST /admin/import", "GET /admin/verify", "POST /internal/notebooks", "POST /internal/jobs"].includes(route);
+    const known = upgrade ? url.pathname === "/ws" || url.pathname === "/bridge" : ["POST /sync", "POST /admin/import", "GET /admin/verify", "POST /internal/notebooks", "POST /internal/jobs", "POST /admin/op"].includes(route);
     if (!known) return json({ error: "not found" }, 404);
     // One room per user, placed in Asia-Pacific when it is first created (the devices are in Singapore).
     const room = env.SYNC.get(env.SYNC.idFromName(login), { locationHint: "apac" });
@@ -110,6 +110,12 @@ export class SyncRoom extends DurableObject<Env> {
       }
       case "/admin/verify":
         return json(await this.store.verify());
+      // Any area op, for scripts holding a server token (worker/scripts/migrate-from-neon.mjs).
+      case "/admin/op": {
+        const { area, op, args } = (body ?? {}) as { area?: string; op?: string; args?: unknown };
+        if (!area || !op) return json({ error: "area and op are required" }, 400);
+        try { return json(await this.op(area, op, args)); } catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
       case "/internal/jobs": {
         const frame = JSON.stringify({ t: "jobs" });
         const bridges = this.ctx.getWebSockets(BRIDGE);

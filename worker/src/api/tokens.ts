@@ -81,6 +81,17 @@ export const tokens: Area = {
       }
       return toToken(row);
     },
+    /** Rows copied from Postgres (worker/scripts/migrate-from-neon.mjs), which stays the source until the cutover, so
+     *  a row already here is overwritten. Ids and hashes are kept, so tokens keep working. */
+    importRows(room: RoomContext, a: { rows: Record<string, string | number | null>[] }) {
+      for (const r of a.rows) room.sql.exec(
+        `insert into device_tokens (id, name, token_hash, hint, created_by, created_at, last_used_at, last_seen_info, revoked_at, catalog, catalog_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name, last_used_at = excluded.last_used_at,
+           last_seen_info = excluded.last_seen_info, revoked_at = excluded.revoked_at, catalog = excluded.catalog, catalog_at = excluded.catalog_at`,
+        r.id, r.name, r.token_hash, r.hint, r.created_by, r.created_at, r.last_used_at, r.last_seen_info, r.revoked_at, r.catalog, r.catalog_at,
+      );
+      return room.sql.exec<{ n: number }>("select count(*) as n from device_tokens").toArray()[0].n;
+    },
     /** When any active token was last used: the bridge counts as online if this is recent. */
     lastActivity(room: RoomContext) {
       return iso(room.sql.exec<{ at: number | null }>("select max(last_used_at) as at from device_tokens where revoked_at is null").toArray()[0]?.at ?? null);

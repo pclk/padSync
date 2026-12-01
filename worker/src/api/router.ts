@@ -12,12 +12,14 @@ export const SESSION_COOKIE = "padsync_session";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 interface Compiled { route: Route; method: string; parts: string[] }
-const compiled: Compiled[] = AREAS.flatMap(area => (area.routes ?? []).map(route => ({ route, method: route.method, parts: route.path.split("/").filter(Boolean) })));
+// Built on first use: areas import helpers from this module, so AREAS isn't ready at load time.
+let compiled: Compiled[] | undefined;
+const routes = () => (compiled ??= AREAS.flatMap(area => (area.routes ?? []).map(route => ({ route, method: route.method, parts: route.path.split("/").filter(Boolean) }))));
 
 function match(method: string, pathname: string): { route: Route; params: Record<string, string> } | "method" | null {
   const segs = pathname.split("/").filter(Boolean);
   let wrongMethod = false;
-  for (const c of compiled) {
+  for (const c of routes()) {
     if (c.parts.length !== segs.length) continue;
     const params: Record<string, string> = {};
     if (!c.parts.every((p, i) => (p.startsWith(":") ? ((params[p.slice(1)] = decodeURIComponent(segs[i])), true) : p === segs[i]))) continue;
