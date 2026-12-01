@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAX_OUTPUT, STALE_AFTER_MS } from "../worker/src/api/jobs";
-import { MAX_BUNDLE_BYTES } from "../src/lib/bundle";
+import { MAX_IMAGE, MAX_OUTPUT, MAX_RESULT_BYTES, MAX_RESULT_FILES, MAX_THINKING, ROW_BYTES, STALE_AFTER_MS } from "../worker/src/api/jobs";
+import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES } from "../src/lib/bundle";
 import { PART_CHARS } from "../src/lib/uploads";
 import { testRoom, type TestRoom } from "./helpers/room";
 import { PNG_DATA_URL, age, bridgeToken, call, type Json } from "./helpers/room-api";
@@ -363,5 +363,32 @@ describe("device stamps", () => {
     expect((await call(t, "POST", "/api/jobs/job_nope/trace", { trace: { "client.x": 1 } })).status).toBe(404);
     const trace = JSON.parse(t.room.sql.exec<{ trace: string }>("select trace from jobs where id = ?", id).toArray()[0].trace);
     expect(trace).toEqual({ "client.response": 5, "client.clock_offset": -400, "client.done_seen": 12 });
+  });
+});
+
+describe("row size", () => {
+  // Per file in the stored JSON besides its payload: the longest path, a mime, the keys.
+  const FILE_OVERHEAD = 164 + 80 + 40;
+
+  it("the caps keep every job's row under SQLite's limit, at its largest", () => {
+    // While it runs and its output, thinking and error grow: code points of up to 4 bytes, UTF-16 units of up to 3.
+    const growth = 4 * (MAX_OUTPUT + MAX_THINKING) + 3 * 4000;
+    const small = 3 * 4000 + 20_000; // question, options, trace, ids and times
+    const ask = MAX_BUNDLE_BYTES + MAX_BUNDLE_FILES * FILE_OVERHEAD + MAX_IMAGE + 3 * 100_000 + growth + small;
+    // A done chat turn keeps its files for replay beside what came back; its context and attachment list are bounded.
+    const chat = MAX_BUNDLE_BYTES + MAX_BUNDLE_FILES * FILE_OVERHEAD + MAX_RESULT_BYTES + MAX_RESULT_FILES * FILE_OVERHEAD
+      + growth + small + 2000 * 110 + 500 + 84 * FILE_OVERHEAD + 20 * FILE_OVERHEAD;
+    expect(ask).toBeLessThan(ROW_BYTES);
+    expect(chat).toBeLessThan(ROW_BYTES);
+  });
+
+  it("counts files as stored bytes, so multi-byte or escaped text can't pass as short", async () => {
+    // Under the cap in characters, over it in UTF-8: each of these is 3 bytes.
+    const wide = "中".repeat(Math.ceil(MAX_BUNDLE_BYTES / 3) + 10);
+    expect(wide.length).toBeLessThan(MAX_BUNDLE_BYTES);
+    expect((await ask({ files: [{ path: "notes.md", mime: "text/markdown", text: wide }] })).status).toBe(400);
+    // Newlines double when escaped.
+    expect((await ask({ files: [{ path: "notes.md", mime: "text/markdown", text: "\n".repeat(MAX_BUNDLE_BYTES / 2 + 10) }] })).status).toBe(400);
+    expect((await ask({ files: [{ path: "notes.md", mime: "text/markdown", text: "中".repeat(1000) }] })).status).toBe(201);
   });
 });

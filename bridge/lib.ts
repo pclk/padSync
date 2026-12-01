@@ -320,7 +320,8 @@ export async function collectOutFiles(outDir: string): Promise<CollectedFiles> {
           continue;
         }
       }
-      const size = (file.text?.length ?? 0) + (file.base64?.length ?? 0);
+      // As padSync counts it (src/lib/bundle.ts fileBytes): base64 length, or the text's UTF-8 length as JSON.
+      const size = file.base64 != null ? file.base64.length : Buffer.byteLength(JSON.stringify(file.text));
       if (total + size > MAX_RESULT_BYTES) {
         skipped.push(`${path} (over the ${MAX_RESULT_BYTES / 1_000_000} MB total)`);
         continue;

@@ -4,7 +4,7 @@ import type { ThreadSummary, Turn } from "../../../src/lib/chat-types";
 import { MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, type UploadSpec } from "../../../src/lib/uploads";
 import type { SqlValue } from "../core";
 import {
-  ACTIVE, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
+  ACTIVE, ACTIVE_SQL, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
   traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
 } from "./jobs";
 import { error, json, type Area, type RoomContext } from "./types";
@@ -28,8 +28,8 @@ export const patchSchema = z
 
 const contextSchema = z.object({
   scope: z.enum(["none", "section", "sections", "selection", "notebook"]),
-  sectionIds: z.array(z.string()),
-  label: z.string(),
+  sectionIds: z.array(z.string().max(100)).max(2000),
+  label: z.string().max(500),
   bytes: z.number().nonnegative(),
   tokens: z.number().nonnegative(),
 });
@@ -152,10 +152,10 @@ function getTurns(room: RoomContext, threadId: string, since?: number, from = ""
   });
 }
 
-/** Active jobs keep operational inputs; only the latest turn keeps a replay copy. */
+/** Only the latest turn keeps a replay copy. A turn still waiting or running keeps its files: the bridge reads them from chat_files. */
 function pruneReplay(room: RoomContext, threadId: string, deleted = false) {
   const older = `select id from jobs where thread_id = ? and (? or turn < (select max(turn) from jobs where thread_id = ?))`;
-  room.sql.exec(`update jobs set chat_files = null where chat_files is not null and id in (${older})`, threadId, deleted ? 1 : 0, threadId);
+  room.sql.exec(`update jobs set chat_files = null where chat_files is not null and status not in ${ACTIVE_SQL} and id in (${older})`, threadId, deleted ? 1 : 0, threadId);
   room.sql.exec(`delete from chat_input_parts where job_id in (${older})`, threadId, deleted ? 1 : 0, threadId);
   if (deleted) room.sql.exec("delete from job_inputs where job_id in (select id from jobs where thread_id = ?)", threadId);
 }
@@ -195,7 +195,8 @@ function createTurn(room: RoomContext, threadId: string, input: TurnInput, expec
     const files = JSON.stringify(input.files);
     insertJob(room, {
       id: jobId, kind: "chat", threadId, turn, notebookId: t.notebook_id, sectionId: null, agent: t.agent, question: input.question,
-      options: input.options ? JSON.stringify(input.options) : t.options, files, chatFiles: files, uploads: JSON.stringify(input.uploads),
+      // One copy of the files, in chat_files: it is both what the bridge gets and the replay copy.
+      options: input.options ? JSON.stringify(input.options) : t.options, files: null, chatFiles: files, uploads: JSON.stringify(input.uploads),
       status: input.uploads.length ? "uploading" : "queued", chatContext: JSON.stringify(input.context ?? null), attachments: JSON.stringify(meta),
       trace: JSON.stringify({ ...(input.trace ?? {}), "server.received": receivedAt, "server.created": now }),
     });
@@ -243,7 +244,7 @@ export const chat: Area = {
        last_message_at integer, deleted_at integer, next_turn integer not null default 0)`,
     `create index if not exists chat_threads_list_idx on chat_threads(deleted_at, archived, last_message_at desc)`,
     // Housekeeping, as Postgres ran it on cold starts: replay bytes only for the latest turn of a live thread.
-    `update jobs set chat_files = null where thread_id is not null and chat_files is not null and
+    `update jobs set chat_files = null where thread_id is not null and chat_files is not null and status not in ${ACTIVE_SQL} and
        (not exists (select 1 from chat_threads t where t.id = jobs.thread_id and deleted_at is null)
         or turn < (select max(turn) from jobs j where j.thread_id = jobs.thread_id))`,
     `delete from chat_input_parts where not exists (

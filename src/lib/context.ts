@@ -1,7 +1,7 @@
 import { maskAnswers, studyBlockMarkdown } from "./blocks";
 import { viewNote, type ScreenView } from "./section-span";
 import { SCHEMA_VERSION, type Block, type SectionData } from "./types";
-import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, type BundleMime } from "./bundle";
+import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, fileBytes, type BundleMime } from "./bundle";
 
 // What "Ask AI" sends: a small folder of files (the bundle) that the Mac bridge writes into the
 // job's temp dir. Nothing here touches the DOM or the database, so the preview, the send and the
@@ -176,11 +176,6 @@ export function renderPath(index: number, title: string | undefined) {
   return `renders/${String(index + 1).padStart(2, "0")}-${slug(title)}.png`;
 }
 
-const utf8 = new TextEncoder();
-/** Payload cost of a file as it travels in the job JSON. */
-export function fileBytes(f: BundleFile) {
-  return f.base64 != null ? f.base64.length : utf8.encode(JSON.stringify(f.text ?? "")).length;
-}
 
 export function imageTokens(r: Pick<Raster, "width" | "height">) {
   return Math.min(1600, Math.ceil((r.width * r.height) / 750));

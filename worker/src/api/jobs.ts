@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BUNDLE_MIMES, BUNDLE_PATH_RE, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, isBinaryMime } from "../../../src/lib/bundle";
+import { BUNDLE_MIMES, BUNDLE_PATH_RE, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, fileBytes, isBinaryMime } from "../../../src/lib/bundle";
 import { MAX_FILE_CHARS, MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, PART_CHARS, partLength, partsFor, type UploadSpec } from "../../../src/lib/uploads";
 import { base64url } from "../auth";
 import type { SqlValue } from "../core";
@@ -26,9 +26,15 @@ export type JobKind = (typeof JOB_KINDS)[number];
 export const STALE_AFTER_MS = 600_000;
 export const MAX_OUTPUT = 200_000;
 export const MAX_THINKING = 100_000;
-const MAX_IMAGE = 3_000_000;
+export const MAX_IMAGE = 3_000_000;
 // Only the bridge reads image, context and files, and only while running, so all are dropped when a job
 // finishes or is cancelled.
+//
+// A job is one row, and the room's SQLite refuses a row over 8 MB. These caps keep the largest row
+// under ROW_BYTES: while it runs, an ask job's files, image and context plus the most its output,
+// thinking and error can grow to (code points of up to 4 bytes); once done, a chat turn's replay
+// copy of its files plus the returned files. tests/worker-api-jobs.test.ts adds them up.
+export const ROW_BYTES = 8_000_000;
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
 
@@ -48,8 +54,6 @@ export type JobOptions = z.infer<typeof jobOptionsSchema>;
 export const MAX_RESULT_FILES = 20;
 export const MAX_RESULT_BYTES = 2_000_000;
 
-const fileSize = (f: { text?: string; base64?: string }) => (f.text?.length ?? 0) + (f.base64?.length ?? 0);
-
 export const jobFileSchema = z
   .object({
     path: z.string().regex(BUNDLE_PATH_RE, "path: letters, digits, . _ - and one folder; no leading dot"),
@@ -66,7 +70,7 @@ const fileList = (maxFiles: number, maxBytes: number) =>
     .array(jobFileSchema)
     .max(maxFiles)
     .refine((fs) => new Set(fs.map((f) => f.path.toLowerCase())).size === fs.length, "file paths must be unique")
-    .refine((fs) => fs.reduce((n, f) => n + fileSize(f), 0) <= maxBytes, `files may total at most ${maxBytes} characters`);
+    .refine((fs) => fs.reduce((n, f) => n + fileBytes(f), 0) <= maxBytes, `files may total at most ${maxBytes} bytes`);
 
 export const jobFilesSchema = fileList(MAX_BUNDLE_FILES, MAX_BUNDLE_BYTES);
 export const resultFilesSchema = fileList(MAX_RESULT_FILES, MAX_RESULT_BYTES);
@@ -194,6 +198,7 @@ export const cpLeft = (s: string, n: number) => (s.length <= n ? s : cpSlice(s, 
 export const randomId = (prefix: string, bytes: number) => prefix + base64url(crypto.getRandomValues(new Uint8Array(bytes)));
 
 export const ACTIVE = ["uploading", "queued", "running"] as const;
+export const ACTIVE_SQL = `(${ACTIVE.map((s) => `'${s}'`).join(", ")})`;
 /** A voice message the bridge still has to transcribe (src/lib/context.ts VOICE_PATH_RE). */
 const NEEDS_TRANSCRIPT = (j: string) =>
   `(${j}.transcribed = 0 and exists (select 1 from json_each(coalesce(${j}.attachments, '[]')) a where json_extract(a.value, '$.path') glob 'voice-message.*'))`;
@@ -230,7 +235,7 @@ function toJob(r: JobRow, withContent = false): Job {
     updatedAt: iso(r.updated_at)!,
     finishedAt: iso(r.finished_at),
     uploads: parse(r.uploads, []),
-    resultFiles: parse<JobFile[]>(r.result_files, []).map((f) => ({ path: f.path, mime: f.mime, size: fileSize(f), ...(withContent ? (f.base64 !== undefined ? { base64: f.base64 } : { text: f.text }) : {}) })),
+    resultFiles: parse<JobFile[]>(r.result_files, []).map((f) => ({ path: f.path, mime: f.mime, size: (f.text ?? f.base64 ?? "").length, ...(withContent ? (f.base64 !== undefined ? { base64: f.base64 } : { text: f.text }) : {}) })),
   };
 }
 
@@ -368,7 +373,8 @@ export const jobs: Area = {
       );
       const r = one(room, pick.id);
       chatHint(room, r.thread_id);
-      const job: ClaimedJob = { ...toJob(r), context: r.context ?? "", image: r.image ?? null, files: parse(r.files, []) };
+      // A chat turn's files live once, in chat_files (worker/src/api/chat.ts createTurn).
+      const job: ClaimedJob = { ...toJob(r), context: r.context ?? "", image: r.image ?? null, files: parse(r.files ?? (r.kind === "chat" ? r.chat_files : null), []) };
       if (r.kind !== "chat" || !r.thread_id) return job;
       // A chat turn also carries the thread's agent session and its earlier answers.
       const thread = room.sql.exec<{ agent: string; agent_session: string | null }>("select agent, agent_session from chat_threads where id = ?", r.thread_id).toArray()[0];

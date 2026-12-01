@@ -257,7 +257,10 @@ describe("regenerate, fork and edit", () => {
 
   it("three turns keep only the latest replay data; deleting drops all of it", async () => {
     const th = await newThread();
-    for (let i = 0; i < 3; i++) await send(th.id, { question: "read", files: [{ path: "x.md", mime: "text/markdown", text: "bundle" }] });
+    for (let i = 0; i < 3; i++) {
+      await send(th.id, { question: "read", files: [{ path: "x.md", mime: "text/markdown", text: "bundle" }] });
+      if (i < 2) await update((await claim()).id, { status: "done", output: "ok" });
+    }
     expect(row("select turn from jobs where thread_id = ? and chat_files is not null order by turn", th.id)).toEqual([{ turn: 3 }]);
     await call(t, "DELETE", `/api/chat/threads/${th.id}`);
     expect(row("select id from jobs where chat_files is not null")).toEqual([]);
@@ -273,6 +276,8 @@ describe("regenerate, fork and edit", () => {
     expect(first).toMatchObject({ question: "edited", attachments: [{ path: "x.md" }] });
     expect((await call(t, "POST", `/api/chat/threads/${th.id}/turns/1/edit`, { question: "" })).status).toBe(400);
     expect((await call(t, "POST", `/api/chat/threads/${th.id}/turns/9/edit`, { question: "x" })).status).toBe(404);
+    // Turn 1 still waits, so it keeps its inputs; once answered, a newer turn drops them.
+    for (let j = await claim(); j; j = await claim()) await update(j.id, { status: "done", output: "ok" });
     await send(th.id);
     const again = await edit("again");
     expect(again.status).toBe(409);
@@ -371,5 +376,29 @@ describe("realtime hints", () => {
     t.sent.bridges.length = 0;
     await send(th.id, { uploads: [{ path: "x.pdf", mime: "application/pdf", size: 4, parts: 1 }] });
     expect(t.sent.bridges).toEqual([]);
+  });
+});
+
+describe("stored once", () => {
+  const file = { path: "notes.md", mime: "text/markdown", text: "# Notes" };
+
+  it("a turn keeps its files in one column, and the bridge still gets them", async () => {
+    const th = await newThread();
+    const job = await turnOf(th.id, { files: [file] });
+    expect(row("select files, chat_files from jobs where id = ?", job.jobId)[0]).toEqual({ files: null, chat_files: JSON.stringify([file]) });
+    expect((await claim()).files).toEqual([file]);
+  });
+
+  it("a newer turn leaves an older one's files while it still waits or runs", async () => {
+    const th = await newThread();
+    const first = await turnOf(th.id, { files: [file] });
+    await turnOf(th.id, { question: "next" });
+    expect(row<{ f: string | null }>("select chat_files as f from jobs where id = ?", first.jobId)[0].f).not.toBeNull();
+    const claimed = await claim();
+    expect(claimed.id).toBe(first.jobId);
+    expect(claimed.files).toEqual([file]);
+    await update(first.jobId, { status: "done", output: "ok" });
+    await turnOf(th.id, { question: "third" });
+    expect(row<{ f: string | null }>("select chat_files as f from jobs where id = ?", first.jobId)[0].f).toBeNull();
   });
 });
