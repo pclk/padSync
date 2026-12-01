@@ -36,6 +36,8 @@ export default {
     if (url.pathname === "/health") return json({ ok: true });
     // The app's API (worker/src/api), and the static frontend for everything else that isn't sync.
     if (url.pathname.startsWith("/api/")) return handleApi(req, env, exec);
+    // AI import (and the prompt page before it) was removed; old links land in the library.
+    if (url.pathname === "/import" || url.pathname === "/prompt") return Response.redirect(new URL("/", url).href, 307);
     const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/internal/notebooks", "/internal/jobs"];
     if (env.ASSETS && !syncPaths.includes(url.pathname)) return env.ASSETS.fetch(req);
     if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);

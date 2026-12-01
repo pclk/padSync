@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import { readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+// `npm run build:static` (PADSYNC_STATIC=1) exports the frontend to out/ for the Cloudflare Worker's
+// static assets (worker/cloudflare.config.ts). Only .tsx files count as routes there, so the
+// route handlers under src/app/api (route.ts, served by Vercel until the cutover) stay out of it.
+// Export can't do partial prerendering, and every page is a client-only shell (ClientOnly), so
+// cacheComponents and partialPrefetching are off there.
+const STATIC = process.env.PADSYNC_STATIC === "1";
+
 const nextConfig: NextConfig = {
+  ...(STATIC ? { output: "export", pageExtensions: ["tsx"] } : {}),
   compiler: {
     async runAfterProductionCompile({ distDir, projectDir }) {
       // ClientOnly loads each screen dynamically. Its HTML alone cannot boot offline.
@@ -19,12 +27,13 @@ const nextConfig: NextConfig = {
       await writeFile(path.join(projectDir, "public/sw-assets.js"), `self.padSyncBuild = ${JSON.stringify(manifest)};\n`);
     },
   },
-  cacheComponents: true,
-  // AI import (and the prompt page before it) was removed; old links land in the library.
-  async redirects() {
+  cacheComponents: !STATIC,
+  // AI import (and the prompt page before it) was removed; old links land in the library. A static
+  // export has no redirects: the Worker sends these (worker/src/index.ts).
+  ...(STATIC ? {} : { async redirects() {
     return [{ source: "/import", destination: "/", permanent: false }, { source: "/prompt", destination: "/", permanent: false }];
-  },
-  partialPrefetching: true,
+  } }),
+  partialPrefetching: !STATIC,
   turbopack: {
     rules: {
       "*.css": {

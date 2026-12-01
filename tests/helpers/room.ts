@@ -7,6 +7,10 @@ import type { Sql, SqlValue } from "../../worker/src/core";
 // The Worker's API in-process: the real router and areas, with the room's SQLite on node:sqlite and
 // its RPC replaced by a direct call. Ops get structured-cloned arguments and results, as over RPC.
 
+/** A Response whose json() is loosely typed (the Workers types make it unknown), for brief assertions. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type TestResponse = Omit<Response, "json"> & { json<T = any>(): Promise<T> };
+
 export interface TestRoom {
   env: Env;
   room: RoomContext;
@@ -15,7 +19,7 @@ export interface TestRoom {
   /** Background work routes queued with ctx.waitUntil. */
   pending: Promise<unknown>[];
   /** A request through handleApi; `as: "session"` adds a valid session cookie. */
-  fetch(path: string, init?: RequestInit & { as?: "session" | "none"; bearer?: string }): Promise<Response>;
+  fetch(path: string, init?: RequestInit & { as?: "session" | "none"; bearer?: string }): Promise<TestResponse>;
   /** Calls one op directly, as a route's ctx.room does. */
   op<T = unknown>(area: string, name: string, args?: unknown): Promise<T>;
   /** Moves the room's clock (ops read room.now()). */

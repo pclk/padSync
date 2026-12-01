@@ -1,7 +1,9 @@
 import { bindings, defineConfig, exports } from "cf/config";
 
 // padSync's sync server: one Worker in front of one SyncRoom Durable Object per user
-// (src/index.ts). Deploy with `cf deploy` from this folder.
+// (src/index.ts). Deploy with `cf deploy` from this folder, after `npm run build:static` at the
+// repo root: the static frontend in ../out is the Vite build's public directory (vite.config.ts),
+// so it ships as the Worker's static assets.
 export default defineConfig({
   accountId: "33424dd5cb8d12734dcabbf9e7476d2b",
   worker: {
@@ -18,8 +20,20 @@ export default defineConfig({
       // Shared with Vercel, which signs tickets and its own calls with it (src/server/auth.ts).
       SYNC_SECRET: bindings.secret(),
       ALLOWED_GITHUB_LOGIN: bindings.text("pclk"),
+      // The frontend (npm run build:static → ../out).
+      ASSETS: bindings.assets(),
+      // Notebook PDFs (src/api/files.ts).
+      FILES: bindings.r2({ name: "padsync-files" }),
       // Local development pages may open sockets too.
       ALLOWED_ORIGINS: bindings.text("http://localhost:3000"),
+    },
+    // The frontend is static files. The Worker runs first only for the API, the sync and admin
+    // paths, and the old pages that redirect to / (src/index.ts); everything else is an asset.
+    // /notebook serves notebook.html (auto-trailing-slash), whatever its query (?id=…).
+    assets: {
+      htmlHandling: "auto-trailing-slash",
+      notFoundHandling: "404-page",
+      runWorkerFirst: ["/api/*", "/health", "/ws", "/bridge", "/sync", "/admin/*", "/internal/*", "/import", "/prompt"],
     },
     observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
   },

@@ -1,8 +1,9 @@
 // The production build supplies every chunk, including screens loaded by dynamic import.
 importScripts("/sw-assets.js");
 const { cache: CACHE, assets } = self.padSyncBuild;
-const SHELL = ["/", "/notebook", "/import", "/settings", "/pencil-test", "/pencil-lab"];
-const APP_METADATA = ["/manifest.webmanifest", "/icon", "/apple-icon"];
+// /import and /prompt only redirect to / now (worker/src/index.ts), so they are not cached.
+const SHELL = ["/", "/notebook", "/settings", "/pencil-test", "/pencil-lab"];
+const APP_METADATA = ["/manifest.webmanifest", "/icon.png", "/apple-icon.png"];
 const OFFLINE_FILES = [...SHELL, ...APP_METADATA, ...assets];
 
 self.addEventListener("install", event => {
