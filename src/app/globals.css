@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The iPad app's local build folder holds Swift package checkouts with looping symlinks. */
+@source not "../../ios";
 
 /* Brand accent: an ink blue that reads well next to pen colours. `bg-brand-600`, `text-brand-700`…
    Every colour here and the Tailwind palette (slate, white, status tints) get dark values below. */
