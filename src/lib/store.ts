@@ -222,8 +222,9 @@ export async function deleteFolder(folder: FolderEntity) {
  * When each live notebook was last edited: the newest clock stamp among the notebook and every
  * section, stroke and text box in it (deletes and erases restamp the row, so they count too).
  * Remote rows keep the stamp of the device that wrote them, so a pull moves the time to when the
- * edit happened, not when it arrived. Presence is skipped: scrolling is not editing. Reads one or
- * two rows per notebook through [notebookId+hlc]; nothing extra is written per stroke.
+ * edit happened, not when it arrived. Presence and card reviews are skipped: scrolling or answering
+ * a card is not editing. Reads one or two rows per notebook through [notebookId+hlc]; nothing
+ * extra is written per stroke.
  */
 export async function lastEditedTimes(): Promise<Map<string, number>> {
   const notebooks = await listNotebooks();
@@ -233,7 +234,7 @@ export async function lastEditedTimes(): Promise<Map<string, number>> {
       .where("[notebookId+hlc]")
       .between([nb.id, Dexie.minKey], [nb.id, Dexie.maxKey])
       .reverse()
-      .filter((e) => e.kind !== "presence")
+      .filter((e) => e.kind !== "presence" && e.kind !== "cardstate")
       .first();
     times.set(nb.id, (newest && hlcWall(newest.hlc)) ?? nb.data.createdAt);
   }));

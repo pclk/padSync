@@ -178,6 +178,7 @@ export function ChatPanel(
           modelLabel={c.modelLabel}
           priceOf={c.priceOf}
           loading={c.loading}
+          intro={p.source?.intro}
           suggest={(text) => {
             c.setDraft(text);
             writeDraft(id, text);

@@ -13,6 +13,7 @@ const views = {
   library: dynamic(() => import("./Library"), { ssr: false }),
   notebook: dynamic(() => import("./NotebookEditor"), { ssr: false }),
   settings: dynamic(() => import("./SettingsView"), { ssr: false }),
+  cards: dynamic(() => import("./cards/CardsView"), { ssr: false }),
   "pencil-lab": dynamic(() => import("./PencilLab"), { ssr: false }),
   "pencil-test": dynamic(() => import("./PencilTestView"), { ssr: false }),
 };

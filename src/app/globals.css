@@ -910,3 +910,19 @@ pre,
 }
 .chat-prose.chat-thinking-text :where(p, ul, ol) { margin-block: 0.35rem; }
 .chat-prose.chat-thinking-text :where(strong) { color: inherit; }
+
+/* Mini ACS cards (src/components/cards): a cloze blank, and its answer once shown. */
+.card-cloze {
+  border-radius: 0.3em;
+  padding: 0 0.25em;
+  background: var(--color-brand-50);
+  color: var(--color-brand-700);
+  font-weight: 600;
+}
+.card-cloze.revealed {
+  background: var(--color-brand-100);
+}
+.card-text svg {
+  max-width: 100%;
+  height: auto;
+}

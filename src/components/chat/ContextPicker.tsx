@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { sectionSource } from "@/lib/export";
 import type { Selection } from "@/ink/controller";
@@ -62,6 +63,9 @@ export interface ContextProps {
   visible?: boolean;
   /** What a message would send from the notebook, for the editor to mark on the pages. */
   onTarget?: (t: ContextTarget | null) => void;
+  /** Sent instead of the notebook picker's context, with `chip` in its place (the card view), and
+   *  the empty chat's line and suggestions for that view. */
+  source?: { chip: ReactNode; prepare: ContextHandle["prepare"]; intro?: { text: string; suggestions: string[] } };
 }
 /** The sections a message sends, and (for the iPad's screen) the part of each it shows. */
 export interface ContextTarget {

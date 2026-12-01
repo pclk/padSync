@@ -6,6 +6,8 @@ import GRDB
 struct Entity: Sendable, Hashable, Identifiable {
     enum Kind: String, Sendable {
         case notebook, section, stroke, textbox, image, presence, folder
+        /// Flashcards and their review state (src/lib/cards.ts); kept and synced, not shown natively yet.
+        case card, cardstate
     }
 
     var id: String

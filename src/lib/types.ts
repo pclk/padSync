@@ -11,7 +11,7 @@ export const SCHEMA_VERSION = 2;
 export const PAGE_WIDTH = 1376; // iPad Pro 13" (M4) landscape width in CSS px
 export const SCREEN_HEIGHT = 1032; // landscape height, used for default section sizes
 
-export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder";
+export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate";
 
 export interface Entity<K extends EntityKind = EntityKind, D = unknown> {
   id: string;
@@ -146,6 +146,36 @@ export interface PresenceData {
 
 export type DeviceKind = "ipad" | "desktop";
 
+/** A flashcard (src/lib/cards.ts). notebookId is the notebook it is for; parentId its section, or "". */
+export interface CardData {
+  type: "basic" | "cloze";
+  /** Markdown + LaTeX (inline SVG allowed). A cloze card's text, with {{c1::answer::hint}} deletions. */
+  front: string;
+  /** The answer; on a cloze card, optional extra shown with it. */
+  back: string;
+  concept?: string;
+  /** The passage the card is based on, quoted exactly. */
+  source?: { quote: string; cite?: string };
+  tags?: string[];
+  /** Kept, but never comes up in review. */
+  suspended?: boolean;
+  createdAt: number;
+}
+
+/** The scheduler's state for one thing a card asks; id `${cardId}:${n}`, parentId the card's id. */
+export interface CardStateData {
+  /** When it is next due (ms). */
+  due: number;
+  /** Last answered (ms). */
+  lastAt: number;
+  /** First answered (ms): counts it against that day's new cards. */
+  firstAt: number;
+  reps: number;
+  lapses: number;
+  /** The rest of the ts-fsrs card (stability, difficulty, state, learning step…), as the library keeps it. */
+  fsrs: Record<string, unknown>;
+}
+
 
 export const SPACE_PX: Record<SpaceSize, number> = { xs: 120, s: 240, m: 420, l: 640, xl: 900 };
 
@@ -156,6 +186,8 @@ export type TextBoxEntity = Entity<"textbox", TextBoxData>;
 export type ImageEntity = Entity<"image", ImageData>;
 export type PresenceEntity = Entity<"presence", PresenceData>;
 export type FolderEntity = Entity<"folder", FolderData>;
+export type CardEntity = Entity<"card", CardData>;
+export type CardStateEntity = Entity<"cardstate", CardStateData>;
 
 /** Append-only analytics log. Never updated, only inserted. */
 export interface PadEvent {

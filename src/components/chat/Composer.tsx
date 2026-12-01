@@ -49,6 +49,8 @@ export function Composer(
   },
 ) {
   const ctx = useRef<ContextHandle>(null);
+  // What a message sends: the view's own context (the card view's cards), else the picker's.
+  const context = (): Pick<ContextHandle, "prepare"> | null => (p.source ? { prepare: p.source.prepare } : ctx.current);
   const picker = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -132,7 +134,7 @@ export function Composer(
     setError("");
     setProgress(0);
     try {
-      await p.send(p.draft.trim(), ctx.current, files, {
+      await p.send(p.draft.trim(), context(), files, {
         onProgress: (sent: number, total: number) =>
           setProgress(total ? (sent / total) * 100 : 100),
       }, voice, marks);
@@ -146,9 +148,9 @@ export function Composer(
   // While a reply is still being sent it waits, and goes once the composer is free.
   const sendPrompt = ({ prompt, audio }: QueuedPrompt) => {
     const scope = prompt.context === "chat" ? undefined : prompt.context;
-    const picker = ctx.current;
-    const context = picker && { prepare: () => picker.prepare(scope) };
-    return p.send(prompt.text.trim(), context, [], { onProgress: () => {} }, audio).catch((error) => {
+    const picker = context();
+    const prepared = picker && { prepare: () => picker.prepare(scope) };
+    return p.send(prompt.text.trim(), prepared, [], { onProgress: () => {} }, audio).catch((error) => {
       setError((error as Error).message);
       // A recording can't be made again: keep it to retry rather than lose it with the error.
       if (audio) setFailed({ prompt, audio, notebookId: p.notebookId });
@@ -191,9 +193,9 @@ export function Composer(
     turns: p.turns,
     // The section the iPad is on, as text: the AI doesn't need renders of the handwriting, and they'd slow each turn.
     sendVoice: (audio, marks) => {
-      const picker = ctx.current;
-      const context = picker && { prepare: () => picker.prepare("section", { textOnly: true }) };
-      return p.send("", context, [], { onProgress: () => {} }, audio, marks, { dialogue: true, allowEdits: false, allowCode: false });
+      const picker = context();
+      const prepared = picker && { prepare: () => picker.prepare("section", { textOnly: true }) };
+      return p.send("", prepared, [], { onProgress: () => {} }, audio, marks, { dialogue: true, allowEdits: false, allowCode: false });
     },
     onError: setError,
   });
@@ -266,7 +268,7 @@ export function Composer(
         )}
         {/* What goes with the message, chosen in one press (ContextPicker). */}
         <div className="flex min-w-0 items-center gap-1 border-b border-slate-100 px-2 py-1.5">
-          <ContextPicker {...p} ref={ctx} />
+          {p.source ? p.source.chip : <ContextPicker {...p} ref={ctx} />}
         </div>
         {dialogue.on && (
           <div role="status" className="flex items-center gap-2 px-4 pt-3 text-sm" data-dialogue-status>

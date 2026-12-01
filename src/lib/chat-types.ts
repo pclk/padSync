@@ -52,7 +52,7 @@ export interface CatalogResponse {
 
 /** What a turn sent from the notebook, for the chip on the user message. */
 export interface ContextSummary {
-  scope: "none" | "section" | "sections" | "selection" | "notebook";
+  scope: "none" | "section" | "sections" | "selection" | "notebook" | "cards";
   sectionIds: string[];
   label: string;
   bytes: number;

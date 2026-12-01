@@ -91,6 +91,14 @@ export const useBoolSetting = (key: string, fallback: boolean) => useSetting(key
 
 export const useShowCopyButtons = () => useBoolSetting(SHOW_COPY_BUTTONS_KEY, SHOW_COPY_BUTTONS_DEFAULT);
 
+/** Card review (src/lib/cards.ts): the recall FSRS aims for, and how many new cards a day. */
+export const CARD_RETENTION_KEY = "padsync.cards.retention";
+export const CARD_NEW_PER_DAY_KEY = "padsync.cards.newPerDay";
+const isRetention = (v: unknown): v is number => typeof v === "number" && v >= 0.7 && v <= 0.99;
+const isPerDay = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 500;
+export const useCardRetention = () => useSetting(CARD_RETENTION_KEY, 0.9, isRetention);
+export const useCardsPerDay = () => useSetting(CARD_NEW_PER_DAY_KEY, 20, isPerDay);
+
 export const SYNC_DEBUG_KEY = "padsync.syncDebug";
 export const SYNC_DEBUG_DEFAULT = false;
 export const useSyncDebug = () => useBoolSetting(SYNC_DEBUG_KEY, SYNC_DEBUG_DEFAULT);

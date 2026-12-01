@@ -2,7 +2,7 @@
 importScripts("/sw-assets.js");
 const { cache: CACHE, assets } = self.padSyncBuild;
 // /import and /prompt only redirect to / now (worker/src/index.ts), so they are not cached.
-const SHELL = ["/", "/notebook", "/settings", "/pencil-test", "/pencil-lab"];
+const SHELL = ["/", "/notebook", "/cards", "/settings", "/pencil-test", "/pencil-lab"];
 const APP_METADATA = ["/manifest.webmanifest", "/icon.png", "/apple-icon.png"];
 const OFFLINE_FILES = [...SHELL, ...APP_METADATA, ...assets];
 

@@ -6,11 +6,12 @@ import { downloadFile } from "@/lib/download";
 import type { ReturnedFile } from "@/lib/roundtrip";
 import { applyNotebookChanges } from "@/lib/store";
 import type { SectionEntity } from "@/lib/types";
+import { CardChanges } from "./cards/CardChanges";
 
 type Parse = typeof import("@/lib/roundtrip").parseReturnedNotebook;
 
 // Files the agent wrote to out/: download any of them, and review out/notebook.json section by
-// section before applying it. Nothing changes in the notebook until "Apply".
+// section (or out/cards.json card by card) before applying it. Nothing changes until "Apply".
 
 export function ReturnedFiles({ jobId, notebookId, sections, count }: { jobId: string; notebookId: string; sections: SectionEntity[]; count: number }) {
   const [files, setFiles] = useState<ReturnedFile[] | null>(null);
@@ -52,6 +53,7 @@ export function ReturnedFiles({ jobId, notebookId, sections, count }: { jobId: s
             ))}
           </ul>
           {parse && files.some((f) => f.path === "notebook.json") && <ReviewChanges notebookId={notebookId} sections={sections} files={files} parse={parse} />}
+          {files.some((f) => f.path === "cards.json") && <CardChanges text={files.find((f) => f.path === "cards.json")!.text ?? ""} />}
         </div>
       )}
     </div>

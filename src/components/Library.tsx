@@ -26,6 +26,7 @@ import { NATIVE_INBOX_EVENT, nativeStore } from "@/lib/native-store";
 import { useMarquee, type MarqueeMode } from "./useMarquee";
 import { notebooksPdf } from "./PrintNotebook";
 import { downloadFile } from "@/lib/download";
+import { CardsLink } from "./cards/CardsLink";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
 export const UNDO_MS = 6000;
@@ -736,6 +737,7 @@ export default function Library() {
           <SyncBadge align="start" />
           <nav aria-label="Library" className="ml-auto flex flex-wrap items-center gap-1.5">
             <Link href="/settings" className="icon-btn" aria-label="Settings" title="Settings"><Icon name="settings" className="text-lg" /></Link>
+            <CardsLink />
             <button disabled={busy} onClick={() => setNaming({})} className="btn btn-secondary"><Icon name="folderPlus" />New folder</button>
             <button disabled={busy} onClick={newBlank} className="btn btn-primary"><Icon name="plus" />{busy ? "Saving…" : "New notebook"}</button>
           </nav>

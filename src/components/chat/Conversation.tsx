@@ -25,6 +25,8 @@ export function Conversation(p: {
   priceOf(s: { agent: ChatAgent; options: ChatOptions }): Price | null;
   /** Fills the composer from an empty-state suggestion. */
   suggest(text: string): void;
+  /** The empty chat's line and suggestions, when not the notebook's. */
+  intro?: { text: string; suggestions: string[] };
   loading: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -59,10 +61,10 @@ export function Conversation(p: {
             </span>
             <h2 className="text-lg font-semibold text-slate-900">What are we working on?</h2>
             <p className="mt-1 max-w-xs text-sm text-slate-500">
-              Ask about the page you are writing on. The section the iPad is on is sent along by default.
+              {p.intro?.text ?? "Ask about the page you are writing on. The section the iPad is on is sent along by default."}
             </p>
             <div className="mt-5 flex max-w-md flex-wrap justify-center gap-2">
-              {SUGGESTIONS.map((s) => (
+              {(p.intro?.suggestions ?? SUGGESTIONS).map((s) => (
                 <button
                   key={s}
                   className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-card transition-colors hover:bg-slate-50 hover:text-slate-900 pointer-coarse:px-4 pointer-coarse:py-2.5 pointer-coarse:text-[15px]"

@@ -139,7 +139,7 @@ export function Toolbar(p: Props) {
       {p.variant !== "sidebar" && <FloatingNav {...nav} />}
 
       {p.variant === "sidebar" ? (
-        <ToolSidebar {...tools} {...nav} open={p.sidebarOpen ?? true} onToggle={p.onToggleSidebar} canUndo={p.canUndo} canRedo={p.canRedo} onUndo={p.onUndo} onRedo={p.onRedo} />
+        <ToolSidebar {...tools} {...nav} notebookId={p.notebookId} open={p.sidebarOpen ?? true} onToggle={p.onToggleSidebar} canUndo={p.canUndo} canRedo={p.canRedo} onUndo={p.onUndo} onRedo={p.onRedo} />
       ) : rail.style === "circle" ? (
         <ToolCircle
           {...tools}
@@ -481,7 +481,7 @@ function PromptButton({ prompts, onPrompt, onEmpty }: { prompts: ChatPrompt[]; o
  * The Mac's tools, docked under the header so they never cover the page. Expanded it names each
  * tool and shows colours and sizes; collapsed it keeps the tools and undo/redo as icons.
  */
-function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize, canUndo, canRedo, onUndo, onRedo, open, onToggle, ...nav }: ToolControls & HistoryControls & NavControls & { open: boolean; onToggle?: () => void }) {
+function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize, canUndo, canRedo, onUndo, onRedo, open, onToggle, notebookId, ...nav }: ToolControls & HistoryControls & NavControls & { open: boolean; onToggle?: () => void; notebookId?: string }) {
   const lassoIcon = useLassoIcon();
   return (
     <aside
@@ -494,6 +494,11 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
         <Link href="/" className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Library" title="Library">
           <Icon name="back" className="text-lg" />{open && <span>Library</span>}
         </Link>
+        {notebookId && (
+          <Link href={`/cards?notebook=${encodeURIComponent(notebookId)}`} className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Cards" title="This notebook's cards">
+            <Icon name="cards" className="text-lg" />{open && <span>Cards</span>}
+          </Link>
+        )}
         <button className="icon-btn h-9 w-9 text-lg" onClick={onToggle} aria-expanded={open} aria-label={open ? "Collapse tools" : "Expand tools"} title={open ? "Collapse sidebar (\\)" : "Expand sidebar (\\)"}>
           <Icon name="sidebar" />
         </button>
