@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import UserNotifications
 
 /// A free Apple ID signs the app for 7 days; after that it won't open until it's reinstalled from
@@ -22,11 +23,11 @@ enum SigningExpiry {
     }
 
     /// The reminders still ahead of `now`: (id, when, message).
-    static func reminders(expiry: Date, now: Date = .now) -> [(id: String, at: Date, body: String)] {
+    static func reminders(expiry: Date, now: Date = .now, device: String = "iPad") -> [(id: String, at: Date, body: String)] {
         let time = expiry.formatted(date: .omitted, time: .shortened)
         return [
-            ("padsync.expiry.day", expiry.addingTimeInterval(-24 * 3600), "padSync stops opening tomorrow at \(time). Plug the iPad into the Mac and reinstall it."),
-            ("padsync.expiry.hours", expiry.addingTimeInterval(-2 * 3600), "padSync stops opening at \(time). Plug the iPad into the Mac and reinstall it."),
+            ("padsync.expiry.day", expiry.addingTimeInterval(-24 * 3600), "padSync stops opening tomorrow at \(time). Plug the \(device) into the Mac and reinstall it."),
+            ("padsync.expiry.hours", expiry.addingTimeInterval(-2 * 3600), "padSync stops opening at \(time). Plug the \(device) into the Mac and reinstall it."),
         ].filter { $0.1 > now }
     }
 
@@ -36,7 +37,8 @@ enum SigningExpiry {
         let center = UNUserNotificationCenter.current()
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
         center.removePendingNotificationRequests(withIdentifiers: ["padsync.expiry.day", "padsync.expiry.hours"])
-        for r in reminders(expiry: expiry) {
+        let device = await UIDevice.current.model
+        for r in reminders(expiry: expiry, device: device) {
             let content = UNMutableNotificationContent()
             content.title = "Reinstall padSync"
             content.body = r.body

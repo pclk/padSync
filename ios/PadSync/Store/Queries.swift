@@ -34,7 +34,7 @@ extension AppDatabase {
     }
 
     /// The live notebook edited most recently on any device: the newest clock stamp among its rows,
-    /// presence aside (lastEditedTimes in src/lib/store.ts, the library's "Recently edited").
+    /// presence and card reviews aside (lastEditedTimes in src/lib/store.ts, the library's "Recently edited").
     static func latestNotebookId(_ db: Database) throws -> String? {
         try recentNotebooks(db, limit: 1).first?.id
     }
@@ -44,7 +44,7 @@ extension AppDatabase {
         try Row.fetchAll(db, sql: """
             SELECT * FROM (
                 SELECT n.id, n.data,
-                       (SELECT max(e.hlc) FROM entity e WHERE e.notebookId = n.id AND e.kind != 'presence') AS newest
+                       (SELECT max(e.hlc) FROM entity e WHERE e.notebookId = n.id AND e.kind NOT IN ('presence', 'cardstate')) AS newest
                 FROM entity n WHERE n.kind = 'notebook' AND n.deleted = 0
             ) ORDER BY newest DESC LIMIT ?
             """, arguments: [limit]).map { row in

@@ -52,7 +52,7 @@ struct DeviceSettingsTests {
         #expect(s.rail.order.count == RailLayout.items.count)
         #expect(s.rail.hidden == ["text"])
         #expect(s.rail.tools == [.lasso, .pen, .eraser, .painter, .highlighter])
-        #expect(s.rail.promptsFirst == false)
+        #expect(s.rail.circleOrder == [.tools, .prompts, .dialogue])
         #expect(s.rail.dock == .right && s.rail.align == .end)
         #expect(s.rail.free[.tools] == CGPoint(x: 0.9, y: 0.5))
         #expect(s.rail.size[.tools] == 112)

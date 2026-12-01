@@ -40,6 +40,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private(set) var position = (index: 0, count: 0)
     /// Back to the library.
     var onClose: () -> Void = {}
+    /// The reader's Cards button: this notebook's cards (the web's /cards?notebook=<id>).
+    var onCards: () -> Void = {}
     var notebookTitle: () -> String = { "" }
     private(set) var overlay: ControlsOverlay!
     let watcher = TouchWatcher()
@@ -131,6 +133,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         addButton.addAction(UIAction { [weak self] _ in self?.addSectionAtEnd() }, for: .primaryActionTriggered)
         addButton.accessibilityLabel = "Add a blank page"
         column.addSubview(addButton)
+        addButton.isHidden = context.readOnly
 
         // Pencil never scrolls; fingers scroll and pinch, and their taps and holds are gestures.
         scrollView.panGestureRecognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
@@ -139,12 +142,40 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         context.onSelectionDrag = { [weak self] v, d, state in self?.dragSelection(v, by: d, state: state) }
         context.onSelectionResize = { [weak self] v, h, d, state in self?.resizeSelection(v, h, by: d, state: state) }
         setUpControls()
-        view.addInteraction(pencil)
+        if context.readOnly {
+            setUpReader()
+        } else {
+            view.addInteraction(pencil)
+        }
         observeSections()
+        guard !context.readOnly else { return }
         subtitles.frame = view.bounds
         subtitles.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(subtitles)
         observeDialogue()
+    }
+
+    /// The iPhone's reader: the controls and every editing gesture are off, so fingers only scroll
+    /// and zoom; a close button and the notebook's cards take the controls' place.
+    private func setUpReader() {
+        overlay.isHidden = true
+        for g in [watcher, pencilLasso, pencilPaint, pasteTap, hover] as [UIGestureRecognizer] { g.isEnabled = false }
+        // Fingers draw nothing here, so the scroll view takes every touch, the Pencil's too.
+        scrollView.panGestureRecognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue, UITouch.TouchType.pencil.rawValue].map { $0 as NSNumber }
+        let bar = ReaderBar(close: { [unowned self] in self.onClose() }, cards: { [unowned self] in self.onCards() })
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bar)
+        // The buttons get a strip of their own and the pages start under it, so nothing is covered.
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            bar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            bar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
+            bar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
+            scrollView.topAnchor.constraint(equalTo: bar.bottomAnchor, constant: 8),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
     }
 
     override func viewDidLayoutSubviews() {
@@ -255,8 +286,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         let addSize = addButton.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         addButton.frame = CGRect(x: (SectionView.pageWidth - addSize.width) / 2, y: y,
                                  width: addSize.width, height: Self.addButtonHeight)
-        addButton.isHidden = sections.isEmpty
-        if !sections.isEmpty { y += Self.addButtonHeight + Self.gap }
+        addButton.isHidden = sections.isEmpty || context.readOnly
+        if !sections.isEmpty && !context.readOnly { y += Self.addButtonHeight + Self.gap }
         // The column carries the zoom transform, so place it by bounds and center, never frame.
         column.bounds = CGRect(x: 0, y: 0, width: SectionView.pageWidth, height: max(y, 1))
         column.center = CGPoint(x: SectionView.pageWidth * zoom / 2, y: max(y, 1) * zoom / 2)
@@ -494,7 +525,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     // MARK: Presence and position
 
     private func publishPresence() {
-        guard let (sectionId, offsetY) = currentSection() else { return }
+        // "Where the iPad is" (the chat's This section, the web's follow mode): not the phone's reader.
+        guard !context.readOnly, let (sectionId, offsetY) = currentSection() else { return }
         lastPresence = .now
         let db = context.database
         var data: [String: JSONValue] = ["device": .string(db.device), "deviceKind": .string("ipad"), "sectionId": .string(sectionId),

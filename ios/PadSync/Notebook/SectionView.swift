@@ -13,7 +13,9 @@ final class EditorContext {
     /// The current tool, colours and sizes (the web's `padsync.tool`).
     var tool: ToolState
     /// The text tool: taps add and edit text boxes instead of the canvas taking input.
-    var textMode: Bool { tool.kind == .text }
+    var textMode: Bool { !readOnly && tool.kind == .text }
+    /// The iPhone's reader: the notebook as it is, nothing on it takes input.
+    let readOnly: Bool
     /// The selection a section shows (its dashed box), and how it reports a drag of it.
     var selection: InkSelection?
     /// Waiting for a tap to paste copied ink: the Pencil doesn't draw meanwhile.
@@ -24,11 +26,12 @@ final class EditorContext {
     /// The picture whose crop frame is open: its frame stands in for the selection box.
     var cropping: String?
 
-    init(notebookId: String, database: AppDatabase, sync: SyncEngine, tool: ToolState = ToolState()) {
+    init(notebookId: String, database: AppDatabase, sync: SyncEngine, tool: ToolState = ToolState(), readOnly: Bool = false) {
         self.notebookId = notebookId
         self.database = database
         self.sync = sync
         self.tool = tool
+        self.readOnly = readOnly
     }
 }
 
@@ -544,6 +547,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// Puts the current tool on the canvas: ink tools draw, the lasso and text tools take the
     /// Pencil away from PencilKit.
     func applyTool() {
+        if context.readOnly {
+            canvas.drawingGestureRecognizer.isEnabled = false
+            canvas.isUserInteractionEnabled = false
+            textTap.isEnabled = false
+            return
+        }
         let tool = Tools.canvasTool(for: context.tool)
         if let tool { canvas.tool = tool }
         canvas.drawingGestureRecognizer.isEnabled = tool != nil && !context.pasting
@@ -668,7 +677,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// Text boxes sit above the canvas but take touches only with the text tool, when the canvas
     /// takes none; the canvas's own input is off then, so the Pencil can't draw by mistake.
     func setTextMode(_ on: Bool) {
-        canvas.isUserInteractionEnabled = !on
+        canvas.isUserInteractionEnabled = !on && !context.readOnly
         textTap.isEnabled = on
         textViews.forEach { $0.interactive = on }
         if !on { editor?.resignFirstResponder() }

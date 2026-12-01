@@ -37,6 +37,22 @@ xcrun devicectl device install app --device '<iPad name>' build/Build/Products/D
 **Free accounts expire the install after 7 days.** The app then won't open; build and run again
 (data stays). At most 3 side-loaded apps per device.
 
+## iPhone
+
+The same app installs on an iPhone (pick it as the run destination). There it is for reading and
+reviewing, not writing:
+
+- The library and the cards (`/cards`) are the web screens, as on the iPad.
+- A notebook opens in a **read-only reader**: the iPad editor's column with every tool, gesture and
+  the Pencil turned off (`EditorContext.readOnly`), fitted to the width; pinch to zoom, or turn the
+  phone for wide pages. It doesn't publish where it is, so the chat's "where the iPad is" stays the
+  iPad's. **Cards** opens that notebook's cards.
+- It doesn't reopen the last notebook at launch.
+- **Cards to review** reminders: local notifications at 9:00 on days with cards waiting, and the
+  icon's badge (`PadSync/Cards/CardReminders.swift`, docs/cards.md).
+
+The free account's limits count per device: 7-day re-signing, and at most 3 side-loaded apps.
+
 ## Layout
 
 | Path | What |

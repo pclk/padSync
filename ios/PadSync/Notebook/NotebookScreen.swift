@@ -3,12 +3,16 @@ import SwiftUI
 
 /// The native notebook editor, full screen: the section column with the web's floating tool and
 /// prompt circles over it (no bar; the tool circle's panel has the way back to the library).
-/// Waits for the notebook if it hasn't synced to this device yet.
+/// On the iPhone it is a reader instead (`readOnly`). Waits for the notebook if it hasn't synced
+/// to this device yet.
 struct NotebookScreen: View {
     let notebookId: String
     let database: AppDatabase
     let sync: SyncEngine
+    var readOnly = false
     let onClose: () -> Void
+    /// The reader's Cards button.
+    var onCards: () -> Void = {}
     @State private var summary: AppDatabase.NotebookSummary?
     @State private var editor: EditorBox?
 
@@ -26,15 +30,16 @@ struct NotebookScreen: View {
                 }
             }
         }
-        .statusBarHidden()
-        .persistentSystemOverlays(.hidden)
+        .statusBarHidden(!readOnly)
+        .persistentSystemOverlays(readOnly ? .automatic : .hidden)
         .task {
             do {
                 for try await next in database.observeNotebook(id: notebookId) {
                     summary = next
                     if editor == nil, next.notebook != nil {
-                        let box = EditorBox(notebookId: notebookId, database: database, sync: sync)
+                        let box = EditorBox(notebookId: notebookId, database: database, sync: sync, readOnly: readOnly)
                         box.controller.onClose = onClose
+                        box.controller.onCards = onCards
                         editor = box
                     }
                     if let editor {
@@ -53,8 +58,8 @@ struct NotebookScreen: View {
 final class EditorBox {
     let controller: NotebookViewController
 
-    init(notebookId: String, database: AppDatabase, sync: SyncEngine) {
-        controller = NotebookViewController(context: EditorContext(notebookId: notebookId, database: database, sync: sync))
+    init(notebookId: String, database: AppDatabase, sync: SyncEngine, readOnly: Bool = false) {
+        controller = NotebookViewController(context: EditorContext(notebookId: notebookId, database: database, sync: sync, readOnly: readOnly))
     }
 }
 

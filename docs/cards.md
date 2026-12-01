@@ -78,10 +78,21 @@ screen's notebook).
 
 - Cards proposed automatically at the end of Consolidation & Review, from recorded gaps and
   misconceptions (needs the per-concept conversation history, plan §8). For now, ask the chat.
-- The native iPad notebook has no Cards button (use the library); the native store keeps and syncs
-  card rows but doesn't show them. The iPhone app (plan A5) is where native review goes.
-- Review settings sync per device, not per course; fitting FSRS weights to the review log.
+- The native iPad notebook has no Cards button (use the library). Review in the apps is this web
+  page (in the app's web view); there is no native review screen.
+- Review settings sync per device, not per course; fitting FSRS weights to the review log. The
+  iPhone's reminders assume the default 20 new cards a day (the setting lives in the web view).
 - Export to Anki (`.apkg`) and import from Anki Card Studio projects (not migrated, by decision).
+
+## On the iPhone
+
+The iOS app is universal (`ios/README.md`). On an iPhone the library and `/cards` are the web
+screens, notebooks open in a read-only reader with a **Cards** button for that notebook's cards,
+and the app schedules local reminders (`ios/PadSync/Cards/CardReminders.swift`): one a day at 9:00
+for the next week when cards will be waiting, and the icon's badge for what's waiting now, both
+counted from the card rows in the app's own store. Tapping a reminder opens `/cards`. They're
+rescheduled each time the app goes to the background. (A free Apple ID can't receive push
+notifications, so a review on another device moves them only once the phone has synced.)
 
 ## Deploying
 

@@ -55,7 +55,8 @@ export default function CardsView() {
   const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "cards" ? "cards" : "review"));
   const [retention, setRetention] = useCardRetention();
   const [newPerDay, setNewPerDay] = useCardsPerDay();
-  const [chatOpen, setChatOpen] = useStoredState("padsync.cards.chat", true);
+  // On a phone the chat covers the card, so it starts closed there.
+  const [chatOpen, setChatOpen] = useStoredState("padsync.cards.chat", window.innerWidth >= 820);
   const [current, setCurrent] = useState<CardEntity | null>(null);
 
   const notebooks = useLiveQuery(listNotebooks, []);
@@ -165,10 +166,13 @@ export default function CardsView() {
         </main>
         {chatOpen && (
           <aside className="cards-chat flex w-[min(30rem,42vw)] shrink-0 border-l border-slate-200 max-[820px]:fixed max-[820px]:inset-y-0 max-[820px]:right-0 max-[820px]:z-50 max-[820px]:w-[min(30rem,100vw)] max-[820px]:shadow-lift">
-            <div className="relative flex min-h-0 w-full">
-              <button className="icon-btn absolute right-2 top-2 z-10 hidden h-9 w-9 max-[820px]:flex" onClick={() => setChatOpen(false)} aria-label="Close chat">
-                <Icon name="x" />
-              </button>
+            <div className="flex min-h-0 w-full flex-col">
+              {/* Over the card on a phone: a way back to it. */}
+              <div className="hidden shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 pb-1 pt-[max(0.25rem,env(safe-area-inset-top))] max-[820px]:flex">
+                <span className="text-sm font-semibold text-slate-800">Chat</span>
+                <button className="btn btn-ghost btn-sm" onClick={() => setChatOpen(false)}>Done</button>
+              </div>
+              <div className="flex min-h-0 flex-1">
               <ChatPanel
                 mode="drawing"
                 visible={chatOpen}
@@ -181,6 +185,7 @@ export default function CardsView() {
                 ipad={null}
                 source={{ chip, prepare, intro: CHAT_INTRO }}
               />
+              </div>
             </div>
           </aside>
         )}
@@ -334,14 +339,14 @@ function Asking({ item, retention, rate }: { item: QueueItem; retention: number;
       <article className="min-h-[18rem] rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8" aria-live="polite" data-testid="review-card">
         <CardFace card={item.card.data} n={item.n} revealed={revealed} />
       </article>
-      <div className="flex flex-wrap items-center justify-center gap-2">
+      <div className="flex items-center justify-center gap-2">
         {!revealed ? (
           <button className="btn btn-primary min-w-48 justify-center" onClick={() => setRevealed(true)}>
             Show answer <kbd className="ml-1 text-xs opacity-70">Space</kbd>
           </button>
         ) : (
           RATINGS.map((r) => (
-            <button key={r.rating} disabled={busy} onClick={() => void pick(r.rating)} className={`btn min-w-24 flex-col items-center justify-center gap-0 py-1.5 ${r.rating === 1 ? "btn-secondary text-rose-700" : r.rating === 3 ? "btn-primary" : "btn-secondary"}`} title={`${r.label} (${r.key})`}>
+            <button key={r.rating} disabled={busy} onClick={() => void pick(r.rating)} className={`btn min-w-0 flex-1 flex-col items-center justify-center gap-0 py-1.5 sm:max-w-28 ${r.rating === 1 ? "btn-secondary text-rose-700" : r.rating === 3 ? "btn-primary" : "btn-secondary"}`} title={`${r.label} (${r.key})`}>
               <span className="text-sm font-medium">{r.label}</span>
               <span className="text-xs tabular-nums opacity-75">{preview ? formatInterval(preview.next[r.rating].due - preview.at) : "…"}</span>
             </button>

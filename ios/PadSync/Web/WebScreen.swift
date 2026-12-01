@@ -10,6 +10,8 @@ struct WebScreen: UIViewRepresentable {
     /// A native notebook covers the web screens. The page can't tell (it stays "visible"), so it's
     /// told, and syncs as if hidden instead of fetching every change the notebook pushes.
     let covered: Bool
+    /// A page to load (AppModel.openWeb); each new route loads once.
+    var route: WebRoute? = nil
     /// Called after the web app writes to the native store, to push the write.
     let onStoreWrite: () -> Void
     let onOpenNotebook: (String) -> Void
@@ -45,6 +47,10 @@ struct WebScreen: UIViewRepresentable {
 
     func updateUIView(_ container: WebContainer, context: Context) {
         context.coordinator.setCovered(covered)
+        if let route, route.id != context.coordinator.loadedRoute, let url = URL(string: route.path, relativeTo: Server.baseURL) {
+            context.coordinator.loadedRoute = route.id
+            container.web.load(URLRequest(url: url))
+        }
     }
 
     /// Tells the web app it runs inside the native app, and that the native store answers on
@@ -73,6 +79,7 @@ struct WebScreen: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let onOpenNotebook: (String) -> Void
         weak var container: WebContainer?
+        var loadedRoute: UUID?
         private weak var web: WKWebView?
         private var urlObservation: NSKeyValueObservation?
         private var covered = false

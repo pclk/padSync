@@ -1,5 +1,5 @@
 # XcodeGen spec. Run `xcodegen` in ios/ to (re)create PadSync.xcodeproj; the project itself is
-# not committed. See ios/README.md.
+# not committed. See ios/README.md. One app for iPad (the editor) and iPhone (reader and cards).
 name: PadSync
 options:
   bundleIdPrefix: com.weiheng
@@ -39,7 +39,7 @@ targets:
       base:
         PRODUCT_NAME: padSync
         PRODUCT_BUNDLE_IDENTIFIER: $(PADSYNC_BUNDLE_ID)
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
@@ -74,6 +74,11 @@ targets:
           - UIInterfaceOrientationLandscapeRight
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
+        # iPhone: the library, the cards and a read-only notebook reader (turn it for wide pages).
+        UISupportedInterfaceOrientations~iphone:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
@@ -94,7 +99,7 @@ targets:
       base:
         PRODUCT_NAME: PadSyncWidget
         PRODUCT_BUNDLE_IDENTIFIER: $(PADSYNC_BUNDLE_ID).widget
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1
@@ -124,7 +129,7 @@ targets:
       base:
         PRODUCT_NAME: PadSyncShare
         PRODUCT_BUNDLE_IDENTIFIER: $(PADSYNC_BUNDLE_ID).share
-        TARGETED_DEVICE_FAMILY: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
         MARKETING_VERSION: 0.1.0
         CURRENT_PROJECT_VERSION: 1

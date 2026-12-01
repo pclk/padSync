@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 import WebKit
 import WidgetKit
 
@@ -33,8 +34,14 @@ final class AppModel {
         }
     }
 
+    /// A web page to show (the reader's Cards button, a cards reminder), with the notebook closed.
+    var webRoute: WebRoute?
+    /// The iPhone: notebooks open read-only, and cards reminders are scheduled (CardReminders).
+    let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+
     let database: AppDatabase
     let sync: SyncEngine
+    @ObservationIgnored private let notifications = NotificationRouter()
     @ObservationIgnored private let socket = SyncSocket()
     @ObservationIgnored private var foreground = true
     @ObservationIgnored private var backgroundedAt: Date?
@@ -67,8 +74,17 @@ final class AppModel {
         updateSocket()
         // Unit tests run inside the app: keep them on the web screens.
         if openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-            openLatestNotebook(since: .now)
+            // The iPad goes back to the page you were writing on; the phone starts at the library.
+            if !isPhone { openLatestNotebook(since: .now) }
             Task { await SigningExpiry.schedule() }
+            notifications.onOpen = { [weak self] path in self?.openWeb(path) }
+            UNUserNotificationCenter.current().delegate = notifications
+            if isPhone {
+                Task { [database] in
+                    try? await Task.sleep(for: .seconds(5))
+                    await CardReminders.schedule(database: database)
+                }
+            }
             // Reads new ink for search once the first pull has had time to land.
             let index = HandwritingIndex(database: database)
             handwriting = index
@@ -77,6 +93,12 @@ final class AppModel {
                 index.update()
             }
         }
+    }
+
+    /// Shows a page of the web app (a path such as /cards?notebook=…), closing the notebook.
+    func openWeb(_ path: String) {
+        openNotebook = nil
+        webRoute = WebRoute(path: path)
     }
 
     /// How long the app must have been away before coming back reopens the latest notebook.
@@ -140,7 +162,7 @@ final class AppModel {
             sync.wake(reason: "foreground")
             if checkInbox() {
                 // Shared PDFs: the library imports them.
-            } else if let away = backgroundedAt, Date.now.timeIntervalSince(away) >= Self.reopenAfter, openNotebook == nil {
+            } else if !isPhone, let away = backgroundedAt, Date.now.timeIntervalSince(away) >= Self.reopenAfter, openNotebook == nil {
                 openLatestNotebook(since: .now)
             }
             backgroundedAt = nil
@@ -156,6 +178,7 @@ final class AppModel {
             let task = app.beginBackgroundTask(expirationHandler: nil)
             Task {
                 _ = try? await sync.syncOnce()
+                if isPhone { await CardReminders.schedule(database: database) }
                 if !foreground { updateSocket() }
                 app.endBackgroundTask(task)
             }
@@ -186,6 +209,26 @@ final class CookieWatcher: NSObject, WKHTTPCookieStoreObserver {
     }
 }
 
+/// A page of the web app to load; a new id loads it again even if the path is the same.
+struct WebRoute: Identifiable, Hashable {
+    let id = UUID()
+    let path: String
+}
+
+/// A tapped notification opens the page it names (a cards reminder: /cards).
+final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    @MainActor var onOpen: (String) -> Void = { _ in }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let path = response.notification.request.content.userInfo["path"] as? String else { return }
+        await MainActor.run { onOpen(path) }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+}
+
 struct NotebookRoute: Identifiable, Hashable {
     let id: String
 }
@@ -196,12 +239,14 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        WebScreen(database: model.database, covered: model.openNotebook != nil, onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
+        WebScreen(database: model.database, covered: model.openNotebook != nil, route: model.webRoute, onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
             model.openNotebook = NotebookRoute(id: id)
         }
             .ignoresSafeArea()
             .fullScreenCover(item: $model.openNotebook) { route in
-                NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync) { model.openNotebook = nil }
+                NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync, readOnly: model.isPhone,
+                               onClose: { model.openNotebook = nil },
+                               onCards: { model.openWeb("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") })
             }
             // The widget's padsync://notebook/<id> links.
             .onOpenURL { url in
