@@ -59,7 +59,8 @@ function roomValue(v) {
   if (v != null && typeof v === "object") return JSON.stringify(v);
   return v ?? null;
 }
-const MAX_BATCH_BYTES = 4_000_000, PAGE = 500;
+// Small pages: a job row can hold MBs of results, and Neon caps an HTTP response at 64 MB.
+const MAX_BATCH_BYTES = 4_000_000, PAGE = 25;
 /** Copies a table in pages (offset paging is fine: Postgres isn't changing during the copy). */
 async function copy(table, query) {
   let offset = 0, sent = 0, count = 0;

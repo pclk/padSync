@@ -39,7 +39,7 @@ export default {
     if (url.pathname.startsWith("/api/")) return handleApi(req, env, exec);
     // AI import (and the prompt page before it) was removed; old links land in the library.
     if (url.pathname === "/import" || url.pathname === "/prompt") return Response.redirect(new URL("/", url).href, 307);
-    const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/admin/op", "/internal/notebooks", "/internal/jobs"];
+    const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/admin/op", "/admin/object", "/internal/notebooks", "/internal/jobs"];
     if (env.ASSETS && !syncPaths.includes(url.pathname)) return env.ASSETS.fetch(req);
     if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);
 
@@ -52,6 +52,21 @@ export default {
     if (!login) return json({ error: "unauthorized" }, 401);
 
     const route = `${req.method} ${url.pathname}`;
+    // One R2 object, for migration scripts holding a server token (worker/scripts/migrate-pdfs.mjs).
+    if (url.pathname === "/admin/object" && env.FILES && !upgrade) {
+      const key = url.searchParams.get("key");
+      if (!key?.startsWith("pdfs/")) return json({ error: "key must be under pdfs/" }, 400);
+      if (req.method === "PUT") {
+        const put = await env.FILES.put(key, req.body, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { sha256: req.headers.get("x-sha256") ?? "" } });
+        return json({ size: put?.size ?? 0 });
+      }
+      if (req.method === "GET" || req.method === "HEAD") {
+        const obj = req.method === "GET" ? await env.FILES.get(key) : await env.FILES.head(key);
+        if (!obj) return json({ error: "not found" }, 404);
+        const headers = { "content-length": String(obj.size), "x-sha256": obj.customMetadata?.sha256 ?? "" };
+        return new Response(req.method === "GET" ? (obj as R2ObjectBody).body : null, { headers });
+      }
+    }
     const known = upgrade ? url.pathname === "/ws" || url.pathname === "/bridge" : ["POST /sync", "POST /admin/import", "GET /admin/verify", "POST /internal/notebooks", "POST /internal/jobs", "POST /admin/op"].includes(route);
     if (!known) return json({ error: "not found" }, 404);
     // One room per user, placed in Asia-Pacific when it is first created (the devices are in Singapore).

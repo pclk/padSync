@@ -10,7 +10,8 @@ export default defineConfig({
     name: "padsync-sync",
     entrypoint: "./src/index.ts",
     compatibilityDate: "2026-11-20",
-    domains: ["sync.siew.dev"],
+    // p.siew.dev is the app; sync.siew.dev is where the iPad app (PADSYNC_SYNC_HOST) opens its socket.
+    domains: ["p.siew.dev", "sync.siew.dev"],
     workersDev: false,
     exports: {
       SyncRoom: exports.durableObject({ storage: "sqlite" }),
@@ -22,6 +23,9 @@ export default defineConfig({
       // Signs the padsync_session cookie (src/api/router.ts) and the PDF part and download URLs (src/api/files.ts).
       SESSION_SECRET: bindings.secret(),
       ALLOWED_GITHUB_LOGIN: bindings.text("pclk"),
+      // The padSync OAuth app on GitHub (its secret is GITHUB_CLIENT_SECRET).
+      GITHUB_CLIENT_ID: bindings.text("Ov23liR3l3WjJ4llEn4F"),
+      GITHUB_CLIENT_SECRET: bindings.secret(),
       // The frontend (npm run build:static → ../out).
       ASSETS: bindings.assets(),
       // Notebook PDFs (src/api/files.ts).

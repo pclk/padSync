@@ -17,7 +17,9 @@ import { readFileSync } from "node:fs";
 
 const [base, secretFile] = process.argv.slice(2);
 const env = process.env;
-const required = ["DATABASE_URL", "AWS_ENDPOINT_URL_S3", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "PDF_STORAGE_BUCKET", "R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"];
+// Without R2_* credentials the objects go through the Worker (PUT /admin/object, its FILES binding).
+const viaWorker = !env.R2_ENDPOINT;
+const required = ["DATABASE_URL", "AWS_ENDPOINT_URL_S3", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "PDF_STORAGE_BUCKET", ...(viaWorker ? [] : ["R2_ENDPOINT", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"])];
 const missing = required.filter(k => !env[k]);
 if (!base || !secretFile || missing.length) throw new Error(`usage: ${required.map(k => `${k}=…`).join(" ")} node migrate-pdfs.mjs <worker url> <secret.json>${missing.length ? `\nmissing: ${missing.join(", ")}` : ""}`);
 const secret = JSON.parse(readFileSync(secretFile, "utf8")).SYNC_SECRET;
@@ -25,7 +27,7 @@ const login = (env.ALLOWED_GITHUB_LOGIN ?? "pclk").toLowerCase();
 
 const s3opts = { forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED" };
 const from = { bucket: env.PDF_STORAGE_BUCKET, s3: new S3Client({ endpoint: env.AWS_ENDPOINT_URL_S3, region: env.AWS_REGION, credentials: { accessKeyId: env.AWS_ACCESS_KEY_ID, secretAccessKey: env.AWS_SECRET_ACCESS_KEY }, ...s3opts }) };
-const to = { bucket: env.R2_BUCKET ?? "padsync-files", s3: new S3Client({ endpoint: env.R2_ENDPOINT, region: "auto", credentials: { accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY }, ...s3opts }) };
+const to = viaWorker ? null : { bucket: env.R2_BUCKET ?? "padsync-files", s3: new S3Client({ endpoint: env.R2_ENDPOINT, region: "auto", credentials: { accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY }, ...s3opts }) };
 
 function serverToken() {
   const payload = Buffer.from(JSON.stringify({ login, exp: Date.now() + 120_000 })).toString("base64url");
@@ -38,6 +40,26 @@ async function call(path, body) {
   if (!res.ok) throw new Error(`${path} answered ${res.status}: ${text.slice(0, 500)}`);
   return JSON.parse(text);
 }
+
+/** R2, through the Worker or its S3 API. */
+const r2 = {
+  async head(key) {
+    if (!viaWorker) { const h = await head(to, key); return h && { size: h.ContentLength, sha256: h.Metadata?.sha256 }; }
+    const res = await fetch(`${base}/admin/object?key=${encodeURIComponent(key)}`, { method: "HEAD", headers: { authorization: `Session ${serverToken()}` } });
+    return res.ok ? { size: Number(res.headers.get("content-length")), sha256: res.headers.get("x-sha256") } : null;
+  },
+  async read(key) {
+    if (!viaWorker) return read(to, key);
+    const res = await fetch(`${base}/admin/object?key=${encodeURIComponent(key)}`, { headers: { authorization: `Session ${serverToken()}` } });
+    if (!res.ok) throw new Error(`R2 read answered ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  },
+  async put(key, bytes, sha) {
+    if (!viaWorker) return to.s3.send(new PutObjectCommand({ Bucket: to.bucket, Key: key, Body: bytes, ContentType: "application/pdf", Metadata: { sha256: sha } }));
+    const res = await fetch(`${base}/admin/object?key=${encodeURIComponent(key)}`, { method: "PUT", headers: { authorization: `Session ${serverToken()}`, "x-sha256": sha }, body: bytes });
+    if (!res.ok) throw new Error(`R2 write answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  },
+};
 
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 async function read({ s3, bucket }, key) {
@@ -59,11 +81,11 @@ let skipped = 0;
 for (const [i, r] of rows.entries()) {
   const label = `${i + 1}/${rows.length} ${r.id} (${r.name}, ${r.size} bytes)`;
   try {
-    const there = await head(to, r.object_key);
-    if (there?.ContentLength === r.size && there.Metadata?.sha256 === r.sha256) { skipped++; copied.push(r); continue; }
+    const there = await r2.head(r.object_key);
+    if (there?.size === Number(r.size) && there.sha256 === r.sha256) { skipped++; copied.push(r); continue; }
     const bytes = await read(from, r.object_key);
-    if (bytes.length !== r.size || sha256(bytes) !== r.sha256) throw new Error(`source object is ${bytes.length} bytes, sha256 ${sha256(bytes)}; the row says ${r.size}, ${r.sha256}`);
-    await to.s3.send(new PutObjectCommand({ Bucket: to.bucket, Key: r.object_key, Body: bytes, ContentType: "application/pdf", Metadata: { sha256: r.sha256 } }));
+    if (bytes.length !== Number(r.size) || sha256(bytes) !== r.sha256) throw new Error(`source object is ${bytes.length} bytes, sha256 ${sha256(bytes)}; the row says ${r.size}, ${r.sha256}`);
+    await r2.put(r.object_key, bytes, r.sha256);
     copied.push(r);
     console.log(`copied ${label}`);
   } catch (e) {
@@ -87,7 +109,7 @@ for (let i = 0; i < copied.length; i += 200) {
 // Check: every copied object, read back from R2.
 let bad = 0;
 for (const r of copied) {
-  const bytes = await read(to, r.object_key);
+  const bytes = await r2.read(r.object_key);
   if (bytes.length !== Number(r.size) || sha256(bytes) !== r.sha256) { bad++; console.error(`MISMATCH ${r.id}: R2 has ${bytes.length} bytes, sha256 ${sha256(bytes)}`); }
 }
 console.log(bad || failed.length ? `done with problems: ${failed.length} not copied, ${bad} mismatched` : `verified ${copied.length} PDFs in R2 (size and sha256)`);
