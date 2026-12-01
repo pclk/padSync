@@ -18,7 +18,8 @@ export const AGENTS = ["claude", "codex", "antigravity"] as const;
 export type Agent = (typeof AGENTS)[number];
 export type JobStatus = "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
 /** "ask": a question about notebook sections. "chat": a turn in a chat thread. */
-export const JOB_KINDS = ["ask", "chat"] as const;
+/** "sources": Update sources, a scan of a course's folder on the Mac (bridge/sources.ts), no agent. */
+export const JOB_KINDS = ["ask", "chat", "sources"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 /** A running job whose bridge went quiet this long is handed to the next claim. The bridge
@@ -205,7 +206,7 @@ const NEEDS_TRANSCRIPT = (j: string) =>
   `(${j}.transcribed = 0 and exists (select 1 from json_each(coalesce(${j}.attachments, '[]')) a where json_extract(a.value, '$.path') glob 'voice-message.*'))`;
 
 /** What a bridge can run beyond plain questions; an older bridge sends none and never gets chats. */
-export const BRIDGE_FEATURES = ["chat", "voice"] as const;
+export const BRIDGE_FEATURES = ["chat", "voice", "sources"] as const;
 
 /** Tells the Mac bridge a job can be claimed, over its socket to this room (bridge/room.ts). */
 export const wakeBridge = (room: RoomContext) => room.sendBridges({ t: "jobs" });
@@ -368,15 +369,17 @@ export const jobs: Area = {
       if (!a.agents.length) return null;
       const chat = a.features.includes("chat") ? 1 : 0;
       const voice = a.features.includes("voice") ? 1 : 0;
+      const sources = a.features.includes("sources") ? 1 : 0;
+      // A sources job runs no agent: any bridge that can scan takes it, whatever agent it names.
       const pick = room.sql.exec<JobRow>(
         `select * from jobs j
-         where agent in (${a.agents.map(() => "?").join(", ")})
-           and (kind = 'ask' or (kind = 'chat' and ? = 1))
+         where ((agent in (${a.agents.map(() => "?").join(", ")}) and (kind = 'ask' or (kind = 'chat' and ? = 1)))
+                or (kind = 'sources' and ? = 1))
            and (? = 1 or not ${NEEDS_TRANSCRIPT("j")})
            and (j.thread_id is null or not exists (select 1 from jobs earlier where earlier.thread_id = j.thread_id and earlier.turn < j.turn and earlier.status in ('uploading', 'queued', 'running')))
            and (status = 'queued' or (status = 'running' and updated_at < ?))
          order by created_at, rowid limit 1`,
-        ...a.agents, chat, voice, now - STALE_AFTER_MS,
+        ...a.agents, chat, sources, voice, now - STALE_AFTER_MS,
       ).toArray()[0];
       if (!pick) return null;
       const trace = { ...parse<Record<string, number>>(pick.trace, {}), "server.claimed": now };

@@ -62,7 +62,7 @@ let jobTmp = "";
 let lastEnv: NodeJS.ProcessEnv = process.env;
 const leftovers = async () => (await readdir(jobTmp)).filter((n) => n.startsWith("padsync-job-"));
 
-async function startBridge() {
+async function startBridge(extra: Record<string, unknown> = {}) {
   const { token } = await api.token("e2e");
   const dir = await mkdtemp(join(tmpdir(), "padsync-e2e-"));
   const fakeClaude = join(dir, "fake-claude.mjs");
@@ -72,7 +72,7 @@ async function startBridge() {
   jobTmp = join(await realpath(dir), "tmp");
   await mkdir(jobTmp);
   const cfg = join(dir, "bridge.json");
-  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude }), { mode: 0o600 });
+  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, ...extra }), { mode: 0o600 });
   lastEnv = { ...process.env, TMPDIR: jobTmp, PADSYNC_BRIDGE_CONFIG: cfg, PADSYNC_SERVER: "", PADSYNC_TOKEN: "" };
   bridge = spawn(process.execPath, [join(__dirname, "..", "bridge", "padsync-bridge.ts"), "run"], {
     env: lastEnv,
@@ -145,6 +145,21 @@ describe("bridge end to end", () => {
     expect(done.output).toBe("image=true context=true paths=true q=Is line 3 right?");
     expect(await leftovers()).toEqual([]);
     expect(logs).not.toMatch(/psd_[A-Za-z0-9_-]{20,}/); // never logs the full token
+  });
+
+  it("runs Update sources: scans the course folder and returns the list, with no agent", async () => {
+    const root = await mkdtemp(join(tmpdir(), "padsync-courses-"));
+    await mkdir(join(root, "CS1231S", "Week 5"), { recursive: true });
+    await writeFile(join(root, "CS1231S", "Week 5", "L09 notes.pdf"), "notes");
+    await writeFile(join(root, "CS1231S", "Syllabus.pdf"), "syllabus");
+    await startBridge({ sources: { root } });
+    const res = await api.call("POST", "/api/jobs", { kind: "sources", notebookId: "course", agent: "claude", question: JSON.stringify({ course: "CS1231S" }) });
+    expect(res.status).toBe(201);
+    const done = await waitFor(() => job(res.body.job.id), (j) => j.status === "done");
+    const scan = JSON.parse(done.output);
+    expect(scan).toMatchObject({ version: 1, course: "CS1231S", found: true });
+    expect(scan.files.map((f: { path: string; class: string }) => [f.path, f.class])).toEqual([["Syllabus.pdf", "admin"], ["Week 5/L09 notes.pdf", "readable"]]);
+    expect(await leftovers()).toEqual([]);
   });
 
   it("stops the agent when the user cancels", async () => {

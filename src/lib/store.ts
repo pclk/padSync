@@ -246,7 +246,8 @@ export function liveSections(notebookId: string) {
     .where("[notebookId+kind]")
     .equals([notebookId, "section"])
     .toArray()
-    .then((rows) => (rows.filter((r) => !r.deleted) as SectionEntity[]).sort((a, b) => a.data.order - b.data.order));
+    // An orphaned section (its source was removed) waits in the course's orphan tray instead.
+    .then((rows) => (rows.filter((r) => !r.deleted && !(r as SectionEntity).data.orphaned) as SectionEntity[]).sort((a, b) => a.data.order - b.data.order));
 }
 
 export function liveChildren<T extends Entity>(sectionId: string, kind: EntityKind) {

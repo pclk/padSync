@@ -14,7 +14,7 @@ export const PULL_BYTES = 3_000_000;
 
 const entity = z.object({
   id: z.string().min(1).max(100),
-  kind: z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate"]),
+  kind: z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate", "source"]),
   notebookId: z.string().max(100),
   parentId: z.string().max(100),
   data: z.record(z.string(), z.unknown()),

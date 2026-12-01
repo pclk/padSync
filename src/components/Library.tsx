@@ -762,6 +762,12 @@ export default function Library() {
                 <Icon name="back" />Back to {path.at(-2)?.data.name ?? "all notebooks"}
               </button>
             ) : <p className="mt-1 text-sm text-slate-500">A place to write, practise, and bring your notes together.</p>}
+            {/* A folder can be a course: its source files, scanned from the Mac (src/lib/sources.ts). */}
+            {!!path.length && (
+              <Link href={`/sources?course=${encodeURIComponent(path.at(-1)!.id)}`} className="mt-1 inline-flex items-center gap-1 rounded-md px-1 text-sm font-medium text-brand-700 hover:underline">
+                <Icon name="file" />Sources
+              </Link>
+            )}
           </div>
           {!nothingAtAll && !loading && (
             <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">

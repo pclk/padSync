@@ -16,6 +16,8 @@ extension AppDatabase {
         let sections = try Entity
             .filter(sql: "notebookId = ? AND kind = 'section' AND deleted = 0", arguments: [id])
             .fetchAll(db)
+            // A section emptied by removing its source waits in the course's orphan tray (src/lib/sources.ts).
+            .filter { $0.data["orphaned"] == nil || $0.data["orphaned"] == .null }
             .sorted { ($0.data["order"]?.double ?? 0) < ($1.data["order"]?.double ?? 0) }
         let rows = try Row.fetchAll(db, sql: """
             SELECT parentId, count(*) AS n FROM entity

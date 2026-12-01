@@ -14,6 +14,7 @@ const views = {
   notebook: dynamic(() => import("./NotebookEditor"), { ssr: false }),
   settings: dynamic(() => import("./SettingsView"), { ssr: false }),
   cards: dynamic(() => import("./cards/CardsView"), { ssr: false }),
+  sources: dynamic(() => import("./sources/SourcesView"), { ssr: false }),
   "pencil-lab": dynamic(() => import("./PencilLab"), { ssr: false }),
   "pencil-test": dynamic(() => import("./PencilTestView"), { ssr: false }),
 };

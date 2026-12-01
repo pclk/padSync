@@ -1,0 +1,310 @@
+import { nanoid } from "nanoid";
+import { db } from "./db";
+import { sanitizeHtml } from "./html-page";
+import { logEvent, newEntity, putEntities } from "./store";
+import type { Entity, FolderEntity, ImageEntity, NotebookEntity, SectionEntity, SourceClass, SourceData, SourceEntity, StrokeEntity, TextBoxEntity } from "./types";
+
+// Sources (plan §9, docs/sources.md): the files a course's material comes from. A course is a
+// library folder with a `course.code`; its files sit on the Mac in ~/padSync/Courses/<code>/.
+// "Update sources" asks the Mac bridge to scan that folder (bridge/sources.ts) and this file
+// turns the scan into `source` rows: new, changed, deleted, or as they were. Processing them
+// (Lectern, the breakdown, page generation) is the pipeline's job; it marks them processed.
+//
+// Provenance: a section made from a source lists it in `data.sources` (attachmentId = the
+// source's id), and every element of an HTML page taken from it carries data-source="<id>".
+// Removing a source removes those, after showing the trace; a section left empty goes to the
+// course's orphan tray with its ink, never deleted.
+
+/** The scan a sources job returns (bridge/sources.ts ScanReport). */
+export interface ScanReport {
+  version: 1;
+  course: string;
+  folder: string;
+  found: boolean;
+  files: { path: string; size: number; mtime: number; sha256: string; class: SourceClass }[];
+  skipped: string[];
+  scannedAt: number;
+}
+
+export function parseScan(output: string): ScanReport | null {
+  try {
+    const r = JSON.parse(output) as ScanReport;
+    return r && r.version === 1 && Array.isArray(r.files) ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A course code is a folder name on the Mac (bridge/sources.ts COURSE_RE). */
+export const COURSE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
+/** A folder's course code, else a suggestion from its name ("CS1231S Discrete" → "CS1231S"). */
+export const suggestCode = (name: string) => name.trim().split(/\s+/)[0]?.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 64) || "COURSE";
+
+const DAY = 86_400_000;
+
+export const baseName = (path: string) => path.split("/").pop() ?? path;
+
+export interface ReconcileResult {
+  rows: SourceEntity[];
+  added: string[];
+  changed: string[];
+  deleted: string[];
+  moved: string[];
+  unchanged: number;
+}
+
+/**
+ * The source rows a scan changes. Matched by path; a file whose content moved to a new path (same
+ * fingerprint as one now missing) is the same source, moved. A missing file is marked deleted,
+ * not removed: removing a source, and what it fed, is your call (removeSource). A scan of a
+ * folder that doesn't exist changes nothing.
+ */
+export function reconcile(courseId: string, existing: SourceEntity[], scan: ScanReport, now = Date.now()): ReconcileResult {
+  const out: ReconcileResult = { rows: [], added: [], changed: [], deleted: [], moved: [], unchanged: 0 };
+  if (!scan.found) return out;
+  const live = existing.filter((s) => !s.deleted && s.data.origin === "folder");
+  const byPath = new Map(live.map((s) => [s.data.path, s]));
+  const seen = new Set<string>();
+  const fresh: ScanReport["files"] = [];
+  for (const f of scan.files) {
+    const s = byPath.get(f.path);
+    if (!s) {
+      fresh.push(f);
+      continue;
+    }
+    seen.add(s.id);
+    const d = s.data;
+    if (d.fingerprint === f.sha256 && d.state !== "deleted") {
+      out.unchanged++;
+      // Rewritten only when something about it moved on (or once a day), so a scan doesn't resync every row.
+      if (d.size !== f.size || d.modifiedAt !== f.mtime || now - d.seenAt > DAY) out.rows.push({ ...s, data: { ...d, seenAt: now, size: f.size, modifiedAt: f.mtime } });
+      continue;
+    }
+    // Back after being missing, or new content. Content the pipeline already processed is processed
+    // again; other new content is "changed" once processed, else still "new".
+    const state = d.processed?.fingerprint === f.sha256 ? "processed" : d.processed ? "changed" : "new";
+    if (d.state === "deleted") out.added.push(f.path);
+    else out.changed.push(f.path);
+    out.rows.push({ ...s, data: { ...d, fingerprint: f.sha256, size: f.size, modifiedAt: f.mtime, class: f.class, state, seenAt: now, error: undefined } });
+  }
+  const missing = live.filter((s) => !seen.has(s.id));
+  for (const f of fresh) {
+    const was = missing.find((s) => s.data.fingerprint === f.sha256 && !seen.has(s.id));
+    if (was) {
+      seen.add(was.id);
+      out.moved.push(`${was.data.path} → ${f.path}`);
+      out.rows.push({ ...was, data: { ...was.data, path: f.path, name: baseName(f.path), state: was.data.state === "deleted" ? (was.data.processed?.fingerprint === f.sha256 ? "processed" : "new") : was.data.state, seenAt: now, modifiedAt: f.mtime } });
+      continue;
+    }
+    out.added.push(f.path);
+    out.rows.push(newEntity<"source", SourceData>("source", courseId, "", {
+      name: baseName(f.path), path: f.path, class: f.class, origin: "folder", fingerprint: f.sha256, size: f.size,
+      modifiedAt: f.mtime, state: "new", addedAt: now, seenAt: now,
+    }, nanoid()));
+  }
+  for (const s of missing) {
+    if (seen.has(s.id) || s.data.state === "deleted") continue;
+    out.deleted.push(s.data.path);
+    out.rows.push({ ...s, data: { ...s.data, state: "deleted" } });
+  }
+  return out;
+}
+
+/** One line for the report: "3 new, 1 changed, 1 gone · 12 as before". */
+export function summary(r: Pick<ReconcileResult, "added" | "changed" | "deleted" | "moved" | "unchanged">) {
+  const parts = [
+    r.added.length && `${r.added.length} new`,
+    r.changed.length && `${r.changed.length} changed`,
+    r.moved.length && `${r.moved.length} moved`,
+    r.deleted.length && `${r.deleted.length} gone from the folder`,
+  ].filter(Boolean);
+  return `${parts.length ? parts.join(", ") : "Nothing new"}${r.unchanged ? ` · ${r.unchanged} as before` : ""}`;
+}
+
+export async function saveScan(courseId: string, scan: ScanReport) {
+  const existing = await courseSources(courseId, true);
+  const r = reconcile(courseId, existing, scan);
+  await putEntities(r.rows);
+  await logEvent(courseId, null, "sources_update", { found: scan.found, files: scan.files.length, added: r.added.length, changed: r.changed.length, deleted: r.deleted.length, moved: r.moved.length });
+  return r;
+}
+
+export async function courseSources(courseId: string, includeDeleted = false): Promise<SourceEntity[]> {
+  const rows = (await db.entities.where("[notebookId+kind]").equals([courseId, "source"]).toArray()) as SourceEntity[];
+  return rows.filter((r) => includeDeleted || !r.deleted).sort((a, b) => a.data.path.localeCompare(b.data.path));
+}
+
+/** The notebooks in a course: in its folder or any folder inside it. */
+export async function courseNotebooks(courseId: string): Promise<NotebookEntity[]> {
+  const all = (await db.entities.where("kind").anyOf("notebook", "folder").toArray()).filter((e) => !e.deleted) as (NotebookEntity | FolderEntity)[];
+  const parent = new Map(all.filter((e) => e.kind === "folder").map((f) => [f.id, f.data.folderId ?? ""]));
+  const inside = (id: string | undefined) => {
+    for (const seen = new Set<string>(); id && !seen.has(id); id = parent.get(id)) {
+      if (id === courseId) return true;
+      seen.add(id);
+    }
+    return false;
+  };
+  return all.filter((e): e is NotebookEntity => e.kind === "notebook" && inside(e.data.folderId));
+}
+
+async function courseSections(courseId: string) {
+  const nbs = await courseNotebooks(courseId);
+  const rows = (await Promise.all(nbs.map((nb) => db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()))).flat() as SectionEntity[];
+  // In the library's order of things: by notebook, then page order.
+  const titles = new Map(nbs.map((n) => [n.id, n.data.title]));
+  const live = rows.filter((s) => !s.deleted).sort((a, b) => (titles.get(a.notebookId) ?? "").localeCompare(titles.get(b.notebookId) ?? "") || a.notebookId.localeCompare(b.notebookId) || a.data.order - b.data.order);
+  return { nbs, sections: live };
+}
+
+// ── Provenance ───────────────────────────────────────────────────────────────────────────────
+
+export interface TraceItem {
+  notebookId: string;
+  notebookTitle: string;
+  sectionId: string;
+  sectionTitle: string;
+  /** Elements of the section's page taken from the source (quotes, figures). */
+  pieces: number;
+  /** The section lists the source in data.sources. */
+  listed: boolean;
+  /** Nothing would be left of the section's content: it goes to the orphan tray. */
+  empties: boolean;
+}
+
+const attr = (id: string) => `[data-source="${CSS.escape(id)}"]`;
+
+/** The section's page without the source's pieces, and how many there were. */
+function withoutSource(body: string, id: string): { body: string; pieces: number } {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = sanitizeHtml(body);
+  const found = [...tpl.content.querySelectorAll(attr(id))];
+  for (const el of found) el.remove();
+  return { body: found.length ? tpl.innerHTML : body, pieces: found.length };
+}
+
+/** Text or a picture left: what keeps a section from being empty. */
+function hasContent(body: string) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = body;
+  return !!tpl.content.textContent?.trim() || !!tpl.content.querySelector("img, svg, math, figure, table");
+}
+
+/** Where a source was used: every section that lists it or has pieces of it. */
+export async function sourceTrace(source: SourceEntity): Promise<TraceItem[]> {
+  const { nbs, sections } = await courseSections(source.notebookId);
+  const titles = new Map(nbs.map((n) => [n.id, n.data.title]));
+  const out: TraceItem[] = [];
+  for (const s of sections) {
+    const d = s.data;
+    const listed = !!d.sources?.some((x) => x.attachmentId === source.id);
+    const after = d.html ? withoutSource(d.html.body, source.id) : { body: "", pieces: 0 };
+    if (!listed && !after.pieces) continue;
+    const others = (d.sources ?? []).some((x) => x.attachmentId !== source.id);
+    // Emptied: its page had only this source's pieces, and nothing else gives it content.
+    const empties = !!d.html && after.pieces > 0 && !hasContent(after.body) && !d.blocks.length && !d.pdf && !others;
+    out.push({
+      notebookId: s.notebookId, notebookTitle: titles.get(s.notebookId) ?? "Notebook", sectionId: s.id,
+      sectionTitle: d.title ?? "Untitled section", pieces: after.pieces, listed, empties,
+    });
+  }
+  return out;
+}
+
+/** "Removes 4 pieces from 3 sections; 1 section goes to the orphan tray." */
+export function traceSummary(t: TraceItem[]) {
+  if (!t.length) return "Nothing in your notebooks comes from it.";
+  const pieces = t.reduce((n, x) => n + x.pieces, 0);
+  const emptied = t.filter((x) => x.empties).length;
+  return [
+    `Removes ${pieces ? `${pieces} piece${pieces === 1 ? "" : "s"} from ` : "its link to "}${t.length} section${t.length === 1 ? "" : "s"}`,
+    emptied ? `; ${emptied} section${emptied === 1 ? "" : "s"} left empty go${emptied === 1 ? "es" : ""} to the orphan tray with ${emptied === 1 ? "its" : "their"} ink` : "",
+    ".",
+  ].join("");
+}
+
+/** Removes a source and what it fed, as the trace showed. Returns how many sections changed. */
+export async function removeSource(source: SourceEntity): Promise<number> {
+  const trace = await sourceTrace(source);
+  const rows = (await db.entities.bulkGet(trace.map((t) => t.sectionId))).filter(Boolean) as SectionEntity[];
+  const now = Date.now();
+  const out: Entity[] = rows.map((s) => {
+    const t = trace.find((x) => x.sectionId === s.id)!;
+    const d = { ...s.data };
+    if (d.sources) d.sources = d.sources.filter((x) => x.attachmentId !== source.id);
+    if (d.html && t.pieces) d.html = { ...d.html, body: withoutSource(d.html.body, source.id).body };
+    if (t.empties) d.orphaned = { sourceId: source.id, sourceName: source.data.name, at: now };
+    return { ...s, data: d };
+  });
+  out.push({ ...source, deleted: 1 });
+  await putEntities(out);
+  await logEvent(source.notebookId, null, "source_remove", { source: source.id, name: source.data.name, sections: trace.length, orphaned: trace.filter((t) => t.empties).length });
+  return trace.length;
+}
+
+// ── The orphan tray ──────────────────────────────────────────────────────────────────────────
+
+export interface Orphan {
+  section: SectionEntity;
+  notebookTitle: string;
+  /** Strokes, text boxes and pictures still on it. */
+  ink: number;
+}
+
+export async function orphans(courseId: string): Promise<Orphan[]> {
+  const { nbs, sections } = await courseSections(courseId);
+  const titles = new Map(nbs.map((n) => [n.id, n.data.title]));
+  const list = sections.filter((s) => s.data.orphaned);
+  return Promise.all(list.map(async (section) => {
+    const kids = (await db.entities.where("[parentId+kind+deleted]").anyOf(["stroke", "textbox", "image"].map((k) => [section.id, k, 0])).toArray()) as (StrokeEntity | TextBoxEntity | ImageEntity)[];
+    return { section, notebookTitle: titles.get(section.notebookId) ?? "Notebook", ink: kids.length };
+  }));
+}
+
+/** Puts an orphaned section back in its notebook (empty page, ink as it was). */
+export async function restoreOrphan(section: SectionEntity) {
+  const row = (await db.entities.get(section.id)) as SectionEntity | undefined;
+  if (!row) return;
+  const { orphaned: _gone, ...data } = row.data;
+  void _gone;
+  await putEntities([{ ...row, data }]);
+}
+
+// ── Asking the Mac ───────────────────────────────────────────────────────────────────────────
+
+/** Queues Update sources for a course; the Mac bridge that's awake takes it. Returns the job id. */
+export async function requestScan(courseId: string, code: string): Promise<string> {
+  const res = await fetch("/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    // A sources job runs no agent; the Worker wants one named, and any bridge with "sources" takes it.
+    body: JSON.stringify({ kind: "sources", notebookId: courseId, agent: "claude", question: JSON.stringify({ course: code }) }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { job?: { id: string }; error?: string };
+  if (!res.ok || !body.job) throw new Error(body.error ?? `Couldn't ask the Mac (HTTP ${res.status}).`);
+  return body.job.id;
+}
+
+export interface ScanJob {
+  id: string;
+  status: "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
+  output: string;
+  error: string | null;
+  createdAt: string;
+}
+
+export async function getScanJob(id: string): Promise<ScanJob> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()) as { job: ScanJob }).job;
+}
+
+export async function markProcessed(sources: SourceEntity[], processed: boolean) {
+  const now = Date.now();
+  await putEntities(sources.map((s) => ({
+    ...s,
+    data: processed
+      ? { ...s.data, state: "processed" as const, processed: { fingerprint: s.data.fingerprint, at: now }, error: undefined }
+      : { ...s.data, state: "new" as const, processed: undefined },
+  })));
+}

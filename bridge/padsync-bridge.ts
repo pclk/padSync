@@ -49,6 +49,7 @@ import {
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
+import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
 import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
 
@@ -121,6 +122,7 @@ async function status() {
   if (!cfg) return console.log("Not set up. Run: pbpaste | node bridge/padsync-bridge.ts setup --server <url>");
   console.log(`server  ${cfg.server}\ntoken   ${maskToken(cfg.token)}\nconfig  ${configPath()}`);
   for (const a of cfg.agents ?? AGENTS) console.log(`${a.padEnd(11)} ${available(a, cfg) ?? "not found"}`);
+  console.log(`sources     ${cfg.sources === false ? "off" : (cfg.sources || {}).root ?? defaultSourcesRoot()}`);
   console.log(`lectern     ${cfg.lectern === false ? "off" : `${(cfg.lectern || {}).library ?? defaultLibrary()} · ${cloudflaredVersion((cfg.lectern || {}).cloudflaredBin) ?? "cloudflared not found (brew install cloudflared)"}`}`);
   console.log(`speech      ${cfg.speech === false ? "off" : (uvVersion(cfg.speech?.uvBin) ?? "uv not found (brew install uv)")}`);
   const catalog = await discoverCatalog({ agents: cfg.agents ?? AGENTS, codexHomes: cfg.codexHomes, antigravityHomes: cfg.antigravityHomes, antigravityBin: cfg.antigravityBin });
@@ -173,7 +175,21 @@ async function transcribe(file: JobFile, signal: AbortSignal) {
   }
 }
 
+/** Update sources: scans the course's folder and returns the list as the job's output (JSON). */
+async function handleSourcesJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob) {
+  try {
+    const course = jobCourse(job.question);
+    const report = await scanCourse(course, cfg.sources || {});
+    log(`job ${job.id}: sources for ${course}: ${report.found ? `${report.files.length} file(s)` : `no folder at ${report.folder}`}`);
+    await api.update(job.id, { output: JSON.stringify(report), status: "done" });
+  } catch (e) {
+    log(`job ${job.id}: sources failed: ${(e as Error).message}`);
+    await api.update(job.id, { status: "error", error: (e as Error).message }).catch(() => {});
+  }
+}
+
 async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, trace: Record<string, number> = {}) {
+  if (job.kind === "sources") return handleSourcesJob(api, cfg, job);
   // Latency stamps (src/lib/chat-trace.ts), sent with every update; the first stamp of each counts.
   const mark = (event: string) => (trace[`bridge.${event}`] ??= Date.now());
   trace["bridge.updates"] = 0;
@@ -429,7 +445,7 @@ async function run() {
     log(`speech: ${uv}, loading the voice model`);
     void speech.start().catch(() => {});
   } else log(speechCfg ? "speech: uv not found, voice messages are off (brew install uv)" : "speech: turned off in the config");
-  const features = ["chat", ...(speech ? ["voice"] : [])];
+  const features = ["chat", ...(speech ? ["voice"] : []), ...(cfg.sources === false ? [] : ["sources"])];
   const stopLectern = cfg.lectern === false ? null : await serveLectern(api, cfg).catch((e: Error) => {
     log(`lectern: could not start: ${e.message}`);
     return null;

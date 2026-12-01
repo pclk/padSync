@@ -392,3 +392,22 @@ describe("row size", () => {
     expect((await ask({ files: [{ path: "notes.md", mime: "text/markdown", text: "中".repeat(1000) }] })).status).toBe(201);
   });
 });
+
+describe("sources jobs (Update sources)", () => {
+  const scan = () => call(t, "POST", "/api/jobs", { kind: "sources", notebookId: "folder1", agent: "claude", question: JSON.stringify({ course: "CS1231S" }) });
+
+  it("go only to a bridge that can scan, whatever agents it runs", async () => {
+    const id = (await scan()).body.job.id as string;
+    expect(await claimAs(bridgeA, ["codex"], ["chat"])).toBeNull();
+    const job = await claimAs(bridgeA, ["codex"], ["chat", "sources"]);
+    expect(job).toMatchObject({ id, kind: "sources", notebookId: "folder1" });
+    const report = JSON.stringify({ version: 1, course: "CS1231S", found: true, files: [] });
+    expect((await update(bridgeA, id, { output: report, status: "done" })).status).toBe(200);
+    expect(await fetchJob(id)).toMatchObject({ status: "done", output: report });
+  });
+
+  it("are never handed to a bridge as an ask", async () => {
+    await scan();
+    expect(await claimAs(bridgeA, ["claude"], [])).toBeNull();
+  });
+});

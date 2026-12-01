@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
 import type { LecternConfig } from "./lectern.ts";
+import type { SourcesConfig } from "./sources.ts";
 import type { RoomTicket } from "./room.ts";
 
 export type Agent = "claude" | "codex" | "antigravity";
@@ -51,8 +52,8 @@ export interface UploadSpec {
 
 export interface ClaimedJob {
   id: string;
-  /** Default "ask". */
-  kind?: "ask" | "chat";
+  /** Default "ask". "sources" scans a course folder (bridge/sources.ts) and runs no agent. */
+  kind?: "ask" | "chat" | "sources";
   thread?: { agent: Agent; agent_session: {agent: Agent; sessionId: string; account?: string | null} | null };
   history?: {question:string;output:string}[];
   notebookId: string;
@@ -83,6 +84,8 @@ export interface BridgeConfig {
   speech?: false | { uvBin?: string; model?: string };
   /** The lecture library for padSync's Lecture tab (bridge/lectern.ts). `false` turns it off. */
   lectern?: false | LecternConfig;
+  /** Course folders for Update sources (bridge/sources.ts). `false` turns the scans off. */
+  sources?: false | SourcesConfig;
 }
 
 type Env = Record<string, string | undefined>;

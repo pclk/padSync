@@ -11,7 +11,7 @@ export const SCHEMA_VERSION = 2;
 export const PAGE_WIDTH = 1376; // iPad Pro 13" (M4) landscape width in CSS px
 export const SCREEN_HEIGHT = 1032; // landscape height, used for default section sizes
 
-export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate";
+export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate" | "source";
 
 export interface Entity<K extends EntityKind = EntityKind, D = unknown> {
   id: string;
@@ -42,6 +42,8 @@ export interface FolderData {
   name: string;
   createdAt: number;
   folderId?: string;
+  /** A course: its sources live in this folder on the Mac (`code`), see src/lib/sources.ts. */
+  course?: { code: string };
 }
 
 export type Template = "plain" | "dots" | "grid" | "lines";
@@ -86,6 +88,9 @@ export interface SectionData {
   margin?: SectionMargin;
   /** A padSync HTML page on the left, the pad on the right (html-page.ts). Blocks are empty then. */
   html?: HtmlSide;
+  /** Emptied when a source it was made from was removed (src/lib/sources.ts): hidden from the
+   *  notebook, kept with its ink in the course's orphan tray until put back. */
+  orphaned?: { sourceId: string; sourceName: string; at: number };
   minHeight: number;
   createdAt: number;
 }
@@ -162,6 +167,29 @@ export interface CardData {
   createdAt: number;
 }
 
+/** One file a course's material comes from (src/lib/sources.ts). notebookId is the course's folder. */
+export type SourceClass = "video" | "readable" | "interactive" | "problem" | "admin";
+export type SourceState = "new" | "changed" | "processed" | "failed" | "deleted";
+export interface SourceData {
+  name: string;
+  /** Where it is in the course's folder on the Mac, e.g. "Week 5/L09 notes.pdf". */
+  path: string;
+  class: SourceClass;
+  /** "folder": found by Update sources; Canvas and Panopto come with the pipeline. */
+  origin: "folder" | "canvas" | "panopto";
+  /** SHA-256 of the file as last seen. */
+  fingerprint: string;
+  size: number;
+  modifiedAt: number;
+  state: SourceState;
+  /** First and last found by Update sources (ms). */
+  addedAt: number;
+  seenAt: number;
+  /** The fingerprint the pipeline last processed, and when. */
+  processed?: { fingerprint: string; at: number };
+  error?: string;
+}
+
 /** The scheduler's state for one thing a card asks; id `${cardId}:${n}`, parentId the card's id. */
 export interface CardStateData {
   /** When it is next due (ms). */
@@ -188,6 +216,7 @@ export type PresenceEntity = Entity<"presence", PresenceData>;
 export type FolderEntity = Entity<"folder", FolderData>;
 export type CardEntity = Entity<"card", CardData>;
 export type CardStateEntity = Entity<"cardstate", CardStateData>;
+export type SourceEntity = Entity<"source", SourceData>;
 
 /** Append-only analytics log. Never updated, only inserted. */
 export interface PadEvent {

@@ -46,6 +46,7 @@ Try `public/samples/cs1231s-week05.html`.
 | `data-concept` | The concept id from the course's concept tree. **Stable**: a regenerated page finds each section's ink again by it, so never reuse or renumber ids. One section per concept. |
 | `data-title` | The section's name in padSync (else its first `h1`–`h3`). |
 | `data-math` | LaTeX, rendered with KaTeX: inline on a `span`, display on a `div` or with `data-math="display"`. `\( … \)` and `\[ … \]` in text work too; `$` does not (it's too common in prose). |
+| `data-source` | On any element taken from a course source (a quote, a figure): that source's id. Removing the source removes these elements first (docs/sources.md). |
 | `meta padsync-width` | How much of the section the page takes (default 0.5). |
 
 ### What is allowed

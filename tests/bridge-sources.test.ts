@@ -1,0 +1,70 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { classify, jobCourse, MAX_FILES, scanCourse } from "../bridge/sources.ts";
+
+// Update sources on the Mac (bridge/sources.ts): what a scan of a course folder reports.
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "padsync-sources-"));
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+describe("classify", () => {
+  it.each([
+    ["Week 5/L09 Recording.mp4", "video"],
+    ["Week 5/L09 notes.pdf", "readable"],
+    ["Admin/Syllabus 2026.pdf", "admin"],
+    ["Midterm rubric.pdf", "admin"],
+    ["Tutorials/T5.pdf", "problem"],
+    ["Past year/AY24 final.pdf", "problem"],
+    ["Labs/lab3.ipynb", "problem"],
+    ["code/heap.py", "interactive"],
+    ["Readings/Epp ch8.pdf", "readable"],
+  ])("%s is %s", (path, cls) => expect(classify(path)).toBe(cls));
+});
+
+describe("scanCourse", () => {
+  it("lists every file with its fingerprint, skipping hidden files and links", async () => {
+    const course = join(root, "CS1231S");
+    await mkdir(join(course, "Week 5"), { recursive: true });
+    await mkdir(join(course, ".cache"));
+    await writeFile(join(course, "Week 5", "L09 notes.pdf"), "pdf bytes");
+    await writeFile(join(course, "Syllabus.pdf"), "syllabus");
+    await writeFile(join(course, ".DS_Store"), "x");
+    await writeFile(join(course, ".cache", "x.pdf"), "x");
+    await writeFile(join(root, "outside.pdf"), "secret");
+    await symlink(join(root, "outside.pdf"), join(course, "link.pdf"));
+    const r = await scanCourse("CS1231S", { root }, 42);
+    expect(r).toMatchObject({ version: 1, course: "CS1231S", found: true, scannedAt: 42, skipped: [] });
+    expect(r.files.map((f) => [f.path, f.class, f.size])).toEqual([
+      ["Syllabus.pdf", "admin", 8],
+      ["Week 5/L09 notes.pdf", "readable", 9],
+    ]);
+    expect(r.files[0].sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(r.files[0].sha256).not.toBe(r.files[1].sha256);
+  });
+
+  it("reports a missing course folder as not found, with where it should be", async () => {
+    const r = await scanCourse("CS2040S", { root });
+    expect(r).toMatchObject({ found: false, files: [], folder: join(root, "CS2040S") });
+  });
+
+  it("refuses course names that would leave the courses folder", async () => {
+    await expect(scanCourse("../etc", { root })).rejects.toThrow(/course folder name/);
+    expect(() => jobCourse(JSON.stringify({ course: "a/b" }))).toThrow();
+    expect(() => jobCourse("not json")).toThrow(/JSON/);
+    expect(jobCourse(JSON.stringify({ course: "CS1231S" }))).toBe("CS1231S");
+  });
+
+  it("stops at MAX_FILES and says what it skipped", async () => {
+    const course = join(root, "BIG");
+    await mkdir(course);
+    await Promise.all(Array.from({ length: MAX_FILES + 2 }, (_, i) => writeFile(join(course, `f${String(i).padStart(5, "0")}.txt`), String(i))));
+    const r = await scanCourse("BIG", { root });
+    expect(r.files).toHaveLength(MAX_FILES);
+    expect(r.skipped).toHaveLength(2);
+  });
+});

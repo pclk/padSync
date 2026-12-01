@@ -57,9 +57,11 @@ describe("the review queue", () => {
     const cards = [1, 2, 3, 4].map((i) => newCard(nb, "", { front: `Q${i}`, back: `A${i}` }));
     cards[3].data.suspended = true;
     await saveCards(cards);
-    // Q1 and Q2 were answered yesterday; Q2 is due sooner.
+    // Q1 and Q2 were answered yesterday.
     vi.setSystemTime(T - DAY);
-    for (const c of cards.slice(0, 2)) await answer({ card: c, n: 0, state: null }, 3);
+    // Q2 answered Hard, so it's due sooner (equal due times would leave their order to chance).
+    await answer({ card: cards[0], n: 0, state: null }, 3);
+    await answer({ card: cards[1], n: 0, state: null }, 2);
     vi.setSystemTime(T + 30 * DAY);
     const states = await cardStates(nb);
     const { queue, counts } = buildQueue(await liveCards(nb), states, Date.now(), 1);
