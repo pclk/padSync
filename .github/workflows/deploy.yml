@@ -1,0 +1,56 @@
+# Every push to main checks padSync, builds the frontend (out/, the Worker's static assets) and deploys the
+# Worker with the cf CLI (worker/cloudflare.config.ts). A failing typecheck or test stops the deploy.
+# Needs the repository secret CLOUDFLARE_API_TOKEN (an "Edit Cloudflare Workers" token for the account and the
+# siew.dev zone). Run it by hand from the Actions tab with "Run workflow".
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "ios/**"
+      - "docs/**"
+      - "**/*.md"
+  workflow_dispatch:
+
+# One deploy at a time, in push order; a newer push waits rather than cancelling one halfway.
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: |
+          npm ci
+          npm --prefix worker install --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build the frontend
+        run: npm run build
+
+      - name: Deploy the Worker
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 33424dd5cb8d12734dcabbf9e7476d2b
+        run: npx cf deploy
