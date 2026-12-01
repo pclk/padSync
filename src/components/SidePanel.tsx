@@ -16,6 +16,7 @@ import {
 import type { Selection } from "@/ink/controller";
 import type { PresenceEntity, SectionEntity } from "@/lib/types";
 import { EarlierQuestions } from "./AskPanel";
+import { useContainScroll } from "./contain-scroll";
 import { ChatPanel } from "./chat/ChatPanel";
 import type { ContextTarget } from "./chat/ContextPicker";
 import { LecturePanel } from "./lecture/LecturePanel";
@@ -112,11 +113,16 @@ export function SidePanel(p: Props) {
     void logEvent(p.notebookId, current.id, "copy_source");
   };
 
+  // Scrolling over the panel never moves the notebook behind it.
+  const aside = useRef<HTMLElement>(null);
+  useContainScroll(aside);
+
   const idx = current ? p.sections.findIndex((s) => s.id === current.id) : -1;
   const ipadHere = p.ipad && p.ipad.notebookId === p.notebookId;
 
   return (
     <aside
+      ref={aside}
       style={{ width: p.width ?? 360 }}
       className="side-panel fixed bottom-0 right-0 top-0 z-30 flex flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-250 motion-reduce:transition-none"
     >
