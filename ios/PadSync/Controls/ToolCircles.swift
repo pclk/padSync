@@ -20,6 +20,8 @@ struct ControlsActions {
     var setSectionSpan: (SectionSpan) -> Void
     /// The wheel's lasso item: switches the held finger's lasso shape, keeping the Pencil's tool.
     var switchLassoShape: () -> Void
+    /// The dialogue circle: turn dialogue mode on or off, or cut the AI off while it speaks.
+    var pressDialogue: () -> Void
 }
 
 /// Everything that floats over the page: the tool and prompt circles (ToolCircle.tsx), their
@@ -33,6 +35,11 @@ final class ControlsOverlay: UIView {
 
     let toolCircle = PressView()
     let promptCircle = PressView()
+    let dialogueCircle = PressView()
+    private let dialogueIcon = UIImageView()
+    private let dialoguePress = FanPress()
+    /// Dialogue mode's state for the circle (src/lib/dialogue.ts): on, and the phase.
+    private var dialogue: (on: Bool, phase: String) = (false, "off")
     private let toolIcon = UIImageView()
     private let colorDot = UIView()
     private let toolPress = FanPress()
@@ -61,7 +68,7 @@ final class ControlsOverlay: UIView {
         loop.lineDashPattern = [6, 4]
         layer.addSublayer(loop)
 
-        for (v, d) in [(toolCircle, rail.diameter(.tools)), (promptCircle, rail.diameter(.prompts))] {
+        for (v, d) in [(toolCircle, rail.diameter(.tools)), (promptCircle, rail.diameter(.prompts)), (dialogueCircle, rail.diameter(.dialogue))] {
             v.bounds = CGRect(x: 0, y: 0, width: d, height: d)
             v.layer.cornerRadius = d / 2
             v.backgroundColor = UIColor.white.withAlphaComponent(0.92)
@@ -86,6 +93,15 @@ final class ControlsOverlay: UIView {
         promptIcon.center = CGPoint(x: rail.diameter(.prompts) / 2, y: rail.diameter(.prompts) / 2)
         promptCircle.addSubview(promptIcon)
         promptCircle.accessibilityLabel = "Chat prompts: tap to choose, or hold and drag towards one"
+        dialogueIcon.image = UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: (rail.diameter(.dialogue) * 0.4).rounded(), weight: .medium))
+        dialogueIcon.sizeToFit()
+        dialogueIcon.center = CGPoint(x: rail.diameter(.dialogue) / 2, y: rail.diameter(.dialogue) / 2)
+        dialogueCircle.addSubview(dialogueIcon)
+        dialogueCircle.isAccessibilityElement = true
+        dialogueCircle.accessibilityTraits = .button
+        dialogueCircle.press = dialoguePress
+        dialoguePress.onTap = { [weak self] in self?.actions.pressDialogue() }
+        refreshDialogue()
 
         toolCircle.press = toolPress
         toolPress.open = { [weak self] in
@@ -141,6 +157,7 @@ final class ControlsOverlay: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         promptCircle.isHidden = !rail.showsPrompts
+        dialogueCircle.isHidden = !rail.showsDialogue
         placeCircles()
         let s = doneButton.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         doneButton.frame = CGRect(x: (bounds.width - s.width) / 2, y: safeAreaInsets.top + 16, width: s.width, height: s.height)
@@ -152,10 +169,8 @@ final class ControlsOverlay: UIView {
     private func placeCircles() {
         let inset = safeAreaInsets
         var docked: [(PressView, CGFloat)] = []
-        let order: [CircleKey] = rail.promptsFirst ? [.prompts, .tools] : [.tools, .prompts]
-        for key in order {
-            let v = key == .tools ? toolCircle : promptCircle
-            if key == .prompts && !rail.showsPrompts { continue }
+        for key in rail.circleOrder {
+            let v = circle(key)
             if let at = rail.free[key] {
                 v.center = CGPoint(x: at.x * bounds.width, y: at.y * bounds.height)
             } else {
@@ -336,7 +351,8 @@ final class ControlsOverlay: UIView {
     private func setArranging(_ on: Bool) {
         arranging = on
         doneButton.isHidden = !on
-        for (key, v) in [(CircleKey.tools, toolCircle), (.prompts, promptCircle)] {
+        for key in CircleKey.allCases {
+            let v = circle(key)
             v.layer.borderColor = on ? UIColor(hex: "#4f46e5")!.cgColor : UIColor(hex: "#e2e8f0")!.cgColor
             v.layer.borderWidth = on ? 2 : 1
             v.onMoveDrag = on ? { [weak self, weak v] delta, state in
@@ -357,7 +373,43 @@ final class ControlsOverlay: UIView {
                 }
             } : nil
         }
-        if on { note.show("Drag the circles where you want them", seconds: 2) }
+        if on { note.show("Drag the circles where you want them", seconds: 2) } else { refreshDialogue() }
+    }
+
+    private func circle(_ key: CircleKey) -> PressView {
+        switch key {
+        case .tools: toolCircle
+        case .prompts: promptCircle
+        case .dialogue: dialogueCircle
+        }
+    }
+
+    // MARK: Dialogue (src/lib/dialogue.ts, DialogueControl.tsx)
+
+    /// Shows dialogue mode's state: filled while on, ringed by what it is doing.
+    func setDialogue(on: Bool, phase: String) {
+        guard dialogue.on != on || dialogue.phase != phase else { return }
+        dialogue = (on, phase)
+        refreshDialogue()
+    }
+
+    private func refreshDialogue() {
+        let (on, phase) = dialogue
+        let ring: (String, CGFloat)? = switch on ? phase : "off" {
+        case "listening": ("#6366f1", 2)
+        case "hearing": ("#10b981", 4)
+        case "thinking": ("#f59e0b", 2)
+        case "speaking": ("#8b5cf6", 4)
+        default: nil
+        }
+        dialogueCircle.backgroundColor = on ? UIColor(hex: "#4f46e5")! : UIColor.white.withAlphaComponent(0.92)
+        dialogueIcon.tintColor = on ? .white : UIColor(hex: "#475569")
+        if !arranging {
+            dialogueCircle.layer.borderColor = UIColor(hex: ring?.0 ?? "#e2e8f0")!.cgColor
+            dialogueCircle.layer.borderWidth = ring?.1 ?? 1
+        }
+        let what = !on ? "Start dialogue: talk to the AI about this page" : phase == "speaking" ? "Interrupt the AI" : "End dialogue"
+        dialogueCircle.accessibilityLabel = "\(what) (\(on ? phase : "off"))"
     }
 
     // MARK: Touches

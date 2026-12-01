@@ -119,14 +119,14 @@ struct ToolState: Equatable, Sendable {
 
 // MARK: Toolbar circles (src/lib/rail-layout.ts)
 
-enum CircleKey: String, CaseIterable, Sendable { case tools, prompts }
+enum CircleKey: String, CaseIterable, Sendable { case tools, prompts, dialogue }
 
 struct RailLayout: Equatable, Sendable {
     enum Dock: String, Sendable { case left, right, bottom }
     enum Align: String, Sendable { case start, center, end }
 
-    static let items = ["pen", "highlighter", "eraser", "painter", "lasso", "text", "colors", "sizes", "history", "prompts"]
-    static let sizeRange: [CircleKey: ClosedRange<Double>] = [.tools: 44...112, .prompts: 36...96]
+    static let items = ["pen", "highlighter", "eraser", "painter", "lasso", "text", "colors", "sizes", "history", "prompts", "dialogue"]
+    static let sizeRange: [CircleKey: ClosedRange<Double>] = [.tools: 44...112, .prompts: 36...96, .dialogue: 32...80]
 
     var order = RailLayout.items
     var hidden: [String] = []
@@ -134,7 +134,7 @@ struct RailLayout: Equatable, Sendable {
     var align = Align.center
     /// Circle centres placed by hand, as fractions of the window's width and height.
     var free: [CircleKey: CGPoint] = [:]
-    var size: [CircleKey: Double] = [.tools: 60, .prompts: 48]
+    var size: [CircleKey: Double] = [.tools: 60, .prompts: 48, .dialogue: 40]
     /// The rest of the stored layout (its style), kept when writing back.
     var extra: [String: JSONValue] = [:]
 
@@ -164,13 +164,18 @@ struct RailLayout: Equatable, Sendable {
     /// The circle's fan: the tools it shows, in its order.
     var tools: [ToolKind] { visible.compactMap(ToolKind.init(rawValue:)) }
     var showsPrompts: Bool { visible.contains("prompts") }
+    /// The dialogue circle (src/lib/dialogue.ts): its item is shown.
+    var showsDialogue: Bool { visible.contains("dialogue") }
+    func shows(_ key: CircleKey) -> Bool { key == .tools || visible.contains(key.rawValue) }
+    /// The circles in the order of their items (the tools' circle where its first tool is).
+    var circleOrder: [CircleKey] {
+        let rank: (CircleKey) -> Int = { key in
+            (key == .tools ? self.visible.firstIndex(where: { ToolKind(rawValue: $0) != nil }) : self.visible.firstIndex(of: key.rawValue)) ?? Int.max
+        }
+        return CircleKey.allCases.filter(shows).sorted { rank($0) < rank($1) }
+    }
     var showsColors: Bool { visible.contains("colors") }
     var showsSizes: Bool { visible.contains("sizes") }
-    /// The prompt circle goes before the tool circle when it comes before the tools in the order.
-    var promptsFirst: Bool {
-        guard let p = visible.firstIndex(of: "prompts"), let t = visible.firstIndex(where: { ToolKind(rawValue: $0) != nil }) else { return false }
-        return p < t
-    }
 
     static let placeMargin = 0.03
     static func clampPlace(_ p: CGPoint) -> CGPoint {
@@ -220,7 +225,7 @@ struct RailLayout: Equatable, Sendable {
         return .object(o)
     }
 
-    func diameter(_ key: CircleKey) -> CGFloat { CGFloat(size[key] ?? (key == .tools ? 60 : 48)) }
+    func diameter(_ key: CircleKey) -> CGFloat { CGFloat(size[key] ?? (key == .tools ? 60 : key == .prompts ? 48 : 40)) }
 }
 
 // MARK: Chat prompts (src/lib/prompts.ts)

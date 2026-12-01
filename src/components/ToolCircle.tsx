@@ -10,6 +10,7 @@ import { anchorOf, useDismiss, usePopoverBox, type PopoverAnchor } from "./popov
 import { RadialFan, fanAt, promptItems, useFanPress } from "./RadialFan";
 import { dockStrip, tapZonePadding } from "./rail-dock";
 import { RAIL_ITEM_INFO } from "./RailSettings";
+import { DialogueGlyph, PHASE_LABEL, dialogueAction, type DialogueButtonState } from "./DialogueControl";
 
 interface Props {
   tool: ToolState;
@@ -36,6 +37,8 @@ interface Props {
   /** Move mode: dragging a circle places it, and nothing else happens on a press. */
   arranging: boolean;
   setRail: (l: RailLayout) => void;
+  /** The dialogue circle's state and action; no circle without it. */
+  dialogue?: DialogueButtonState;
 }
 
 /** A circle `d` px across, its icon scaled with it. */
@@ -141,8 +144,9 @@ export function ToolCircle(p: Props) {
 
   const visible = visibleItems(p.rail);
   const showPrompts = visible.includes("prompts");
-  // The prompt circle goes before the tool circle when it comes before the tools in the order.
-  const promptsFirst = showPrompts && visible.indexOf("prompts") < visible.findIndex(isTool);
+  const dialogue = visible.includes("dialogue") ? p.dialogue : undefined;
+  // Docked circles go in the order of their items (the tools' circle where its first tool is).
+  const rank = (k: CircleKey) => (k === "tools" ? visible.findIndex(isTool) : visible.indexOf(k));
   const strip = dockStrip(p.rail, p.rightInset);
   const zone = `pointer-events-auto touch-none select-none ${tapZonePadding(p.rail)} ${p.arranging ? "cursor-move" : ""}`;
   // In move mode each circle is ringed with a dashed outline and drags instead of opening.
@@ -183,16 +187,42 @@ export function ToolCircle(p: Props) {
       </aside>
     </div>
   );
+  const dialogueCircle = dialogue && (
+    <div
+      key="dialogue"
+      data-tap-zone=""
+      data-circle="dialogue"
+      className={zone}
+      style={{ WebkitTouchCallout: "none", ...shift("dialogue") }}
+      {...(p.arranging ? mover : {})}
+      // A tap anywhere in the zone, or the button's own click (mouse, keyboard), bubbles here.
+      onClick={() => !p.arranging && dialogue.onPress()}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <aside aria-label="Dialogue" className={`rounded-full ${moving}`}>
+        <button
+          className={`flex items-center justify-center rounded-full border border-slate-200/80 shadow-lift backdrop-blur-md ${dialogue.on ? "bg-brand-600 text-white" : "bg-white/90 text-slate-600"}`}
+          style={circleBox(p.rail.size.dialogue)}
+          aria-label={`${dialogueAction(dialogue)} (${PHASE_LABEL[dialogue.on ? dialogue.phase : "off"]})`}
+          aria-pressed={dialogue.on}
+        >
+          <DialogueGlyph state={dialogue} size={p.rail.size.dialogue - 8} />
+        </button>
+      </aside>
+    </div>
+  );
+  const circles = ([["tools", toolCircle], ["prompts", promptCircle], ["dialogue", dialogueCircle]] as const)
+    .filter(([, el]) => !!el)
+    .sort(([a], [b]) => rank(a) - rank(b));
   return (
     <>
-      {/* Docked circles share the strip; the two tap zones overlap by half their padding, so the
-          circles sit 12 px apart. A moved circle floats on its own, centred where it was put. */}
+      {/* Docked circles share the strip; neighbouring tap zones overlap by half their padding, so
+          the circles sit 12 px apart. A moved circle floats on its own, centred where it was put. */}
       <div className={`${strip.className} ${p.rail.dock === "bottom" ? "[&>*+*]:-ml-3" : "[&>*+*]:-mt-3"}`} style={strip.style} data-dock={p.rail.dock} data-style="circle">
-        {(promptsFirst ? [["prompts", promptCircle], ["tools", toolCircle]] as const : [["tools", toolCircle], ["prompts", promptCircle]] as const).map(([key, el]) => !placeOf(key) && el)}
+        {circles.map(([key, el]) => !placeOf(key) && el)}
       </div>
-      {(["tools", "prompts"] as const).map((key) => {
+      {circles.map(([key, el]) => {
         const at = placeOf(key);
-        const el = key === "tools" ? toolCircle : promptCircle;
         if (!at || !el) return null;
         return (
           <div key={key} className="fixed z-40 -translate-x-1/2 -translate-y-1/2" style={{ left: `${at[0] * 100}%`, top: `${at[1] * 100}%` }} data-placed={key}>

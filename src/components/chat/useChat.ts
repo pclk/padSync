@@ -437,6 +437,8 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     voice?: Blob,
     /** When the user pressed send (or let go of the mic), and other "client.*" stamps. */
     marks: Record<string, number> = { "client.pressed": Date.now() },
+    /** Options for this turn only, over the chat's (dialogue mode's). */
+    extra: Partial<ChatOptions> = {},
   ) => {
     setBusy(true);
     try {
@@ -482,6 +484,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
           ...target.options,
           ...tools,
           allowEdits: (bundle?.options.allowEdits ?? true) || tools.allowCode,
+          ...extra,
         },
       });
       const responseAt = Date.now();

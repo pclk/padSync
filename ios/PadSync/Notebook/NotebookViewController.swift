@@ -21,6 +21,10 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var measured: Set<String> = []
     private(set) var views: [String: SectionView] = [:]
     private var observation: Task<Void, Never>?
+    /// Dialogue mode (src/lib/dialogue.ts): its synced rows, whether it's on, the listening device's phase.
+    private var dialogueObservation: Task<Void, Never>?
+    private var dialogue: (on: Bool, phase: String) = (false, "off")
+    private let subtitles = DialogueSubtitleView()
     private var restored = false
     private var presenceTimer: Timer?
     private var lastPresence = Date.distantPast
@@ -137,6 +141,10 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         setUpControls()
         view.addInteraction(pencil)
         observeSections()
+        subtitles.frame = view.bounds
+        subtitles.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(subtitles)
+        observeDialogue()
     }
 
     override func viewDidLayoutSubviews() {
@@ -180,6 +188,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     func stop() {
         observation?.cancel()
+        dialogueObservation?.cancel()
         views.values.forEach { $0.teardown() }
         context.sync.isInking = { false }
     }
@@ -673,7 +682,8 @@ extension NotebookViewController {
             pageMenu: { [unowned self] in self.pageMenu() },
             sectionSpan: { [unowned self] in self.settings.settings.sectionSpan },
             setSectionSpan: { [unowned self] in self.settings.setSectionSpan($0) },
-            switchLassoShape: { [unowned self] in self.switchLassoShape() })
+            switchLassoShape: { [unowned self] in self.switchLassoShape() },
+            pressDialogue: { [unowned self] in self.pressDialogue() })
         let overlay = ControlsOverlay(actions: actions, rail: settings.settings.rail)
         overlay.frame = view.bounds
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -1991,5 +2001,111 @@ final class PencilLassoRecognizer: UIGestureRecognizer {
         guard state == .began || state == .changed else { return }
         onEnd(true)
         state = .cancelled
+    }
+}
+
+// MARK: Dialogue mode (src/lib/dialogue.ts)
+
+extension NotebookViewController {
+    /// Follows this notebook's dialogue rows: the on/off switch and each device's status.
+    fileprivate func observeDialogue() {
+        let id = context.notebookId, writer = context.database.writer
+        dialogueObservation = Task { [weak self] in
+            let values = ValueObservation.tracking { db in
+                try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND id LIKE 'dialogue-%'", arguments: [id]).fetchAll(db)
+            }.removeDuplicates().values(in: writer)
+            do {
+                for try await rows in values { self?.applyDialogue(rows) }
+            } catch {}
+        }
+    }
+
+    private func applyDialogue(_ rows: [Entity]) {
+        let on = rows.first { $0.id == "dialogue-on-\(context.notebookId)" }?.data["on"]?.bool == true
+        let now = Date.now.timeIntervalSince1970 * 1000
+        // The freshest status from a device in the dialogue (latestDialogueStatus).
+        let status = rows
+            .filter { $0.id.hasPrefix("dialogue-status-") && $0.data["phase"]?.string != "off" && now - ($0.data["at"]?.double ?? 0) < 120_000 }
+            .max { ($0.data["at"]?.double ?? 0) < ($1.data["at"]?.double ?? 0) }
+        let phase = status?.data["phase"]?.string ?? (on ? "listening" : "off")
+        dialogue = (on, phase)
+        overlay.setDialogue(on: on, phase: phase)
+        subtitles.show(on: on, status: status.map { (phase: phase, caption: $0.data["caption"]?.string ?? "") })
+    }
+
+    /// The circle: turn dialogue on, cut the AI off while it speaks, or turn it off (pressDialogue).
+    fileprivate func pressDialogue() {
+        let db = context.database
+        let on = !dialogue.on || dialogue.phase == "speaking"
+        var data: [String: JSONValue] = ["deviceKind": .string("dialogue"), "on": .bool(on), "by": .string(db.device),
+                                         "at": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]
+        if dialogue.on && dialogue.phase == "speaking" { data["interrupt"] = .int(Int64(Date.now.timeIntervalSince1970 * 1000)) }
+        let row = Entity(id: "dialogue-on-\(context.notebookId)", kind: .presence, notebookId: context.notebookId, parentId: "",
+                         data: .object(data), hlc: "", deleted: false, dirty: true)
+        _ = try? db.save([row])
+        context.sync.requestSync(reason: "dialogue")
+        overlay.note.show(on ? (dialogue.on ? "Interrupted" : "Dialogue on: talk to the Mac") : "Dialogue off", seconds: 1.5)
+    }
+}
+
+/// Dialogue mode's subtitles (DialogueSubtitles.tsx): what the AI is saying, in a translucent pill
+/// at the bottom that lets every touch through.
+final class DialogueSubtitleView: UIView {
+    private let pill = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+    private let label = UILabel()
+    private var nobody: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        pill.layer.cornerRadius = 18
+        pill.clipsToBounds = true
+        pill.isHidden = true
+        label.numberOfLines = 3
+        label.textAlignment = .center
+        label.textColor = .white
+        label.font = .preferredFont(forTextStyle: .title3)
+        pill.contentView.addSubview(label)
+        addSubview(pill)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(on: Bool, status: (phase: String, caption: String)?) {
+        nobody?.invalidate()
+        guard on else { pill.isHidden = true; return }
+        if let status {
+            set(status.caption.isEmpty ? Self.label(status.phase) : status.caption, dim: status.caption.isEmpty)
+        } else {
+            set("Starting dialogue…", dim: true)
+            nobody = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.set("No device is listening. Open this notebook on the Mac, with the dialogue mic on there.", dim: true) }
+            }
+        }
+    }
+
+    private static func label(_ phase: String) -> String {
+        switch phase {
+        case "hearing": "Hearing you…"
+        case "thinking": "Thinking…"
+        case "speaking": "Speaking…"
+        default: "Listening…"
+        }
+    }
+
+    private func set(_ text: String, dim: Bool) {
+        label.text = text
+        label.alpha = dim ? 0.8 : 1
+        pill.isHidden = false
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let maxW = min(720, bounds.width - 48)
+        let s = label.sizeThatFits(CGSize(width: maxW - 40, height: .greatestFiniteMagnitude))
+        let w = min(maxW, s.width + 40), h = s.height + 20
+        pill.frame = CGRect(x: (bounds.width - w) / 2, y: bounds.height - safeAreaInsets.bottom - 24 - h, width: w, height: h)
+        label.frame = pill.bounds.insetBy(dx: 20, dy: 10)
     }
 }

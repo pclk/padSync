@@ -235,6 +235,7 @@ export function ChatPanel(
           accounts={c.accounts}
           fallbackModels={c.fallbackModels}
           send={c.send}
+          turns={turns}
           stop={() => {
             const active = turns.find((t) =>
               ["queued", "running"].includes(t.status),

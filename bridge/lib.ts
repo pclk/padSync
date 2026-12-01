@@ -29,6 +29,8 @@ export interface JobOptions {
   allowCode?: boolean;
   /** Named login from the bridge catalog, such as "claude_work" or "codex_personal". */
   account?: string;
+  /** A turn of dialogue mode: the question was spoken and the answer is read aloud. */
+  dialogue?: boolean;
 }
 
 /** A file of the job's context bundle (src/lib/context.ts), or one the agent wrote to out/. */
@@ -412,6 +414,7 @@ export function buildBundlePrompt(question: string, d: Pick<JobDir, "dir" | "fil
     return "- `" + join(d.dir, f.path) + "`: " + role + (attached.has(f.path) ? " (attached to this message)" : included.has(f.path) ? " (included below)" : "");
   });
   const edits = options.allowEdits && d.out;
+  if (options.dialogue) return dialoguePrompt(question, list, d.dir, attached.size + included.size > 0, inline);
   return [
     "You are helping me (a university student) with work from my iPad notebook in padSync.",
     `The material is in files in your working directory \`${d.dir}\`:\n${list.join("\n")}\n` +
@@ -434,6 +437,34 @@ export function buildBundlePrompt(question: string, d: Pick<JobDir, "dir" | "fil
     ]
       .filter(Boolean)
       .join("\n"),
+  ].join("\n\n");
+}
+
+/**
+ * A turn of dialogue mode (src/lib/dialogue.ts): I'm talking while I write, my words come from
+ * speech recognition and the reply is read aloud. The AI is a study partner who makes me explain
+ * (the Feynman technique), not a lecturer: it points to the sources on the page and never
+ * replaces them with its own explanation.
+ */
+export const DIALOGUE_GUIDE = [
+  "This is a spoken dialogue. I am writing on my iPad while I talk; my words come from speech recognition (expect small transcription errors), and your reply will be read aloud to me.",
+  "How to reply:",
+  "- Speak, don't write: one to four short sentences of plain conversational English. No Markdown, lists, headings, tables, code or LaTeX; say any maths in words.",
+  "- Ask before you tell. When I'm learning a concept, make me explain it: ask one question at a time that probes the gap, the 'why', or a word I used without explaining.",
+  "- Don't explain the concept in your own words. If I'm stuck, point me to the exact part of the page (the quoted source and its citation) that answers it, or give a small hint.",
+  "- When I explain something correctly, say so briefly and specifically, then push one step further or connect it to another concept on the page.",
+  "- If I say I'm satisfied or want to move on, accept it, and name in one sentence any gap you noticed.",
+].join("\n");
+
+function dialoguePrompt(question: string, list: string[], dir: string, inlined: boolean, inline: { path: string; text: string }[]) {
+  return [
+    "You are my study partner for a page of my iPad notebook in padSync.",
+    `The page and my work are in files in your working directory \`${dir}\`:\n${list.join("\n")}\n` +
+      (inlined ? "The files marked as attached or included are already in this message; don't open them again." : "Read what you need with your file tools before answering."),
+    ...inline.map((f) => `<file path="${f.path}">\n${f.text.replace(/<\/file>/g, "<\\/file>")}\n</file>`),
+    DIALOGUE_GUIDE,
+    "- Do not create or modify any files.",
+    `What I just said:\n${question}`,
   ].join("\n\n");
 }
 
@@ -610,6 +641,7 @@ export function cleanOptions(agent: Agent, o: JobOptions = {}): JobOptions {
     allowEdits: o.allowEdits === true,
     allowCode: o.allowEdits === true && o.allowCode === true,
     account: typeof o.account === "string" && ACCOUNT_RE.test(o.account) ? o.account : undefined,
+    ...(o.dialogue === true ? { dialogue: true } : {}),
   };
 }
 

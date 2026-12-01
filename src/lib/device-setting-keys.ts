@@ -15,5 +15,6 @@ export const DEVICE_SETTING_KEYS = [
   "padsync.theme",
   "padsync.showCopyButtons",
   "padsync.sectionSpan",
+  "padsync.dialogueAudio",
 ] as const;
 export type DeviceSettingKey = (typeof DEVICE_SETTING_KEYS)[number];

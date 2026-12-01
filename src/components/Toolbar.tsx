@@ -14,7 +14,8 @@ import { ToolCircle } from "./ToolCircle";
 import { RadialFan, fanAt, promptItems, useFanPress } from "./RadialFan";
 import type { ChatPrompt } from "@/lib/prompts";
 import { SIDEBAR_W, TOOLBAR_H, type ToolbarVariant } from "@/lib/notebook-viewport";
-import { DEFAULT_RAIL, visibleItems, type RailItem, type RailLayout } from "@/lib/rail-layout";
+import { DialogueGlyph, PHASE_LABEL, dialogueAction, type DialogueButtonState } from "./DialogueControl";
+import { CIRCLE_KEYS, DEFAULT_RAIL, visibleItems, type RailItem, type RailLayout } from "@/lib/rail-layout";
 import { LAYOUT_MODES, type LayoutMode } from "@/lib/layout-mode";
 
 export const PEN_COLORS = ["#111827", "#1d4ed8", "#dc2626", "#047857", "#7c3aed"];
@@ -66,6 +67,8 @@ interface Props {
   /** The prompt menu's chat prompts, and what picking one does. */
   prompts?: ChatPrompt[];
   onPrompt?: (p: ChatPrompt) => void;
+  /** Dialogue mode's toggle (iPad rail and circles); no mic item without it. */
+  dialogue?: DialogueButtonState;
 }
 
 export function Toolbar(p: Props) {
@@ -162,6 +165,7 @@ export function Toolbar(p: Props) {
           onPrompt={p.onPrompt ?? (() => {})}
           arranging={arranging}
           setRail={setRail}
+          dialogue={p.dialogue}
         />
       ) : (
         <ToolRail
@@ -175,6 +179,7 @@ export function Toolbar(p: Props) {
           prompts={p.prompts ?? []}
           onPrompt={p.onPrompt ?? (() => {})}
           onNoPrompts={(button) => setRailMenu(anchorOf(button, rail.dock), "prompts")}
+          dialogue={p.dialogue}
           settingsOpen={railMenu !== null}
           onSettings={(button) => {
             setPenMenu(null);
@@ -202,7 +207,7 @@ export function Toolbar(p: Props) {
         <div role="status" className="fixed inset-x-0 top-[4.25rem] z-50 flex justify-center px-3">
           <div className="card flex max-w-full items-center gap-2 py-1.5 pl-4 pr-1.5 shadow-lift">
             <span className="min-w-0 text-sm text-slate-700">Drag the circles where you want them</span>
-            <button className="btn btn-ghost h-11 px-3" disabled={!rail.free.tools && !rail.free.prompts} onClick={() => setRail({ ...rail, free: {} })}>
+            <button className="btn btn-ghost h-11 px-3" disabled={!CIRCLE_KEYS.some((k) => rail.free[k])} onClick={() => setRail({ ...rail, free: {} })}>
               Dock them
             </button>
             <button className="btn btn-primary h-11 px-4" onClick={() => setArranging(false)}>
@@ -248,6 +253,7 @@ interface RailControls {
   rightInset: number;
   settingsOpen: boolean;
   onSettings: (button: HTMLElement) => void;
+  dialogue?: DialogueButtonState;
 }
 
 /** How far past a control's edge a tap still counts as that control, in CSS px. */
@@ -291,13 +297,13 @@ export function nearestButton(root: HTMLElement, x: number, y: number): HTMLButt
   return best;
 }
 
-function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize, canUndo, canRedo, onUndo, onRedo, rail, rightInset, settingsOpen, onSettings, prompts, onPrompt, onNoPrompts }: ToolControls & HistoryControls & RailControls) {
+function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize, canUndo, canRedo, onUndo, onRedo, rail, rightInset, settingsOpen, onSettings, prompts, onPrompt, onNoPrompts, dialogue }: ToolControls & HistoryControls & RailControls) {
   const lassoIcon = useLassoIcon();
   const row = rail.dock === "bottom";
   const taps = useGenerousTaps();
   // Runs of tools stay together; colours, sizes and undo/redo are each their own group.
   const groups: RailItem[][] = [];
-  for (const item of visibleItems(rail)) {
+  for (const item of visibleItems(rail).filter((i) => i !== "dialogue" || dialogue)) {
     const last = groups[groups.length - 1];
     if (TOOLS.some((t) => t.kind === item) && last && TOOLS.some((t) => t.kind === last[0])) last.push(item);
     else groups.push([item]);
@@ -343,6 +349,14 @@ function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, pen
       );
     }
     if (item === "prompts") return <PromptButton prompts={prompts} onPrompt={onPrompt} onEmpty={onNoPrompts} />;
+    if (item === "dialogue") {
+      if (!dialogue) return null;
+      return (
+        <button className="flex h-11 w-11 items-center justify-center rounded-full text-lg text-slate-600" onClick={dialogue.onPress} aria-pressed={dialogue.on} aria-label={`${dialogueAction(dialogue)} (${PHASE_LABEL[dialogue.on ? dialogue.phase : "off"]})`} title={dialogueAction(dialogue)}>
+          <DialogueGlyph state={dialogue} size={36} />
+        </button>
+      );
+    }
     if (item === "history") {
       return (
         <div className={`flex ${flow}`}>

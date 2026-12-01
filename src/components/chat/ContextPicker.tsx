@@ -41,8 +41,9 @@ import { Icon, type IconName } from "../Icons";
 import { usePopover } from "./Popover";
 export interface ContextHandle {
   chooseScope(scope: ContextSummary["scope"]): void;
-  /** `scope`: send this instead of what the picker is set to (a prompt menu prompt's own context). */
-  prepare(scope?: ContextSummary["scope"]): Promise<{
+  /** `scope`: send this instead of what the picker is set to (a prompt menu prompt's own context).
+   *  `text`: the text only, without renders of the pages (dialogue mode). */
+  prepare(scope?: ContextSummary["scope"], text?: { textOnly: boolean }): Promise<{
     files: Bundle["files"];
     context: ContextSummary;
     options: { allowEdits: boolean };
@@ -205,10 +206,10 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
     const scopeNow = scope;
     const previewNow = preview;
     // `override`: a prompt's own scope, sent as is, without the review a changed preview asks for.
-    const prepare = async (sending: boolean, override?: Scope) => {
+    const prepare = async (sending: boolean, override?: Scope, textOnly = false) => {
       const scope = override ?? scopeNow;
       // Built afresh: what's on the screen moves after the picker last looked.
-      const ctx = ctxFor(scope);
+      const ctx = textOnly ? { ...ctxFor(scope), renders: false, images: false } : ctxFor(scope);
       const preview = override ? null : previewNow;
       if (scope === "none") return { files: [], sectionIds: [], bytes: 0, tokens: 0, skipped: [] } as Bundle;
       const inputs = await gatherSections(p.sections);
@@ -272,8 +273,8 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
     };
     useImperativeHandle(ref, () => ({
       chooseScope: choose,
-      async prepare(override) {
-        const b = await prepare(true, override);
+      async prepare(override, opts) {
+        const b = await prepare(true, override, opts?.textOnly);
         const scope = override ?? scopeNow;
         return {
           files: b.files,

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { CIRCLE_SIZES, DEFAULT_RAIL, canHide, isTool, moveItem, setHidden, type RailAlign, type RailDock, type RailItem, type RailLayout } from "@/lib/rail-layout";
+import { CIRCLE_KEYS, CIRCLE_SIZES, DEFAULT_RAIL, canHide, isTool, moveItem, setHidden, type RailAlign, type RailDock, type RailItem, type RailLayout } from "@/lib/rail-layout";
 import { Icon, type IconName } from "./Icons";
 import { changePrompts, usePrompts } from "@/lib/settings";
 import { LassoSettingsPanel } from "./LassoSettingsPanel";
@@ -19,6 +19,7 @@ export const RAIL_ITEM_INFO: Record<RailItem, { label: string; icon?: IconName }
   sizes: { label: "Sizes" },
   history: { label: "Undo & redo", icon: "undo" },
   prompts: { label: "Chat prompts", icon: "message" },
+  dialogue: { label: "Dialogue (talk to the AI)", icon: "dialogue" },
 };
 
 const DOCK_LABELS: Record<RailDock, string> = { left: "Left", right: "Right", bottom: "Bottom" };
@@ -53,7 +54,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
   const circle = layout.style === "circle";
   // The circle's tap panel holds colours, sizes and undo, so only its tools (and the prompt
   // circle) are listed.
-  const among = circle ? (i: RailItem) => isTool(i) || i === "prompts" : () => true;
+  const among = circle ? (i: RailItem) => isTool(i) || i === "prompts" || i === "dialogue" : () => true;
   const rows = layout.order.filter(among);
 
   return (
@@ -97,7 +98,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
         </p>
         {circle && (
           <div className="mb-4 space-y-2">
-            {(["tools", "prompts"] as const).map((k) => {
+            {CIRCLE_KEYS.map((k) => {
               const r = CIRCLE_SIZES[k];
               return (
                 <label key={k} className="block">
@@ -133,7 +134,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
               <Icon name="layers" /> Move circles…
             </button>
             <p className="mt-1 text-[11px] text-slate-500">
-              {layout.free.tools || layout.free.prompts
+              {CIRCLE_KEYS.some((k) => layout.free[k])
                 ? "Moved circles float where you put them; the others stay docked as set below."
                 : "Drag each circle anywhere on the screen. Until you do, they stay docked as set below."}
             </p>
@@ -155,7 +156,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
           ))}
         </div>
 
-        <p className="mb-1 text-xs font-medium text-slate-700">{circle ? "Tools, in fan order, and the prompt circle" : "Items"}</p>
+        <p className="mb-1 text-xs font-medium text-slate-700">{circle ? "Tools, in fan order, and the prompt and dialogue circles" : "Items"}</p>
         <ul className="-mx-1">
           {rows.map((item, i) => {
             const { label, icon } = RAIL_ITEM_INFO[item];

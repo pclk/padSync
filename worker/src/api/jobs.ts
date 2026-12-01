@@ -47,6 +47,7 @@ export const jobOptionsSchema = z
     allowEdits: z.boolean().optional(),
     allowCode: z.boolean().optional(),
     account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, "account: letters, digits, _ and - only").optional(),
+    dialogue: z.boolean().optional(),
   })
   .strict();
 export type JobOptions = z.infer<typeof jobOptionsSchema>;

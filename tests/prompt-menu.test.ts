@@ -112,8 +112,9 @@ describe("moving the circles", () => {
   it("frees the page's edge strip only once no circle is left docked", () => {
     const circle = { ...DEFAULT_RAIL, style: "circle" as const };
     expect(railFloats({ ...circle, free: { tools: [0.5, 0.5] } })).toBe(false);
-    expect(railFloats({ ...circle, free: { tools: [0.5, 0.5], prompts: [0.6, 0.5] } })).toBe(true);
-    expect(railFloats({ ...circle, hidden: ["prompts"], free: { tools: [0.5, 0.5] } })).toBe(true);
+    expect(railFloats({ ...circle, free: { tools: [0.5, 0.5], prompts: [0.6, 0.5] } })).toBe(false);
+    expect(railFloats({ ...circle, free: { tools: [0.5, 0.5], prompts: [0.6, 0.5], dialogue: [0.7, 0.5] } })).toBe(true);
+    expect(railFloats({ ...circle, hidden: ["prompts", "dialogue"], free: { tools: [0.5, 0.5] } })).toBe(true);
     expect(railFloats({ ...DEFAULT_RAIL, free: { tools: [0.5, 0.5], prompts: [0.6, 0.5] } })).toBe(false);
     expect(overlayInsets({ kind: "ipad", sidebarOpen: false, panelWidth: 360, railFloating: true })).toEqual({ top: TOOLBAR_H, right: 360, bottom: 0, left: 0 });
     expect(overlayInsets({ kind: "ipad", sidebarOpen: false, panelWidth: 0 }).left).toBe(RAIL_INSET);
@@ -145,8 +146,8 @@ describe("prompt settings", () => {
 describe("circle sizes", () => {
   it("keeps each circle's size within its range", async () => {
     const { CIRCLE_SIZES } = await import("@/lib/rail-layout");
-    expect(normalizeRail({}).size).toEqual({ tools: 60, prompts: 48 });
-    expect(normalizeRail({ size: { tools: 999, prompts: 2 } }).size).toEqual({ tools: CIRCLE_SIZES.tools.max, prompts: CIRCLE_SIZES.prompts.min });
+    expect(normalizeRail({}).size).toEqual({ tools: 60, prompts: 48, dialogue: 40 });
+    expect(normalizeRail({ size: { tools: 999, prompts: 2, dialogue: 500 } }).size).toEqual({ tools: CIRCLE_SIZES.tools.max, prompts: CIRCLE_SIZES.prompts.min, dialogue: CIRCLE_SIZES.dialogue.max });
   });
 
   it("widens the page's clear strip for a bigger docked circle, and not for a moved one", async () => {
@@ -154,14 +155,14 @@ describe("circle sizes", () => {
     const circle = { ...DEFAULT_RAIL, style: "circle" as const };
     expect(railThickness(DEFAULT_RAIL, RAIL_INSET)).toBe(RAIL_INSET);
     expect(railThickness(circle, RAIL_INSET)).toBe(RAIL_INSET);
-    expect(railThickness({ ...circle, size: { tools: 100, prompts: 48 } }, RAIL_INSET)).toBe(116);
-    // The big circle moved away: only the docked prompt circle counts.
-    expect(railThickness({ ...circle, size: { tools: 100, prompts: 48 }, free: { tools: [0.5, 0.5] } }, RAIL_INSET)).toBe(64);
+    expect(railThickness({ ...circle, size: { tools: 100, prompts: 48, dialogue: 40 } }, RAIL_INSET)).toBe(116);
+    // The big circle moved away: only the docked prompt and dialogue circles count.
+    expect(railThickness({ ...circle, size: { tools: 100, prompts: 48, dialogue: 40 }, free: { tools: [0.5, 0.5] } }, RAIL_INSET)).toBe(64);
     expect(overlayInsets({ kind: "ipad", sidebarOpen: false, panelWidth: 0, railInset: 116 }).left).toBe(116);
   });
 
   it("draws the circles at their sizes", async () => {
-    const html = await renderToolbar({ ...DEFAULT_RAIL, style: "circle", size: { tools: 88, prompts: 40 } });
+    const html = await renderToolbar({ ...DEFAULT_RAIL, style: "circle", size: { tools: 88, prompts: 40, dialogue: 40 } });
     expect(html).toContain("width:88px;height:88px");
     expect(html).toContain("width:40px;height:40px");
   });

@@ -2,7 +2,7 @@
 // order, and where on screen it docks. Pure data, so the editor (insets) and the rail share it.
 import type { ToolKind } from "@/ink/controller";
 
-export type RailItem = ToolKind | "colors" | "sizes" | "history" | "prompts";
+export type RailItem = ToolKind | "colors" | "sizes" | "history" | "prompts" | "dialogue";
 /** The screen edge the rail sits against; "bottom" lays it out in a row. */
 export type RailDock = "left" | "right" | "bottom";
 /** Where along that edge: top/left, middle, bottom/right. */
@@ -10,8 +10,11 @@ export type RailAlign = "start" | "center" | "end";
 /** A bar of buttons, or one circle you press and drag from to pick a tool. */
 export type RailStyle = "bar" | "circle";
 
-/** The two circles of the circle style, which can each be moved anywhere on screen. */
-export type CircleKey = "tools" | "prompts";
+/** The circles of the circle style, which can each be moved anywhere on screen. */
+export type CircleKey = "tools" | "prompts" | "dialogue";
+export const CIRCLE_KEYS: readonly CircleKey[] = ["tools", "prompts", "dialogue"];
+/** The rail item that shows or hides each circle other than the tools'. */
+const circleShown = (l: Pick<RailLayout, "hidden">, k: CircleKey) => k === "tools" || !l.hidden.includes(k);
 /** A moved circle's centre, as fractions of the window's width and height (so it survives a resize). */
 export type CirclePlaces = Partial<Record<CircleKey, [number, number]>>;
 
@@ -31,10 +34,11 @@ export interface RailLayout {
 export const CIRCLE_SIZES: Record<CircleKey, { min: number; max: number; step: number; label: string }> = {
   tools: { min: 44, max: 112, step: 4, label: "Tool circle" },
   prompts: { min: 36, max: 96, step: 4, label: "Prompt circle" },
+  dialogue: { min: 32, max: 80, step: 4, label: "Dialogue circle" },
 };
 
-export const RAIL_ITEMS: readonly RailItem[] = ["pen", "highlighter", "eraser", "lasso", "text", "colors", "sizes", "history", "prompts"];
-export const DEFAULT_RAIL: RailLayout = { order: [...RAIL_ITEMS], hidden: [], dock: "left", align: "center", style: "bar", free: {}, size: { tools: 60, prompts: 48 } };
+export const RAIL_ITEMS: readonly RailItem[] = ["pen", "highlighter", "eraser", "lasso", "text", "colors", "sizes", "history", "prompts", "dialogue"];
+export const DEFAULT_RAIL: RailLayout = { order: [...RAIL_ITEMS], hidden: [], dock: "left", align: "center", style: "bar", free: {}, size: { tools: 60, prompts: 48, dialogue: 40 } };
 
 const DOCKS: readonly RailDock[] = ["left", "right", "bottom"];
 const ALIGNS: readonly RailAlign[] = ["start", "center", "end"];
@@ -85,7 +89,7 @@ export function setHidden(layout: RailLayout, item: RailItem, hide: boolean): Ra
 
 export const visibleItems = (layout: RailLayout) => layout.order.filter((i) => !layout.hidden.includes(i));
 
-export const isTool = (i: RailItem): i is ToolKind => !["colors", "sizes", "history", "prompts"].includes(i);
+export const isTool = (i: RailItem): i is ToolKind => !["colors", "sizes", "history", "prompts", "dialogue"].includes(i);
 /** The tools the rail shows, in its order: the circle's fan. */
 export const visibleTools = (layout: RailLayout) => visibleItems(layout).filter(isTool);
 
@@ -99,7 +103,7 @@ export const clampPlace = (x: number, y: number): [number, number] => [
 function normalizePlaces(raw: unknown): CirclePlaces {
   const out: CirclePlaces = {};
   if (!raw || typeof raw !== "object") return out;
-  for (const k of ["tools", "prompts"] as const) {
+  for (const k of CIRCLE_KEYS) {
     const v = (raw as Record<string, unknown>)[k];
     if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && Number.isFinite(n))) out[k] = clampPlace(v[0], v[1]);
   }
@@ -110,12 +114,12 @@ function normalizePlaces(raw: unknown): CirclePlaces {
  * The circle style with no circle left docked: they float over the page, so the page needs no
  * strip kept clear for them.
  */
-export const railFloats = (l: RailLayout) => l.style === "circle" && !!l.free.tools && (!!l.free.prompts || l.hidden.includes("prompts"));
+export const railFloats = (l: RailLayout) => l.style === "circle" && CIRCLE_KEYS.every((k) => !!l.free[k] || !circleShown(l, k));
 
 function normalizeSizes(raw: unknown): Record<CircleKey, number> {
   const out = { ...DEFAULT_RAIL.size };
   if (!raw || typeof raw !== "object") return out;
-  for (const k of ["tools", "prompts"] as const) {
+  for (const k of CIRCLE_KEYS) {
     const v = (raw as Record<string, unknown>)[k];
     const r = CIRCLE_SIZES[k];
     if (typeof v === "number" && Number.isFinite(v)) out[k] = Math.min(r.max, Math.max(r.min, Math.round(v)));
@@ -129,7 +133,7 @@ function normalizeSizes(raw: unknown): Record<CircleKey, number> {
  */
 export function railThickness(l: RailLayout, barInset: number): number | undefined {
   if (l.style !== "circle") return barInset;
-  const docked = (["tools", "prompts"] as const).filter((k) => !l.free[k] && (k === "tools" || !l.hidden.includes("prompts")));
+  const docked = CIRCLE_KEYS.filter((k) => !l.free[k] && circleShown(l, k));
   if (!docked.length) return undefined;
   return Math.max(...docked.map((k) => l.size[k])) + 16;
 }

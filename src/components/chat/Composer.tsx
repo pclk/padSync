@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composerAction, toolsOf, validateAttachments, type ModelChoice } from "@/lib/chat-ui";
 import type { uploadTurnInputs } from "@/lib/chat-api";
-import type { CatalogAccount, ChatAgent, ChatOptions, DisabledModels } from "@/lib/chat-types";
+import type { CatalogAccount, ChatAgent, ChatOptions, DisabledModels, Turn } from "@/lib/chat-types";
 import {
   ContextPicker,
   type ContextHandle,
@@ -11,6 +11,8 @@ import {
 import { ModelPicker } from "./ModelPicker";
 import { MenuItem, usePopover } from "./Popover";
 import { isTalkKey, useVoice } from "./useVoice";
+import { useDialogue } from "./useDialogue";
+import { DialogueGlyph, PHASE_LABEL, dialogueAction } from "../DialogueControl";
 import { Icon, type IconName } from "../Icons";
 import { PROMPT_EVENT, peekPrompt, takePrompt, type QueuedPrompt } from "@/lib/prompts";
 
@@ -39,8 +41,11 @@ export function Composer(
       progress: Parameters<typeof uploadTurnInputs>[2],
       voice?: Blob,
       marks?: Record<string, number>,
+      extra?: Partial<ChatOptions>,
     ): Promise<void>;
     stop(): void;
+    /** The open chat's turns, for dialogue mode to speak its replies. */
+    turns: Turn[];
   },
 ) {
   const ctx = useRef<ContextHandle>(null);
@@ -179,6 +184,19 @@ export function Composer(
   useEffect(() => {
     if (!p.busy) takeQueued();
   }, [p.busy, takeQueued]);
+  // Dialogue mode (useDialogue.ts): each thing said is a voice turn with this chat's context,
+  // answered in plain speech, with no edits.
+  const dialogue = useDialogue({
+    notebookId: p.notebookId,
+    turns: p.turns,
+    // The section the iPad is on, as text: the AI doesn't need renders of the handwriting, and they'd slow each turn.
+    sendVoice: (audio, marks) => {
+      const picker = ctx.current;
+      const context = picker && { prepare: () => picker.prepare("section", { textOnly: true }) };
+      return p.send("", context, [], { onProgress: () => {} }, audio, marks, { dialogue: true, allowEdits: false, allowCode: false });
+    },
+    onError: setError,
+  });
   const voice = useVoice({
     // Anything already typed is sent too: the Mac puts the transcript after it.
     onAudio: (audio, took) => {
@@ -250,6 +268,22 @@ export function Composer(
         <div className="flex min-w-0 items-center gap-1 border-b border-slate-100 px-2 py-1.5">
           <ContextPicker {...p} ref={ctx} />
         </div>
+        {dialogue.on && (
+          <div role="status" className="flex items-center gap-2 px-4 pt-3 text-sm" data-dialogue-status>
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-medium text-slate-500">
+                Dialogue · {dialogue.listens ? PHASE_LABEL[dialogue.phase] : dialogue.audio.mic ? "This device can't use a microphone" : "Another device listens"}
+              </span>
+              {dialogue.caption && <span className="line-clamp-2 text-slate-900">{dialogue.caption}</span>}
+            </span>
+            {(["mic", "speaker"] as const).map((k) => (
+              <label key={k} className="flex shrink-0 items-center gap-1 text-xs text-slate-600" title={k === "mic" ? "Listen with this device's microphone" : "Speak replies on this device"}>
+                <input type="checkbox" checked={dialogue.audio[k]} onChange={(e) => dialogue.setAudio({ ...dialogue.audio, [k]: e.target.checked })} />
+                {k === "mic" ? "Mic" : "Speaker"}
+              </label>
+            ))}
+          </div>
+        )}
         {voice.state !== "idle" && (
           <div role="status" className="flex items-start gap-2 px-4 pt-3 text-sm">
             <span className="mt-1.5 h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-rose-500 motion-reduce:animate-none" aria-hidden="true" />
@@ -378,7 +412,20 @@ export function Composer(
               defaultModel={p.defaultModel}
               setDefaultModel={p.setDefaultModel}
             />
-            {voice.supported && (
+            <button
+              aria-label={dialogueAction({ ...dialogue, onPress: dialogue.press })}
+              title={`${dialogueAction({ ...dialogue, onPress: dialogue.press })}. Talk while you write: it listens, answers aloud, and listens again.`}
+              aria-pressed={dialogue.on}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800 pointer-coarse:h-10 pointer-coarse:w-10"
+              onClick={() => {
+                setError("");
+                dialogue.press();
+              }}
+              data-dialogue-button
+            >
+              <DialogueGlyph state={{ ...dialogue, onPress: dialogue.press }} size={28} />
+            </button>
+            {voice.supported && !dialogue.on && (
               <button
                 aria-label="Hold to talk"
                 title="Hold to talk, release to send (hold ⌥M). Slide off to cancel."

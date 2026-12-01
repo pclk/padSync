@@ -15,6 +15,8 @@ export interface ChatOptions {
   allowCode?: boolean;
   /** Which login on the Mac runs it, such as "claude_work" or "codex_work". */
   account?: string;
+  /** A turn of dialogue mode (src/lib/dialogue.ts): spoken question, reply read aloud. */
+  dialogue?: boolean;
 }
 
 /** A model one of the Mac's logins can run (bridge/catalog.ts sends these). */

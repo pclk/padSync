@@ -34,6 +34,8 @@ import { DEFAULT_RAIL, normalizeRail, railFloats, railThickness, type RailLayout
 import { Icon } from "./Icons";
 import { viewFromRects } from "@/lib/section-span";
 import { besidePage, encodeImage } from "@/lib/page-images";
+import { dialogueOn, latestDialogueStatus, pressDialogue } from "@/lib/dialogue";
+import { DialogueSubtitles } from "./DialogueSubtitles";
 import { htmlPx } from "./SectionContent";
 import { cropPng } from "@/lib/ask-bundle";
 import type { LassoAction } from "@/lib/lasso-settings";
@@ -910,6 +912,14 @@ function Editor({ notebookId }: { notebookId: string }) {
   }, [notebookId, publishPresence, savePosition, sections?.length, items, isIpad]);
 
   const presences = useLiveQuery(() => db.entities.where("kind").equals("presence").toArray(), []) as PresenceEntity[] | undefined;
+  // Dialogue mode (src/lib/dialogue.ts): on or off for the notebook, and what the listening device is doing.
+  const dialogueStatus = latestDialogueStatus(presences ?? [], notebookId);
+  const dialogueIsOn = dialogueOn(presences ?? [], notebookId);
+  const dialoguePhase = dialogueStatus?.phase ?? (dialogueIsOn ? "listening" : "off");
+  const dialogue = useMemo(
+    () => ({ on: dialogueIsOn, phase: dialoguePhase, onPress: () => void pressDialogue(notebookId, dialogueIsOn, dialoguePhase) }),
+    [dialogueIsOn, dialoguePhase, notebookId],
+  );
   const ipad = useMemo(() => {
     const others = (presences ?? []).filter((p) => p.data.deviceKind === "ipad" && p.data.device !== deviceId());
     return others.sort((a, b) => b.data.at - a.data.at)[0] ?? null;
@@ -1119,7 +1129,9 @@ function Editor({ notebookId }: { notebookId: string }) {
         rightInset={showPanel ? panelWidth : 0}
         prompts={prompts}
         onPrompt={sendPrompt}
+        dialogue={dialogue}
       />
+      <DialogueSubtitles on={dialogue.on} status={dialogueStatus} left={insets.left} right={insets.right} />
 
       {/* Not one transform over the whole notebook: on the iPad a scaled layer that tall (300k px for
           150 sections) loses tiles, which show as black blocks, and runs Safari out of memory. */}
