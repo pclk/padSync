@@ -2,7 +2,8 @@
 // so device tokens, preferences and sync timing carry on unchanged. Postgres is the source until the
 // cutover, so run it again right before switching: its rows overwrite the room's.
 //   DATABASE_URL=… node worker/scripts/migrate-from-neon.mjs https://sync.siew.dev <secret.json> [area…]
-// <secret.json> holds {"SYNC_SECRET": "…"}. Areas: tokens, account (and more as they're ported).
+// <secret.json> holds {"SYNC_SECRET": "…"}. Areas: tokens, account, jobs, chat. PDFs have their own
+// script (migrate-pdfs.mjs); notebooks moved earlier (import-from-neon.mjs).
 import { neon } from "@neondatabase/serverless";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -41,5 +42,41 @@ const AREAS = {
     });
     console.log(`account: ${prefs.length} prefs in Postgres, ${out.prefs} in the room; sync timing`, out.syncConfig);
   },
+  async jobs() {
+    await copy("jobs", "select * from jobs order by created_at, id");
+    await copy("job_inputs", "select * from job_inputs order by job_id, path, part");
+  },
+  async chat() {
+    await copy("chat_threads", "select * from chat_threads order by created_at, id");
+    await copy("chat_input_parts", "select * from chat_input_parts order by job_id, path, part");
+  },
 };
+
+/** Room form of a Postgres value: times as ms, booleans as 0/1, JSON as text. */
+function roomValue(v) {
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === "boolean") return v ? 1 : 0;
+  if (v != null && typeof v === "object") return JSON.stringify(v);
+  return v ?? null;
+}
+const MAX_BATCH_BYTES = 4_000_000, PAGE = 500;
+/** Copies a table in pages (offset paging is fine: Postgres isn't changing during the copy). */
+async function copy(table, query) {
+  let offset = 0, sent = 0, count = 0;
+  for (;;) {
+    const rows = await sql.query(`${query} limit ${PAGE} offset ${offset}`);
+    let batch = [], bytes = 0;
+    for (const r of rows) {
+      const row = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, roomValue(v)]));
+      const size = JSON.stringify(row).length;
+      if (batch.length && bytes + size > MAX_BATCH_BYTES) { count = await op("migrate", "importTable", { table, rows: batch }); sent += batch.length; batch = []; bytes = 0; }
+      batch.push(row); bytes += size;
+    }
+    if (batch.length) { count = await op("migrate", "importTable", { table, rows: batch }); sent += batch.length; }
+    process.stdout.write(`\r${table}: ${sent} copied, ${count} in the room   `);
+    if (rows.length < PAGE) break;
+    offset += PAGE;
+  }
+  process.stdout.write("\n");
+}
 for (const [name, run] of Object.entries(AREAS)) if (!only.length || only.includes(name)) await run();

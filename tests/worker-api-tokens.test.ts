@@ -43,3 +43,12 @@ it("answers unknown paths with 404 and wrong methods with 405", async () => {
   expect((await t.fetch("/api/nope", { as: "session" })).status).toBe(404);
   expect((await t.fetch("/api/tokens", { method: "PATCH", as: "session" })).status).toBe(405);
 });
+
+it("imports Postgres rows into allowed tables only, overwriting and dropping unknown columns", async () => {
+  const t = testRoom();
+  const row = { id: "j1", agent: "claude", question: "q", created_at: 1, updated_at: 1, nope: "x" };
+  expect(await t.op("migrate", "importTable", { table: "jobs", rows: [row] })).toBe(1);
+  expect(await t.op("migrate", "importTable", { table: "jobs", rows: [{ ...row, question: "q2" }] })).toBe(1);
+  expect(t.room.sql.exec<{ question: string }>("select question from jobs").toArray()[0].question).toBe("q2");
+  await expect(t.op("migrate", "importTable", { table: "device_tokens", rows: [] })).rejects.toThrow(/can't import/);
+});
