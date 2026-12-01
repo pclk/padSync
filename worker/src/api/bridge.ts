@@ -6,7 +6,7 @@ import { AGENTS, BRIDGE_FEATURES, iso, jobUpdateSchema, parse, type ClaimedJob, 
 import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
-// The Mac bridge's API (port of src/app/api/bridge/*): it claims jobs, streams their answers back,
+// The Mac bridge's API: it claims jobs, streams their answers back,
 // fetches uploaded inputs, and reports which logins and models it has (the chat's model picker).
 // Every route takes the bridge's device token; /api/bridge/live also takes a live pass.
 

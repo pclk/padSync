@@ -1,10 +1,8 @@
-import type { LiveStatus } from "./live-query.ts";
-
 // The bridge's socket to the sync room (worker/src/index.ts, /bridge). The room says "jobs" whenever
-// padSync queues one, so a new job starts at once; the socket stays open with no renewals, unlike a
-// Neon live query. It can't sync or read notebooks. Uses only erasable syntax, like the rest of bridge/.
+// padSync queues one, so a new job starts at once; the socket stays open with no renewals. It can't sync or read notebooks. Uses only erasable syntax, like the rest of bridge/.
 
 export type RoomTicket = { url: string; ticket: string };
+export type LiveStatus = "connecting" | "live" | "fallback" | "disabled";
 
 const PING_MS = 60_000;
 const PONG_TIMEOUT_MS = 15_000;

@@ -9,7 +9,7 @@ import {
 } from "./jobs";
 import { error, json, type Area, type RoomContext } from "./types";
 
-// Chat threads (port of src/server/chat.ts; docs/chat-panel-2026-11-17.md). Each turn is one `jobs`
+// Chat threads (docs/chat-panel-2026-11-17.md). Each turn is one `jobs`
 // row with kind "chat", numbered from the thread's next_turn. Every change to a thread or its turns
 // sends devices {t: "chat", threadId, at} (worker/src/api/jobs.ts chatHint), which replaced the Neon
 // Realtime live query the open chat used to watch.

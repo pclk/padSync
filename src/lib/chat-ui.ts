@@ -87,7 +87,7 @@ export function exportMarkdown(thread: ThreadSummary, turns: Turn[]) {
       .join("\n\n")
   );
 }
-/** With a live query (src/lib/live-query.ts) waking the open chat, polling is only a backup. */
+/** With the sync room's chat hints waking the open chat, polling is only a backup. */
 export const pollDelay = (kind: "list" | "thread", active: boolean, live = false, idle = false) =>
   // Idle (no reply running, nothing changed for a while): every poll reaches Postgres, and anything
   // more often than every 5 minutes keeps Neon from scaling to zero.
@@ -378,7 +378,7 @@ export const toolsOf = (o: ChatOptions) => ({
   allowCode: o.allowCode !== false,
 });
 
-/** The synced default for new chats (src/server/prefs.ts "chat.defaultModel"): no tools, just the model. */
+/** The synced default for new chats (worker/src/api/account.ts "chat.defaultModel"): no tools, just the model. */
 export interface ModelChoice {
   agent: ChatAgent;
   options: Pick<ChatOptions, "model" | "effort" | "account">;

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A file the chat agent gets in its folder (`jobFileSchema` in src/server/jobs.ts).
+/// A file the chat agent gets in its folder (`jobFileSchema` in worker/src/api/jobs.ts).
 struct ChatFile: Codable, Equatable, Sendable {
     var path: String
     var mime: String
@@ -16,7 +16,7 @@ struct ChatFile: Codable, Equatable, Sendable {
     }
 }
 
-/// What a turn says it was given (`newTurnSchema.context` in src/server/chat.ts).
+/// What a turn says it was given (`newTurnSchema.context` in worker/src/api/chat.ts).
 struct ChatContextSummary: Codable, Equatable, Sendable {
     var scope: String
     var sectionIds: [String]

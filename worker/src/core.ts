@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // The sync store: one SQLite database per user, inside that user's Durable Object. A port of the
-// old Postgres route (src/app/api/sync/route.ts before the move), with the same wire format so the
+// old Postgres route on Vercel, with the same wire format so the
 // clients' push/pull code is unchanged. Writes are last-writer-wins per entity on the hlc; every
 // accepted write takes the next seq, and clients pull "everything after my cursor".
 //
@@ -215,16 +215,6 @@ export class SyncStore {
       this.setHead(top);
       return { written, head: top };
     });
-  }
-
-  /** Whether each notebook exists and is deleted, for the PDF sweep on Vercel. Missing ids are left out. */
-  notebooks(ids: string[]): Record<string, { deleted: boolean }> {
-    const out: Record<string, { deleted: boolean }> = {};
-    for (const id of ids) {
-      const r = this.sql.exec<{ deleted: number }>("select deleted from entities where id = ? and kind = 'notebook'", id).toArray()[0];
-      if (r) out[id] = { deleted: !!r.deleted };
-    }
-    return out;
   }
 
   /** Counts and a digest of every (id, hlc, seq), to check an import against Postgres. */

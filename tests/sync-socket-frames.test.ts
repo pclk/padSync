@@ -35,7 +35,7 @@ afterEach(() => vi.unstubAllGlobals());
 it("hands chat hints to listeners while open, and rows to sync", async () => {
   const { startSyncSocket, onRoomFrame, roomSocketOpen } = await import("@/lib/sync-socket");
   const onRows = vi.fn();
-  const socket = startSyncSocket({ onRows, onStatus: () => {}, onDisabled: () => {}, onNeedsLogin: () => {} });
+  const socket = startSyncSocket({ onRows, onStatus: () => {}, onNeedsLogin: () => {} });
   await vi.waitFor(() => expect(FakeSocket.last?.url).toBe("wss://room.test/ws"));
   expect(roomSocketOpen()).toBe(false);
   FakeSocket.last.open();

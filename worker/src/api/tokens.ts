@@ -2,7 +2,7 @@ import { z } from "zod";
 import { base64url } from "../auth";
 import { error, json, type Area, type RoomContext } from "./types";
 
-// Device tokens let the Mac bridge call padSync without a GitHub session (port of src/server/tokens.ts).
+// Device tokens let the Mac bridge call padSync without a GitHub session.
 // - The plaintext token is shown once at creation; only its SHA-256 is stored.
 // - 256 random bits, so a plain hash is enough and lookup is one indexed equality.
 // - Scoped to /api/bridge/*: a token can't read notebooks, sync, or mint more tokens.

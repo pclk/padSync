@@ -78,7 +78,7 @@ export default function SettingsView() {
         <h2 className="mb-3 text-base font-semibold text-slate-900">Account and sync</h2>
         {status && !status.auth ? (
           <p className="text-slate-600">
-            Set <code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code> and <code>SESSION_SECRET</code> in the Vercel project to enable sync.
+            Set <code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code> and <code>SESSION_SECRET</code> on the Cloudflare Worker to enable sync.
           </p>
         ) : status?.authed ? (
           <div className="flex items-center justify-between gap-3">
@@ -95,7 +95,7 @@ export default function SettingsView() {
         <div className="mt-3">
           <Row k="Status" v={sync.status} />
           <Row k="Last synced" v={sync.lastSyncedAt ? new Date(sync.lastSyncedAt).toLocaleTimeString() : "—"} />
-          <Row k="Database" v={status ? (status.db ? "connected" : "not configured (DATABASE_URL)") : "unreachable"} />
+          <Row k="Server" v={status ? (status.db ? "connected" : "not configured") : "unreachable"} />
           <Row k="This device" v={`${deviceKind()} · ${deviceId()}`} />
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -146,7 +146,7 @@ export default function SettingsView() {
         {canvas && <p className={`mt-2 ${canvas.ok ? "text-emerald-700" : "text-rose-700"}`}>{canvas.ok ? `Connected as ${canvas.name}` : canvas.error}</p>}
         <p className="mt-3 text-xs text-slate-500">
           NUS caps tokens at 30 days. Create a new one at canvas.nus.edu.sg → Account → Settings → Approved Integrations, then update CANVAS_TOKEN and
-          CANVAS_TOKEN_EXPIRES in Vercel.
+          CANVAS_TOKEN_EXPIRES on the Worker.
         </p>
       </section>
 

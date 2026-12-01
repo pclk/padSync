@@ -8,17 +8,16 @@ import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, wr
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
-import type { LiveCapability } from "./live-query.ts";
 import type { RoomTicket } from "./room.ts";
 
 export type Agent = "claude" | "codex" | "antigravity";
 export const AGENTS: Agent[] = ["claude", "codex", "antigravity"];
 /** A recorded voice message attached to a chat turn (src/lib/context.ts VOICE_PATH_RE). */
 export const VOICE_PATH_RE = /^voice-message\.(?:m4a|webm|ogg|wav|mp3)$/;
-/** Server-side cap on a job's answer (src/server/jobs.ts MAX_OUTPUT). */
+/** Server-side cap on a job's answer (worker/src/api/jobs.ts). */
 export const MAX_OUTPUT = 200_000;
 
-/** Per-question agent settings chosen in padSync (src/server/jobs.ts jobOptionsSchema). */
+/** Per-question agent settings chosen in padSync (worker/src/api/jobs.ts). */
 export interface JobOptions {
   model?: string;
   effort?: string;
@@ -142,7 +141,7 @@ export const CONTEXT_FILE = "context.md";
 export const OUT_DIR = "out";
 /** Same rule as the server (src/lib/context.ts BUNDLE_PATH_RE): one optional folder, no leading dot. */
 export const BUNDLE_PATH_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-/** What may come back from out/ (src/server/jobs.ts resultFilesSchema). */
+/** What may come back from out/ (worker/src/api/jobs.ts). */
 export const MAX_RESULT_FILES = 20;
 export const MAX_RESULT_BYTES = 2_000_000;
 
@@ -710,7 +709,7 @@ export interface RunResult {
   sessionId?: string;
 }
 
-/** Server-side cap on a job's thinking (src/server/jobs.ts MAX_THINKING). */
+/** Server-side cap on a job's thinking (worker/src/api/jobs.ts). */
 export const MAX_THINKING = 100_000;
 
 /** The agent inherits the user's environment minus padSync's own credentials. */
@@ -956,7 +955,7 @@ export class BridgeApi {
   server: string;
   private token: string;
   private fetchImpl: typeof fetch;
-  /** From the last claim or live renewal: lets renewals skip padSync's database (src/server/auth.ts). */
+  /** From the last claim or live renewal: lets renewals skip the token lookup (worker/src/api/bridge.ts). */
   private livePass?: string;
 
   constructor(cfg: Pick<BridgeConfig, "server" | "token">, fetchImpl: typeof fetch = fetch) {
@@ -990,11 +989,10 @@ export class BridgeApi {
     return res;
   }
 
-  /** How to hear of new jobs at once: a ticket for the sync room's socket (bridge/room.ts), or a
-   * sealed live query on queued jobs (bridge/live-query.ts) where the room isn't set up. */
+  /** How to hear of new jobs at once: a ticket for the sync room's socket (bridge/room.ts). */
   async live(opts?: { signal?: AbortSignal }) {
     const headers = this.livePass ? { "x-padsync-live-pass": this.livePass } : undefined;
-    const res = await this.call<LiveCapability & { room?: RoomTicket; livePass?: string }>("POST", "/api/bridge/live", {}, { ...opts, headers });
+    const res = await this.call<{ room?: RoomTicket; livePass?: string }>("POST", "/api/bridge/live", {}, { ...opts, headers });
     if (res.livePass) this.livePass = res.livePass;
     return res;
   }

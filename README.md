@@ -8,81 +8,51 @@ No AirDrop, no Handoff, no PDF round trip.
 - **Mac**: the same app in a browser, with a side panel that follows what the iPad is on, copies a
   section as an image or as question text, shows per-section activity, and reveals hidden solutions.
 
-## Setup (Vercel + Neon)
+## Setup (Cloudflare)
 
-1. Import this repo in Vercel and add the **Neon** integration (it sets `DATABASE_URL`). Tables are
-   created on the first sync, so there is no migration step.
-2. Add environment variables:
+Everything runs in one Cloudflare Worker (`worker/`): the static frontend (a Next.js export), the
+API, and one Durable Object per user that holds the notebooks, chats, jobs, prefs and device tokens
+in its own SQLite database. PDFs live in an R2 bucket. Each device keeps one WebSocket to its room:
+a push goes up the socket, and the rows it wrote go straight down every other device's socket, so
+nobody polls. A device without a socket uses `POST /api/sync`, which reaches the same room.
+
+1. Create the R2 bucket: `cf r2 buckets create padsync-files --location-hint apac`.
+2. Create a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps → New):
+   homepage `https://<your-domain>`, callback `https://<your-domain>/api/auth/github/callback`.
+   Put its client id in `GITHUB_CLIENT_ID` in `worker/cloudflare.config.ts`, with your domains in
+   `domains` and your GitHub login in `ALLOWED_GITHUB_LOGIN` (the only account allowed in).
+3. Write the secrets to a JSON file kept outside the repo (a password manager is a good home):
 
    | Name | Value |
    | --- | --- |
-   | `AWS_ENDPOINT_URL_S3` / `AWS_REGION` | Neon branch storage endpoint and region (same branch as database) |
-   | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Branch storage credential; server-only |
-   | `PDF_STORAGE_BUCKET` | Private bucket name: `uploads` (declared in `neon.ts`) |
-   | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | from a GitHub OAuth app (see below) |
-   | `SESSION_SECRET` | random string, e.g. `openssl rand -base64 32`; changing it signs all devices out |
-   | `ALLOWED_GITHUB_LOGIN` | optional, defaults to `pclk`; the only account allowed in |
-   | `CANVAS_TOKEN` | NUS Canvas access token (Account → Settings → Approved Integrations) |
-   | `CANVAS_TOKEN_EXPIRES` | e.g. `2026-12-16T00:00:00+08:00` (NUS caps tokens at 30 days) |
-   | `CANVAS_BASE_URL` | optional, defaults to `https://canvas.nus.edu.sg` |
+   | `SYNC_SECRET` | random, e.g. `openssl rand -base64 32`; signs socket tickets and admin calls |
+   | `SESSION_SECRET` | random; signs the session cookie and PDF URLs. Changing it signs every device out |
+   | `GITHUB_CLIENT_SECRET` | from the OAuth app |
 
-3. Create a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps → New):
-   homepage `https://<your-domain>`, callback `https://<your-domain>/api/auth/github/callback`.
-4. On the iPad: open the site in Safari → Share → *Add to Home Screen*, open it from there, and
+   The Canvas check reads `CANVAS_TOKEN` and `CANVAS_TOKEN_EXPIRES` (e.g. `2026-12-16T00:00:00+08:00`;
+   NUS caps tokens at 30 days). To use it, declare them as secrets in `cloudflare.config.ts` and add
+   them to the file.
+
+4. Build and deploy: `npm install && npm run build`, then
+   `cd worker && npm install && cf deploy --secrets-file <file>`.
+5. On the iPad: open the site in Safari → Share → *Add to Home Screen*, open it from there, and
    tap *Sign in with GitHub* on *Settings*. Do the same in the Mac browser.
 
-### Direct PDF import and Neon Object Storage
+Without a sign-in the app still runs and stores everything on the device ("Local only").
 
-Choose **Import PDF** on Library, or drop a PDF there. Each page becomes
-an annotation section; Ask AI and copied section images include the original page.
-Maximum 100 MiB. PDF bytes cache on each device after first open for offline use.
-Without storage credentials, select **Local only** (original stays on that device).
-Design and validation: [docs/pdf-import-2026-11-17.md](docs/pdf-import-2026-11-17.md).
+### Direct PDF import
 
-In Neon Console, select the project and the same branch as `DATABASE_URL`. Check its
-region: storage currently supports Ohio, N. Virginia, Frankfurt and Singapore.
-Open **Object Storage**, create a **private** `uploads` bucket, and obtain the
-branch S3 endpoint/region and a credential with storage access. Set the five storage
-variables above in Vercel and redeploy. If storage is unavailable in the console,
-use the documented CLI flow: `neon link`, `neon config add bucket uploads`,
-`neon deploy`, then `neon env pull`; copy the resulting AWS variables to Vercel.
-Storage has no separate manual enable API; a 404 endpoint requires checking region
-availability. Never prefix credentials with `NEXT_PUBLIC_`.
+Choose **Import PDF** on Library, or drop a PDF there. Each page becomes an annotation section; Ask
+AI and copied section images include the original page. Maximum 100 MiB. Parts upload to, and the
+PDF downloads from, short-lived URLs the Worker signs; the bytes sit in R2 and cache on each device
+after first open for offline use. Design and validation: [docs/pdf-import-2026-11-17.md](docs/pdf-import-2026-11-17.md).
 
-Configure bucket CORS with PutBucketCors (AWS SDK/CLI against that branch endpoint):
-allow your exact production and development origins, methods GET/HEAD/PUT, request
-headers `*`, and expose `ETag`. Example rule:
+### Moving off Vercel and Neon
 
-```json
-{"CORSRules":[{"AllowedOrigins":["https://your-app.vercel.app","http://localhost:3000"],"AllowedMethods":["GET","HEAD","PUT"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600}]}
-```
-
-Neon's current [storage setup](https://neon.com/docs/storage/get-started) and
-[S3 compatibility](https://neon.com/docs/storage/s3-compatibility) describe provisioning,
-credentials and supported operations. Use separate branch endpoints for previews.
-
-### Sync server (Cloudflare)
-
-Notebook sync runs in a Cloudflare Worker with one Durable Object per user, holding the notebooks in
-its own SQLite database (`worker/`). Each device keeps one WebSocket to it: a push goes up the
-socket, and the rows it wrote go straight down every other device's socket, so nobody polls. A
-device without a socket still uses `POST /api/sync`, which Vercel forwards to the same room.
-
-1. `cd worker && npm install`, then deploy with `cf deploy --secrets-file <file>`, where the file is
-   `{"SYNC_SECRET": "<random>"}`. The Worker serves `sync.siew.dev` (one level under the zone, so its
-   universal certificate covers it).
-2. In Vercel, set `SYNC_WORKER_URL=https://sync.siew.dev` and the same `SYNC_SECRET`, then redeploy.
-   Vercel issues two-minute socket tickets from `/api/sync/ticket` and signs its own calls into the
-   room with that secret; the session secret never leaves Vercel.
-3. To move notebooks from Postgres, run
-   `DATABASE_URL=… node worker/scripts/import-from-neon.mjs https://sync.siew.dev <file>` before step 2
-   and again right after. It keeps every row's seq, so no device downloads anything again, and checks
-   the room against Postgres.
-
-Without `SYNC_WORKER_URL`, `/api/sync` syncs through Postgres as before, with Neon Realtime hints
-(`NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`) waking it. See [docs/sync-timing.md](docs/sync-timing.md).
-
-Without `DATABASE_URL` the app still runs and stores everything on the device ("Local only").
+`worker/scripts` holds the one-off scripts that copied the Postgres data into the room
+(`import-from-neon.mjs` for notebooks, `migrate-from-neon.mjs` for tokens, prefs, jobs and chats)
+and the PDFs into R2 (`migrate-pdfs.mjs`). They call the Worker's `/admin/*` paths with a server
+token signed with `SYNC_SECRET`, and can be removed once Neon is gone.
 
 ## Using it
 
@@ -114,14 +84,14 @@ Mac is off wait until the bridge comes back. Design: [docs/context-control-2026-
 2. On the Mac, in this repo (Node ≥ 22.18; `claude` and/or `codex` logged in):
 
    ```bash
-   pbpaste | node bridge/padsync-bridge.ts setup --server https://pad-sync.vercel.app
+   pbpaste | node bridge/padsync-bridge.ts setup --server https://p.siew.dev
    node bridge/padsync-bridge.ts install   # runs in the background via launchd, starts at login
    node bridge/padsync-bridge.ts status    # check agents + token
    ```
 
    Logs: `~/Library/Logs/padsync-bridge.log`. `uninstall` removes the launchd agent.
 
-**Device tokens** (`src/server/tokens.ts`):
+**Device tokens** (`worker/src/api/tokens.ts`):
 - 256-bit random tokens with a `psd_` prefix. The server stores only their SHA-256, and the
   plaintext is shown once.
 - Scoped to `/api/bridge/*`: a token can claim and answer jobs, but it can't sync, read notebooks,
@@ -148,8 +118,8 @@ iPad PWA ─┐                         ┌─ Mac browser (side panel, follow i
           └──── WebSocket: push dirty, pull since cursor, ────────┘
                  rows from other devices pushed straight down
                           │
-      Cloudflare Worker (sync.siew.dev) ── Durable Object per user (SQLite: entities, events)
-      Next.js on Vercel ── Neon Postgres (chat, jobs, PDFs, prefs); socket tickets
+      Cloudflare Worker (p.siew.dev) ── static frontend, API
+          └── Durable Object per user (SQLite: notebooks, chats, jobs, prefs, tokens) · R2 (PDFs)
 ```
 
 - **Entities** (`notebook`, `section`, `stroke`, `textbox`, `presence`) are small JSON docs stamped
@@ -172,8 +142,10 @@ iPad PWA ─┐                         ┌─ Mac browser (side panel, follow i
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000; reach it from the iPad via your Mac's LAN IP
-npm run build && npm run lint
-npm test           # vitest: tokens, auth scoping, job queue (PGlite), bridge lib + end-to-end
-npm run typecheck  # app + bridge + sync worker
+npm run dev        # http://localhost:3000, the frontend alone ("Local only"); from the iPad via your Mac's LAN IP
+npm run build      # static export to out/
+cd worker && cf dev   # the whole app on the Worker, locally, serving the last build
+npm test           # vitest: the app, the bridge (end to end), and the Worker's API in-process
+npm run typecheck  # app + bridge + worker
+npm run lint
 ```

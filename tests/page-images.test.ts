@@ -1,12 +1,8 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { POST } from "@/app/api/sync/route";
+import { describe, expect, it } from "vitest";
 import { lassoImages, placeImage } from "@/lib/page-images";
 import { withinBytes } from "@/lib/sync";
-import { setSqlForTests } from "@/server/db";
 import { PAGE_WIDTH, type ImageEntity } from "@/lib/types";
-import { configureAuthEnv, freshDb, req, sessionCookie } from "./helpers/env";
-
-afterEach(() => setSqlForTests(null));
+import { workerApi } from "./helpers/worker-api";
 
 const image = (id: string, x: number, y: number, w = 100, h = 100) => ({ id, kind: "image", data: { x, y, w, h, src: "data:image/png;base64,AA" } }) as unknown as ImageEntity;
 
@@ -45,21 +41,15 @@ describe("sync with pictures in rows", () => {
   });
 
   it("a pull page stops before its data passes 3 MB and says there is more", async () => {
-    configureAuthEnv();
-    const { sql, pg } = await freshDb();
-    try {
-      setSqlForTests(sql);
-      const big = (i: number) => ({ id: `img${i}`, kind: "image", notebookId: "nb", parentId: "s", data: { x: 0, y: 0, w: 1, h: 1, src: "data:image/png;base64," + "A".repeat(900_000) }, hlc: `000000000000${i}-0000-other`, deleted: 0 });
-      const call = async (body: unknown) => (await POST(req("/api/sync", { session: sessionCookie(), body }))).json();
-      await call({ since: 0, changes: [big(1), big(2), big(3), big(4)], events: [] });
-      const first = await call({ since: 0, changes: [], events: [] });
-      expect(first.changes.map((c: { id: string }) => c.id)).toEqual(["img1", "img2", "img3"]);
-      expect(first.more).toBe(true);
-      const second = await call({ since: first.cursor, changes: [], events: [] });
-      expect(second.changes.map((c: { id: string }) => c.id)).toEqual(["img4"]);
-      expect(second.more).toBe(false);
-    } finally {
-      await pg.close();
-    }
+    const api = await workerApi();
+    const big = (i: number) => ({ id: `img${i}`, kind: "image", notebookId: "nb", parentId: "s", data: { x: 0, y: 0, w: 1, h: 1, src: "data:image/png;base64," + "A".repeat(900_000) }, hlc: `000000000000${i}-0000-other`, deleted: 0 });
+    const call = async (body: unknown) => (await api.call("POST", "/api/sync", body)).body;
+    await call({ since: 0, changes: [big(1), big(2), big(3), big(4)], events: [] });
+    const first = await call({ since: 0, changes: [], events: [] });
+    expect(first.changes.map((c: { id: string }) => c.id)).toEqual(["img1", "img2", "img3"]);
+    expect(first.more).toBe(true);
+    const second = await call({ since: first.cursor, changes: [], events: [] });
+    expect(second.changes.map((c: { id: string }) => c.id)).toEqual(["img4"]);
+    expect(second.more).toBe(false);
   });
 });

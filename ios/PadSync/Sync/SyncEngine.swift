@@ -86,7 +86,7 @@ final class SyncEngine {
     static let idlePoll: TimeInterval = 10 * 60
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
 
-    static let entityBatch = 100 // strokes are a few KB; stay under Vercel's 4.5 MB body limit
+    static let entityBatch = 100 // strokes are a few KB; keep a push well under 4.5 MB
     /// Pasted images ride in their rows: a push also stops once its rows pass this size.
     static let pushBytes = 2_500_000
     static let eventBatch = 500

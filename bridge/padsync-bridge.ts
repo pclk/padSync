@@ -48,7 +48,7 @@ import {
 } from "./lib.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
-import type { LiveStatus } from "./live-query.ts";
+import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
 
 const VERSION = "0.5.0";
@@ -56,9 +56,8 @@ const POLL_MS = 3000;
 // For a while after a job, poll faster: a follow-up question in the same chat is likely.
 const FOLLOW_UP_POLL_MS = 1000;
 const FOLLOW_UP_MS = 5 * 60_000;
-// With the live query connected a new job wakes the bridge at once, so polling is only a rare
-// backup: every claim reaches padSync's database, and anything more often than every 5 minutes keeps
-// Neon from scaling to zero. padSync tells the bridge is away from a turn left queued, not from claims.
+// With the room's socket open a new job wakes the bridge at once, so polling is only a rare backup
+// (each claim is a Worker request). padSync tells the bridge is away from a turn left queued, not from claims.
 const LIVE_POLL_MS = 30 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
 // How often new text goes to padSync while the agent writes (only the new part is sent).
@@ -104,7 +103,7 @@ function available(agent: Agent, cfg: BridgeConfig) {
 
 async function setup() {
   const server = flag("--server");
-  if (!server) throw new Error("usage: <token on stdin> | padsync-bridge setup --server https://your-padsync.vercel.app");
+  if (!server) throw new Error("usage: <token on stdin> | padsync-bridge setup --server https://p.siew.dev");
   // The token is read from stdin, never argv, so it doesn't land in shell history or `ps`.
   const token = await readStdin();
   if (!TOKEN_RE.test(token)) throw new Error("that doesn't look like a padSync device token (psd_…)");
@@ -133,24 +132,9 @@ async function status() {
   }
 }
 
-/**
- * Calls `onChange` when padSync queues a job: over the bridge's socket to the sync room when padSync
- * has one (bridge/room.ts), else over a Neon Realtime live query. Falls back to polling alone when
- * neither is set up or the Realtime client can't load on this Mac.
- */
-async function watchJobs(api: BridgeApi, origin: string, onChange: () => void, onStatus: (s: LiveStatus) => void, ready: (signal: AbortSignal) => Promise<void>) {
-  const first = await api.live().catch(() => null);
-  if (first?.room) {
-    const { watchRoom } = await import("./room.ts");
-    return watchRoom({ ticket: async (signal) => (await api.live({ signal })).room ?? null, onChange, onStatus, ready });
-  }
-  try {
-    const { watchLive } = await import("./live-query.ts");
-    return watchLive({ capability: (signal) => api.live({ signal }), onChange, onStatus, origin, ready });
-  } catch (e) {
-    log(`realtime: unavailable (${(e as Error).message}), polling only`);
-    return () => {};
-  }
+/** Calls `onChange` when padSync queues a job, over the bridge's socket to the sync room (bridge/room.ts). */
+function watchJobs(api: BridgeApi, onChange: () => void, onStatus: (s: LiveStatus) => void, ready: (signal: AbortSignal) => Promise<void>) {
+  return watchRoom({ ticket: async (signal) => (await api.live({ signal })).room ?? null, onChange, onStatus, ready });
 }
 
 /** Aborted on SIGTERM/SIGINT so the running agent is stopped and its job directory removed. */
@@ -456,9 +440,8 @@ async function run() {
     });
   // Nothing reaches padSync during a Power Nap wake (bridge/wake.ts).
   const wake = watchWake();
-  const stopWatching = await watchJobs(
+  const stopWatching = watchJobs(
     api,
-    cfg.server,
     () => {
       woken = true;
       endNap?.();

@@ -1,8 +1,7 @@
 import { emitActivity, hlcDevice, isInking, onInkEnd, type ActivityKind } from "./activity";
 import { deviceId } from "./db";
 import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming, recordRemoteApplied, recordSyncDebug, syncDebugEnabled, updateSyncDebugRequest } from "./sync-debug";
-import { startRealtime, type RealtimeStatus } from "./sync-realtime";
-import { SocketSyncError, startSyncSocket, type RowsMessage, type SyncSocket } from "./sync-socket";
+import { SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncSocket } from "./sync-socket";
 import { NATIVE_COVER_EVENT, pageShown } from "./native";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
@@ -18,35 +17,21 @@ import type { Entity } from "./types";
 export type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "local-only" | "needs-login" | "error";
 
 let realtimeStatus: RealtimeStatus = 'connecting';
-let stopRealtime: (() => void) | undefined;
 let socket: SyncSocket | undefined;
 // The room delivers every row in order and a gap is noticed (applyRows), so with the socket live a
 // poll only guards against a bug; it costs a socket message, not a function call.
 const SOCKET_POLL_MS = 10 * 60_000;
 const SOCKET_WAIT_MS = 2000;
 let stopWakeListeners: (() => void) | undefined;
-const REALTIME_RECOVERY_MS = 30000;
-// A device following the iPad can't wait half a minute when a notification goes missing (Neon resets
-// its realtime pipeline on any catalog change, and a subscription can look live through it).
-const FOLLOW_RECOVERY_MS = 5000;
-let following = false;
-// Every poll reaches Postgres, and anything more often than every 5 minutes keeps Neon from scaling
-// to zero. So once nothing has happened here for a while (no local edit, no incoming change), polls
-// slow right down. Realtime still wakes sync at once; without it, a change is noticed late.
+// Once nothing has happened here for a while (no local edit, no incoming change), polls slow right
+// down. The socket still brings other devices' rows at once; without it, a change is noticed late.
 const IDLE_AFTER_MS = 5 * 60_000;
 const IDLE_POLL_MS = 10 * 60_000;
 let activeAt = Date.now();
 function pollDelay() {
   const configured = typeof document === 'undefined' || pageShown() ? config.visiblePollMs : config.hiddenPollMs;
-  const recovery = socket ? SOCKET_POLL_MS : following ? FOLLOW_RECOVERY_MS : REALTIME_RECOVERY_MS;
-  const delay = realtimeStatus === 'live' ? Math.max(recovery, configured) : configured;
+  const delay = realtimeStatus === 'live' ? Math.max(SOCKET_POLL_MS, configured) : configured;
   return Date.now() - activeAt > IDLE_AFTER_MS ? Math.max(delay, IDLE_POLL_MS) : delay;
-}
-/** Set while this device is following the iPad's place in an open notebook. */
-export function setSyncFollowing(value: boolean) {
-  if (following === value) return;
-  following = value;
-  if (started) schedule(pollDelay());
 }
 let debounceMs = DEFAULT_DEBOUNCE_MS;
 let config = { ...DEFAULT_SYNC_CONFIG };
@@ -54,7 +39,7 @@ const INK_HOLD_MAX_MS = 3000;
 let inkHeldSince = 0;
 let heldForInk: string | null = null;
 let stopInkWake: (() => void) | undefined;
-// Strokes are a few KB each; keep requests well under Vercel's 4.5 MB body limit.
+// Strokes are a few KB each; 100 keeps one push (a request or a socket message) well under 4.5 MB.
 const ENTITY_BATCH = 100;
 /** Pasted images ride in their rows: a push also stops once its rows pass this size. */
 const PUSH_BYTES = 2_500_000;
@@ -81,11 +66,6 @@ let retryAt = 0;
 let configCheckedAt = -Infinity;
 // Timing changes rarely; coming back online or into view refreshes it sooner.
 const CONFIG_REFRESH_MS = 10 * 60_000;
-// The server cursor after the last applied pull, and the newest seq a notification announced while
-// a request was in flight. Every push echoes back as a notification; its own response already
-// moved the cursor past it, so fetching again would only bring back nothing.
-let syncedCursor = -1;
-let notifiedSeq = 0;
 let configLoading = false;
 const observedSince = Date.now();
 const editTimes: number[] = [];
@@ -164,16 +144,6 @@ export function requestSync(delay?: number, reason = delay === undefined ? "loca
   recordSyncDebug("trigger", "Sync requested", { trigger: reason, delayMs: delay ?? debounceMs });
   schedule(delay ?? debounceMs, reason);
 }
-/** A realtime notification, with the newest seq it announced when the hint carried one. */
-function notified(seq?: number) {
-  if (seq !== undefined && seq <= syncedCursor) {
-    recordSyncDebug("trigger", "Realtime notification already synced", { seq, cursor: syncedCursor });
-    return;
-  }
-  // The request in flight may be the push that caused it; decide once its response is in.
-  if (seq !== undefined && running) { notifiedSeq = Math.max(notifiedSeq, seq); return; }
-  requestSync(0, "realtime notification");
-}
 /** "Retry now" from the status badge: skip the remaining backoff, like coming back online. */
 export function retrySyncNow() {
   retryAt = 0;
@@ -195,11 +165,6 @@ export function startSync() {
     onRows: msg => { void applyRows(msg); },
     onStatus: realtimeChanged,
     onNeedsLogin: () => setStatus("needs-login"),
-    // This deployment still syncs through Postgres. Deferred, so `socket` is assigned first.
-    onDisabled: () => queueMicrotask(() => {
-      socket?.stop(); socket = undefined;
-      if (started && !stopRealtime) stopRealtime = startRealtime(notified, realtimeChanged);
-    }),
   });
   const wake = () => { retryAt = 0; configCheckedAt = -Infinity; requestSync(0, "online / visible wake"); };
   const stateChanged = () => recordSyncDebug('browser', 'Browser state changed', { visibility: document.visibilityState, online: navigator.onLine, focused: document.hasFocus?.() ?? false });
@@ -285,8 +250,8 @@ async function runSync(context = { trigger: "manual", queueMs: 0, timerLateMs: 0
       // The status was set before the backoff was known; let the badge show the new countdown.
       listeners.forEach((l) => l());
     }
-    const pending = again || notifiedSeq > syncedCursor;
-    again = false; notifiedSeq = 0;
+    const pending = again;
+    again = false;
     if (current !== generation) {
       // A stopped run may finish its acknowledgement, but must not continue draining.
       if (started) schedule(0, "restart");
@@ -396,7 +361,6 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
       cursor = Math.max((await getMeta<number>("cursor")) ?? 0, reply.cursor);
       await db.meta.put({ key: "cursor", value: cursor });
     });
-    syncedCursor = cursor;
 
     const sentContent = dirty.filter(e => e.kind !== "presence");
     const sentWalls = sentContent.map(e => Number(e.hlc.split("-")[0])).filter(Number.isFinite);
@@ -442,7 +406,6 @@ export async function applyRows(msg: RowsMessage) {
   }
   recordSyncDebug("realtime", gap ? "Socket rows after a gap" : "Socket rows", { from: msg.from, to: msg.to, rows: msg.changes.length, applied: applied.length });
   if (gap) { requestSync(0, "socket gap"); return; }
-  syncedCursor = Math.max(syncedCursor, msg.to);
   if (!applied.length) return;
   activeAt = Date.now();
   lastSyncedAt = Date.now();
@@ -455,7 +418,6 @@ export function stopSync() {
   started = false; again = false;
   stopWakeListeners?.(); stopWakeListeners = undefined;
   stopInkWake?.(); stopInkWake = undefined; heldForInk = null; inkHeldSince = 0;
-  stopRealtime?.(); stopRealtime = undefined;
   socket?.stop(); socket = undefined;
   realtimeStatus = 'suspended';
   if (timer) clearTimeout(timer);
@@ -464,7 +426,6 @@ export function stopSync() {
 
 export async function resetCursor() {
   await setMeta("cursor", 0);
-  syncedCursor = -1;
   requestSync(0);
 }
 

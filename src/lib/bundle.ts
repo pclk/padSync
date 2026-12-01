@@ -1,7 +1,7 @@
-// What a job's files may be (src/lib/context.ts builds them; the server and the Worker check them).
+// What a job's files may be (src/lib/context.ts builds them; the Worker checks them).
 // No DOM types here: the Worker (worker/src/api/jobs.ts) imports this too.
 
-/** Total payload chars (text JSON-escaped, binaries base64). Below Vercel's 4.5 MB body limit. */
+/** Total payload chars (text JSON-escaped, binaries base64). Keeps a job request under 4.5 MB. */
 export const MAX_BUNDLE_BYTES = 3_200_000;
 export const MAX_BUNDLE_FILES = 64;
 /** One optional folder, then a name; no leading dot, so no `..` and no hidden files. */

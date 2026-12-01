@@ -1,7 +1,7 @@
 import { bindings, defineConfig, exports } from "cf/config";
 
 // padSync's sync server: one Worker in front of one SyncRoom Durable Object per user
-// (src/index.ts). Deploy with `cf deploy` from this folder, after `npm run build:static` at the
+// (src/index.ts). Deploy with `cf deploy` from this folder, after `npm run build` at the
 // repo root: the static frontend in ../out is the Vite build's public directory (vite.config.ts),
 // so it ships as the Worker's static assets.
 export default defineConfig({
@@ -18,7 +18,7 @@ export default defineConfig({
     },
     env: {
       SYNC: bindings.durableObject({ worker: "padsync-sync", exportName: "SyncRoom" }),
-      // Shared with Vercel, which signs tickets and its own calls with it (src/server/auth.ts).
+      // Signs socket tickets and the admin scripts' server tokens (src/auth.ts).
       SYNC_SECRET: bindings.secret(),
       // Signs the padsync_session cookie (src/api/router.ts) and the PDF part and download URLs (src/api/files.ts).
       SESSION_SECRET: bindings.secret(),
@@ -26,7 +26,7 @@ export default defineConfig({
       // The padSync OAuth app on GitHub (its secret is GITHUB_CLIENT_SECRET).
       GITHUB_CLIENT_ID: bindings.text("Ov23liP4wopgh90eyAAy"),
       GITHUB_CLIENT_SECRET: bindings.secret(),
-      // The frontend (npm run build:static → ../out).
+      // The frontend (npm run build → ../out).
       ASSETS: bindings.assets(),
       // Notebook PDFs (src/api/files.ts).
       FILES: bindings.r2({ name: "padsync-files" }),
@@ -39,7 +39,7 @@ export default defineConfig({
     assets: {
       htmlHandling: "auto-trailing-slash",
       notFoundHandling: "404-page",
-      runWorkerFirst: ["/api/*", "/health", "/ws", "/bridge", "/sync", "/admin/*", "/internal/*", "/import", "/prompt"],
+      runWorkerFirst: ["/api/*", "/health", "/ws", "/bridge", "/admin/*", "/import", "/prompt"],
     },
     observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
   },

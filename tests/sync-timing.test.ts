@@ -1,11 +1,10 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FAST_SYNC_CONFIG, replaySyncRequests } from '@/lib/sync-policy';
-// These cover the Postgres-realtime path: the deployment says the sync socket is off.
-vi.mock('@/lib/sync-socket', () => ({ SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onDisabled: () => void }) => { h.onDisabled(); return { request: () => null, ready: async () => {}, stop: () => {} }; } }));
-const realtime = vi.hoisted(() => ({ notify: undefined as ((seq?: number) => void) | undefined, status: undefined as ((status: 'live' | 'fallback') => void) | undefined }));
-vi.mock('@/lib/sync-realtime', () => ({ startRealtime: (notify: (seq?: number) => void, status: (status: 'live' | 'fallback') => void) => {
- realtime.notify = notify; realtime.status = status; return () => {};
+// These cover HTTP polling: the socket never carries a request, and the test says when it is live.
+const realtime = vi.hoisted(() => ({ status: undefined as ((status: 'live' | 'fallback' | 'disabled') => void) | undefined }));
+vi.mock('@/lib/sync-socket', () => ({ SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onStatus: (s: 'live' | 'fallback' | 'disabled') => void }) => {
+ realtime.status = h.onStatus; h.onStatus('disabled'); return { request: () => null, ready: async () => {}, stop: () => {} };
 } }));
 let sync: typeof import('@/lib/sync');
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -130,47 +129,19 @@ it('sends edits with zero delay and retains all zero controls',async()=>{
  expect(replaySyncRequests([],0,1000,0,0)).toBe(Infinity);
 });
 
-it('slows recovery polling while realtime is connected and restores configured polling on failure',async()=>{
+it('polls only rarely while the socket is live and goes back to configured polling when it drops',async()=>{
  sync.startSync(); await vi.advanceTimersByTimeAsync(0);
- realtime.status!('live');
- expect(sync.getSyncTiming().effectivePollMs).toBe(30000);
- // An already scheduled deadline remains intact to protect queued edits.
- await vi.advanceTimersByTimeAsync(5000);
- await vi.advanceTimersByTimeAsync(29999);
+ realtime.status!('live'); await vi.advanceTimersByTimeAsync(0);
+ // Opening catches up at once: rows sent while it was closed were not delivered.
  expect(fetchMock.mock.calls.filter(c=>c[0]==='/api/sync')).toHaveLength(2);
- await vi.advanceTimersByTimeAsync(1);
- expect(fetchMock.mock.calls.filter(c=>c[0]==='/api/sync')).toHaveLength(3);
+ expect(sync.getSyncTiming().effectivePollMs).toBe(600_000);
  realtime.status!('fallback');
+ expect(sync.getSyncTiming().effectivePollMs).toBe(5000);
+ const before = fetchMock.mock.calls.filter(c=>c[0]==='/api/sync').length;
  await vi.advanceTimersByTimeAsync(5000);
- expect(fetchMock.mock.calls.filter(c=>c[0]==='/api/sync')).toHaveLength(4);
+ expect(fetchMock.mock.calls.filter(c=>c[0]==='/api/sync').length).toBe(before + 1);
 });
-it('a realtime notification during a request schedules serialized reconciliation',async()=>{
- let release!:()=>void; let count=0;
- fetchMock.mockImplementation(async(url:string)=>{
-  if(url==='/api/sync-config') return Response.json({debounceMs:400});
-  count++; if(count===1) await new Promise<void>(resolve=>{release=resolve;});
-  return Response.json({changes:[],cursor:0,more:false});
- });
- sync.startSync(); await vi.advanceTimersByTimeAsync(0);
- realtime.notify!(); await vi.advanceTimersByTimeAsync(0); expect(count).toBe(1);
- release(); await vi.advanceTimersByTimeAsync(1); expect(count).toBe(2);
- expect(sync.getSyncTiming().edits).toHaveLength(0);
-});
-it('skips a notification for a change it already has, such as its own push echoing back',async()=>{
- let release!:()=>void; let count=0;
- fetchMock.mockImplementation(async(url:string)=>{
-  if(url==='/api/sync-config') return Response.json({debounceMs:400});
-  count++; if(count===2) await new Promise<void>(resolve=>{release=resolve;});
-  return Response.json({changes:[],cursor:count===1?7:9,more:false});
- });
- sync.startSync(); await vi.advanceTimersByTimeAsync(0); expect(count).toBe(1);
- realtime.notify!(7); await vi.advanceTimersByTimeAsync(0); expect(count).toBe(1);
- // The echo of the push in flight lands before its response: decided once the response is in.
- sync.requestSync(0); await vi.advanceTimersByTimeAsync(0); expect(count).toBe(2);
- realtime.notify!(9); release(); await vi.advanceTimersByTimeAsync(1); expect(count).toBe(2);
- realtime.notify!(10); await vi.advanceTimersByTimeAsync(0); expect(count).toBe(3);
-});
-it('slows polling right down once nothing has happened for five minutes, so Neon can scale to zero',async()=>{
+it('slows polling right down once nothing has happened for five minutes, ',async()=>{
  sync.startSync(); await vi.advanceTimersByTimeAsync(0);
  expect(sync.getSyncTiming().effectivePollMs).toBe(5000);
  await vi.advanceTimersByTimeAsync(5*60_000+1);

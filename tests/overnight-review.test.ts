@@ -16,7 +16,6 @@ const render = vi.hoisted(() => ({ strokePath: vi.fn(() => ({})), seedPath: vi.f
 vi.mock("@/ink/render", () => render);
 vi.mock("@/lib/store", () => store);
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "dev" }));
-vi.mock("@/lib/sync-realtime", () => ({ startRealtime: () => () => {} }));
 
 const tool = { kind: "pen" as const, penColor: "#000", penSize: 3, hlColor: "#ff0", hlSize: 20, eraserSize: 20 };
 const rect = () => ({ left: 0, top: 0 });

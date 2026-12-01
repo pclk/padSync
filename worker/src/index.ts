@@ -8,14 +8,14 @@ import { parseImport, parseSync, SyncStore, type Broadcast, type Sql, type SyncB
 
 // padSync's sync server. Each user's notes live in one Durable Object (SyncRoom) with its own SQLite
 // database. Devices keep a WebSocket open to it: a push goes up the socket, and the rows it wrote go
-// straight down every other socket, so nobody polls. POST /sync is the same exchange over HTTP, for
-// Vercel's /api/sync proxy, which a device without a socket uses.
+// straight down every other socket, so nobody polls. POST /api/sync is the same exchange over HTTP,
+// for a device without a socket (worker/src/api/account.ts passes it to the room's /sync).
 //
 // Wire messages, as JSON text:
 //   client → room  {t: "sync", id, body}        body as POST /api/sync always took: {since, changes, events}
 //   room → client  {t: "sync", id, ...result}   {changes, cursor, more}, or {error, status}
 //   room → client  {t: "rows", from, to, changes}  everything in (from, to], after another device's push
-//   room → bridge  {t: "jobs"}                  a job was queued (POST /internal/jobs, from Vercel)
+//   room → bridge  {t: "jobs"}                  a job was queued (worker/src/api/jobs.ts wakeBridge)
 // "ping" is answered "pong" by the runtime without waking the room. Device sockets (/ws) and the Mac
 // bridge's (/bridge) are told apart by their hibernation tags; a bridge socket can't sync.
 
@@ -39,7 +39,7 @@ export default {
     if (url.pathname.startsWith("/api/")) return handleApi(req, env, exec);
     // AI import (and the prompt page before it) was removed; old links land in the library.
     if (url.pathname === "/import" || url.pathname === "/prompt") return Response.redirect(new URL("/", url).href, 307);
-    const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/admin/op", "/admin/object", "/internal/notebooks", "/internal/jobs"];
+    const syncPaths = ["/ws", "/bridge", "/admin/import", "/admin/verify", "/admin/op", "/admin/object"];
     if (env.ASSETS && !syncPaths.includes(url.pathname)) return env.ASSETS.fetch(req);
     if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);
 
@@ -67,7 +67,7 @@ export default {
         return new Response(req.method === "GET" ? (obj as R2ObjectBody).body : null, { headers });
       }
     }
-    const known = upgrade ? url.pathname === "/ws" || url.pathname === "/bridge" : ["POST /sync", "POST /admin/import", "GET /admin/verify", "POST /internal/notebooks", "POST /internal/jobs", "POST /admin/op"].includes(route);
+    const known = upgrade ? url.pathname === "/ws" || url.pathname === "/bridge" : ["POST /admin/import", "GET /admin/verify", "POST /admin/op"].includes(route);
     if (!known) return json({ error: "not found" }, 404);
     // One room per user, placed in Asia-Pacific when it is first created (the devices are in Singapore).
     const room = env.SYNC.get(env.SYNC.idFromName(login), { locationHint: "apac" });
@@ -134,19 +134,6 @@ export class SyncRoom extends DurableObject<Env> {
         const { area, op, args } = (body ?? {}) as { area?: string; op?: string; args?: unknown };
         if (!area || !op) return json({ error: "area and op are required" }, 400);
         try { return json(await this.op(area, op, args)); } catch (e) { return json({ error: (e as Error).message }, 400); }
-      }
-      case "/internal/jobs": {
-        const frame = JSON.stringify({ t: "jobs" });
-        const bridges = this.ctx.getWebSockets(BRIDGE);
-        for (const ws of bridges) {
-          try { ws.send(frame); } catch { /* it checks for jobs when it reconnects */ }
-        }
-        return json({ bridges: bridges.length });
-      }
-      case "/internal/notebooks": {
-        const ids = (body as { ids?: unknown } | null)?.ids;
-        if (!Array.isArray(ids) || ids.length > 1000 || !ids.every(i => typeof i === "string")) return json({ error: "ids must be up to 1000 strings" }, 400);
-        return json(this.store.notebooks(ids as string[]));
       }
     }
     return json({ error: "not found" }, 404);

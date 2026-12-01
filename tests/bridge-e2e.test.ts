@@ -4,22 +4,14 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { POST as claim } from "@/app/api/bridge/claim/route";
-import { POST as bridgeUpdate } from "@/app/api/bridge/jobs/[id]/route";
-import { GET as whoami } from "@/app/api/bridge/whoami/route";
-import { POST as cancelRoute } from "@/app/api/jobs/[id]/cancel/route";
-import { GET as getJobRoute } from "@/app/api/jobs/[id]/route";
-import { POST as createJobRoute } from "@/app/api/jobs/route";
-import { getSql } from "@/server/db";
 import { DEFAULT_CONTEXT, buildBundle } from "@/lib/context";
 import { parseReturnedNotebook } from "@/lib/roundtrip";
-import { createDeviceToken } from "@/server/tokens";
-import { PNG_DATA_URL, configureAuthEnv, freshDb, params, req, sessionCookie } from "./helpers/env";
+import { PNG_DATA_URL, workerApi, type WorkerApi } from "./helpers/worker-api";
 
-// The real bridge CLI, as a separate process, talking HTTP to the real route handlers (backed by
-// PGlite) and running a fake `claude` that behaves like `claude -p --output-format stream-json`.
+// The real bridge CLI, as a separate process, talking HTTP to the Worker's routes and running a fake
+// `claude` that behaves like `claude -p --output-format stream-json`. There is no room socket here,
+// so the bridge polls; tests/worker-api-bridge-e2e.test.ts covers being woken over the socket.
 
 const FAKE_CLAUDE = `#!/usr/bin/env node
 if (process.argv.includes("--version")) { console.log("9.9.9 (Fake Claude)"); process.exit(0); }
@@ -60,25 +52,18 @@ await new Promise((r) => setTimeout(r, 4000)); // long enough to observe a progr
 out({ type: "result", subtype: "success", is_error: false, result: "image=" + sawImage + " context=" + sawContext + " paths=" + byPath + " q=" + /My question:\\n(.*)/.exec(prompt)[1] });
 `;
 
-const routes: [string, RegExp, (r: NextRequest, id?: string) => Promise<Response>][] = [
-  ["POST", /^\/api\/bridge\/claim$/, (r) => claim(r)],
-  ["GET", /^\/api\/bridge\/whoami$/, (r) => whoami(r)],
-  ["POST", /^\/api\/bridge\/jobs\/([^/]+)$/, (r, id) => bridgeUpdate(r, params({ id: id! }))],
-];
-
 let server: Server;
 let base: string;
 let bridge: ChildProcess | null = null;
 let logs = "";
-let session: string;
+let api: WorkerApi;
 let disconnect = false;
 let jobTmp = "";
 let lastEnv: NodeJS.ProcessEnv = process.env;
 const leftovers = async () => (await readdir(jobTmp)).filter((n) => n.startsWith("padsync-job-"));
 
 async function startBridge() {
-  const { sql } = await freshDb();
-  const { token } = await createDeviceToken(sql, "e2e", "pclk");
+  const { token } = await api.token("e2e");
   const dir = await mkdtemp(join(tmpdir(), "padsync-e2e-"));
   const fakeClaude = join(dir, "fake-claude.mjs");
   await writeFile(fakeClaude, FAKE_CLAUDE);
@@ -99,20 +84,21 @@ async function startBridge() {
 }
 
 async function ask(question: string) {
-  const res = await createJobRoute(req("/api/jobs", { body: { notebookId: "nb", sectionId: "s", agent: "claude", question, context: "Evaluate $x$", image: PNG_DATA_URL }, session }));
-  return ((await res.json()) as { job: { id: string } }).job.id;
+  return (await api.call("POST", "/api/jobs", { notebookId: "nb", sectionId: "s", agent: "claude", question, context: "Evaluate $x$", image: PNG_DATA_URL })).body.job.id as string;
 }
 
 async function askBundle(question: string, files: unknown[]) {
-  const res = await createJobRoute(req("/api/jobs", { body: { notebookId: "nb", sectionId: "s", agent: "claude", question, files, options: { allowEdits: true } }, session }));
+  const res = await api.call("POST", "/api/jobs", { notebookId: "nb", sectionId: "s", agent: "claude", question, files, options: { allowEdits: true } });
   expect(res.status).toBe(201);
-  return ((await res.json()) as { job: { id: string } }).job.id;
+  return res.body.job.id as string;
 }
 
 async function job(id: string) {
-  const res = await getJobRoute(req(`/api/jobs/${id}`, { session }), params({ id }));
-  return ((await res.json()) as { job: { status: string; output: string; error: string | null; resultFiles: { path: string; text?: string }[] } }).job;
+  return (await api.call("GET", `/api/jobs/${id}`)).body.job as { status: string; output: string; error: string | null; resultFiles: { path: string; text?: string }[] };
 }
+
+const cancel = (id: string) => api.call("POST", `/api/jobs/${id}/cancel`);
+const revokeAll = () => api.sql("update device_tokens set revoked_at = ?", Date.now());
 
 async function waitFor<T>(fn: () => Promise<T>, ok: (v: T) => boolean, ms = 15_000): Promise<T> {
   const end = Date.now() + ms;
@@ -125,19 +111,18 @@ async function waitFor<T>(fn: () => Promise<T>, ok: (v: T) => boolean, ms = 15_0
 }
 
 beforeEach(async () => {
-  configureAuthEnv();
-  session = sessionCookie();
+  api = await workerApi();
   logs = "";
   disconnect = false;
   server = createServer(async (inReq, out) => {
     if (disconnect) { inReq.socket.destroy(); return; }
     const chunks: Buffer[] = [];
     for await (const c of inReq) chunks.push(c as Buffer);
-    const url = new URL(inReq.url!, base);
-    const route = routes.find(([m, re]) => m === inReq.method && re.test(url.pathname));
-    if (!route) return out.writeHead(404).end();
-    const nreq = new NextRequest(url, { method: inReq.method, headers: inReq.headers as Record<string, string>, body: chunks.length ? Buffer.concat(chunks) : undefined });
-    const res = await route[2](nreq, url.pathname.match(route[1])?.[1]);
+    const res = await api.fetch(new URL(inReq.url!, base).href, {
+      method: inReq.method,
+      headers: inReq.headers as Record<string, string>,
+      body: chunks.length ? Buffer.concat(chunks) : undefined,
+    });
     out.writeHead(res.status, Object.fromEntries(res.headers)).end(Buffer.from(await res.arrayBuffer()));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -166,7 +151,7 @@ describe("bridge end to end", () => {
     await startBridge();
     const id = await ask("HANG please");
     await waitFor(() => job(id), (j) => j.status === "running" && j.output.length > 0);
-    await cancelRoute(req(`/api/jobs/${id}/cancel`, { method: "POST", session }), params({ id }));
+    await cancel(id);
     await waitFor(async () => logs, (l) => l.includes("cancelled by user"));
     expect((await job(id)).status).toBe("cancelled");
     await waitFor(leftovers, (l) => l.length === 0, 8000);
@@ -208,7 +193,7 @@ describe("bridge end to end", () => {
     const id = await ask("HANG please");
     await waitFor(() => job(id), (j) => j.output.length > 0);
     const exited = new Promise<number | null>((r) => bridge!.on("exit", r));
-    await (await getSql())!.query(`update device_tokens set revoked_at = now()`);
+    revokeAll();
     expect(await exited).toBe(2);
     expect(logs).not.toContain(token);
   });
@@ -217,7 +202,7 @@ describe("bridge end to end", () => {
     await startBridge();
     const id = await ask("HANG please");
     await waitFor(() => job(id), (j) => j.output.length > 0);
-    await (await getSql())!.query(`update jobs set claimed_by = 'other' where id = $1`, [id]);
+    api.sql("update jobs set claimed_by = 'other' where id = ?", id);
     const next = await ask("next question");
     await waitFor(() => job(next), (j) => j.status === "done", 20000);
     expect((await job(id)).output).toBe("Checking line 3");
@@ -237,8 +222,7 @@ describe("bridge end to end", () => {
   it("exits with code 2 when its token is revoked", async () => {
     await startBridge();
     await waitFor(async () => logs, (l) => l.includes("polling"));
-    const sql = await getSql();
-    await sql!.query(`update device_tokens set revoked_at = now()`);
+    revokeAll();
     const code = await new Promise<number | null>((r) => bridge!.on("exit", r));
     expect(code).toBe(2);
     expect(logs).toContain("device token was rejected");
@@ -280,7 +264,7 @@ describe("bridge end to end", () => {
       const id = await askBundle("HANG please", files().b.files);
       await waitFor(() => job(id), (j) => j.status === "running");
       await waitFor(leftovers, (l) => l.length === 1);
-      await cancelRoute(req(`/api/jobs/${id}/cancel`, { method: "POST", session }), params({ id }));
+      await cancel(id);
       await waitFor(async () => logs, (l) => l.includes("cancelled by user"));
       await waitFor(leftovers, (l) => l.length === 0);
       expect((await job(id)).resultFiles).toEqual([]);

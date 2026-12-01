@@ -5,7 +5,7 @@ import { base64url } from "../auth";
 import type { SqlValue } from "../core";
 import { error, json, type Area, type RoomContext } from "./types";
 
-// AI jobs (port of src/server/jobs.ts): the iPad/Mac queue a question about a section, or a chat turn
+// AI jobs: the iPad/Mac queue a question about a section, or a chat turn
 // (worker/src/api/chat.ts); the Mac bridge claims it, runs Claude Code, Codex or Antigravity locally,
 // and streams the answer back (worker/src/api/bridge.ts). Each op runs alone in the room, so a claim
 // or an update reads and writes without the row locks Postgres needed. Stale reclaim can still

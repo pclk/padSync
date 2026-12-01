@@ -16,7 +16,7 @@ import {
   withJobDir,
   type AgentCommand,
 } from "../bridge/lib.ts";
-import { PNG_DATA_URL } from "./helpers/env";
+import { PNG_DATA_URL } from "./helpers/worker-api";
 
 // How job inputs reach the agent: written to a private per-job directory, referenced by path in
 // the prompt, and removed afterwards whatever happens.

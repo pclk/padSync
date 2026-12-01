@@ -121,22 +121,17 @@ describe("sync store", () => {
     expect(push(s, 0, []).result.changes[0].hlc).toBe("009");
   });
 
-  it("reports which notebooks exist and which are deleted", () => {
-    const s = store();
-    push(s, 0, [row("n1", "001", { kind: "notebook" }), row("n2", "002", { kind: "notebook", deleted: 1 }), row("s", "003")]);
-    expect(s.notebooks(["n1", "n2", "missing", "s"])).toEqual({ n1: { deleted: false }, n2: { deleted: true } });
-  });
 });
 
 describe("sync tokens", () => {
   const secret = "test-secret";
-  // How Vercel signs them (src/server/auth.ts), so the Worker accepts what Vercel issues.
+  // How the admin scripts sign them with Node's crypto (worker/scripts), so the Worker accepts what they send.
   const nodeToken = (body: object) => {
     const payload = Buffer.from(JSON.stringify(body)).toString("base64url");
     return `${payload}.${createHmac("sha256", secret).update(payload).digest("base64url")}`;
   };
 
-  it("accepts a Vercel session and a sync ticket, each only as itself", async () => {
+  it("accepts a server token and a sync ticket, each only as itself", async () => {
     const session = nodeToken({ login: "PCLK", exp: Date.now() + 60_000 });
     const ticket = nodeToken({ ws: "pclk", exp: Date.now() + 60_000 });
     expect(await tokenLogin(session, "session", secret, "pclk")).toBe("pclk");

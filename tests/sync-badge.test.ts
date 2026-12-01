@@ -2,12 +2,11 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FAILED_AFTER, SYNC_VIEWS, announcedView, describeSync, formatLastSynced, retryCountdown, syncAnnouncement, syncView, type SyncSnapshot } from '@/lib/sync-status';
 // These cover the Postgres-realtime path: the deployment says the sync socket is off.
-vi.mock('@/lib/sync-socket', () => ({ SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onDisabled: () => void }) => { h.onDisabled(); return { request: () => null, ready: async () => {}, stop: () => {} }; } }));
+vi.mock('@/lib/sync-socket', () => ({ SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onStatus: (s: 'disabled') => void }) => { h.onStatus('disabled'); return { request: () => null, ready: async () => {}, stop: () => {} }; } }));
 
 // Sync badge: mapping the engine's state to what the badge shows and announces, and the engine
 // hooks it relies on (backoff in the snapshot, "Retry now").
 
-vi.mock('@/lib/sync-realtime', () => ({ startRealtime: () => () => {} }));
 vi.mock('@/lib/db', () => ({
   db: {
     entities: { where: () => ({ equals: () => ({ limit: () => ({ toArray: async () => [] }) }) }), bulkGet: async () => [] },

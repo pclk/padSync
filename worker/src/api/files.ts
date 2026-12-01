@@ -2,7 +2,7 @@ import { z } from "zod";
 import { equal, sessionHeader, sign, tokenLogin } from "../auth";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
-// Notebook PDFs in R2 (port of src/app/api/pdfs/route.ts and src/server/pdf-storage.ts). The
+// Notebook PDFs in R2 (formerly Vercel routes on S3-compatible storage). The
 // contract is unchanged for the clients: POST {action: "create"} answers {id, urls}, one URL per
 // part to PUT, and GET ?id= answers {sha256, size, url}. Those URLs were presigned S3 URLs; now
 // they are this Worker's, signed the same way (an expiring HMAC in the query), so a client needs
@@ -293,7 +293,7 @@ export const files: Area = {
     },
     {
       // Rows copied from Postgres by worker/scripts/migrate-pdfs.mjs, with a server token
-      // (Authorization: Session …, signed with SYNC_SECRET, as Vercel calls the sync server).
+      // (Authorization: Session …, signed with SYNC_SECRET, as for the /admin/* paths).
       method: "POST", path: "/api/pdfs/import", auth: "none",
       async handler(ctx) {
         const login = await tokenLogin(sessionHeader(ctx.req.headers.get("authorization")), "session", ctx.env.SYNC_SECRET, ctx.env.ALLOWED_GITHUB_LOGIN ?? "pclk");

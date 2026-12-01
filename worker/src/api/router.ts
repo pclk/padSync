@@ -32,7 +32,7 @@ function match(method: string, pathname: string): { route: Route; params: Record
 export const allowedLogin = (env: Env) => (env.ALLOWED_GITHUB_LOGIN ?? "pclk").toLowerCase();
 export const roomFor = (env: Env) => env.SYNC.get(env.SYNC.idFromName(allowedLogin(env)), { locationHint: "apac" });
 
-/** The login a session cookie was issued to, or null. Same format Vercel used (src/server/auth.ts). */
+/** The login a session cookie was issued to, or null. */
 export async function sessionLogin(req: Request, env: Env): Promise<string | null> {
   if (!env.SESSION_SECRET) return null;
   const raw = cookie(req, SESSION_COOKIE);

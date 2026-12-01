@@ -1,20 +1,17 @@
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST as syncRoute } from "@/app/api/sync/route";
 import { db } from "@/lib/db";
 import { sectionStats } from "@/lib/export";
 import { hlcNow, hlcObserve } from "@/lib/hlc";
 import { liveChildren, newEntity, putEntities, setDeleted } from "@/lib/store";
 import { syncOnce } from "@/lib/sync";
 import type { Entity, StrokeData, StrokeEntity } from "@/lib/types";
-import type { Sql } from "@/server/db";
-import { configureAuthEnv, freshDb, req, sessionCookie } from "./helpers/env";
+import { workerApi, type WorkerApi } from "./helpers/worker-api";
 
 // Optimization sweep, client side: the local store and sync engine against IndexedDB (fake) and
-// the real sync route (PGlite).
+// the Worker's sync route (tests/helpers/worker-api.ts).
 
-let sql: Sql;
-let session: string;
+let api: WorkerApi;
 let requests: { changes: Entity[] }[] = [];
 
 beforeAll(() => {
@@ -22,15 +19,13 @@ beforeAll(() => {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const body = JSON.parse(init.body as string);
     requests.push(body);
-    return syncRoute(req(url, { body, session }));
+    return api.fetch(url, { method: "POST", as: "session", body: init.body });
   });
 });
 afterAll(() => vi.unstubAllGlobals());
 
 beforeEach(async () => {
-  configureAuthEnv();
-  ({ sql } = await freshDb());
-  session = sessionCookie();
+  api = await workerApi();
   requests = [];
   await Promise.all([db.entities.clear(), db.events.clear(), db.meta.clear()]);
 });
@@ -93,7 +88,7 @@ describe("sync engine", () => {
     expect(await syncOnce()).toBe(false);
     expect(await db.entities.where("dirty").equals(1).count()).toBe(0);
     expect(await db.events.where("synced").equals(0).count()).toBe(0);
-    expect((await sql.query(`select id from entities order by id`)).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(api.sql(`select id from entities order by id`).map((r) => r.id)).toEqual(["a", "b"]);
   });
 
   it("keeps a row dirty if it was rewritten while the push was in flight", async () => {
@@ -112,7 +107,7 @@ describe("sync engine", () => {
     expect((await db.entities.get("a"))!.dirty).toBe(1);
     await syncOnce();
     expect((await db.entities.get("a"))!.dirty).toBe(0);
-    expect((await sql.query<{ data: StrokeData }>(`select data from entities where id = 'a'`))[0].data.color).toBe("#f00");
+    expect((JSON.parse(api.sql<{ data: string }>(`select data from entities where id = 'a'`)[0].data) as StrokeData).color).toBe("#f00");
   });
 
   it("pulls remote rows and keeps a newer local copy", async () => {
@@ -120,13 +115,9 @@ describe("sync engine", () => {
     await syncOnce();
     const old = "0000000000001-0000-x";
     const newer = "9999999999999-0000-x";
-    await sql.query(
-      `insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted) values
-       ('remote', 'stroke', 'nb', 's1', '{}'::jsonb, $1, false),
-       ('mine', 'stroke', 'nb', 's1', '{"stale": true}'::jsonb, $2, false)
-       on conflict (id) do update set hlc = excluded.hlc, data = excluded.data, seq = nextval('entity_seq')`,
-      [newer, old],
-    );
+    const seq = () => `(select coalesce(max(seq), 0) + 1 from entities)`;
+    api.sql(`insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted, seq) values ('remote', 'stroke', 'nb', 's1', '{}', ?, 0, ${seq()})`, newer);
+    api.sql(`update entities set hlc = ?, data = '{"stale": true}', seq = ${seq()} where id = 'mine'`, old);
     await syncOnce();
     expect((await db.entities.get("remote"))?.hlc).toBe(newer);
     expect((await db.entities.get("mine"))?.hlc).toBe(local.hlc);
@@ -137,7 +128,7 @@ describe("sync engine", () => {
     await syncOnce();
     // Another device wrote a newer version; this device then writes from a lagging clock.
     const theirs = "9999999999999-0000-other";
-    await sql.query(`update entities set hlc = $1, data = '{"theirs": true}'::jsonb where id = 'a'`, [theirs]);
+    api.sql(`update entities set hlc = ?, data = '{"theirs": true}' where id = 'a'`, theirs);
     await db.meta.put({ key: "cursor", value: 1e9 }); // as if already past it
     await db.entities.put({ ...mine, hlc: "0000000000002-0000-me", dirty: 1 });
     await syncOnce();
@@ -168,7 +159,7 @@ describe("sync engine", () => {
     await putEntities(Array.from({ length: 150 }, (_, i) => stroke(`s${i}`)));
     expect(await syncOnce()).toBe(true);
     expect(await syncOnce()).toBe(false);
-    expect(Number((await sql.query<{ n: string }>(`select count(*) as n from entities`))[0].n)).toBe(150);
+    expect(api.sql<{ n: number }>(`select count(*) as n from entities`)[0].n).toBe(150);
     expect(requests[0].changes).toHaveLength(100);
   });
 });

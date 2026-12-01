@@ -17,7 +17,7 @@ import {
   saveConfig,
   type AgentCommand,
 } from "../bridge/lib.ts";
-import { PNG_DATA_URL } from "./helpers/env";
+import { PNG_DATA_URL } from "./helpers/worker-api";
 
 const fixture = async (name: string) => (await readFile(join(__dirname, "fixtures", name), "utf8")).trim().split("\n");
 

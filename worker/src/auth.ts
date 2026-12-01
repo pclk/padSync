@@ -1,8 +1,7 @@
-// Tokens Vercel signs (src/server/auth.ts): base64url(JSON).hmac-sha256, keyed by SYNC_SECRET, a
-// secret only Vercel and this Worker hold (not the session secret, so this can't mint sign-ins).
-// Two kinds are accepted, never interchangeably:
-// - a server token ({login, exp}), sent as `Authorization: Session …`: Vercel calling in for the
-//   user (the /api/sync proxy, the PDF sweep);
+// Tokens this Worker signs: base64url(JSON).hmac-sha256, keyed by SYNC_SECRET (not the session
+// secret, so none of them can mint sign-ins). Three kinds are accepted, never interchangeably:
+// - a server token ({login, exp}), sent as `Authorization: Session …`: an admin script calling in
+//   for the user (worker/scripts, the /admin/* paths);
 // - a ticket ({ws, exp}): a device fetches one from /api/sync/ticket with its session cookie and
 //   offers it as a WebSocket subprotocol when it opens its socket;
 // - a bridge ticket ({bridge, exp}): the Mac bridge's, from /api/bridge/live. Its socket only hears

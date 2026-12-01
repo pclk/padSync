@@ -137,7 +137,7 @@ export interface ThreadPatch {
   options?: ChatOptions;
 }
 
-/** `files` and `uploads` have the same shape and limits as an ask job (src/server/jobs.ts). */
+/** `files` and `uploads` have the same shape and limits as an ask job (worker/src/api/jobs.ts). */
 export interface NewTurn<F = unknown, U = unknown> {
   question: string;
   files: F[];

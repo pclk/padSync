@@ -32,7 +32,6 @@ import {
 import { priceFor, type Price } from "@/lib/chat-cost";
 import { MAX_BUNDLE_BYTES } from "@/lib/context";
 import { clientClock, localMarks, markLocal, noteServerTime } from "@/lib/chat-trace";
-import { watchLive } from "@/lib/live-query";
 import { onRoomFrame, roomSocketOpen } from "@/lib/sync-socket";
 import { voiceFile } from "./useVoice";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -60,7 +59,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   const [defaults, setDefaults] = useState<{ agent: ChatAgent; options: ChatOptions }>(() =>
     readStored("padsync.chat.defaults", { agent: "claude", options: {} }),
   );
-  // The model new chats start on, synced to every device (src/server/prefs.ts); the local copy
+  // The model new chats start on, synced to every device (worker/src/api/account.ts); the local copy
   // shows it instantly while the server's is fetched.
   const [defaultModel, setDefaultModelState] = useState<ModelChoice | null>(() =>
     readStored("padsync.chat.defaultModel", null),
@@ -90,11 +89,8 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   const [pending, setPending] = useState<ThreadSummary | null>(null);
   const [bridge, setBridge] = useState<string | null>(null);
   const [tabVisible, setTabVisible] = useState(true);
-  /** The open chat's live query is connected: changes arrive as they happen, so polling slows. */
-  const realtimeLive = useRef(false);
-  /** The sync room has sent a chat hint ({t: "chat"}), so it serves chat and its hints stand in for the live query. */
-  const roomHints = useRef(false);
-  const realtime = () => realtimeLive.current || (roomHints.current && roomSocketOpen());
+  /** The sync socket is open, so the room's chat hints ({t: "chat"}) arrive and polling slows. */
+  const realtime = () => roomSocketOpen();
   const turnsRef = useRef(turns);
   useEffect(() => {
     turnsRef.current = turns;
@@ -295,24 +291,10 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   }, [id, p.visible, tabVisible]);
   useEffect(() => {
     if (!id || !p.visible || !tabVisible) return;
-    const stop = watchLive({
-      capability: () => api.liveThread(id),
-      onChange: () => detailPoll.current?.refresh(),
-      onStatus: (s) => {
-        realtimeLive.current = s === "live";
-      },
+    // The room says when a thread changes, over the sync socket.
+    return onRoomFrame((f) => {
+      if (f.t === "chat" && f.threadId === id) detailPoll.current?.refresh();
     });
-    // Where the Worker serves chat, the room says when a thread changes, over the sync socket.
-    const off = onRoomFrame((f) => {
-      if (f.t !== "chat") return;
-      roomHints.current = true;
-      if (f.threadId === id) detailPoll.current?.refresh();
-    });
-    return () => {
-      stop();
-      off();
-      realtimeLive.current = false;
-    };
   }, [id, p.visible, tabVisible]);
   const run = (fn: () => Promise<unknown>) => {
     void fn()

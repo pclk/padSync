@@ -4,8 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { accountDetail, claudeModels, codexDefaults, codexHomes, codexModels, discoverCatalog } from "../bridge/catalog.ts";
 import { cleanOptions } from "../bridge/lib.ts";
-import { POST as catalogPost } from "@/app/api/bridge/catalog/route";
-import { GET as catalogGet } from "@/app/api/chat/catalog/route";
 import {
   accountFor,
   chooseModel,
@@ -18,9 +16,6 @@ import {
   toolsOf,
 } from "@/lib/chat-ui";
 import type { CatalogAccount, ThreadSummary } from "@/lib/chat-types";
-import type { Sql } from "@/server/db";
-import { createDeviceToken } from "@/server/tokens";
-import { configureAuthEnv, freshDb, req, sessionCookie } from "./helpers/env";
 
 // Chat revamp (2026-11-18): the Mac's logins and models feed the model picker, Codex jobs run
 // under the chosen login, "New chat" reuses an empty chat, and context follows the iPad.
@@ -111,34 +106,7 @@ describe("bridge catalog discovery", () => {
   });
 });
 
-describe("catalog API", () => {
-  let sql: Sql;
-  beforeEach(async () => {
-    configureAuthEnv();
-    ({ sql } = await freshDb());
-  });
-  const accounts: CatalogAccount[] = [
-    { id: "claude", agent: "claude", label: "Claude", models: [{ id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "max"] }] },
-    { id: "codex_work", agent: "codex", label: "Codex · Work", detail: "me@x.test · Education", models: [] },
-  ];
-
-  it("stores what the bridge sends and serves the newest to signed-in users", async () => {
-    const empty = await catalogGet(req("/api/chat/catalog", { session: sessionCookie() }));
-    expect(await empty.json()).toEqual({ accounts: null, updatedAt: null });
-    const { token } = await createDeviceToken(sql, "Mac", "pclk");
-    expect((await catalogPost(req("/api/bridge/catalog", { body: { accounts }, bearer: token }))).status).toBe(200);
-    const res = await catalogGet(req("/api/chat/catalog", { session: sessionCookie() }));
-    expect(((await res.json()) as { accounts: unknown }).accounts).toEqual(accounts);
-    expect((await catalogGet(req("/api/chat/catalog", { session: false }))).status).toBe(401);
-  });
-
-  it("rejects bad catalogs and unauthenticated bridges", async () => {
-    const { token } = await createDeviceToken(sql, "Mac", "pclk");
-    const bad = [{ ...accounts[0], id: "../x" }];
-    expect((await catalogPost(req("/api/bridge/catalog", { body: { accounts: bad }, bearer: token }))).status).toBe(400);
-    expect((await catalogPost(req("/api/bridge/catalog", { body: { accounts } }))).status).toBe(401);
-  });
-});
+// The catalog API itself is the Worker's (tests/worker-api-bridge.test.ts).
 
 const thread = (o: Partial<ThreadSummary> = {}): ThreadSummary => ({
   id: "t1", notebookId: "nb", title: "", agent: "claude", options: {}, pinned: false, archived: false,

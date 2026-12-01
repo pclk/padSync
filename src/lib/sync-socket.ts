@@ -1,7 +1,9 @@
 import { debugNow, recordSyncDebug } from "./sync-debug";
 import { NATIVE_COVER_EVENT, pageShown } from "./native";
-import type { RealtimeStatus } from "./sync-realtime";
 import type { Entity } from "./types";
+
+/** How changes reach this device: "live" over the socket, else by polling HTTP. */
+export type RealtimeStatus = "connecting" | "live" | "fallback" | "disabled" | "suspended";
 
 // The socket to this user's sync room (worker/src/index.ts). A sync request goes up it with the
 // same body POST /api/sync takes and comes back with the same response; when another device pushes,
@@ -46,8 +48,6 @@ export interface SyncSocket {
 export function startSyncSocket(handlers: {
   onRows: (msg: RowsMessage) => void;
   onStatus: (status: RealtimeStatus) => void;
-  /** The deployment still syncs through Postgres: run the old realtime instead. */
-  onDisabled: () => void;
   onNeedsLogin: () => void;
 }): SyncSocket {
   let stopped = false;
@@ -103,7 +103,8 @@ export function startSyncSocket(handlers: {
       ticket = await res.json();
     } catch { lost("ticket unavailable"); return; }
     if (stopped || ws) return;
-    if (!ticket.enabled) { connecting = false; settle(); handlers.onDisabled(); return; }
+    // No room for this account: sync stays on HTTP polling.
+    if (!ticket.enabled) { connecting = false; settle(); handlers.onStatus("disabled"); return; }
 
     const socket = new WebSocket(ticket.url, ["padsync.v1", `ticket.${ticket.ticket}`]);
     ws = socket;

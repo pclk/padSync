@@ -16,9 +16,6 @@ import {
   safeJoin,
   withJobDir,
 } from "../bridge/lib.ts";
-import { POST as bridgeUpdate } from "@/app/api/bridge/jobs/[id]/route";
-import { GET as getJobRoute } from "@/app/api/jobs/[id]/route";
-import { GET as listJobsRoute, POST as createJobRoute } from "@/app/api/jobs/route";
 import {
   BUNDLE_PATH_RE,
   DEFAULT_CONTEXT,
@@ -37,9 +34,7 @@ import {
   type SectionInput,
 } from "@/lib/context";
 import { applyPatch, parseReturnedNotebook } from "@/lib/roundtrip";
-import { claimJob, newJobSchema } from "@/server/jobs";
-import { createDeviceToken } from "@/server/tokens";
-import { PNG_DATA_URL, configureAuthEnv, freshDb, params, req, sessionCookie } from "./helpers/env";
+import { PNG_DATA_URL, workerApi } from "./helpers/worker-api";
 import type { SectionData } from "@/lib/types";
 
 const PNG_B64 = PNG_DATA_URL.split(",")[1];
@@ -189,7 +184,7 @@ describe("size limits and file names", () => {
     expect(build({}, huge, { maxBytes: 100_000 }).error).toMatch(/Choose fewer sections/);
   });
 
-  it("the default limit fits under Vercel's 4.5 MB body with the rest of the request", () => {
+  it("the default limit fits in a 4.5 MB request with the rest of the request", () => {
     expect(MAX_BUNDLE_BYTES + 4000 * 3 + 10_000).toBeLessThan(4_500_000);
   });
 
@@ -219,13 +214,15 @@ describe("size limits and file names", () => {
 });
 
 describe("preview matches what is sent and written", () => {
-  it("the request carries the bundle's files unchanged, and the server accepts them", () => {
+  it("the request carries the bundle's files unchanged, and the server accepts them", async () => {
     const b = build();
     const body = jobRequestBody({ notebookId: "nb", sectionId: "s1", agent: "claude", question: "Q?", options: { model: "opus" } }, b, opts());
     expect(body.files).toBe(b.files);
     expect(body.options).toEqual({ model: "opus", allowEdits: true });
-    const parsed = newJobSchema.parse(JSON.parse(JSON.stringify(body)));
-    expect(parsed.files).toEqual(b.files);
+    const api = await workerApi();
+    expect((await api.call("POST", "/api/jobs", body)).status).toBe(201);
+    const { token } = await api.token("mac");
+    expect((await api.call("POST", "/api/bridge/claim", { agents: ["claude"] }, { bearer: token })).body.job.files).toEqual(b.files);
     expect(jobRequestBody({ notebookId: "nb", sectionId: null, agent: "codex", question: "Q", options: {} }, b, opts({ allowEdits: false, allowCode: true })).options).toEqual({});
   });
 
@@ -305,66 +302,19 @@ describe("returned notebook.json", () => {
   });
 });
 
-describe("server: job files", () => {
-  let session: string;
-  beforeEach(async () => {
-    configureAuthEnv();
-    session = sessionCookie();
-    await freshDb();
-  });
-  const create = (files: unknown, options: object = {}) => createJobRoute(req("/api/jobs", { body: { notebookId: "nb", sectionId: "s", agent: "claude", question: "Q", files, options }, session }));
-
-  it("rejects unsafe paths, duplicates, wrong encodings and oversize bundles", async () => {
-    const t = (path: string) => ({ path, mime: "text/markdown", text: "x" });
-    for (const p of ["../x.md", ".hidden", "a/b/c.md", "/abs.md", "a\\\\b.md", "", "x".repeat(200)]) expect((await create([t(p)])).status, p).toBe(400);
-    expect((await create([t("a.md"), t("A.md")])).status).toBe(400);
-    expect((await create([{ path: "a.png", mime: "image/png", text: "x" }])).status).toBe(400);
-    expect((await create([{ path: "a.md", mime: "text/markdown", base64: "AAAA" }])).status).toBe(400);
-    expect((await create([{ path: "a.sh", mime: "application/x-sh", text: "rm -rf" }])).status).toBe(400);
-    expect((await create([{ path: "a.png", mime: "image/png", base64: "A".repeat(MAX_BUNDLE_BYTES + 4) }])).status).toBe(400);
-    expect((await create([t("ok.md")], { allowEdits: true, allowCode: true })).status).toBe(201);
-  });
-
-  it("hands files to the claimer, drops them on finish, and keeps returned files", async () => {
-    const { getSql } = await import("@/server/db");
-    const sql = (await getSql())!;
-    const { token } = await createDeviceToken(sql, "mac", "pclk");
-    const b = build({ scope: "sections", sectionIds: ["s1"] });
-    const res = await create(b.files, { allowEdits: true });
-    const id = ((await res.json()) as { job: { id: string } }).job.id;
-
-    const listed = await listJobsRoute(req("/api/jobs?sectionId=s", { session }));
-    expect(JSON.stringify(await listed.json())).not.toContain("Key idea"); // inputs never listed
-
-    const device = (await sql.query<{ id: string }>("select id from device_tokens"))[0].id;
-    const claimed = await claimJob(sql, device, ["claude"]);
-    expect(claimed!.files).toEqual(b.files);
-    expect(claimed!.options).toEqual({ allowEdits: true });
-
-    const out = [{ path: "notebook.json", mime: "application/json", text: '{"sections":[]}' }, { path: "plot.png", mime: "image/png", base64: PNG_B64 }];
-    // Files only come with the final "done" update.
-    expect((await bridgeUpdate(req(`/api/bridge/jobs/${id}`, { body: { output: "x", files: out }, bearer: token }), params({ id }))).status).toBe(400);
-    expect((await bridgeUpdate(req(`/api/bridge/jobs/${id}`, { body: { output: "done", status: "done", files: out }, bearer: token }), params({ id }))).status).toBe(200);
-
-    const row = (await sql.query<{ files: unknown; context: string }>("select files, context from jobs where id = $1", [id]))[0];
-    expect(row.files).toBeNull();
-    const list = (await (await listJobsRoute(req("/api/jobs?sectionId=s", { session }))).json()) as { jobs: { resultFiles: object[] }[] };
-    expect(list.jobs[0].resultFiles).toEqual([
-      { path: "notebook.json", mime: "application/json", size: 15 },
-      { path: "plot.png", mime: "image/png", size: PNG_B64.length },
-    ]);
-    const full = (await (await getJobRoute(req(`/api/jobs/${id}`, { session }), params({ id }))).json()) as { job: { resultFiles: object[] } };
-    expect(full.job.resultFiles).toEqual([
-      { path: "notebook.json", mime: "application/json", size: 15, text: '{"sections":[]}' },
-      { path: "plot.png", mime: "image/png", size: PNG_B64.length, base64: PNG_B64 },
-    ]);
-  });
-
-  it("refuses more returned files than the cap", async () => {
-    const { resultFilesSchema } = await import("@/server/jobs");
-    const many = Array.from({ length: MAX_RESULT_FILES + 1 }, (_, i) => ({ path: `f${i}.md`, mime: "text/markdown", text: "x" }));
-    expect(resultFilesSchema.safeParse(many).success).toBe(false);
-    expect(resultFilesSchema.safeParse([{ path: "big.md", mime: "text/markdown", text: "x".repeat(MAX_RESULT_BYTES + 1) }]).success).toBe(false);
+// Job files on the server (paths, encodings, sizes, handing them to the claimer): tests/worker-api-jobs.test.ts.
+describe("server: returned files", () => {
+  it("refuses more returned files than the cap, and any one over the size cap", async () => {
+    const api = await workerApi();
+    const { token } = await api.token("mac");
+    const done = async (files: unknown) => {
+      const { id } = (await api.call("POST", "/api/jobs", { notebookId: "nb", sectionId: "s", agent: "claude", question: "Q", options: { allowEdits: true } })).body.job;
+      await api.call("POST", "/api/bridge/claim", { agents: ["claude"] }, { bearer: token });
+      return (await api.call("POST", `/api/bridge/jobs/${id}`, { output: "done", status: "done", files }, { bearer: token })).status;
+    };
+    expect(await done(Array.from({ length: MAX_RESULT_FILES + 1 }, (_, i) => ({ path: `f${i}.md`, mime: "text/markdown", text: "x" })))).toBe(400);
+    expect(await done([{ path: "big.md", mime: "text/markdown", text: "x".repeat(MAX_RESULT_BYTES + 1) }])).toBe(400);
+    expect(await done([{ path: "ok.md", mime: "text/markdown", text: "x" }])).toBe(200);
   });
 });
 
@@ -510,11 +460,12 @@ describe("fixes after second opinion", () => {
     expect(back).toEqual({ changes: [], problems: [] });
   });
 
-  it("the same embedded image twice in a section is one file", () => {
+  it("the same embedded image twice in a section is one file", async () => {
     const img = { type: "image" as const, src: PNG_DATA_URL };
     const b = build({ renders: false }, [section("s1", { blocks: [img, img] })]);
     expect(b.files.filter((f) => f.path.startsWith("assets/"))).toHaveLength(1);
-    expect(newJobSchema.safeParse({ notebookId: "n", sectionId: null, agent: "claude", question: "q", files: b.files }).success).toBe(true);
+    const api = await workerApi();
+    expect((await api.call("POST", "/api/jobs", { notebookId: "n", sectionId: null, agent: "claude", question: "q", files: b.files })).status).toBe(201);
   });
 
   it("an image replaced while the job ran is not silently swapped in", () => {

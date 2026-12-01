@@ -1,5 +1,0 @@
-# Uploads from `vercel deploy`: only what the web app builds from.
-ios/
-worker/node_modules/
-worker/.cloudflare/
-worker/.dev.vars

@@ -75,10 +75,13 @@ describe("starting up", () => {
   });
 
   it("keeps the iPad's and the Mac's copies apart, and refuses unknown keys", async () => {
-    vi.doMock("server-only", () => ({}));
-    const { PREF_SCHEMAS, isPrefKey } = await import("@/server/prefs");
-    expect(isPrefKey("device.ipad") && isPrefKey("device.desktop")).toBe(true);
-    expect(PREF_SCHEMAS["device.ipad"].safeParse({ "padsync.rail": { v: "{}", at: 1 } }).success).toBe(true);
-    expect(PREF_SCHEMAS["device.ipad"].safeParse({ "padsync.secret": { v: "x", at: 1 } }).success).toBe(false);
+    const { workerApi } = await import("./helpers/worker-api");
+    const api = await workerApi();
+    const put = (key: string, value: unknown) => api.call("PUT", "/api/prefs", { key, value });
+    expect((await put("device.ipad", { "padsync.rail": { v: "{}", at: 1 } })).status).toBe(200);
+    expect((await put("device.desktop", { "padsync.rail": { v: "{}", at: 1 } })).status).toBe(200);
+    expect((await put("device.ipad", { "padsync.secret": { v: "x", at: 1 } })).status).toBe(400);
+    const prefs = (await api.call("GET", "/api/prefs")).body.prefs;
+    expect(prefs["device.ipad"]).toEqual({ "padsync.rail": { v: "{}", at: 1 } });
   });
 });

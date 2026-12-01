@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { freshDb } from "./helpers/env";
-import type { Sql } from "@/server/db";
-import { readPrefs, writePref } from "@/server/prefs";
+import { workerApi, type WorkerApi } from "./helpers/worker-api";
 import { modelChoice, newChatSettings, sameModel } from "@/lib/chat-ui";
 
 describe("default model for new chats", () => {
@@ -25,25 +23,26 @@ describe("default model for new chats", () => {
 });
 
 describe("synced preferences", () => {
-  let sql: Sql;
+  let api: WorkerApi;
   beforeEach(async () => {
-    ({ sql } = await freshDb());
+    api = await workerApi();
   });
+  const put = (value: unknown) => api.call("PUT", "/api/prefs", { key: "chat.defaultModel", value });
+  const read = async () => (await api.call("GET", "/api/prefs")).body.prefs;
 
-  it("stores one default per login, readable from any device, and clears it", async () => {
+  it("stores one default, readable from any device, and clears it", async () => {
     const value = { agent: "claude", options: { model: "claude-sonnet-5-5", effort: "low" } };
-    await writePref(sql, "Alice", "chat.defaultModel", value);
-    expect((await readPrefs(sql, "alice")).prefs["chat.defaultModel"]).toEqual(value);
-    expect((await readPrefs(sql, "bob")).prefs).toEqual({});
-    await writePref(sql, "alice", "chat.defaultModel", { agent: "codex", options: {} });
-    expect((await readPrefs(sql, "alice")).prefs["chat.defaultModel"]).toEqual({ agent: "codex", options: {} });
-    await writePref(sql, "alice", "chat.defaultModel", null);
-    expect((await readPrefs(sql, "alice")).prefs).toEqual({});
+    await put(value);
+    expect((await read())["chat.defaultModel"]).toEqual(value);
+    await put({ agent: "codex", options: {} });
+    expect((await read())["chat.defaultModel"]).toEqual({ agent: "codex", options: {} });
+    await put(null);
+    expect(await read()).toEqual({});
   });
 
   it("refuses values that are not a model choice", async () => {
-    await expect(writePref(sql, "alice", "chat.defaultModel", { agent: "gpt", options: {} })).rejects.toThrow();
-    await expect(writePref(sql, "alice", "chat.defaultModel", { agent: "claude", options: { webSearch: true } })).rejects.toThrow();
-    await expect(writePref(sql, "alice", "chat.defaultModel", { agent: "claude", options: { model: "bad id!" } })).rejects.toThrow();
+    expect((await put({ agent: "gpt", options: {} })).status).toBe(400);
+    expect((await put({ agent: "claude", options: { webSearch: true } })).status).toBe(400);
+    expect((await put({ agent: "claude", options: { model: "bad id!" } })).status).toBe(400);
   });
 });

@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     // The iPad app's generated bundles (scripts/build-ios-renderer.mjs) and Xcode output.
     "ios/PadSync/Renderer/**",
     "ios/build/**",
+    // cf build output and generated binding types.
+    "worker/.cloudflare/**",
   ]),
 ]);
 

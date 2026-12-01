@@ -16,7 +16,6 @@ import { addTextBox, insertSectionAfter, liveSections, logEvent, putEntities } f
 import { packPages, questionColumn, runOf, type ColumnItem, type PackPage } from "@/lib/pack";
 import { readPosition, writePosition } from "@/lib/position";
 import { registerDebugProbe } from "@/lib/sync-debug";
-import { setSyncFollowing } from "@/lib/sync";
 import { renderFlag } from "@/lib/render-flags";
 import { RAIL_INSET, SIDEBAR_W, TOOLBAR_H, columnLayout, fitZoom, gutterFor, overlayInsets, pinchPlacement, toolbarVariant, verticalPadding, type PinchPlacement, type PinchStart } from "@/lib/notebook-viewport";
 import { PAGE_WIDTH, type NotebookEntity, type PresenceData, type PresenceEntity, type SectionEntity } from "@/lib/types";
@@ -929,12 +928,6 @@ function Editor({ notebookId }: { notebookId: string }) {
   // saved before the follow scroll began.
   const followTarget = useRef<{ sectionId: string; offsetY: number } | null>(null);
   const followWasOn = useRef(follow);
-  const followingIpad = !isIpad && follow && ipad?.notebookId === notebookId;
-  useEffect(() => {
-    if (!followingIpad) return;
-    setSyncFollowing(true);
-    return () => setSyncFollowing(false);
-  }, [followingIpad]);
   useEffect(() => {
     // Turning Follow on is a request to go there now, not input to wait out.
     if (follow && !followWasOn.current) lastInput.current = -Infinity;

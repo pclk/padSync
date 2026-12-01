@@ -1,5 +1,5 @@
-// Large job inputs (lecture files for AI import) don't fit one request: Vercel caps a body at
-// 4.5 MB. They are declared up front in the job's `uploads` manifest, sent as base64 parts, and
+// Large job inputs (lecture files) are too big for one request, which padSync keeps under 4.5 MB.
+// They are declared up front in the job's `uploads` manifest, sent as base64 parts, and
 // fetched part by part by the bridge, which reassembles them into ordinary job files.
 
 /** Base64 chars per part (a multiple of 4, so every part decodes on its own). ~1.8 MB raw. */

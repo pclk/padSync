@@ -33,7 +33,7 @@ enum Server {
         url.scheme == "https" && url.host == host
     }
 
-    /// Same name as SESSION_COOKIE in src/server/auth.ts.
+    /// Same name as SESSION_COOKIE in worker/src/api/router.ts.
     static let sessionCookieName = "padsync_session"
 
     /// The session the user signed in with in the web view. Native requests send it as a Cookie
@@ -55,7 +55,7 @@ enum Server {
     }
 }
 
-/// GET /api/status (src/app/api/status/route.ts), the fields the app uses.
+/// GET /api/status (worker/src/api/account.ts), the fields the app uses.
 struct ServerStatus: Decodable {
     let authed: Bool
     let login: String?

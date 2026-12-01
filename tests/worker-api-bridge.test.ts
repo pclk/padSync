@@ -6,7 +6,7 @@ import { testRoom, type TestRoom } from "./helpers/room";
 import { bridgeToken, call } from "./helpers/room-api";
 
 // The bridge's live ticket and pass, its catalog and the chat's prices in the Worker's API
-// (tests/chat-realtime.test.ts, tests/chat-revamp.test.ts, src/app/api/chat/pricing/route.ts).
+// (catalog discovery on the Mac: tests/chat-revamp.test.ts).
 
 let t: TestRoom;
 beforeEach(() => {

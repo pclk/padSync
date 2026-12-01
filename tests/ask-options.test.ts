@@ -2,12 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentCommand, cleanOptions } from "../bridge/lib.ts";
-import { POST as claimRoute } from "@/app/api/bridge/claim/route";
-import { GET as listJobsRoute, POST as createJobRoute } from "@/app/api/jobs/route";
 import type { ToolKind, ToolState } from "@/ink/controller";
-import type { Sql } from "@/server/db";
-import { createDeviceToken } from "@/server/tokens";
-import { configureAuthEnv, freshDb, req, sessionCookie } from "./helpers/env";
+import { workerApi, type WorkerApi } from "./helpers/worker-api";
 
 // Per-question model / effort / web search, the iPad overlay canvas size, and the fixed-height
 // tool rail.
@@ -17,29 +13,23 @@ vi.mock("@/lib/store", () => ({ putEntities: vi.fn(), newEntity: vi.fn(), logEve
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "dev" }));
 
 describe("job options on the server", () => {
-  let sql: Sql;
-  let session: string;
+  let api: WorkerApi;
   beforeEach(async () => {
-    configureAuthEnv();
-    ({ sql } = await freshDb());
-    session = sessionCookie();
+    api = await workerApi();
   });
 
-  const ask = async (options?: unknown) => {
-    const body = { notebookId: "nb", sectionId: "s1", agent: "codex", question: "q", ...(options === undefined ? {} : { options }) };
-    const res = await createJobRoute(req("/api/jobs", { body, session }));
-    return { status: res.status, body: (await res.json()) as { job?: { options: unknown }; error?: string } };
-  };
+  const ask = (options?: unknown) =>
+    api.call("POST", "/api/jobs", { notebookId: "nb", sectionId: "s1", agent: "codex", question: "q", ...(options === undefined ? {} : { options }) });
 
   it("stores the options, lists them, and hands them to the bridge", async () => {
     const { status, body } = await ask({ model: "gpt-6-astra", effort: "max", webSearch: true });
     expect(status).toBe(201);
     expect(body.job?.options).toEqual({ model: "gpt-6-astra", effort: "max", webSearch: true });
-    const list = (await (await listJobsRoute(req("/api/jobs?sectionId=s1", { session }))).json()) as { jobs: { options: unknown }[] };
+    const list = (await api.call("GET", "/api/jobs?sectionId=s1")).body;
     expect(list.jobs[0].options).toEqual({ model: "gpt-6-astra", effort: "max", webSearch: true });
-    const { token } = await createDeviceToken(sql, "Mac", "pclk");
-    const claim = await claimRoute(req("/api/bridge/claim", { body: { agents: ["codex"] }, bearer: token }));
-    expect(((await claim.json()) as { job: { options: unknown } }).job.options).toEqual({ model: "gpt-6-astra", effort: "max", webSearch: true });
+    const { token } = await api.token("Mac");
+    const claim = await api.call("POST", "/api/bridge/claim", { agents: ["codex"] }, { bearer: token });
+    expect(claim.body.job.options).toEqual({ model: "gpt-6-astra", effort: "max", webSearch: true });
   });
 
   it("defaults to no options", async () => {

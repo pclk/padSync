@@ -15,8 +15,8 @@ function put(url: string, blob: Blob, signal: AbortSignal, progress: (n: number)
   return new Promise<void>((resolve,reject) => {
     const xhr = new XMLHttpRequest(); const abort = () => xhr.abort();
     xhr.open('PUT',url); xhr.upload.onprogress = e => progress(e.loaded);
-    xhr.onload = () => { signal.removeEventListener('abort',abort); if (xhr.status >= 200 && xhr.status < 300) resolve(); else reject(new Error('Upload failed. Check bucket CORS and connection.')); };
-    xhr.onerror = () => { signal.removeEventListener('abort',abort); reject(new Error('Upload failed. Check bucket CORS and connection.')); };
+    xhr.onload = () => { signal.removeEventListener('abort',abort); if (xhr.status >= 200 && xhr.status < 300) resolve(); else reject(new Error('Upload failed. Check your connection and try again.')); };
+    xhr.onerror = () => { signal.removeEventListener('abort',abort); reject(new Error('Upload failed. Check your connection and try again.')); };
     xhr.onabort = () => reject(new Error('Cancelled'));
     signal.addEventListener('abort',abort,{ once: true }); if (signal.aborted) { reject(new Error('Cancelled')); return; } xhr.send(blob);
   });

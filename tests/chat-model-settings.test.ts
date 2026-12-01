@@ -12,10 +12,7 @@ import {
   toggleModelDisabled,
 } from "@/lib/chat-ui";
 import type { CatalogAccount, DisabledModels } from "@/lib/chat-types";
-import { PUT as prefsPut, GET as prefsGet } from "@/app/api/prefs/route";
-import { readPrefs, writePref } from "@/server/prefs";
-import type { Sql } from "@/server/db";
-import { configureAuthEnv, freshDb, req, sessionCookie } from "./helpers/env";
+import { workerApi, type WorkerApi } from "./helpers/worker-api";
 
 describe("antigravity bridge support", () => {
   let home: string;
@@ -130,29 +127,23 @@ describe("per-provider model enable/disable helpers", () => {
 });
 
 describe("chat.disabledModels synced preference", () => {
-  let sql: Sql;
+  let api: WorkerApi;
   beforeEach(async () => {
-    configureAuthEnv();
-    ({ sql } = await freshDb());
+    api = await workerApi();
   });
+  const put = (value: unknown) => api.call("PUT", "/api/prefs", { key: "chat.disabledModels", value });
 
-  it("stores, reads, and clears disabled models via user_prefs and /api/prefs", async () => {
+  it("stores, reads, and clears disabled models via /api/prefs", async () => {
     const value: DisabledModels = { claude: ["haiku"], antigravity_work: ["gemini-4-argon"] };
-    await writePref(sql, "pclk", "chat.disabledModels", value);
-    expect((await readPrefs(sql, "pclk")).prefs["chat.disabledModels"]).toEqual(value);
-
-    const put = await prefsPut(req("/api/prefs", { session: sessionCookie(), body: { key: "chat.disabledModels", value: { codex_work: ["gpt-a"] } } }));
-    expect(put.status).toBe(200);
-    const get = await prefsGet(req("/api/prefs", { session: sessionCookie() }));
-    expect(((await get.json()) as { prefs: Record<string, unknown> }).prefs["chat.disabledModels"]).toEqual({ codex_work: ["gpt-a"] });
-
-    const clear = await prefsPut(req("/api/prefs", { session: sessionCookie(), body: { key: "chat.disabledModels", value: null } }));
+    expect((await put(value)).status).toBe(200);
+    expect((await api.call("GET", "/api/prefs")).body.prefs["chat.disabledModels"]).toEqual(value);
+    expect((await put({ codex_work: ["gpt-a"] })).body.prefs["chat.disabledModels"]).toEqual({ codex_work: ["gpt-a"] });
+    const clear = await put(null);
     expect(clear.status).toBe(200);
-    expect(((await clear.json()) as { prefs: Record<string, unknown> }).prefs["chat.disabledModels"]).toBeUndefined();
+    expect(clear.body.prefs["chat.disabledModels"]).toBeUndefined();
   });
 
   it("rejects invalid account or model ids", async () => {
-    const bad = await prefsPut(req("/api/prefs", { session: sessionCookie(), body: { key: "chat.disabledModels", value: { "../bad": ["ok"] } } }));
-    expect(bad.status).toBe(400);
+    expect((await put({ "../bad": ["ok"] })).status).toBe(400);
   });
 });
