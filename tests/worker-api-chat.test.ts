@@ -1,0 +1,375 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { mergeTurns, pollCursor, uploadSpecs, uploadTurnInputs } from "../src/lib/chat-api";
+import type { Turn } from "../src/lib/chat-types";
+import { PART_CHARS } from "../src/lib/uploads";
+import { testRoom, type TestRoom } from "./helpers/room";
+import { bridgeToken, call, type Json } from "./helpers/room-api";
+
+// Chat threads in the Worker's API: the contract of the Next routes they replace
+// (tests/chat-server-core.test.ts, tests/chat-voice-server.test.ts, tests/chat-api-regression.test.ts).
+
+let t: TestRoom;
+let mac: { token: string; id: string };
+let other: { token: string; id: string };
+
+const newThread = async (o: Record<string, unknown> = {}) => (await call(t, "POST", "/api/chat/threads", { notebookId: "nb", agent: "claude", ...o })).body.thread as Json;
+const send = (id: string, body: Record<string, unknown> = {}) => call(t, "POST", `/api/chat/threads/${id}/turns`, { question: "hello", files: [], uploads: [], ...body });
+const turnOf = async (id: string, body?: Record<string, unknown>) => (await send(id, body)).body.turn as Json;
+const turns = async (id: string, q = "") => (await call(t, "GET", `/api/chat/threads/${id}${q}`)).body.turns as Json[];
+const getThread = async (id: string) => (await call(t, "GET", `/api/chat/threads/${id}`)).body.thread as Json;
+const claim = async (b = mac, features = ["chat"], agents = ["claude", "codex"]) => (await call(t, "POST", "/api/bridge/claim", { agents, features }, { bearer: b.token })).body.job as Json;
+const update = (jobId: string, body: Record<string, unknown>, b = mac) => call(t, "POST", `/api/bridge/jobs/${jobId}`, body, { bearer: b.token });
+const row = <T = Json>(q: string, ...binds: (string | number)[]) => t.room.sql.exec(q, ...binds).toArray() as T[];
+const session = (id: string) => JSON.parse(row<{ s: string | null }>("select agent_session as s from chat_threads where id = ?", id)[0].s ?? "null");
+const voice = { path: "voice-message.webm", mime: "audio/webm", base64: "GkXfow==" };
+
+beforeEach(async () => {
+  t = testRoom();
+  mac = await bridgeToken(t, "Mac");
+  other = await bridgeToken(t, "Other");
+});
+
+describe("threads", () => {
+  it("CRUD, title and turn text search, archived filter, soft delete cancels running turns", async () => {
+    const th = await newThread();
+    expect(th).toMatchObject({ notebookId: "nb", title: "", agent: "claude", options: {}, pinned: false, archived: false, turnCount: 0, lastStatus: null, preview: "", forkedFrom: null, lastMessageAt: null });
+    await send(th.id, { question: "first question\nrest" });
+    expect(await getThread(th.id)).toMatchObject({ title: "first question", turnCount: 1, lastStatus: "queued", preview: "first question\nrest" });
+    const list = (q: string) => call(t, "GET", `/api/chat/threads${q}`).then((r) => r.body.threads as Json[]);
+    expect(await list("?q=REST")).toHaveLength(1);
+    expect(await list("?q=nothing")).toHaveLength(0);
+    expect((await call(t, "PATCH", `/api/chat/threads/${th.id}`, { title: "renamed", archived: true, pinned: true })).body.thread).toMatchObject({ title: "renamed", archived: true, pinned: true });
+    expect(await list("")).toHaveLength(0);
+    expect(await list("?archived=1&q=renamed")).toHaveLength(1);
+    expect(await list("?archived=1&notebookId=other")).toHaveLength(0);
+    await claim();
+    expect((await call(t, "DELETE", `/api/chat/threads/${th.id}`)).body).toEqual({ ok: true });
+    expect((await call(t, "GET", `/api/chat/threads/${th.id}`)).status).toBe(404);
+    expect(row("select status from jobs")).toEqual([{ status: "cancelled" }]);
+  });
+
+  it("lists pinned first, then by last message, with the bridge's last activity", async () => {
+    const a = await newThread({ title: "a" });
+    const b = await newThread({ title: "b" });
+    const c = await newThread({ title: "c" });
+    t.setNow(Date.now() + 1000);
+    await send(a.id);
+    t.setNow(Date.now() + 2000);
+    await send(b.id);
+    await call(t, "PATCH", `/api/chat/threads/${c.id}`, { pinned: true });
+    const { body } = await call(t, "GET", "/api/chat/threads?notebookId=nb");
+    expect(body.threads.map((x: Json) => x.title)).toEqual(["c", "b", "a"]);
+    expect(body).toHaveProperty("bridgeSeenAt", null);
+  });
+
+  it("validates, 404s unknown threads, and needs a session", async () => {
+    expect((await call(t, "POST", "/api/chat/threads", { agent: "gpt" })).status).toBe(400);
+    expect((await call(t, "PATCH", "/api/chat/threads/nope", { title: "x" })).status).toBe(404);
+    expect((await send("nope")).status).toBe(404);
+    expect((await call(t, "GET", "/api/chat/threads/nope?since=garbage")).status).toBe(400);
+    expect((await t.fetch("/api/chat/threads")).status).toBe(401);
+    expect((await call(t, "GET", "/api/chat/threads", undefined, { bearer: mac.token })).status).toBe(403);
+    const th = await newThread();
+    expect((await send(th.id, { question: "" })).body.error).toBe("Invalid attachments");
+    expect((await send(th.id, { files: [{ path: "../x.md", mime: "text/markdown", text: "x" }] })).status).toBe(400);
+  });
+
+  it("allocates turns uniquely and without gaps", async () => {
+    const th = await newThread();
+    await Promise.all(Array.from({ length: 8 }, () => send(th.id)));
+    expect((await turns(th.id)).map((x) => x.turn)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+});
+
+describe("claiming and streaming", () => {
+  it.each(["done", "error", "cancelled"] as const)("a thread's turns run in order; %s releases the next; an old bridge gets none", async (status) => {
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await send(th.id);
+    expect(await claim(mac, [])).toBeNull();
+    expect((await claim()).id).toBe(a.jobId);
+    expect(await claim(other)).toBeNull();
+    t.sent.bridges.length = 0;
+    if (status === "cancelled") await call(t, "POST", `/api/jobs/${a.jobId}/cancel`);
+    else await update(a.jobId, { status });
+    expect(t.sent.bridges).toEqual([{ t: "jobs" }]); // the next turn can run now
+    expect(await claim(other)).not.toBeNull();
+  });
+
+  it("hands the bridge the thread's session and earlier answers", async () => {
+    const th = await newThread({ agent: "codex", options: { account: "codex_work" } });
+    const a = await turnOf(th.id, { question: "q1" });
+    expect((await claim()).history).toEqual([]);
+    await update(a.jobId, { status: "done", output: "a1", sessionId: "s1" });
+    expect(session(th.id)).toEqual({ agent: "codex", sessionId: "s1", account: "codex_work" });
+    await send(th.id, { question: "q2" });
+    const job = await claim();
+    expect(job).toMatchObject({ kind: "chat", options: { account: "codex_work" }, thread: { agent: "codex", agent_session: { agent: "codex", sessionId: "s1", account: "codex_work" } }, history: [{ question: "q1", output: "a1" }] });
+  });
+
+  it("since/from polls return changed turns and delta output; keeps the final session", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await claim();
+    await update(a.jobId, { output: "abcdef" });
+    expect((await turns(th.id, "?from=1:3"))[0]).toMatchObject({ output: "def", outputOffset: 3 });
+    expect((await turns(th.id, "?since=2099-01-01T00:00:00Z&from=1:6")).map((x) => x.output)).toEqual([""]);
+    await update(a.jobId, { status: "done", sessionId: "session" });
+    expect(await turns(th.id, "?since=2099-01-01T00:00:00Z")).toEqual([]);
+    expect(session(th.id)).toEqual({ agent: "claude", sessionId: "session" });
+    const res = await call(t, "GET", `/api/chat/threads/${th.id}`);
+    expect(res.body).toMatchObject({ thread: { id: th.id }, now: expect.any(String), serverTime: expect.any(Number), bridgeSeenAt: expect.any(String) });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("thinking streams beside the answer, as deltas past the device's cursor", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await claim();
+    await update(a.jobId, { thinking: "Checking" });
+    await update(a.jobId, { thinkingAppend: " the sign.", append: "It" });
+    const [r] = await turns(th.id, "?from=1:0:8");
+    expect([r.thinking, r.thinkingOffset, r.output]).toEqual([" the sign.", 8, "It"]);
+    expect((await turns(th.id, "?from=1:2"))[0].thinking).toBe("Checking the sign.");
+    await update(a.jobId, { status: "done", output: "It is 9/2.", thinking: "Checking the sign." });
+    const [done] = await turns(th.id, "?from=1:10:18");
+    expect([done.thinking, done.thinkingOffset]).toEqual(["Checking the sign.", 0]);
+    expect((await update(a.jobId, { thinking: "a", thinkingAppend: "b" })).status).toBe(400);
+  });
+
+  it("code point deltas merge correctly across emoji polls", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await claim();
+    let local: Turn[] = [];
+    for (const [i, output] of ["😀", "😀𝑥", "😀𝑥 text"].entries()) {
+      await update(a.jobId, { output });
+      const incoming = (await turns(th.id, `?from=${pollCursor(local)}`)) as Turn[];
+      incoming[0].updatedAt = String(i + 1);
+      local = mergeTurns(local, incoming);
+      expect(local[0].output).toBe(output);
+    }
+  });
+
+  it("stamps the server's side of the latency trace and keeps the device's and bridge's", async () => {
+    const th = await newThread();
+    await send(th.id, { question: "hi", trace: { "client.pressed": 1, "client.sent": 2 } });
+    const job = await claim();
+    await update(job.id, { output: "", trace: { "bridge.claimed": 5 } });
+    await update(job.id, { output: "Hel", trace: { "bridge.first_text": 6 } });
+    await update(job.id, { output: "Hello", status: "done", trace: { "bridge.final_sent": 7 } });
+    const trace = (await turns(th.id))[0].trace;
+    expect(trace).toMatchObject({ "client.pressed": 1, "client.sent": 2, "bridge.claimed": 5, "bridge.first_text": 6, "bridge.final_sent": 7 });
+    for (const k of ["server.received", "server.created", "server.claimed", "server.first_output", "server.finished"]) expect(typeof trace[k]).toBe("number");
+    expect(trace["server.created"]).toBeLessThanOrEqual(trace["server.claimed"]);
+    expect(trace["server.first_output"]).toBeLessThanOrEqual(trace["server.finished"]);
+  });
+});
+
+describe("voice", () => {
+  it("a voice turn waits for a bridge that transcribes, which fills the question and title", async () => {
+    const th = await newThread();
+    const sent = await turnOf(th.id, { question: "", files: [voice] });
+    expect(sent.question).toBe("");
+    expect(await claim(other, ["chat"])).toBeNull();
+    const job = await claim(mac, ["chat", "voice"]);
+    expect(job.files.map((f: Json) => f.path)).toEqual(["voice-message.webm"]);
+    await update(job.id, { question: "Explain the Krebs cycle" });
+    await update(job.id, { question: "something else" });
+    expect((await turns(th.id))[0].question).toBe("Explain the Krebs cycle");
+    expect((await getThread(th.id)).title).toBe("Explain the Krebs cycle");
+  });
+
+  it("plain turns ignore a question update; empty turns without one recording are refused", async () => {
+    const th = await newThread();
+    await send(th.id, { question: "typed" });
+    const job = await claim(mac, ["chat", "voice"]);
+    await update(job.id, { question: "nope" });
+    expect((await turns(th.id))[0].question).toBe("typed");
+    expect((await send(th.id, { question: "" })).status).toBe(400);
+    expect((await send(th.id, { question: "", files: [voice, { ...voice, path: "voice-message.ogg", mime: "audio/ogg" }] })).status).toBe(400);
+  });
+
+  it("regenerate drops a transcribed recording but resends one that was never transcribed", async () => {
+    const th = await newThread();
+    await send(th.id, { question: "", files: [voice] });
+    let job = await claim(mac, ["chat", "voice"]);
+    await update(job.id, { status: "error", error: "speech worker exited" });
+    const retry = (await call(t, "POST", `/api/chat/threads/${th.id}/turns/1/regenerate`)).body.turn;
+    expect(retry.attachments.map((a: Json) => a.path)).toEqual(["voice-message.webm"]);
+    job = await claim(mac, ["chat", "voice"]);
+    await update(job.id, { question: "heard it" });
+    await update(job.id, { status: "done", output: "answer" });
+    const again = (await call(t, "POST", `/api/chat/threads/${th.id}/turns/2/regenerate`)).body.turn;
+    expect(again.question).toBe("heard it");
+    expect(again.attachments).toEqual([]);
+  });
+});
+
+describe("regenerate, fork and edit", () => {
+  const regenerate = (id: string, n: number | string) => call(t, "POST", `/api/chat/threads/${id}/turns/${n}/regenerate`);
+
+  it("regenerates only the last turn; a fork copies done turns up to N without the session", async () => {
+    const th = await newThread();
+    await send(th.id);
+    const second = await turnOf(th.id);
+    expect((await regenerate(th.id, 1)).status).toBe(409);
+    expect((await regenerate(th.id, "x")).status).toBe(409);
+    expect((await regenerate(th.id, 2)).body.turn.turn).toBe(3);
+    t.room.sql.exec("update jobs set status = 'done', output = 'a1' where thread_id = ? and turn = 1", th.id);
+    t.room.sql.exec("update chat_threads set agent_session = '{\"sessionId\":\"s\"}' where id = ?", th.id);
+    const fork = await call(t, "POST", `/api/chat/threads/${th.id}/fork`, { uptoTurn: 2, title: "Fork" });
+    expect(fork.status).toBe(201);
+    expect(fork.body.thread).toMatchObject({ title: "Fork", forkedFrom: { threadId: th.id, turn: 2 }, turnCount: 1 });
+    expect((await turns(fork.body.thread.id)).map((x) => [x.turn, x.output, x.status])).toEqual([[1, "a1", "done"]]);
+    expect(session(fork.body.thread.id)).toBeNull();
+    expect((await send(fork.body.thread.id)).body.turn.turn).toBe(2);
+    expect(second.turn).toBe(2);
+    expect((await call(t, "POST", `/api/chat/threads/${th.id}/fork`, { uptoTurn: -1 })).status).toBe(400);
+    expect((await call(t, "POST", "/api/chat/threads/nope/fork", { uptoTurn: 1 })).status).toBe(404);
+  });
+
+  it("regeneration keeps inline attachments and context after the inputs are cleared", async () => {
+    const th = await newThread();
+    const context = { scope: "section", sectionIds: ["s"], label: "section", bytes: 8, tokens: 2 };
+    const a = await turnOf(th.id, { question: "read", files: [{ path: "note.md", mime: "text/markdown", text: "contents" }], context });
+    await claim();
+    await update(a.jobId, { status: "done" });
+    const next = (await regenerate(th.id, 1)).body.turn;
+    expect(next.attachments[0].path).toBe("note.md");
+    expect(next.context?.label).toBe("section");
+    expect((await claim()).files[0].text).toBe("contents");
+  });
+
+  it("regeneration reuses uploaded parts after the bridge finished, and after a cancel", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id, { question: "read", uploads: [{ path: "scan.png", mime: "image/png", size: 4, parts: 1 }] });
+    expect(a.status).toBe("uploading");
+    await call(t, "PUT", `/api/jobs/${a.jobId}/inputs`, { path: "scan.png", part: 0, data: "QQ==" });
+    await claim();
+    await update(a.jobId, { status: "done" });
+    const next = (await regenerate(th.id, 1)).body.turn;
+    expect(next.status).toBe("queued");
+    expect(row("select data from job_inputs where job_id = ?", next.jobId)).toEqual([{ data: "QQ==" }]);
+    await call(t, "POST", `/api/jobs/${next.jobId}/cancel`);
+    expect((await regenerate(th.id, 2)).body.turn.status).toBe("queued");
+  });
+
+  it("three turns keep only the latest replay data; deleting drops all of it", async () => {
+    const th = await newThread();
+    for (let i = 0; i < 3; i++) await send(th.id, { question: "read", files: [{ path: "x.md", mime: "text/markdown", text: "bundle" }] });
+    expect(row("select turn from jobs where thread_id = ? and chat_files is not null order by turn", th.id)).toEqual([{ turn: 3 }]);
+    await call(t, "DELETE", `/api/chat/threads/${th.id}`);
+    expect(row("select id from jobs where chat_files is not null")).toEqual([]);
+  });
+
+  it("edit forks history and replays the original inputs; expired replay is a conflict", async () => {
+    const th = await newThread();
+    await send(th.id, { question: "read", files: [{ path: "x.md", mime: "text/markdown", text: "bundle" }] });
+    const edit = (q: string) => call(t, "POST", `/api/chat/threads/${th.id}/turns/1/edit`, { question: q });
+    const fork = await edit("edited");
+    expect(fork.status).toBe(201);
+    const [first] = await turns(fork.body.thread.id);
+    expect(first).toMatchObject({ question: "edited", attachments: [{ path: "x.md" }] });
+    expect((await call(t, "POST", `/api/chat/threads/${th.id}/turns/1/edit`, { question: "" })).status).toBe(400);
+    expect((await call(t, "POST", `/api/chat/threads/${th.id}/turns/9/edit`, { question: "x" })).status).toBe(404);
+    await send(th.id);
+    const again = await edit("again");
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/re-attach/i);
+  });
+
+  it("uploaded replay is bounded across completion and thread deletion", async () => {
+    const th = await newThread();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const a = await turnOf(th.id, { question: "read", uploads: [{ path: "x.pdf", mime: "application/pdf", size: 4, parts: 1 }] });
+      ids.push(a.jobId);
+      await call(t, "PUT", `/api/jobs/${a.jobId}/inputs`, { path: "x.pdf", part: 0, data: "QQ==" });
+      await claim();
+      await update(a.jobId, { status: "done" });
+    }
+    expect(row("select job_id from chat_input_parts")).toEqual([{ job_id: ids[2] }]);
+    await call(t, "DELETE", `/api/chat/threads/${th.id}`);
+    expect(row("select * from chat_input_parts")).toEqual([]);
+    expect(row("select * from job_inputs")).toEqual([]);
+  });
+});
+
+describe("uploads from the client", () => {
+  it("splits uploads and queues a chat turn through the inputs route", async () => {
+    const th = await newThread({ notebookId: "" });
+    const files = [{ path: "scan.pdf", mime: "application/pdf", base64: "A".repeat(PART_CHARS) + "QQ==" }];
+    const job = await turnOf(th.id, { question: "read", uploads: uploadSpecs(files) });
+    expect(job.status).toBe("uploading");
+    const lengths: number[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      lengths.push(JSON.parse(init.body as string).data.length);
+      return t.fetch(url, { ...init, as: "session" });
+    });
+    try {
+      await uploadTurnInputs(job.jobId, files);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(lengths).toEqual([PART_CHARS, 4]);
+    expect((await turns(th.id))[0].status).toBe("queued");
+  });
+});
+
+describe("realtime hints", () => {
+  const hints = () => t.sent.devices.filter((f): f is { t: string; threadId: string; at: number } => (f as Json).t === "chat");
+
+  it("tell devices whenever a thread's turns change, but not on a heartbeat", async () => {
+    const th = await newThread();
+    t.sent.devices.length = 0;
+    const a = await turnOf(th.id);
+    expect(hints()).toEqual([{ t: "chat", threadId: th.id, at: expect.any(Number) }]);
+    const steps: [string, () => Promise<unknown>][] = [
+      ["claimed", () => claim()],
+      ["streamed", () => update(a.jobId, { append: "Hi" })],
+      ["thinking", () => update(a.jobId, { thinkingAppend: "hm" })],
+      ["finished", () => update(a.jobId, { status: "done" })],
+      ["renamed", () => call(t, "PATCH", `/api/chat/threads/${th.id}`, { title: "x" })],
+      ["regenerated", () => call(t, "POST", `/api/chat/threads/${th.id}/turns/1/regenerate`)],
+      ["deleted", () => call(t, "DELETE", `/api/chat/threads/${th.id}`)],
+    ];
+    for (const [what, step] of steps) {
+      t.sent.devices.length = 0;
+      await step();
+      expect(hints().map((h) => h.threadId), what).toContain(th.id);
+    }
+  });
+
+  it("a heartbeat, a trace or an ask job sends no chat hint; cancelling and uploads do", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id, { uploads: [{ path: "x.pdf", mime: "application/pdf", size: 4, parts: 1 }] });
+    t.sent.devices.length = 0;
+    await call(t, "PUT", `/api/jobs/${a.jobId}/inputs`, { path: "x.pdf", part: 0, data: "QQ==" });
+    expect(hints()).toHaveLength(1);
+    await claim();
+    t.sent.devices.length = 0;
+    await update(a.jobId, {});
+    await update(a.jobId, { trace: { "bridge.x": 1 } });
+    await call(t, "POST", `/api/jobs/${a.jobId}/trace`, { trace: { "client.x": 1 } });
+    await call(t, "POST", "/api/jobs", { notebookId: "nb", agent: "claude", question: "q" });
+    expect(hints()).toEqual([]);
+    await call(t, "POST", `/api/jobs/${a.jobId}/cancel`);
+    expect(hints()).toHaveLength(1);
+  });
+
+  it("the old live-query endpoint tells clients to poll, without a database lookup", async () => {
+    expect((await call(t, "POST", "/api/chat/threads/anything/live")).body).toEqual({ enabled: false });
+    expect((await t.fetch("/api/chat/threads/anything/live", { method: "POST" })).status).toBe(401);
+  });
+
+  it("a new turn wakes the bridge unless it still has uploads to come", async () => {
+    const th = await newThread();
+    t.sent.bridges.length = 0;
+    await send(th.id);
+    expect(t.sent.bridges).toEqual([{ t: "jobs" }]);
+    t.sent.bridges.length = 0;
+    await send(th.id, { uploads: [{ path: "x.pdf", mime: "application/pdf", size: 4, parts: 1 }] });
+    expect(t.sent.bridges).toEqual([]);
+  });
+});

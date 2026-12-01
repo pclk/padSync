@@ -1,0 +1,367 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { MAX_OUTPUT, STALE_AFTER_MS } from "../worker/src/api/jobs";
+import { MAX_BUNDLE_BYTES } from "../src/lib/bundle";
+import { PART_CHARS } from "../src/lib/uploads";
+import { testRoom, type TestRoom } from "./helpers/room";
+import { PNG_DATA_URL, age, bridgeToken, call, type Json } from "./helpers/room-api";
+
+// AI jobs in the Worker's API: the contract of the Next routes they replace (tests/jobs.test.ts,
+// tests/review.test.ts, tests/ask-options.test.ts, tests/context-control.test.ts, tests/sweep-server.test.ts).
+
+let t: TestRoom;
+let bridgeA: { token: string; id: string };
+let bridgeB: { token: string; id: string };
+
+const baseJob = { notebookId: "nb1", sectionId: "s1", agent: "claude", question: "Is line 3 right?", context: "## Q1\nEvaluate $x$", image: PNG_DATA_URL };
+const ask = (o: Record<string, unknown> = {}) => call(t, "POST", "/api/jobs", { ...baseJob, ...o });
+const askId = async (o: Record<string, unknown> = {}) => (await ask(o)).body.job.id as string;
+async function claimAs(b: { token: string }, agents: string[] = ["claude", "codex"], features?: string[]) {
+  const res = await call(t, "POST", "/api/bridge/claim", { agents, info: { hostname: "mbp" }, features }, { bearer: b.token });
+  expect(res.status).toBe(200);
+  return res.body.job as Json;
+}
+const update = (b: { token: string }, id: string, body: Record<string, unknown>) => call(t, "POST", `/api/bridge/jobs/${id}`, body, { bearer: b.token });
+const fetchJob = async (id: string) => (await call(t, "GET", `/api/jobs/${id}`)).body.job as Json;
+const cancel = (id: string) => call(t, "POST", `/api/jobs/${id}/cancel`);
+const stored = (id: string) => t.room.sql.exec<{ image: string | null; context: string; files: string | null }>("select image, context, files from jobs where id = ?", id).toArray()[0];
+
+beforeEach(async () => {
+  t = testRoom();
+  bridgeA = await bridgeToken(t, "A");
+  bridgeB = await bridgeToken(t, "B");
+});
+
+describe("creating jobs", () => {
+  it("queues a valid job and wakes the bridge", async () => {
+    t.sent.bridges.length = 0;
+    const { status, body, headers } = await ask();
+    expect(status).toBe(201);
+    expect(body.job.status).toBe("queued");
+    expect(headers.get("cache-control")).toBe("no-store");
+    expect(t.sent.bridges).toEqual([{ t: "jobs" }]);
+  });
+
+  it.each([
+    [{ agent: "gpt" }, "unknown agent"],
+    [{ question: "   " }, "blank question"],
+    [{ question: "x".repeat(4001) }, "question too long"],
+    [{ image: "data:image/svg+xml;base64,PHN2Zz4=" }, "non-PNG image"],
+    [{ image: "https://evil.test/x.png" }, "remote image URL"],
+    [{ image: "data:image/png;base64,<script>" }, "non-base64 payload"],
+    [{ notebookId: "" }, "missing notebook"],
+    [{ options: { model: "--dangerously-skip-permissions" } }, "flag as model"],
+    [{ options: { model: "a b" } }, "model with a space"],
+    [{ options: { effort: "extreme" } }, "unknown effort"],
+    [{ options: { sandbox: "danger-full-access" } }, "unknown option"],
+  ])("rejects %j (%s)", async (o, why) => {
+    expect((await ask(o)).status, why).toBe(400);
+  });
+
+  it("allows a job without an image, and defaults to no options", async () => {
+    const { status, body } = await ask({ image: null });
+    expect(status).toBe(201);
+    expect(body.job.options).toEqual({});
+  });
+
+  it("needs a session; a device token can't create or list jobs", async () => {
+    expect((await t.fetch("/api/jobs?sectionId=s1")).status).toBe(401);
+    expect((await call(t, "GET", "/api/jobs?sectionId=s1", undefined, { bearer: bridgeA.token })).status).toBe(403);
+    expect((await call(t, "POST", "/api/jobs", baseJob, { bearer: bridgeA.token })).status).toBe(403);
+    expect((await call(t, "GET", "/api/jobs")).status).toBe(400);
+  });
+
+  it("lists newest first without image or context, with options and the bridge's last activity", async () => {
+    await ask({ question: "first", options: { model: "gpt-6-astra", effort: "max", webSearch: true } });
+    await ask({ question: "second" });
+    await ask({ notebookId: "other", sectionId: "s9" });
+    const res = await t.fetch("/api/jobs?sectionId=s1", { as: "session" });
+    const text = await res.text();
+    expect(text).not.toContain("base64");
+    expect(text).not.toContain("Evaluate");
+    const body = JSON.parse(text);
+    expect(body.jobs.map((j: Json) => j.question)).toEqual(["second", "first"]);
+    expect(body.jobs[1].options).toEqual({ model: "gpt-6-astra", effort: "max", webSearch: true });
+    expect(body.bridgeSeenAt).toBeNull();
+    expect((await call(t, "GET", "/api/jobs?notebookId=other")).body.jobs).toHaveLength(1);
+    await claimAs(bridgeA);
+    expect((await call(t, "GET", "/api/jobs?notebookId=nb1")).body.bridgeSeenAt).toEqual(expect.any(String));
+  });
+
+  it("404s an unknown job", async () => {
+    expect((await call(t, "GET", "/api/jobs/job_nope")).status).toBe(404);
+  });
+});
+
+describe("claiming", () => {
+  it("hands out the oldest job first, with its image, context and options", async () => {
+    const first = await askId({ question: "first", agent: "codex", options: { model: "gpt-6-astra", effort: "max", webSearch: true } });
+    await askId({ question: "second" });
+    const job = await claimAs(bridgeA);
+    expect(job.id).toBe(first);
+    expect(job.image).toBe(PNG_DATA_URL);
+    expect(job.context).toContain("Evaluate");
+    expect(job.options).toEqual({ model: "gpt-6-astra", effort: "max", webSearch: true });
+  });
+
+  it("never gives the same job to two bridges", async () => {
+    await ask();
+    const [a, b] = await Promise.all([claimAs(bridgeA), claimAs(bridgeB)]);
+    expect([a, b].filter(Boolean)).toHaveLength(1);
+    expect(await claimAs(bridgeA)).toBeNull();
+  });
+
+  it("only claims agents the bridge can run, and nothing without agents", async () => {
+    await ask({ agent: "codex" });
+    expect(await claimAs(bridgeA, ["claude"])).toBeNull();
+    expect((await call(t, "POST", "/api/bridge/claim", { agents: [] }, { bearer: bridgeA.token })).status).toBe(400);
+    expect(await t.op("jobs", "claim", { deviceId: bridgeA.id, agents: [], features: [] })).toBeNull();
+    expect((await claimAs(bridgeA, ["codex"])).agent).toBe("codex");
+  });
+
+  it("reclaims a running job whose bridge went quiet, resetting its output", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    await update(bridgeA, id, { output: "half an answer" });
+    age(t, id, STALE_AFTER_MS + 5000);
+    expect((await claimAs(bridgeB)).id).toBe(id);
+    expect((await fetchJob(id)).output).toBe("");
+    expect((await update(bridgeA, id, { output: "late" })).status).toBe(409);
+  });
+
+  it("does not reclaim an active running job", async () => {
+    await ask();
+    await claimAs(bridgeA);
+    expect(await claimAs(bridgeB)).toBeNull();
+  });
+
+  it("ignores cancelled jobs", async () => {
+    const id = await askId();
+    await cancel(id);
+    expect(await claimAs(bridgeA)).toBeNull();
+  });
+
+  it("is the bridge's heartbeat, records its host, and hands it a live pass and the server's clock", async () => {
+    const res = await call(t, "POST", "/api/bridge/claim", { agents: ["claude"], info: { hostname: "mbp", version: "1.2" } }, { bearer: bridgeA.token });
+    expect(res.body).toMatchObject({ job: null, serverTime: expect.any(Number), livePass: expect.any(String) });
+    const tokens = (await call(t, "GET", "/api/tokens")).body.tokens as Json[];
+    expect(tokens.find((x) => x.id === bridgeA.id)).toMatchObject({ lastUsedAt: expect.any(String), lastSeenInfo: { hostname: "mbp", version: "1.2" } });
+  });
+});
+
+describe("bridge updates", () => {
+  it("streams output then completes", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    expect((await update(bridgeA, id, { output: "Line 3 is" })).body).toEqual({ status: "running", cancelled: false });
+    expect((await update(bridgeA, id, { append: " wrong." })).status).toBe(200);
+    expect((await update(bridgeA, id, { status: "done" })).body.status).toBe("done");
+    const job = await fetchJob(id);
+    expect(job).toMatchObject({ output: "Line 3 is wrong.", status: "done", finishedAt: expect.any(String) });
+  });
+
+  it("an empty update is a heartbeat: keeps the job fresh, changes nothing else", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    await update(bridgeA, id, { output: "so far" });
+    age(t, id, STALE_AFTER_MS - 1000);
+    expect((await update(bridgeA, id, {})).body).toEqual({ status: "running", cancelled: false });
+    age(t, id, 2000);
+    expect(await claimAs(bridgeB)).toBeNull();
+    expect((await fetchJob(id)).output).toBe("so far");
+  });
+
+  it("records errors", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    await update(bridgeA, id, { status: "error", error: "claude not logged in" });
+    expect(await fetchJob(id)).toMatchObject({ status: "error", error: "claude not logged in" });
+  });
+
+  it("only the claiming bridge may write, and only while running", async () => {
+    const id = await askId();
+    expect((await update(bridgeA, id, { output: "x" })).status).toBe(409);
+    await claimAs(bridgeA);
+    expect((await update(bridgeB, id, { output: "hijack" })).status).toBe(409);
+    await update(bridgeA, id, { status: "done", output: "final" });
+    expect((await update(bridgeA, id, { output: "rewrite" })).status).toBe(409);
+    expect((await fetchJob(id)).output).toBe("final");
+  });
+
+  it("tells the bridge when the user cancelled; cancelling twice is a conflict", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    expect((await cancel(id)).status).toBe(200);
+    expect((await update(bridgeA, id, { output: "more" })).body).toEqual({ status: "cancelled", cancelled: true });
+    expect((await fetchJob(id)).status).toBe("cancelled");
+    expect((await cancel(id)).status).toBe(409);
+  });
+
+  it("caps output size in code points", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    await update(bridgeA, id, { output: "a".repeat(MAX_OUTPUT - 1) });
+    await update(bridgeA, id, { append: "😀😀overflow" });
+    const out = (await fetchJob(id)).output as string;
+    expect(Array.from(out)).toHaveLength(MAX_OUTPUT);
+    expect(out.endsWith("a😀")).toBe(true);
+  });
+
+  it("rejects append and output together, oversize payloads and a running status", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    expect((await update(bridgeA, id, { append: "a", output: "b" })).status).toBe(400);
+    expect((await update(bridgeA, id, { output: "a".repeat(MAX_OUTPUT + 1) })).status).toBe(400);
+    expect((await update(bridgeA, id, { status: "running" })).status).toBe(400);
+  });
+
+  it("a revoked bridge is cut off mid-job", async () => {
+    const id = await askId();
+    await claimAs(bridgeA);
+    await call(t, "DELETE", `/api/tokens/${bridgeA.id}`);
+    expect((await update(bridgeA, id, { output: "x" })).status).toBe(401);
+  });
+
+  it("a session can't use bridge endpoints; garbage tokens are refused before the body is read", async () => {
+    expect((await call(t, "POST", "/api/bridge/claim", { agents: ["claude"] })).status).toBe(401);
+    for (const bearer of ["garbage", "psd_short", `psd_${"A".repeat(43)}`]) expect((await call(t, "POST", "/api/bridge/claim", "{nope", { bearer })).status).toBe(401);
+    expect((await call(t, "POST", "/api/bridge/claim", { agents: ["gpt"] }, { bearer: bridgeA.token })).status).toBe(400);
+  });
+
+  it("whoami identifies the device", async () => {
+    expect((await call(t, "GET", "/api/bridge/whoami", undefined, { bearer: bridgeA.token })).body).toEqual({ device: { id: bridgeA.id, name: "A" } });
+  });
+});
+
+describe("state × action", () => {
+  for (const state of ["queued", "running", "done", "error", "cancelled"] as const) {
+    for (const action of ["claim", "update", "heartbeat", "done", "error", "cancel"] as const) {
+      it(`${state} × ${action}`, async () => {
+        const id = await askId();
+        if (state !== "queued") await claimAs(bridgeA);
+        if (state === "done" || state === "error") await update(bridgeA, id, { status: state });
+        if (state === "cancelled") await cancel(id);
+        if (action === "claim") expect(!!(await claimAs(bridgeB))).toBe(state === "queued");
+        else if (action === "cancel") expect((await cancel(id)).status === 200).toBe(state === "queued" || state === "running");
+        else {
+          const u = action === "update" ? { output: "answer" } : action === "heartbeat" ? {} : { status: action };
+          const r = await update(bridgeA, id, u);
+          expect(r.status === 200 && !r.body.cancelled).toBe(state === "running");
+          if (state !== "running") expect((await fetchJob(id)).status).toBe(state);
+        }
+      });
+    }
+  }
+});
+
+describe("job storage", () => {
+  it("keeps image and context while running and drops them when done", async () => {
+    const id = await askId();
+    expect((await claimAs(bridgeA)).image).toBe(PNG_DATA_URL);
+    await update(bridgeA, id, { append: "hi" });
+    expect(stored(id).image).toBe(PNG_DATA_URL);
+    await update(bridgeA, id, { status: "done" });
+    expect(stored(id)).toEqual({ image: null, context: "", files: null });
+  });
+
+  it("drops them when the job errors or is cancelled", async () => {
+    const a = await askId();
+    await claimAs(bridgeA);
+    await update(bridgeA, a, { status: "error", error: "boom" });
+    expect(stored(a)).toMatchObject({ image: null, context: "" });
+    const b = await askId();
+    await cancel(b);
+    expect(stored(b)).toMatchObject({ image: null, context: "" });
+  });
+});
+
+describe("job files", () => {
+  const create = (files: unknown, options: object = {}) => ask({ sectionId: "s", files, options });
+  const md = (path: string) => ({ path, mime: "text/markdown", text: "x" });
+  const PNG_B64 = PNG_DATA_URL.split(",")[1];
+
+  it("rejects unsafe paths, duplicates, wrong encodings and oversize bundles", async () => {
+    for (const p of ["../x.md", ".hidden", "a/b/c.md", "/abs.md", "a\\\\b.md", "", "x".repeat(200)]) expect((await create([md(p)])).status, p).toBe(400);
+    expect((await create([md("a.md"), md("A.md")])).status).toBe(400);
+    expect((await create([{ path: "a.png", mime: "image/png", text: "x" }])).status).toBe(400);
+    expect((await create([{ path: "a.md", mime: "text/markdown", base64: "AAAA" }])).status).toBe(400);
+    expect((await create([{ path: "a.sh", mime: "application/x-sh", text: "rm -rf" }])).status).toBe(400);
+    expect((await create([{ path: "a.png", mime: "image/png", base64: "A".repeat(MAX_BUNDLE_BYTES + 4) }])).status).toBe(400);
+    expect((await create([md("ok.md")], { allowEdits: true, allowCode: true })).status).toBe(201);
+  });
+
+  it("hands files to the claimer, drops them on finish, and keeps returned files", async () => {
+    const files = [md("notebook.md"), { path: "renders/01.png", mime: "image/png", base64: PNG_B64 }];
+    const id = (await create(files, { allowEdits: true })).body.job.id;
+    expect(JSON.stringify((await call(t, "GET", "/api/jobs?sectionId=s")).body)).not.toContain("notebook.md");
+    const claimed = await claimAs(bridgeA);
+    expect(claimed.files).toEqual(files);
+    expect(claimed.options).toEqual({ allowEdits: true });
+    const out = [{ path: "notebook.json", mime: "application/json", text: '{"sections":[]}' }, { path: "plot.png", mime: "image/png", base64: PNG_B64 }];
+    expect((await update(bridgeA, id, { output: "x", files: out })).status).toBe(400);
+    expect((await update(bridgeA, id, { output: "done", status: "done", files: out })).status).toBe(200);
+    expect(stored(id).files).toBeNull();
+    expect((await call(t, "GET", "/api/jobs?sectionId=s")).body.jobs[0].resultFiles).toEqual([
+      { path: "notebook.json", mime: "application/json", size: 15 },
+      { path: "plot.png", mime: "image/png", size: PNG_B64.length },
+    ]);
+    expect((await fetchJob(id)).resultFiles).toEqual([
+      { path: "notebook.json", mime: "application/json", size: 15, text: '{"sections":[]}' },
+      { path: "plot.png", mime: "image/png", size: PNG_B64.length, base64: PNG_B64 },
+    ]);
+  });
+});
+
+describe("uploads", () => {
+  // An ask job can't declare uploads; a chat turn can (worker-api-chat.test.ts). These go through the op.
+  async function uploading(size: number) {
+    const job = await t.op<Json>("jobs", "create", { ...baseJob, kind: "ask", files: [], uploads: [{ path: "scan.pdf", mime: "application/pdf", size, parts: Math.ceil(size / PART_CHARS) }], options: {} });
+    expect(job.status).toBe("uploading");
+    return job.id as string;
+  }
+  const put = (id: string, body: unknown) => call(t, "PUT", `/api/jobs/${id}/inputs`, body);
+
+  it("checks each part, queues the job with the last one, and hands the parts to its claimer", async () => {
+    const id = await uploading(PART_CHARS + 4);
+    t.sent.bridges.length = 0;
+    expect((await put(id, { path: "other.pdf", part: 0, data: "QQ==" })).status).toBe(400);
+    expect((await put(id, { path: "scan.pdf", part: 2, data: "QQ==" })).status).toBe(400);
+    expect((await put(id, { path: "scan.pdf", part: 1, data: "QUFB" + "QQ==" })).status).toBe(400);
+    expect((await put(id, { path: "scan.pdf", part: 1, data: "QQ==" })).body).toEqual({ status: "uploading", received: 1, expected: 2 });
+    expect((await put(id, { path: "scan.pdf", part: 1, data: "QQ==" })).body).toEqual({ status: "uploading", received: 1, expected: 2 });
+    expect(t.sent.bridges).toEqual([]);
+    expect((await put(id, { path: "scan.pdf", part: 0, data: "A".repeat(PART_CHARS) })).body).toEqual({ status: "queued", received: 2, expected: 2 });
+    expect(t.sent.bridges).toEqual([{ t: "jobs" }]);
+    expect((await put(id, { path: "scan.pdf", part: 0, data: "A".repeat(PART_CHARS) })).body).toEqual({ error: "job is queued, not uploading", jobStatus: "queued" });
+    expect((await put("job_nope", { path: "scan.pdf", part: 0, data: "QQ==" })).status).toBe(404);
+
+    const input = (b: { token: string }, part: number) => call(t, "GET", `/api/bridge/jobs/${id}/inputs?path=scan.pdf&part=${part}`, undefined, { bearer: b.token });
+    expect((await input(bridgeA, 1)).status).toBe(404); // not running yet
+    await claimAs(bridgeA);
+    expect((await input(bridgeA, 1)).body).toEqual({ data: "QQ==" });
+    expect((await input(bridgeB, 1)).status).toBe(404);
+    expect((await call(t, "GET", `/api/bridge/jobs/${id}/inputs?path=scan.pdf&part=-1`, undefined, { bearer: bridgeA.token })).status).toBe(400);
+    await update(bridgeA, id, { status: "done" });
+    expect(t.room.sql.exec("select * from job_inputs").toArray()).toEqual([]);
+  });
+
+  it("cancelling an upload drops its parts", async () => {
+    const id = await uploading(8);
+    await put(id, { path: "scan.pdf", part: 0, data: "QUFBQQ==" });
+    expect((await cancel(id)).body.job.status).toBe("cancelled");
+    expect(t.room.sql.exec("select * from job_inputs").toArray()).toEqual([]);
+  });
+});
+
+describe("device stamps", () => {
+  it("merge into the trace, first stamp wins, and need a session", async () => {
+    const id = await askId();
+    const post = (trace: unknown, as?: "none") => (as ? t.fetch(`/api/jobs/${id}/trace`, { method: "POST", body: JSON.stringify({ trace }) }).then((r) => ({ status: r.status })) : call(t, "POST", `/api/jobs/${id}/trace`, { trace }));
+    expect((await post({ "client.response": 5, "client.clock_offset": -400 })).status).toBe(200);
+    expect((await post({ "client.response": 9, "client.done_seen": 12 })).status).toBe(200);
+    expect((await post({ "bridge.claimed": 3 })).status).toBe(400);
+    expect((await post({ "client.done_seen": 1 }, "none")).status).toBe(401);
+    expect((await call(t, "POST", "/api/jobs/job_nope/trace", { trace: { "client.x": 1 } })).status).toBe(404);
+    const trace = JSON.parse(t.room.sql.exec<{ trace: string }>("select trace from jobs where id = ?", id).toArray()[0].trace);
+    expect(trace).toEqual({ "client.response": 5, "client.clock_offset": -400, "client.done_seen": 12 });
+  });
+});

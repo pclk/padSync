@@ -1,0 +1,19 @@
+{
+  // The Worker's tests (tests/worker-*.test.ts, on tests/helpers/room*.ts) run in Node against the Worker's code, so they
+  // see the Workers runtime types the root tsconfig (DOM) leaves out.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2024"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": ["workers-types", "node"],
+    "typeRoots": ["../node_modules/@types", "../worker/node_modules/@cloudflare"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "paths": { "@/*": ["../src/*"] }
+  },
+  "include": ["worker-*.test.ts", "helpers/room.ts", "helpers/room-api.ts"]
+}

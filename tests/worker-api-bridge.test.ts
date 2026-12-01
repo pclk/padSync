@@ -1,0 +1,109 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeToken, tokenLogin } from "../worker/src/auth";
+import { LIVE_PASS_HEADER, createLivePass, livePassDevice, resetPricesForTests } from "../worker/src/api/bridge";
+import type { CatalogAccount } from "../src/lib/chat-types";
+import { testRoom, type TestRoom } from "./helpers/room";
+import { bridgeToken, call } from "./helpers/room-api";
+
+// The bridge's live ticket and pass, its catalog and the chat's prices in the Worker's API
+// (tests/chat-realtime.test.ts, tests/chat-revamp.test.ts, src/app/api/chat/pricing/route.ts).
+
+let t: TestRoom;
+beforeEach(() => {
+  t = testRoom();
+});
+
+describe("bridge live", () => {
+  const live = (headers: Record<string, string> = {}, bearer?: string) => call(t, "POST", "/api/bridge/live", undefined, { headers, bearer: bearer ?? "" });
+
+  it("gives a device token a ticket for the room's bridge socket and a live pass", async () => {
+    const mac = await bridgeToken(t);
+    const { status, body } = await live({}, mac.token);
+    expect(status).toBe(200);
+    expect(body).toEqual({ enabled: false, room: { url: "wss://p.siew.dev/bridge", ticket: expect.any(String) }, livePass: expect.any(String) });
+    // The ticket opens /bridge (worker/src/index.ts) and nothing else.
+    expect(await tokenLogin(body.room.ticket, "bridge", t.env.SYNC_SECRET, "pclk")).toBe("pclk");
+    expect(await tokenLogin(body.room.ticket, "ticket", t.env.SYNC_SECRET, "pclk")).toBeNull();
+    expect(await tokenLogin(body.room.ticket, "session", t.env.SYNC_SECRET, "pclk")).toBeNull();
+    expect(await livePassDevice(body.livePass, t.env)).toBe(mac.id);
+  });
+
+  it("renews with a live pass instead of the token, even after the token is revoked", async () => {
+    const mac = await bridgeToken(t);
+    const { livePass } = (await call(t, "POST", "/api/bridge/claim", { agents: ["claude"] }, { bearer: mac.token })).body;
+    await call(t, "DELETE", `/api/tokens/${mac.id}`);
+    expect((await live({}, mac.token)).status).toBe(401);
+    const ok = await live({ [LIVE_PASS_HEADER]: livePass });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ enabled: false, livePass: expect.any(String) });
+  });
+
+  it("refuses no credentials, a forged or expired pass, and other tokens passed off as one", async () => {
+    expect((await live()).status).toBe(401);
+    const pass = await createLivePass("dev_1", t.env);
+    const forged = pass.slice(0, -2) + (pass.endsWith("AA") ? "BB" : "AA");
+    expect((await live({ [LIVE_PASS_HEADER]: forged })).status).toBe(401);
+    expect((await live({ [LIVE_PASS_HEADER]: await makeToken({ live: "dev_1", exp: Date.now() - 1 }, t.env.SYNC_SECRET) })).status).toBe(401);
+    expect((await live({ [LIVE_PASS_HEADER]: await makeToken({ live: "dev_1", exp: Date.now() + 60_000 }, "another secret") })).status).toBe(401);
+    for (const field of ["ws", "bridge", "login"]) {
+      const token = await makeToken({ [field]: "pclk", live: "dev_1", exp: Date.now() + 60_000 }, t.env.SYNC_SECRET);
+      expect((await live({ [LIVE_PASS_HEADER]: token })).status, field).toBe(401);
+    }
+    // And a live pass opens no socket.
+    expect(await tokenLogin(pass, "bridge", t.env.SYNC_SECRET, "pclk")).toBeNull();
+    expect(await tokenLogin(pass, "ticket", t.env.SYNC_SECRET, "pclk")).toBeNull();
+  });
+});
+
+describe("catalog", () => {
+  const accounts: CatalogAccount[] = [
+    { id: "claude", agent: "claude", label: "Claude", models: [{ id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "max"] }] },
+    { id: "codex_work", agent: "codex", label: "Codex · Work", detail: "me@x.test · Education", models: [] },
+  ];
+
+  it("stores what the bridge sends and serves the newest to signed-in users", async () => {
+    expect((await call(t, "GET", "/api/chat/catalog")).body).toEqual({ accounts: null, updatedAt: null });
+    const mac = await bridgeToken(t);
+    expect((await call(t, "POST", "/api/bridge/catalog", { accounts }, { bearer: mac.token })).body).toEqual({ ok: true });
+    const other = await bridgeToken(t, "Old Mac");
+    t.setNow(Date.now() - 60_000);
+    await call(t, "POST", "/api/bridge/catalog", { accounts: [] }, { bearer: other.token });
+    t.setNow(Date.now());
+    const res = await call(t, "GET", "/api/chat/catalog");
+    expect(res.body).toEqual({ accounts, updatedAt: expect.any(String) });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect((await t.fetch("/api/chat/catalog")).status).toBe(401);
+    // A revoked bridge's catalog is no longer served.
+    await call(t, "DELETE", `/api/tokens/${mac.id}`);
+    expect((await call(t, "GET", "/api/chat/catalog")).body.accounts).toEqual([]);
+  });
+
+  it("rejects bad catalogs and unauthenticated bridges", async () => {
+    const mac = await bridgeToken(t);
+    expect((await call(t, "POST", "/api/bridge/catalog", { accounts: [{ ...accounts[0], id: "../x" }] }, { bearer: mac.token })).status).toBe(400);
+    expect((await t.fetch("/api/bridge/catalog", { method: "POST", body: JSON.stringify({ accounts }) })).status).toBe(401);
+  });
+});
+
+describe("pricing", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetPricesForTests();
+  });
+
+  it("pulls the price list once, caches it privately for an hour, and falls back to built-in prices", async () => {
+    resetPricesForTests();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500 })));
+    const fallback = await call(t, "GET", "/api/chat/pricing");
+    expect(fallback.body.source).toBe("builtin");
+    expect(fallback.headers.get("cache-control")).toBe("private, max-age=3600");
+    const list = { "gpt-9": { litellm_provider: "openai", mode: "chat", input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 } };
+    const fetch = vi.fn(async () => Response.json(list));
+    vi.stubGlobal("fetch", fetch);
+    const pulled = await call(t, "GET", "/api/chat/pricing");
+    expect(pulled.body.source).toBe("pulled");
+    await call(t, "GET", "/api/chat/pricing");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await t.fetch("/api/chat/pricing")).status).toBe(401);
+  });
+});

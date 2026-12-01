@@ -1,0 +1,466 @@
+import { z } from "zod";
+import { VOICE_PATH_RE } from "../../../src/lib/bundle";
+import type { ThreadSummary, Turn } from "../../../src/lib/chat-types";
+import { MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, type UploadSpec } from "../../../src/lib/uploads";
+import type { SqlValue } from "../core";
+import {
+  ACTIVE, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
+  traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
+} from "./jobs";
+import { error, json, type Area, type RoomContext } from "./types";
+
+// Chat threads (port of src/server/chat.ts; docs/chat-panel-2026-11-17.md). Each turn is one `jobs`
+// row with kind "chat", numbered from the thread's next_turn. Every change to a thread or its turns
+// sends devices {t: "chat", threadId, at} (worker/src/api/jobs.ts chatHint), which replaced the Neon
+// Realtime live query the open chat used to watch.
+
+export const threadSchema = z.object({
+  notebookId: z.string().max(100).default(""),
+  title: z.string().max(200).default(""),
+  agent: z.enum(AGENTS),
+  options: jobOptionsSchema.default({}),
+});
+/** Only the fields sent change. (The Next route built this from threadSchema, whose defaults zod 4
+ *  applies inside .partial(): pinning a chat also cleared its title and options.) */
+export const patchSchema = z
+  .object({ title: z.string().max(200), agent: z.enum(AGENTS), options: jobOptionsSchema, pinned: z.boolean(), archived: z.boolean() })
+  .partial();
+
+const contextSchema = z.object({
+  scope: z.enum(["none", "section", "sections", "selection", "notebook"]),
+  sectionIds: z.array(z.string()),
+  label: z.string(),
+  bytes: z.number().nonnegative(),
+  tokens: z.number().nonnegative(),
+});
+export const newTurnSchema = z.object({
+  /** Empty for a voice message: the bridge fills it in with the transcript. */
+  question: z.string().trim().max(4000),
+  files: z.array(z.unknown()).default([]),
+  uploads: z.array(z.unknown()).default([]),
+  context: contextSchema.optional(),
+  options: jobOptionsSchema.optional(),
+  trace: traceSchema("client").optional(),
+});
+type Context = z.infer<typeof contextSchema>;
+
+/** A turn as the room stores it, once the Worker has checked its files. */
+export interface TurnInput {
+  question: string;
+  files: JobFile[];
+  uploads: UploadSpec[];
+  context?: Context;
+  options?: JobOptions;
+  trace?: Record<string, number>;
+}
+
+/** Checks a new turn's attachments the way createTurn did; throws a ZodError or "Invalid attachments". */
+export function turnInput(raw: z.infer<typeof newTurnSchema>): TurnInput {
+  const files = jobFilesSchema.parse(raw.files);
+  const uploads = z.array(uploadSchema).max(MAX_UPLOAD_FILES).parse(raw.uploads);
+  if (
+    new Set([...files, ...uploads].map((f) => f.path.toLowerCase())).size !== files.length + uploads.length ||
+    uploads.reduce((n, u) => n + u.size, 0) > MAX_TOTAL_CHARS
+  )
+    throw new Error("Invalid attachments");
+  const voices = [...files, ...uploads].filter((f) => VOICE_PATH_RE.test(f.path)).length;
+  if (voices > 1 || (!raw.question && !voices)) throw new Error("Invalid attachments");
+  return { question: raw.question, files, uploads, context: raw.context, options: raw.options, trace: raw.trace };
+}
+
+interface ThreadRow extends Record<string, SqlValue> {
+  id: string; notebook_id: string; title: string; agent: string; options: string; pinned: number; archived: number;
+  agent_session: string | null; forked_from: string | null; created_at: number; updated_at: number;
+  last_message_at: number | null; deleted_at: number | null; next_turn: number;
+  turn_count: number; last_status: string | null; preview: string | null;
+}
+
+const COLS = `t.*,
+  (select count(*) from jobs j where j.thread_id = t.id) as turn_count,
+  (select status from jobs j where j.thread_id = t.id order by turn desc limit 1) as last_status,
+  coalesce((select substr(case when output = '' then question else output end, 1, 160) from jobs j where j.thread_id = t.id order by turn desc limit 1), '') as preview`;
+
+const toThread = (r: ThreadRow): ThreadSummary => ({
+  id: r.id,
+  notebookId: r.notebook_id,
+  title: r.title,
+  agent: r.agent as ThreadSummary["agent"],
+  options: parse(r.options, {}),
+  pinned: !!r.pinned,
+  archived: !!r.archived,
+  createdAt: iso(r.created_at)!,
+  updatedAt: iso(r.updated_at)!,
+  lastMessageAt: iso(r.last_message_at),
+  forkedFrom: parse(r.forked_from, null),
+  turnCount: r.turn_count,
+  lastStatus: r.last_status as ThreadSummary["lastStatus"],
+  preview: r.preview ?? "",
+});
+
+const newId = () => "chat_" + [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const firstLine = (s: string) => cpLeft(s.split("\n")[0], 60);
+/** Turns made from an earlier one drop its voice message: the transcript is already the question. */
+const withoutVoice = <T extends { path: string }>(fs: T[]) => fs.filter((f) => !VOICE_PATH_RE.test(f.path));
+
+function getThread(room: RoomContext, id: string) {
+  const r = room.sql.exec<ThreadRow>(`select ${COLS} from chat_threads t where id = ? and deleted_at is null`, id).toArray()[0];
+  return r ? toThread(r) : null;
+}
+
+/**
+ * A thread's turns. `from` is "turn:outputLength[:thinkingLength]" per turn the device already has
+ * (code points), so a running turn comes back as only the text past it. Unfinished turns come back on
+ * every poll, whatever `since` says.
+ */
+function getTurns(room: RoomContext, threadId: string, since?: number, from = "", jobId?: string): Turn[] {
+  const offsets: Record<string, number> = {};
+  const thinkingOffsets: Record<string, number> = {};
+  for (const pair of from.split(",")) {
+    const [n, len, tlen] = pair.split(":").map(Number);
+    if (Number.isInteger(n) && Number.isInteger(len) && len >= 0) offsets[n] = len;
+    if (Number.isInteger(n) && Number.isInteger(tlen) && tlen >= 0) thinkingOffsets[n] = tlen;
+  }
+  const rows = room.sql.exec<JobRow>(
+    `select * from jobs where thread_id = ? and (? is null or id = ?)
+       and (? is null or updated_at > ? or status in ('uploading', 'queued', 'running')) order by turn`,
+    threadId, jobId ?? null, jobId ?? null, since ?? null, since ?? null,
+  ).toArray();
+  return rows.map((r) => {
+    const running = r.status === "running";
+    const outputOffset = running ? Math.min(cpLength(r.output), offsets[r.turn!] ?? 0) : 0;
+    const thinkingOffset = running ? Math.min(cpLength(r.thinking), thinkingOffsets[r.turn!] ?? 0) : 0;
+    return {
+      jobId: r.id,
+      turn: r.turn!,
+      question: r.question,
+      context: parse(r.chat_context, null),
+      attachments: parse(r.attachments, []),
+      trace: parse(r.trace, {}),
+      agent: r.agent,
+      options: parse(r.options, {}),
+      status: r.status,
+      output: outputOffset ? cpSlice(r.output, outputOffset) : r.output,
+      outputOffset,
+      thinking: thinkingOffset ? cpSlice(r.thinking, thinkingOffset) : r.thinking,
+      thinkingOffset,
+      error: r.error,
+      createdAt: iso(r.created_at)!,
+      updatedAt: iso(r.updated_at)!,
+      finishedAt: iso(r.finished_at),
+      resultFiles: parse<JobFile[]>(r.result_files, []).map((f) => ({ path: f.path, mime: f.mime, size: cpLength(f.text ?? f.base64 ?? "") })),
+    };
+  });
+}
+
+/** Active jobs keep operational inputs; only the latest turn keeps a replay copy. */
+function pruneReplay(room: RoomContext, threadId: string, deleted = false) {
+  const older = `select id from jobs where thread_id = ? and (? or turn < (select max(turn) from jobs where thread_id = ?))`;
+  room.sql.exec(`update jobs set chat_files = null where chat_files is not null and id in (${older})`, threadId, deleted ? 1 : 0, threadId);
+  room.sql.exec(`delete from chat_input_parts where job_id in (${older})`, threadId, deleted ? 1 : 0, threadId);
+  if (deleted) room.sql.exec("delete from job_inputs where job_id in (select id from jobs where thread_id = ?)", threadId);
+}
+
+type ReplayPart = { path: string; part: number; data: string };
+function replayParts(room: RoomContext, threadId: string, turn: number) {
+  return room.sql.exec<ReplayPart>(
+    `select distinct p.path, p.part, p.data
+     from (select * from chat_input_parts union all select * from job_inputs) p
+     join jobs j on j.id = p.job_id where j.thread_id = ? and j.turn = ?`,
+    threadId, turn,
+  ).toArray();
+}
+
+function copyParts(room: RoomContext, jobId: string, parts: ReplayPart[]) {
+  for (const p of parts) room.sql.exec("insert into job_inputs (job_id, path, part, data) values (?, ?, ?, ?) on conflict do nothing", jobId, p.path, p.part, p.data);
+}
+
+/** Queues a turn whose uploaded parts were copied in, once they all are. */
+function queueCopied(room: RoomContext, jobId: string) {
+  const r = room.sql.exec<{ uploads: string | null; n: number }>("select uploads, (select count(*) from job_inputs where job_id = ?) as n from jobs where id = ?", jobId, jobId).toArray()[0];
+  if (r && r.n === parse<UploadSpec[]>(r.uploads, []).reduce((sum, u) => sum + u.parts, 0)) room.sql.exec("update jobs set status = 'queued' where id = ?", jobId);
+}
+
+function createTurn(room: RoomContext, threadId: string, input: TurnInput, expectedLastTurn?: number, receivedAt = room.now()): Turn | null {
+  const now = room.now();
+  const t = room.sql.exec<ThreadRow>("select * from chat_threads where id = ? and deleted_at is null", threadId).toArray()[0];
+  if (!t || (expectedLastTurn !== undefined && t.next_turn !== expectedLastTurn)) return null;
+  const turn = t.next_turn + 1;
+  const jobId = newId();
+  const meta = [...input.files.map((f) => ({ path: f.path, mime: f.mime, size: (f.text ?? f.base64 ?? "").length })), ...input.uploads];
+  room.transaction(() => {
+    room.sql.exec(
+      "update chat_threads set next_turn = ?, updated_at = ?, last_message_at = ?, title = ? where id = ?",
+      turn, now, now, t.next_turn === 0 && t.title === "" ? firstLine(input.question) : t.title, threadId,
+    );
+    const files = JSON.stringify(input.files);
+    insertJob(room, {
+      id: jobId, kind: "chat", threadId, turn, notebookId: t.notebook_id, sectionId: null, agent: t.agent, question: input.question,
+      options: input.options ? JSON.stringify(input.options) : t.options, files, chatFiles: files, uploads: JSON.stringify(input.uploads),
+      status: input.uploads.length ? "uploading" : "queued", chatContext: JSON.stringify(input.context ?? null), attachments: JSON.stringify(meta),
+      trace: JSON.stringify({ ...(input.trace ?? {}), "server.received": receivedAt, "server.created": now }),
+    });
+    pruneReplay(room, threadId);
+  });
+  if (!input.uploads.length) wakeBridge(room);
+  chatHint(room, threadId);
+  return getTurns(room, threadId, undefined, "", jobId)[0];
+}
+
+function forkThread(room: RoomContext, threadId: string, upto: number, title?: string) {
+  const src = room.sql.exec<ThreadRow>("select * from chat_threads where id = ? and deleted_at is null", threadId).toArray()[0];
+  if (!src) return null;
+  const id = newId();
+  const now = room.now();
+  room.transaction(() => {
+    const last = room.sql.exec<{ n: number | null }>("select max(turn) as n from jobs where thread_id = ? and turn <= ? and status = 'done'", threadId, upto).toArray()[0].n;
+    room.sql.exec(
+      `insert into chat_threads (id, notebook_id, title, agent, options, forked_from, next_turn, created_at, updated_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, src.notebook_id, title ?? src.title, src.agent, src.options, JSON.stringify({ threadId, turn: upto }), last ?? 0, now, now,
+    );
+    room.sql.exec(
+      `insert into jobs (id, kind, thread_id, turn, notebook_id, agent, question, options, status, output, thinking, chat_context,
+         attachments, result_files, finished_at, transcribed, created_at, updated_at)
+       select ? || '_' || turn, 'chat', ?, turn, notebook_id, agent, question, options, 'done', output, thinking, chat_context,
+         attachments, result_files, finished_at, transcribed, ?, ?
+       from jobs where thread_id = ? and turn <= ? and status = 'done'`,
+      id, id, now, now, threadId, upto,
+    );
+  });
+  chatHint(room, id);
+  return getThread(room, id);
+}
+
+export type EditResult = { thread: ThreadSummary } | { conflict: string } | null;
+
+export const chat: Area = {
+  name: "chat",
+  schema: [
+    `create table if not exists chat_threads (
+       id text primary key, notebook_id text not null default '', title text not null default '', agent text not null,
+       options text not null default '{}', pinned integer not null default 0, archived integer not null default 0,
+       agent_session text, forked_from text, created_at integer not null, updated_at integer not null,
+       last_message_at integer, deleted_at integer, next_turn integer not null default 0)`,
+    `create index if not exists chat_threads_list_idx on chat_threads(deleted_at, archived, last_message_at desc)`,
+    // Housekeeping, as Postgres ran it on cold starts: replay bytes only for the latest turn of a live thread.
+    `update jobs set chat_files = null where thread_id is not null and chat_files is not null and
+       (not exists (select 1 from chat_threads t where t.id = jobs.thread_id and deleted_at is null)
+        or turn < (select max(turn) from jobs j where j.thread_id = jobs.thread_id))`,
+    `delete from chat_input_parts where not exists (
+       select 1 from jobs j join chat_threads t on t.id = j.thread_id
+       where j.id = chat_input_parts.job_id and t.deleted_at is null
+         and j.turn = (select max(turn) from jobs where thread_id = j.thread_id))`,
+  ],
+  ops: {
+    list(room: RoomContext, f: { notebookId?: string; q?: string; archived?: boolean }) {
+      const q = f.q ?? "";
+      // Postgres used ilike; SQLite's like ignores case too, though only for ASCII letters.
+      const like = `%${q}%`;
+      const rows = room.sql.exec<ThreadRow>(
+        `select ${COLS} from chat_threads t where deleted_at is null and archived = ? and (? is null or notebook_id = ?)
+           and (? = '' or title like ? or exists (select 1 from jobs j where j.thread_id = t.id and (question like ? or output like ?)))
+         order by pinned desc, last_message_at desc nulls last, created_at desc limit 50`,
+        f.archived ? 1 : 0, f.notebookId ?? null, f.notebookId ?? null, q, like, like, like,
+      ).toArray();
+      return { threads: rows.map(toThread), bridgeSeenAt: bridgeSeenAt(room) };
+    },
+    create(room: RoomContext, input: z.infer<typeof threadSchema>) {
+      const id = newId();
+      const now = room.now();
+      room.sql.exec(
+        "insert into chat_threads (id, notebook_id, title, agent, options, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)",
+        id, input.notebookId, input.title, input.agent, JSON.stringify(input.options), now, now,
+      );
+      chatHint(room, id);
+      return getThread(room, id);
+    },
+    /** The thread and its turns changed after `since` (ISO), with the bridge's last activity. */
+    get(room: RoomContext, a: { id: string; since?: string; from?: string }) {
+      const now = room.now();
+      const thread = getThread(room, a.id);
+      if (!thread) return null;
+      const turns = getTurns(room, a.id, a.since ? Date.parse(a.since) : undefined, a.from ?? "");
+      return { thread, turns, bridgeSeenAt: bridgeSeenAt(room), now: iso(now)! };
+    },
+    patch(room: RoomContext, a: { id: string; patch: z.infer<typeof patchSchema> }) {
+      const p = a.patch;
+      const b = (v: boolean | undefined) => (v === undefined ? null : v ? 1 : 0);
+      room.sql.exec(
+        `update chat_threads set title = coalesce(?, title), pinned = coalesce(?, pinned), archived = coalesce(?, archived),
+           agent = coalesce(?, agent), options = coalesce(?, options), updated_at = ? where id = ? and deleted_at is null`,
+        p.title ?? null, b(p.pinned), b(p.archived), p.agent ?? null, p.options ? JSON.stringify(p.options) : null, room.now(), a.id,
+      );
+      chatHint(room, a.id);
+      return getThread(room, a.id);
+    },
+    /** Soft-deletes the thread, cancels its unfinished turns and drops every input and replay copy. */
+    delete(room: RoomContext, a: { id: string }) {
+      const now = room.now();
+      room.transaction(() => {
+        const found = room.sql.exec<{ id: string }>("update chat_threads set deleted_at = ?, updated_at = ? where id = ? returning id", now, now, a.id).toArray().length;
+        if (found)
+          room.sql.exec(
+            `update jobs set status = 'cancelled', finished_at = ?, updated_at = ?, files = null, image = null, context = ''
+             where thread_id = ? and status in (${ACTIVE.map((s) => `'${s}'`).join(", ")})`,
+            now, now, a.id,
+          );
+        pruneReplay(room, a.id, true);
+      });
+      chatHint(room, a.id);
+      return true;
+    },
+    createTurn(room: RoomContext, a: { id: string; input: TurnInput; receivedAt: number }) {
+      return createTurn(room, a.id, a.input, undefined, a.receivedAt);
+    },
+    /** Runs the last turn again as a new turn; null unless `turn` is the last. */
+    regenerate(room: RoomContext, a: { id: string; turn: number }): Turn | null {
+      const r = room.sql.exec<JobRow>("select * from jobs where thread_id = ? and turn = ? and turn = (select max(turn) from jobs where thread_id = ?)", a.id, a.turn, a.id).toArray()[0];
+      if (!r) return null;
+      // Untranscribed (it failed, or was stopped first): send the recording again.
+      const keep = r.transcribed ? withoutVoice : <T,>(fs: T[]) => fs;
+      const parts = keep(replayParts(room, a.id, a.turn));
+      const uploads = keep(parse<UploadSpec[]>(r.uploads, []));
+      const created = createTurn(room, a.id, {
+        question: r.question,
+        files: keep(parse<JobFile[]>(r.chat_files, [])),
+        uploads,
+        options: parse(r.options, {}),
+        context: parse<Context | null>(r.chat_context, null) ?? undefined,
+      }, a.turn);
+      if (!created) return null;
+      if (uploads.length) {
+        copyParts(room, created.jobId, parts);
+        queueCopied(room, created.jobId);
+        wakeBridge(room);
+      }
+      return getTurns(room, a.id, undefined, "", created.jobId)[0];
+    },
+    fork(room: RoomContext, a: { id: string; upto: number; title?: string }) {
+      return forkThread(room, a.id, a.upto, a.title);
+    },
+    /** A new thread with the turns before `turn`, then `question` with that turn's inputs. */
+    edit(room: RoomContext, a: { id: string; turn: number; question: string }): EditResult {
+      const source = room.sql.exec<JobRow>("select * from jobs where thread_id = ? and turn = ?", a.id, a.turn).toArray()[0];
+      if (!source || !getThread(room, a.id)) return null;
+      const parts = replayParts(room, a.id, a.turn);
+      const chatFiles = parse<JobFile[] | null>(source.chat_files, null);
+      const uploads = parse<UploadSpec[] | null>(source.uploads, null);
+      if (
+        (chatFiles === null && parse<unknown[]>(source.attachments, []).length > 0) ||
+        parts.length !== (uploads ?? []).reduce((sum, u) => sum + u.parts, 0)
+      )
+        return { conflict: "Original inputs are no longer available. Re-attach the files and rebuild the notebook context before resending." };
+      const fork = forkThread(room, a.id, a.turn - 1);
+      if (!fork) return null;
+      const kept = withoutVoice(parts);
+      const next = createTurn(room, fork.id, {
+        question: a.question,
+        files: withoutVoice(chatFiles ?? []),
+        uploads: withoutVoice(uploads ?? []),
+        context: parse<Context | null>(source.chat_context, null) ?? undefined,
+        options: parse(source.options, {}),
+      });
+      if (next && kept.length) {
+        copyParts(room, next.jobId, kept);
+        room.sql.exec("update jobs set status = 'queued' where id = ?", next.jobId);
+        wakeBridge(room);
+      }
+      const thread = getThread(room, fork.id);
+      return thread ? { thread } : null;
+    },
+  },
+  routes: [
+    {
+      method: "GET", path: "/api/chat/threads", auth: "session",
+      async handler(ctx) {
+        const q = ctx.url.searchParams;
+        return json(await ctx.room("chat", "list", { notebookId: q.get("notebookId") ?? undefined, q: q.get("q") ?? "", archived: q.get("archived") === "1" }));
+      },
+    },
+    {
+      method: "POST", path: "/api/chat/threads", auth: "session",
+      async handler(ctx) {
+        const p = threadSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!p.success) return error(400, p.error.message);
+        return json({ thread: await ctx.room("chat", "create", p.data) }, 201);
+      },
+    },
+    {
+      method: "GET", path: "/api/chat/threads/:id", auth: "session",
+      async handler(ctx) {
+        const since = ctx.url.searchParams.get("since") ?? undefined;
+        if (since && !Number.isFinite(Date.parse(since))) return error(400, "Invalid since");
+        const data = await ctx.room<object | null>("chat", "get", { id: ctx.params.id, since, from: ctx.url.searchParams.get("from") ?? "" });
+        if (!data) return error(404, "Thread not found");
+        // serverTime: as late as possible, so the device can estimate its clock offset (chat-trace.ts).
+        return json({ ...data, serverTime: Date.now() });
+      },
+    },
+    {
+      method: "PATCH", path: "/api/chat/threads/:id", auth: "session",
+      async handler(ctx) {
+        const p = patchSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!p.success) return error(400, p.error.message);
+        const thread = await ctx.room("chat", "patch", { id: ctx.params.id, patch: p.data });
+        return thread ? json({ thread }) : error(404, "Thread not found");
+      },
+    },
+    {
+      method: "DELETE", path: "/api/chat/threads/:id", auth: "session",
+      async handler(ctx) {
+        await ctx.room("chat", "delete", { id: ctx.params.id });
+        return json({ ok: true });
+      },
+    },
+    {
+      method: "POST", path: "/api/chat/threads/:id/fork", auth: "session",
+      async handler(ctx) {
+        const b = (await ctx.req.json().catch(() => null)) as { uptoTurn?: unknown; title?: unknown } | null;
+        if (!b || !Number.isInteger(b.uptoTurn) || (b.uptoTurn as number) < 0 || (b.title !== undefined && typeof b.title !== "string")) return error(400, "Invalid fork");
+        const thread = await ctx.room("chat", "fork", { id: ctx.params.id, upto: b.uptoTurn, title: b.title });
+        return thread ? json({ thread }, 201) : error(404, "Thread not found");
+      },
+    },
+    {
+      // Chat used to watch a Neon Realtime live query on the thread; the room now sends {t: "chat"}
+      // down the sync socket instead, so this only tells older clients to poll.
+      method: "POST", path: "/api/chat/threads/:id/live", auth: "session",
+      handler: () => json({ enabled: false }),
+    },
+    {
+      method: "POST", path: "/api/chat/threads/:id/turns", auth: "session",
+      async handler(ctx) {
+        const receivedAt = Date.now();
+        const p = newTurnSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!p.success) return error(400, p.error.message);
+        let input: TurnInput;
+        try {
+          input = turnInput(p.data);
+        } catch (e) {
+          return error(400, (e as Error).message);
+        }
+        const turn = await ctx.room("chat", "createTurn", { id: ctx.params.id, input, receivedAt });
+        return turn ? json({ turn, serverTime: Date.now() }, 201) : error(404, "Thread not found");
+      },
+    },
+    {
+      method: "POST", path: "/api/chat/threads/:id/turns/:turn/regenerate", auth: "session",
+      async handler(ctx) {
+        const n = Number(ctx.params.turn);
+        const turn = Number.isInteger(n) ? await ctx.room("chat", "regenerate", { id: ctx.params.id, turn: n }) : null;
+        return turn ? json({ turn }, 201) : error(409, "Only the last turn can be regenerated");
+      },
+    },
+    {
+      method: "POST", path: "/api/chat/threads/:id/turns/:turn/edit", auth: "session",
+      async handler(ctx) {
+        const parsed = newTurnSchema.pick({ question: true }).safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success || !parsed.data.question) return error(400, "Enter a question between 1 and 4000 characters.");
+        const n = Number(ctx.params.turn);
+        const r = Number.isInteger(n) ? await ctx.room<EditResult>("chat", "edit", { id: ctx.params.id, turn: n, question: parsed.data.question }) : null;
+        if (r && "conflict" in r) return error(409, r.conflict);
+        return r ? json({ thread: r.thread }, 201) : error(404, "Turn not found");
+      },
+    },
+  ],
+};

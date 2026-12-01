@@ -1,5 +1,8 @@
 import { account } from "./account";
+import { bridge } from "./bridge";
+import { chat } from "./chat";
 import { files } from "./files";
+import { jobs } from "./jobs";
 import { tokens } from "./tokens";
 import type { Area } from "./types";
 
@@ -10,4 +13,4 @@ import type { Area } from "./types";
 // - Times are integer ms since 1970 in SQLite, ISO strings on the wire (as the Next routes sent).
 // - JSON columns are text; parse on the way out.
 // - Responses match the Next route they replace, byte for byte where tests pin them.
-export const AREAS: Area[] = [tokens, account, files];
+export const AREAS: Area[] = [tokens, account, files, jobs, chat, bridge];

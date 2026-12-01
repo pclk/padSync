@@ -1,0 +1,529 @@
+import { z } from "zod";
+import { BUNDLE_MIMES, BUNDLE_PATH_RE, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, isBinaryMime } from "../../../src/lib/bundle";
+import { MAX_FILE_CHARS, MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, PART_CHARS, partLength, partsFor, type UploadSpec } from "../../../src/lib/uploads";
+import { base64url } from "../auth";
+import type { SqlValue } from "../core";
+import { error, json, type Area, type RoomContext } from "./types";
+
+// AI jobs (port of src/server/jobs.ts): the iPad/Mac queue a question about a section, or a chat turn
+// (worker/src/api/chat.ts); the Mac bridge claims it, runs Claude Code, Codex or Antigravity locally,
+// and streams the answer back (worker/src/api/bridge.ts). Each op runs alone in the room, so a claim
+// or an update reads and writes without the row locks Postgres needed. Stale reclaim can still
+// overlap execution during network partitions.
+//
+// The room tells sockets what changed: {t: "jobs"} to the bridge when a job becomes claimable, and
+// {t: "chat", threadId, at} to devices when a chat turn changes, so an open chat fetches at once.
+
+export const AGENTS = ["claude", "codex", "antigravity"] as const;
+export type Agent = (typeof AGENTS)[number];
+export type JobStatus = "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
+/** "ask": a question about notebook sections. "chat": a turn in a chat thread. */
+export const JOB_KINDS = ["ask", "chat"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
+/** A running job whose bridge went quiet this long is handed to the next claim. The bridge
+ *  heartbeats every few seconds (an empty update). */
+export const STALE_AFTER_MS = 600_000;
+export const MAX_OUTPUT = 200_000;
+export const MAX_THINKING = 100_000;
+const MAX_IMAGE = 3_000_000;
+// Only the bridge reads image, context and files, and only while running, so all are dropped when a job
+// finishes or is cancelled.
+
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
+
+/** How the bridge runs the agent. Unset fields fall back to the agent's own defaults. */
+export const jobOptionsSchema = z
+  .object({
+    model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/, "model: letters, digits and . _ : - [ ] only").optional(),
+    effort: z.enum(EFFORTS).optional(),
+    webSearch: z.boolean().optional(),
+    allowEdits: z.boolean().optional(),
+    allowCode: z.boolean().optional(),
+    account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, "account: letters, digits, _ and - only").optional(),
+  })
+  .strict();
+export type JobOptions = z.infer<typeof jobOptionsSchema>;
+
+export const MAX_RESULT_FILES = 20;
+export const MAX_RESULT_BYTES = 2_000_000;
+
+const fileSize = (f: { text?: string; base64?: string }) => (f.text?.length ?? 0) + (f.base64?.length ?? 0);
+
+export const jobFileSchema = z
+  .object({
+    path: z.string().regex(BUNDLE_PATH_RE, "path: letters, digits, . _ - and one folder; no leading dot"),
+    mime: z.enum(BUNDLE_MIMES),
+    text: z.string().optional(),
+    base64: z.string().regex(/^[A-Za-z0-9+/]*=*$/, "base64 only").optional(),
+  })
+  .strict()
+  .refine((f) => (f.text === undefined) !== (f.base64 === undefined), "a file has text or base64, not both")
+  .refine((f) => (f.base64 !== undefined) === isBinaryMime(f.mime), "images and PDFs are base64, text files are text");
+
+const fileList = (maxFiles: number, maxBytes: number) =>
+  z
+    .array(jobFileSchema)
+    .max(maxFiles)
+    .refine((fs) => new Set(fs.map((f) => f.path.toLowerCase())).size === fs.length, "file paths must be unique")
+    .refine((fs) => fs.reduce((n, f) => n + fileSize(f), 0) <= maxBytes, `files may total at most ${maxBytes} characters`);
+
+export const jobFilesSchema = fileList(MAX_BUNDLE_FILES, MAX_BUNDLE_BYTES);
+export const resultFilesSchema = fileList(MAX_RESULT_FILES, MAX_RESULT_BYTES);
+export type JobFile = z.infer<typeof jobFileSchema>;
+
+export const uploadSchema = z
+  .object({
+    path: z.string().regex(BUNDLE_PATH_RE, "path: letters, digits, . _ - and one folder; no leading dot"),
+    mime: z.enum(BUNDLE_MIMES),
+    size: z.number().int().positive().max(MAX_FILE_CHARS, `a file may be at most ${MAX_FILE_CHARS} base64 characters`),
+    parts: z.number().int().positive(),
+  })
+  .strict()
+  .refine((u) => u.size % 4 === 0, "size must be a base64 length (a multiple of 4)")
+  .refine((u) => u.parts === partsFor(u.size), `parts must be size / ${PART_CHARS}, rounded up`);
+
+export const newJobSchema = z.object({
+  kind: z.enum(JOB_KINDS).default("ask"),
+  notebookId: z.string().max(100).default(""),
+  sectionId: z.string().min(1).max(100).nullable().default(null),
+  agent: z.enum(AGENTS),
+  question: z.string().trim().min(1).max(4000),
+  context: z.string().max(100_000).default(""),
+  image: z
+    .string()
+    .max(MAX_IMAGE)
+    .regex(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/, "image must be a base64 PNG data URL")
+    .nullable()
+    .default(null),
+  files: jobFilesSchema.default([]),
+  uploads: z.array(uploadSchema).max(MAX_UPLOAD_FILES).default([]),
+  options: jobOptionsSchema.default({}),
+})
+  .refine((j) => j.notebookId.length > 0, { path: ["notebookId"], message: "required for a question" })
+  .refine((j) => !j.uploads.length, { path: ["uploads"], message: "questions send files inline, not as uploads" })
+  .refine((j) => j.uploads.reduce((n, u) => n + u.size, 0) <= MAX_TOTAL_CHARS, { path: ["uploads"], message: `uploads may total at most ${MAX_TOTAL_CHARS} base64 characters` })
+  .refine((j) => new Set([...j.files, ...j.uploads].map((f) => f.path.toLowerCase())).size === j.files.length + j.uploads.length, { path: ["uploads"], message: "file paths must be unique" });
+export type NewJob = z.infer<typeof newJobSchema>;
+
+export const jobInputSchema = z
+  .object({
+    path: z.string().regex(BUNDLE_PATH_RE),
+    part: z.number().int().nonnegative(),
+    data: z.string().max(PART_CHARS).regex(/^[A-Za-z0-9+/]*=*$/, "base64 only"),
+  })
+  .strict();
+
+/** Latency stamps a device or bridge reports: "<who>.<event>" → epoch ms (or a duration). */
+export const traceSchema = (who: "client" | "bridge") =>
+  z
+    .record(z.string().regex(new RegExp(`^${who}\\.[a-z_]{1,40}$`)), z.number().finite())
+    .refine((t) => Object.keys(t).length <= 40, "at most 40 trace entries");
+
+export const jobUpdateSchema = z
+  .object({
+    trace: traceSchema("bridge").optional(),
+    /** The question with a voice message's transcript; only for a turn that has one. */
+    question: z.string().trim().min(1).max(4000).optional(),
+    sessionId: z.string().min(1).max(200).optional(),
+    append: z.string().max(MAX_OUTPUT).optional(),
+    output: z.string().max(MAX_OUTPUT).optional(),
+    thinking: z.string().max(MAX_THINKING).optional(),
+    thinkingAppend: z.string().max(MAX_THINKING).optional(),
+    status: z.enum(["done", "error"]).optional(),
+    error: z.string().max(4000).optional(),
+    files: resultFilesSchema.optional(),
+  })
+  .refine((u) => !(u.append !== undefined && u.output !== undefined), "send append or output, not both")
+  .refine((u) => !(u.thinkingAppend !== undefined && u.thinking !== undefined), "send thinkingAppend or thinking, not both")
+  .refine((u) => u.files === undefined || u.status === "done", "files come with the final done update");
+export type JobUpdate = z.infer<typeof jobUpdateSchema>;
+
+export interface Job {
+  id: string;
+  kind: JobKind;
+  notebookId: string;
+  sectionId: string | null;
+  agent: Agent;
+  question: string;
+  options: JobOptions;
+  status: JobStatus;
+  output: string;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  uploads: UploadSpec[];
+  resultFiles: (Pick<JobFile, "path" | "mime"> & { size: number; text?: string; base64?: string })[];
+}
+
+export interface ClaimedJob extends Job {
+  context: string;
+  image: string | null;
+  files: JobFile[];
+  /** A chat turn's thread (its agent session) and earlier answers. */
+  thread?: { agent: string; agent_session: unknown };
+  history?: { question: string; output: string }[];
+}
+
+/** A jobs row as SQLite holds it: times in ms, JSON as text, booleans as 0/1. */
+export interface JobRow extends Record<string, SqlValue> {
+  id: string; kind: JobKind; notebook_id: string; section_id: string | null; agent: Agent; question: string;
+  context: string; image: string | null; options: string; files: string | null; uploads: string | null;
+  result_files: string | null; status: JobStatus; output: string; thinking: string; error: string | null;
+  claimed_by: string | null; claimed_at: number | null; created_at: number; updated_at: number; finished_at: number | null;
+  thread_id: string | null; turn: number | null; chat_context: string | null; chat_files: string | null;
+  attachments: string; transcribed: number; trace: string;
+}
+
+// Helpers the chat area shares.
+export const iso = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString());
+export const parse = <T>(text: string | null, fallback: T): T => (text == null ? fallback : (JSON.parse(text) as T));
+/** Postgres measured text in code points (left(), length(), substring()); so do these. */
+export const cpLength = (s: string) => {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    // A high surrogate followed by a low one is a single code point.
+    if (!(c >= 0xdc00 && c <= 0xdfff && i > 0 && s.charCodeAt(i - 1) >= 0xd800 && s.charCodeAt(i - 1) <= 0xdbff)) n++;
+  }
+  return n;
+};
+export const cpSlice = (s: string, start: number, end?: number) => Array.from(s).slice(start, end).join("");
+export const cpLeft = (s: string, n: number) => (s.length <= n ? s : cpSlice(s, 0, n));
+export const randomId = (prefix: string, bytes: number) => prefix + base64url(crypto.getRandomValues(new Uint8Array(bytes)));
+
+export const ACTIVE = ["uploading", "queued", "running"] as const;
+/** A voice message the bridge still has to transcribe (src/lib/context.ts VOICE_PATH_RE). */
+const NEEDS_TRANSCRIPT = (j: string) =>
+  `(${j}.transcribed = 0 and exists (select 1 from json_each(coalesce(${j}.attachments, '[]')) a where json_extract(a.value, '$.path') glob 'voice-message.*'))`;
+
+/** What a bridge can run beyond plain questions; an older bridge sends none and never gets chats. */
+export const BRIDGE_FEATURES = ["chat", "voice"] as const;
+
+/** Tells the Mac bridge a job can be claimed, over its socket to this room (bridge/room.ts). */
+export const wakeBridge = (room: RoomContext) => room.sendBridges({ t: "jobs" });
+/** Tells devices a chat thread changed; an open chat fetches its turns (src/components/chat/useChat.ts). */
+export const chatHint = (room: RoomContext, threadId: string | null) => {
+  if (threadId) room.sendDevices({ t: "chat", threadId, at: room.now() });
+};
+
+/** When any active device token was last used: the bridge counts as online if this is recent. */
+export const bridgeSeenAt = (room: RoomContext) =>
+  iso(room.sql.exec<{ at: number | null }>("select max(last_used_at) as at from device_tokens where revoked_at is null").toArray()[0]?.at ?? null);
+
+const one = (room: RoomContext, id: string) => room.sql.exec<JobRow>("select * from jobs where id = ?", id).toArray()[0];
+
+function toJob(r: JobRow, withContent = false): Job {
+  return {
+    id: r.id,
+    kind: r.kind ?? "ask",
+    notebookId: r.notebook_id,
+    sectionId: r.section_id,
+    agent: r.agent,
+    question: r.question,
+    options: parse(r.options, {}),
+    status: r.status,
+    output: r.output,
+    error: r.error,
+    createdAt: iso(r.created_at)!,
+    updatedAt: iso(r.updated_at)!,
+    finishedAt: iso(r.finished_at),
+    uploads: parse(r.uploads, []),
+    resultFiles: parse<JobFile[]>(r.result_files, []).map((f) => ({ path: f.path, mime: f.mime, size: fileSize(f), ...(withContent ? (f.base64 !== undefined ? { base64: f.base64 } : { text: f.text }) : {}) })),
+  };
+}
+
+export interface NewJobRow {
+  id: string; kind: JobKind; notebookId: string; sectionId: string | null; agent: string; question: string;
+  context?: string; image?: string | null; options: string; files: string | null; uploads: string | null; status: JobStatus;
+  threadId?: string; turn?: number; chatContext?: string | null; chatFiles?: string | null; attachments?: string; trace?: string;
+}
+export function insertJob(room: RoomContext, j: NewJobRow) {
+  const now = room.now();
+  room.sql.exec(
+    `insert into jobs (id, kind, notebook_id, section_id, agent, question, context, image, options, files, uploads, status,
+       created_at, updated_at, thread_id, turn, chat_context, chat_files, attachments, trace)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    j.id, j.kind, j.notebookId, j.sectionId, j.agent, j.question, j.context ?? "", j.image ?? null, j.options, j.files, j.uploads, j.status,
+    now, now, j.threadId ?? null, j.turn ?? null, j.chatContext ?? null, j.chatFiles ?? null, j.attachments ?? "[]", j.trace ?? "{}",
+  );
+}
+
+/** Keeps a chat turn's uploaded parts for a regenerate or an edit: only the latest turn of a live thread. */
+export function keepChatInputs(room: RoomContext, r: Pick<JobRow, "id" | "thread_id" | "turn">) {
+  if (r.thread_id == null) return;
+  room.sql.exec(
+    `insert into chat_input_parts (job_id, path, part, data)
+     select p.job_id, p.path, p.part, p.data from job_inputs p where p.job_id = ?
+       and ? = (select max(turn) from jobs where thread_id = ?)
+       and exists (select 1 from chat_threads where id = ? and deleted_at is null)
+     on conflict do nothing`,
+    r.id, r.turn, r.thread_id, r.thread_id,
+  );
+}
+
+/** A finished turn may unblock the next one in its thread: tell the bridge. */
+function wakeIfThreadWaiting(room: RoomContext, threadId: string | null) {
+  if (threadId && room.sql.exec("select 1 as x from jobs where thread_id = ? and status = 'queued' limit 1", threadId).toArray().length) wakeBridge(room);
+}
+
+export function cancelJob(room: RoomContext, id: string): Job | null {
+  const r = one(room, id);
+  if (!r || !(ACTIVE as readonly string[]).includes(r.status)) return null;
+  const now = room.now();
+  room.transaction(() => {
+    room.sql.exec("update jobs set status = 'cancelled', updated_at = ?, finished_at = ?, image = null, context = '', files = null where id = ?", now, now, id);
+    keepChatInputs(room, r);
+    room.sql.exec("delete from job_inputs where job_id = ?", id);
+  });
+  chatHint(room, r.thread_id);
+  wakeIfThreadWaiting(room, r.thread_id);
+  return toJob(one(room, id));
+}
+
+/** One part of a declared upload; the last one queues the job. A 409 carries the job's status. */
+export type InputResult = { ok: true; status: JobStatus; received: number; expected: number } | { ok: false; status: 400 | 404 | 409; error: string; jobStatus?: JobStatus };
+
+export type UpdateResult = { ok: true; status: JobStatus } | { ok: false; reason: "cancelled" | "not_claimed" };
+
+export const jobs: Area = {
+  name: "jobs",
+  schema: [
+    `create table if not exists jobs (
+       id text primary key, kind text not null default 'ask', notebook_id text not null default '', section_id text,
+       agent text not null, question text not null, context text not null default '', image text,
+       options text not null default '{}', files text, uploads text, result_files text,
+       status text not null default 'queued', output text not null default '', thinking text not null default '', error text,
+       claimed_by text, claimed_at integer, created_at integer not null, updated_at integer not null, finished_at integer,
+       thread_id text, turn integer, chat_context text, chat_files text, attachments text not null default '[]',
+       transcribed integer not null default 0, trace text not null default '{}')`,
+    `create unique index if not exists jobs_thread_turn_idx on jobs(thread_id, turn) where thread_id is not null`,
+    `create index if not exists jobs_thread_updated_idx on jobs(thread_id, updated_at)`,
+    `create index if not exists jobs_queue_idx on jobs(status, created_at)`,
+    `create index if not exists jobs_section_idx on jobs(section_id, created_at)`,
+    `create index if not exists jobs_notebook_idx on jobs(notebook_id, created_at)`,
+    `create table if not exists job_inputs (job_id text not null, path text not null, part integer not null, data text not null, primary key (job_id, path, part))`,
+    `create table if not exists chat_input_parts (job_id text not null, path text not null, part integer not null, data text not null, primary key (job_id, path, part))`,
+    // Housekeeping, as Postgres ran it on cold starts: imports abandoned mid-upload (tab closed) for a
+    // day, and parts left by jobs that already finished.
+    `update jobs set status = 'cancelled', finished_at = unixepoch('now') * 1000, updated_at = unixepoch('now') * 1000, files = null
+     where status = 'uploading' and updated_at < (unixepoch('now') - 86400) * 1000`,
+    `delete from job_inputs where job_id not in (select id from jobs where status in ('uploading', 'queued', 'running'))`,
+  ],
+  ops: {
+    create(room: RoomContext, input: NewJob) {
+      const id = randomId("job_", 9);
+      insertJob(room, {
+        id, kind: input.kind, notebookId: input.notebookId, sectionId: input.sectionId, agent: input.agent, question: input.question,
+        context: input.context, image: input.image, options: JSON.stringify(input.options ?? {}),
+        files: input.files?.length ? JSON.stringify(input.files) : null,
+        uploads: input.uploads?.length ? JSON.stringify(input.uploads) : null,
+        status: input.uploads?.length ? "uploading" : "queued",
+      });
+      if (!input.uploads?.length) wakeBridge(room);
+      return toJob(one(room, id));
+    },
+    list(room: RoomContext, f: { sectionId?: string; notebookId?: string; limit?: number }) {
+      const [col, value] = f.sectionId ? ["section_id", f.sectionId] : ["notebook_id", f.notebookId ?? ""];
+      const rows = room.sql.exec<JobRow>(`select * from jobs where thread_id is null and ${col} = ? order by created_at desc, rowid desc limit ?`, value, f.limit ?? 20).toArray();
+      return { jobs: rows.map((r) => toJob(r)), bridgeSeenAt: bridgeSeenAt(room) };
+    },
+    get(room: RoomContext, a: { id: string }) {
+      const r = one(room, a.id);
+      return r ? toJob(r, true) : null;
+    },
+    /** The device's latency stamps; the first of each name wins, so a retry or a second tab can't move one. */
+    addTrace(room: RoomContext, a: { id: string; trace: Record<string, number> }) {
+      const r = one(room, a.id);
+      if (!r) return false;
+      room.sql.exec("update jobs set trace = ? where id = ?", JSON.stringify({ ...a.trace, ...parse(r.trace, {}) }), a.id);
+      return true;
+    },
+    cancel(room: RoomContext, a: { id: string }) {
+      return cancelJob(room, a.id);
+    },
+    /** Hands the oldest runnable job to this device (or reclaims a stale one). A claim doubles as its heartbeat. */
+    claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown> }): ClaimedJob | null {
+      const now = room.now();
+      if (a.info) room.sql.exec("update device_tokens set last_used_at = ?, last_seen_info = ? where id = ?", now, JSON.stringify(a.info), a.deviceId);
+      if (!a.agents.length) return null;
+      const chat = a.features.includes("chat") ? 1 : 0;
+      const voice = a.features.includes("voice") ? 1 : 0;
+      const pick = room.sql.exec<JobRow>(
+        `select * from jobs j
+         where agent in (${a.agents.map(() => "?").join(", ")})
+           and (kind = 'ask' or (kind = 'chat' and ? = 1))
+           and (? = 1 or not ${NEEDS_TRANSCRIPT("j")})
+           and (j.thread_id is null or not exists (select 1 from jobs earlier where earlier.thread_id = j.thread_id and earlier.turn < j.turn and earlier.status in ('uploading', 'queued', 'running')))
+           and (status = 'queued' or (status = 'running' and updated_at < ?))
+         order by created_at, rowid limit 1`,
+        ...a.agents, chat, voice, now - STALE_AFTER_MS,
+      ).toArray()[0];
+      if (!pick) return null;
+      const trace = { ...parse<Record<string, number>>(pick.trace, {}), "server.claimed": now };
+      room.sql.exec(
+        "update jobs set status = 'running', claimed_by = ?, claimed_at = ?, updated_at = ?, output = '', thinking = '', error = null, trace = ? where id = ?",
+        a.deviceId, now, now, JSON.stringify(trace), pick.id,
+      );
+      const r = one(room, pick.id);
+      chatHint(room, r.thread_id);
+      const job: ClaimedJob = { ...toJob(r), context: r.context ?? "", image: r.image ?? null, files: parse(r.files, []) };
+      if (r.kind !== "chat" || !r.thread_id) return job;
+      // A chat turn also carries the thread's agent session and its earlier answers.
+      const thread = room.sql.exec<{ agent: string; agent_session: string | null }>("select agent, agent_session from chat_threads where id = ?", r.thread_id).toArray()[0];
+      const history = room.sql.exec<{ question: string; output: string }>("select question, output from jobs where thread_id = ? and turn < ? and status = 'done' order by turn", r.thread_id, r.turn).toArray();
+      return { ...job, ...(thread ? { thread: { agent: thread.agent, agent_session: parse(thread.agent_session, null) } } : {}), history };
+    },
+    /**
+     * A bridge update to a job it holds. Only the claiming device may write, and only while the job is
+     * running. A cancelled job reports "cancelled" so the bridge stops the agent.
+     */
+    update(room: RoomContext, a: { id: string; deviceId: string; u: JobUpdate }): UpdateResult {
+      const { u } = a;
+      const r = room.sql.exec<JobRow>("select * from jobs where id = ? and claimed_by = ? and status = 'running'", a.id, a.deviceId).toArray()[0];
+      if (!r) {
+        const cur = room.sql.exec<{ status: JobStatus }>("select status from jobs where id = ? and claimed_by = ?", a.id, a.deviceId).toArray()[0];
+        return { ok: false, reason: cur?.status === "cancelled" ? "cancelled" : "not_claimed" };
+      }
+      const now = room.now();
+      const finishing = u.status !== undefined;
+      const needsTranscript = !r.transcribed && parse<{ path: string }[]>(r.attachments, []).some((f) => /^voice-message\./.test(f.path));
+      const transcript = u.question !== undefined && needsTranscript;
+      const trace: Record<string, number> = { ...parse(r.trace, {}), ...(u.trace ?? {}) };
+      if (r.output === "" && (u.output ?? u.append ?? "") !== "" && trace["server.first_output"] === undefined) trace["server.first_output"] = now;
+      if (finishing) trace["server.finished"] = now;
+      const status = u.status ?? r.status;
+      room.transaction(() => {
+        room.sql.exec(
+          `update jobs set question = ?, transcribed = ?, trace = ?, output = ?, thinking = ?, status = ?, error = ?, updated_at = ?,
+             finished_at = ?, image = ?, context = ?, files = ?, result_files = ? where id = ?`,
+          transcript ? u.question! : r.question,
+          r.transcribed || transcript ? 1 : 0,
+          JSON.stringify(trace),
+          cpLeft(u.output ?? r.output + (u.append ?? ""), MAX_OUTPUT),
+          cpLeft(u.thinking ?? r.thinking + (u.thinkingAppend ?? ""), MAX_THINKING),
+          status,
+          u.error ?? r.error,
+          now,
+          finishing ? now : r.finished_at,
+          finishing ? null : r.image,
+          finishing ? "" : r.context,
+          finishing ? null : r.files,
+          u.files ? JSON.stringify(u.files) : r.result_files,
+          a.id,
+        );
+        if (r.thread_id) {
+          if (u.question !== undefined)
+            room.sql.exec("update chat_threads set title = ?, updated_at = ? where id = ? and title = ''", cpLeft(u.question.split("\n")[0], 60), now, r.thread_id);
+          if (u.sessionId !== undefined && status === "done") {
+            const account = parse<JobOptions>(r.options, {}).account;
+            const session = { agent: r.agent, sessionId: u.sessionId, ...(account != null ? { account } : {}) };
+            room.sql.exec("update chat_threads set agent_session = ?, updated_at = ? where id = ?", JSON.stringify(session), now, r.thread_id);
+          }
+        }
+        if (finishing) {
+          keepChatInputs(room, r);
+          room.sql.exec("delete from job_inputs where job_id = ?", a.id);
+        }
+      });
+      // A heartbeat or a trace changes nothing anyone is looking at.
+      if ([u.output, u.append, u.thinking, u.thinkingAppend, u.status, u.question, u.error].some((v) => v !== undefined)) chatHint(room, r.thread_id);
+      if (finishing) wakeIfThreadWaiting(room, r.thread_id);
+      return { ok: true, status };
+    },
+    /**
+     * Stores one part of a declared upload. The part must be in the manifest and exactly its expected
+     * length. Once every part is in, the job moves from "uploading" to "queued". A part can be sent
+     * again (a retry overwrites it).
+     */
+    putInput(room: RoomContext, a: { id: string; input: z.infer<typeof jobInputSchema> }): InputResult {
+      const { input } = a;
+      const job = one(room, a.id);
+      if (!job) return { ok: false, status: 404, error: "not found" };
+      if (job.status !== "uploading") return { ok: false, status: 409, error: `job is ${job.status}, not uploading`, jobStatus: job.status };
+      const uploads = parse<UploadSpec[]>(job.uploads, []);
+      const spec = uploads.find((u) => u.path === input.path);
+      if (!spec) return { ok: false, status: 400, error: `${input.path} is not one of this job's uploads` };
+      if (input.part >= spec.parts) return { ok: false, status: 400, error: `${input.path} has ${spec.parts} part(s)` };
+      const want = partLength(spec.size, input.part);
+      if (input.data.length !== want) return { ok: false, status: 400, error: `part ${input.part} of ${input.path} must be ${want} characters, got ${input.data.length}` };
+      room.sql.exec(
+        "insert into job_inputs (job_id, path, part, data) values (?, ?, ?, ?) on conflict (job_id, path, part) do update set data = excluded.data",
+        a.id, input.path, input.part, input.data,
+      );
+      const expected = uploads.reduce((n, u) => n + u.parts, 0);
+      const received = room.sql.exec<{ n: number }>("select count(*) as n from job_inputs where job_id = ?", a.id).toArray()[0].n;
+      const now = room.now();
+      if (received < expected) {
+        room.sql.exec("update jobs set updated_at = ? where id = ?", now, a.id);
+        return { ok: true, status: "uploading", received, expected };
+      }
+      room.sql.exec("update jobs set status = 'queued', updated_at = ?, trace = ? where id = ?", now, JSON.stringify({ ...parse(job.trace, {}), "server.queued": now }), a.id);
+      wakeBridge(room);
+      chatHint(room, job.thread_id);
+      return { ok: true, status: "queued", received, expected };
+    },
+    /** One part of an upload, for the device that is running the job. */
+    getInput(room: RoomContext, a: { id: string; deviceId: string; path: string; part: number }) {
+      return room.sql.exec<{ data: string }>(
+        `select i.data from job_inputs i join jobs j on j.id = i.job_id
+         where j.id = ? and j.claimed_by = ? and j.status = 'running' and i.path = ? and i.part = ?`,
+        a.id, a.deviceId, a.path, a.part,
+      ).toArray()[0]?.data ?? null;
+    },
+  },
+  routes: [
+    {
+      method: "GET", path: "/api/jobs", auth: "session",
+      async handler(ctx) {
+        const sectionId = ctx.url.searchParams.get("sectionId") || undefined;
+        const notebookId = ctx.url.searchParams.get("notebookId") || undefined;
+        if (!sectionId && !notebookId) return error(400, "sectionId or notebookId required");
+        return json(await ctx.room("jobs", "list", { sectionId, notebookId }));
+      },
+    },
+    {
+      method: "POST", path: "/api/jobs", auth: "session",
+      async handler(ctx) {
+        const parsed = newJobSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+        return json({ job: await ctx.room("jobs", "create", parsed.data) }, 201);
+      },
+    },
+    {
+      method: "GET", path: "/api/jobs/:id", auth: "session",
+      async handler(ctx) {
+        const job = await ctx.room("jobs", "get", { id: ctx.params.id });
+        return job ? json({ job }) : error(404, "not found");
+      },
+    },
+    {
+      method: "POST", path: "/api/jobs/:id/cancel", auth: "session",
+      async handler(ctx) {
+        const job = await ctx.room("jobs", "cancel", { id: ctx.params.id });
+        return job ? json({ job }) : error(409, "job is not queued or running");
+      },
+    },
+    {
+      // One base64 part of a declared upload (chat attachments, AI import lecture files).
+      method: "PUT", path: "/api/jobs/:id/inputs", auth: "session",
+      async handler(ctx) {
+        const parsed = jobInputSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+        const r = await ctx.room<InputResult>("jobs", "putInput", { id: ctx.params.id, input: parsed.data });
+        if (!r.ok) return json({ error: r.error, ...(r.jobStatus ? { jobStatus: r.jobStatus } : {}) }, r.status);
+        return json({ status: r.status, received: r.received, expected: r.expected });
+      },
+    },
+    {
+      // The sending device's own stamps, kept with the turn so a latency report has them anywhere.
+      method: "POST", path: "/api/jobs/:id/trace", auth: "session",
+      async handler(ctx) {
+        const parsed = z.object({ trace: traceSchema("client") }).safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.issues.map((i) => i.message).join("; "));
+        return (await ctx.room<boolean>("jobs", "addTrace", { id: ctx.params.id, trace: parsed.data.trace })) ? json({ ok: true }) : error(404, "not found");
+      },
+    },
+  ],
+};

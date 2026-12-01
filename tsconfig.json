@@ -31,5 +31,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "worker", "tests/helpers/room.ts", "tests/worker-*.test.ts"]
+  "exclude": ["node_modules", "worker", "tests/helpers/room.ts", "tests/helpers/room-api.ts", "tests/worker-*.test.ts"]
 }

@@ -1,0 +1,205 @@
+import { z } from "zod";
+import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
+import type { CatalogAccount, CatalogResponse } from "../../../src/lib/chat-types";
+import { equal, makeToken, sign } from "../auth";
+import { AGENTS, BRIDGE_FEATURES, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
+import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
+import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
+
+// The Mac bridge's API (port of src/app/api/bridge/*): it claims jobs, streams their answers back,
+// fetches uploaded inputs, and reports which logins and models it has (the chat's model picker).
+// Every route takes the bridge's device token; /api/bridge/live also takes a live pass.
+
+// A live pass lets the bridge renew its socket ticket without its token being looked up. It only
+// unlocks a ticket for a socket that hears "a job was queued", so a pass outliving a revoked token
+// for a few hours is harmless. Signed with SYNC_SECRET, like the tickets (worker/src/auth.ts), and
+// with its own field, so no ticket or server token passes as one and it passes as none of them.
+const LIVE_PASS_MS = 6 * 3_600_000;
+/** Sent by the bridge with its live renewals (bridge/lib.ts BridgeApi.live). */
+export const LIVE_PASS_HEADER = "x-padsync-live-pass";
+const BRIDGE_TICKET_MS = 2 * 60_000;
+
+export const createLivePass = (deviceId: string, env: Env) => makeToken({ live: deviceId, exp: Date.now() + LIVE_PASS_MS }, env.SYNC_SECRET);
+
+/** The device a live pass was issued to, or null when it is missing, forged or expired. */
+export async function livePassDevice(pass: string | null, env: Env): Promise<string | null> {
+  if (!pass || !env.SYNC_SECRET) return null;
+  const [payload, sig] = pass.split(".");
+  if (!payload || !sig || !equal(sig, await sign(payload, env.SYNC_SECRET))) return null;
+  try {
+    const body = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    if (["login", "ws", "bridge"].some((f) => body[f] !== undefined)) return null;
+    return typeof body.live === "string" && typeof body.exp === "number" && body.exp > Date.now() ? body.live : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The bridge's socket ticket ({bridge, exp}, two minutes): the socket only hears that a job was queued. */
+export const createBridgeTicket = (env: Env) => makeToken({ bridge: (env.ALLOWED_GITHUB_LOGIN ?? "pclk").toLowerCase(), exp: Date.now() + BRIDGE_TICKET_MS }, env.SYNC_SECRET);
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
+const EFFORT = z.enum(["low", "medium", "high", "xhigh", "max", "ultra"]);
+
+const modelSchema = z.object({
+  id: z.string().regex(ID_RE),
+  label: text(60),
+  description: text(200).optional(),
+  badge: text(60).optional(),
+  more: z.boolean().optional(),
+  efforts: z.array(EFFORT).max(6),
+  defaultEffort: EFFORT.optional().catch(undefined),
+  contextWindow: z.number().int().positive().max(100_000_000).optional(),
+});
+
+/** What the bridge found in ~/.claude and the ~/.codex* homes (bridge/catalog.ts). */
+export const catalogSchema = z.object({
+  accounts: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),
+        agent: z.enum(AGENTS),
+        label: text(60),
+        detail: text(160).optional(),
+        defaultModel: z.string().regex(ID_RE).optional().catch(undefined),
+        defaultEffort: EFFORT.optional().catch(undefined),
+        models: z.array(modelSchema).max(40),
+      }),
+    )
+    .max(12),
+});
+
+const claimSchema = z.object({
+  agents: z.array(z.enum(AGENTS)).min(1).max(AGENTS.length),
+  info: z.object({ hostname: z.string().max(100).optional(), version: z.string().max(40).optional() }).optional(),
+  /** Job kinds this bridge understands besides questions (unknown ones are ignored). */
+  features: z.array(z.string().max(40)).max(20).optional(),
+});
+
+// LiteLLM keeps a public list of per-token API prices for Anthropic and OpenAI models.
+const PRICE_LIST = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
+const FRESH_MS = 12 * 60 * 60_000;
+// One copy per isolate; the list is ~5 MB.
+let cached: PricingResponse | null = null;
+let cachedAt = 0;
+
+async function loadPrices(): Promise<PricingResponse> {
+  if (cached && Date.now() - cachedAt < FRESH_MS) return cached;
+  try {
+    const res = await fetch(PRICE_LIST, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) throw new Error(`price list: ${res.status}`);
+    const prices = parsePriceList(await res.json());
+    if (!Object.keys(prices).length) throw new Error("price list: no models");
+    cached = { prices: { ...BUILTIN_PRICES, ...prices }, source: "pulled", updatedAt: new Date().toISOString() };
+    cachedAt = Date.now();
+    return cached;
+  } catch {
+    // Keep the last good copy; failing that, the shipped Claude prices.
+    return cached ?? { prices: BUILTIN_PRICES, source: "builtin", updatedAt: new Date().toISOString() };
+  }
+}
+
+/** Forgets the cached price list (tests). */
+export const resetPricesForTests = () => {
+  cached = null;
+  cachedAt = 0;
+};
+
+const device = (ctx: ApiContext) => ctx.caller as Extract<ApiContext["caller"], { kind: "device" }>;
+
+export const bridge: Area = {
+  name: "bridge",
+  ops: {
+    /** The bridge sends its logins and models at start-up and whenever they change; the newest wins. */
+    saveCatalog(room: RoomContext, a: { deviceId: string; accounts: CatalogAccount[] }) {
+      room.sql.exec("update device_tokens set catalog = ?, catalog_at = ? where id = ?", JSON.stringify(a.accounts), room.now(), a.deviceId);
+      return null;
+    },
+    loadCatalog(room: RoomContext): CatalogResponse {
+      const r = room.sql.exec<{ catalog: string; at: number }>(
+        "select catalog, catalog_at as at from device_tokens where revoked_at is null and catalog is not null order by catalog_at desc limit 1",
+      ).toArray()[0];
+      return r ? { accounts: parse(r.catalog, null), updatedAt: iso(r.at) } : { accounts: null, updatedAt: null };
+    },
+  },
+  routes: [
+    {
+      // The bridge polls this; a claim doubles as its heartbeat (device_tokens.last_used_at).
+      method: "POST", path: "/api/bridge/claim", auth: "device",
+      async handler(ctx) {
+        const parsed = claimSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, `agents: non-empty list of ${AGENTS.join("|")}`);
+        const features = (parsed.data.features ?? []).filter((f) => (BRIDGE_FEATURES as readonly string[]).includes(f));
+        const { deviceId } = device(ctx);
+        const job = await ctx.room<ClaimedJob | null>("jobs", "claim", { deviceId, agents: parsed.data.agents, features, info: parsed.data.info });
+        // serverTime lets the bridge line its clock up with ours for latency traces; livePass lets it
+        // renew its socket ticket without a token lookup (/api/bridge/live).
+        return json({ job, serverTime: Date.now(), livePass: await createLivePass(deviceId, ctx.env) });
+      },
+    },
+    {
+      // Lets the bridge check its token without claiming a job.
+      method: "GET", path: "/api/bridge/whoami", auth: "device",
+      handler: (ctx) => json({ device: { id: device(ctx).deviceId, name: device(ctx).deviceName } }),
+    },
+    {
+      // Progress and completion. Responds {cancelled: true} when the user cancelled, so the bridge stops the agent.
+      method: "POST", path: "/api/bridge/jobs/:id", auth: "device",
+      async handler(ctx) {
+        const parsed = jobUpdateSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.issues.map((i) => i.message).join("; "));
+        const r = await ctx.room<UpdateResult>("jobs", "update", { id: ctx.params.id, deviceId: device(ctx).deviceId, u: parsed.data });
+        if (r.ok) return json({ status: r.status, cancelled: false });
+        if (r.reason === "cancelled") return json({ status: "cancelled", cancelled: true });
+        return error(409, "job is not running on this device");
+      },
+    },
+    {
+      // A running job's uploads, one part at a time.
+      method: "GET", path: "/api/bridge/jobs/:id/inputs", auth: "device",
+      async handler(ctx) {
+        const path = ctx.url.searchParams.get("path") ?? "";
+        const part = Number(ctx.url.searchParams.get("part"));
+        if (!path || !Number.isInteger(part) || part < 0) return error(400, "path and part required");
+        const data = await ctx.room<string | null>("jobs", "getInput", { id: ctx.params.id, deviceId: device(ctx).deviceId, path, part });
+        return data === null ? error(404, "no such part, or the job is not running on this device") : json({ data });
+      },
+    },
+    {
+      method: "POST", path: "/api/bridge/catalog", auth: "device",
+      async handler(ctx) {
+        const parsed = catalogSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.message);
+        await ctx.room("bridge", "saveCatalog", { deviceId: device(ctx).deviceId, accounts: parsed.data.accounts });
+        return json({ ok: true });
+      },
+    },
+    {
+      // How the bridge hears of a new job at once instead of at its next poll: a ticket for its socket
+      // to this room (bridge/room.ts), which says {t: "jobs"} whenever one is queued. With a live pass
+      // (from the last claim) the token isn't looked up.
+      method: "POST", path: "/api/bridge/live", auth: "none",
+      async handler(ctx) {
+        let deviceId = await livePassDevice(ctx.req.headers.get(LIVE_PASS_HEADER), ctx.env);
+        if (!deviceId) {
+          const token = bearerToken(ctx.req.headers);
+          const found = token && isWellFormedToken(token) ? await ctx.room<DeviceToken | null>("tokens", "verify", { hash: await hashToken(token) }) : null;
+          if (!found) return error(401, "invalid or revoked device token");
+          deviceId = found.id;
+        }
+        const room = { url: `${ctx.url.origin.replace(/^http/, "ws")}/bridge`, ticket: await createBridgeTicket(ctx.env) };
+        return json({ enabled: false, room, livePass: await createLivePass(deviceId, ctx.env) });
+      },
+    },
+    {
+      // The chat's model picker: the newest catalog any active bridge sent.
+      method: "GET", path: "/api/chat/catalog", auth: "session",
+      handler: async (ctx) => json(await ctx.room("bridge", "loadCatalog")),
+    },
+    {
+      method: "GET", path: "/api/chat/pricing", auth: "session",
+      handler: async () => json(await loadPrices(), 200, { "Cache-Control": "private, max-age=3600" }),
+    },
+  ],
+};

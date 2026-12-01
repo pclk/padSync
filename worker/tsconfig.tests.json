@@ -1,7 +1,0 @@
-{
-  // The Worker API tests (tests/worker-*.test.ts, on tests/helpers/room.ts) run on Node but import
-  // Worker code, so they type-check here, with the Workers types, rather than in the Next app's tsconfig.
-  "extends": "./tsconfig.json",
-  "compilerOptions": { "types": ["@cloudflare/workers-types", "node"] },
-  "include": ["../tests/worker-*.test.ts", "../tests/helpers/room.ts"]
-}
