@@ -4,6 +4,7 @@ import { z } from "zod";
 import { BUNDLE_MIMES, BUNDLE_PATH_RE, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, isBinaryMime } from "@/lib/context";
 import { MAX_FILE_CHARS, MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, PART_CHARS, partLength, partsFor, type UploadSpec } from "@/lib/uploads";
 import type { Sql } from "./db";
+import { wakeBridge } from "./sync-worker";
 
 // AI jobs: the iPad/Mac queue a question about a section; the Mac bridge claims it, runs
 // Claude Code or Codex locally, and streams the answer back. Claiming and every state change are
@@ -238,6 +239,7 @@ export async function createJob(
       uploads.length ? "uploading" : "queued",
     ],
   );
+  if (!uploads.length) wakeBridge();
   return toJob(rows[0]);
 }
 
@@ -399,6 +401,7 @@ export async function putJobInput(sql: Sql, id: string, input: z.infer<typeof jo
      returning status, (select count(*)::int from job_inputs where job_id = $1) as received`,
     [id, expected],
   );
+  if (done[0]?.status === "queued") wakeBridge();
   return { ok: true, status: done[0]?.status ?? "queued", received: Number(done[0]?.received ?? expected), expected };
 }
 

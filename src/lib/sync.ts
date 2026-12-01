@@ -23,6 +23,7 @@ let socket: SyncSocket | undefined;
 // The room delivers every row in order and a gap is noticed (applyRows), so with the socket live a
 // poll only guards against a bug; it costs a socket message, not a function call.
 const SOCKET_POLL_MS = 10 * 60_000;
+const SOCKET_WAIT_MS = 2000;
 let stopWakeListeners: (() => void) | undefined;
 const REALTIME_RECOVERY_MS = 30000;
 // A device following the iPad can't wait half a minute when a notification goes missing (Neon resets
@@ -323,6 +324,8 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
 
     record(requestTimes);
     let body: { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean } | undefined;
+    // On start or wake the socket is usually a moment from open; a sync over it costs no function call.
+    await socket?.ready(SOCKET_WAIT_MS);
     const overSocket = socket?.request(request);
     if (overSocket) {
       phaseStart = debugNow();

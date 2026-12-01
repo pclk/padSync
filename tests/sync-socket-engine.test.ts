@@ -10,7 +10,7 @@ const sock = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/sync-socket", () => ({
   SocketSyncError: class extends Error { constructor(readonly status: number, m: string) { super(m); } },
-  startSyncSocket: (h: typeof sock.handlers) => { sock.handlers = h; return { request: (body: unknown) => sock.reply(body), stop: () => {} }; },
+  startSyncSocket: (h: typeof sock.handlers) => { sock.handlers = h; return { request: (body: unknown) => sock.reply(body), ready: async () => {}, stop: () => {} }; },
 }));
 vi.mock("@/lib/sync-realtime", () => ({ startRealtime: () => () => {} }));
 

@@ -9,6 +9,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
 import type { LiveCapability } from "./live-query.ts";
+import type { RoomTicket } from "./room.ts";
 
 export type Agent = "claude" | "codex" | "antigravity";
 export const AGENTS: Agent[] = ["claude", "codex", "antigravity"];
@@ -989,10 +990,11 @@ export class BridgeApi {
     return res;
   }
 
-  /** A sealed live query on queued jobs (src/lib/live-query.ts), so a new one is claimed at once. */
+  /** How to hear of new jobs at once: a ticket for the sync room's socket (bridge/room.ts), or a
+   * sealed live query on queued jobs (bridge/live-query.ts) where the room isn't set up. */
   async live(opts?: { signal?: AbortSignal }) {
     const headers = this.livePass ? { "x-padsync-live-pass": this.livePass } : undefined;
-    const res = await this.call<LiveCapability & { livePass?: string }>("POST", "/api/bridge/live", {}, { ...opts, headers });
+    const res = await this.call<LiveCapability & { room?: RoomTicket; livePass?: string }>("POST", "/api/bridge/live", {}, { ...opts, headers });
     if (res.livePass) this.livePass = res.livePass;
     return res;
   }

@@ -25,6 +25,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 export interface SyncSocket {
   /** Null while the socket isn't open; the caller then uses HTTP. */
   request(body: unknown): Promise<SyncReply> | null;
+  /** While it is connecting, waits up to `ms` for it to open, so a sync on start or wake can use it. */
+  ready(ms: number): Promise<void>;
   stop(): void;
 }
 
@@ -38,6 +40,9 @@ export function startSyncSocket(handlers: {
   let stopped = false;
   let ws: WebSocket | undefined;
   let live = false;
+  let connecting = false;
+  let waiters: (() => void)[] = [];
+  const settle = () => { const w = waiters; waiters = []; w.forEach(f => f()); };
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let ping: ReturnType<typeof setInterval> | undefined;
@@ -52,7 +57,7 @@ export function startSyncSocket(handlers: {
   function close(reason: string, status: RealtimeStatus) {
     clearInterval(ping); clearTimeout(pongDue); clearTimeout(retry);
     const old = ws;
-    ws = undefined; live = false;
+    ws = undefined; live = false; connecting = false; settle();
     if (old) { old.onclose = null; old.onmessage = null; old.onerror = null; try { old.close(1000, reason); } catch { /* already closed */ } }
     failAll(reason);
     handlers.onStatus(status);
@@ -73,24 +78,26 @@ export function startSyncSocket(handlers: {
   async function connect() {
     if (stopped || ws) return;
     if (!active()) { handlers.onStatus("suspended"); return; }
+    connecting = true;
     handlers.onStatus("connecting");
     let ticket: Ticket;
     const began = debugNow();
     try {
       const res = await fetch("/api/sync/ticket", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(10_000) });
       recordSyncDebug("realtime", "Sync ticket response", { status: res.status, durationMs: debugNow() - began });
-      if (res.status === 401) { handlers.onNeedsLogin(); handlers.onStatus("fallback"); later(60_000); return; }
+      if (res.status === 401) { connecting = false; settle(); handlers.onNeedsLogin(); handlers.onStatus("fallback"); later(60_000); return; }
       if (!res.ok) throw new Error(`ticket ${res.status}`);
       ticket = await res.json();
     } catch { lost("ticket unavailable"); return; }
     if (stopped || ws) return;
-    if (!ticket.enabled) { handlers.onDisabled(); return; }
+    if (!ticket.enabled) { connecting = false; settle(); handlers.onDisabled(); return; }
 
     const socket = new WebSocket(ticket.url, ["padsync.v1", `ticket.${ticket.ticket}`]);
     ws = socket;
     socket.onopen = () => {
       if (ws !== socket) return;
-      live = true; failures = 0;
+      live = true; connecting = false; failures = 0;
+      settle();
       handlers.onStatus("live");
       ping = setInterval(() => {
         if (ws !== socket) return;
@@ -138,6 +145,13 @@ export function startSyncSocket(handlers: {
         const timer = setTimeout(() => { pending.delete(id); reject(new SocketSyncError(0, "timeout")); lost("request timeout"); }, REQUEST_TIMEOUT_MS);
         pending.set(id, { resolve, reject, timer });
         socket.send(JSON.stringify({ t: "sync", id, body }));
+      });
+    },
+    ready(ms) {
+      if (live || !connecting) return Promise.resolve();
+      return new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, ms);
+        waiters.push(() => { clearTimeout(timer); resolve(); });
       });
     },
     stop() {

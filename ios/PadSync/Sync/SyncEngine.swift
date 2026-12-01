@@ -135,6 +135,8 @@ final class SyncEngine {
 
     /// The poll while the socket is live (SOCKET_POLL_MS in sync.ts): it costs one socket message.
     static let socketPoll: TimeInterval = 10 * 60
+    /// How long a sync waits for a connecting socket before using HTTP (SOCKET_WAIT_MS in sync.ts).
+    static let socketWait: TimeInterval = 2
 
     var pollDelay: TimeInterval {
         let configured = Double(active ? config.visiblePollMs : config.hiddenPollMs) / 1000
@@ -219,6 +221,8 @@ final class SyncEngine {
         ]
 
         var data = Data(), code = 0
+        // On start or wake the socket is usually a moment from open; a sync over it costs no function call.
+        await socket?.ready(within: Self.socketWait)
         do {
             if let reply = try await socket?.request(request) { (data, code) = (reply, 200) }
         } catch is SyncSocket.Refused {

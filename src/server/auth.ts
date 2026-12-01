@@ -62,6 +62,7 @@ export function livePassDevice(pass: string | null): string | null {
 // - a ticket ({ws, exp}, two minutes): a device opens its socket with one. The Worker is another
 //   origin and never sees the HttpOnly session cookie, so the browser and the iPad fetch tickets here.
 // - a server token ({login, exp}): this server calling in for the user (the /api/sync proxy, the PDF sweep).
+// - a bridge ticket ({bridge, exp}): the Mac bridge's socket, which only hears that a job was queued.
 const SYNC_TICKET_MS = 2 * 60_000;
 
 function syncToken(body: Record<string, unknown>) {
@@ -71,6 +72,11 @@ function syncToken(body: Record<string, unknown>) {
 
 export function createSyncTicket(login: string) {
   return syncToken({ ws: login.toLowerCase(), exp: Date.now() + SYNC_TICKET_MS });
+}
+
+/** The Mac bridge's ticket for its socket (/bridge), which only hears that a job was queued. */
+export function createBridgeTicket(login: string) {
+  return syncToken({ bridge: login.toLowerCase(), exp: Date.now() + SYNC_TICKET_MS });
 }
 
 export function createSyncServerToken(login: string) {

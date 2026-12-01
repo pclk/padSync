@@ -11,7 +11,9 @@ import { parseImport, parseSync, SyncStore, type Broadcast, type Sql } from "./c
 //   client → room  {t: "sync", id, body}        body as POST /api/sync always took: {since, changes, events}
 //   room → client  {t: "sync", id, ...result}   {changes, cursor, more}, or {error, status}
 //   room → client  {t: "rows", from, to, changes}  everything in (from, to], after another device's push
-// "ping" is answered "pong" by the runtime without waking the room.
+//   room → bridge  {t: "jobs"}                  a job was queued (POST /internal/jobs, from Vercel)
+// "ping" is answered "pong" by the runtime without waking the room. Device sockets (/ws) and the Mac
+// bridge's (/bridge) are told apart by their hibernation tags; a bridge socket can't sync.
 
 interface Env {
   SYNC: DurableObjectNamespace<SyncRoom>;
@@ -22,6 +24,8 @@ interface Env {
 }
 
 const PRODUCTION_ORIGIN = "https://p.siew.dev";
+/** Hibernation tags: a device that syncs, or the Mac bridge waiting for jobs. */
+const DEVICE = "device", BRIDGE = "bridge";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 function allowedOrigin(env: Env, origin: string | null) {
@@ -38,12 +42,14 @@ export default {
 
     const allowed = env.ALLOWED_GITHUB_LOGIN ?? "pclk";
     const upgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
-    const login = (await tokenLogin(sessionHeader(req.headers.get("authorization")), "session", env.SYNC_SECRET, allowed))
-      ?? (upgrade ? await tokenLogin(offeredTicket(req.headers.get("sec-websocket-protocol")), "ticket", env.SYNC_SECRET, allowed) : null);
+    const ticket = offeredTicket(req.headers.get("sec-websocket-protocol"));
+    const login = upgrade
+      ? await tokenLogin(ticket, url.pathname === "/bridge" ? "bridge" : "ticket", env.SYNC_SECRET, allowed)
+      : await tokenLogin(sessionHeader(req.headers.get("authorization")), "session", env.SYNC_SECRET, allowed);
     if (!login) return json({ error: "unauthorized" }, 401);
 
     const route = `${req.method} ${url.pathname}`;
-    const known = upgrade ? url.pathname === "/ws" : ["POST /sync", "POST /admin/import", "GET /admin/verify", "POST /internal/notebooks"].includes(route);
+    const known = upgrade ? url.pathname === "/ws" || url.pathname === "/bridge" : ["POST /sync", "POST /admin/import", "GET /admin/verify", "POST /internal/notebooks", "POST /internal/jobs"].includes(route);
     if (!known) return json({ error: "not found" }, 404);
     // One room per user, placed in Asia-Pacific when it is first created (the devices are in Singapore).
     const room = env.SYNC.get(env.SYNC.idFromName(login), { locationHint: "apac" });
@@ -65,7 +71,7 @@ export class SyncRoom extends DurableObject<Env> {
     if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const [client, server] = Object.values(new WebSocketPair());
       // Hibernation: the room can be evicted between messages while sockets stay open.
-      this.ctx.acceptWebSocket(server);
+      this.ctx.acceptWebSocket(server, [url.pathname === "/bridge" ? BRIDGE : DEVICE]);
       return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
     }
     const body = await req.json().catch(() => null);
@@ -84,6 +90,14 @@ export class SyncRoom extends DurableObject<Env> {
       }
       case "/admin/verify":
         return json(await this.store.verify());
+      case "/internal/jobs": {
+        const frame = JSON.stringify({ t: "jobs" });
+        const bridges = this.ctx.getWebSockets(BRIDGE);
+        for (const ws of bridges) {
+          try { ws.send(frame); } catch { /* it checks for jobs when it reconnects */ }
+        }
+        return json({ bridges: bridges.length });
+      }
       case "/internal/notebooks": {
         const ids = (body as { ids?: unknown } | null)?.ids;
         if (!Array.isArray(ids) || ids.length > 1000 || !ids.every(i => typeof i === "string")) return json({ error: "ids must be up to 1000 strings" }, 400);
@@ -94,7 +108,7 @@ export class SyncRoom extends DurableObject<Env> {
   }
 
   webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
-    if (typeof message !== "string") return;
+    if (typeof message !== "string" || this.ctx.getTags(ws).includes(BRIDGE)) return;
     let msg: { t?: unknown; id?: unknown; body?: unknown };
     try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
     if (msg.t !== "sync") return;
@@ -113,7 +127,7 @@ export class SyncRoom extends DurableObject<Env> {
   private broadcast(b: Broadcast | null, except?: WebSocket) {
     if (!b) return;
     const frame = JSON.stringify({ t: "rows", ...b });
-    for (const ws of this.ctx.getWebSockets()) {
+    for (const ws of this.ctx.getWebSockets(DEVICE)) {
       if (ws === except) continue;
       try { ws.send(frame); } catch { /* a closing socket catches up when it reconnects */ }
     }

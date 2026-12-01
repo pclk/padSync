@@ -134,10 +134,16 @@ async function status() {
 }
 
 /**
- * Watches padSync's queued jobs over Neon Realtime and calls `onChange` when they change. Falls back
- * to polling alone when Realtime isn't configured or its client can't load on this Mac.
+ * Calls `onChange` when padSync queues a job: over the bridge's socket to the sync room when padSync
+ * has one (bridge/room.ts), else over a Neon Realtime live query. Falls back to polling alone when
+ * neither is set up or the Realtime client can't load on this Mac.
  */
 async function watchJobs(api: BridgeApi, origin: string, onChange: () => void, onStatus: (s: LiveStatus) => void, ready: (signal: AbortSignal) => Promise<void>) {
+  const first = await api.live().catch(() => null);
+  if (first?.room) {
+    const { watchRoom } = await import("./room.ts");
+    return watchRoom({ ticket: async (signal) => (await api.live({ signal })).room ?? null, onChange, onStatus, ready });
+  }
   try {
     const { watchLive } = await import("./live-query.ts");
     return watchLive({ capability: (signal) => api.live({ signal }), onChange, onStatus, origin, ready });

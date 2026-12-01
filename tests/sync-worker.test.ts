@@ -145,6 +145,15 @@ describe("sync tokens", () => {
     expect(await tokenLogin(ticket, "session", secret, "pclk")).toBeNull();
   });
 
+  it("keeps the bridge's ticket apart from a device's and a server's", async () => {
+    const bridge = nodeToken({ bridge: "pclk", exp: Date.now() + 60_000 });
+    expect(await tokenLogin(bridge, "bridge", secret, "pclk")).toBe("pclk");
+    expect(await tokenLogin(bridge, "ticket", secret, "pclk")).toBeNull();
+    expect(await tokenLogin(bridge, "session", secret, "pclk")).toBeNull();
+    expect(await tokenLogin(nodeToken({ ws: "pclk", exp: Date.now() + 60_000 }), "bridge", secret, "pclk")).toBeNull();
+    expect(await tokenLogin(nodeToken({ login: "pclk", bridge: "pclk", exp: Date.now() + 60_000 }), "session", secret, "pclk")).toBeNull();
+  });
+
   it("refuses expired, forged and other users' tokens", async () => {
     expect(await tokenLogin(nodeToken({ login: "pclk", exp: Date.now() - 1 }), "session", secret, "pclk")).toBeNull();
     expect(await tokenLogin(nodeToken({ login: "someone", exp: Date.now() + 60_000 }), "session", secret, "pclk")).toBeNull();

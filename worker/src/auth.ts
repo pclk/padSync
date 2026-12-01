@@ -4,9 +4,13 @@
 // - a server token ({login, exp}), sent as `Authorization: Session …`: Vercel calling in for the
 //   user (the /api/sync proxy, the PDF sweep);
 // - a ticket ({ws, exp}): a device fetches one from /api/sync/ticket with its session cookie and
-//   offers it as a WebSocket subprotocol when it opens its socket. Both live for two minutes.
+//   offers it as a WebSocket subprotocol when it opens its socket;
+// - a bridge ticket ({bridge, exp}): the Mac bridge's, from /api/bridge/live. Its socket only hears
+//   that a job was queued; it can't sync or read notebooks, like the bridge's device token.
+// All three live for two minutes.
 
-export type TokenKind = "session" | "ticket";
+export type TokenKind = "session" | "ticket" | "bridge";
+const FIELDS = { session: "login", ticket: "ws", bridge: "bridge" } as const;
 
 const enc = new TextEncoder();
 let cached: { secret: string; key: Promise<CryptoKey> } | undefined;
@@ -44,9 +48,10 @@ export async function tokenLogin(token: string | null | undefined, kind: TokenKi
   const [payload, sig] = token.split(".");
   if (!payload || !sig || !equal(sig, await sign(payload, secret))) return null;
   try {
-    const body = JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as { login?: unknown; ws?: unknown; exp?: unknown };
-    const login = kind === "session" ? body.login : body.ws;
-    if (kind === "session" && body.ws !== undefined) return null;
+    const body = JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as Record<string, unknown>;
+    // Exactly its own field, so no kind can pass as another.
+    if (Object.entries(FIELDS).some(([k, f]) => k !== kind && body[f] !== undefined)) return null;
+    const login = body[FIELDS[kind]];
     return typeof login === "string" && typeof body.exp === "number" && body.exp > now && login.toLowerCase() === allowed.toLowerCase() ? login.toLowerCase() : null;
   } catch {
     return null;

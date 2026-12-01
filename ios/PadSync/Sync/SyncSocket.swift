@@ -186,6 +186,14 @@ final class SyncSocket {
         teardown(.suspended)
     }
 
+    /// While it is connecting, waits up to `seconds` for it to open, so a sync on start or wake can use it.
+    func ready(within seconds: TimeInterval) async {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while status == .connecting, Date.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// One sync over the socket: the reply's JSON, or nil when the socket isn't live (use HTTP).
     /// Throws `Refused` when the room rejected the batch, `Dropped` when the socket went away.
     func request(_ body: [String: Any]) async throws -> Data? {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { MAX_UPLOAD_FILES, MAX_TOTAL_CHARS } from "@/lib/uploads";
 import { VOICE_PATH_RE } from "@/lib/context";
 import type { Sql } from "./db";
+import { wakeBridge } from "./sync-worker";
 import { AGENTS, NOW_MS, jobOptionsSchema, traceSchema } from "./jobs";
 import type { ThreadSummary, Turn } from "@/lib/chat-types";
 export const threadSchema = z.object({
@@ -198,6 +199,7 @@ export async function createTurn(
   );
   if (!rows.length) return null;
   await pruneReplay(sql, key);
+  wakeBridge();
   return (await getTurns(sql, key, undefined, "", rows[0].id))[0];
 }
 /** Turns made from an earlier one drop its voice message: the transcript is already the question. */
@@ -238,6 +240,7 @@ export async function regenerate(sql: Sql, key: string, n: number) {
       `update jobs set status='queued' where id=$1 and (select count(*) from job_inputs where job_id=$1)=(select coalesce(sum((u->>'parts')::int),0) from jsonb_array_elements(uploads) u)`,
       [created.jobId],
     );
+    wakeBridge();
   }
   return created
     ? (await getTurns(sql, key, undefined, "", created.jobId))[0]
@@ -355,6 +358,7 @@ export async function editTurn(
     await sql.query(`update jobs set status='queued' where id=$1`, [
       next.jobId,
     ]);
+    wakeBridge();
   }
   return getThread(sql, fork.id);
 }
