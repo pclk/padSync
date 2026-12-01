@@ -1,9 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import { AREAS } from "./api/areas";
+import { sweepPdfs } from "./api/files";
 import { handleApi } from "./api/router";
 import type { Env, RoomContext } from "./api/types";
 import { offeredTicket, PROTOCOL, sessionHeader, tokenLogin } from "./auth";
-import { parseImport, parseSync, SyncStore, type Broadcast, type Sql } from "./core";
+import { parseImport, parseSync, SyncStore, type Broadcast, type Sql, type SyncBody } from "./core";
 
 // padSync's sync server. Each user's notes live in one Durable Object (SyncRoom) with its own SQLite
 // database. Devices keep a WebSocket open to it: a push goes up the socket, and the rows it wrote go
@@ -36,6 +37,8 @@ export default {
     if (url.pathname === "/health") return json({ ok: true });
     // The app's API (worker/src/api), and the static frontend for everything else that isn't sync.
     if (url.pathname.startsWith("/api/")) return handleApi(req, env, exec);
+    // AI import (and the prompt page before it) was removed; old links land in the library.
+    if (url.pathname === "/import" || url.pathname === "/prompt") return Response.redirect(new URL("/", url).href, 307);
     const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/admin/op", "/internal/notebooks", "/internal/jobs"];
     if (env.ASSETS && !syncPaths.includes(url.pathname)) return env.ASSETS.fetch(req);
     if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);
@@ -101,6 +104,7 @@ export class SyncRoom extends DurableObject<Env> {
         if (!parsed.success) return json({ error: parsed.error.issues.slice(0, 5) }, 400);
         const { result, broadcast } = this.store.sync(parsed.data);
         this.broadcast(broadcast);
+        this.afterSync(parsed.data);
         return json(result);
       }
       case "/admin/import": {
@@ -144,6 +148,14 @@ export class SyncRoom extends DurableObject<Env> {
     // The reply goes first: the pusher must see its own cursor move before anything after it.
     ws.send(JSON.stringify({ t: "sync", id: msg.id, ...result }));
     this.broadcast(broadcast, ws);
+    this.afterSync(parsed.data);
+  }
+
+  /** A notebook tombstone frees its stored PDF; the sweep removes it after the reply. */
+  private afterSync(body: SyncBody) {
+    const bucket = this.env.FILES;
+    if (!bucket || !body.changes.some(c => c.kind === "notebook" && c.deleted === 1)) return;
+    this.ctx.waitUntil(sweepPdfs(bucket, (op, args) => this.op("files", op, args) as never).catch(e => console.warn("PDF sweep failed", e)));
   }
 
   webSocketClose(ws: WebSocket, code: number) {

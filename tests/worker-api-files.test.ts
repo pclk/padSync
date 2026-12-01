@@ -1,0 +1,227 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { MAX_PDF_BYTES as APP_MAX, PDF_PART_BYTES as APP_PART } from "../src/lib/pdf-meta";
+import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfKey, pdfMetadata, sweepPdfs, type StoredPdf } from "../worker/src/api/files";
+import { makeToken } from "../worker/src/auth";
+import { SyncStore } from "../worker/src/core";
+import { fakeR2 } from "./helpers/r2";
+import { testRoom, type TestRoom } from "./helpers/room";
+
+// Notebook PDFs in the Worker, on R2: the contract of the Next route they replace
+// (tests/pdf-import.test.ts), with this Worker's signed URLs where S3's presigned ones were.
+
+const meta = { notebookId: "book", name: "Examples.pdf", size: 24_300_000, pageCount: 149, sha256: "a".repeat(64) };
+afterEach(() => vi.useRealTimers());
+
+function setup() {
+  const r2 = fakeR2();
+  const t = testRoom({ FILES: r2 as unknown as R2Bucket });
+  return { t, r2 };
+}
+const post = (t: TestRoom, body: unknown, init: RequestInit & { as?: "session" | "none" } = {}) =>
+  t.fetch("/api/pdfs", { method: "POST", as: "session", body: JSON.stringify(body), ...init });
+async function create(t: TestRoom, over: Partial<typeof meta> = {}) {
+  const r = await post(t, { action: "create", ...meta, ...over });
+  expect(r.status).toBe(200);
+  return r.json<{ id: string; urls: string[] }>();
+}
+const pdfBytes = (size: number, head = "%PDF-") => {
+  const b = new Uint8Array(size);
+  for (let i = 0; i < size; i++) b[i] = i % 251;
+  b.set(new TextEncoder().encode(head));
+  return b;
+};
+/** Creates and uploads a PDF of `bytes` through the signed part URLs. */
+async function upload(t: TestRoom, bytes: Uint8Array, notebookId = "book") {
+  const { id, urls } = await create(t, { notebookId, size: bytes.length });
+  for (const [i, url] of urls.entries()) {
+    const res = await t.fetch(url, { method: "PUT", body: bytes.slice(i * PDF_PART_BYTES, (i + 1) * PDF_PART_BYTES) });
+    expect(res.status).toBe(200);
+  }
+  return id;
+}
+const row = (t: TestRoom, id: string) => t.op<StoredPdf | null>("files", "get", { id });
+
+it("keeps the app's limits", () => {
+  expect([MAX_PDF_BYTES, PDF_PART_BYTES]).toEqual([APP_MAX, APP_PART]);
+});
+
+it("requires a session, refuses device tokens and cross-origin writes", async () => {
+  const { t } = setup();
+  expect((await t.fetch("/api/pdfs?id=x")).status).toBe(401);
+  expect((await t.fetch("/api/pdfs", { method: "POST", bearer: "psd_test", body: "{}" })).status).toBe(403);
+  expect((await post(t, {}, { headers: { origin: "https://evil.test" } })).status).toBe(403);
+});
+
+it("creates a multipart upload with one signed part URL per 8 MiB, and no download until complete", async () => {
+  const { t, r2 } = setup();
+  const { id, urls } = await create(t);
+  expect(urls).toHaveLength(3);
+  expect(urls[0]).toMatch(new RegExp(`^https://p\\.siew\\.dev/api/pdfs/${id}/parts/1\\?exp=\\d+&sig=`));
+  const stored = await row(t, id);
+  expect(stored).toMatchObject({ key: await pdfKey("pclk", id), ready: false, notebookId: "book", size: meta.size });
+  expect(stored!.key).not.toBe(await pdfKey("foreign", id));
+  await expect(pdfKey("pclk", "../bad")).rejects.toThrow();
+  expect([...r2.uploads.values()].map(u => u.key)).toEqual([stored!.key]);
+  expect((await t.fetch(`/api/pdfs?id=${id}`, { as: "session" })).status).toBe(404);
+});
+
+it("validates metadata and reports missing storage", async () => {
+  const { t } = setup();
+  for (const patch of [{ size: MAX_PDF_BYTES + 1 }, { size: 0 }, { pageCount: 0 }, { pageCount: 2001 }, { sha256: "bad" }, { name: "\u0000.pdf" }, { notebookId: "../book" }]) {
+    expect(pdfMetadata.safeParse({ ...meta, ...patch }).success).toBe(false);
+    expect((await post(t, { action: "create", ...meta, ...patch })).status).toBe(400);
+  }
+  expect((await post(t, { action: "complete", id: "not-a-uuid" })).status).toBe(400);
+  const bare = testRoom();
+  expect((await post(bare, { action: "create", ...meta })).status).toBe(503);
+  expect((await bare.fetch("/api/pdfs?id=x", { as: "session" })).status).toBe(503);
+});
+
+it("uploads parts, checks them on complete, and serves the PDF with ranges", async () => {
+  const { t, r2 } = setup();
+  const bytes = pdfBytes(PDF_PART_BYTES * 2 + 1000);
+  const { id, urls } = await create(t, { size: bytes.length });
+  const complete = () => post(t, { action: "complete", id });
+  // Wrong size, a forged or reused signature, and a part past the end are refused.
+  expect((await t.fetch(urls[0], { method: "PUT", body: bytes.slice(0, 10) })).status).toBe(400);
+  expect((await t.fetch(urls[0].replace(/sig=./, "sig=x"), { method: "PUT", body: bytes.slice(0, PDF_PART_BYTES) })).status).toBe(403);
+  expect((await t.fetch(urls[0].replace("/parts/1", "/parts/2"), { method: "PUT", body: bytes.slice(0, PDF_PART_BYTES) })).status).toBe(403);
+  for (const [i, url] of urls.slice(0, 2).entries()) expect((await t.fetch(url, { method: "PUT", body: bytes.slice(i * PDF_PART_BYTES, (i + 1) * PDF_PART_BYTES) })).status).toBe(200);
+  expect((await complete()).status).toBe(400);
+  expect((await t.fetch(urls[2], { method: "PUT", body: bytes.slice(2 * PDF_PART_BYTES) })).status).toBe(200);
+  expect(await (await complete()).json()).toEqual({ ready: true });
+  expect((await row(t, id))?.ready).toBe(true);
+  expect(r2.uploads.size).toBe(0);
+  expect(await (await complete()).json()).toEqual({ ready: true });
+  expect((await post(t, { action: "abort", id })).status).toBe(409);
+  // A finished upload takes no more parts.
+  expect((await t.fetch(urls[0], { method: "PUT", body: bytes.slice(0, PDF_PART_BYTES) })).status).toBe(404);
+
+  const got = await t.fetch(`/api/pdfs?id=${id}`, { as: "session" });
+  const { url, size, sha256 } = await got.json<{ url: string; size: number; sha256: string }>();
+  expect({ size, sha256 }).toEqual({ size: bytes.length, sha256: meta.sha256 });
+  expect(url).toMatch(new RegExp(`^https://p\\.siew\\.dev/api/pdfs/${id}/file\\?exp=\\d+&sig=`));
+  const file = await t.fetch(url);
+  expect(file.status).toBe(200);
+  expect(file.headers.get("content-type")).toBe("application/pdf");
+  expect(file.headers.get("content-length")).toBe(String(bytes.length));
+  expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+  const part = await t.fetch(url, { headers: { range: "bytes=0-4" } });
+  expect(part.status).toBe(206);
+  expect(part.headers.get("content-range")).toBe(`bytes 0-4/${bytes.length}`);
+  expect(new TextDecoder().decode(await part.arrayBuffer())).toBe("%PDF-");
+  const tail = await t.fetch(url, { headers: { range: "bytes=-10" } });
+  expect(tail.headers.get("content-range")).toBe(`bytes ${bytes.length - 10}-${bytes.length - 1}/${bytes.length}`);
+  expect((await t.fetch(url, { headers: { "if-none-match": file.headers.get("etag")! } })).status).toBe(304);
+  const head = await t.fetch(url, { method: "HEAD" });
+  expect([head.status, head.headers.get("content-length")]).toEqual([200, String(bytes.length)]);
+  // The download URL is for this PDF only.
+  expect((await t.fetch(url.replace(id, "other"))).status).toBe(403);
+});
+
+it("expires upload and download URLs", async () => {
+  const { t } = setup();
+  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  const id = await upload(t, pdfBytes(1000));
+  expect((await post(t, { action: "complete", id })).status).toBe(200);
+  const { url } = await (await t.fetch(`/api/pdfs?id=${id}`, { as: "session" })).json<{ url: string }>();
+  const { urls } = await create(t, { size: 1000 });
+  vi.setSystemTime(Date.now() + 301_000);
+  expect((await t.fetch(url)).status).toBe(403);
+  expect((await t.fetch(urls[0], { method: "PUT", body: pdfBytes(1000) })).status).toBe(200);
+  vi.setSystemTime(Date.now() + 3_600_000);
+  expect((await t.fetch(urls[0], { method: "PUT", body: pdfBytes(1000) })).status).toBe(403);
+});
+
+it("refuses to finish an upload that isn't a PDF", async () => {
+  const { t } = setup();
+  const id = await upload(t, pdfBytes(1000, "bad!!"));
+  expect((await post(t, { action: "complete", id })).status).toBe(400);
+  expect((await row(t, id))?.ready).toBe(false);
+  expect((await t.fetch(`/api/pdfs?id=${id}`, { as: "session" })).status).toBe(404);
+});
+
+it("aborts pending uploads, removing the object and the row", async () => {
+  const { t, r2 } = setup();
+  const { id } = await create(t);
+  const key = (await row(t, id))!.key;
+  expect(await (await post(t, { action: "abort", id })).json()).toEqual({ cancelled: true });
+  expect(r2.calls.slice(-2)).toEqual([`abort ${key}`, `delete ${key}`]);
+  expect(r2.uploads.size).toBe(0);
+  expect(await row(t, id)).toBeNull();
+  expect((await post(t, { action: "abort", id })).status).toBe(404);
+});
+
+/** Notebooks in the room, as devices sync them. */
+function notebooks(t: TestRoom, list: [string, 0 | 1][]) {
+  const store = new SyncStore(t.room.sql, t.room.transaction);
+  store.sync({ since: 0, events: [], changes: list.map(([id, deleted]) => ({ id, kind: "notebook", notebookId: id, parentId: "", data: {}, hlc: "1", deleted })) });
+}
+
+it("sweeps PDFs of deleted notebooks, stale pending uploads and never-synced notebooks only", async () => {
+  const { t, r2 } = setup();
+  new SyncStore(t.room.sql, t.room.transaction);
+  const now = Date.now(), ids: Record<string, string> = {};
+  for (const [notebookId, age] of [["live", 31], ["gone", 0], ["unsynced", 31], ["fresh", 0], ["pending", 0], ["stale", 2]] as const) {
+    t.setNow(now - age * 86_400_000);
+    ids[notebookId] = notebookId === "stale" || notebookId === "pending" ? (await create(t, { notebookId, size: 1000 })).id : await upload(t, pdfBytes(1000), notebookId);
+    if (notebookId !== "stale" && notebookId !== "pending") expect((await post(t, { action: "complete", id: ids[notebookId] })).status).toBe(200);
+  }
+  // Each create kicked a sweep too; with no notebooks yet and the stale upload made last, none matched.
+  await Promise.all(t.pending);
+  t.setNow(now);
+  notebooks(t, [["live", 0], ["gone", 1], ["fresh", 0], ["pending", 0]]);
+  const keys = Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([k, id]) => [k, (await row(t, id))!.key])));
+  r2.calls.length = 0;
+  const call = <T,>(op: string, args?: unknown) => t.op<T>("files", op, args);
+  expect(await sweepPdfs(r2 as unknown as R2Bucket, call)).toBe(3);
+  const left = t.room.sql.exec<{ notebook_id: string }>("select notebook_id from notebook_pdfs order by notebook_id").toArray();
+  expect(left.map(r => r.notebook_id)).toEqual(["fresh", "live", "pending"]);
+  expect(r2.calls.filter(c => c.startsWith("abort"))).toEqual([`abort ${keys.stale}`]);
+  expect(r2.calls.filter(c => c.startsWith("delete")).sort()).toEqual([keys.gone, keys.stale, keys.unsynced].map(k => `delete ${k}`).sort());
+  expect([...r2.objects.keys()].sort()).toEqual([keys.fresh, keys.live].sort());
+  expect(await sweepPdfs(r2 as unknown as R2Bucket, call)).toBe(0);
+});
+
+it("trusts missing notebooks only once the room has notebooks", async () => {
+  const { t } = setup();
+  new SyncStore(t.room.sql, t.room.transaction);
+  t.setNow(Date.now() - 40 * 86_400_000);
+  const id = await upload(t, pdfBytes(1000), "old");
+  await post(t, { action: "complete", id });
+  t.setNow(Date.now());
+  expect(await t.op("files", "unreachable", { limit: 20 })).toEqual([]);
+  notebooks(t, [["other", 0]]);
+  expect((await t.op<StoredPdf[]>("files", "unreachable", { limit: 20 })).map(r => r.id)).toEqual([id]);
+});
+
+it("sweeps after the response when the library asks", async () => {
+  const { t, r2 } = setup();
+  new SyncStore(t.room.sql, t.room.transaction);
+  const id = await upload(t, pdfBytes(1000), "book");
+  await post(t, { action: "complete", id });
+  notebooks(t, [["book", 1]]);
+  t.pending.length = 0;
+  expect(await (await post(t, { action: "sweep" })).json()).toEqual({ sweeping: true });
+  expect(t.pending).toHaveLength(1);
+  await Promise.all(t.pending);
+  expect(await row(t, id)).toBeNull();
+  expect(r2.objects.size).toBe(0);
+});
+
+it("imports finished PDFs from Postgres with a server token", async () => {
+  const { t, r2 } = setup();
+  const key = await pdfKey("pclk", "11111111-1111-4111-8111-111111111111");
+  const rows = [{ id: "11111111-1111-4111-8111-111111111111", notebookId: "book", key, name: "A.pdf", size: 1000, pageCount: 2, sha256: "b".repeat(64), createdAt: "2026-10-01T00:00:00.000Z" }];
+  const call = (auth?: string) => t.fetch("/api/pdfs/import", { method: "POST", headers: auth ? { authorization: auth } : {}, body: JSON.stringify({ rows }) });
+  expect((await call()).status).toBe(401);
+  // A session cookie is not a server token.
+  expect((await t.fetch("/api/pdfs/import", { method: "POST", as: "session", body: JSON.stringify({ rows }) })).status).toBe(401);
+  const token = await makeToken({ login: "pclk", exp: Date.now() + 60_000 }, t.env.SYNC_SECRET);
+  expect(await (await call(`Session ${token}`)).json()).toEqual({ imported: 1, ready: 1 });
+  expect(await (await call(`Session ${token}`)).json()).toEqual({ imported: 1, ready: 1 });
+  expect(await row(t, rows[0].id)).toMatchObject({ ready: true, key, createdAt: rows[0].createdAt });
+  await r2.put(key, pdfBytes(1000));
+  const { url } = await (await t.fetch(`/api/pdfs?id=${rows[0].id}`, { as: "session" })).json<{ url: string }>();
+  expect((await t.fetch(url)).status).toBe(200);
+});

@@ -8,8 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker",
-    "test:pencil": "vitest run tests/pencil-fixtures.test.ts tests/pencil-regression.test.ts tests/pencil-replay.test.ts"
+    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p worker/tsconfig.tests.json",
+    "test:pencil": "vitest run tests/pencil-fixtures.test.ts tests/pencil-regression.test.ts tests/pencil-replay.test.ts",
+    "build:static": "PADSYNC_STATIC=1 next build"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1170.0",
