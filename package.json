@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker",
+    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json",
     "test:pencil": "vitest run tests/pencil-fixtures.test.ts tests/pencil-regression.test.ts tests/pencil-replay.test.ts"
   },
   "dependencies": {

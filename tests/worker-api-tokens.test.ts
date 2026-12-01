@@ -13,10 +13,10 @@ it("creates a token shown once, lists it without the secret, and revokes it", as
   const t = testRoom();
   const created = await t.fetch("/api/tokens", { method: "POST", as: "session", body: JSON.stringify({ name: "Mac" }) });
   expect(created.status).toBe(201);
-  const { token, record } = await created.json();
+  const { token, record } = await created.json<{ token: string; record: { id: string } }>();
   expect(token).toMatch(/^psd_[A-Za-z0-9_-]{43}$/);
   expect(record).toMatchObject({ name: "Mac", hint: token.slice(4, 8), createdBy: "pclk", revokedAt: null });
-  const list = await (await t.fetch("/api/tokens", { as: "session" })).json();
+  const list = await (await t.fetch("/api/tokens", { as: "session" })).json<{ tokens: unknown[] }>();
   expect(JSON.stringify(list)).not.toContain(token);
   expect(list.tokens).toHaveLength(1);
   expect((await t.fetch(`/api/tokens/${record.id}`, { method: "DELETE", as: "session" })).status).toBe(204);
@@ -31,7 +31,7 @@ it("refuses a cross-origin state change and a bad name", async () => {
 
 it("verifies a device token by its hash and stops after revocation", async () => {
   const t = testRoom();
-  const { token, record } = await (await t.fetch("/api/tokens", { method: "POST", as: "session", body: JSON.stringify({ name: "Mac" }) })).json();
+  const { token, record } = await (await t.fetch("/api/tokens", { method: "POST", as: "session", body: JSON.stringify({ name: "Mac" }) })).json<{ token: string; record: { id: string } }>();
   const { hashToken } = await import("../worker/src/api/tokens");
   expect((await t.op<{ id: string } | null>("tokens", "verify", { hash: await hashToken(token) }))?.id).toBe(record.id);
   await t.fetch(`/api/tokens/${record.id}`, { method: "DELETE", as: "session" });
