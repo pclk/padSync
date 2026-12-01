@@ -61,25 +61,26 @@ Neon's current [storage setup](https://neon.com/docs/storage/get-started) and
 [S3 compatibility](https://neon.com/docs/storage/s3-compatibility) describe provisioning,
 credentials and supported operations. Use separate branch endpoints for previews.
 
-### Realtime sync (recommended)
+### Sync server (Cloudflare)
 
-Enable Neon Realtime on the same branch as `DATABASE_URL`, allowing the exact browser origins
-(e.g. `https://pad-sync.vercel.app` and `http://localhost:3000`). Set `NEON_REALTIME_URL` and
-`NEON_REALTIME_SECRET` in Vercel's environment variables and redeploy. Both variables are server-only;
-the authenticated `/api/sync/live` route gives the browser a short-lived, metadata-only capability.
-Never expose the secret under a `NEXT_PUBLIC_` name.
+Notebook sync runs in a Cloudflare Worker with one Durable Object per user, holding the notebooks in
+its own SQLite database (`worker/`). Each device keeps one WebSocket to it: a push goes up the
+socket, and the rows it wrote go straight down every other device's socket, so nobody polls. A
+device without a socket still uses `POST /api/sync`, which Vercel forwards to the same room.
 
-The browser connects directly to Neon over WebSockets. When entities change, it immediately runs
-the existing HTTP sync, retaining offline writes, pagination and conflict handling. While realtime
-is live, recovery polling is at least 30 seconds; during outages it uses your configured polling
-intervals. Hidden tabs disconnect from realtime and use their hidden polling interval if the
-browser keeps them running. Returning to a visible tab reconnects and reconciles missed changes.
-Settings → Sync timing displays the connection state and effective recovery interval.
+1. `cd worker && npm install`, then deploy with `cf deploy --secrets-file <file>`, where the file is
+   `{"SYNC_SECRET": "<random>"}`. The Worker serves `sync.siew.dev` (one level under the zone, so its
+   universal certificate covers it).
+2. In Vercel, set `SYNC_WORKER_URL=https://sync.siew.dev` and the same `SYNC_SECRET`, then redeploy.
+   Vercel issues two-minute socket tickets from `/api/sync/ticket` and signs its own calls into the
+   room with that secret; the session secret never leaves Vercel.
+3. To move notebooks from Postgres, run
+   `DATABASE_URL=… node worker/scripts/import-from-neon.mjs https://sync.siew.dev <file>` before step 2
+   and again right after. It keeps every row's seq, so no device downloads anything again, and checks
+   the room against Postgres.
 
-For local credentials, use `neon env pull --project-id <project-id> --branch <branch> --service realtime`.
-Use the same database branch for both services. Neon Realtime is beta and has its own service usage;
-it avoids holding a Vercel Function open for each idle browser connection. See
-[docs/sync-timing.md](docs/sync-timing.md) for behavior and validation.
+Without `SYNC_WORKER_URL`, `/api/sync` syncs through Postgres as before, with Neon Realtime hints
+(`NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`) waking it. See [docs/sync-timing.md](docs/sync-timing.md).
 
 Without `DATABASE_URL` the app still runs and stores everything on the device ("Local only").
 
@@ -144,9 +145,11 @@ Mac is off wait until the bridge comes back. Design: [docs/context-control-2026-
 ```
 iPad PWA ─┐                         ┌─ Mac browser (side panel, follow iPad)
           │  IndexedDB (Dexie): entities + event log, works offline
-          └──── POST /api/sync (push dirty, pull since cursor) ────┘
+          └──── WebSocket: push dirty, pull since cursor, ────────┘
+                 rows from other devices pushed straight down
                           │
-                Next.js on Vercel ── Neon Postgres (entities, events)
+      Cloudflare Worker (sync.siew.dev) ── Durable Object per user (SQLite: entities, events)
+      Next.js on Vercel ── Neon Postgres (chat, jobs, PDFs, prefs); socket tickets
 ```
 
 - **Entities** (`notebook`, `section`, `stroke`, `textbox`, `presence`) are small JSON docs stamped
@@ -163,7 +166,7 @@ iPad PWA ─┐                         ┌─ Mac browser (side panel, follow i
 - Canvas import: list courses and files, then pull lecture PDFs, slides and problem sheets.
 - PDF excerpt cropping with `pdf_crop` blocks (whole-page PDF notebooks are supported).
 - Remote MCP server (`/api/mcp`) so Claude Code / Codex can read the current section and import payloads.
-- Realtime ping (Ably / Neon Realtime) in place of the 2 s poll; timed tests; PDF export.
+- Timed tests; PDF export.
 
 ## Development
 
@@ -172,5 +175,5 @@ npm install
 npm run dev        # http://localhost:3000; reach it from the iPad via your Mac's LAN IP
 npm run build && npm run lint
 npm test           # vitest: tokens, auth scoping, job queue (PGlite), bridge lib + end-to-end
-npm run typecheck  # app + bridge
+npm run typecheck  # app + bridge + sync worker
 ```

@@ -10,6 +10,25 @@ enum Server {
         URL(string: path, relativeTo: baseURL)!.absoluteURL
     }
 
+    /// The sync Worker (worker/ in the repo; PADSYNC_SYNC_HOST in Config/Base.xcconfig).
+    static let syncHost: String = Bundle.main.object(forInfoDictionaryKey: "PadSyncSyncHost") as? String ?? "sync.siew.dev"
+
+    /// The socket to this user's sync room, with a two-minute ticket the server issues for the web
+    /// view's session (POST /api/sync/ticket; worker/src/auth.ts). Nil when signed out or offline.
+    @MainActor
+    static func syncSocketRequest() async -> URLRequest? {
+        var ticketRequest = await request("/api/sync/ticket")
+        ticketRequest.httpMethod = "POST"
+        ticketRequest.timeoutInterval = 10
+        guard let (data, res) = try? await URLSession.shared.data(for: ticketRequest),
+              (res as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["enabled"] as? Bool == true, let ticket = json["ticket"] as? String else { return nil }
+        var req = URLRequest(url: URL(string: "wss://\(syncHost)/ws")!)
+        req.setValue("padsync.v1, ticket.\(ticket)", forHTTPHeaderField: "Sec-WebSocket-Protocol")
+        return req
+    }
+
     static func isServer(_ url: URL) -> Bool {
         url.scheme == "https" && url.host == host
     }

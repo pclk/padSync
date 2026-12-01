@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { createRealtime, rawSql } from '@neon/realtime/server';
 import { requireLogin } from '@/server/guard';
 import { databaseUrl } from '@/server/db';
+import { syncWorkerUrl } from '@/server/sync-worker';
 
 // The app admits a single GitHub account and shares its notebooks across devices.
 // Only a metadata hint is sealed; notebook contents still require authenticated HTTP sync.
@@ -11,6 +12,8 @@ export async function POST(req: NextRequest) {
   const auth = requireLogin(req);
   if (auth instanceof Response) return auth;
   const headers = { 'Cache-Control': 'no-store' };
+  // Notebooks no longer change in Postgres once sync moved to its Worker, so a hint on them is dead.
+  if (syncWorkerUrl()) return Response.json({ enabled: false }, { headers });
   const url = process.env.NEON_REALTIME_URL;
   const secret = process.env.NEON_REALTIME_SECRET;
   if (!url || !secret) return Response.json({ enabled: false }, { headers });

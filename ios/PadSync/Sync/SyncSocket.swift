@@ -1,0 +1,263 @@
+import Foundation
+
+/// Rows another device pushed, as the sync room sends them: everything with a seq in (from, to].
+struct RoomRows: Sendable {
+    var from: Int64
+    var to: Int64
+    var changes: [Entity]
+}
+
+/// The socket under the sync socket: URLSession's, a fake in tests.
+@MainActor
+protocol RoomConnection: AnyObject {
+    var onText: (String) -> Void { get set }
+    var onClose: (String) -> Void { get set }
+    func open(_ request: URLRequest)
+    func send(_ text: String)
+    func close()
+}
+
+/// The socket to this user's sync room (worker/src/index.ts), a port of src/lib/sync-socket.ts.
+/// `request` sends one sync — the same body POST /api/sync takes — and returns the room's reply;
+/// `onRows` gets the rows other devices push. Open while the app is in the foreground.
+@MainActor
+final class SyncSocket {
+    enum Status: String, Sendable { case connecting, live, fallback, suspended }
+
+    struct Refused: Error { var status: Int }
+    struct Dropped: Error {}
+
+    private(set) var status: Status = .suspended
+    var onStatus: (Status) -> Void = { _ in }
+    var onRows: (RoomRows) -> Void = { _ in }
+
+    /// In the foreground. Turning it on connects; off closes the socket.
+    var active = false {
+        didSet {
+            guard active != oldValue else { return }
+            if active { connect() } else { suspend() }
+        }
+    }
+
+    var isLive: Bool { status == .live }
+
+    static let pingInterval: TimeInterval = 25
+    static let pongTimeout: TimeInterval = 10
+    static let requestTimeout: TimeInterval = 15
+    /// Each try asks the server for a ticket, so a long sign-out doesn't keep calling it.
+    static let ticketRetryMax: TimeInterval = 5 * 60
+
+    private let makeConnection: () -> RoomConnection
+    private let makeRequest: () async -> URLRequest?
+    private var connection: RoomConnection?
+    private var generation = 0
+    private var failures = 0
+    private var retry: Task<Void, Never>?
+    private var pinger: Task<Void, Never>?
+    private var pongDue: Task<Void, Never>?
+    private var nextId = 0
+    private var pending: [String: CheckedContinuation<Data, Error>] = [:]
+
+    init(makeConnection: @escaping () -> RoomConnection = { URLSessionRoomConnection() },
+         makeRequest: @escaping () async -> URLRequest? = { await Server.syncSocketRequest() }) {
+        self.makeConnection = makeConnection
+        self.makeRequest = makeRequest
+    }
+
+    /// Back online or signed in: reconnect now instead of waiting out the backoff.
+    func wake() {
+        guard active else { return }
+        failures = 0
+        if connection == nil { connect() }
+    }
+
+    /// The wait after `failures` failures: 1 s doubling to 30 s (before jitter).
+    nonisolated static func backoff(failures: Int) -> TimeInterval {
+        min(30, pow(2, Double(min(failures, 5))))
+    }
+
+    private func publish(_ next: Status) {
+        status = next
+        onStatus(next)
+    }
+
+    private func connect() {
+        guard active, connection == nil else { return }
+        retry?.cancel()
+        generation += 1
+        let current = generation
+        publish(.connecting)
+        Task {
+            guard let request = await makeRequest() else {
+                // Offline or signed out: try again later. Signing in or coming online wakes it sooner.
+                guard current == generation else { return }
+                publish(.fallback)
+                let delay = min(Self.ticketRetryMax, Self.backoff(failures: failures))
+                failures += 1
+                retry = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(delay))
+                    guard let self, !Task.isCancelled else { return }
+                    self.connect()
+                }
+                return
+            }
+            guard current == generation, active, connection == nil else { return }
+            let conn = makeConnection()
+            conn.onText = { [weak self] text in self?.received(text, generation: current) }
+            conn.onClose = { [weak self] reason in self?.lost(reason, generation: current) }
+            connection = conn
+            conn.open(request)
+        }
+    }
+
+    private func received(_ text: String, generation current: Int) {
+        guard current == generation else { return }
+        // The room only answers once the socket is open, so the first frame (usually the pong to the
+        // ping sent on open) proves it.
+        if status != .live { opened() }
+        if text == "pong" { pongDue?.cancel(); return }
+        guard let data = text.data(using: .utf8),
+              let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let kind = msg["t"] as? String else { return }
+        if kind == "rows" {
+            guard let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
+                  let changes = msg["changes"] as? [[String: Any]] else { return }
+            onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:))))
+        } else if kind == "sync", let id = msg["id"] as? String, let waiter = pending.removeValue(forKey: id) {
+            if let code = (msg["status"] as? NSNumber)?.intValue, code >= 400 {
+                waiter.resume(throwing: Refused(status: code))
+            } else {
+                waiter.resume(returning: data)
+            }
+        }
+    }
+
+    /// The socket is up: start the heartbeat. URLSession reports the open only through its
+    /// delegate, so `URLSessionRoomConnection` sends a ping at once and the pong (or any frame) lands here.
+    private func opened() {
+        failures = 0
+        publish(.live)
+        pinger?.cancel()
+        let current = generation
+        pinger = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Self.pingInterval))
+                guard let self, !Task.isCancelled, current == self.generation else { return }
+                self.connection?.send("ping")
+                self.pongDue?.cancel()
+                // A socket the network dropped silently still looks open; no pong means it's gone.
+                self.pongDue = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(Self.pongTimeout))
+                    guard let self, !Task.isCancelled, current == self.generation else { return }
+                    self.lost("no pong", generation: current)
+                }
+            }
+        }
+    }
+
+    private func teardown(_ next: Status) {
+        generation += 1
+        pinger?.cancel(); pongDue?.cancel(); retry?.cancel()
+        let old = connection
+        connection = nil
+        old?.onText = { _ in }
+        old?.onClose = { _ in }
+        old?.close()
+        for (_, waiter) in pending { waiter.resume(throwing: Dropped()) }
+        pending = [:]
+        publish(next)
+    }
+
+    private func lost(_ reason: String, generation current: Int) {
+        guard current == generation else { return }
+        teardown(.fallback)
+        guard active else { return }
+        let base = Self.backoff(failures: failures)
+        failures += 1
+        let delay = base / 2 + Double.random(in: 0...(base / 2))
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            self.connect()
+        }
+    }
+
+    private func suspend() {
+        teardown(.suspended)
+    }
+
+    /// One sync over the socket: the reply's JSON, or nil when the socket isn't live (use HTTP).
+    /// Throws `Refused` when the room rejected the batch, `Dropped` when the socket went away.
+    func request(_ body: [String: Any]) async throws -> Data? {
+        guard isLive, let connection else { return nil }
+        nextId += 1
+        let id = "r\(nextId)"
+        guard let frame = try? JSONSerialization.data(withJSONObject: ["t": "sync", "id": id, "body": body]),
+              let text = String(data: frame, encoding: .utf8) else { return nil }
+        let current = generation
+        let timeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.requestTimeout))
+            guard let self, !Task.isCancelled, let waiter = self.pending.removeValue(forKey: id) else { return }
+            waiter.resume(throwing: Dropped())
+            self.lost("request timeout", generation: current)
+        }
+        defer { timeout.cancel() }
+        return try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Data, Error>) in
+            pending[id] = waiter
+            connection.send(text)
+        }
+    }
+}
+
+/// URLSession's WebSocket.
+@MainActor
+final class URLSessionRoomConnection: RoomConnection {
+    var onText: (String) -> Void = { _ in }
+    var onClose: (String) -> Void = { _ in }
+    private var task: URLSessionWebSocketTask?
+
+    func open(_ request: URLRequest) {
+        let task = URLSession.shared.webSocketTask(with: request)
+        self.task = task
+        task.resume()
+        // The room answers "ping" with "pong" without waking: that reply is how the socket shows it's open.
+        send("ping")
+        receive(task)
+    }
+
+    private func receive(_ task: URLSessionWebSocketTask) {
+        task.receive { [weak self] result in
+            Task { @MainActor in
+                guard let self, self.task === task else { return }
+                switch result {
+                case .success(.string(let text)):
+                    self.onText(text)
+                    self.receive(task)
+                case .success:
+                    self.receive(task)
+                case .failure(let error):
+                    self.task = nil
+                    self.onClose(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    func send(_ text: String) {
+        guard let task else { return }
+        task.send(.string(text)) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor in
+                guard let self, self.task === task else { return }
+                self.task = nil
+                task.cancel(with: .goingAway, reason: nil)
+                self.onClose(error.localizedDescription)
+            }
+        }
+    }
+
+    func close() {
+        task?.cancel(with: .normalClosure, reason: nil)
+        task = nil
+    }
+}

@@ -1,0 +1,154 @@
+import { debugNow, recordSyncDebug } from "./sync-debug";
+import { NATIVE_COVER_EVENT, pageShown } from "./native";
+import type { RealtimeStatus } from "./sync-realtime";
+import type { Entity } from "./types";
+
+// The socket to this user's sync room (worker/src/index.ts). A sync request goes up it with the
+// same body POST /api/sync takes and comes back with the same response; when another device pushes,
+// the room sends its rows down here directly. Open only while the page shows: a hidden tab or a
+// web view under a native notebook catches up when it comes back.
+
+type Wire = Omit<Entity, "dirty">;
+export interface RowsMessage { from: number; to: number; changes: Wire[] }
+export interface SyncReply { changes: Wire[]; cursor: number; more: boolean }
+/** A failed request, with the HTTP-like status the room or ticket gave. */
+export class SocketSyncError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+type Ticket = { enabled: true; url: string; ticket: string } | { enabled: false };
+
+const PING_MS = 25_000;
+const PONG_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 15_000;
+
+export interface SyncSocket {
+  /** Null while the socket isn't open; the caller then uses HTTP. */
+  request(body: unknown): Promise<SyncReply> | null;
+  stop(): void;
+}
+
+export function startSyncSocket(handlers: {
+  onRows: (msg: RowsMessage) => void;
+  onStatus: (status: RealtimeStatus) => void;
+  /** The deployment still syncs through Postgres: run the old realtime instead. */
+  onDisabled: () => void;
+  onNeedsLogin: () => void;
+}): SyncSocket {
+  let stopped = false;
+  let ws: WebSocket | undefined;
+  let live = false;
+  let failures = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let ping: ReturnType<typeof setInterval> | undefined;
+  let pongDue: ReturnType<typeof setTimeout> | undefined;
+  let nextId = 0;
+  const pending = new Map<string, { resolve: (r: SyncReply) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  const active = () => !stopped && navigator.onLine && pageShown();
+
+  function failAll(reason: string) {
+    for (const [id, p] of pending) { clearTimeout(p.timer); p.reject(new SocketSyncError(0, reason)); pending.delete(id); }
+  }
+  function close(reason: string, status: RealtimeStatus) {
+    clearInterval(ping); clearTimeout(pongDue); clearTimeout(retry);
+    const old = ws;
+    ws = undefined; live = false;
+    if (old) { old.onclose = null; old.onmessage = null; old.onerror = null; try { old.close(1000, reason); } catch { /* already closed */ } }
+    failAll(reason);
+    handlers.onStatus(status);
+  }
+  function later(delayMs: number) {
+    clearTimeout(retry);
+    if (active()) retry = setTimeout(() => { void connect(); }, delayMs);
+  }
+  function lost(reason: string) {
+    if (stopped) return;
+    recordSyncDebug("realtime", "Sync socket lost", { reason });
+    close(reason, "fallback");
+    // 1 s doubling to 30 s, with jitter so the iPad and the Mac don't reconnect in step.
+    const base = Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5));
+    later(base / 2 + Math.random() * base / 2);
+  }
+
+  async function connect() {
+    if (stopped || ws) return;
+    if (!active()) { handlers.onStatus("suspended"); return; }
+    handlers.onStatus("connecting");
+    let ticket: Ticket;
+    const began = debugNow();
+    try {
+      const res = await fetch("/api/sync/ticket", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      recordSyncDebug("realtime", "Sync ticket response", { status: res.status, durationMs: debugNow() - began });
+      if (res.status === 401) { handlers.onNeedsLogin(); handlers.onStatus("fallback"); later(60_000); return; }
+      if (!res.ok) throw new Error(`ticket ${res.status}`);
+      ticket = await res.json();
+    } catch { lost("ticket unavailable"); return; }
+    if (stopped || ws) return;
+    if (!ticket.enabled) { handlers.onDisabled(); return; }
+
+    const socket = new WebSocket(ticket.url, ["padsync.v1", `ticket.${ticket.ticket}`]);
+    ws = socket;
+    socket.onopen = () => {
+      if (ws !== socket) return;
+      live = true; failures = 0;
+      handlers.onStatus("live");
+      ping = setInterval(() => {
+        if (ws !== socket) return;
+        socket.send("ping");
+        clearTimeout(pongDue);
+        // A socket the network dropped silently looks open; no pong means it's gone.
+        pongDue = setTimeout(() => lost("no pong"), PONG_TIMEOUT_MS);
+      }, PING_MS);
+    };
+    socket.onmessage = event => {
+      if (ws !== socket || typeof event.data !== "string") return;
+      if (event.data === "pong") { clearTimeout(pongDue); return; }
+      let msg: { t?: string; id?: string; status?: number; error?: unknown } & Partial<SyncReply & RowsMessage>;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.t === "rows") handlers.onRows(msg as RowsMessage);
+      else if (msg.t === "sync" && msg.id) {
+        const p = pending.get(msg.id);
+        if (!p) return;
+        pending.delete(msg.id); clearTimeout(p.timer);
+        if (msg.status && msg.status >= 400) p.reject(new SocketSyncError(msg.status, JSON.stringify(msg.error)));
+        else p.resolve({ changes: msg.changes ?? [], cursor: msg.cursor ?? 0, more: !!msg.more });
+      }
+    };
+    socket.onerror = () => { if (ws === socket) lost("socket error"); };
+    socket.onclose = event => { if (ws === socket) lost(`closed ${event.code}`); };
+  }
+
+  const wake = () => { failures = 0; clearTimeout(retry); void connect(); };
+  const suspend = () => { if (ws || live) recordSyncDebug("realtime", "Sync socket suspended", { visibility: document.visibilityState, online: navigator.onLine }); close("suspended", "suspended"); };
+  const visibility = () => { if (active()) wake(); else suspend(); };
+  window.addEventListener("online", wake);
+  window.addEventListener("offline", suspend);
+  window.addEventListener("pageshow", wake);
+  window.addEventListener("pagehide", suspend);
+  document.addEventListener("visibilitychange", visibility);
+  window.addEventListener(NATIVE_COVER_EVENT, visibility);
+  void connect();
+
+  return {
+    request(body) {
+      const socket = ws;
+      if (!live || !socket || socket.readyState !== WebSocket.OPEN) return null;
+      const id = `r${++nextId}`;
+      return new Promise<SyncReply>((resolve, reject) => {
+        const timer = setTimeout(() => { pending.delete(id); reject(new SocketSyncError(0, "timeout")); lost("request timeout"); }, REQUEST_TIMEOUT_MS);
+        pending.set(id, { resolve, reject, timer });
+        socket.send(JSON.stringify({ t: "sync", id, body }));
+      });
+    },
+    stop() {
+      stopped = true;
+      close("stopped", "suspended");
+      window.removeEventListener("online", wake);
+      window.removeEventListener("offline", suspend);
+      window.removeEventListener("pageshow", wake);
+      window.removeEventListener("pagehide", suspend);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener(NATIVE_COVER_EVENT, visibility);
+    },
+  };
+}

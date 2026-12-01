@@ -57,6 +57,26 @@ export function livePassDevice(pass: string | null): string | null {
   }
 }
 
+// The sync Worker (worker/) shares SYNC_SECRET with this server, never SESSION_SECRET, so it can't
+// mint sign-ins. Two kinds of token, each only valid as itself (worker/src/auth.ts):
+// - a ticket ({ws, exp}, two minutes): a device opens its socket with one. The Worker is another
+//   origin and never sees the HttpOnly session cookie, so the browser and the iPad fetch tickets here.
+// - a server token ({login, exp}): this server calling in for the user (the /api/sync proxy, the PDF sweep).
+const SYNC_TICKET_MS = 2 * 60_000;
+
+function syncToken(body: Record<string, unknown>) {
+  const payload = Buffer.from(JSON.stringify(body)).toString("base64url");
+  return `${payload}.${createHmac("sha256", process.env.SYNC_SECRET ?? "").update(payload).digest("base64url")}`;
+}
+
+export function createSyncTicket(login: string) {
+  return syncToken({ ws: login.toLowerCase(), exp: Date.now() + SYNC_TICKET_MS });
+}
+
+export function createSyncServerToken(login: string) {
+  return syncToken({ login: login.toLowerCase(), exp: Date.now() + SYNC_TICKET_MS });
+}
+
 export function sessionLogin(req: NextRequest): string | null {
   if (!authConfigured()) return null;
   const raw = req.cookies.get(SESSION_COOKIE)?.value;

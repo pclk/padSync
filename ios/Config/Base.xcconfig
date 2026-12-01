@@ -4,6 +4,10 @@
 // The deployment the app talks to. HTTPS only.
 PADSYNC_HOST = p.siew.dev
 
+// The sync server (worker/ in the repo): one WebSocket per device. One level under siew.dev, so
+// the zone's universal certificate covers it.
+PADSYNC_SYNC_HOST = sync.siew.dev
+
 // A free Apple ID can't register an id someone else already has, so keep this unique.
 PADSYNC_BUNDLE_ID = com.weiheng.padsync
 

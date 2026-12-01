@@ -39,6 +39,8 @@
 	<string>$(PADSYNC_APP_GROUP)</string>
 	<key>PadSyncHost</key>
 	<string>$(PADSYNC_HOST)</string>
+	<key>PadSyncSyncHost</key>
+	<string>$(PADSYNC_SYNC_HOST)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -56,6 +58,7 @@
 	<key>WKAppBoundDomains</key>
 	<array>
 		<string>$(PADSYNC_HOST)</string>
+		<string>$(PADSYNC_SYNC_HOST)</string>
 		<string>github.com</string>
 	</array>
 </dict>

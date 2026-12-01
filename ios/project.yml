@@ -53,6 +53,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         PadSyncHost: $(PADSYNC_HOST)
+        PadSyncSyncHost: $(PADSYNC_SYNC_HOST)
         PadSyncAppGroup: $(PADSYNC_APP_GROUP)
         # padsync://notebook/<id>, from the widget.
         CFBundleURLTypes:
@@ -60,9 +61,11 @@ targets:
             CFBundleURLSchemes:
               - padsync
         # Lets the web app's service worker run, so the web screens open offline. Navigation is
-        # limited to these domains; github.com is the sign-in page.
+        # limited to these domains; github.com is the sign-in page, and the web screens open their sync
+        # socket to the sync host.
         WKAppBoundDomains:
           - $(PADSYNC_HOST)
+          - $(PADSYNC_SYNC_HOST)
           - github.com
         UILaunchScreen: {}
         # All four, and no UIRequiresFullScreen, so Split View and Stage Manager can size the window.

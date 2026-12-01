@@ -1,0 +1,72 @@
+// Tokens Vercel signs (src/server/auth.ts): base64url(JSON).hmac-sha256, keyed by SYNC_SECRET, a
+// secret only Vercel and this Worker hold (not the session secret, so this can't mint sign-ins).
+// Two kinds are accepted, never interchangeably:
+// - a server token ({login, exp}), sent as `Authorization: Session …`: Vercel calling in for the
+//   user (the /api/sync proxy, the PDF sweep);
+// - a ticket ({ws, exp}): a device fetches one from /api/sync/ticket with its session cookie and
+//   offers it as a WebSocket subprotocol when it opens its socket. Both live for two minutes.
+
+export type TokenKind = "session" | "ticket";
+
+const enc = new TextEncoder();
+let cached: { secret: string; key: Promise<CryptoKey> } | undefined;
+function hmacKey(secret: string) {
+  if (cached?.secret !== secret) cached = { secret, key: crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) };
+  return cached.key;
+}
+
+export function base64url(bytes: Uint8Array) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64url(s: string) {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+
+export async function sign(payload: string, secret: string) {
+  return base64url(new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(payload))));
+}
+
+function equal(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** The login a token was issued to, or null when it is forged, expired, the wrong kind or not the
+ * allowed user. */
+export async function tokenLogin(token: string | null | undefined, kind: TokenKind, secret: string, allowed: string, now = Date.now()): Promise<string | null> {
+  if (!token || !secret) return null;
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig || !equal(sig, await sign(payload, secret))) return null;
+  try {
+    const body = JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as { login?: unknown; ws?: unknown; exp?: unknown };
+    const login = kind === "session" ? body.login : body.ws;
+    if (kind === "session" && body.ws !== undefined) return null;
+    return typeof login === "string" && typeof body.exp === "number" && body.exp > now && login.toLowerCase() === allowed.toLowerCase() ? login.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function makeToken(body: Record<string, unknown>, secret: string) {
+  const payload = base64url(enc.encode(JSON.stringify(body)));
+  return `${payload}.${await sign(payload, secret)}`;
+}
+
+/** The subprotocol every padSync socket speaks; a browser also offers `ticket.<token>`. */
+export const PROTOCOL = "padsync.v1";
+export const TICKET_PREFIX = "ticket.";
+
+export function offeredTicket(header: string | null) {
+  return header?.split(",").map(s => s.trim()).find(s => s.startsWith(TICKET_PREFIX))?.slice(TICKET_PREFIX.length) ?? null;
+}
+
+export function sessionHeader(header: string | null) {
+  const m = /^Session\s+(\S+)$/i.exec(header ?? "");
+  return m ? m[1] : null;
+}

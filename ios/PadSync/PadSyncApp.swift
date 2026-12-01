@@ -29,13 +29,13 @@ final class AppModel {
             }
             sync.active = openNotebook != nil
             if openNotebook != nil { sync.wake(reason: "notebook opened") }
-            updateRealtime()
+            updateSocket()
         }
     }
 
     let database: AppDatabase
     let sync: SyncEngine
-    @ObservationIgnored private let realtime = Realtime()
+    @ObservationIgnored private let socket = SyncSocket()
     @ObservationIgnored private var foreground = true
     @ObservationIgnored private var backgroundedAt: Date?
     @ObservationIgnored private let cookieWatcher = CookieWatcher()
@@ -49,12 +49,13 @@ final class AppModel {
             database = try! AppDatabase.inMemory()
         }
         sync = SyncEngine(db: database)
-        realtime.onNotify = { [sync] seq in sync.notified(seq: seq) }
-        realtime.onStatus = { [sync] status in sync.realtimeLive = status == .live }
-        sync.onWake = { [realtime] reason in if reason == "online" { realtime.wake() } }
-        cookieWatcher.onSessionChange = { [sync, realtime] in
+        sync.socket = socket
+        socket.onRows = { [sync] rows in Task { await sync.applyRows(rows) } }
+        socket.onStatus = { [sync] status in sync.socketLive = status == .live }
+        sync.onWake = { [socket] reason in if reason == "online" { socket.wake() } }
+        cookieWatcher.onSessionChange = { [sync, socket] in
             sync.wake(reason: "signed in")
-            realtime.wake()
+            socket.wake()
         }
         sync.start()
         #if DEBUG
@@ -62,7 +63,7 @@ final class AppModel {
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { openNotebook = NotebookRoute(id: args[i + 1]) }
         #endif
-        updateRealtime()
+        updateSocket()
         // Unit tests run inside the app: keep them on the web screens.
         if openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             openLatestNotebook(since: .now)
@@ -124,16 +125,17 @@ final class AppModel {
         return [.offline, .needsLogin, .localOnly, .error].contains(sync.status)
     }
 
-    /// Realtime runs only while a notebook shows: the web screens run their own.
-    private func updateRealtime() {
-        realtime.active = foreground && openNotebook != nil
+    /// The sync socket stays open in the foreground, so other devices' ink lands as it's written.
+    /// Unit tests run inside the app and must not reach the real server.
+    private func updateSocket() {
+        socket.active = foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .active:
             foreground = true
-            updateRealtime()
+            updateSocket()
             sync.wake(reason: "foreground")
             if checkInbox() {
                 // Shared PDFs: the library imports them.
@@ -146,13 +148,14 @@ final class AppModel {
             foreground = false
             backgroundedAt = .now
             publishRecent()
-            updateRealtime()
-            // Push what's left before iOS suspends the app.
-            // The request times out after 15 s, inside the ~30 s iOS allows.
+            // Push what's left before iOS suspends the app, over the socket while it's still open
+            // (HTTP if it isn't), then close it. The request times out after 15 s, inside the ~30 s
+            // iOS allows.
             let app = UIApplication.shared
             let task = app.beginBackgroundTask(expirationHandler: nil)
             Task {
                 _ = try? await sync.syncOnce()
+                if !foreground { updateSocket() }
                 app.endBackgroundTask(task)
             }
         default:

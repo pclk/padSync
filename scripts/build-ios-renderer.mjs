@@ -1,7 +1,6 @@
 // Builds the iPad app's bundled block renderer (ios/renderer) into ios/PadSync/Renderer: the
 // web's own section components, Tailwind CSS, KaTeX and highlight.js styles, no server needed.
-// It also bundles ios/realtime (the Neon realtime client for live sync notifications).
-// Run after changing SectionContent.tsx, StudyBlocks.tsx, markdown.ts, globals.css or ios/realtime:
+// Run after changing SectionContent.tsx, StudyBlocks.tsx, markdown.ts or globals.css:
 //   node scripts/build-ios-renderer.mjs
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -26,18 +25,6 @@ await build({
     emptyOutDir: false,
     copyPublicDir: false,
     lib: { entry: path.join(root, "ios/renderer/main.tsx"), formats: ["iife"], name: "padsyncRenderer", fileName: () => "renderer.js" },
-  },
-});
-
-await build({
-  root,
-  configFile: false,
-  logLevel: "warn",
-  build: {
-    outDir: out,
-    emptyOutDir: false,
-    copyPublicDir: false,
-    lib: { entry: path.join(root, "ios/realtime/main.ts"), formats: ["iife"], name: "padsyncRealtimeBundle", fileName: () => "realtime.js" },
   },
 });
 

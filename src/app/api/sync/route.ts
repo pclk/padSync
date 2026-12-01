@@ -1,8 +1,9 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/server/guard";
+import { requireLogin, requireSession } from "@/server/guard";
 import { syncServerTiming } from "@/server/sync-timing";
 import { sweepPdfsLater } from "@/server/pdf-storage";
+import { callSyncWorker, syncWorkerUrl } from "@/server/sync-worker";
 
 // One endpoint does push and pull. Writes are last-writer-wins per entity on the hlc; every
 // accepted write takes a new seq, and clients pull "everything after my cursor".
@@ -62,7 +63,21 @@ interface Row {
   total?: string;
 }
 
+/** With the sync Worker configured, this only forwards: a client with no socket (an old build, a
+ * blocked WebSocket) still lands in the same room as everyone else, so there is one seq order. */
+async function forward(req: NextRequest) {
+  const auth = requireLogin(req);
+  if (auth instanceof Response) return auth;
+  try {
+    const res = await callSyncWorker("/sync", auth.login, await req.text());
+    return new Response(res.body, { status: res.status, headers: { "content-type": "application/json", "Cache-Control": "no-store" } });
+  } catch {
+    return Response.json({ error: "sync server unreachable" }, { status: 502 });
+  }
+}
+
 export async function POST(req: NextRequest) {
+  if (syncWorkerUrl()) return forward(req);
   const timing = syncServerTiming(req.headers.get("x-padsync-debug") === "1");
   const auth = await requireSession(req);
   timing.mark("auth");

@@ -32,8 +32,9 @@ struct HTTPTransport: SyncTransport {
 }
 
 /// Offline-first sync, a port of src/lib/sync.ts. Local writes land in SQLite marked dirty; this
-/// pushes them (after a short delay) and pulls everything the server has seen since our cursor,
-/// in one POST /api/sync per round trip.
+/// pushes them (after a short delay) and pulls everything the server has seen since our cursor, in
+/// one round trip: over the socket to the sync room when it's open (SyncSocket), else POST /api/sync.
+/// The room also sends other devices' rows down the socket (`applyRows`), so polling is a safety net.
 @MainActor @Observable
 final class SyncEngine {
     enum Status: String, Sendable {
@@ -50,12 +51,19 @@ final class SyncEngine {
         didSet { if active != oldValue, started { schedule(after: pollDelay, reason: "activity") } }
     }
 
-    /// While realtime notifications are live they wake sync, and polling only recovers missed ones.
-    var realtimeLive = false {
-        didSet { if oldValue, !realtimeLive, started { schedule(after: pollDelay, reason: "realtime lost") } }
+    /// While the socket is live it delivers every change, and polling only guards against a bug.
+    var socketLive = false {
+        didSet {
+            guard started, socketLive != oldValue else { return }
+            // A fresh socket catches up at once: rows sent while it was closed were not delivered.
+            if socketLive { requestSync(after: 0, reason: "socket open") } else { schedule(after: pollDelay, reason: "socket lost") }
+        }
     }
 
-    /// Called on every wake, so realtime can reconnect when the network comes back.
+    /// The sync room's socket; requests go over it while it's live.
+    @ObservationIgnored var socket: SyncSocket?
+
+    /// Called on every wake, so the socket can reconnect when the network comes back.
     @ObservationIgnored var onWake: (String) -> Void = { _ in }
 
     /// True while the Pencil is down; a sync waits (at most 3 s) for the stroke to end.
@@ -72,16 +80,10 @@ final class SyncEngine {
     @ObservationIgnored private var retryAt = Date.distantPast
     @ObservationIgnored private var inkHeldSince: Date?
     @ObservationIgnored private var configCheckedAt = Date.distantPast
-    /// The server cursor after the last applied pull, and the newest seq a notification announced
-    /// while a request was in flight. Every push echoes back as a notification; its own response
-    /// already moved the cursor past it, so fetching again would only bring back nothing.
-    @ObservationIgnored private var syncedCursor: Int64 = -1
-    /// The last local edit, request or incoming change. Every poll reaches Postgres, and anything more
-    /// often than every 5 minutes keeps Neon from scaling to zero, so polls slow down once it's old.
+    /// The last local edit, request or incoming change. Polls slow down once it's old.
     @ObservationIgnored private var activeAt = Date.now
     static let idleAfter: TimeInterval = 5 * 60
     static let idlePoll: TimeInterval = 10 * 60
-    @ObservationIgnored private var notifiedSeq: Int64 = 0
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
 
     static let entityBatch = 100 // strokes are a few KB; stay under Vercel's 4.5 MB body limit
@@ -125,27 +127,18 @@ final class SyncEngine {
         requestSync(after: 0, reason: reason)
     }
 
-    /// A realtime notification, with the newest seq it announced when the hint carried one.
-    func notified(seq: Int64?) {
-        if let seq, seq <= syncedCursor { return }
-        // The request in flight may be the push that caused it; decide once its response is in.
-        if let seq, running { notifiedSeq = max(notifiedSeq, seq); return }
-        requestSync(after: 0, reason: "realtime notification")
-    }
-
     /// A local edit (default delay: the send delay) or an explicit request.
     func requestSync(after delay: TimeInterval? = nil, reason: String = "local edit") {
         activeAt = .now
         schedule(after: delay ?? Double(config.debounceMs) / 1000, reason: reason)
     }
 
-    /// The poll while realtime is live: 5 s with a notebook open (Neon can drop a notification while
-    /// looking live; FOLLOW_RECOVERY_MS in sync.ts), 30 s otherwise (REALTIME_RECOVERY_MS).
-    static let realtimeRecovery: (active: TimeInterval, hidden: TimeInterval) = (5, 30)
+    /// The poll while the socket is live (SOCKET_POLL_MS in sync.ts): it costs one socket message.
+    static let socketPoll: TimeInterval = 10 * 60
 
     var pollDelay: TimeInterval {
         let configured = Double(active ? config.visiblePollMs : config.hiddenPollMs) / 1000
-        let delay = realtimeLive ? max(active ? Self.realtimeRecovery.active : Self.realtimeRecovery.hidden, configured) : configured
+        let delay = socketLive ? max(Self.socketPoll, configured) : configured
         return Date.now.timeIntervalSince(activeAt) > Self.idleAfter ? max(delay, Self.idlePoll) : delay
     }
 
@@ -191,9 +184,8 @@ final class SyncEngine {
             let backoff = Double(config.retryBaseMs) / 1000 * pow(2, Double(min(failures - 1, 16)))
             retryAt = Date.now.addingTimeInterval(min(60, backoff))
         }
-        let pending = again || notifiedSeq > syncedCursor
+        let pending = again
         again = false
-        notifiedSeq = 0
         if pending {
             schedule(after: 0, reason: "follow-up")
         } else {
@@ -220,18 +212,30 @@ final class SyncEngine {
             return used <= Self.pushBytes || e.id == batch.entities.first?.id
         })
         if status != .synced || !batch.isEmpty { status = .syncing }
-        let body = try JSONSerialization.data(withJSONObject: [
+        let request: [String: Any] = [
             "since": batch.since,
             "changes": batch.entities.map(\.wire),
             "events": batch.events.map(\.wire),
-        ] as [String: Any])
+        ]
 
-        let data: Data, code: Int
+        var data = Data(), code = 0
         do {
-            (data, code) = try await transport.send("POST", "/api/sync", body: body)
-        } catch {
-            status = .offline
+            if let reply = try await socket?.request(request) { (data, code) = (reply, 200) }
+        } catch is SyncSocket.Refused {
+            // The room refused the batch itself: sending it again over HTTP would be refused too.
+            status = .error
             return false
+        } catch {
+            // The socket dropped mid-request; HTTP below finishes this round.
+        }
+        if code == 0 {
+            do {
+                let body = try JSONSerialization.data(withJSONObject: request)
+                (data, code) = try await transport.send("POST", "/api/sync", body: body)
+            } catch {
+                status = .offline
+                return false
+            }
         }
         switch code {
         case 200..<300: break
@@ -250,10 +254,26 @@ final class SyncEngine {
         let db = db
         let sent = batch
         _ = try await Task.detached { try db.applySync(sent: sent, changes: remote, cursor: cursor) }.value
-        syncedCursor = cursor
         if !remote.isEmpty { activeAt = .now }
         status = .synced
         lastSyncedAt = .now
         return (json["more"] as? Bool ?? false) || read == Self.entityBatch || batch.entities.count < read || batch.events.count == Self.eventBatch
+    }
+
+    /// Another device's push, sent down the socket. Applied only when it continues straight on
+    /// from our cursor; after a gap, a normal sync fetches what's missing instead.
+    func applyRows(_ rows: RoomRows) async {
+        let db = db
+        do {
+            let result = try await Task.detached { try db.applyRows(from: rows.from, to: rows.to, changes: rows.changes) }.value
+            switch result {
+            case .gap: requestSync(after: 0, reason: "socket gap")
+            case .applied(let applied):
+                if !applied.isEmpty { activeAt = .now; lastSyncedAt = .now }
+            case .stale: break
+            }
+        } catch {
+            requestSync(after: 0, reason: "socket rows failed to apply")
+        }
     }
 }

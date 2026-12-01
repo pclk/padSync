@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FAST_SYNC_CONFIG, replaySyncRequests } from '@/lib/sync-policy';
+// These cover the Postgres-realtime path: the deployment says the sync socket is off.
+vi.mock('@/lib/sync-socket', () => ({ SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onDisabled: () => void }) => { h.onDisabled(); return { request: () => null, stop: () => {} }; } }));
 const realtime = vi.hoisted(() => ({ notify: undefined as ((seq?: number) => void) | undefined, status: undefined as ((status: 'live' | 'fallback') => void) | undefined }));
 vi.mock('@/lib/sync-realtime', () => ({ startRealtime: (notify: (seq?: number) => void, status: (status: 'live' | 'fallback') => void) => {
  realtime.notify = notify; realtime.status = status; return () => {};

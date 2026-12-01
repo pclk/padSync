@@ -1,0 +1,121 @@
+import { DurableObject } from "cloudflare:workers";
+import { offeredTicket, PROTOCOL, sessionHeader, tokenLogin } from "./auth";
+import { parseImport, parseSync, SyncStore, type Broadcast, type Sql } from "./core";
+
+// padSync's sync server. Each user's notes live in one Durable Object (SyncRoom) with its own SQLite
+// database. Devices keep a WebSocket open to it: a push goes up the socket, and the rows it wrote go
+// straight down every other socket, so nobody polls. POST /sync is the same exchange over HTTP, for
+// Vercel's /api/sync proxy, which a device without a socket uses.
+//
+// Wire messages, as JSON text:
+//   client → room  {t: "sync", id, body}        body as POST /api/sync always took: {since, changes, events}
+//   room → client  {t: "sync", id, ...result}   {changes, cursor, more}, or {error, status}
+//   room → client  {t: "rows", from, to, changes}  everything in (from, to], after another device's push
+// "ping" is answered "pong" by the runtime without waking the room.
+
+interface Env {
+  SYNC: DurableObjectNamespace<SyncRoom>;
+  SYNC_SECRET: string;
+  ALLOWED_GITHUB_LOGIN?: string;
+  /** Comma-separated origins whose pages may open a socket, besides the production one. */
+  ALLOWED_ORIGINS?: string;
+}
+
+const PRODUCTION_ORIGIN = "https://p.siew.dev";
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+function allowedOrigin(env: Env, origin: string | null) {
+  // Native clients send no Origin. A page on any other site must not ride the user's ticket.
+  if (!origin) return true;
+  return [PRODUCTION_ORIGIN, ...(env.ALLOWED_ORIGINS ?? "").split(",").map(s => s.trim()).filter(Boolean)].includes(origin);
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    if (url.pathname === "/health") return json({ ok: true });
+    if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);
+
+    const allowed = env.ALLOWED_GITHUB_LOGIN ?? "pclk";
+    const upgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
+    const login = (await tokenLogin(sessionHeader(req.headers.get("authorization")), "session", env.SYNC_SECRET, allowed))
+      ?? (upgrade ? await tokenLogin(offeredTicket(req.headers.get("sec-websocket-protocol")), "ticket", env.SYNC_SECRET, allowed) : null);
+    if (!login) return json({ error: "unauthorized" }, 401);
+
+    const route = `${req.method} ${url.pathname}`;
+    const known = upgrade ? url.pathname === "/ws" : ["POST /sync", "POST /admin/import", "GET /admin/verify", "POST /internal/notebooks"].includes(route);
+    if (!known) return json({ error: "not found" }, 404);
+    // One room per user, placed in Asia-Pacific when it is first created (the devices are in Singapore).
+    const room = env.SYNC.get(env.SYNC.idFromName(login), { locationHint: "apac" });
+    return room.fetch(req);
+  },
+} satisfies ExportedHandler<Env>;
+
+export class SyncRoom extends DurableObject<Env> {
+  private store: SyncStore;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.store = new SyncStore(ctx.storage.sql as unknown as Sql, fn => ctx.storage.transactionSync(fn));
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      const [client, server] = Object.values(new WebSocketPair());
+      // Hibernation: the room can be evicted between messages while sockets stay open.
+      this.ctx.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
+    }
+    const body = await req.json().catch(() => null);
+    switch (url.pathname) {
+      case "/sync": {
+        const parsed = parseSync(body);
+        if (!parsed.success) return json({ error: parsed.error.issues.slice(0, 5) }, 400);
+        const { result, broadcast } = this.store.sync(parsed.data);
+        this.broadcast(broadcast);
+        return json(result);
+      }
+      case "/admin/import": {
+        const parsed = parseImport(body);
+        if (!parsed.success) return json({ error: parsed.error.issues.slice(0, 5) }, 400);
+        return json(this.store.importRows(parsed.data));
+      }
+      case "/admin/verify":
+        return json(await this.store.verify());
+      case "/internal/notebooks": {
+        const ids = (body as { ids?: unknown } | null)?.ids;
+        if (!Array.isArray(ids) || ids.length > 1000 || !ids.every(i => typeof i === "string")) return json({ error: "ids must be up to 1000 strings" }, 400);
+        return json(this.store.notebooks(ids as string[]));
+      }
+    }
+    return json({ error: "not found" }, 404);
+  }
+
+  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (typeof message !== "string") return;
+    let msg: { t?: unknown; id?: unknown; body?: unknown };
+    try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
+    if (msg.t !== "sync") return;
+    const parsed = parseSync(msg.body);
+    if (!parsed.success) return ws.send(JSON.stringify({ t: "sync", id: msg.id, status: 400, error: parsed.error.issues.slice(0, 5) }));
+    const { result, broadcast } = this.store.sync(parsed.data);
+    // The reply goes first: the pusher must see its own cursor move before anything after it.
+    ws.send(JSON.stringify({ t: "sync", id: msg.id, ...result }));
+    this.broadcast(broadcast, ws);
+  }
+
+  webSocketClose(ws: WebSocket, code: number) {
+    try { ws.close(code === 1005 ? 1000 : code); } catch { /* already closed */ }
+  }
+
+  private broadcast(b: Broadcast | null, except?: WebSocket) {
+    if (!b) return;
+    const frame = JSON.stringify({ t: "rows", ...b });
+    for (const ws of this.ctx.getWebSockets()) {
+      if (ws === except) continue;
+      try { ws.send(frame); } catch { /* a closing socket catches up when it reconnects */ }
+    }
+  }
+}

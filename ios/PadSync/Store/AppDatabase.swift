@@ -165,8 +165,34 @@ final class AppDatabase: Sendable {
                 try remote.save(db)
                 applied.append(remote)
             }
-            try Self.setMeta(db, "cursor", .int(cursor))
+            // Rows the room sent while this request was out may have moved the cursor past this
+            // reply's. Both only ever cover everything up to themselves, so keep the larger.
+            let stored = try Self.meta(db, "cursor")?.int ?? 0
+            try Self.setMeta(db, "cursor", .int(max(stored, cursor)))
             return applied
+        }
+    }
+
+    enum RowsResult: Sendable { case applied([Entity]), stale, gap }
+
+    /// Rows another device pushed, everything in (from, to]: stored where newer than ours, and the
+    /// cursor moved to `to`, only when they continue straight on from the cursor.
+    func applyRows(from: Int64, to: Int64, changes: [Entity]) throws -> RowsResult {
+        try writer.write { db in
+            let cursor = try Self.meta(db, "cursor")?.int ?? 0
+            if to <= cursor { return .stale }
+            if from > cursor { return .gap }
+            var applied: [Entity] = []
+            for var remote in changes {
+                hlc.observe(remote.hlc)
+                let local = try String.fetchOne(db, sql: "SELECT hlc FROM entity WHERE id = ?", arguments: [remote.id])
+                guard local.map({ HLC.isNewer(remote.hlc, than: $0) }) ?? true else { continue }
+                remote.dirty = false
+                try remote.save(db)
+                applied.append(remote)
+            }
+            try Self.setMeta(db, "cursor", .int(to))
+            return .applied(applied)
         }
     }
 

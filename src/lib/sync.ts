@@ -2,6 +2,7 @@ import { emitActivity, hlcDevice, isInking, onInkEnd, type ActivityKind } from "
 import { deviceId } from "./db";
 import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming, recordRemoteApplied, recordSyncDebug, syncDebugEnabled, updateSyncDebugRequest } from "./sync-debug";
 import { startRealtime, type RealtimeStatus } from "./sync-realtime";
+import { SocketSyncError, startSyncSocket, type RowsMessage, type SyncSocket } from "./sync-socket";
 import { NATIVE_COVER_EVENT, pageShown } from "./native";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
@@ -9,14 +10,19 @@ import { hlcObserve } from "./hlc";
 import type { Entity } from "./types";
 
 // Offline-first sync. Local writes land in IndexedDB marked dirty; this engine pushes them
-// (debounced) and pulls everything the server has seen since our cursor. The same POST does
-// both, so one round trip per tick. Realtime metadata notifications wake this same
-// engine, with HTTP polling retained for recovery.
+// (debounced) and pulls everything the server has seen since our cursor. The same request does
+// both, so one round trip per tick. It goes over the socket to the sync room (sync-socket.ts),
+// which also sends other devices' rows straight down, so polling is only a rare safety net.
+// Without a socket (offline at first, or blocked) the request goes over HTTP instead.
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "local-only" | "needs-login" | "error";
 
 let realtimeStatus: RealtimeStatus = 'connecting';
 let stopRealtime: (() => void) | undefined;
+let socket: SyncSocket | undefined;
+// The room delivers every row in order and a gap is noticed (applyRows), so with the socket live a
+// poll only guards against a bug; it costs a socket message, not a function call.
+const SOCKET_POLL_MS = 10 * 60_000;
 let stopWakeListeners: (() => void) | undefined;
 const REALTIME_RECOVERY_MS = 30000;
 // A device following the iPad can't wait half a minute when a notification goes missing (Neon resets
@@ -31,7 +37,8 @@ const IDLE_POLL_MS = 10 * 60_000;
 let activeAt = Date.now();
 function pollDelay() {
   const configured = typeof document === 'undefined' || pageShown() ? config.visiblePollMs : config.hiddenPollMs;
-  const delay = realtimeStatus === 'live' ? Math.max(following ? FOLLOW_RECOVERY_MS : REALTIME_RECOVERY_MS, configured) : configured;
+  const recovery = socket ? SOCKET_POLL_MS : following ? FOLLOW_RECOVERY_MS : REALTIME_RECOVERY_MS;
+  const delay = realtimeStatus === 'live' ? Math.max(recovery, configured) : configured;
   return Date.now() - activeAt > IDLE_AFTER_MS ? Math.max(delay, IDLE_POLL_MS) : delay;
 }
 /** Set while this device is following the iPad's place in an open notebook. */
@@ -174,12 +181,24 @@ export function retrySyncNow() {
 export function startSync() {
   if (started || typeof window === "undefined") return;
   started = true;
-  stopRealtime = startRealtime(notified, next => {
+  const realtimeChanged = (next: RealtimeStatus) => {
     const wasLive = realtimeStatus === 'live';
     realtimeStatus = next;
     recordSyncDebug("realtime", "Realtime state", { state: next, visibility: document.visibilityState });
+    // A fresh socket catches up at once: rows sent while it was closed were not delivered.
+    if (socket && !wasLive && next === 'live') requestSync(0, "socket open");
     if (wasLive && next !== 'live') schedule(pollDelay());
     listeners.forEach(listener => listener());
+  };
+  socket = startSyncSocket({
+    onRows: msg => { void applyRows(msg); },
+    onStatus: realtimeChanged,
+    onNeedsLogin: () => setStatus("needs-login"),
+    // This deployment still syncs through Postgres. Deferred, so `socket` is assigned first.
+    onDisabled: () => queueMicrotask(() => {
+      socket?.stop(); socket = undefined;
+      if (started && !stopRealtime) stopRealtime = startRealtime(notified, realtimeChanged);
+    }),
   });
   const wake = () => { retryAt = 0; configCheckedAt = -Infinity; requestSync(0, "online / visible wake"); };
   const stateChanged = () => recordSyncDebug('browser', 'Browser state changed', { visibility: document.visibilityState, online: navigator.onLine, focused: document.hasFocus?.() ?? false });
@@ -295,58 +314,73 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     updateSyncDebugRequest(trace, { readMs: debugNow() - phaseStart, pushed: dirty.length, events: events.length, since, phase: 'Encode request' });
     if (status !== "synced" || dirty.length || events.length) setStatus("syncing");
     phaseStart = debugNow();
-    const payload = JSON.stringify({
+    const request = {
       since, changes: dirty.map(e => ({ ...e, dirty: undefined })),
       events: events.map(e => ({ ...e, synced: undefined })),
-    });
-    updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: payload.length, phase: 'HTTP round trip' });
+    };
+    const payload = JSON.stringify(request);
+    updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: payload.length, phase: 'Round trip' });
 
-    let res: Response;
-    try {
-      record(requestTimes);
+    record(requestTimes);
+    let body: { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean } | undefined;
+    const overSocket = socket?.request(request);
+    if (overSocket) {
       phaseStart = debugNow();
-      res = await fetch("/api/sync", {
-        signal: AbortSignal.timeout(15000),
-        method: "POST",
-        headers: { "content-type": "application/json", ...(trace ? { "x-padsync-debug": "1" } : {}) },
-        body: payload,
-      });
-    } catch {
-      updateSyncDebugRequest(trace, { httpMs: debugNow() - phaseStart, phase: 'Network failure / timeout' });
-      setStatus("offline");
-      return false;
+      try {
+        body = await overSocket;
+        updateSyncDebugRequest(trace, { httpMs: debugNow() - phaseStart, status: 200, protocol: 'websocket', phase: 'Apply to IndexedDB' });
+      } catch (error) {
+        // The room refused the batch itself: sending it again over HTTP would be refused too.
+        if (error instanceof SocketSyncError && error.status >= 400) { setStatus("error"); return false; }
+        // Otherwise the socket dropped mid-request; HTTP below finishes this round.
+      }
     }
-    updateSyncDebugRequest(trace, { httpMs: debugNow() - phaseStart, status: res.status, server: parseServerTiming(res.headers.get('Server-Timing')), serverRegion: res.headers.get('X-PadSync-Server-Region') ?? undefined, serverBuild: res.headers.get('X-PadSync-Server-Build') ?? undefined, phase: 'Read response body + JSON' });
-    if (res.status === 401) {
-      setStatus("needs-login");
-      return false;
+    if (!body) {
+      let res: Response;
+      try {
+        phaseStart = debugNow();
+        res = await fetch("/api/sync", {
+          signal: AbortSignal.timeout(15000),
+          method: "POST",
+          headers: { "content-type": "application/json", ...(trace ? { "x-padsync-debug": "1" } : {}) },
+          body: payload,
+        });
+      } catch {
+        updateSyncDebugRequest(trace, { httpMs: debugNow() - phaseStart, phase: 'Network failure / timeout' });
+        setStatus("offline");
+        return false;
+      }
+      updateSyncDebugRequest(trace, { httpMs: debugNow() - phaseStart, status: res.status, server: parseServerTiming(res.headers.get('Server-Timing')), serverRegion: res.headers.get('X-PadSync-Server-Region') ?? undefined, serverBuild: res.headers.get('X-PadSync-Server-Build') ?? undefined, phase: 'Read response body + JSON' });
+      if (res.status === 401) {
+        setStatus("needs-login");
+        return false;
+      }
+      if (res.status === 503) {
+        setStatus("local-only");
+        return false;
+      }
+      if (!res.ok) {
+        setStatus("error");
+        return false;
+      }
+      const fetchStart = phaseStart;
+      body = (await res.json()) as { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean };
+      recordNetworkTiming(trace, fetchStart);
     }
-    if (res.status === 503) {
-      setStatus("local-only");
-      return false;
-    }
-    if (!res.ok) {
-      setStatus("error");
-      return false;
-    }
-
-    const fetchStart = phaseStart;
+    const reply = body;
+    updateSyncDebugRequest(trace, { decodeMs: debugNow() - phaseStart, pulled: reply.changes.length, cursor: reply.cursor, more: reply.more, phase: 'Apply to IndexedDB' });
     phaseStart = debugNow();
-    const body = (await res.json()) as { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean };
-
-    recordNetworkTiming(trace, fetchStart);
-    updateSyncDebugRequest(trace, { decodeMs: debugNow() - phaseStart, pulled: body.changes.length, cursor: body.cursor, more: body.more, phase: 'Apply to IndexedDB' });
-    phaseStart = debugNow();
-    let applied: typeof body.changes = [];
+    let applied: typeof reply.changes = [];
+    let cursor = reply.cursor;
     await db.transaction("rw", db.entities, db.events, db.meta, async () => {
       // Clear dirty only if the row was not rewritten while the request was in flight.
       const current = await db.entities.bulkGet(dirty.map((e) => e.id));
       const acked = dirty.filter((sent, i) => current[i]?.hlc === sent.hlc);
       if (acked.length) await db.entities.bulkUpdate(acked.map((e) => ({ key: e.id, changes: { dirty: 0 as const } })));
       if (events.length) await db.events.bulkUpdate(events.map((e) => ({ key: e.id, changes: { synced: 1 as const } })));
-      if (body.changes.length) {
-        const locals = await db.entities.bulkGet(body.changes.map((r) => r.id));
-        const newer = body.changes.filter((remote, i) => {
+      if (reply.changes.length) {
+        const locals = await db.entities.bulkGet(reply.changes.map((r) => r.id));
+        const newer = reply.changes.filter((remote, i) => {
           hlcObserve(remote.hlc);
           const local = locals[i];
           return !local || remote.hlc > local.hlc;
@@ -354,9 +388,12 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
         applied = newer;
         if (newer.length) await db.entities.bulkPut(newer.map((r) => ({ ...r, dirty: 0 as const })));
       }
-      await db.meta.put({ key: "cursor", value: body.cursor });
+      // Rows the room sent while this request was out may have moved the cursor past this reply's.
+      // Both only ever cover everything up to themselves, so the larger is the one to keep.
+      cursor = Math.max((await getMeta<number>("cursor")) ?? 0, reply.cursor);
+      await db.meta.put({ key: "cursor", value: cursor });
     });
-    syncedCursor = body.cursor;
+    syncedCursor = cursor;
 
     const sentContent = dirty.filter(e => e.kind !== "presence");
     const sentWalls = sentContent.map(e => Number(e.hlc.split("-")[0])).filter(Number.isFinite);
@@ -366,7 +403,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     if (applied.some(e => e.kind === "stroke" || e.kind === "textbox" || e.kind === "section")) emitRemoteActivity(applied);
     completed = true;
     setStatus("synced");
-    return body.more || unsized.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
+    return reply.more || unsized.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
   } catch (error) {
     updateSyncDebugRequest(trace, { phase: `Error during ${trace?.phase ?? 'sync'} (${error instanceof Error ? error.name : 'unknown'})` });
     throw error;
@@ -376,12 +413,47 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
   }
 }
 
+/** Another device's push, sent down the socket: every row in (from, to]. Applied only when it
+ * continues straight on from our cursor; after a gap (a closed socket, a lost frame) a normal
+ * sync fetches what's missing instead. Exported for tests. */
+export async function applyRows(msg: RowsMessage) {
+  let applied: RowsMessage["changes"] = [];
+  let gap = false;
+  try {
+    await db.transaction("rw", db.entities, db.meta, async () => {
+      const cursor = (await getMeta<number>("cursor")) ?? 0;
+      if (msg.to <= cursor) return;
+      if (msg.from > cursor) { gap = true; return; }
+      const locals = await db.entities.bulkGet(msg.changes.map(r => r.id));
+      applied = msg.changes.filter((remote, i) => {
+        hlcObserve(remote.hlc);
+        const local = locals[i];
+        return !local || remote.hlc > local.hlc;
+      });
+      if (applied.length) await db.entities.bulkPut(applied.map(r => ({ ...r, dirty: 0 as const })));
+      await db.meta.put({ key: "cursor", value: msg.to });
+    });
+  } catch {
+    requestSync(0, "socket rows failed to apply");
+    return;
+  }
+  recordSyncDebug("realtime", gap ? "Socket rows after a gap" : "Socket rows", { from: msg.from, to: msg.to, rows: msg.changes.length, applied: applied.length });
+  if (gap) { requestSync(0, "socket gap"); return; }
+  syncedCursor = Math.max(syncedCursor, msg.to);
+  if (!applied.length) return;
+  activeAt = Date.now();
+  lastSyncedAt = Date.now();
+  if (applied.some(e => e.kind === "stroke" || e.kind === "textbox" || e.kind === "section")) emitRemoteActivity(applied);
+  listeners.forEach(l => l());
+}
+
 export function stopSync() {
   generation++;
   started = false; again = false;
   stopWakeListeners?.(); stopWakeListeners = undefined;
   stopInkWake?.(); stopInkWake = undefined; heldForInk = null; inkHeldSince = 0;
   stopRealtime?.(); stopRealtime = undefined;
+  socket?.stop(); socket = undefined;
   realtimeStatus = 'suspended';
   if (timer) clearTimeout(timer);
   timer = null; dueAt = Infinity;
