@@ -24,7 +24,7 @@ export default defineConfig({
       SESSION_SECRET: bindings.secret(),
       ALLOWED_GITHUB_LOGIN: bindings.text("pclk"),
       // The padSync OAuth app on GitHub (its secret is GITHUB_CLIENT_SECRET).
-      GITHUB_CLIENT_ID: bindings.text("Ov23liR3l3WjJ4llEn4F"),
+      GITHUB_CLIENT_ID: bindings.text("Ov23liP4wopgh90eyAAy"),
       GITHUB_CLIENT_SECRET: bindings.secret(),
       // The frontend (npm run build:static → ../out).
       ASSETS: bindings.assets(),
