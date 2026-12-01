@@ -48,6 +48,7 @@ import {
 } from "./lib.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
+import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
 
@@ -120,6 +121,7 @@ async function status() {
   if (!cfg) return console.log("Not set up. Run: pbpaste | node bridge/padsync-bridge.ts setup --server <url>");
   console.log(`server  ${cfg.server}\ntoken   ${maskToken(cfg.token)}\nconfig  ${configPath()}`);
   for (const a of cfg.agents ?? AGENTS) console.log(`${a.padEnd(11)} ${available(a, cfg) ?? "not found"}`);
+  console.log(`lectern     ${cfg.lectern === false ? "off" : `${(cfg.lectern || {}).library ?? defaultLibrary()} · ${cloudflaredVersion((cfg.lectern || {}).cloudflaredBin) ?? "cloudflared not found (brew install cloudflared)"}`}`);
   console.log(`speech      ${cfg.speech === false ? "off" : (uvVersion(cfg.speech?.uvBin) ?? "uv not found (brew install uv)")}`);
   const catalog = await discoverCatalog({ agents: cfg.agents ?? AGENTS, codexHomes: cfg.codexHomes, antigravityHomes: cfg.antigravityHomes, antigravityBin: cfg.antigravityBin });
   for (const a of catalog.accounts) {
@@ -364,6 +366,41 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   }
 }
 
+// How often the bridge repeats Lectern's address to padSync, in case it was lost or replaced.
+const LECTERN_REPORT_MS = 10 * 60_000;
+
+/** Lectern's library server and tunnel (bridge/lectern.ts); padSync hears each new address. */
+async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
+  let url: string | null = null;
+  let sent: string | null | undefined;
+  const send = () => {
+    const now = url;
+    api.lectern(now).then(
+      () => {
+        if (sent !== now) log(now ? "lectern: padSync's Lecture tab can play from here" : "lectern: told padSync the lectures are offline");
+        sent = now;
+      },
+      (e: Error) => log(`lectern: could not tell padSync the address: ${e.message}`),
+    );
+  };
+  const stop = await startLectern({
+    cfg: cfg.lectern || {}, token: cfg.token, server: cfg.server, log,
+    report: (next) => {
+      url = next;
+      send();
+    },
+  });
+  const timer = setInterval(() => { if (url) send(); }, LECTERN_REPORT_MS);
+  return () => {
+    clearInterval(timer);
+    stop();
+    if (url) {
+      url = null;
+      send();
+    }
+  };
+}
+
 async function run() {
   const cfg = await loadConfig();
   if (!cfg) throw new Error("not set up: run `pbpaste | node bridge/padsync-bridge.ts setup --server <url>` first");
@@ -386,6 +423,10 @@ async function run() {
     void speech.start().catch(() => {});
   } else log(speechCfg ? "speech: uv not found, voice messages are off (brew install uv)" : "speech: turned off in the config");
   const features = ["chat", ...(speech ? ["voice"] : [])];
+  const stopLectern = cfg.lectern === false ? null : await serveLectern(api, cfg).catch((e: Error) => {
+    log(`lectern: could not start: ${e.message}`);
+    return null;
+  });
   const swept = await sweepStaleJobDirs(STALE_JOB_DIR_MS);
   if (swept) log(`removed ${swept} job folder(s) left over from an earlier run`);
   // One poll: the claim and, if it returned a job, running it. Shutdown waits for the whole of it,
@@ -396,6 +437,7 @@ async function run() {
     log(`${sig}: stopping`);
     shutdown.abort();
     speech?.stop();
+    stopLectern?.();
     setTimeout(() => process.exit(1), SHUTDOWN_EXIT_MS).unref();
     void Promise.resolve(active)
       .catch(() => {})

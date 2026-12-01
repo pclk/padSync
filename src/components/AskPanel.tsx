@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { SectionEntity } from "@/lib/types";
 import { renderMarkdown } from "@/lib/markdown";
+import { Icon } from "./Icons";
 import { ReturnedFiles } from "./ReturnedFiles";
 type Agent = "claude" | "codex" | "antigravity";
 interface JobOptions {
@@ -72,10 +73,12 @@ export function EarlierQuestions({
     }
   };
   return (
-    <details>
-      <summary className="cursor-pointer text-slate-600">
-        Earlier questions · Ask AI history
-      </summary>{" "}
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-slate-700">
+        <Icon name="message" className="text-base text-slate-400" />
+        <span className="flex-1">Earlier questions · Ask AI history</span>
+        <Icon name="chevronRight" className="text-slate-400 transition-transform group-open:rotate-90" />
+      </summary>
       <ul className="mt-3 space-y-3">
         {jobs.map((j) => (
           <li

@@ -8,6 +8,7 @@ import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, wr
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
+import type { LecternConfig } from "./lectern.ts";
 import type { RoomTicket } from "./room.ts";
 
 export type Agent = "claude" | "codex" | "antigravity";
@@ -78,6 +79,8 @@ export interface BridgeConfig {
   antigravityHomes?: Record<string, string>;
   /** Voice messages (bridge/speech.ts). `false` turns them off; `model` picks another Parakeet. */
   speech?: false | { uvBin?: string; model?: string };
+  /** The lecture library for padSync's Lecture tab (bridge/lectern.ts). `false` turns it off. */
+  lectern?: false | LecternConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -1001,6 +1004,11 @@ export class BridgeApi {
   /** What this Mac can run, for padSync's model picker (bridge/catalog.ts). */
   catalog(accounts: CatalogAccount[]) {
     return this.call<{ ok: true }>("POST", "/api/bridge/catalog", { accounts });
+  }
+
+  /** Where padSync's Lecture tab reaches this Mac's lecture library (bridge/lectern.ts); null: it can't now. */
+  lectern(url: string | null) {
+    return this.call<{ ok: true }>("POST", "/api/bridge/lectern", { url });
   }
 
   input(jobId: string, path: string, part: number, opts?: { signal?: AbortSignal }) {

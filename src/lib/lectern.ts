@@ -1,15 +1,125 @@
-// Lectern is a lecture player that runs on the Mac (~/Repo/lectern, `npm start`) so recordings never leave it.
-// Its annotation packs are PDFs with link chips like http://localhost:4747/watch/CS2030S/cs06?t=603&e=file-errors;
+// Lectern is the lecture library on the Mac (~/Repo/lectern writes it; the padSync bridge serves it, bridge/lectern.ts).
+// The bridge opens a Cloudflare tunnel to it and tells padSync the address; /api/lectern hands the Lecture tab that
+// address and a ticket, sent with every request (`?k=` for the video, which can't send headers).
+// Annotation packs are PDFs with link chips like http://localhost:4747/watch/CS2030S/cs06?t=603&e=file-errors;
 // imported into a notebook those links are rasterised away, so the Lecture tab reads them back from the PDF.
+import { useEffect, useState } from "react";
 import { openPdf } from "./pdf";
 import type { PdfPage } from "./pdf-meta";
-import { useSetting } from "./settings";
+import type { Library, SearchHit, Source } from "./lectern/types";
 
-export const LECTERN_URL_KEY = "padsync.lecternUrl";
-/** On an iPad this is the Mac's address instead, e.g. http://my-mac.local:4747 with `npm run start:lan`. */
-export const LECTERN_URL_DEFAULT = "http://localhost:4747";
-const isUrl = (v: unknown): v is string => typeof v === "string" && /^https?:\/\/[^\s/]+/.test(v);
-export const useLecternUrl = () => useSetting(LECTERN_URL_KEY, LECTERN_URL_DEFAULT, isUrl);
+export interface LecternHost {
+  url: string;
+  ticket: string;
+  exp: number;
+  /** The bridge's token name, e.g. "MacBook bridge". */
+  device?: string;
+}
+
+/** Renew the ticket this long before it runs out, so a long video never loses it mid-way. */
+const RENEW_MS = 60 * 60_000;
+let current: { host: LecternHost | null; at: number } | null = null;
+let pending: Promise<LecternHost | null> | null = null;
+const listeners = new Set<() => void>();
+
+/** Where the Mac's library is reachable now and a ticket for it, or null when no bridge serves it. */
+export function lecternHost(force = false): Promise<LecternHost | null> {
+  const fresh = current && (current.host ? current.host.exp - Date.now() > RENEW_MS : Date.now() - current.at < 15_000);
+  if (!force && fresh) return Promise.resolve(current!.host);
+  pending ??= fetch("/api/lectern", { cache: "no-store" })
+    .then(async (r) => {
+      if (!r.ok) throw new Error(r.status === 401 ? "Sign in to padSync to play lectures." : `padSync answered ${r.status}`);
+      const body = (await r.json()) as Partial<LecternHost>;
+      const host = body.url && body.ticket && body.exp ? (body as LecternHost) : null;
+      const changed = JSON.stringify(host) !== JSON.stringify(current?.host);
+      current = { host, at: Date.now() };
+      if (changed) listeners.forEach((l) => l());
+      return host;
+    })
+    .finally(() => (pending = null));
+  return pending;
+}
+
+export type HostState = { status: "loading" } | { status: "offline" } | { status: "error"; error: string } | { status: "ready"; host: LecternHost };
+
+/** The library's address, renewed before the ticket runs out and re-checked while no bridge serves it. */
+export function useLecternHost(active: boolean): [HostState, () => void] {
+  const [state, setState] = useState<HostState>({ status: "loading" });
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = (force = false) => {
+      lecternHost(force).then(
+        (host) => {
+          if (!live) return;
+          setState(host ? { status: "ready", host } : { status: "offline" });
+          // offline: look again soon, the bridge may be starting; online: renew before the ticket runs out
+          timer = setTimeout(() => load(), host ? Math.max(60_000, host.exp - Date.now() - RENEW_MS + 1000) : 20_000);
+        },
+        (e: Error) => {
+          if (!live) return;
+          setState({ status: "error", error: e.message });
+          timer = setTimeout(() => load(), 30_000);
+        },
+      );
+    };
+    load(tries > 0);
+    const changed = () => load();
+    listeners.add(changed);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      listeners.delete(changed);
+    };
+  }, [active, tries]);
+  return [state, () => setTries((n) => n + 1)];
+}
+
+/** A JSON request to the library; a refused ticket is renewed once. */
+export async function lecternFetch<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+  const host = await lecternHost();
+  if (!host) throw new Error("The lectures aren't reachable: is the bridge running on your Mac?");
+  const r = await fetch(host.url + path, { ...init, headers: { ...init.headers, authorization: `Bearer ${host.ticket}` }, cache: "no-store" });
+  if (r.status === 401 && retry) {
+    await lecternHost(true);
+    return lecternFetch<T>(path, init, false);
+  }
+  if (!r.ok) throw new Error(`${r.status} ${((await r.json().catch(() => ({}))) as { error?: string }).error ?? r.statusText}`);
+  return r.json() as Promise<T>;
+}
+
+const seg = encodeURIComponent;
+export const lecternApi = {
+  library: () => lecternFetch<Library>("/api/library"),
+  source: (m: string, id: string) => lecternFetch<Source>(`/api/source/${seg(m)}/${seg(id)}`),
+  search: (q: string) => lecternFetch<(SearchHit & { sourceLabel?: string })[]>(`/api/search?q=${seg(q)}`),
+};
+
+/** A recording's video. `q`: height of a lower-quality copy (the bridge falls back to full quality without one). */
+export const lecternMedia = (host: LecternHost, m: string, id: string, q?: number) =>
+  `${host.url}/media/${seg(m)}/${seg(id)}.mp4?k=${seg(host.ticket)}${q ? `&q=${q}` : ""}`;
+
+/** What a /watch/<module>/<source>?t=..&e=.. link asks to play. */
+export interface WatchTarget {
+  module: string;
+  id: string;
+  t?: number;
+  example?: string;
+}
+
+export function parseWatch(path: string): WatchTarget | null {
+  try {
+    const u = new URL(path, "http://x");
+    const m = u.pathname.match(/^\/watch\/([^/]+)\/([^/]+)$/);
+    if (!m) return null;
+    const t = u.searchParams.get("t");
+    return { module: decodeURIComponent(m[1]), id: decodeURIComponent(m[2]), t: t != null && Number.isFinite(Number(t)) ? Number(t) : undefined, example: u.searchParams.get("e") ?? undefined };
+  } catch {
+    return null;
+  }
+}
 
 export interface LecternLink {
   /** /watch/<module>/<source>?t=..&e=.. */
@@ -28,12 +138,6 @@ export function lecternPath(url: string): string | null {
   } catch {
     return null;
   }
-}
-
-export function lecternSrc(base: string, path: string) {
-  const u = new URL(path, base);
-  u.searchParams.set("embed", "1");
-  return u.toString();
 }
 
 const links = new Map<string, Promise<LecternLink[]>>();

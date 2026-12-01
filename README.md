@@ -110,6 +110,25 @@ Mac is off wait until the bridge comes back. Design: [docs/context-control-2026-
   aren't told apart. See [docs/bridge-review.md](docs/bridge-review.md).
 - Cookie-authenticated writes are also refused when `Origin` is another site (CSRF hardening).
 
+### Lectures (Lectern through the bridge)
+
+The bridge also serves the lecture library that [Lectern](../lectern) builds (`~/Lectern/library`), so the
+side panel's **Lecture** tab can play the recordings on any device, with Lectern's skipped cuts and
+pauses, auto speed, karaoke subtitles, chapters, worked examples and transcript (`src/components/lecture/`).
+Progress is shared with Lectern's own player through the library's `.lectern-state.json`.
+
+- `brew install cloudflared`, then restart the bridge. It serves the library on `127.0.0.1:4749` and
+  opens a Cloudflare quick tunnel (a new `*.trycloudflare.com` address each start), which it reports to
+  padSync (`/api/bridge/lectern`); the Lecture tab finds it by itself. For a fixed address, create a
+  named tunnel (`cloudflared tunnel login`, `cloudflared tunnel create lectern`,
+  `cloudflared tunnel route dns lectern lectern.siew.dev`) and add
+  `"lectern": { "tunnel": { "name": "lectern", "hostname": "lectern.siew.dev" } }` to `bridge.json`.
+  `"lectern": false` turns it off; `library` and `port` override the defaults.
+- Every request to the library needs a ticket from `/api/lectern` (12 hours, signed with the bridge
+  token's SHA-256, which the bridge recomputes), so the tunnel's address alone opens nothing, and a
+  revoked token stops the lectures too. Videos stream from the Mac through Cloudflare's network and
+  aren't stored there.
+
 ## Architecture
 
 ```

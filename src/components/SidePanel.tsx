@@ -18,7 +18,8 @@ import type { PresenceEntity, SectionEntity } from "@/lib/types";
 import { EarlierQuestions } from "./AskPanel";
 import { ChatPanel } from "./chat/ChatPanel";
 import type { ContextTarget } from "./chat/ContextPicker";
-import { LecternPanel } from "./LecternPanel";
+import { LecturePanel } from "./lecture/LecturePanel";
+import { Icon, type IconName } from "./Icons";
 import { MaterialPanel } from "./MaterialPanel";
 import type { PackPage } from "@/lib/pack";
 import type { PanelMode } from "@/lib/chat-types";
@@ -151,176 +152,113 @@ export function SidePanel(p: Props) {
           setTab("lecture");
         }}
       />
-      <LecternPanel current={current} visible={tab === "lecture"} request={play} />
-      <div className={tab === "section" ? "overflow-y-auto" : "hidden"}>
-        <div className="border-b border-slate-200 p-4">
-          <label className="flex items-center justify-between gap-2">
-            <span className="font-medium text-slate-700">Follow iPad</span>
-            <input
-              type="checkbox"
-              checked={p.follow}
-              onChange={(e) => p.setFollow(e.target.checked)}
-              className="h-4 w-4"
-            />
-          </label>
-          <p className="mt-1 text-xs text-slate-500">
-            {!p.ipad
-              ? "No iPad seen yet."
-              : ipadHere
-                ? `iPad is on ${p.sections.find((s) => s.id === p.ipad!.data.sectionId)?.data.title ?? "this notebook"}`
-                : "iPad is on another notebook."}
-            {ipadHere && p.ipad && (
-              <>
-                {" "}
-                · <PresenceAge at={p.ipad.data.at} />
-              </>
-            )}
-          </p>
-        </div>
+      <LecturePanel current={current} visible={tab === "lecture"} request={play} />
+      <div className={tab === "section" ? "min-h-0 flex-1 overflow-y-auto bg-slate-50/60" : "hidden"}>
+        <div className="space-y-4 p-3 pointer-coarse:p-4">
+          <FollowCard follow={p.follow} setFollow={p.setFollow} ipad={p.ipad} ipadHere={!!ipadHere} sections={p.sections} />
 
-        {current ? (
-          <div className="border-b border-slate-200 p-4">
-            <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="font-semibold text-slate-800">
-                {current.data.title ?? `Section ${idx + 1}`}
-              </h2>
-              <span className="text-xs text-slate-400">
-                {idx + 1} / {p.sections.length}
-              </span>
-            </div>
-            {showCopy && (
-              <div
-                className="mb-4 grid grid-cols-2 gap-2"
-                data-testid="copy-buttons"
-              >
-                <button
-                  className="btn btn-primary"
-                  onClick={copyImage}
-                >
-                  Copy as image
-                </button>
-                <button
-                  className="btn btn-secondary"
-                  onClick={copySource}
-                >
-                  Copy question text
-                </button>
-              </div>
-            )}
-            <button
-              className="btn btn-secondary mb-4 w-full"
-              onClick={exportPdf}
-              disabled={!!exporting}
-            >
-              {exporting ?? "Export notebook as PDF"}
-            </button>
-            <EarlierQuestions
-              key={current.id}
-              sectionId={current.id}
-              notebookId={p.notebookId}
-              sections={p.sections}
-            />
-
-            {stats && (
-              <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-                <Stat label="strokes" value={String(stats.strokes)} />
-                <Stat label="erased" value={String(stats.erased)} />
-                <Stat label="pen time" value={fmt(stats.inkMs)} />
-                <Stat label="first → last" value={fmt(stats.spanMs)} />
-                <Stat label="visits" value={String(stats.focusEvents)} />
-                <Stat
-                  label="limit"
-                  value={
-                    current.data.timeLimitMinutes
-                      ? `${current.data.timeLimitMinutes}m`
-                      : "—"
-                  }
+          {current && (
+            <SectionCard title={current.data.title ?? `Section ${idx + 1}`} eyebrow={`Section ${idx + 1} of ${p.sections.length}`}>
+              <div className="flex gap-1.5 px-3 pb-3" role="group" aria-label="Arrange section">
+                <ArrangeButton icon="arrowUp" label="Move up" short="Up" disabled={idx <= 0} onClick={() => swapSectionOrder(current, p.sections[idx - 1])} />
+                <ArrangeButton icon="arrowDown" label="Move down" short="Down" disabled={idx >= p.sections.length - 1} onClick={() => swapSectionOrder(current, p.sections[idx + 1])} />
+                <ArrangeButton icon="plus" label="Blank page after" short="New page" onClick={() => insertSectionAfter(p.notebookId, current, p.sections)} />
+                <ArrangeButton
+                  icon="trash"
+                  label="Delete this section"
+                  short="Delete"
+                  danger
+                  disabled={p.sections.length <= 1}
+                  onClick={() => confirm("Delete this section? (Its ink is kept in history.)") && setDeleted([current.id], true)}
                 />
-              </dl>
-            )}
-
-            {current.data.solution && (
-              <div className="mt-4">
-                <button
-                  className="text-xs font-medium text-brand-700 hover:underline"
-                  onClick={() => setShowSolution(!showSolution)}
-                >
-                  {showSolution ? "Hide solution" : "Reveal solution"}
-                </button>
-                {showSolution && (
-                  <div
-                    className="prose-pad mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[14px]"
-                    dangerouslySetInnerHTML={{
-                      __html: renderMarkdown(current.data.solution),
-                    }}
-                  />
-                )}
               </div>
-            )}
 
-            <div className="mt-4 flex flex-wrap gap-1.5">
-              <button
-                className="btn btn-secondary btn-sm"
-                disabled={idx <= 0}
-                onClick={() => swapSectionOrder(current, p.sections[idx - 1])}
-              >
-                Move up
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                disabled={idx >= p.sections.length - 1}
-                onClick={() => swapSectionOrder(current, p.sections[idx + 1])}
-              >
-                Move down
-              </button>
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  insertSectionAfter(p.notebookId, current, p.sections)
-                }
-              >
-                Blank page after
-              </button>
-              <button
-                className="btn btn-danger btn-sm"
-                disabled={p.sections.length <= 1}
-                onClick={() =>
-                  confirm(
-                    "Delete this section? (Its ink is kept in history.)",
-                  ) && setDeleted([current.id], true)
-                }
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        <nav className="p-2">
-          <div className="px-2 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
-            Outline
-          </div>
-          {p.sections.map((s, i) => (
-            <button
-              key={s.id}
-              onClick={() => p.onJump(s.id)}
-              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left ${s.id === current?.id ? "bg-brand-50 font-medium text-brand-800" : "hover:bg-slate-50"}`}
-            >
-              <span className="w-6 text-right text-xs tabular-nums text-slate-400">
-                {i + 1}
-              </span>
-              <span className="truncate">
-                {s.data.title ??
-                  (s.data.blocks.length ? "Untitled" : "Blank page")}
-              </span>
-              {p.ipad?.data.sectionId === s.id && (
-                <span className="ml-auto rounded-full bg-brand-100 px-1.5 text-[10px] font-medium text-brand-700">
-                  iPad
-                </span>
+              {stats && (
+                <dl className="grid grid-cols-3 border-t border-slate-100">
+                  <Stat label="Strokes" value={String(stats.strokes)} />
+                  <Stat label="Erased" value={String(stats.erased)} />
+                  <Stat label="Pen time" value={fmt(stats.inkMs)} />
+                  <Stat label="First → last" value={fmt(stats.spanMs)} />
+                  <Stat label="Visits" value={String(stats.focusEvents)} />
+                  <Stat label="Limit" value={current.data.timeLimitMinutes ? `${current.data.timeLimitMinutes}m` : "—"} />
+                </dl>
               )}
-            </button>
-          ))}
-        </nav>
+
+              {current.data.solution && (
+                <div className="border-t border-slate-100 p-3">
+                  <button
+                    className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left font-medium text-slate-700 hover:text-slate-900"
+                    aria-expanded={showSolution}
+                    onClick={() => setShowSolution(!showSolution)}
+                  >
+                    <Icon name="bulb" className="text-base text-amber-500" />
+                    <span className="flex-1">Solution</span>
+                    <span className="text-xs font-medium text-brand-700">{showSolution ? "Hide" : "Reveal"}</span>
+                  </button>
+                  {showSolution && (
+                    <div
+                      className="prose-pad mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[14px]"
+                      dangerouslySetInnerHTML={{ __html: renderMarkdown(current.data.solution) }}
+                    />
+                  )}
+                </div>
+              )}
+            </SectionCard>
+          )}
+
+          {current && (
+            <div className="space-y-2">
+              <GroupLabel>Tools</GroupLabel>
+              {showCopy && (
+                <div className="grid grid-cols-2 gap-2" data-testid="copy-buttons">
+                  <button className="btn btn-primary" onClick={copyImage}>
+                    <Icon name="image" />Copy as image
+                  </button>
+                  <button className="btn btn-secondary" onClick={copySource}>
+                    <Icon name="copy" />Copy question text
+                  </button>
+                </div>
+              )}
+              <button className="btn btn-secondary w-full" onClick={exportPdf} disabled={!!exporting}>
+                <Icon name="download" />
+                {exporting ?? "Export notebook as PDF"}
+              </button>
+              <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+                <EarlierQuestions key={current.id} sectionId={current.id} notebookId={p.notebookId} sections={p.sections} />
+              </div>
+            </div>
+          )}
+
+          <nav aria-label="Outline" className="space-y-2">
+            <div className="flex items-baseline justify-between pr-1">
+              <GroupLabel>Outline</GroupLabel>
+              <span className="text-[11px] tabular-nums text-slate-400">{p.sections.length} sections</span>
+            </div>
+            <ol className="overflow-hidden rounded-xl border border-slate-200 bg-white py-1">
+              {p.sections.map((s, i) => {
+                const here = s.id === current?.id;
+                return (
+                  <li key={s.id}>
+                    <button
+                      onClick={() => p.onJump(s.id)}
+                      aria-current={here ? "location" : undefined}
+                      className={`relative flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors pointer-coarse:py-2.5 ${here ? "bg-brand-50 font-medium text-brand-800" : "text-slate-700 hover:bg-slate-50"}`}
+                    >
+                      {here && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand-600" />}
+                      <span className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] tabular-nums ${here ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-500"}`}>{i + 1}</span>
+                      <span className={`min-w-0 flex-1 truncate ${s.data.title ? "" : "text-slate-400"}`}>{s.data.title ?? (s.data.blocks.length ? "Untitled" : "Blank page")}</span>
+                      {p.ipad?.data.sectionId === s.id && (
+                        <span className="flex shrink-0 items-center gap-1 rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-medium text-brand-700">
+                          <Icon name="tablet" />iPad
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        </div>
 
         {toast && (
           <div className="fixed bottom-4 right-4 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-white shadow-lift">
@@ -336,12 +274,73 @@ const EMPTY = new Map<string, PackPage>();
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 px-2 py-2">
-      <dd className="text-base font-semibold tabular-nums text-slate-800">
-        {value}
-      </dd>
-      <dt className="text-[11px] text-slate-500">{label}</dt>
+    <div className="flex flex-col-reverse items-center border-slate-100 px-2 py-2.5 text-center [&:nth-child(-n+3)]:border-b [&:not(:nth-child(3n))]:border-r">
+      <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</dt>
+      <dd className="text-[15px] font-semibold tabular-nums text-slate-800">{value}</dd>
     </div>
+  );
+}
+
+function GroupLabel({ children }: { children: React.ReactNode }) {
+  return <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{children}</p>;
+}
+
+/** The section in view: where it sits, its title, and what can be done to it. */
+function SectionCard({ eyebrow, title, children }: { eyebrow: string; title: string; children: React.ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
+      <header className="px-4 pb-3 pt-3.5">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{eyebrow}</p>
+        <h2 className="mt-0.5 text-base font-semibold leading-snug text-slate-900">{title}</h2>
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function ArrangeButton({ icon, label, short, onClick, disabled, danger }: { icon: IconName; label: string; short: string; onClick: () => void; disabled?: boolean; danger?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors disabled:opacity-35 pointer-coarse:h-11 ${danger ? "border-rose-200 text-rose-600 enabled:hover:bg-rose-50" : "border-slate-200 text-slate-600 enabled:hover:bg-slate-50 enabled:hover:text-slate-900"}`}
+    >
+      <Icon name={icon} className="text-sm" />
+      {short}
+    </button>
+  );
+}
+
+/** Whether the panel follows the section open on the iPad, and where the iPad is. */
+function FollowCard({ follow, setFollow, ipad, ipadHere, sections }: { follow: boolean; setFollow: (v: boolean) => void; ipad: PresenceEntity | null; ipadHere: boolean; sections: SectionEntity[] }) {
+  const where = !ipad
+    ? "No iPad seen yet"
+    : ipadHere
+      ? `On ${sections.find((s) => s.id === ipad.data.sectionId)?.data.title ?? "this notebook"}`
+      : "On another notebook";
+  return (
+    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-card">
+      <span className="relative grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-lg text-slate-600">
+        <Icon name="tablet" />
+        {ipadHere && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-white bg-emerald-500" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium text-slate-800">Follow iPad</span>
+        <span className="block truncate text-xs text-slate-500">
+          {where}
+          {ipadHere && ipad && (
+            <>
+              {" "}
+              · <PresenceAge at={ipad.data.at} />
+            </>
+          )}
+        </span>
+      </span>
+      <input type="checkbox" className="switch" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+    </label>
   );
 }
 

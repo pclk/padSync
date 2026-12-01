@@ -109,9 +109,43 @@ export const resetPricesForTests = () => {
 
 const device = (ctx: ApiContext) => ctx.caller as Extract<ApiContext["caller"], { kind: "device" }>;
 
+// Lectern (bridge/lectern.ts): the bridge serves the Mac's lecture library through a Cloudflare tunnel and
+// reports the tunnel's address here. padSync's Lecture tab asks for that address and a ticket to show it. The
+// ticket is signed with the reporting bridge's token hash, which only that bridge (holding the token) can
+// recompute, so no secret has to be shared with the Mac and a revoked token stops opening the lectures.
+const LECTERN_TICKET_MS = 12 * 3_600_000;
+/** The bridge repeats its address every 10 minutes; one not heard for longer than this is gone. */
+const LECTERN_FRESH_MS = 30 * 60_000;
+const lecternSchema = z.object({ url: z.string().url().max(300).refine((u) => u.startsWith("https://"), "https only").nullable() });
+
+export interface LecternHost {
+  url: string | null;
+  ticket?: string;
+  exp?: number;
+  device?: string;
+  updatedAt?: string;
+}
+
 export const bridge: Area = {
   name: "bridge",
+  schema: [
+    "create table if not exists lectern_hosts (device_id text primary key, url text not null, updated_at integer not null)",
+  ],
   ops: {
+    saveLectern(room: RoomContext, a: { deviceId: string; url: string | null }) {
+      if (a.url) room.sql.exec("insert or replace into lectern_hosts (device_id, url, updated_at) values (?, ?, ?)", a.deviceId, a.url, room.now());
+      else room.sql.exec("delete from lectern_hosts where device_id = ?", a.deviceId);
+      return null;
+    },
+    /** The newest address an active bridge reported recently, and that bridge's token hash to sign with. */
+    loadLectern(room: RoomContext) {
+      const r = room.sql.exec<{ url: string; at: number; hash: string; name: string }>(
+        `select h.url, h.updated_at as at, t.token_hash as hash, t.name from lectern_hosts h join device_tokens t on t.id = h.device_id
+          where t.revoked_at is null and h.updated_at > ? order by h.updated_at desc limit 1`,
+        room.now() - LECTERN_FRESH_MS,
+      ).toArray()[0];
+      return r ?? null;
+    },
     /** The bridge sends its logins and models at start-up and whenever they change; the newest wins. */
     saveCatalog(room: RoomContext, a: { deviceId: string; accounts: CatalogAccount[] }) {
       room.sql.exec("update device_tokens set catalog = ?, catalog_at = ? where id = ?", JSON.stringify(a.accounts), room.now(), a.deviceId);
@@ -195,6 +229,28 @@ export const bridge: Area = {
         }
         const room = { url: `${ctx.url.origin.replace(/^http/, "ws")}/bridge`, ticket: await createBridgeTicket(ctx.env) };
         return json({ enabled: false, room, livePass: await createLivePass(deviceId, ctx.env) });
+      },
+    },
+    {
+      // Where this Mac's lecture library is reachable (null when the tunnel went down or the bridge stops).
+      method: "POST", path: "/api/bridge/lectern", auth: "device",
+      async handler(ctx) {
+        const parsed = lecternSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, "url: an https address or null");
+        await ctx.room("bridge", "saveLectern", { deviceId: device(ctx).deviceId, url: parsed.data.url });
+        return json({ ok: true });
+      },
+    },
+    {
+      // The Lecture tab: the library's address and a ticket for it (sent with every request to the bridge).
+      method: "GET", path: "/api/lectern", auth: "session",
+      async handler(ctx) {
+        const host = await ctx.room<{ url: string; at: number; hash: string; name: string } | null>("bridge", "loadLectern");
+        if (!host) return json({ url: null } satisfies LecternHost, 200, { "Cache-Control": "no-store" });
+        const exp = Date.now() + LECTERN_TICKET_MS;
+        const login = ctx.caller?.login ?? "";
+        const body: LecternHost = { url: host.url, ticket: await makeToken({ lectern: login, exp }, host.hash), exp, device: host.name, updatedAt: iso(host.at) ?? undefined };
+        return json(body, 200, { "Cache-Control": "no-store" });
       },
     },
     {

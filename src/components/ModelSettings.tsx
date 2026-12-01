@@ -12,6 +12,7 @@ import {
   writeStored,
 } from "@/lib/chat-ui";
 import { Icon } from "./Icons";
+import { Note, SettingsSection } from "./SettingsUI";
 
 /** Settings section for enabling or disabling chat models per provider/account. */
 export function ModelSettings() {
@@ -61,31 +62,28 @@ export function ModelSettings() {
   };
 
   return (
-    <section id="models" className="card mb-5 scroll-mt-4 space-y-4 p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">Chat models</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Enable or disable models from each provider in the chat model picker. Synced across your devices.
-          </p>
-        </div>
+    <SettingsSection
+      id="models"
+      description="Enable or disable models from each provider in the chat model picker. Synced across your devices."
+      action={
         <button
           type="button"
-          className="btn btn-ghost btn-sm shrink-0"
+          className="btn btn-ghost btn-sm"
           disabled={!hasDisabled}
           onClick={() => save({})}
         >
           Enable all
         </button>
-      </div>
-
-      {!catalog?.length && (
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-          Showing built-in models. Start or restart the Mac bridge to manage your local logins and models.
-        </p>
+      }
+    >
+      {(!catalog?.length || error) && (
+        <div className="space-y-2">
+          {!catalog?.length && (
+            <Note>Showing built-in models. Start or restart the Mac bridge to manage your local logins and models.</Note>
+          )}
+          {error && <p className="text-xs text-rose-700">{error}</p>}
+        </div>
       )}
-
-      {error && <p className="text-xs text-rose-700">{error}</p>}
 
       <div className="space-y-2.5">
         {accounts.map((a) => {
@@ -94,8 +92,8 @@ export function ModelSettings() {
           const anyEnabled = enabledCount > 0;
           const open = !!expanded[a.id];
           return (
-            <div key={a.id} className="rounded-xl border border-slate-200">
-              <div className="flex items-center gap-2 px-3 py-2.5">
+            <div key={a.id} className="overflow-hidden rounded-xl border border-slate-200">
+              <div className="flex min-h-12 items-center gap-2 px-3 py-2">
                 <button
                   type="button"
                   aria-expanded={open}
@@ -170,6 +168,6 @@ export function ModelSettings() {
           );
         })}
       </div>
-    </section>
+    </SettingsSection>
   );
 }
