@@ -1,0 +1,11 @@
+import { tokens } from "./tokens";
+import type { Area } from "./types";
+
+// Every API area. Add yours here (one import, one entry); its schema runs when the room starts, its
+// ops become callable with ctx.room(area, op, args), and its routes join the router.
+//
+// Conventions, so areas read alike:
+// - Times are integer ms since 1970 in SQLite, ISO strings on the wire (as the Next routes sent).
+// - JSON columns are text; parse on the way out.
+// - Responses match the Next route they replace, byte for byte where tests pin them.
+export const AREAS: Area[] = [tokens];

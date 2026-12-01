@@ -34,7 +34,7 @@ export async function sign(payload: string, secret: string) {
   return base64url(new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(payload))));
 }
 
-function equal(a: string, b: string) {
+export function equal(a: string, b: string) {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);

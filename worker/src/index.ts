@@ -1,4 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
+import { AREAS } from "./api/areas";
+import { handleApi } from "./api/router";
+import type { Env, RoomContext } from "./api/types";
 import { offeredTicket, PROTOCOL, sessionHeader, tokenLogin } from "./auth";
 import { parseImport, parseSync, SyncStore, type Broadcast, type Sql } from "./core";
 
@@ -15,14 +18,7 @@ import { parseImport, parseSync, SyncStore, type Broadcast, type Sql } from "./c
 // "ping" is answered "pong" by the runtime without waking the room. Device sockets (/ws) and the Mac
 // bridge's (/bridge) are told apart by their hibernation tags; a bridge socket can't sync.
 
-interface Env {
-  SYNC: DurableObjectNamespace<SyncRoom>;
-  SYNC_SECRET: string;
-  ALLOWED_GITHUB_LOGIN?: string;
-  /** Comma-separated origins whose pages may open a socket, besides the production one. */
-  ALLOWED_ORIGINS?: string;
-}
-
+export type { Env };
 const PRODUCTION_ORIGIN = "https://p.siew.dev";
 /** Hibernation tags: a device that syncs, or the Mac bridge waiting for jobs. */
 const DEVICE = "device", BRIDGE = "bridge";
@@ -35,9 +31,13 @@ function allowedOrigin(env: Env, origin: string | null) {
 }
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, exec: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname === "/health") return json({ ok: true });
+    // The app's API (worker/src/api), and the static frontend for everything else that isn't sync.
+    if (url.pathname.startsWith("/api/")) return handleApi(req, env, exec);
+    const syncPaths = ["/ws", "/bridge", "/sync", "/admin/import", "/admin/verify", "/internal/notebooks", "/internal/jobs"];
+    if (env.ASSETS && !syncPaths.includes(url.pathname)) return env.ASSETS.fetch(req);
     if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);
 
     const allowed = env.ALLOWED_GITHUB_LOGIN ?? "pclk";
@@ -59,11 +59,31 @@ export default {
 
 export class SyncRoom extends DurableObject<Env> {
   private store: SyncStore;
+  private api: RoomContext;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.store = new SyncStore(ctx.storage.sql as unknown as Sql, fn => ctx.storage.transactionSync(fn));
+    const sql = ctx.storage.sql as unknown as Sql;
+    const transaction = <T>(fn: () => T) => ctx.storage.transactionSync(fn);
+    this.store = new SyncStore(sql, transaction);
+    const send = (tag: string, frame: unknown) => {
+      const text = JSON.stringify(frame);
+      const sockets = ctx.getWebSockets(tag);
+      for (const ws of sockets) {
+        try { ws.send(text); } catch { /* it catches up when it reconnects */ }
+      }
+      return sockets.length;
+    };
+    this.api = { sql, transaction, env, now: () => Date.now(), sendDevices: f => send(DEVICE, f), sendBridges: f => send(BRIDGE, f) };
+    for (const area of AREAS) for (const statement of area.schema ?? []) sql.exec(statement);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  /** One API op (worker/src/api/areas.ts), called over RPC by the Worker's routes. */
+  async op(area: string, name: string, args?: unknown): Promise<unknown> {
+    const op = AREAS.find(a => a.name === area)?.ops?.[name];
+    if (!op) throw new Error(`no op ${area}.${name}`);
+    return op(this.api, args);
   }
 
   async fetch(req: Request): Promise<Response> {
