@@ -20,10 +20,11 @@ export const threadSchema = z.object({
   agent: z.enum(AGENTS),
   options: jobOptionsSchema.default({}),
 });
-export const patchSchema = threadSchema
-  .omit({ notebookId: true })
-  .partial()
-  .extend({ pinned: z.boolean().optional(), archived: z.boolean().optional() });
+/** Only the fields sent change. (The Next route built this from threadSchema, whose defaults zod 4
+ *  applies inside .partial(): pinning a chat also cleared its title and options.) */
+export const patchSchema = z
+  .object({ title: z.string().max(200), agent: z.enum(AGENTS), options: jobOptionsSchema, pinned: z.boolean(), archived: z.boolean() })
+  .partial();
 
 const contextSchema = z.object({
   scope: z.enum(["none", "section", "sections", "selection", "notebook"]),

@@ -26,7 +26,7 @@ async function call<T>(
   } catch {
     throw new Error("You're offline; chat needs a connection.");
   }
-  const data = await res.json();
+  const data = (await res.json()) as T & { error?: string };
   if (!res.ok)
     throw new Error(
       res.status === 401
@@ -210,10 +210,10 @@ export async function uploadTurnInputs(
             return null;
           });
           if (res?.ok) break;
-          const body = await res?.json().catch(() => ({}));
+          const body = (await res?.json().catch(() => ({}))) as { jobStatus?: string; error?: string } | undefined;
           if (
             res?.status === 409 &&
-            ["queued", "running", "done"].includes(body?.jobStatus)
+            ["queued", "running", "done"].includes(body?.jobStatus ?? "")
           ) {
             opts.onProgress?.(total, total);
             return;

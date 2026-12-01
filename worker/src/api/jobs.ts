@@ -182,7 +182,11 @@ export const parse = <T>(text: string | null, fallback: T): T => (text == null ?
 /** Postgres measured text in code points (left(), length(), substring()); so do these. */
 export const cpLength = (s: string) => {
   let n = 0;
-  for (const _ of s) n++;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    // A high surrogate followed by a low one is a single code point.
+    if (!(c >= 0xdc00 && c <= 0xdfff && i > 0 && s.charCodeAt(i - 1) >= 0xd800 && s.charCodeAt(i - 1) <= 0xdbff)) n++;
+  }
   return n;
 };
 export const cpSlice = (s: string, start: number, end?: number) => Array.from(s).slice(start, end).join("");

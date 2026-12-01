@@ -18,6 +18,19 @@ export class SocketSyncError extends Error {
 
 type Ticket = { enabled: true; url: string; ticket: string } | { enabled: false };
 
+/** A frame the room sends besides sync's own, such as {t: "chat", threadId, at} when a chat turn
+ *  changes (worker/src/api/jobs.ts). Only a hint to fetch: the data still comes over HTTP. */
+export interface RoomFrame { t: string; [key: string]: unknown }
+const frameListeners = new Set<(frame: RoomFrame) => void>();
+let socketOpen = false;
+/** Hears the room's other frames while the sync socket is open; returns the unsubscribe. */
+export function onRoomFrame(listener: (frame: RoomFrame) => void) {
+  frameListeners.add(listener);
+  return () => { frameListeners.delete(listener); };
+}
+/** Whether the sync socket is open now, so its frames would arrive. */
+export const roomSocketOpen = () => socketOpen;
+
 const PING_MS = 25_000;
 const PONG_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -57,7 +70,7 @@ export function startSyncSocket(handlers: {
   function close(reason: string, status: RealtimeStatus) {
     clearInterval(ping); clearTimeout(pongDue); clearTimeout(retry);
     const old = ws;
-    ws = undefined; live = false; connecting = false; settle();
+    ws = undefined; live = false; socketOpen = false; connecting = false; settle();
     if (old) { old.onclose = null; old.onmessage = null; old.onerror = null; try { old.close(1000, reason); } catch { /* already closed */ } }
     failAll(reason);
     handlers.onStatus(status);
@@ -96,7 +109,7 @@ export function startSyncSocket(handlers: {
     ws = socket;
     socket.onopen = () => {
       if (ws !== socket) return;
-      live = true; connecting = false; failures = 0;
+      live = true; socketOpen = true; connecting = false; failures = 0;
       settle();
       handlers.onStatus("live");
       ping = setInterval(() => {
@@ -113,6 +126,7 @@ export function startSyncSocket(handlers: {
       let msg: { t?: string; id?: string; status?: number; error?: unknown } & Partial<SyncReply & RowsMessage>;
       try { msg = JSON.parse(event.data); } catch { return; }
       if (msg.t === "rows") handlers.onRows(msg as RowsMessage);
+      else if (typeof msg.t === "string" && msg.t !== "sync") frameListeners.forEach(l => l(msg as RoomFrame));
       else if (msg.t === "sync" && msg.id) {
         const p = pending.get(msg.id);
         if (!p) return;

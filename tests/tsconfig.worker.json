@@ -15,5 +15,5 @@
     "allowImportingTsExtensions": true,
     "paths": { "@/*": ["../src/*"] }
   },
-  "include": ["worker-api-*.test.ts", "helpers/room.ts"]
+  "include": ["worker-api-*.test.ts", "helpers/room.ts", "helpers/room-api.ts"]
 }

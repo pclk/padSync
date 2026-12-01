@@ -33,6 +33,7 @@ import { priceFor, type Price } from "@/lib/chat-cost";
 import { MAX_BUNDLE_BYTES } from "@/lib/context";
 import { clientClock, localMarks, markLocal, noteServerTime } from "@/lib/chat-trace";
 import { watchLive } from "@/lib/live-query";
+import { onRoomFrame, roomSocketOpen } from "@/lib/sync-socket";
 import { voiceFile } from "./useVoice";
 import { useLiveQuery } from "dexie-react-hooks";
 import { deviceKind } from "@/lib/db";
@@ -91,6 +92,9 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   const [tabVisible, setTabVisible] = useState(true);
   /** The open chat's live query is connected: changes arrive as they happen, so polling slows. */
   const realtimeLive = useRef(false);
+  /** The sync room has sent a chat hint ({t: "chat"}), so it serves chat and its hints stand in for the live query. */
+  const roomHints = useRef(false);
+  const realtime = () => realtimeLive.current || (roomHints.current && roomSocketOpen());
   const turnsRef = useRef(turns);
   useEffect(() => {
     turnsRef.current = turns;
@@ -277,7 +281,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
           turnsRef.current.some((t) =>
             ["queued", "running", "uploading"].includes(t.status),
           ),
-          realtimeLive.current,
+          realtime(),
           idle(),
         ),
       () => p.visible && tabVisible,
@@ -298,8 +302,15 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         realtimeLive.current = s === "live";
       },
     });
+    // Where the Worker serves chat, the room says when a thread changes, over the sync socket.
+    const off = onRoomFrame((f) => {
+      if (f.t !== "chat") return;
+      roomHints.current = true;
+      if (f.threadId === id) detailPoll.current?.refresh();
+    });
     return () => {
       stop();
+      off();
       realtimeLive.current = false;
     };
   }, [id, p.visible, tabVisible]);
@@ -619,6 +630,6 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     send,
     refresh,
     /** Whether the open chat's live query is connected right now. */
-    realtime: () => realtimeLive.current,
+    realtime,
   };
 }
