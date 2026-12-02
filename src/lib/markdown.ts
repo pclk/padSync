@@ -1,6 +1,7 @@
 import hljs from "highlight.js/lib/common";
 import katex from "katex";
-import { Marked, type MarkedExtension, type TokenizerAndRendererExtension } from "marked";
+import { Marked, type MarkedExtension, type Token, type TokenizerAndRendererExtension } from "marked";
+import { DASH_COLUMNS, dedent, parseDashTable, parseGridTable, preformattedLines } from "./pandoc-blocks";
 import { widgetDocument } from "./widget";
 
 // Markdown for AI answers and notebook blocks, with LaTeX and the colour vocabulary the AI is
@@ -221,6 +222,111 @@ export function frontMatter(src: string): { meta: [string, string][]; body: stri
   return { meta, body: src.slice(m[0].length) };
 }
 
+const pre = (lines: string[]) => `<pre class="md-pre"><code>${escapeHtml(dedent(lines).join("\n"))}</code></pre>\n`;
+/** The lines at the start of `src` that `test` accepts, and the text they take (with their line breaks). */
+function leadingLines(src: string, test: (line: string) => boolean) {
+  const lines: string[] = [];
+  let raw = "";
+  for (const m of src.matchAll(/[^\n]*(?:\n|$)/g)) {
+    const line = m[0].replace(/\n$/, "");
+    if (!m[0] || !test(line)) break;
+    lines.push(line);
+    raw += m[0];
+  }
+  return { lines, raw };
+}
+/** The first `n` lines of `src` with their line breaks (and a following blank line's). */
+const rawLines = (src: string, n: number) => src.split("\n").slice(0, n).join("\n").length + (src.split("\n").length > n ? 1 : 0);
+
+type Cell = { rowspan: number; colspan: number; tokens: Token[] };
+
+/** A line that starts a list, a quote or a table: not a plain line of text. */
+const STRUCTURE = /^\s*(?:[-*+]\s|\d+[.)]\s|[+|>])/;
+const plainLine = (l: string) => !STRUCTURE.test(l) && !DASH_COLUMNS.test(l);
+
+/** A pandoc grid table (src/lib/pandoc-blocks.ts); drawn as text when its borders don't add up. */
+const gridTable: TokenizerAndRendererExtension = {
+  name: "gridTable",
+  level: "block",
+  tokenizer(src) {
+    const { lines, raw } = leadingLines(src, (l) => /^[ \t]*[+|]/.test(l));
+    // Without a +---+ border it's a GitHub pipe table, read as usual.
+    if (!lines.some((l) => /^[ \t]*\+[-=:]{3,}/.test(l))) return;
+    const table = parseGridTable(lines);
+    if (!table) return { type: "gridTable", raw, text: lines };
+    // A cell of a few plain lines ("T02A" over a tutor's name) keeps them as lines.
+    const content = (text: string): Token[] => {
+      const lines = text.split("\n");
+      if (lines.length > 1 && lines.every((l) => l.trim() && plainLine(l)))
+        return [{ type: "lineBlock", raw: text, lines: lines.map((l) => this.lexer.inlineTokens(l.trim())) }];
+      return this.lexer.blockTokens(text, []);
+    };
+    const rows: Cell[][] = table.rows.map((r) => r.map((c) => ({ rowspan: c.rowspan, colspan: c.colspan, tokens: content(c.text) })));
+    return { type: "gridTable", raw, rows, head: table.head };
+  },
+  renderer(token) {
+    if (!token.rows) return pre(token.text);
+    const cell = (tag: string, c: Cell) =>
+      `<${tag}${c.rowspan > 1 ? ` rowspan="${c.rowspan}"` : ""}${c.colspan > 1 ? ` colspan="${c.colspan}"` : ""}>${this.parser.parse(c.tokens)}</${tag}>`;
+    const rows = (token.rows as Cell[][]).map((r, i) => `<tr>${r.map((c) => cell(i < token.head ? "th" : "td", c)).join("")}</tr>`);
+    const head = rows.slice(0, token.head).join("");
+    return `<table class="md-grid">${head ? `<thead>${head}</thead>` : ""}<tbody>${rows.slice(token.head).join("")}</tbody></table>\n`;
+  },
+};
+
+/** A pandoc simple or multiline table: columns marked by a line of dash groups. */
+const dashTable: TokenizerAndRendererExtension = {
+  name: "dashTable",
+  level: "block",
+  tokenizer(src) {
+    const lines = src.split("\n");
+    if (!DASH_COLUMNS.test(lines[0]) && !DASH_COLUMNS.test(lines[1] ?? "")) return;
+    const found = parseDashTable(lines);
+    if (!found) return;
+    const inline = (t: string) => this.lexer.inlineTokens(t);
+    return {
+      type: "dashTable",
+      raw: src.slice(0, rawLines(src, found.used)),
+      head: found.table.head?.map(inline) ?? null,
+      rows: found.table.rows.map((r) => r.map(inline)),
+    };
+  },
+  renderer(token) {
+    const row = (tag: string, cells: Token[][]) => `<tr>${cells.map((c) => `<${tag}>${this.parser.parseInline(c)}</${tag}>`).join("")}</tr>`;
+    return `<table class="md-simple">${token.head ? `<thead>${row("th", token.head)}</thead>` : ""}<tbody>${(token.rows as Token[][][]).map((r) => row("td", r)).join("")}</tbody></table>\n`;
+  },
+};
+
+/** Text laid out in columns with spaces (a calendar, a timetable), kept as it is. */
+const preformatted: TokenizerAndRendererExtension = {
+  name: "preformatted",
+  level: "block",
+  tokenizer(src) {
+    if (!/^[ \t]/.test(src)) return;
+    const lines = src.split("\n");
+    const n = preformattedLines(lines);
+    if (n) return { type: "preformatted", raw: src.slice(0, rawLines(src, n)), text: lines.slice(0, n) };
+  },
+  renderer: (token) => pre(token.text),
+};
+
+/**
+ * Lines indented a little, together (a web page's line breaks, as pandoc writes them): a line
+ * each, not run into one paragraph.
+ */
+const lineBlock: TokenizerAndRendererExtension = {
+  name: "lineBlock",
+  level: "block",
+  tokenizer(src) {
+    const { lines, raw } = leadingLines(src, (l) => /^ {1,3}\S/.test(l) && plainLine(l));
+    if (lines.length < 2) return;
+    return { type: "lineBlock", raw, lines: lines.map((l) => this.lexer.inlineTokens(l.trim())) };
+  },
+  renderer(token) {
+    return `<p>${(token.lines as Token[][]).map((l) => this.parser.parseInline(l)).join("<br>")}</p>\n`;
+  },
+};
+
 const docCache = new Map<string, MarkdownDocument>();
 
 /**
@@ -232,12 +338,16 @@ const docCache = new Map<string, MarkdownDocument>();
 export function renderMarkdownDocument(src: string): MarkdownDocument {
   const hit = docCache.get(src);
   if (hit) return hit;
-  const { meta, body } = frontMatter(src);
+  // Pages saved from the web indent with non-breaking spaces, which Markdown doesn't count.
+  const { meta, body } = frontMatter(src.replace(/\u00a0/g, " "));
   const headings: DocHeading[] = [];
   const used = new Map<string, number>();
   const title = (t: string | null | undefined) => (t ? ` title="${escapeHtml(t)}"` : "");
   const doc = new Marked({ gfm: true, breaks: false }, BASE, {
+    extensions: [lineBlock, gridTable, dashTable, preformatted],
     renderer: {
+      // Code without a language is shown as written (an indented block is often a layout, not code).
+      code: ({ text, lang }) => (lang ? `<pre class="hljs"><code>${highlight(text, lang)}</code></pre>` : `<pre class="md-pre"><code>${escapeHtml(text)}</code></pre>`),
       html: ({ text }) => text.replace(RAW_IMG_SRC, "$1data-src-path=$2$3$2"),
       heading({ tokens, depth }) {
         const inner = this.parser.parseInline(tokens);

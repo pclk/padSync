@@ -546,6 +546,13 @@ pre,
 .md-doc :where(th, td) { border: 1px solid var(--border); padding: 0.45em 0.8em; text-align: left; vertical-align: top; }
 .md-doc th { background: var(--surface-muted); color: var(--text); font-weight: 600; }
 .md-doc tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-muted) 60%, transparent); }
+/* Pandoc's text tables and layouts (src/lib/pandoc-blocks.ts). */
+.md-doc pre.md-pre { background: var(--surface-sunken); color: var(--text); white-space: pre; tab-size: 4; }
+.md-doc :where(td, th) > :where(p, ul, ol, pre, table, blockquote) { margin-bottom: 0.6em; }
+.md-doc :where(td, th) > :last-child { margin-bottom: 0; }
+.md-doc :where(td, th) table { font-size: 1em; }
+.md-doc .md-grid tbody tr:nth-child(even) { background: none; }
+.md-doc .md-grid :where(td, th)[rowspan] { vertical-align: middle; }
 .md-doc details { border: 1px solid var(--border); border-radius: 0.7rem; padding: 0.5em 0.9em; }
 .md-doc details[open] > summary { margin-bottom: 0.5em; }
 .md-doc summary { cursor: pointer; color: var(--text); font-weight: 600; }

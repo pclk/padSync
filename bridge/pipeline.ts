@@ -422,18 +422,44 @@ function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promis
 }
 
 export async function extractPages(file: string, uvBin = "uv", signal?: AbortSignal): Promise<Extracted> {
-  if (PLAIN.test(file)) return { pages: [await readFile(file, "utf8")] };
+  if (PLAIN.test(file)) return { pages: [cleanText(await readFile(file, "utf8"))] };
   if (/\.ipynb$/i.test(file)) {
     const nb = JSON.parse(await readFile(file, "utf8")) as { cells?: { cell_type?: string; source?: string | string[] }[] };
-    return { pages: (nb.cells ?? []).map((c) => `${c.cell_type === "code" ? "# code cell\n" : ""}${Array.isArray(c.source) ? c.source.join("") : (c.source ?? "")}`) };
+    return { pages: (nb.cells ?? []).map((c) => cleanText(`${c.cell_type === "code" ? "# code cell\n" : ""}${Array.isArray(c.source) ? c.source.join("") : (c.source ?? "")}`)) };
   }
   if (!/\.(pdf|docx|pptx)$/i.test(file)) throw new Error("padSync can't read this kind of file yet");
   const out = await runExtract([file], uvBin, signal);
+  let got: Extracted;
   try {
-    return JSON.parse(out) as Extracted;
+    got = JSON.parse(out) as Extracted;
   } catch {
     throw new Error("couldn't read the file's text");
   }
+  return { ...got, pages: got.pages.map(cleanText) };
+}
+
+/**
+ * Adobe's Symbol font, which old slides and textbooks draw maths in: PDFs put its glyphs at
+ * U+F020–U+F0FE (private use), so ∀ comes out as U+F022. Pieces of tall brackets are left out.
+ */
+const SYMBOL_FONT =
+  " !∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼";
+const SYMBOL_HIGH = "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…⏐⎯↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™∑";
+
+/**
+ * Extracted text as plain text: control characters (a textbook's PDF can have NULs, which make
+ * an agent's file reader take the whole file for binary and refuse it) become spaces, and the
+ * Symbol font's private-use characters the symbols they draw.
+ */
+export function cleanText(s: string) {
+  return s
+    .replace(/\f/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000e-\u001f\u007f-\u009f]/g, " ")
+    .replace(/[\uf020-\uf0fe]/g, (ch) => {
+      const c = ch.charCodeAt(0) - 0xf000;
+      const sym = c < 0x7f ? [...SYMBOL_FONT][c - 0x20] : c >= 0xa0 ? [...SYMBOL_HIGH][c - 0xa0] : undefined;
+      return sym ?? "";
+    });
 }
 
 /** A figure on a PDF page as a JPEG (the page's drawings and pictures, or the whole slide). */
@@ -653,7 +679,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][]; figures?: number[]; ocr?: number[] };
   const textOf = async (s: PipelineSource, file: string): Promise<Text> => {
     const cached = await readJson<Text>(join(work, "text", `${s.fingerprint}.json`));
-    if (cached) return cached;
+    // Text read before cleanText existed is cleaned on the way out.
+    if (cached) return { ...cached, pages: cached.pages.map(cleanText) };
     let text: Text;
     if (s.class === "video") {
       if (!deps.transcribe) throw new Error(`recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"})`);

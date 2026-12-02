@@ -29,6 +29,7 @@ export function ModelPicker(p: {
   const defaultModel = p.defaultModel ?? null;
   const { open, setOpen, ref } = usePopover();
   const [q, setQ] = useState("");
+  const [place, setPlace] = useState<Place>({ up: true, alignLeft: false, maxHeight: 544 });
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [custom, setCustom] = useState("");
   const current = describeModel(p.accounts, p.value);
@@ -84,7 +85,10 @@ export function ModelPicker(p: {
         aria-expanded={open}
         title={[current.account?.label, current.account?.detail].filter(Boolean).join(" · ")}
         className="flex h-8 min-w-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-[13px]"
-        onClick={() => setOpen(!open)}
+        onClick={(e) => {
+          if (!open) setPlace(placeMenu(e.currentTarget));
+          setOpen(!open);
+        }}
       >
         <span className="truncate">
           {p.prefix && <span className="font-normal text-slate-400">{p.prefix}: </span>}
@@ -100,7 +104,8 @@ export function ModelPicker(p: {
         <div
           role="menu"
           aria-label="Choose a model"
-          className="absolute bottom-full right-0 z-40 mb-2 flex max-h-[min(70vh,34rem)] w-[min(21rem,calc(100vw-2rem))] flex-col rounded-2xl border border-slate-200 bg-white text-sm shadow-lift"
+          style={{ maxHeight: place.maxHeight }}
+          className={`absolute z-40 flex w-[min(21rem,calc(100vw-2rem))] flex-col rounded-2xl border border-slate-200 bg-white text-sm shadow-lift ${place.up ? "bottom-full mb-2" : "top-full mt-2"} ${place.alignLeft ? "left-0" : "right-0"}`}
         >
           <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2">
             <Icon name="search" className="shrink-0 text-slate-400" />
@@ -234,3 +239,39 @@ export function ModelPicker(p: {
     </div>
   );
 }
+
+interface Place {
+  up: boolean;
+  alignLeft: boolean;
+  maxHeight: number;
+}
+
+/** The menu's full height and width (34rem by 21rem). */
+const MENU_H = 544;
+const MENU_W = 336;
+
+/**
+ * Where the menu opens: above the button in the chat's composer, at the bottom of the screen, but
+ * below it near the top (the Study pages panel), where above would be cut off by the panel that
+ * scrolls; and from whichever side it fits.
+ */
+function placeMenu(button: HTMLElement): Place {
+  const r = button.getBoundingClientRect();
+  let top = 0;
+  let bottom = window.innerHeight;
+  let left = 0;
+  for (let el = button.parentElement; el; el = el.parentElement) {
+    if (!/(auto|scroll|hidden|clip)/.test(getComputedStyle(el).overflow)) continue;
+    const b = el.getBoundingClientRect();
+    top = Math.max(top, b.top);
+    bottom = Math.min(bottom, b.bottom);
+    left = Math.max(left, b.left);
+  }
+  const above = r.top - top - 8;
+  const below = bottom - r.bottom - 8;
+  const up = above >= Math.min(MENU_H, 320) ? above >= below || below < 320 : false;
+  // Opening down inside a panel that scrolls, the panel scrolls to the rest of it.
+  const maxHeight = Math.max(220, Math.min(MENU_H, Math.round(window.innerHeight * 0.7), up ? above : Math.max(below, 320)));
+  return { up, alignLeft: r.right - MENU_W < left, maxHeight };
+}
+

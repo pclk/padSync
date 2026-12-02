@@ -428,3 +428,13 @@ describe("canvas", () => {
     expect(htmlToText("<ul><li>One</li><li>Two &amp; three</li></ul>")).toBe("- One\n- Two & three");
   });
 });
+
+describe("extracted text", () => {
+  it("drops control characters an agent would take for binary, and reads the Symbol font", async () => {
+    const { cleanText } = await import("../bridge/pipeline");
+    expect(cleanText("a\u0000b\u0012c\fd")).toBe("a b c\nd");
+    // ∀x ∃y, and a probability tutorial's card suits.
+    expect(cleanText("x y:  ")).toBe("∀x ∃y: ♣♦♥♠ ⇒");
+    expect(cleanText("tab\tand\nnewline stay; é and — too")).toBe("tab\tand\nnewline stay; é and — too");
+  });
+});

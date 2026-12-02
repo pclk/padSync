@@ -59,3 +59,75 @@ describe("resolveCoursePath", () => {
     expect(resolveCoursePath("Week 5/notes.md", "../../x")).toBeNull();
   });
 });
+
+describe("pandoc's text blocks in Markdown documents", () => {
+  const nb = (s: string) => s.replace(/^ +/gm, (m) => " ".repeat(m.length));
+
+  it("keeps a calendar laid out with (non-breaking) spaces as it is", () => {
+    const html = renderMarkdownDocument(nb("Calendar:\n\n      August 2026\n   Sun Mon Tue\n 1:  9  10  11\n 2: 16  17  18\n\n      October 2026\n 7:  1   2   3\n 8:  4   5   6\n\nAfter.")).html;
+    expect(html).toContain('<pre class="md-pre"><code>     August 2026\n  Sun Mon Tue\n1:  9  10  11\n2: 16  17  18\n\n     October 2026\n7:  1   2   3\n8:  4   5   6</code></pre>');
+    expect(html).toContain("<p>After.</p>");
+  });
+
+  it("keeps short indented lines as lines", () => {
+    expect(renderMarkdownDocument("  Recess week: 19 - 27 Sep\n  Exam: 26 Nov\n\nNext").html).toContain("<p>Recess week: 19 - 27 Sep<br>Exam: 26 Nov</p>");
+    // A list's own lines are still a list.
+    expect(renderMarkdownDocument("- a\n  more\n- b").html).toContain("<li>a\nmore</li>");
+  });
+
+  it("reads grid tables, with cells spanning rows and columns", () => {
+    const html = renderMarkdownDocument([
+      "  +:------:+:----:+:----:+",
+      "  | Venue  | Monday      |",
+      "  |        +------+------+",
+      "  |        | 8am  | 10am |",
+      "  +--------+------+------+",
+      "  | SR8    | T01A | T02A |",
+      "  |        | Yi   | Bo   |",
+      "  +--------+------+------+",
+    ].join("\n")).html;
+    expect(html).toContain('<td rowspan="2"><p>Venue</p>\n</td><td colspan="2"><p>Monday</p>');
+    expect(html).toContain("<td><p>T01A<br>Yi</p>");
+    expect(html).not.toContain("+---");
+  });
+
+  it("reads a grid table without its top border, and a table inside a cell", () => {
+    const html = renderMarkdownDocument([
+      "| Course Info | Weightages:                    |",
+      "|             |                                |",
+      "|  Staff      |   ------------------  ----     |",
+      "|  CA         |     Tutorials           5%     |",
+      "|             |                                |",
+      "|             |     Final exam          50%    |",
+      "|             |   ------------------  ----     |",
+      "+-------------+--------------------------------+",
+    ].join("\n")).html;
+    expect(html).toContain('<table class="md-grid">');
+    expect(html).toContain("<p>Staff<br>CA</p>");
+    expect(html).toContain('<table class="md-simple"><tbody><tr><td>Tutorials</td><td>5%</td></tr><tr><td>Final exam</td><td>50%</td></tr></tbody></table>');
+  });
+
+  it("shows a grid whose borders don't add up as text, not a run-on paragraph", () => {
+    const html = renderMarkdownDocument("+----+----+\n| a  | b\n+----+----+").html;
+    expect(html).toContain('<pre class="md-pre">');
+  });
+
+  it("reads simple and multiline tables, with a header line or one that reads as one", () => {
+    const simple = renderMarkdownDocument("Name    Mark\n------  ----\nAda     90\nBo      85\n\nAfter").html;
+    expect(simple).toContain('<table class="md-simple"><thead><tr><th>Name</th><th>Mark</th></tr></thead><tbody><tr><td>Ada</td><td>90</td></tr><tr><td>Bo</td><td>85</td></tr></tbody></table>');
+    const multi = renderMarkdownDocument([
+      "    -----------------  ---------  -----------",
+      "    Event              Venue      Date",
+      "",
+      "    Mid-term Test      MPSH2A     7 Oct",
+      "    (See Term Tests.)",
+      "",
+      "    Exam               TBU        26 Nov",
+      "    -----------------  ---------  -----------",
+    ].join("\n")).html;
+    expect(multi).toContain("<thead><tr><th>Event</th><th>Venue</th><th>Date</th></tr></thead>");
+    expect(multi).toContain("<tr><td>Mid-term Test (See Term Tests.)</td><td>MPSH2A</td><td>7 Oct</td></tr>");
+    // Not a table: a heading's underline, a rule, and GitHub tables.
+    expect(renderMarkdownDocument("Title\n-----\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |").html).toMatch(/<h2[^>]*>Title<\/h2>\n<hr>\n<table>/);
+  });
+});

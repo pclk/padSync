@@ -32,7 +32,10 @@ course's folder (no `..`, hidden names or symlinks out), and text of any kind as
 render a page at a time as they scroll into view, with a page box to jump; Markdown reads as a
 document (MarkdownPreview: the app's Markdown with maths, colours and callouts, raw HTML sanitised,
 front matter as a header, an outline of its headings, and the source a tap away; pictures and links
-relative to the file resolve inside the course folder, so a link to another course file opens it);
+relative to the file resolve inside the course folder, so a link to another course file opens it;
+pages saved from a course website read as they looked: pandoc's grid tables, with cells spanning
+rows and columns, simple and multiline tables, text laid out in columns like a calendar, and lines
+kept as lines, src/lib/pandoc-blocks.ts);
 pictures, video and audio play; other files can be downloaded. The chat sends the course's file list
 and the file on screen: for a PDF, the text of the page you're on and its neighbours.
 

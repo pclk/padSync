@@ -53,7 +53,7 @@ import { Speech, uvVersion } from "./speech.ts";
 import { nextSentences, speakable } from "./speech-text.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
-import { extractPages, keyFrame, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
+import { cleanText, extractPages, keyFrame, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
 import { signIn, syncCalendar } from "./calendar.ts";
 import { pullCanvas } from "./canvas.ts";
 import { authArgs, explain, pullPanopto, ytdlp } from "./panopto.ts";
@@ -302,14 +302,18 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const agent: AgentTask = async ({ files, prompt, outFile, label }) => {
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
       try {
-        for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text, { mode: 0o600 });
+        // Plain text only: a stray NUL makes some agents (Antigravity) refuse the file as binary.
+        for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), cleanText(text), { mode: 0o600 });
         await mkdir(join(dir, "out"));
         const command = agentCommand(job.agent, cfg, false, { ...o, allowEdits: true, allowCode: false, webSearch: false });
         const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env: profile.env as NodeJS.ProcessEnv });
         if (r.status === "cancelled") throw new Error("cancelled");
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
         const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
-        if (text === null) throw new Error(`${label}: the agent wrote no ${outFile}`);
+        if (text === null) {
+          const said = r.output.trim().replace(/\s+/g, " ");
+          throw new Error(`${label}: the agent wrote no ${outFile}${said ? ` (it said: "${said.length > 240 ? `…${said.slice(-240)}` : said}")` : ""}`);
+        }
         try {
           return JSON.parse(text) as unknown;
         } catch {
