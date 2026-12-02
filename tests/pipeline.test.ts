@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderReference, type PageUnit } from "../bridge/pages";
 import { db } from "@/lib/db";
 import { htmlLecternLinks } from "@/lib/lectern";
-import { applyPage, applyResult, applySummary, approveConcepts, type PipelineResult } from "@/lib/pipeline";
+import { applyPage, applyResult, applySummary, approveConcepts, approveLink, dismissLink, suggestedLinks, type PipelineResult } from "@/lib/pipeline";
 import { courseNotebooks, courseSources, orphans, removeSource, saveScan } from "@/lib/sources";
 import { createFolder, liveSections, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SectionEntity, StrokeData } from "@/lib/types";
@@ -156,6 +156,28 @@ describe("applyResult", () => {
     expect(by).toEqual({ "a.pdf": ["processed", undefined], "b.pdf": ["new", undefined], "c.pdf": ["failed", "no text in this PDF (a scan?)"] });
     expect((await applyResult(course, "job1", r)).alreadyApplied).toBe(true);
     expect((await courseNotebooks(course)).length).toBe(1);
+  });
+});
+
+describe("links between concepts", () => {
+  it("suggests what the dialogues keep connecting, not tree neighbours or dismissed ones, and adds approved links", async () => {
+    const rows = [
+      { data: { concept: "C5.2", links: ["C5.1", "C5"] } },
+      { data: { concept: "C5.1", links: ["C5.2", "C9"] } },
+    ];
+    const read = async () => ((await db.entities.get(course)) as FolderEntity).data.course!;
+    // C5 is C5.2's parent; C9 isn't in the tree.
+    expect(suggestedLinks(await read(), rows)).toEqual([{ from: "C5.2", to: "C5.1", count: 2 }]);
+    await dismissLink(course, "C5.1", "C5.2");
+    expect(suggestedLinks(await read(), rows)).toEqual([]);
+    await approveLink(course, "C5.2", "C5.1");
+    expect((await read()).concepts?.find((c) => c.id === "C5.2")?.related).toEqual(["C5.1"]);
+    // On the pages, the link shows on both concepts.
+    const p = page(["C5.1", "C5.2"], [unit("C5.1", "Def."), unit("C5.2", "Partitions.")]);
+    const html = renderReference({ course: "CS1231S", week: 5, concepts: [tree.get("C5.1")!], tree: new Map([...tree].map(([k, v]) => [k, k === "C5.2" ? { ...v, related: ["C5.1"] } : v])), units: new Map([["C5.1", [unit("C5.1", "Def.")]]]), commentary: {} }).html;
+    expect(html).toContain("Related: C5.2 Partitions");
+    expect(html).toContain("It builds on");
+    expect(p.html).not.toContain("Related:");
   });
 });
 

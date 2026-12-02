@@ -32,6 +32,8 @@ export interface Concept {
   parent?: string;
   /** The teaching week it is first taught in (0: not scheduled). */
   week?: number;
+  /** Concepts it connects to beyond the tree (links you approved from the dialogues). */
+  related?: string[];
 }
 
 export interface Week {
@@ -382,7 +384,7 @@ export function conceptWeek(id: string, byId: Map<string, Concept>) {
 
 // ── Reading a source ─────────────────────────────────────────────────────────────────────────
 
-const PY_PACKAGES = ["pypdf==7.2.0", "pypdfium2==4.30.0", "pillow==11.0.0", "ocrmac==1.0.0", "fonttools==4.55.3"];
+export const PY_PACKAGES = ["pypdf==7.2.0", "pypdfium2==4.30.0", "pillow==11.0.0", "ocrmac==1.0.0", "fonttools==4.55.3"];
 const EXTRACT = join(dirname(fileURLToPath(import.meta.url)), "extract.py");
 const EXTRACT_TIMEOUT_MS = 5 * 60_000;
 /** Text sent to one breakdown: a long book goes in parts of about this many characters. */

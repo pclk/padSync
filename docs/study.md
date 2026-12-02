@@ -58,11 +58,14 @@ skipping repeats; a reading is never applied twice. Judgements come from what yo
   notebook in a course: *Make cards from my gaps and misconceptions*.
 - **Office-hours list** (Sources → Study pages): the open questions and gaps per concept, with where
   you are, as Markdown.
+- **Links**: concepts your dialogues keep relating are suggested under the concept tree (Sources →
+  Study pages → concepts). **Link** adds them as related: the pages then show *Related* on both
+  concepts, and the week's review lists them under *It builds on*. **Not related** stops the
+  suggestion.
 - **New material**: when processing adds material to a concept you'd already recited, its record
   is marked reopened; the next recite dialogue starts with a short catch-up instead of a redo.
 
 ## Not yet
 
 - Ink snapshots in the record: the AI doesn't read the ink (by decision).
-- Proposing cross-concept links into the concept tree (they're recorded, not proposed).
 - The record on the iPad and iPhone natively: it syncs, and the web screens show it.

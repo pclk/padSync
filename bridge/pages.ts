@@ -35,6 +35,16 @@ interface ConceptNode {
   id: string;
   label: string;
   parent?: string;
+  /** Links you approved (src/lib/pipeline.ts suggestedLinks), either way round. */
+  related?: string[];
+}
+
+/** The concepts linked to this one, whichever side the link was approved on. */
+function relatedTo(id: string, tree: Map<string, ConceptNode>) {
+  const out = new Set(tree.get(id)?.related ?? []);
+  for (const c of tree.values()) if (c.related?.includes(id)) out.add(c.id);
+  out.delete(id);
+  return [...out].filter((x) => tree.has(x));
 }
 
 export interface PageContext {
@@ -144,7 +154,9 @@ ${u.title || clip ? `<p class="qtitle">${clip ? '<span class="tag">Lecture</span
 /** Other concepts this section's pieces also need: the cross-links. */
 function alsoNeeds(units: PageUnit[], self: string, tree: Map<string, ConceptNode>) {
   const ids = [...new Set(units.flatMap((u) => u.concepts.slice(1)))].filter((id) => id !== self && tree.has(id));
-  return ids.length ? `<p class="also" data-frame>Also uses: ${ids.map((id) => `${esc(id)} ${esc(tree.get(id)!.label)}`).join("; ")}</p>` : "";
+  const related = relatedTo(self, tree).filter((id) => !ids.includes(id));
+  const line = (label: string, xs: string[]) => `<p class="also" data-frame>${label}: ${xs.map((id) => `${esc(id)} ${esc(tree.get(id)!.label)}`).join("; ")}</p>`;
+  return (ids.length ? line("Also uses", ids) : "") + (related.length ? line("Related", related) : "");
 }
 
 const weekTitle = (ctx: PageContext) => (ctx.week ? `Week ${ctx.week}` : "Unscheduled") + (ctx.weekInfo?.label ? ` · ${ctx.weekInfo.label}` : "");
@@ -187,7 +199,7 @@ ${alsoNeeds(units, c.id, ctx.tree)}
 export function reviewSection(ctx: PageContext) {
   const week = String(ctx.week).padStart(2, "0");
   const here = new Set(ctx.concepts.map((c) => c.id));
-  const earlier = [...new Set(ctx.concepts.flatMap((c) => (ctx.units.get(c.id) ?? []).flatMap((u) => u.concepts.slice(1))))].filter((id) => !here.has(id) && ctx.tree.has(id));
+  const earlier = [...new Set(ctx.concepts.flatMap((c) => [...(ctx.units.get(c.id) ?? []).flatMap((u) => u.concepts.slice(1)), ...relatedTo(c.id, ctx.tree)]))].filter((id) => !here.has(id) && ctx.tree.has(id));
   const asked = ctx.concepts.flatMap((c) => (ctx.units.get(c.id) ?? []).filter((u) => u.kind === "problem").sort((a, b) => Number(!!b.pastYear) - Number(!!a.pastYear) || a.quote.length - b.quote.length).slice(0, 2).map((u) => ({ c, u })));
   return `<section data-concept="review-w${week}" data-title="${esc(`${weekTitle(ctx)}: Consolidation & Review`)}">
 <h2 data-frame>Consolidation &amp; Review <span class="cid">${esc(weekTitle(ctx))}</span></h2>

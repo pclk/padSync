@@ -56,6 +56,7 @@ import { signIn, syncCalendar } from "./calendar.ts";
 import { pullCanvas } from "./canvas.ts";
 import { authArgs, explain, pullPanopto, ytdlp } from "./panopto.ts";
 import { exportRecording, probeDuration } from "./lectern-export.ts";
+import { report, runChecks } from "./doctor.ts";
 import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
 
@@ -824,10 +825,18 @@ async function panoptoSetup() {
   console.log(`Saved. Update sources downloads new recordings into <course>/Recordings/ (${p.cookies ? `cookies from ${p.cookies}` : p.browser ? `signed in through ${p.browser}` : "no sign-in"}).`);
 }
 
-const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall, calendar, canvas: canvasSetup, panopto: panoptoSetup };
+/** Is this Mac ready to run a course through the pipeline? `padsync-bridge doctor [COURSE] [--deep]`. */
+async function doctor() {
+  const course = process.argv.slice(3).find((a) => !a.startsWith("--"));
+  const r = report(await runChecks(await loadConfig(), course, { deep: process.argv.includes("--deep") }));
+  console.log(r.text);
+  if (r.fails) process.exitCode = 1;
+}
+
+const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall, calendar, canvas: canvasSetup, panopto: panoptoSetup, doctor };
 const cmd = commands[process.argv[2] ?? ""];
 if (!cmd) {
-  console.log("usage: padsync-bridge <setup|status|run|install|uninstall|calendar|canvas|panopto>");
+  console.log("usage: padsync-bridge <setup|status|run|install|uninstall|calendar|canvas|panopto|doctor [COURSE] [--deep]>");
   process.exit(1);
 }
 cmd().catch((e) => {

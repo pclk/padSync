@@ -187,6 +187,16 @@ node bridge/padsync-bridge.ts panopto --course CS1231S='https://mediaweb.ap.pano
   reports it as a sign-in problem instead.
 - Needs `brew install yt-dlp ffmpeg`. Recordings in Panopto's `.panobf` format can't be downloaded.
 
+## Is this Mac ready?
+
+```
+node bridge/padsync-bridge.ts doctor CS1231S          # --deep also signs in to Panopto
+```
+
+One line per thing the pipeline needs (padSync, Claude, uv and the PDF/OCR packages, ffmpeg, the
+speech model, the course folder and its syllabus, Canvas, Panopto, the calendar sign-in, Lectern),
+each with how to fix it. It changes nothing; it exits 1 while something required is missing.
+
 ## The bridge
 
 - The job kind is `pipeline`; bridges advertise the `pipeline` feature (with `sources`), and the
@@ -203,6 +213,7 @@ node bridge/padsync-bridge.ts panopto --course CS1231S='https://mediaweb.ap.pano
 
 - Cuts and pause trimming for pipeline recordings in Lectern: that is still the skill's curated
   pass; a pipeline recording plays in full, with chapters.
-- Figures from PPTX and DOCX files (only PDFs are rendered; export slides to PDF).
+- Figures from DOCX files, and shapes drawn in PowerPoint (a PPTX slide's figure is its largest
+  picture; export the slides to PDF for drawn diagrams).
 - Maths from PDFs comes through as text, not LaTeX.
 - Survey questions filling *Your questions* (they need the per-concept dialogue history, plan §8).

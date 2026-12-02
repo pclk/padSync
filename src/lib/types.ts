@@ -56,6 +56,8 @@ export interface CourseConcept {
   parent?: string;
   /** The teaching week it is first taught in. */
   week?: number;
+  /** Concepts it connects to beyond the tree: links you approved from the dialogues. */
+  related?: string[];
 }
 
 export interface CourseWeek {
@@ -72,6 +74,8 @@ export interface CourseData {
   weeks?: CourseWeek[];
   /** Pipeline jobs whose results were applied (the latest few), so another device doesn't apply one twice. */
   applied?: string[];
+  /** Suggested concept links you turned down ("C5.1>C2.3"), so they aren't suggested again. */
+  linksDismissed?: string[];
   /** What the course's files spend on each concept (bridge/pipeline.ts conceptStats): its importance. */
   stats?: Record<string, { passages: number; problems: number; pastYear: number; marks: number; lecture: number; figures: number }>;
   /** Dated exams, quizzes and deadlines from the admin files: urgency (src/lib/priority.ts). */

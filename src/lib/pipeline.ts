@@ -146,6 +146,49 @@ export function sortConcepts<T extends { id: string }>(list: T[]) {
   });
 }
 
+// ── Links between concepts ───────────────────────────────────────────────────────────────────
+
+const linkKey = (a: string, b: string) => (a < b ? `${a}>${b}` : `${b}>${a}`);
+
+/**
+ * Connections the dialogues keep making (each study record's `links`, lib/study.ts) that aren't in
+ * the tree yet: the more records that make one, the higher it comes. Parents and children are
+ * already linked by the tree, so they're left out.
+ */
+export function suggestedLinks(course: CourseData, rows: { data: { concept: string; links?: string[] } }[]) {
+  const byId = new Map((course.concepts ?? []).map((c) => [c.id, c]));
+  const have = new Set<string>();
+  for (const c of byId.values()) {
+    for (const r of c.related ?? []) have.add(linkKey(c.id, r));
+    if (c.parent) have.add(linkKey(c.id, c.parent));
+  }
+  for (const k of course.linksDismissed ?? []) have.add(k);
+  const count = new Map<string, { from: string; to: string; count: number }>();
+  for (const r of rows) {
+    for (const to of r.data.links ?? []) {
+      const from = r.data.concept;
+      if (from === to || !byId.has(from) || !byId.has(to) || have.has(linkKey(from, to))) continue;
+      const k = linkKey(from, to);
+      const s = count.get(k) ?? { from, to, count: 0 };
+      s.count++;
+      count.set(k, s);
+    }
+  }
+  return [...count.values()].sort((a, b) => b.count - a.count || a.from.localeCompare(b.from, undefined, { numeric: true }));
+}
+
+/** Adds a link (on `from`); the pages show it on both concepts (bridge/pages.ts relatedTo). */
+export async function approveLink(courseId: string, from: string, to: string) {
+  await patchCourse(courseId, (c) => ({
+    ...c,
+    concepts: (c.concepts ?? []).map((x) => (x.id === from ? { ...x, related: [...new Set([...(x.related ?? []), to])] } : x)),
+  }));
+}
+
+export async function dismissLink(courseId: string, from: string, to: string) {
+  await patchCourse(courseId, (c) => ({ ...c, linksDismissed: [...new Set([...(c.linksDismissed ?? []), linkKey(from, to)])].slice(-500) }));
+}
+
 /** How deep a concept sits (C5 is 0, C5.1 is 1), for indenting. */
 export const conceptDepth = (c: CourseConcept, byId: Map<string, CourseConcept>) => {
   let d = 0;

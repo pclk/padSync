@@ -9,7 +9,7 @@ PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each page
 pages were read by OCR (macOS's Vision, through ocrmac) because they had no text layer (a scan).
 
 Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
-when it is a slide or has none) as a JPEG at most 900 px wide.
+when it is a slide or has none), or a PPTX slide's largest picture, as a JPEG at most 900 px wide.
 """
 import json, logging, re, sys, zipfile
 
@@ -82,7 +82,51 @@ def pdf_text(path):
     return {"pages": pages, "figures": figures, "ocr": ocr}
 
 
+# Slide pictures smaller than this are logos and bullets.
+MIN_SLIDE_PICTURE = 8000
+PICTURE = re.compile(r"\.(png|jpe?g|gif|bmp|tiff?)$", re.I)
+
+
+def slide_pictures(z, n):
+    """The pictures slide n shows (from its relationships), largest first: (zip name, bytes)."""
+    rels = f"ppt/slides/_rels/slide{n}.xml.rels"
+    if rels not in z.namelist():
+        return []
+    xml = z.read(rels).decode("utf8", "ignore")
+    names = {"ppt/" + t.replace("../", "") for t in re.findall(r'Target="([^"]+)"', xml) if "media/" in t}
+    found = [(name, z.getinfo(name).file_size) for name in names if name in z.namelist() and PICTURE.search(name)]
+    return sorted((f for f in found if f[1] >= MIN_SLIDE_PICTURE), key=lambda f: -f[1])
+
+
+def pptx_figures(path, count):
+    with zipfile.ZipFile(path) as z:
+        return [len(slide_pictures(z, i + 1)) for i in range(count)]
+
+
+def pptx_figure(path, n, out):
+    """A slide's figure: its largest picture (shapes drawn in PowerPoint aren't pictures; export to PDF for those)."""
+    from io import BytesIO
+    from PIL import Image
+    with zipfile.ZipFile(path) as z:
+        pics = slide_pictures(z, n)
+        if not pics:
+            raise SystemExit(f"slide {n} has no picture")
+        img = Image.open(BytesIO(z.read(pics[0][0])))
+    if img.mode in ("RGBA", "LA", "P"):
+        img = img.convert("RGBA")
+        bg = Image.new("RGB", img.size, "white")
+        bg.paste(img, mask=img.split()[-1])
+        img = bg
+    img = img.convert("RGB")
+    if img.width > MAX_WIDTH:
+        img = img.resize((MAX_WIDTH, round(img.height * MAX_WIDTH / img.width)))
+    img.save(out, "JPEG", quality=72, optimize=True)
+    json.dump({"width": img.width, "height": img.height, "whole": False}, sys.stdout)
+
+
 def figure(path, n, out):
+    if path.lower().endswith(".pptx"):
+        return pptx_figure(path, n, out)
     import pypdfium2
     doc = pypdfium2.PdfDocument(path)
     page = doc[n - 1]
@@ -112,7 +156,8 @@ def main(argv):
     elif ext == "docx":
         out = {"pages": ["\n".join(office_pages(path, r"word/document\.xml"))]}
     elif ext == "pptx":
-        out = {"pages": office_pages(path, r"ppt/slides/slide\d+\.xml$")}
+        pages = office_pages(path, r"ppt/slides/slide\d+\.xml$")
+        out = {"pages": pages, "figures": pptx_figures(path, len(pages))}
     else:
         raise SystemExit(f"can't read .{ext} files")
     json.dump(out, sys.stdout, ensure_ascii=False)

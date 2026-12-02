@@ -6,7 +6,10 @@ import {
   applyResult,
   applySummary,
   approveConcepts,
+  approveLink,
   conceptDepth,
+  dismissLink,
+  suggestedLinks,
   getPipelineJob,
   parseResult,
   requestPipeline,
@@ -247,17 +250,43 @@ function ConceptTree({ concepts, course }: { concepts: CourseConcept[]; course: 
           </ul>
         </div>
       )}
+      {open && view === "tree" && <LinkSuggestions course={course} />}
       {open && view === "tree" && (
         <ul className="mt-2 max-h-80 overflow-auto rounded-lg border border-slate-100 p-2 text-sm" data-testid="concept-tree">
           {concepts.map((c) => (
             <li key={c.id} style={{ paddingLeft: `${conceptDepth(c, byId) * 1.25}rem` }} className="flex gap-2 py-0.5">
               <span className="w-14 shrink-0 font-mono text-xs leading-5 text-slate-400">{c.id}</span>
               <span className="text-slate-800">{c.label}</span>
+              {!!c.related?.length && <span className="text-xs text-slate-400" title="Related concepts">↔ {c.related.join(", ")}</span>}
               {c.week !== undefined && <span className="ml-auto shrink-0 text-xs text-slate-400">week {c.week}</span>}
             </li>
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** Connections your dialogues keep making, to add to the tree as related concepts. */
+function LinkSuggestions({ course }: { course: FolderEntity }) {
+  const rows = useLiveQuery(() => courseStudy(course.id), [course.id]);
+  const data = course.data.course;
+  const list = useMemo(() => (rows && data ? suggestedLinks(data as CourseData, rows).slice(0, 8) : []), [rows, data]);
+  if (!list.length) return null;
+  const name = (id: string) => `${id} ${data?.concepts?.find((c) => c.id === id)?.label ?? ""}`;
+  return (
+    <div className="mt-2 rounded-lg border border-sky-100 bg-sky-50/50 p-2" data-testid="link-suggestions">
+      <p className="mb-1 text-xs text-slate-600">Your dialogues keep connecting these. Linked concepts show as related on the pages and in the week&apos;s review.</p>
+      <ul className="space-y-1 text-sm">
+        {list.map((l) => (
+          <li key={`${l.from}>${l.to}`} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 text-slate-800">{name(l.from)} ↔ {name(l.to)}</span>
+            <span className="text-xs text-slate-400">{l.count} conversation{l.count === 1 ? "" : "s"}</span>
+            <button className="btn btn-secondary btn-sm" onClick={() => void approveLink(course.id, l.from, l.to)}>Link</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => void dismissLink(course.id, l.from, l.to)}>Not related</button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
