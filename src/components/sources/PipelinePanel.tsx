@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskModelPicker } from "../TaskModelPicker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStoredState } from "@/lib/hooks";
 import {
@@ -114,7 +115,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3">
-        <h2 id="pipeline" className="mr-auto text-sm font-semibold uppercase tracking-wide text-slate-500">Study pages</h2>
+        <h2 id="pipeline" className="text-sm font-semibold uppercase tracking-wide text-slate-500">Study pages</h2>
+        <span className="mr-auto min-w-0"><TaskModelPicker task="pipeline" /></span>
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("concepts")}>
           {concepts.length ? "Look for new concepts" : "Propose concepts from the syllabus"}
         </button>

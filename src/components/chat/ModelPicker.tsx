@@ -19,10 +19,14 @@ export function ModelPicker(p: {
   fallback: boolean;
   value: Settings;
   onChange(next: Settings): void;
-  /** The synced default for new chats, and saving it (null clears it). */
-  defaultModel: ModelChoice | null;
-  setDefaultModel(next: ModelChoice | null): void;
+  /** The synced default for new chats, and saving it (null clears it). Left out for a job's own
+   *  model (TaskModelPicker), which has no "Make default". */
+  defaultModel?: ModelChoice | null;
+  setDefaultModel?(next: ModelChoice | null): void;
+  /** Says what the button is for, before the model (e.g. "Pipeline"). */
+  prefix?: string;
 }) {
+  const defaultModel = p.defaultModel ?? null;
   const { open, setOpen, ref } = usePopover();
   const [q, setQ] = useState("");
   const [more, setMore] = useState<Record<string, boolean>>({});
@@ -32,8 +36,8 @@ export function ModelPicker(p: {
   const shown = useMemo(() => filterModels(enabled, q), [enabled, q]);
   const efforts = current.model?.efforts ?? EFFORTS[p.value.agent];
   const multipleOfAgent = (agent: ChatAgent) => p.accounts.filter((a) => a.agent === agent).length > 1;
-  const isDefault = sameModel(p.value, p.defaultModel);
-  const fallbackDefault = p.defaultModel && describeModel(p.accounts, p.defaultModel);
+  const isDefault = sameModel(p.value, defaultModel);
+  const fallbackDefault = defaultModel && describeModel(p.accounts, defaultModel);
   // On a touch screen, focusing the search box would raise the keyboard over the list.
   const touch = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
@@ -44,7 +48,7 @@ export function ModelPicker(p: {
   };
   const row = (account: CatalogAccount, m: CatalogModel) => {
     const selected = current.account?.id === account.id && current.model?.id === m.id;
-    const mine = !!p.defaultModel && p.defaultModel.agent === account.agent && describeModel(p.accounts, p.defaultModel).account?.id === account.id && p.defaultModel.options.model === m.id;
+    const mine = !!defaultModel && defaultModel.agent === account.agent && describeModel(p.accounts, defaultModel).account?.id === account.id && defaultModel.options.model === m.id;
     return (
       <button
         key={m.id}
@@ -75,7 +79,7 @@ export function ModelPicker(p: {
     <div ref={ref} className="relative min-w-0">
       <button
         data-popover-trigger
-        aria-label="Model"
+        aria-label={p.prefix ? `${p.prefix} model` : "Model"}
         aria-haspopup="menu"
         aria-expanded={open}
         title={[current.account?.label, current.account?.detail].filter(Boolean).join(" · ")}
@@ -83,6 +87,7 @@ export function ModelPicker(p: {
         onClick={() => setOpen(!open)}
       >
         <span className="truncate">
+          {p.prefix && <span className="font-normal text-slate-400">{p.prefix}: </span>}
           {current.label}
           {current.account && multipleOfAgent(current.account.agent) && current.account.label.includes("·") && (
             <span className="font-normal text-slate-400"> · {current.account.label.split("·").pop()!.trim()}</span>
@@ -161,29 +166,29 @@ export function ModelPicker(p: {
             )}
           </div>
           <div className="space-y-2 border-t border-slate-200 p-2.5">
-            <div className="flex min-h-8 items-center gap-2 text-xs">
+            {p.setDefaultModel && <div className="flex min-h-8 items-center gap-2 text-xs">
               {isDefault ? (
                 <>
                   <Icon name="tick" className="shrink-0 text-brand-600" />
                   <span className="min-w-0 flex-1 text-slate-600">Default for new chats on all your devices</span>
-                  <button className="shrink-0 rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800" onClick={() => p.setDefaultModel(null)}>
+                  <button className="shrink-0 rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800" onClick={() => p.setDefaultModel?.(null)}>
                     Clear
                   </button>
                 </>
               ) : (
                 <>
                   <span className="min-w-0 flex-1 truncate text-slate-500">
-                    {fallbackDefault ? `Default: ${fallbackDefault.label}${p.defaultModel?.options.effort ? ` · ${EFFORT_LABEL[p.defaultModel.options.effort] ?? p.defaultModel.options.effort}` : ""}` : "No default: new chats use the last model picked"}
+                    {fallbackDefault ? `Default: ${fallbackDefault.label}${defaultModel?.options.effort ? ` · ${EFFORT_LABEL[defaultModel.options.effort] ?? defaultModel.options.effort}` : ""}` : "No default: new chats use the last model picked"}
                   </span>
                   <button
                     className="shrink-0 rounded-full border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 pointer-coarse:py-2"
-                    onClick={() => p.setDefaultModel(modelChoice(p.value))}
+                    onClick={() => p.setDefaultModel?.(modelChoice(p.value))}
                   >
                     Make default
                   </button>
                 </>
               )}
-            </div>
+            </div>}
             {efforts.length > 0 && (
               <div className="flex items-center gap-2">
                 <span className="w-12 shrink-0 text-xs text-slate-500">Effort</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { TaskModelPicker } from "./TaskModelPicker";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import { db } from "@/lib/db";
@@ -44,6 +45,10 @@ function Record({ courseId, concept, label, phase, data }: { courseId: string; c
   return (
     <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60" data-testid="study-panel">
       <div className="space-y-3 p-3 pointer-coarse:p-4">
+        {/* The model that reads your dialogues into this record. */}
+        <div className="flex justify-end">
+          <TaskModelPicker task="studyRecord" />
+        </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{STUDY_PHASES[phase].name}</div>
           <div className="mt-0.5 font-semibold text-slate-900">

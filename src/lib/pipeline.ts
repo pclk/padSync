@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { taskModel } from "./task-models";
 import { parseHtmlPage } from "./html-page";
 import { courseNotebooks, courseSources } from "./sources";
 import { markReopened } from "./study";
@@ -77,11 +78,13 @@ const QUESTIONS: Record<PipelineStep, string> = {
 export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}): Promise<string> {
   const sources = await courseSources(course.id);
   const body = pipelineRequest(course, sources, step, extra);
+  // The model picked for the pipeline (Settings → Models, or the Study pages panel).
+  const model = taskModel("pipeline");
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      kind: "pipeline", notebookId: course.id, agent: "claude", options,
+      kind: "pipeline", notebookId: course.id, agent: model.agent, options: { ...model.options, ...options },
       question: `${QUESTIONS[step]} for ${body.course}`,
       files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
     }),

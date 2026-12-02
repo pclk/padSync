@@ -30,15 +30,19 @@ const authConfigured = (ctx: ApiContext) => !!(ctx.env.GITHUB_CLIENT_ID && ctx.e
 const AGENTS = ["claude", "codex", "antigravity"] as const;
 const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
 const deviceSettings = z.partialRecord(z.enum(DEVICE_SETTING_KEYS), z.object({ v: z.string().max(100_000), at: z.number().nonnegative() }).strict()).nullable();
+const modelChoice = z.object({
+  agent: z.enum(AGENTS),
+  options: z.object({
+    model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/).optional(),
+    effort: z.enum(EFFORTS).optional(),
+    account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/).optional(),
+  }).strict(),
+}).strict().nullable();
 const PREF_SCHEMAS = {
-  "chat.defaultModel": z.object({
-    agent: z.enum(AGENTS),
-    options: z.object({
-      model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/).optional(),
-      effort: z.enum(EFFORTS).optional(),
-      account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/).optional(),
-    }).strict(),
-  }).strict().nullable(),
+  "chat.defaultModel": modelChoice,
+  // The model each AI job outside the chat runs on (src/lib/task-models.ts).
+  "ai.pipeline": modelChoice,
+  "ai.studyRecord": modelChoice,
   "chat.disabledModels": z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/), z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/)).max(100)).nullable(),
   "device.ipad": deviceSettings,
   "device.desktop": deviceSettings,

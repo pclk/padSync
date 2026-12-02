@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { taskModel } from "./task-models";
 import { htmlText } from "./html-page";
 import { newEntity, putEntities } from "./store";
 import type { BundleFile } from "./context";
@@ -238,12 +239,14 @@ export async function sendRecordJob(course: FolderEntity, section: SectionEntity
     openGaps: open(d.gaps).map((g) => ({ id: g.id, text: g.text, misconception: !!g.misconception })),
     summary: d.summary ?? null,
   };
+  const model = taskModel("studyRecord");
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      kind: "ask", notebookId: `study:${course.id}`, sectionId: null, agent: "claude", question: RECORD_PROMPT,
-      options: { allowEdits: true, effort: "low" },
+      kind: "ask", notebookId: `study:${course.id}`, sectionId: null, agent: model.agent, question: RECORD_PROMPT,
+      // The model picked for the study record (Settings → Models, or the Study tab); a quick read by default.
+      options: { effort: "low", ...model.options, allowEdits: true },
       files: [
         { path: "record.json", mime: "application/json", text: JSON.stringify(record, null, 1) },
         { path: "transcript.md", mime: "text/markdown", text: transcript },
