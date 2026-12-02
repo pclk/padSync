@@ -14,7 +14,9 @@ Everything runs in one Cloudflare Worker (`worker/`): the static frontend (a Nex
 API, and one Durable Object per user that holds the notebooks, chats, jobs, prefs and device tokens
 in its own SQLite database. PDFs live in an R2 bucket. Each device keeps one WebSocket to its room:
 a push goes up the socket, and the rows it wrote go straight down every other device's socket, so
-nobody polls. A device without a socket uses `POST /api/sync`, which reaches the same room.
+nobody polls. A device without a socket uses `POST /api/sync`, which reaches the same room. A new
+device, or one more than 20,000 changes behind, catches up from `GET /api/sync/snapshot` instead:
+a few gzipped replies of up to 16 MB, without deleted ink when it starts empty, then syncs as usual.
 
 1. Create the R2 bucket: `cf r2 buckets create padsync-files --location-hint apac`.
 2. Create a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps → New):

@@ -4,7 +4,7 @@ import { sweepPdfs } from "./api/files";
 import { handleApi } from "./api/router";
 import type { Env, RoomContext } from "./api/types";
 import { offeredTicket, PROTOCOL, sessionHeader, tokenLogin } from "./auth";
-import { parseImport, parseSync, SyncStore, type Broadcast, type Sql, type SyncBody } from "./core";
+import { parseImport, parseSnapshot, parseSync, SyncStore, type Broadcast, type Sql, type SyncBody } from "./core";
 
 // padSync's sync server. Each user's notes live in one Durable Object (SyncRoom) with its own SQLite
 // database. Devices keep a WebSocket open to it: a push goes up the socket, and the rows it wrote go
@@ -126,6 +126,12 @@ export class SyncRoom extends DurableObject<Env> {
         this.broadcast(broadcast);
         this.afterSync(parsed.data);
         return json(result);
+      }
+      // A device starting empty, or far behind, catches up from this (worker/src/api/account.ts).
+      case "/snapshot": {
+        const parsed = parseSnapshot(body);
+        if (!parsed.success) return json({ error: parsed.error.issues.slice(0, 5) }, 400);
+        return new Response(this.store.snapshot(parsed.data), { headers: { "content-type": "application/json", "Cache-Control": "no-store" } });
       }
       case "/admin/import": {
         const parsed = parseImport(body);

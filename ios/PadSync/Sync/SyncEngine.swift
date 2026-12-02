@@ -37,13 +37,29 @@ struct SyncConfig: Decodable, Sendable, Equatable {
 protocol SyncTransport: Sendable {
     /// Returns the body and HTTP status. Throws only when the server can't be reached.
     func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int)
+    /// A GET that may take longer than a sync round trip: a snapshot reply.
+    func get(_ path: String, timeout: TimeInterval) async throws -> (Data, Int)
+}
+
+extension SyncTransport {
+    func get(_ path: String, timeout: TimeInterval) async throws -> (Data, Int) {
+        try await send("GET", path, body: nil)
+    }
 }
 
 struct HTTPTransport: SyncTransport {
     func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
+        try await perform(method, path, body: body, timeout: 15)
+    }
+
+    func get(_ path: String, timeout: TimeInterval) async throws -> (Data, Int) {
+        try await perform("GET", path, body: nil, timeout: timeout)
+    }
+
+    private func perform(_ method: String, _ path: String, body: Data?, timeout: TimeInterval) async throws -> (Data, Int) {
         var req = await Server.request(path)
         req.httpMethod = method
-        req.timeoutInterval = 15
+        req.timeoutInterval = timeout
         req.cachePolicy = .reloadIgnoringLocalCacheData
         if let body {
             req.httpBody = body
@@ -114,6 +130,10 @@ final class SyncEngine {
     static let pushBytes = 2_500_000
     static let eventBatch = 500
     static let inkHoldMax: TimeInterval = 3
+    /// A store this many rows behind the room catches up from a snapshot (SNAPSHOT_GAP in src/lib/sync-policy.ts).
+    static let snapshotGap: Int64 = 20_000
+    /// A snapshot reply is up to 16 MB before gzip.
+    static let snapshotTimeout: TimeInterval = 120
 
     init(db: AppDatabase, transport: SyncTransport = HTTPTransport()) {
         self.db = db
@@ -202,7 +222,11 @@ final class SyncEngine {
         running = true
         await refreshConfig()
         do {
-            while started, try await syncOnce() {}
+            while started {
+                let more: Bool
+                if let step = try await snapshotOnce() { more = step } else { more = try await syncOnce() }
+                if !more { break }
+            }
         } catch {
             status = .error
         }
@@ -297,7 +321,49 @@ final class SyncEngine {
         if !remote.isEmpty { activeAt = .now }
         status = .synced
         lastSyncedAt = .now
+        // Far behind (a long time away): the rest comes from a snapshot, not page by page.
+        if let head = (json["head"] as? NSNumber)?.int64Value, try db.startSnapshot(ifBehind: head, by: Self.snapshotGap) { return true }
         return (json["more"] as? Bool ?? false) || read == Self.entityBatch || batch.entities.count < read || batch.events.count == Self.eventBatch
+    }
+
+    /// One snapshot reply, applied (AppDatabase.SnapshotProgress); true when there's more to do.
+    /// Nil when no snapshot is under way: a store that never synced starts one here.
+    func snapshotOnce() async throws -> Bool? {
+        guard let progress = try db.snapshotProgress() else { return nil }
+        status = .syncing
+        var path = "/api/sync/snapshot?after=\(progress.after)"
+        if let upto = progress.upto { path += "&upto=\(upto)" }
+        if progress.fresh { path += "&fresh=1" }
+        let data: Data, code: Int
+        do {
+            (data, code) = try await transport.get(path, timeout: Self.snapshotTimeout)
+        } catch {
+            status = .offline
+            return false
+        }
+        let db = db
+        switch code {
+        case 200..<300: break
+        case 401: status = .needsLogin; return false
+        case 503: status = .localOnly; return false
+        case 404:
+            try db.abandonSnapshot()
+            return true
+        default: status = .error; return false
+        }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let changes = json["changes"] as? [[String: Any]],
+              let upto = (json["upto"] as? NSNumber)?.int64Value,
+              let after = (json["after"] as? NSNumber)?.int64Value,
+              let done = json["done"] as? Bool else {
+            // Cut off mid-reply: ask again from the same place.
+            status = .offline
+            return false
+        }
+        let remote = changes.compactMap(Entity.init(wire:))
+        let applied = try await Task.detached { try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: progress.fresh) }.value
+        if !applied.isEmpty { activeAt = .now }
+        return true
     }
 
     /// Another device's push, sent down the socket. Applied only when it continues straight on

@@ -266,13 +266,14 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: str
  * from a page (CORS); `key` checks tickets, sent as `?k=` (a <video> can't send headers) or a Bearer header.
  */
 /** Dialogue mode's voice (src/lib/voice.ts): a sentence spoken on this Mac as a WAV, or null when off. */
-export type SpeakFn = (text: string, signal?: AbortSignal) => Promise<Buffer | null>;
+/** A sentence of the AI's voice as a WAV; the times (ms) go back in Server-Timing for the latency trace. */
+export type SpeakFn = (text: string, signal?: AbortSignal) => Promise<{ wav: Buffer; waitMs?: number; computeMs?: number; early?: boolean } | null>;
 
 export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn; sourcesRoot?: string | null }) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const origin = req.headers.origin;
     const cors: Record<string, string> = origin && o.origins.includes(origin)
-      ? { "access-control-allow-origin": origin, vary: "origin", "access-control-allow-headers": "authorization, content-type, range", "access-control-allow-methods": "GET, HEAD, PUT, OPTIONS", "access-control-expose-headers": "content-range, content-length, accept-ranges", "access-control-max-age": "86400" }
+      ? { "access-control-allow-origin": origin, vary: "origin", "access-control-allow-headers": "authorization, content-type, range", "access-control-allow-methods": "GET, HEAD, PUT, OPTIONS", "access-control-expose-headers": "content-range, content-length, accept-ranges, server-timing", "access-control-max-age": "86400" }
       : {};
     const json = (code: number, body: unknown) => {
       res.writeHead(code, { ...cors, "content-type": "application/json", "cache-control": "no-store" });
@@ -329,10 +330,13 @@ export function lecternHandler(store: LibraryStore, o: { key: string; origins: s
           const abort = new AbortController();
           res.on("close", () => abort.abort());
           o.speak(text, abort.signal).then(
-            (wav) => {
+            (spoken) => {
               if (res.headersSent || res.destroyed) return;
-              if (!wav) return json(503, { error: "speech is off on this Mac" });
-              res.writeHead(200, { ...cors, "content-type": "audio/wav", "content-length": String(wav.length), "cache-control": "no-store" });
+              if (!spoken) return json(503, { error: "speech is off on this Mac" });
+              const { wav, waitMs, computeMs, early } = spoken;
+              // `early`: made ahead, as the model wrote it (Speech.prepare); the wait is then only for the rest of it.
+              const timing = [waitMs !== undefined && `wait;dur=${waitMs}`, computeMs !== undefined && `synth;dur=${computeMs}`, early && "early"].filter(Boolean).join(", ");
+              res.writeHead(200, { ...cors, "content-type": "audio/wav", "content-length": String(wav.length), "cache-control": "no-store", ...(timing ? { "server-timing": timing } : {}) });
               res.end(req.method === "HEAD" ? undefined : wav);
             },
             (e: Error) => !res.headersSent && !res.destroyed && json(500, { error: e.message }),

@@ -91,6 +91,8 @@ export interface BridgeConfig {
   lectern?: false | LecternConfig;
   /** Course folders for Update sources (bridge/sources.ts). `false` turns the scans and the pipeline off. */
   sources?: false | SourcesConfig;
+  /** Course jobs (Update sources, the pipeline) run side by side, one per course, at most this many (default 3). */
+  courseJobs?: number;
   /** Course events to Google Calendar (bridge/calendar.ts). `false` turns it off. */
   calendar?: false | CalendarConfig;
   /** Canvas downloads before each scan (bridge/canvas.ts). */
@@ -650,12 +652,18 @@ const EFFORTS: Record<Agent, string[]> = {
   antigravity: ["low", "medium", "high", "xhigh", "max"],
 };
 
+/**
+ * A spoken dialogue turn's effort unless the chat sets one: the reply is a few spoken sentences,
+ * and every second of thinking is a second of silence before the voice (docs/dialogue-latency.md).
+ */
+export const DIALOGUE_EFFORT = "low";
+
 /** Drops anything the agent's CLI would not accept, so a bad option falls back to its default. */
 export function cleanOptions(agent: Agent, o: JobOptions = {}): JobOptions {
   const effort = (agent === "claude" || agent === "antigravity") && o.effort === "ultra" ? "max" : o.effort;
   return {
     model: typeof o.model === "string" && MODEL_RE.test(o.model) ? o.model : undefined,
-    effort: effort && EFFORTS[agent].includes(effort) ? effort : undefined,
+    effort: effort && EFFORTS[agent].includes(effort) ? effort : o.dialogue === true ? DIALOGUE_EFFORT : undefined,
     webSearch: o.webSearch === true,
     allowEdits: o.allowEdits === true,
     allowCode: o.allowEdits === true && o.allowCode === true,
@@ -1037,9 +1045,10 @@ export class BridgeApi {
     return this.call<{ device: { id: string; name: string } }>("GET", "/api/bridge/whoami");
   }
 
-  async claim(agents: Agent[], info: { hostname?: string; version?: string }, features?: string[]) {
+  /** `busy`: the courses (folder ids) with a course job running here, whose other course jobs must wait. */
+  async claim(agents: Agent[], info: { hostname?: string; version?: string }, features?: string[], busy: string[] = []) {
     // "voice": it transcribes voice messages, so it may claim a turn whose question is still empty.
-    const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string; flushMs?: number }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"] });
+    const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string; flushMs?: number }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"], ...(busy.length ? { busy } : {}) });
     if (res.livePass) this.livePass = res.livePass;
     return res;
   }

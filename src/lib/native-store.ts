@@ -4,7 +4,7 @@
 // `padsyncStore` message handler; each postMessage returns a promise with the reply.
 // The library uses it for handwriting search; the rest is the adapter the library will switch to.
 
-import type { Entity, EntityKind } from "./types";
+import type { Entity, EntityKind, PadEvent } from "./types";
 
 interface ReplyHandler { postMessage(message: unknown): Promise<unknown> }
 
@@ -38,11 +38,16 @@ export interface InkHit {
 }
 
 export interface NativeStore {
+  /** The bridge's version: 3 added `list` by kind alone (no notebook) and `log`. */
+  version: number;
   get(id: string): Promise<Entity | undefined>;
-  list(notebookId: string, options?: ListOptions): Promise<Entity[]>;
+  /** Without a notebook (version 3), every notebook's rows of `options.kind`. */
+  list(notebookId: string | undefined, options?: ListOptions): Promise<Entity[]>;
   notebooks(): Promise<Entity<"notebook">[]>;
   /** The app stamps a fresh hlc, marks the rows dirty and syncs them; resolves to what it stored. */
   put(entities: Entity[]): Promise<Entity[]>;
+  /** Adds events to the app's log, sent by its sync (version 3). */
+  log(events: PadEvent[]): Promise<void>;
   /** Notebooks whose ink (read on the iPad by HandwritingIndex) contains the query, one hit each. */
   searchInk(query: string): Promise<InkHit[]>;
   /** PDFs shared to the app and not yet imported. */
@@ -60,11 +65,12 @@ export function nativeStore(win: unknown = typeof window === "undefined" ? undef
   if (!w || !handler || !w.padsyncNative?.store) return null;
   const call = (message: Record<string, unknown>) => handler.postMessage(message);
   return {
+    version: w.padsyncNative.version ?? 1,
     async get(id) {
       return ((await call({ op: "get", id })) as Entity | null) ?? undefined;
     },
     async list(notebookId, options = {}) {
-      return (await call({ op: "list", notebookId, ...options })) as Entity[];
+      return (await call({ op: "list", ...(notebookId === undefined ? {} : { notebookId }), ...options })) as Entity[];
     },
     async notebooks() {
       return (await call({ op: "notebooks" })) as Entity<"notebook">[];
@@ -72,6 +78,9 @@ export function nativeStore(win: unknown = typeof window === "undefined" ? undef
     async put(entities) {
       if (entities.length === 0) return [];
       return (await call({ op: "put", entities })) as Entity[];
+    },
+    async log(events) {
+      if (events.length) await call({ op: "log", events });
     },
     async searchInk(query) {
       return (await call({ op: "searchInk", query })) as InkHit[];

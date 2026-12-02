@@ -18,7 +18,7 @@ export function LatencyTrace({ turn: t }: { turn: Turn }) {
   const [copied, setCopied] = useState(false);
   const trace = t.trace ?? {};
   const mine = localMarks(t.jobId);
-  const { stages, firstWords, total } = timeline(trace, mine, clientClock()?.offset ?? 0);
+  const { stages, firstWords, firstAudio, total } = timeline(trace, mine, clientClock()?.offset ?? 0);
   const span = Math.max(1, total ?? 0, ...stages.map((s) => s.start + s.ms));
   const rtts = [
     trace["client.clock_rtt"] !== undefined && `device ±${formatMs(trace["client.clock_rtt"] / 2)}`,
@@ -30,6 +30,7 @@ export function LatencyTrace({ turn: t }: { turn: Turn }) {
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="font-medium text-slate-800">Latency trace</span>
         {firstWords !== undefined && <span>First words on screen <b className="tabular-nums text-slate-800">{formatMs(firstWords)}</b></span>}
+        {firstAudio !== undefined && <span>Voice starts <b className="tabular-nums text-slate-800">{formatMs(firstAudio)}</b></span>}
         {total !== undefined && <span>Reply complete <b className="tabular-nums text-slate-800">{formatMs(total)}</b></span>}
         <button
           className="ml-auto flex items-center gap-1 text-slate-500 hover:text-slate-800"

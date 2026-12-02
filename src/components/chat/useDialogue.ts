@@ -17,9 +17,11 @@ import {
   type DialoguePhase,
   type DialogueStatusData,
 } from "@/lib/dialogue";
+import { addTrace } from "@/lib/chat-api";
+import { markLocal } from "@/lib/chat-trace";
 import type { Turn } from "@/lib/chat-types";
 import { useSetting } from "@/lib/settings";
-import { VoiceStream } from "@/lib/voice";
+import { VoiceStream, type SentenceTiming } from "@/lib/voice";
 import type { Entity } from "@/lib/types";
 
 // Dialogue mode's engine (src/lib/dialogue.ts), in the chat of each device on the notebook.
@@ -31,6 +33,20 @@ import type { Entity } from "@/lib/types";
 // Every device publishes what it's doing, for the mic circle and the subtitles.
 
 const DONE = ["done", "error", "cancelled"];
+
+/** A sentence waiting to be said: the turn it answers (for the latency trace) and when it was known. */
+interface Line {
+  text: string;
+  jobId?: string;
+  at: number;
+}
+
+/** Adds stamps to a turn's latency trace (src/lib/chat-trace.ts); the first of each name counts. */
+function stamp(jobId: string, marks: Record<string, number | undefined>) {
+  const fresh: Record<string, number> = {};
+  for (const [k, v] of Object.entries(marks)) if (v !== undefined && Number.isFinite(v) && markLocal(jobId, k, Math.round(v))) fresh[k] = Math.round(v);
+  if (Object.keys(fresh).length) void addTrace(jobId, fresh).catch(() => {});
+}
 /** How long a sentence takes to say, for a speaker on another device (≈ 165 words a minute). */
 const sayMs = (s: string) => 600 + s.split(/\s+/).length * 360;
 
@@ -76,7 +92,12 @@ export function useDialogue(p: {
   });
 
   // --- speaking --------------------------------------------------------------------------------
-  const queue = useRef<string[]>([]);
+  const queue = useRef<Line[]>([]);
+  /**
+   * The reply being said, for its trace: when its last sentence ended, and the time lost between
+   * sentences, waiting for the Mac's voice (`tts`) or for the reply to get that far (`llm`).
+   */
+  const said = useRef<{ jobId: string; count: number; lastEnd: number; ttsStall: number; llmStall: number } | null>(null);
   const talking = useRef(false);
   /** The reply has been handed out in full (the turn finished). */
   const replyDone = useRef(true);
@@ -90,9 +111,35 @@ export function useDialogue(p: {
   const voiceStream = () => (voice.current ??= new VoiceStream());
   useEffect(() => () => voice.current?.close(), []);
   /** Queues sentences to say, fetching the Mac's voice for each at once so they play back to back. */
-  const enqueue = useCallback((sentences: string[]) => {
-    queue.current.push(...sentences);
+  const enqueue = useCallback((sentences: string[], jobId?: string) => {
+    const at = Date.now();
+    queue.current.push(...sentences.map((text) => ({ text, jobId, at })));
     if (speakerRef.current) for (const s of sentences) void voiceStream().prefetch(s);
+  }, []);
+
+  /** A sentence of a reply began to play here: the first one's journey, or a gap before a later one. */
+  const started = useCallback((line: Line, t: SentenceTiming) => {
+    const jobId = line.jobId;
+    if (!jobId || t.started === undefined) return;
+    const s = said.current;
+    if (s?.jobId !== jobId) {
+      said.current = { jobId, count: 1, lastEnd: 0, ttsStall: 0, llmStall: 0 };
+      return stamp(jobId, {
+        "client.tts_first_sentence": line.at,
+        "client.tts_requested": t.requested,
+        "client.tts_fetched": t.fetched,
+        "client.tts_decoded": t.decoded,
+        "client.audio_start": t.started,
+        "client.tts_wait_ms": t.waitMs,
+        "client.tts_synth_ms": t.synthMs,
+        "client.tts_early_count": t.early ? 1 : 0,
+      });
+    }
+    s.count++;
+    if (!s.lastEnd) return;
+    // Silence after the last sentence: the reply hadn't got this far yet, then its voice wasn't ready.
+    s.llmStall += Math.max(0, line.at - s.lastEnd);
+    s.ttsStall += Math.max(0, t.started - Math.max(s.lastEnd, line.at));
   }, []);
 
   /** The browser's speech, the fallback voice: one sentence, then `finish`. */
@@ -121,36 +168,42 @@ export function useDialogue(p: {
 
   const speakNext = useCallback(function speakNext() {
     if (talking.current) return;
-    const s = queue.current.shift();
-    if (!s) {
+    const line = queue.current.shift();
+    if (!line) {
       // Nothing left to say and the reply is complete: your turn.
       if (replyDone.current && (phaseRef.current === "speaking" || phaseRef.current === "thinking")) {
+        const s = said.current;
+        if (s?.lastEnd) stamp(s.jobId, { "client.audio_end": s.lastEnd, "client.tts_stall_ms": s.ttsStall, "client.llm_stall_ms": s.llmStall, "client.sentences_count": s.count });
+        said.current = null;
         setCaption("");
         setPhase("listening");
       }
       return;
     }
+    const s = line.text;
     talking.current = true;
     setPhase("speaking");
     setCaption(s);
     const finish = () => {
       talking.current = false;
+      if (said.current && said.current.jobId === line.jobId) said.current.lastEnd = Date.now();
       speakNext();
     };
     if (speakerRef.current) {
       // The Mac's voice; the browser's own when the Mac can't speak (no bridge, speech off).
       void voiceStream()
-        .play(s)
+        .play(s, (t) => started(line, t))
         .then((said) => (said || !talking.current ? finish() : browserSay(s, finish)));
     } else {
       // Another device speaks it (from our caption); wait about as long as that takes.
       remoteTimer.current = setTimeout(finish, sayMs(s));
     }
-  }, [setPhase, browserSay]);
+  }, [setPhase, browserSay, started]);
 
 
   const hush = useCallback(() => {
     queue.current = [];
+    said.current = null;
     talking.current = false;
     if (remoteTimer.current) clearTimeout(remoteTimer.current);
     voice.current?.cancel();
@@ -177,7 +230,7 @@ export function useDialogue(p: {
     const text = speakable(turn.output);
     const { sentences, offset } = nextSentences(text, spoken.current, done);
     spoken.current = offset;
-    enqueue(sentences);
+    enqueue(sentences, turn.jobId);
     if (done) {
       awaitAfter.current = null;
       replyDone.current = true;
@@ -236,13 +289,15 @@ export function useDialogue(p: {
             if (!keep || stopped) return;
             const blob = new Blob(chunks, { type: r.mimeType || mimeType || "audio/webm" });
             const endedAt = Date.now();
+            // You stopped talking here; the quiet after it (the VAD's hang) is part of the wait.
+            const speechEnd = (r as MediaRecorder & { speechEnd?: number }).speechEnd ?? endedAt;
             awaitAfter.current = Math.max(0, ...latest.current.turns.map((t) => t.turn));
             spoken.current = 0;
             replyDone.current = false;
             setPhase("thinking");
             setCaption("");
             latest.current
-              .sendVoice(blob, { "client.pressed": endedAt, "client.recorded": endedAt, "client.recording_ms": endedAt - startedAt })
+              .sendVoice(blob, { "client.pressed": speechEnd, "client.speech_end": speechEnd, "client.recorded": endedAt, "client.recording_ms": endedAt - startedAt })
               .catch((error) => {
                 latest.current.onError((error as Error).message);
                 awaitAfter.current = null;
@@ -255,6 +310,7 @@ export function useDialogue(p: {
           setPhase("hearing");
         } else if (e?.type === "end" && recorder) {
           (recorder as MediaRecorder & { keep?: boolean }).keep = e.keep;
+          (recorder as MediaRecorder & { speechEnd?: number }).speechEnd = Date.now() - (performance.now() - e.lastSpeech);
           recorder.stop();
           recorder = null;
           if (!e.keep) setPhase("listening");

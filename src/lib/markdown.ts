@@ -170,3 +170,103 @@ export function renderInline(src: string): string {
   }
   return html;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Markdown files read as documents (the Sources page's MarkdownPreview).
+
+/** A heading in a Markdown document, for its outline. */
+export interface DocHeading {
+  level: number;
+  text: string;
+  id: string;
+}
+
+export interface MarkdownDocument {
+  /** Unsanitised: raw HTML in the file is kept, so the caller must sanitise it (sanitizeHtml). */
+  html: string;
+  headings: DocHeading[];
+  /** The front matter's `key: value` lines, in order. */
+  meta: [string, string][];
+  words: number;
+}
+
+/** A reference inside the file's folder (no scheme, not `//host`, not `#anchor`). */
+const RELATIVE_REF = /^(?![a-z][a-z0-9+.-]*:|\/\/|#)./i;
+/** A raw `<img src="relative">`, whose src becomes data-src-path like a Markdown picture's. */
+const RAW_IMG_SRC = /(<img\b[^>]*?\s)src\s*=\s*(["'])((?![a-z][a-z0-9+.-]*:|\/\/|#)[^"']+)\2/gi;
+
+/** A heading's id: GitHub's slug, prefixed so it can't clash with the app's own ids. */
+export const headingId = (text: string) =>
+  `md-${text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "section"}`;
+
+const plainText = (html: string) =>
+  html
+    .replace(/<span class="katex-mathml">[\s\S]*?<\/span>/g, "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[e]!)
+    .trim();
+
+/** Splits off a YAML front matter block; only flat `key: value` lines (and `- item` lists under a key) are read. */
+export function frontMatter(src: string): { meta: [string, string][]; body: string } {
+  const m = src.match(/^﻿?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/);
+  if (!m) return { meta: [], body: src };
+  const meta: [string, string][] = [];
+  for (const line of m[1].split(/\r?\n/)) {
+    const item = line.match(/^\s+-\s+(.*)$/);
+    const kv = line.match(/^([A-Za-z0-9_][\w .-]*?)\s*:\s*(.*)$/);
+    const unquote = (s: string) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
+    if (item && meta.length) meta.at(-1)![1] = [meta.at(-1)![1], unquote(item[1])].filter(Boolean).join(", ");
+    else if (kv) meta.push([kv[1], unquote(kv[2])]);
+  }
+  return { meta, body: src.slice(m[0].length) };
+}
+
+const docCache = new Map<string, MarkdownDocument>();
+
+/**
+ * A Markdown file as a document: the same Markdown as answers (maths, colours, callouts), plus
+ * heading ids for an outline, front matter, and raw HTML kept for the caller to sanitise. Relative
+ * pictures and links name their path (data-src-path, data-path) instead of an address, since only
+ * the caller knows where the file lives.
+ */
+export function renderMarkdownDocument(src: string): MarkdownDocument {
+  const hit = docCache.get(src);
+  if (hit) return hit;
+  const { meta, body } = frontMatter(src);
+  const headings: DocHeading[] = [];
+  const used = new Map<string, number>();
+  const title = (t: string | null | undefined) => (t ? ` title="${escapeHtml(t)}"` : "");
+  const doc = new Marked({ gfm: true, breaks: false }, BASE, {
+    renderer: {
+      html: ({ text }) => text.replace(RAW_IMG_SRC, "$1data-src-path=$2$3$2"),
+      heading({ tokens, depth }) {
+        const inner = this.parser.parseInline(tokens);
+        const text = plainText(inner);
+        const base = headingId(text);
+        const n = (used.get(base) ?? 0) + 1;
+        used.set(base, n);
+        const id = n === 1 ? base : `${base}-${n}`;
+        headings.push({ level: depth, text, id });
+        return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
+      },
+      link({ href, title: t, tokens }) {
+        const label = this.parser.parseInline(tokens);
+        if (/^https?:/i.test(href)) return `<a href="${escapeHtml(href)}"${title(t)} target="_blank" rel="noreferrer">${label}</a>`;
+        if (href.startsWith("#")) return `<a href="${escapeHtml(href)}"${title(t)}>${label}</a>`;
+        if (RELATIVE_REF.test(href)) return `<a href="#" data-path="${escapeHtml(href)}"${title(t)}>${label}</a>`;
+        return label;
+      },
+      image({ href, title: t, text }) {
+        if (/^(https:|data:image\/)/.test(href)) return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${title(t)} loading="lazy">`;
+        if (RELATIVE_REF.test(href)) return `<img data-src-path="${escapeHtml(href)}" alt="${escapeHtml(text)}"${title(t)} loading="lazy">`;
+        return "";
+      },
+    },
+  });
+  const html = doc.parse(body, { async: false }) as string;
+  const words = body.replace(/```[\s\S]*?```/g, " ").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  const out = { html, headings, meta, words };
+  if (docCache.size > 50) docCache.clear();
+  docCache.set(src, out);
+  return out;
+}

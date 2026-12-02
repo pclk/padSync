@@ -90,7 +90,13 @@ The iOS app is universal (`ios/README.md`). On an iPhone the library and `/cards
 screens, notebooks open in a read-only reader with a **Cards** button for that notebook's cards,
 and the app schedules local reminders (`ios/PadSync/Cards/CardReminders.swift`): one a day at 9:00
 for the next week when cards will be waiting, and the icon's badge for what's waiting now, both
-counted from the card rows in the app's own store. Tapping a reminder opens `/cards`. They're
+counted from the card rows in the app's own store. Tapping a reminder opens `/cards`.
+
+Inside the app (bridge version 3, `padsyncNative.version`), `/cards` and the library's count read
+and write that same store through `padsyncStore` (`cardsAppStore` in `src/lib/cards.ts`), reviews
+go into the app's event log, and the screen re-runs its queries when the store changes. The web
+view's own copy is only a fallback (a browser, or an older app build): on a new device it lags
+hours behind while the ink history downloads, and cards, written last, arrive last. They're
 rescheduled each time the app goes to the background. (A free Apple ID can't receive push
 notifications, so a review on another device moves them only once the phone has synced.)
 

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { PULL_LIMIT, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
+import { PULL_LIMIT, SNAPSHOT_BYTES, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
 import { makeToken, offeredTicket, sessionHeader, tokenLogin } from "../worker/src/auth";
 import { createHmac } from "node:crypto";
 
@@ -30,7 +30,7 @@ describe("sync store", () => {
   it("gives each accepted write the next seq and pulls everything after a cursor", () => {
     const s = store();
     const a = push(s, 0, [row("a", "001"), row("b", "002")]);
-    expect(a.result).toEqual({ changes: [], cursor: 2, more: false });
+    expect(a.result).toEqual({ changes: [], cursor: 2, more: false, head: 2 });
     expect(a.broadcast).toMatchObject({ from: 0, to: 2 });
     const other = push(s, 0, []);
     expect(other.result.changes.map(c => c.id)).toEqual(["a", "b"]);
@@ -52,7 +52,7 @@ describe("sync store", () => {
     push(s, 0, [row("a", "001")]);
     const retry = push(s, 0, [row("a", "001")]);
     expect(retry.broadcast).toBeNull();
-    expect(retry.result).toEqual({ changes: [], cursor: 1, more: false });
+    expect(retry.result).toEqual({ changes: [], cursor: 1, more: false, head: 1 });
     expect(s.head()).toBe(1);
   });
 
@@ -121,6 +121,47 @@ describe("sync store", () => {
     expect(push(s, 0, []).result.changes[0].hlc).toBe("009");
   });
 
+});
+
+describe("snapshots", () => {
+  const snap = (s: SyncStore, q: { after?: number; upto?: number; fresh?: boolean } = {}) =>
+    JSON.parse(s.snapshot({ after: q.after ?? 0, upto: q.upto, fresh: q.fresh ?? false })) as { upto: number; after: number; done: boolean; changes: WireEntity[] };
+
+  it("gives every row after a cursor, as the pull would, in one reply", () => {
+    const s = store();
+    push(s, 0, [row("a", "001"), row("b", "002", { kind: "section", data: { title: "x\ny \"q\"" } }), row("c", "003")]);
+    const all = snap(s);
+    expect(all).toMatchObject({ upto: 3, after: 3, done: true });
+    expect(all.changes).toEqual(push(s, 0, []).result.changes);
+    expect(snap(s, { after: 2 }).changes.map(c => c.id)).toEqual(["c"]);
+  });
+
+  it("leaves out deleted ink for a device starting empty, but keeps deleted notebooks", () => {
+    const s = store();
+    push(s, 0, [row("live", "001"), row("gone", "002", { deleted: 1 }), row("nb", "003", { kind: "notebook", deleted: 1 })]);
+    expect(snap(s, { fresh: true }).changes.map(c => c.id)).toEqual(["live", "nb"]);
+    expect(snap(s).changes.map(c => c.id)).toEqual(["live", "gone", "nb"]);
+    expect(snap(s, { fresh: true })).toMatchObject({ after: 3, done: true });
+  });
+
+  it("stops at the size limit and resumes where it stopped, up to where it began", () => {
+    const s = store();
+    const big = "x".repeat(SNAPSHOT_BYTES / 2);
+    push(s, 0, [row("a", "001", { data: { big } }), row("b", "002", { data: { big } }), row("c", "003")]);
+    const first = snap(s);
+    expect(first).toMatchObject({ upto: 3, after: 2, done: false });
+    expect(first.changes.map(c => c.id)).toEqual(["a", "b"]);
+    // Written after the snapshot began: past `upto`, so the ordinary pull brings it.
+    push(s, 3, [row("a", "004"), row("d", "005")]);
+    const rest = snap(s, { after: first.after, upto: first.upto });
+    expect(rest).toMatchObject({ upto: 3, after: 3, done: true });
+    expect(rest.changes.map(c => c.id)).toEqual(["c"]);
+    expect(push(s, rest.upto, []).result.changes.map(c => c.id)).toEqual(["a", "d"]);
+  });
+
+  it("is done at once for an empty room", () => {
+    expect(snap(store())).toEqual({ upto: 0, after: 0, done: true, changes: [] });
+  });
 });
 
 describe("sync tokens", () => {

@@ -260,8 +260,21 @@ export async function sendRecordJob(course: FolderEntity, section: SectionEntity
   store(LOCAL_JOBS, [...load<StudyJob[]>(LOCAL_JOBS, []), job].slice(-50));
 }
 
-/** Applies the Mac's finished readings; a failed one is dropped (its turns stay unrecorded). */
-export async function collectRecords(now = Date.now()) {
+let inFlight: Promise<void> | null = null;
+
+/**
+ * Applies the Mac's finished readings; a failed one is dropped (its turns stay unrecorded). One
+ * collection at a time, in one tab at a time, so a reading is never applied twice (the chat's
+ * recorder and the app's collector both call this).
+ */
+export function collectRecords(now = Date.now()): Promise<void> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  return (inFlight ??= (locks ? locks.request("padsync.study.collect", { ifAvailable: true }, (lock) => (lock ? collect(now) : undefined)) : collect(now))
+    .then(() => {})
+    .finally(() => (inFlight = null)));
+}
+
+async function collect(now: number) {
   const jobs = load<StudyJob[]>(LOCAL_JOBS, []);
   const left: StudyJob[] = [];
   for (const j of jobs) {
@@ -277,7 +290,9 @@ export async function collectRecords(now = Date.now()) {
       if (now - j.at < 6 * 3_600_000) left.push(j);
     }
   }
-  store(LOCAL_JOBS, left);
+  // Readings sent while this one ran (a chat elsewhere) are kept, not overwritten.
+  const sent = load<StudyJob[]>(LOCAL_JOBS, []).filter((j) => !jobs.some((o) => o.id === j.id));
+  store(LOCAL_JOBS, [...left, ...sent]);
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().replace(/\s+/g, " ").slice(0, max) : undefined);
@@ -446,6 +461,27 @@ export function officeHours(rows: StudyEntity[], course: FolderEntity, weeks?: S
       ].filter(Boolean).join("\n");
     });
   return `# ${course.data.course?.code ?? course.data.name}: questions for office hours\n\n${parts.length ? parts.join("\n\n") : "Nothing open."}\n`;
+}
+
+let collector = false;
+let collecting = false;
+
+/**
+ * Collects the Mac's readings of finished conversations for the whole app (ClientOnly), so a
+ * reading that comes back after you've left the chat is still applied. Only while some are out.
+ */
+export function startRecordCollector(everyMs = 30_000) {
+  if (collector || typeof window === "undefined") return;
+  collector = true;
+  setInterval(async () => {
+    if (collecting || document.visibilityState === "hidden" || !load<StudyJob[]>(LOCAL_JOBS, []).length) return;
+    collecting = true;
+    try {
+      await collectRecords();
+    } finally {
+      collecting = false;
+    }
+  }, everyMs);
 }
 
 let recorder: { stop(): void; users: number } | null = null;

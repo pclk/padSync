@@ -363,7 +363,7 @@ export const jobs: Area = {
       return cancelJob(room, a.id);
     },
     /** Hands the oldest runnable job to this device (or reclaims a stale one). A claim doubles as its heartbeat. */
-    claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown> }): ClaimedJob | null {
+    claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown>; busy?: string[] }): ClaimedJob | null {
       const now = room.now();
       if (a.info) room.sql.exec("update device_tokens set last_used_at = ?, last_seen_info = ? where id = ?", now, JSON.stringify(a.info), a.deviceId);
       if (!a.agents.length) return null;
@@ -373,6 +373,9 @@ export const jobs: Area = {
       const pipeline = a.features.includes("pipeline") ? 1 : 0;
       // A sources job runs no agent: any bridge that can scan takes it, whatever agent it names.
       // A pipeline job (src/lib/pipeline.ts) runs its agent on the course's folder, so it needs both.
+      // Course jobs run side by side on the Mac, but never two for one course (they share its
+      // folder and .padsync/): one for a course the bridge is busy with waits, and the next is picked.
+      const busy = a.busy ?? [];
       const pick = room.sql.exec<JobRow>(
         `select * from jobs j
          where ((agent in (${a.agents.map(() => "?").join(", ")}) and (kind = 'ask' or (kind = 'chat' and ? = 1) or (kind = 'pipeline' and ? = 1)))
@@ -380,8 +383,9 @@ export const jobs: Area = {
            and (? = 1 or not ${NEEDS_TRANSCRIPT("j")})
            and (j.thread_id is null or not exists (select 1 from jobs earlier where earlier.thread_id = j.thread_id and earlier.turn < j.turn and earlier.status in ('uploading', 'queued', 'running')))
            and (status = 'queued' or (status = 'running' and updated_at < ?))
+           ${busy.length ? `and not (kind in ('pipeline', 'sources') and notebook_id in (${busy.map(() => "?").join(", ")}))` : ""}
          order by created_at, rowid limit 1`,
-        ...a.agents, chat, pipeline, sources, voice, now - STALE_AFTER_MS,
+        ...a.agents, chat, pipeline, sources, voice, now - STALE_AFTER_MS, ...busy,
       ).toArray()[0];
       if (!pick) return null;
       const trace = { ...parse<Record<string, number>>(pick.trace, {}), "server.claimed": now };

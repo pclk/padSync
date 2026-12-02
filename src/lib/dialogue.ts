@@ -119,9 +119,12 @@ export interface VadOptions {
   maxMs: number;
 }
 
-export const VAD_DEFAULTS: VadOptions = { ratio: 3, floorMin: 0.012, hangMs: 900, minSpeechMs: 450, maxMs: 60_000 };
+// hangMs is paid on every turn before anything else can start (docs/dialogue-latency.md): long
+// enough for a breath between phrases, no longer.
+export const VAD_DEFAULTS: VadOptions = { ratio: 3, floorMin: 0.012, hangMs: 700, minSpeechMs: 450, maxMs: 60_000 };
 
-export type VadEvent = { type: "start" } | { type: "end"; keep: boolean; speechMs: number };
+/** `lastSpeech`: when the speech itself stopped (the last loud moment), before the quiet that ended it. */
+export type VadEvent = { type: "start" } | { type: "end"; keep: boolean; speechMs: number; lastSpeech: number };
 
 export class Vad {
   private floor = 0.005;
@@ -157,7 +160,7 @@ export class Vad {
     if (t - this.lastLoud >= this.o.hangMs || t - this.startedAt >= this.o.maxMs) {
       const speechMs = this.speechMs;
       this.startedAt = null;
-      return { type: "end", keep: speechMs >= this.o.minSpeechMs, speechMs };
+      return { type: "end", keep: speechMs >= this.o.minSpeechMs, speechMs, lastSpeech: this.lastLoud };
     }
     return null;
   }
@@ -169,92 +172,6 @@ export class Vad {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Speaking the reply: Markdown and LaTeX made into speech, a sentence at a time as it streams.
+// Speaking the reply: shared with the Mac bridge, which voices each sentence ahead of the device.
 
-const TEX_WORDS: [RegExp, string][] = [
-  [/\\(?:in)\b/g, " in "],
-  [/\\notin\b/g, " not in "],
-  [/\\subseteq\b/g, " is a subset of "],
-  [/\\subset\b/g, " is a proper subset of "],
-  [/\\cup\b/g, " union "],
-  [/\\cap\b/g, " intersect "],
-  [/\\forall\b/g, " for all "],
-  [/\\exists\b/g, " there exists "],
-  [/\\(?:Rightarrow|implies)\b/g, " implies "],
-  [/\\(?:Leftrightarrow|iff)\b/g, " if and only if "],
-  [/\\(?:land|wedge)\b/g, " and "],
-  [/\\(?:lor|vee)\b/g, " or "],
-  [/\\neg\b/g, " not "],
-  [/\\(?:le|leq)\b/g, " less than or equal to "],
-  [/\\(?:ge|geq)\b/g, " greater than or equal to "],
-  [/\\neq?\b/g, " not equal to "],
-  [/\\times\b/g, " times "],
-  [/\\cdot\b/g, " times "],
-  [/\\mid\b/g, " divides "],
-  [/\\emptyset\b|\\varnothing\b/g, " the empty set "],
-  [/\\mathbb\{N\}/g, " the naturals "],
-  [/\\mathbb\{Z\}/g, " the integers "],
-  [/\\mathbb\{R\}/g, " the reals "],
-  [/\\mathbb\{Q\}/g, " the rationals "],
-  [/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, " $1 over $2 "],
-  [/\^2\b/g, " squared "],
-  [/\^\{?([^{}\s])\}?/g, " to the $1 "],
-  [/_\{?([^{}\s]+)\}?/g, " $1 "],
-  [/</g, " less than "],
-  [/>/g, " greater than "],
-  [/=/g, " equals "],
-];
-
-function texToWords(tex: string) {
-  let s = tex;
-  for (const [re, w] of TEX_WORDS) s = s.replace(re, w);
-  return s.replace(/\\[a-zA-Z]+/g, " ").replace(/[{}\\]/g, " ");
-}
-
-/** A reply in Markdown as plain text to read aloud. */
-export function speakable(md: string): string {
-  return md
-    .replace(/```[\s\S]*?(```|$)/g, " (code is in the chat) ")
-    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => texToWords(a ?? b))
-    .replace(/\$((?:\\\$|[^$\n])+?)\$|\\\(([\s\S]+?)\\\)/g, (_m, a, b) => texToWords(a ?? b))
-    .replace(/^:::\s*\w*\s*/gm, "")
-    .replace(/\[([^\]]*)\]\{\.[\w-]+\}/g, "$1")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, "")
-    .replace(/[*_~]{1,3}([^*_~\n]+)[*_~]{1,3}/g, "$1")
-    .replace(/\|/g, ", ")
-    .replace(/[ \t]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .trim();
-}
-
-/**
- * The sentences of a streaming reply that are ready to say: those after `from` (characters of
- * the speakable text already handed out) that end in . ! ? or a line break, or all of the rest
- * once the reply is `done`. Returns them and the new offset.
- */
-export function nextSentences(text: string, from: number, done: boolean): { sentences: string[]; offset: number } {
-  const rest = text.slice(from);
-  const sentences: string[] = [];
-  const re = /[^.!?\n]*(?:[.!?]+(?=\s|$)|\n)/g;
-  let used = 0;
-  for (let m = re.exec(rest); m; m = re.exec(rest)) {
-    if (!m[0]) {
-      re.lastIndex++;
-      continue;
-    }
-    // A sentence end at the very end of streamed text might be "3." of "3.5": wait for more.
-    if (!done && m.index + m[0].length === rest.length && !m[0].endsWith("\n")) break;
-    const s = m[0].trim();
-    if (s) sentences.push(s);
-    used = m.index + m[0].length;
-  }
-  if (done && used < rest.length) {
-    const s = rest.slice(used).trim();
-    if (s) sentences.push(s);
-    used = rest.length;
-  }
-  return { sentences, offset: from + used };
-}
+export { FIRST_CLAUSE_MIN, nextSentences, speakable } from "../../bridge/speech-text";

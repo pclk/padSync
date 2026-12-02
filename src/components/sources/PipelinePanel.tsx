@@ -1,23 +1,18 @@
 "use client";
 
 import { TaskModelPicker } from "../TaskModelPicker";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStoredState } from "@/lib/hooks";
 import {
-  applyResult,
-  applySummary,
   approveConcepts,
   approveLink,
   conceptDepth,
   dismissLink,
   suggestedLinks,
-  getPipelineJob,
-  parseResult,
-  requestPipeline,
-  type PipelineJob,
   type PipelineResult,
   type PipelineStep,
 } from "@/lib/pipeline";
+import { cancelCourseJob, courseKeys, startPipeline, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
 import { useLiveQuery } from "dexie-react-hooks";
 import { cardStates, liveCards } from "@/lib/cards";
 import { priorities, type ConceptPriority } from "@/lib/priority";
@@ -29,78 +24,21 @@ import { Icon } from "../Icons";
 
 // The pipeline on the Sources page (docs/pipeline.md): the course's concept tree (proposed by the
 // Mac from the syllabus, approved here) and Process, which turns new and changed files into the
-// weekly Overview and Reference pages. One pipeline job per course at a time; its id is kept so a
-// reload, or another device, still picks the result up.
-
-const AWAY_MS = 15_000;
-
-interface Running {
-  id: string;
-  step: PipelineStep;
-}
+// weekly Overview and Reference pages. The jobs themselves are course jobs (src/lib/course-jobs.ts):
+// they go on, and their results are applied, wherever you go meanwhile. One at a time per course.
 
 export function PipelinePanel({ course, sources, onError, picked = [], onPicked }: { course: FolderEntity; sources: SourceEntity[]; onError(e: string): void; picked?: string[]; onPicked?(): void }) {
-  const [running, setRunning] = useStoredState<Running | null>(`padsync.pipeline.job.${course.id}`, null);
-  const [job, setJob] = useState<(PipelineJob & { away?: boolean }) | null>(null);
-  const [proposal, setProposal] = useStoredState<{ jobId: string; result: PipelineResult } | null>(`padsync.pipeline.proposal.${course.id}`, null);
-  const [last, setLast] = useStoredState<string | null>(`padsync.pipeline.last.${course.id}`, null);
-  const [deferred, setDeferred] = useStoredState<number[]>(`padsync.pipeline.deferred.${course.id}`, []);
+  const keys = courseKeys(course.id);
+  const job = useCourseJobs(course.id).find((j) => j.kind !== "scan");
+  const [proposal, setProposal] = useCourseValue<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
+  const [last] = useCourseValue<string | null>(keys.pipelineLast, null);
+  const [deferred] = useCourseValue<number[]>(keys.deferred, []);
   const concepts = useMemo(() => course.data.course?.concepts ?? [], [course]);
-  // Read when a result comes in, so a changing list doesn't restart the polling.
-  const names = useRef(new Map<string, string>());
-  useEffect(() => {
-    names.current = new Map(sources.map((s) => [s.id, s.data.name]));
-  }, [sources]);
 
-  const finish = useCallback(async (r: Running, done: PipelineJob) => {
-    const result = parseResult(done);
-    if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
-    if (r.step === "concepts") {
-      setProposal({ jobId: r.id, result });
-      return;
-    }
-    const applied = await applyResult(course.id, r.id, result);
-    setDeferred(result.deferredWeeks);
-    setLast(`${applySummary(applied, result)} · ${new Date().toLocaleString()}`);
-    const notes = [...result.failed.map((f) => `${names.current.get(f.id) ?? f.id}: ${f.error}`), ...result.warnings];
-    if (notes.length) onError(notes.slice(0, 6).join("\n"));
-  }, [course.id, setProposal, setDeferred, setLast, onError]);
-
-  useEffect(() => {
-    if (!running) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const j = await getPipelineJob(running.id);
-        if (!live) return;
-        setJob({ ...j, away: j.status === "queued" && Date.now() - Date.parse(j.createdAt) > AWAY_MS });
-        if (j.status === "done" || j.status === "error" || j.status === "cancelled") {
-          setRunning(null);
-          setJob(null);
-          if (j.status === "done") await finish(running, j).catch((e: Error) => onError(e.message));
-          else if (j.status === "error") onError(j.error ?? "The pipeline failed.");
-          return;
-        }
-      } catch (e) {
-        if (!live) return;
-        setJob((j) => (j ? { ...j, error: (e as Error).message } : j));
-      }
-      timer = setTimeout(poll, 2000);
-    };
-    void poll();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [running, setRunning, finish, onError]);
-
-  const start = async (step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}) => {
+  const start = async (step: PipelineStep, extra: Parameters<typeof startPipeline>[2] = {}) => {
     onError("");
     try {
-      const id = await requestPipeline(course, step, extra);
-      setRunning({ id, step });
-      if (step === "concepts") setProposal(null);
+      await startPipeline(course, step, extra);
     } catch (e) {
       onError((e as Error).message);
     }
@@ -109,8 +47,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   const todo = sources.filter((s) => s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed");
   const videos = todo.filter((s) => s.data.class === "video").length;
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
-  const busy = !!running;
-  const away = !!job?.away;
+  const busy = !!job;
 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
@@ -122,27 +59,34 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </button>
         {picked.length ? (
           <button className="btn btn-primary btn-sm" disabled={busy || !concepts.length} onClick={() => { void start("process", { only: picked }); onPicked?.(); }} title={concepts.length ? "Process only the ticked sources" : "Approve the concept tree first"}>
-            <Icon name="refresh" className={busy && running?.step !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {picked.length} ticked
+            <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {picked.length} ticked
           </button>
         ) : (
           <button className="btn btn-primary btn-sm" disabled={busy || !concepts.length || !todo.length} onClick={() => void start("process")} title={concepts.length ? "Tick sources below to process only those" : "Approve the concept tree first"}>
-            <Icon name="refresh" className={busy && running?.step !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {todo.length || ""} source{todo.length === 1 ? "" : "s"}
+            <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {todo.length || ""} source{todo.length === 1 ? "" : "s"}
           </button>
         )}
       </div>
 
-      {busy && (
+      {job && (
         <div className="border-b border-slate-100 p-3 text-sm" role="status">
           <div className="flex items-center gap-2">
             <span className="text-slate-700">
-              {away ? "Waiting for the Mac. Is it awake, with an up-to-date bridge running?" : job?.status === "running" ? (running!.step === "concepts" ? "The Mac is reading the syllabus…" : "The Mac is working…") : "Asking the Mac…"}
+              {job.status === "away"
+                ? "Waiting for the Mac. Is it awake, with an up-to-date bridge running?"
+                : job.status === "waiting"
+                  ? "Waiting its turn on the Mac (it runs one job per course, and a few courses at once)…"
+                  : job.status === "running"
+                    ? (job.kind === "concepts" ? "The Mac is reading the syllabus…" : "The Mac is working…")
+                    : "Asking the Mac…"}
             </span>
-            <button className="btn btn-ghost btn-sm ml-auto" onClick={() => { void fetch(`/api/jobs/${encodeURIComponent(running!.id)}/cancel`, { method: "POST" }); setRunning(null); setJob(null); }}>
+            <button className="btn btn-ghost btn-sm ml-auto" onClick={() => void cancelCourseJob(job.id)}>
               Cancel
             </button>
           </div>
-          {job?.status === "running" && job.output && (
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-xs text-slate-600" data-testid="pipeline-progress">{job.output.split("\n").slice(-8).join("\n")}</pre>
+          <p className="mt-1 text-xs text-slate-500">You can leave this page or start another course&apos;s job: padSync applies the result when it&apos;s ready.</p>
+          {job.status === "running" && job.output && (
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-xs text-slate-600" data-testid="pipeline-progress">{job.output}</pre>
           )}
         </div>
       )}

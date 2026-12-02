@@ -1,23 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { pdfEngine } from "@/lib/pdf";
-import { sanitizeHtml } from "@/lib/html-page";
-import { renderMarkdown } from "@/lib/markdown";
 import { previewKind, sourceFileUrl } from "@/lib/source-files";
+import { MarkdownPreview } from "./MarkdownPreview";
 import type { LecternHost } from "@/lib/lectern";
 import type { SourceEntity } from "@/lib/types";
 
 // The Sources page's middle (SourcesView): the file picked on the left, read from the Mac's bridge.
 // PDFs render page by page as they scroll into view; the page on screen and its text go to the
-// chat (`onText`). Text and Markdown show as they are (Markdown sanitised), pictures, videos and
+// chat (`onText`). Text shows as it is, Markdown as a document (MarkdownPreview), pictures, videos and
 // audio play from the bridge; anything else says what it is.
 
 /** A file's text for the chat: what it is and the text. */
 export type PreviewText = { label: string; body: string } | null;
 
-export function SourcePreview({ host, course, source, onText }: { host: LecternHost; course: string; source: SourceEntity; onText(t: PreviewText): void }) {
+export function SourcePreview({ host, course, source, onText, onOpenPath }: {
+  host: LecternHost;
+  course: string;
+  source: SourceEntity;
+  onText(t: PreviewText): void;
+  /** Opens another course file (a Markdown link to it); false when there is none at that path. */
+  onOpenPath?(path: string): boolean;
+}) {
   const url = sourceFileUrl(host, course, source.data.path);
   const kind = previewKind(source.data.name);
   if (source.data.state === "deleted") return <Empty>This file is gone from the course folder on the Mac.</Empty>;
@@ -26,7 +32,11 @@ export function SourcePreview({ host, course, source, onText }: { host: LecternH
       return <PdfPreview key={url} url={url} onText={onText} />;
     case "markdown":
     case "text":
-      return <TextPreview key={url} url={url} markdown={kind === "markdown"} onText={onText} />;
+      return (
+        <TextPreview key={url} url={url} markdown={kind === "markdown"} onText={onText}>
+          {(text) => <MarkdownPreview text={text} path={source.data.path} url={url} fileUrl={(p) => sourceFileUrl(host, course, p)} onOpenPath={onOpenPath} />}
+        </TextPreview>
+      );
     case "image":
       return (
         <Frame onMount={() => onText(null)}>
@@ -67,7 +77,8 @@ function NoPreview({ name, url, onText }: { name: string; url: string; onText(t:
   );
 }
 
-function TextPreview({ url, markdown, onText }: { url: string; markdown: boolean; onText(t: PreviewText): void }) {
+/** A text file from the bridge; `children` renders Markdown (MarkdownPreview), plain text shows as it is. */
+function TextPreview({ url, markdown, onText, children }: { url: string; markdown: boolean; onText(t: PreviewText): void; children(text: string): React.ReactNode }) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -87,17 +98,12 @@ function TextPreview({ url, markdown, onText }: { url: string; markdown: boolean
       live = false;
     };
   }, [url, onText]);
-  // Course files can come from anywhere (Canvas): Markdown's HTML is sanitised like a padSync page's.
-  const html = useMemo(() => (markdown && text !== null ? sanitizeHtml(renderMarkdown(text)) : ""), [markdown, text]);
   if (error) return <Empty>{error}</Empty>;
   if (text === null) return <Empty>Loading…</Empty>;
+  if (markdown) return children(text);
   return (
     <div className="mx-auto max-w-3xl p-6 pointer-coarse:p-8">
-      {markdown ? (
-        <div className="prose-pad rounded-2xl border border-slate-200 bg-white p-6 shadow-card" dangerouslySetInnerHTML={{ __html: html }} />
-      ) : (
-        <pre className="overflow-x-auto whitespace-pre-wrap rounded-2xl border border-slate-200 bg-white p-5 text-[13px] leading-relaxed text-slate-800">{text}</pre>
-      )}
+      <pre className="overflow-x-auto whitespace-pre-wrap rounded-2xl border border-slate-200 bg-white p-5 text-[13px] leading-relaxed text-slate-800">{text}</pre>
     </div>
   );
 }

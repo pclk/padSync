@@ -6,6 +6,10 @@
 // The device's stamps from before the turn exists travel with the turn; the ones after (response,
 // first words seen, reply seen) are kept in this browser and sent to the turn's trace as they happen,
 // so a report has them on any device.
+//
+// A spoken dialogue turn (chat/useDialogue.ts) goes further, to the AI's voice: when you stopped
+// talking, the first whole sentence, the Mac's voice for it (its wait and synthesis, from the
+// speak endpoint's Server-Timing) and when it began to play. See voicePipeline.
 
 import type { ThreadSummary, Turn } from "./chat-types";
 
@@ -68,7 +72,8 @@ export interface Stage {
 
 /** label, from, to (first present mark of each list wins), crosses the network. */
 const STAGES: [string, string[], string[], boolean][] = [
-  ["Prepare on this device (context, attachments)", ["client.pressed"], ["client.sent"], false],
+  ["Finish the recording (dialogue: the quiet that ends it)", ["client.speech_end", "client.pressed"], ["client.recorded"], false],
+  ["Prepare on this device (context, attachments)", ["client.recorded", "client.pressed"], ["client.sent"], false],
   ["Request to padSync", ["client.sent"], ["server.received"], true],
   ["Server saves the turn", ["server.received"], ["server.created"], false],
   ["Response back to the device", ["server.created"], ["client.response"], true],
@@ -85,9 +90,14 @@ const STAGES: [string, string[], string[], boolean][] = [
   ["Collect returned files", ["bridge.agent_exit"], ["bridge.final_sent"], false],
   ["Final update to padSync", ["bridge.final_sent"], ["server.finished"], true],
   ["Device sees the reply (includes its poll)", ["server.finished"], ["client.done_seen"], true],
+  ["First whole sentence reaches the device", ["client.first_output_seen"], ["client.tts_first_sentence"], true],
+  ["Mac's voice for it (wait, synthesis, transfer)", ["client.tts_requested"], ["client.tts_fetched"], true],
+  ["Decode and start playing", ["client.tts_fetched"], ["client.audio_start"], false],
+  ["Speak the reply", ["client.audio_start"], ["client.audio_end"], false],
 ];
 
-const isOffset = (k: string) => k.endsWith("clock_offset") || k.endsWith("_rtt") || k.endsWith("_ms") || k.endsWith("updates");
+/** Durations and counts, not times. */
+const isOffset = (k: string) => k.endsWith("clock_offset") || k.endsWith("_rtt") || k.endsWith("_ms") || k.endsWith("updates") || k.endsWith("_count");
 
 /** Every stamp on the server's clock. */
 export function alignedMarks(trace: Trace, mine: Trace, fallbackClientOffset = 0): Trace {
@@ -116,7 +126,62 @@ export function timeline(trace: Trace, mine: Trace, fallbackClientOffset = 0) {
   return {
     stages,
     firstWords: since("client.first_output_seen"),
+    /** Dialogue: the AI's voice began. */
+    firstAudio: since("client.audio_start"),
     total: since("client.done_seen") ?? since("server.finished"),
+  };
+}
+
+export type VoiceGroup = "you" | "network" | "stt" | "llm" | "tts";
+export interface VoiceStep {
+  label: string;
+  group: VoiceGroup;
+  ms: number;
+}
+
+/**
+ * A spoken dialogue turn, from when you stopped talking to the AI's voice, cut into steps that
+ * follow each other (so they add up to `total`): the quiet that ends your turn, getting to the Mac,
+ * speech to text, the model to its first whole sentence, and the voice for that sentence. Null for
+ * a turn without the stamps (typed, an older bridge, or not spoken on this Mac's speaker).
+ */
+export function voicePipeline(trace: Trace, mine: Trace, fallbackClientOffset = 0) {
+  const at = alignedMarks(trace, mine, fallbackClientOffset);
+  const d = { ...trace, ...mine };
+  const t0 = at["client.speech_end"];
+  const end = at["client.audio_start"];
+  if (t0 === undefined || end === undefined) return null;
+  const steps: VoiceStep[] = [];
+  const span = (label: string, group: VoiceGroup, a?: number, b?: number) => {
+    if (a !== undefined && b !== undefined) steps.push({ label, group, ms: b - a });
+  };
+  const sttWait = d["bridge.stt_wait_ms"];
+  const ttsWait = d["client.tts_wait_ms"];
+  const ttsSynth = d["client.tts_synth_ms"];
+  span("Quiet that ends your turn (silence detection)", "you", t0, at["client.recorded"]);
+  span("To the Mac (prepare, upload, queue, claim)", "network", at["client.recorded"], at["bridge.transcribe_start"]);
+  if (sttWait !== undefined) steps.push({ label: "Speech to text: waiting for the speech worker", group: "stt", ms: sttWait });
+  span(sttWait !== undefined ? "Speech to text: Whisper" : "Speech to text", "stt", (at["bridge.transcribe_start"] ?? 0) + (sttWait ?? 0), at["bridge.transcribed"]);
+  span("Transcript to padSync", "network", at["bridge.transcribed"], at["bridge.transcript_sent"]);
+  span("Model starts and thinks (to its first words)", "llm", at["bridge.transcript_sent"] ?? at["bridge.transcribed"], at["bridge.first_text"]);
+  span("Model finishes the first sentence; it reaches the device", "llm", at["bridge.first_text"], at["client.tts_first_sentence"]);
+  // Made ahead on the Mac as the model wrote it (bridge/speech.ts prepare): only the rest of it is waited for.
+  const early = d["client.tts_early_count"] === 1;
+  if (ttsWait !== undefined) steps.push({ label: early ? "Voice: made ahead, waiting for the rest of it" : "Voice: waiting for the speech worker", group: "tts", ms: ttsWait });
+  if (ttsSynth !== undefined && !early) steps.push({ label: "Voice: Kokoro makes the first sentence", group: "tts", ms: ttsSynth });
+  const fetched = at["client.tts_fetched"];
+  if (fetched !== undefined && at["client.tts_first_sentence"] !== undefined)
+    steps.push({ label: "Voice: request and transfer", group: "network", ms: fetched - at["client.tts_first_sentence"] - (ttsWait ?? 0) - (ttsSynth ?? 0) });
+  span("Voice: decode and start playing", "tts", fetched, end);
+  return {
+    steps,
+    total: end - t0,
+    /** Silence between sentences once speaking: the reply hadn't got there yet, or its voice wasn't ready. */
+    llmStall: d["client.llm_stall_ms"],
+    ttsStall: d["client.tts_stall_ms"],
+    sentences: d["client.sentences_count"],
+    early,
+    spoken: at["client.audio_end"] === undefined ? undefined : at["client.audio_end"] - end,
   };
 }
 
@@ -142,7 +207,12 @@ export function latencyReport(
   env: { device: string; pollMs: { active: number; idle: number }; bridgePollMs: number; realtime?: boolean; now?: Date },
 ) {
   const offset = clientClock()?.offset ?? 0;
-  const rows = turns.map((t) => ({ t, mine: localMarks(t.jobId), ...timeline(t.trace ?? {}, localMarks(t.jobId), offset) }));
+  const rows = turns.map((t) => ({
+    t,
+    mine: localMarks(t.jobId),
+    ...timeline(t.trace ?? {}, localMarks(t.jobId), offset),
+    voice: voicePipeline(t.trace ?? {}, localMarks(t.jobId), offset),
+  }));
   const traced = rows.filter((r) => r.stages.length);
   const lines: string[] = [
     `# padSync chat latency report`,
@@ -165,6 +235,33 @@ export function latencyReport(
     for (const [label, xs] of byStage) {
       const sum = xs.reduce((a, b) => a + b, 0);
       lines.push(`| ${label} | ${xs.length} | ${formatMs(median(xs))} | ${formatMs(Math.max(...xs))} | ${allTime ? `${Math.round((sum / allTime) * 100)}%` : "–"} |`);
+    }
+  }
+  const spoken = rows.flatMap((r) => (r.voice ? [r.voice] : []));
+  if (spoken.length) {
+    const byStep = new Map<string, { group: VoiceGroup; xs: number[] }>();
+    for (const v of spoken) for (const s of v.steps) {
+      const e = byStep.get(s.label) ?? { group: s.group, xs: [] };
+      e.xs.push(s.ms);
+      byStep.set(s.label, e);
+    }
+    const totals = spoken.map((v) => v.total);
+    const all = totals.reduce((a, b) => a + b, 0);
+    const stalls = (k: "llmStall" | "ttsStall") => spoken.map((v) => v[k]).filter((x): x is number => x !== undefined);
+    lines.push(
+      ``,
+      `## Spoken dialogue: from when you stop talking to the AI's voice`,
+      ``,
+      `- ${spoken.length} spoken turns; the AI's voice starts after: median ${formatMs(median(totals))}, max ${formatMs(Math.max(...totals))}`,
+    );
+    const llm = stalls("llmStall");
+    const tts = stalls("ttsStall");
+    if (llm.length || tts.length)
+      lines.push(`- Silence between sentences once speaking, per turn: waiting for the reply median ${llm.length ? formatMs(median(llm)) : "–"}, waiting for its voice median ${tts.length ? formatMs(median(tts)) : "–"}`);
+    lines.push(``, `| Step | Part | Turns | Median | Max | Share |`, `|---|---|---|---|---|---|`);
+    for (const [label, { group, xs }] of byStep) {
+      const sum = xs.reduce((a, b) => a + b, 0);
+      lines.push(`| ${label} | ${group} | ${xs.length} | ${formatMs(median(xs))} | ${formatMs(Math.max(...xs))} | ${all ? `${Math.round((sum / all) * 100)}%` : "–"} |`);
     }
   }
   for (const r of rows) {
@@ -190,6 +287,14 @@ export function latencyReport(
       tr["bridge.claim_rtt"] !== undefined && `bridge ±${formatMs(tr["bridge.claim_rtt"] / 2)}`,
       tr["bridge.updates"] && `${tr["bridge.updates"]} bridge updates, ${formatMs(tr["bridge.update_ms"] / tr["bridge.updates"])} each`,
     ].filter(Boolean);
+    if (r.voice) {
+      const v = r.voice;
+      lines.push(
+        `- Spoken: the AI's voice started ${formatMs(v.total)} after you stopped talking (${v.steps.map((s) => `${s.group} ${formatMs(s.ms)}`).join(", ")})` +
+          (v.spoken !== undefined ? `; spoke ${v.sentences ?? "?"} sentences in ${formatMs(v.spoken)}` : "") +
+          (v.llmStall !== undefined ? `, silent ${formatMs(v.llmStall)} waiting for the reply and ${formatMs(v.ttsStall ?? 0)} for its voice` : ""),
+      );
+    }
     lines.push(
       `- First words ${r.firstWords === undefined ? "–" : formatMs(r.firstWords)}; complete ${r.total === undefined ? "–" : formatMs(r.total)}${clocks.length ? `; ${clocks.join(", ")}` : ""}`,
       ``,

@@ -140,6 +140,21 @@ describe("claiming", () => {
     expect(await claimAs(bridgeA)).toBeNull();
   });
 
+  it("runs course jobs side by side, but skips a course the bridge is busy with", async () => {
+    const course = (notebookId: string, kind: "sources" | "pipeline") =>
+      askId({ kind, notebookId, sectionId: null, image: undefined, context: undefined, ...(kind === "pipeline" ? { files: [{ path: "pipeline.json", mime: "application/json", text: "{}" }] } : {}) });
+    const claimBusy = async (busy: string[]) =>
+      (await call(t, "POST", "/api/bridge/claim", { agents: ["claude"], features: ["sources", "pipeline"], busy }, { bearer: bridgeA.token })).body.job as Json;
+    const a1 = await course("courseA", "pipeline");
+    const a2 = await course("courseA", "sources");
+    const b1 = await course("courseB", "pipeline");
+    expect((await claimBusy([])).id).toBe(a1);
+    // courseA is running here: its scan waits, and courseB's proposal goes ahead of it.
+    expect((await claimBusy(["courseA"])).id).toBe(b1);
+    expect(await claimBusy(["courseA", "courseB"])).toBeNull();
+    expect((await claimBusy(["courseB"])).id).toBe(a2);
+  });
+
   it("is the bridge's heartbeat, records its host, and hands it a live pass and the server's clock", async () => {
     const res = await call(t, "POST", "/api/bridge/claim", { agents: ["claude"], info: { hostname: "mbp", version: "1.2" } }, { bearer: bridgeA.token });
     expect(res.body).toMatchObject({ job: null, serverTime: expect.any(Number), livePass: expect.any(String) });

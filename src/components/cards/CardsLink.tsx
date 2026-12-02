@@ -1,9 +1,9 @@
 "use client";
 
-import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useSyncExternalStore } from "react";
-import { buildQueue, cardStates, liveCards } from "@/lib/cards";
+import { buildQueue, cardsAppStore, cardStates, liveCards } from "@/lib/cards";
+import { useStoreQuery } from "@/lib/store-query";
 import { useCardsPerDay } from "@/lib/settings";
 import { Icon } from "../Icons";
 
@@ -11,7 +11,7 @@ const noSubscribe = () => () => {};
 
 /** The library's way to the cards, with how many are waiting today (due plus new). */
 export function CardsLink() {
-  // The count reads IndexedDB, so it only runs in the browser (server HTML has the plain link).
+  // The count reads the local store, so it only runs in the browser (server HTML has the plain link).
   const browser = useSyncExternalStore(noSubscribe, () => true, () => false);
   return (
     <Link href="/cards" className="btn btn-secondary">
@@ -23,10 +23,10 @@ export function CardsLink() {
 
 function Waiting() {
   const [newPerDay] = useCardsPerDay();
-  const counts = useLiveQuery(async () => {
+  const counts = useStoreQuery(async () => {
     const [cards, states] = await Promise.all([liveCards(), cardStates()]);
     return cards.length ? buildQueue(cards, states, Date.now(), newPerDay).counts : null;
-  }, [newPerDay]);
+  }, [newPerDay], cardsAppStore);
   const waiting = counts ? counts.due + counts.fresh : 0;
   if (!waiting) return null;
   return (

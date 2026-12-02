@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AREAS } from "../../worker/src/api/areas";
 import { createSession, handleApi } from "../../worker/src/api/router";
 import type { Env, RoomContext } from "../../worker/src/api/types";
-import { parseSync, SyncStore, type Sql, type SqlValue } from "../../worker/src/core";
+import { parseSnapshot, parseSync, SyncStore, type Sql, type SqlValue } from "../../worker/src/core";
 
 // The Worker's API in-process: the real router and areas, with the room's SQLite on node:sqlite and
 // its RPC replaced by a direct call. Ops get structured-cloned arguments and results, as over RPC.
@@ -58,6 +58,11 @@ export function testRoom(envOverrides: Partial<Env> = {}): TestRoom {
   const store = new SyncStore(sql, room.transaction);
   const roomFetch = async (req: Request) => {
     const path = new URL(req.url).pathname;
+    if (path === "/snapshot") {
+      const parsed = parseSnapshot(await req.json().catch(() => null));
+      if (!parsed.success) return Response.json({ error: parsed.error.issues.slice(0, 5) }, { status: 400 });
+      return new Response(store.snapshot(parsed.data), { headers: { "content-type": "application/json" } });
+    }
     if (path !== "/sync") return Response.json({ error: "not found" }, { status: 404 });
     const parsed = parseSync(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: parsed.error.issues.slice(0, 5) }, { status: 400 });

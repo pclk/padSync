@@ -29,7 +29,10 @@ panels open over the file.
 The file is read from the Mac: the bridge serves the course folder beside the lectures
 (`/files/<course>/<path>`, bridge/lectern.ts), with the same ticket, only regular files inside that
 course's folder (no `..`, hidden names or symlinks out), and text of any kind as plain text. PDFs
-render a page at a time as they scroll into view, with a page box to jump; Markdown is sanitised;
+render a page at a time as they scroll into view, with a page box to jump; Markdown reads as a
+document (MarkdownPreview: the app's Markdown with maths, colours and callouts, raw HTML sanitised,
+front matter as a header, an outline of its headings, and the source a tap away; pictures and links
+relative to the file resolve inside the course folder, so a link to another course file opens it);
 pictures, video and audio play; other files can be downloaded. The chat sends the course's file list
 and the file on screen: for a PDF, the text of the page you're on and its neighbours.
 
@@ -39,7 +42,8 @@ and the file on screen: for a PDF, the text of the page you're on and its neighb
 the `sources` feature; older ones never do, and the page says it's waiting), scans the course
 folder and returns the list as the job's output: each file's path, size, time, SHA-256 and class.
 No agent runs and no file leaves the Mac. Hidden files and symlinks are skipped; at most 1,000
-files a course.
+files a course. You needn't stay on the page: the scan is a course job (docs/pipeline.md, The
+bridge), applied when it lands wherever you are, and other courses' scans run alongside it.
 
 The device that asked compares the scan with the course's `source` rows:
 

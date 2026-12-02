@@ -159,4 +159,62 @@ struct SyncEngineTests {
         let engine = SyncEngine(db: db, transport: StubTransport([(200, ["changes": [], "cursor": 200, "more": true])]))
         #expect(try await engine.syncOnce() == true)
     }
+
+    private static func wire(_ id: String, _ hlc: String) -> [String: Any] {
+        ["id": id, "kind": "stroke", "notebookId": "nb", "parentId": "s1", "data": ["pts": [1]], "hlc": hlc, "deleted": 0]
+    }
+
+    @Test func aStoreThatNeverSyncedCatchesUpFromASnapshot() async throws {
+        let db = try AppDatabase.inMemory()
+        let transport = SnapshotStub([
+            ["upto": 5, "after": 3, "done": false, "changes": [Self.wire("a", "0001")]],
+            ["upto": 5, "after": 5, "done": true, "changes": [Self.wire("b", "0002")]],
+        ])
+        let engine = SyncEngine(db: db, transport: transport)
+        #expect(try await engine.snapshotOnce() == true)
+        #expect(try db.snapshotProgress() == .init(after: 3, upto: 5, fresh: true))
+        #expect(try await engine.snapshotOnce() == true)
+        #expect(try await engine.snapshotOnce() == nil)
+        #expect(transport.paths == ["/api/sync/snapshot?after=0&fresh=1", "/api/sync/snapshot?after=3&upto=5&fresh=1"])
+        #expect(try db.cursor() == 5)
+        let ids = try await db.writer.read { try String.fetchAll($0, sql: "SELECT id FROM entity ORDER BY id") }
+        #expect(ids == ["a", "b"])
+    }
+
+    @Test func aStoreHoldingServerRowsKeepsDeletedInk() throws {
+        let db = try AppDatabase.inMemory()
+        // A row from the server, but no cursor: a store whose cursor was reset.
+        try db.writer.write { try Entity(id: "a", kind: .stroke, notebookId: "nb", parentId: "s1", data: .object([:]),
+                                         hlc: "0001", deleted: false, dirty: false).insert($0) }
+        #expect(try db.snapshotProgress()?.fresh == false)
+    }
+
+    @Test func farBehindSwitchesToASnapshotFromTheCursor() async throws {
+        let db = try AppDatabase.inMemory()
+        let engine = SyncEngine(db: db, transport: StubTransport([(200, ["changes": [], "cursor": 100, "more": false, "head": 50_000])]))
+        #expect(try await engine.syncOnce() == true)
+        #expect(try db.snapshotProgress() == .init(after: 100, upto: nil, fresh: false))
+    }
+
+    @Test func anOlderServerFallsBackToTheOrdinaryPull() async throws {
+        let db = try AppDatabase.inMemory()
+        let engine = SyncEngine(db: db, transport: StubTransport([]))
+        #expect(try await engine.snapshotOnce() == true)
+        #expect(try await engine.snapshotOnce() == nil)
+        #expect(try db.cursor() == 0)
+    }
+}
+
+/// Answers GET /api/sync/snapshot with the given replies, in order.
+final class SnapshotStub: SyncTransport, @unchecked Sendable {
+    var replies: [[String: Any]]
+    var paths: [String] = []
+
+    init(_ replies: [[String: Any]]) { self.replies = replies }
+
+    func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
+        guard path.hasPrefix("/api/sync/snapshot"), !replies.isEmpty else { return (Data(), 404) }
+        paths.append(path)
+        return (try JSONSerialization.data(withJSONObject: replies.removeFirst()), 200)
+    }
 }

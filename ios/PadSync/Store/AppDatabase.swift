@@ -90,6 +90,10 @@ final class AppDatabase: Sendable {
                 t.column("stamp", .text).notNull()
             }
         }
+        // Every notebook's rows of one kind (StoreBridge `list` without a notebook: all cards).
+        m.registerMigration("v4") { db in
+            try db.create(index: "entity_kind", on: "entity", columns: ["kind"])
+        }
         return m
     }
 
@@ -156,20 +160,103 @@ final class AppDatabase: Sendable {
             for e in sent.events {
                 try db.execute(sql: "UPDATE event SET synced = 1 WHERE id = ?", arguments: [e.id])
             }
-            var applied: [Entity] = []
-            for var remote in changes {
-                hlc.observe(remote.hlc)
-                let local = try String.fetchOne(db, sql: "SELECT hlc FROM entity WHERE id = ?", arguments: [remote.id])
-                guard local.map({ HLC.isNewer(remote.hlc, than: $0) }) ?? true else { continue }
-                remote.dirty = false
-                try remote.save(db)
-                applied.append(remote)
-            }
+            let applied = try putNewer(db, changes)
             // Rows the room sent while this request was out may have moved the cursor past this
             // reply's. Both only ever cover everything up to themselves, so keep the larger.
             let stored = try Self.meta(db, "cursor")?.int ?? 0
             try Self.setMeta(db, "cursor", .int(max(stored, cursor)))
             return applied
+        }
+    }
+
+    /// Stores the rows newer than ours, clean; returns them. Inside the caller's write.
+    private func putNewer(_ db: Database, _ changes: [Entity]) throws -> [Entity] {
+        var applied: [Entity] = []
+        for var remote in changes {
+            hlc.observe(remote.hlc)
+            let local = try String.fetchOne(db, sql: "SELECT hlc FROM entity WHERE id = ?", arguments: [remote.id])
+            guard local.map({ HLC.isNewer(remote.hlc, than: $0) }) ?? true else { continue }
+            remote.dirty = false
+            try remote.save(db)
+            applied.append(remote)
+        }
+        return applied
+    }
+
+    // MARK: Snapshots
+
+    /// Catching up from GET /api/sync/snapshot (SyncStore.snapshot in worker/src/core.ts) instead
+    /// of page by page, kept in meta "snapshot" so a relaunch resumes where it stopped. A port of
+    /// snapshotOnce in src/lib/sync.ts.
+    struct SnapshotProgress: Sendable, Equatable {
+        var after: Int64
+        /// The room's head when the snapshot began; set by the first reply.
+        var upto: Int64?
+        /// Began with nothing from the server here, so deleted ink is left out.
+        var fresh: Bool
+
+        var json: JSONValue {
+            .object(["after": .int(after), "upto": upto.map(JSONValue.int) ?? .null, "fresh": .bool(fresh)])
+        }
+
+        init(after: Int64, upto: Int64?, fresh: Bool) {
+            self.after = after
+            self.upto = upto
+            self.fresh = fresh
+        }
+
+        init?(json: JSONValue) {
+            guard case .object(let o) = json, let after = o["after"]?.int else { return nil }
+            self.init(after: after, upto: o["upto"]?.int, fresh: o["fresh"]?.bool ?? false)
+        }
+    }
+
+    /// The snapshot under way; a new one if this device never synced; else nil.
+    func snapshotProgress() throws -> SnapshotProgress? {
+        try writer.write { db in
+            if let saved = try Self.meta(db, "snapshot").flatMap(SnapshotProgress.init(json:)) { return saved }
+            guard try Self.meta(db, "cursor") == nil else { return nil }
+            // Only a store with no rows from the server can skip deleted ink: one that had them
+            // must hear that they were deleted.
+            let hasServerRows = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM entity WHERE dirty = 0)") ?? false
+            let progress = SnapshotProgress(after: 0, upto: nil, fresh: !hasServerRows)
+            try Self.setMeta(db, "snapshot", progress.json)
+            return progress
+        }
+    }
+
+    /// Far behind the room (a long time away): starts a snapshot from the cursor. True if it did.
+    func startSnapshot(ifBehind head: Int64, by gap: Int64) throws -> Bool {
+        try writer.write { db in
+            let cursor = try Self.meta(db, "cursor")?.int ?? 0
+            guard head - cursor > gap, try Self.meta(db, "snapshot") == nil else { return false }
+            try Self.setMeta(db, "snapshot", SnapshotProgress(after: cursor, upto: nil, fresh: false).json)
+            return true
+        }
+    }
+
+    /// One snapshot reply: its rows where newer, then where to ask next, or, once done, the cursor
+    /// at the snapshot's head.
+    @discardableResult
+    func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool) throws -> [Entity] {
+        try writer.write { db in
+            let applied = try putNewer(db, changes)
+            if done {
+                try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
+                let stored = try Self.meta(db, "cursor")?.int ?? 0
+                try Self.setMeta(db, "cursor", .int(max(stored, upto)))
+            } else {
+                try Self.setMeta(db, "snapshot", SnapshotProgress(after: after, upto: upto, fresh: fresh).json)
+            }
+            return applied
+        }
+    }
+
+    /// A server from before snapshots: back to the ordinary pull, from wherever this store got to.
+    func abandonSnapshot() throws {
+        try writer.write { db in
+            try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
+            try Self.setMeta(db, "cursor", .int(try Self.meta(db, "cursor")?.int ?? 0))
         }
     }
 

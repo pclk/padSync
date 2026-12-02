@@ -201,8 +201,17 @@ each with how to fix it. It changes nothing; it exits 1 while something required
 
 - The job kind is `pipeline`; bridges advertise the `pipeline` feature (with `sources`), and the
   Worker hands a pipeline job only to a bridge running the agent it names. A bridge runs course jobs
-  (Update sources with its downloads, and the pipeline) one at a time, **beside** its other jobs,
-  so chats and dialogue go on during a long run.
+  (Update sources with its downloads, and the pipeline) **beside** its other jobs, so chats and
+  dialogue go on during a long run, and **side by side** across courses: up to three at once
+  (`"courseJobs": 3` in bridge.json, 1–8). One course's jobs run in turn, never together (they
+  share its folder and `.padsync/`): each claim names the courses busy on the Mac and the Worker
+  skips their jobs until they finish.
+- The app tracks course jobs for the whole app (`src/lib/course-jobs.ts`), not the panel that
+  started them: start Propose concepts for one course, go elsewhere, start another course's, and
+  each result is applied when it lands, wherever you are, with a notice linking back. The Library
+  marks a course with a job in flight. The jobs and each course's results are kept in
+  localStorage, so a reload or another tab picks them up; a result is applied once, by whichever
+  tab gets there first (Web Locks).
 - Each AI task runs the job's agent (Claude by default) in a fresh job folder with only its input
   files, allowed to read them and write its answer to `out/` (no shell, no web).
 - Progress (the last lines) shows on the Sources page while it runs; Cancel stops it.

@@ -50,6 +50,7 @@ import {
 } from "./lib.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
+import { nextSentences, speakable } from "./speech-text.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
 import { extractPages, keyFrame, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
@@ -72,6 +73,8 @@ const LIVE_POLL_MS = 30 * 60_000;
 const MAX_BACKOFF_MS = 60_000;
 // How often new text goes to padSync while the agent writes (only the new part is sent).
 const FLUSH_MS = 250;
+/** Sentences of a dialogue reply voiced ahead of the device; it asks for any beyond these itself. */
+const VOICE_AHEAD_MAX = 12;
 // padSync's choice, from each claim (its performance preset): Saver sends less often, Fast more.
 let flushMs = FLUSH_MS;
 // Even with no new text, check in this often: it is how a silent agent learns it was cancelled,
@@ -173,8 +176,10 @@ let catalog: Catalog = { accounts: [], homes: {} };
 
 /** Transcribes voice messages; null when they are turned off or uv is missing. */
 let speech: Speech | null = null;
+/** Lecture recordings, in a worker of their own so an hour of audio never holds up a dialogue. */
+let lectureSpeech: Speech | null = null;
 
-/** The text of a voice message, written to a private temp file for the speech worker. */
+/** The text of a voice message, written to a private temp file for the speech worker, and how long it took. */
 async function transcribe(file: JobFile, signal: AbortSignal, hint?: string) {
   if (!speech) throw new Error("This Mac can't transcribe voice messages yet: install uv (brew install uv) and restart the bridge.");
   const dir = await mkdtemp(join(tmpdir(), "padsync-voice-"));
@@ -321,7 +326,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       frame: (file, t, out) => keyFrame(file, t, out, "ffmpeg", abort.signal),
-      ...(speech ? { transcribe: (file: string) => speech!.transcribeTimed(file, abort.signal) } : {}),
+      ...(lectureSpeech ? { transcribe: (file: string) => lectureSpeech!.transcribeTimed(file, abort.signal) } : {}),
       transcribeOff: cfg.speech === false ? "speech is turned off in bridge.json" : "install uv (brew install uv) and restart the bridge",
       ...(cfg.lectern === false ? {} : {
         lectern: async (r: { course: string; file: string; source: { fingerprint: string; name: string }; words: [number, number, string][]; units: Parameters<typeof exportRecording>[0]["units"]; labels: Map<string, string> }) => {
@@ -385,6 +390,22 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   if (shutdown.signal.aborted) abort.abort();
   let latest = "";
   let sent = "";
+  // Dialogue: each sentence's voice is made as the model writes it, so it is ready (or nearly) when
+  // the sentence reaches the device and it asks; speech-text.ts cuts the reply as the device does.
+  let voiced = { text: "", offset: 0, count: 0 };
+  const voiceAhead = (text: string, done: boolean) => {
+    if (!o.dialogue || !speech) return;
+    const said = speakable(text);
+    // The answer started over (a preamble moved to the thinking): cut it afresh.
+    if (!said.startsWith(voiced.text.slice(0, voiced.offset))) voiced = { text: "", offset: 0, count: voiced.count };
+    const { sentences, offset } = nextSentences(said, voiced.offset, done);
+    voiced = { text: said, offset, count: voiced.count };
+    for (const s of sentences) {
+      if (voiced.count++ >= VOICE_AHEAD_MAX) break;
+      mark("voice_ahead");
+      speech.prepare(s);
+    }
+  };
   // The thinking travels beside the answer, the same way.
   let latestThinking = "";
   let sentThinking = "";
@@ -439,10 +460,13 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     if (voice) {
       const started = mark("transcribe_start");
       // The words of what's on the page help Whisper spell course terms ("preimage", "bijection").
-      const heard = await transcribe(voice, abort.signal, vocabularyHint(job.files ?? []));
+      const { text: heard, waitMs, computeMs } = await transcribe(voice, abort.signal, vocabularyHint(job.files ?? []));
       mark("transcribed");
+      // Waiting: the worker starting up, or busy with something else (a lecture, the AI's voice).
+      trace["bridge.stt_wait_ms"] = waitMs;
+      trace["bridge.stt_compute_ms"] = computeMs;
       if (!heard) throw new Error("No speech was heard in the voice message. Hold the mic (or ⌥M) and try again.");
-      log(`job ${job.id}: transcribed in ${Date.now() - started} ms: ${heard.slice(0, 80)}`);
+      log(`job ${job.id}: transcribed in ${Date.now() - started} ms (${computeMs} ms work, ${waitMs} ms waiting): ${heard.slice(0, 80)}`);
       // Anything typed before recording comes first.
       const question = [job.question.trim(), heard].filter(Boolean).join("\n\n").slice(0, 4000);
       await update({ question }, { signal: abort.signal });
@@ -476,6 +500,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
           // When the answer itself began (it restarts after a preamble moves to thinking): the chat's "Thought for".
           if (t && !latest) trace["bridge.answer_start"] = Date.now();
           latest = t;
+          voiceAhead(t, false);
         },
         onThinking: (t) => {
           mark("first_thinking");
@@ -494,6 +519,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         })
         : await run(false, '');
       mark("agent_exit");
+      if (result.status === "done") voiceAhead(result.output, true);
       let files: JobFile[] = [];
       if (result.status === "done" && d.out && runOpts.allowEdits) {
         // A failure here must not cost the answer.
@@ -604,14 +630,33 @@ async function run() {
   const uv = speechCfg && uvVersion(speechCfg.uvBin);
   if (speechCfg && uv) {
     speech = new Speech({ ...speechCfg, log });
+    lectureSpeech = new Speech({ ...speechCfg, log, role: "lectures" });
     log(`speech: ${uv}, loading the voice model`);
     void speech.start().catch(() => {});
   } else log(speechCfg ? "speech: uv not found, voice messages are off (brew install uv)" : "speech: turned off in the config");
   const features = ["chat", ...(speech ? ["voice"] : []), ...(cfg.sources === false ? [] : ["sources", "pipeline"])];
   // Course jobs (Update sources with its downloads, the pipeline) can run for an hour: they run
-  // beside the claim loop, one at a time, so chats go on.
+  // beside the claim loop, so chats go on, and side by side, so proposing one course's concepts
+  // needn't wait for another's processing. Never two for one course: they share its folder and
+  // .padsync/ (the claim names the busy courses, so the server skips their jobs).
   const COURSE_FEATURES = ["sources", "pipeline"];
-  let pipelineRun: Promise<void> | null = null;
+  const maxCourseJobs = Math.max(1, Math.min(8, Math.floor(cfg.courseJobs ?? 3)));
+  const courseRuns = new Map<string, Promise<void>>();
+  const runCourseJob = (job: ClaimedJob) => {
+    const run = () => (job.kind === "pipeline" ? handlePipelineJob(api, cfg, job) : handleSourcesJob(api, cfg, job));
+    // An older server ignores `busy` and may hand over a second job for a running course: it
+    // waits its turn here, kept alive meanwhile so it isn't taken for stale and handed out again.
+    const before = courseRuns.get(job.notebookId);
+    let next: Promise<void>;
+    if (before) {
+      const keepAlive = setInterval(() => void api.update(job.id, { output: "Waiting for this course's other job on the Mac…" }).catch(() => {}), 60_000);
+      next = before.then(run, run).finally(() => clearInterval(keepAlive));
+    } else next = run();
+    const tracked: Promise<void> = next.catch(() => {}).finally(() => {
+      if (courseRuns.get(job.notebookId) === tracked) courseRuns.delete(job.notebookId);
+    });
+    courseRuns.set(job.notebookId, tracked);
+  };
   const stopLectern = cfg.lectern === false ? null : await serveLectern(api, cfg).catch((e: Error) => {
     log(`lectern: could not start: ${e.message}`);
     return null;
@@ -626,9 +671,10 @@ async function run() {
     log(`${sig}: stopping`);
     shutdown.abort();
     speech?.stop();
+    lectureSpeech?.stop();
     stopLectern?.();
     setTimeout(() => process.exit(1), SHUTDOWN_EXIT_MS).unref();
-    void Promise.all([active, pipelineRun].map((p) => Promise.resolve(p).catch(() => {})))
+    void Promise.all([active, ...courseRuns.values()].map((p) => Promise.resolve(p).catch(() => {})))
       .finally(() => process.exit(0));
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
@@ -701,7 +747,8 @@ async function run() {
     woken = false;
     try {
       const claimSent = Date.now();
-      active = api.claim(agents, info, pipelineRun ? features.filter((f) => !COURSE_FEATURES.includes(f)) : features).then(async ({ job, serverTime, flushMs: chosen }) => {
+      const full = courseRuns.size >= maxCourseJobs;
+      active = api.claim(agents, info, full ? features.filter((f) => !COURSE_FEATURES.includes(f)) : features, [...courseRuns.keys()]).then(async ({ job, serverTime, flushMs: chosen }) => {
         if (typeof chosen === "number" && chosen >= 50 && chosen <= 2000) flushMs = chosen;
         if (!job) return false;
         const claimed = Date.now();
@@ -709,7 +756,7 @@ async function run() {
         const trace: Record<string, number> = { "bridge.claim_sent": claimSent, "bridge.claimed": claimed, "bridge.claim_rtt": claimed - claimSent };
         if (serverTime) trace["bridge.clock_offset"] = serverTime - (claimSent + claimed) / 2;
         if (shutdown.signal.aborted) await reportStopped(api, job.id);
-        else if (job.kind === "pipeline" || job.kind === "sources") pipelineRun = (job.kind === "pipeline" ? handlePipelineJob(api, cfg, job) : handleSourcesJob(api, cfg, job)).finally(() => (pipelineRun = null));
+        else if (job.kind === "pipeline" || job.kind === "sources") runCourseJob(job);
         else await handleJob(api, cfg, job, trace);
         return true;
       });

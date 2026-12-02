@@ -484,6 +484,81 @@ pre,
 .md-callout-warn { --tone: var(--md-orange); }
 .md-callout-mistake { --tone: var(--md-red); }
 
+/* A Markdown file read as a document (Sources page, MarkdownPreview). Themed with the chrome, not
+   the paper. `contain` keeps a file's raw HTML (position: fixed and the like) inside its column. */
+.md-doc {
+  contain: layout paint;
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--text-body);
+  overflow-wrap: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.md-doc > :first-child { margin-top: 0; }
+.md-doc > :last-child { margin-bottom: 0; }
+.md-doc :where(h1, h2, h3, h4, h5, h6) {
+  margin: 1.9em 0 0.6em;
+  color: var(--text);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 4.5rem;
+}
+.md-doc h1 { font-size: 2em; font-weight: 700; letter-spacing: -0.02em; }
+.md-doc h2 { font-size: 1.45em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+.md-doc h3 { font-size: 1.2em; }
+.md-doc h4 { font-size: 1.05em; }
+.md-doc :where(h5, h6) { font-size: 0.95em; color: var(--text-muted); }
+.md-doc :where(p, ul, ol, blockquote, table, pre, figure, details, dl, .math-block, .md-callout) { margin: 0 0 1.1em; }
+.md-doc :where(ul) { list-style: disc; padding-left: 1.5em; }
+.md-doc :where(ol) { list-style: decimal; padding-left: 1.5em; }
+.md-doc li::marker { color: var(--text-faint); }
+.md-doc li + li { margin-top: 0.3em; }
+.md-doc li > :where(ul, ol, p) { margin: 0.3em 0 0; }
+.md-doc li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.35em; }
+.md-doc li > input[type="checkbox"] { margin-right: 0.5em; vertical-align: -0.1em; }
+.md-doc a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
+.md-doc a:hover { text-decoration-color: currentColor; }
+.md-doc a[data-missing] { color: var(--text-muted); text-decoration-style: dashed; }
+.md-doc :where(strong, b) { color: var(--text); font-weight: 650; }
+.md-doc blockquote { border-left: 3px solid var(--color-brand-300); padding: 0.1em 0 0.1em 1em; color: var(--text-muted); }
+.md-doc hr { border: 0; border-top: 1px solid var(--border); margin: 2.2em 0; }
+.md-doc img { max-width: 100%; height: auto; border-radius: 0.6rem; }
+.md-doc :not(pre) > code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.86em;
+  background: var(--surface-sunken);
+  color: var(--text);
+  padding: 0.15em 0.35em;
+  border-radius: 0.3rem;
+}
+.md-doc pre {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13.5px;
+  line-height: 1.6;
+  padding: 0.9em 1.1em;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  overflow-x: auto;
+}
+.md-doc table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.93em; }
+.md-doc :where(th, td) { border: 1px solid var(--border); padding: 0.45em 0.8em; text-align: left; vertical-align: top; }
+.md-doc th { background: var(--surface-muted); color: var(--text); font-weight: 600; }
+.md-doc tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-muted) 60%, transparent); }
+.md-doc details { border: 1px solid var(--border); border-radius: 0.7rem; padding: 0.5em 0.9em; }
+.md-doc details[open] > summary { margin-bottom: 0.5em; }
+.md-doc summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.md-doc kbd {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.82em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  padding: 0.05em 0.35em;
+}
+.md-doc .math-block { overflow-x: auto; overflow-y: hidden; }
+
 /* A page the chat's next message sends (SectionView): tinted and edged. While the mouse is over
    the pages it is only a border, just outside the page (past the iPad's outline), so nothing
    covers the writing in a screenshot or a shared screen. A part of a page (the iPad's screen)

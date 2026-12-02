@@ -27,6 +27,7 @@ import { useMarquee, type MarqueeMode } from "./useMarquee";
 import { notebooksPdf } from "./PrintNotebook";
 import { downloadFile } from "@/lib/download";
 import { CardsLink } from "./cards/CardsLink";
+import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
 export const UNDO_MS = 6000;
@@ -173,6 +174,8 @@ export default function Library() {
   }, []);
   const edited = useLiveQuery(() => lastEditedTimes(), []);
   const folders = useLiveQuery(listFolders, []);
+  // Course jobs on the Mac (src/lib/course-jobs.ts), shown on their course's folder.
+  const courseJobs = useCourseJobs();
   // "Edited 5 min ago" has to keep counting while the library sits open.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -634,7 +637,7 @@ export default function Library() {
     const found = inkLine && <span className="block truncate text-xs italic text-brand-700" title="Found in the handwriting">✎ {inkLine}</span>;
     const check = (
       <button type="button" role="checkbox" aria-checked={isSel} aria-label={`Select ${name}`} onClick={() => toggleOne(item)}
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs transition-opacity ${isSel ? "border-brand-600 bg-brand-600 text-on-accent" : "border-slate-300 bg-white text-transparent hover:border-brand-500"} ${selecting || isSel ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}>
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs transition-opacity ${isSel ? "border-brand-600 bg-brand-600 text-on-accent" : "border-slate-300 bg-white text-transparent hover:border-brand-500"} ${selecting || isSel ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:opacity-100"}`}>
         <Icon name="tick" />
       </button>
     );
@@ -665,52 +668,68 @@ export default function Library() {
       ? <button type="button" data-opener onClick={cardClick(item)} onDoubleClick={() => open(item)} className={className}>{children}</button>
       : <Link href={`/notebook?id=${item.id}`} data-opener onClick={cardClick(item)} onDoubleClick={() => open(item)} draggable={false} className={className}>{children}</Link>;
 
+    // A course folder (its sources live on the Mac, src/lib/sources.ts) says so with its code.
+    const course = isFolder ? item.data.course?.code : undefined;
+    const working = isFolder ? courseJobs.filter((j) => j.courseId === item.id) : [];
+    const activity = !!working.length && (
+      <span className="flex min-w-0 items-center gap-1 text-brand-700" title={working.map((j) => JOB_LABELS[j.kind].running).join(", ")}>
+        <Icon name="refresh" className="shrink-0 animate-spin motion-reduce:animate-none" />
+        <span className="truncate">{JOB_LABELS[working[0].kind].running}{working.length > 1 ? ` +${working.length - 1}` : ""}…</span>
+      </span>
+    );
     if (view === "list") return (
       <li key={item.id} {...common} className={`group flex items-center gap-3 border-b border-slate-100 py-1.5 pl-3 pr-2 last:border-b-0 [-webkit-touch-callout:none] ${dim} ${isSel ? "bg-brand-50" : isFolder && isDrop(item.id) ? "bg-brand-50" : "hover:bg-slate-50"}`}>
         {check}
         {opener("flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 text-left", <>
-          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base ${isFolder ? "bg-brand-50 text-brand-600" : "bg-slate-100 text-slate-500"}`}><Icon name={isFolder ? "folder" : "notebook"} /></span>
+          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base ${course ? "bg-emerald-50 text-emerald-700" : isFolder ? "bg-brand-50 text-brand-600" : "bg-slate-100 text-slate-500"}`}><Icon name={course ? "school" : isFolder ? "folder" : item.data.reading ? "book" : "notebook"} /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-slate-900" title={name}>{name}</span>
             {at && <span className="block truncate text-xs text-slate-500">In {at}</span>}
             {found}
           </span>
-          <span className="hidden shrink-0 text-xs text-slate-500 sm:block">{meta}</span>
+          <span className="hidden shrink-0 text-xs text-slate-500 sm:block">{activity || meta}</span>
         </>)}
         {more}
       </li>
     );
 
     if (isFolder) return (
-      <li key={item.id} {...common} className={`group card relative transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
-        {opener("flex w-full items-center gap-3 rounded-2xl py-3 pl-11 pr-12 text-left", <>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-xl text-brand-600"><Icon name="folder" /></span>
-          <span className="min-w-0">
+      <li key={item.id} {...common} className={`group card relative transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px [-webkit-touch-callout:none] ${ring}`}>
+        {opener("flex w-full items-center gap-3 rounded-2xl p-3 pr-12 text-left", <>
+          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl ${course ? "bg-emerald-50 text-emerald-700" : "bg-brand-50 text-brand-600"}`}><Icon name={course ? "school" : "folder"} /></span>
+          <span className="min-w-0 flex-1">
             <span className="block truncate font-medium text-slate-900" title={name}>{name}</span>
-            <span className="block truncate text-xs text-slate-500">{at ? `In ${at} · ` : ""}{meta}</span>
+            <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
+              {course && <span className="max-w-28 shrink-0 truncate rounded-md bg-slate-100 px-1.5 font-medium text-slate-600" title={course}>{course}</span>}
+              {activity || <span className="truncate">{at ? `In ${at} · ` : ""}{meta}</span>}
+            </span>
           </span>
         </>)}
-        <div className="absolute left-3 top-1/2 -translate-y-1/2">{check}</div>
+        {/* Over the folder's icon, so the name keeps its room. */}
+        <div className="absolute left-[22px] top-1/2 -translate-y-1/2">{check}</div>
         <div className="absolute right-2 top-1/2 -translate-y-1/2">{more}</div>
       </li>
     );
 
     return (
-      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-0.5 [-webkit-touch-callout:none] ${ring}`}>
         {opener("block rounded-2xl", <>
-          <div className="relative m-3 mb-0 aspect-[16/10] overflow-hidden rounded-xl border border-slate-100 bg-[#fdfdfb]">
+          <div className="relative aspect-[16/10] overflow-hidden border-b border-slate-100 bg-[#fdfdfb]">
             <NotebookThumb notebookId={item.id} stamp={edited === undefined ? undefined : edited.get(item.id) ?? item.data.createdAt} />
             {isSel && <div className="absolute inset-0 bg-brand-500/10" />}
+            {item.data.reading && (
+              <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-on-accent backdrop-blur"><Icon name="book" />Book</span>
+            )}
           </div>
-          <div className="py-3 pl-4 pr-12">
+          <div className="py-2.5 pl-3.5 pr-11">
             <div className="truncate font-medium text-slate-900" title={name}>{name}</div>
             {at && <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500"><Icon name="folder" className="shrink-0" /><span className="truncate">{at}</span></div>}
             <div className="mt-0.5 text-xs text-slate-500">{meta}</div>
             {found && <div className="mt-0.5">{found}</div>}
           </div>
         </>)}
-        <div className="absolute left-5 top-5">{check}</div>
-        <div className="absolute bottom-2.5 right-2">{more}</div>
+        <div className="absolute left-2.5 top-2.5">{check}</div>
+        <div className="absolute bottom-2 right-1.5">{more}</div>
       </li>
     );
   };
@@ -743,7 +762,7 @@ export default function Library() {
           </nav>
         </header>
 
-        <section className="mb-6 flex flex-wrap items-end justify-between gap-4" aria-labelledby="library-title">
+        <section className="mb-5 flex flex-wrap items-end justify-between gap-4" aria-labelledby="library-title">
           <div className="min-w-0">
             {!!path.length && (
               <nav aria-label="Folders" className="mb-1 flex flex-wrap items-center gap-1 text-sm text-slate-500">
@@ -762,34 +781,39 @@ export default function Library() {
                 <Icon name="back" />Back to {path.at(-2)?.data.name ?? "all notebooks"}
               </button>
             ) : <p className="mt-1 text-sm text-slate-500">A place to write, practise, and bring your notes together.</p>}
-            {/* A folder can be a course: its source files, scanned from the Mac (src/lib/sources.ts). */}
-            {!!path.length && (
-              <Link href={`/sources?course=${encodeURIComponent(path.at(-1)!.id)}`} className="mt-1 inline-flex items-center gap-1 rounded-md px-1 text-sm font-medium text-brand-700 hover:underline">
-                <Icon name="file" />Sources
-              </Link>
-            )}
           </div>
-          {!nothingAtAll && !loading && (
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              <label className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
-                <span className="sr-only">Search notebooks</span>
-                <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input ref={searchInput} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={inApp ? "Search titles and handwriting…" : path.length ? "Search all notebooks…" : "Search by title…"} className="field pl-9" />
-              </label>
+          {/* A folder can be a course: its source files, scanned from the Mac (src/lib/sources.ts). */}
+          {!!path.length && (
+            <Link href={`/sources?course=${encodeURIComponent(path.at(-1)!.id)}`} className="btn btn-secondary max-w-full">
+              <Icon name={path.at(-1)!.data.course?.code ? "school" : "file"} className="shrink-0" />
+              <span className="truncate">{path.at(-1)!.data.course?.code ? `${path.at(-1)!.data.course!.code} sources` : "Sources"}</span>
+            </Link>
+          )}
+        </section>
+
+        {/* Search, sort and view stay in reach while the grid scrolls. */}
+        {!nothingAtAll && !loading && (
+          <div className="z-20 -mx-4 mb-5 sm:sticky sm:top-0 flex flex-wrap items-center gap-2 bg-[var(--chrome-bg)] px-4 py-2.5 sm:-mx-8 sm:px-8">
+            <label className="relative min-w-0 flex-1 basis-48 sm:max-w-sm">
+              <span className="sr-only">Search notebooks</span>
+              <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input ref={searchInput} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={inApp ? "Search titles and handwriting…" : path.length ? "Search all notebooks…" : "Search by title…"} className="field pl-9" />
+            </label>
+            <span className="ml-auto flex flex-wrap items-center gap-2">
               <label>
                 <span className="sr-only">Sort by</span>
                 <select value={sort} onChange={(e) => setSort(e.target.value as LibrarySort)} className="field w-auto pr-8">
                   <option value="recent">Recently edited</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="title">Title A–Z</option>
                 </select>
               </label>
-              <div role="group" aria-label="View" className="flex rounded-[0.625rem] border border-slate-200 p-0.5">
-                <button type="button" aria-pressed={view === "grid"} onClick={() => setView("grid")} className="btn btn-ghost btn-sm" title="Grid"><Icon name="layers" /><span className="sr-only">Grid view</span></button>
-                <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} className="btn btn-ghost btn-sm" title="List"><Icon name="list" /><span className="sr-only">List view</span></button>
+              <div role="group" aria-label="View" className="segmented">
+                <button type="button" aria-pressed={view === "grid"} onClick={() => setView("grid")} className="!px-2 !py-1.5 pointer-coarse:!px-2.5 pointer-coarse:!py-2" title="Grid"><Icon name="layers" /><span className="sr-only">Grid view</span></button>
+                <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} className="!px-2 !py-1.5 pointer-coarse:!px-2.5 pointer-coarse:!py-2" title="List"><Icon name="list" /><span className="sr-only">List view</span></button>
               </div>
               <button type="button" aria-pressed={selectMode} onClick={() => (selectMode ? clearSelection() : setSelectMode(true))} className="btn btn-ghost">{selectMode ? "Done" : "Select"}</button>
-            </div>
-          )}
-        </section>
+            </span>
+          </div>
+        )}
 
         {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
         {ipadNb && (
@@ -799,7 +823,7 @@ export default function Library() {
           </Link>
         )}
 
-        <div data-no-marquee><PdfImport ref={pdf} folderId={current} /></div>
+        <div data-no-marquee><PdfImport ref={pdf} folderId={current} compact={!nothingAtAll} /></div>
 
         {loading ? <p role="status" className="py-12 text-center text-slate-500">Loading notebooks…</p> : nothingAtAll ? (
           <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-card">
@@ -826,7 +850,8 @@ export default function Library() {
           )
         ) : (
           <>
-            <div className="mb-3 mt-8 flex items-center gap-3">
+            {/* In the grid, Folders and Notebooks each have a heading; the counts line is for the list and searches. */}
+            <div className={view === "grid" && !searching ? "sr-only" : "mb-3 mt-6 flex items-center gap-3"}>
               {view === "list" && (
                 <button type="button" role="checkbox" aria-checked={sel.length === order.length ? true : sel.length ? "mixed" : false} aria-label="Select all"
                   onClick={() => (sel.length === order.length ? clearSelection() : setSelected(new Set(order)))}
@@ -844,8 +869,14 @@ export default function Library() {
               <ul aria-label="Notebooks and folders" className="card overflow-hidden">{[...shownFolders, ...sorted].map(card)}</ul>
             ) : (
               <>
-                {!!shownFolders.length && <ul aria-label="Folders" className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{shownFolders.map(card)}</ul>}
-                {!!sorted.length && <ul aria-label="Notebooks" className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{sorted.map(card)}</ul>}
+                {!!shownFolders.length && <>
+                  <GroupHeading label="Folders" count={shownFolders.length} first />
+                  <ul aria-label="Folders" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{shownFolders.map(card)}</ul>
+                </>}
+                {!!sorted.length && <>
+                  <GroupHeading label="Notebooks" count={sorted.length} first={!shownFolders.length} />
+                  <ul aria-label="Notebooks" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{sorted.map(card)}</ul>
+                </>}
               </>
             )}
             {!sorted.length && !searching && path.length > 0 && <p className="mt-6 text-center text-sm text-slate-400">No notebooks in this folder yet.</p>}
@@ -898,6 +929,14 @@ export default function Library() {
 }
 
 // -----------------------------------------------------------------------------------------------
+
+function GroupHeading({ label, count, first }: { label: string; count: number; first?: boolean }) {
+  return (
+    <h3 aria-hidden className={`mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700 ${first ? "mt-6" : "mt-8"}`}>
+      {label}<span className="rounded-full bg-slate-100 px-2 text-xs font-medium tabular-nums text-slate-500">{count}</span>
+    </h3>
+  );
+}
 
 type MenuAction = "new-notebook" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
 interface MenuEntry { id: MenuAction; icon: IconName; label: string; hint?: string; danger?: boolean }

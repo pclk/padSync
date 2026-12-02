@@ -57,3 +57,23 @@ export function sourcesBundle(c: SourcesContext): BundleFile[] {
   }
   return files;
 }
+
+/**
+ * A path written in a course file (a Markdown picture or link) as a path in the course folder:
+ * relative to the file's own folder, or to the course folder with a leading "/". Null when it
+ * would leave the course folder.
+ */
+export function resolveCoursePath(from: string, ref: string): string | null {
+  let r = ref.split(/[?#]/)[0];
+  try {
+    r = decodeURIComponent(r);
+  } catch {}
+  if (!r) return null;
+  const parts = r.startsWith("/") ? [] : from.split("/").slice(0, -1);
+  for (const seg of r.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg !== "..") parts.push(seg);
+    else if (!parts.pop()) return null;
+  }
+  return parts.join("/") || null;
+}

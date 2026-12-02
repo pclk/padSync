@@ -8,9 +8,17 @@ import { z } from "zod";
 // A Durable Object runs one request at a time and every call here is synchronous, so allocating
 // seqs and committing happen in seq order without the advisory lock Postgres needed.
 
-export const PULL_LIMIT = 200;
+// Ink rows average ~2.3 KB, so at 200 a new device's first pull took ~1000 round trips (cards,
+// written last, arrived last). At this limit PULL_BYTES decides the page for ink.
+export const PULL_LIMIT = 2000;
 /** Pasted images ride in their rows, so a page also stops once its data passes this size. */
 export const PULL_BYTES = 3_000_000;
+/** A snapshot reply (GET /api/sync/snapshot) stops once its rows pass this; it goes out gzipped,
+ *  ink about 8 to 1, and the device asks again from where it stopped. */
+export const SNAPSHOT_BYTES = 16_000_000;
+/** Ink a device starting empty never needs deleted: nothing shows or restores it there. Deleted
+ *  notebooks and folders still go, for Recently deleted. */
+const DROPPED_WHEN_DELETED = new Set(["stroke", "textbox", "image"]);
 
 const entity = z.object({
   id: z.string().min(1).max(100),
@@ -54,7 +62,20 @@ export interface SyncResult {
   changes: WireEntity[];
   cursor: number;
   more: boolean;
+  /** The newest seq: a device far behind it catches up from a snapshot instead (SNAPSHOT_GAP). */
+  head: number;
 }
+
+export const snapshotQuery = z.object({
+  /** Rows after this seq: 0, or the device's cursor, or where the last reply stopped. */
+  after: z.number().int().nonnegative(),
+  /** The head when this snapshot began (the first reply says it). Later replies keep to it, so a
+   *  row rewritten meanwhile (its seq moves past it) comes in the ordinary pull afterwards. */
+  upto: z.number().int().nonnegative().optional(),
+  /** The device had nothing from the server when it began: leave out deleted ink. */
+  fresh: z.boolean().default(false),
+});
+export type SnapshotQuery = z.infer<typeof snapshotQuery>;
 /** What other devices are sent after a push: every row in (from, to], so a device whose cursor is
  * in that range can apply them and move straight to `to`. */
 export interface Broadcast {
@@ -189,10 +210,40 @@ export class SyncStore {
         if (r) out.push(toWire(r));
       }
       return {
-        result: { changes: out, cursor: page.length ? page[page.length - 1].seq : since, more: page.length < rows.length },
+        result: { changes: out, cursor: page.length ? page[page.length - 1].seq : since, more: page.length < rows.length, head: this.head() },
         broadcast: accepted.length ? { from, to: seq, changes: accepted.map(c => ({ ...c, data: cleanText(c.data) as Record<string, unknown> })) } : null,
       };
     });
+  }
+
+  /**
+   * Every row in (after, upto], oldest first, as one JSON text: `{upto, after, done, changes}`.
+   * Rows are copied out as stored, without parsing their data. A reply stops after SNAPSHOT_BYTES
+   * with `done: false`; `after` is where to ask next. Once done, the device's cursor is `upto`.
+   */
+  snapshot({ after, upto, fresh }: SnapshotQuery): string {
+    const top = Math.min(upto ?? this.head(), this.head());
+    const parts: string[] = [];
+    let last = after, bytes = 0, done = true;
+    scan: for (;;) {
+      const rows = this.sql.exec<Row>(
+        "select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq > ? and seq <= ? order by seq limit ?",
+        last, top, PULL_LIMIT,
+      ).toArray();
+      if (!rows.length) break;
+      for (const r of rows) {
+        last = r.seq;
+        if (fresh && r.deleted && DROPPED_WHEN_DELETED.has(r.kind)) continue;
+        const text = `{"id":${JSON.stringify(r.id)},"kind":${JSON.stringify(r.kind)},"notebookId":${JSON.stringify(r.notebook_id)},"parentId":${JSON.stringify(r.parent_id)},"data":${r.data},"hlc":${JSON.stringify(r.hlc)},"deleted":${r.deleted ? 1 : 0}}`;
+        parts.push(text);
+        bytes += text.length;
+        if (bytes >= SNAPSHOT_BYTES) {
+          done = !this.sql.exec("select 1 from entities where seq > ? and seq <= ? limit 1", last, top).toArray().length;
+          break scan;
+        }
+      }
+    }
+    return `{"upto":${top},"after":${done ? top : last},"done":${done},"changes":[${parts.join(",")}]}`;
   }
 
   /** The one-time copy from Postgres. Keeps each row's seq; a row already here with a newer hlc
@@ -228,3 +279,4 @@ export class SyncStore {
 }
 
 export const parseSync = (v: unknown) => syncBody.safeParse(v);
+export const parseSnapshot = (v: unknown) => snapshotQuery.safeParse(v);

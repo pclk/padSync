@@ -1,0 +1,373 @@
+"use client";
+
+import { useMemo, useSyncExternalStore } from "react";
+import { db } from "./db";
+import { applyResult, applySummary, parseResult, requestPipeline, type PipelineResult, type PipelineStep } from "./pipeline";
+import { courseSources, downloadSummary, parseScan, requestScan, saveScan, summary } from "./sources";
+import type { FolderEntity } from "./types";
+
+// Course jobs (docs/pipeline.md): Update sources and the pipeline's steps (proposing a course's
+// concepts, processing its sources, rendering its pages) run on the Mac for minutes to an hour.
+// They're tracked here, for the whole app, not by the panel that started them: start one, go and
+// do something else, start another course's, and each result is applied when it comes in,
+// wherever you are, with a notice to say so. The Mac runs different courses' jobs side by side
+// and one course's in turn (bridge/padsync-bridge.ts).
+//
+// The list of jobs and each course's results (a proposal to review, the last run's summary, its
+// problems) are kept in localStorage, so a reload, another tab or the next visit picks them up.
+// A result is applied once: under a Web Lock, by whichever tab gets there first.
+
+export type CourseJobKind = "scan" | PipelineStep;
+
+export interface CourseJob {
+  id: string;
+  courseId: string;
+  /** The course's code, for notices. */
+  code: string;
+  kind: CourseJobKind;
+  at: number;
+}
+
+/** Where a job is, as last polled (not kept). `waiting`: queued behind this course's other job, or the Mac's other courses. */
+export interface CourseJobProgress {
+  status: "queued" | "running" | "waiting" | "away";
+  /** The Mac's latest progress lines. */
+  output?: string;
+  error?: string;
+}
+
+export interface CourseNotice {
+  id: number;
+  message: string;
+  tone: "done" | "error";
+  href?: string;
+  action?: string;
+}
+
+const JOBS_KEY = "padsync.courseJobs";
+/** A queued job nobody has taken after this long, with nothing else running: the Mac is asleep, or its bridge is too old. */
+const AWAY_MS = 15_000;
+const POLL_MS = 2_000;
+/** A job is forgotten after this long without an answer (the server's own records end sooner). */
+const GIVE_UP_MS = 24 * 3_600_000;
+
+export const LABELS: Record<CourseJobKind, { running: string; done: string; failed: string }> = {
+  scan: { running: "Updating sources", done: "Sources updated", failed: "Update sources failed" },
+  concepts: { running: "Proposing concepts", done: "Concepts proposed", failed: "Proposing concepts failed" },
+  process: { running: "Processing sources", done: "Sources processed", failed: "Processing failed" },
+  pages: { running: "Rendering pages", done: "Pages rendered", failed: "Rendering pages failed" },
+};
+
+// ── Stored values: per-course results the panels show ────────────────────────────────────────
+
+/** Keys a course's results live under; the same keys the panels used before this module. */
+export const courseKeys = (courseId: string) => ({
+  proposal: `padsync.pipeline.proposal.${courseId}`,
+  pipelineLast: `padsync.pipeline.last.${courseId}`,
+  deferred: `padsync.pipeline.deferred.${courseId}`,
+  scanLast: `padsync.sources.last.${courseId}`,
+  /** Problems from the last finished job: shown on the Sources page until dismissed. */
+  notes: `padsync.course.notes.${courseId}`,
+});
+
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((fn) => fn());
+const subscribe = (fn: () => void) => {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+};
+
+const cache = new Map<string, unknown>();
+function read<T>(key: string, initial: T): T {
+  if (cache.has(key)) return cache.get(key) as T;
+  let v: T = initial;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw !== null) v = JSON.parse(raw) as T;
+  } catch {}
+  cache.set(key, v);
+  return v;
+}
+export function writeValue<T>(key: string, value: T) {
+  cache.set(key, value);
+  try {
+    if (value === null || value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+  notify();
+}
+
+/** A stored course value that updates wherever it's shown when a job (in any tab) writes it. */
+export function useCourseValue<T>(key: string, initial: T): [T, (v: T) => void] {
+  const value = useSyncExternalStore(subscribe, () => read(key, initial), () => initial);
+  return [value, (v: T) => writeValue(key, v)];
+}
+
+// ── The jobs ─────────────────────────────────────────────────────────────────────────────────
+
+const progress = new Map<string, CourseJobProgress>();
+let jobsSnapshot: CourseJob[] | null = null;
+const jobs = (): CourseJob[] => (jobsSnapshot ??= read<CourseJob[]>(JOBS_KEY, []));
+/** The list as stored now, which another tab may have changed since this one last read it. */
+const freshJobs = () => {
+  cache.delete(JOBS_KEY);
+  jobsSnapshot = null;
+  return jobs();
+};
+const setJobs = (list: CourseJob[]) => {
+  jobsSnapshot = list;
+  writeValue(JOBS_KEY, list);
+};
+
+/** The course jobs in flight (all, or one course's), with where each is. */
+export function useCourseJobs(courseId?: string): (CourseJob & CourseJobProgress)[] {
+  const all = useSyncExternalStore(subscribe, withProgress, () => NONE);
+  return useMemo(() => (courseId ? all.filter((j) => j.courseId === courseId) : all), [all, courseId]);
+}
+const NONE: (CourseJob & CourseJobProgress)[] = [];
+let shown: { list: CourseJob[]; version: number; out: (CourseJob & CourseJobProgress)[] } | null = null;
+let version = 0;
+/** The jobs with their progress: the same array until either changes, as useSyncExternalStore needs. */
+const withProgress = () => {
+  const list = jobs();
+  if (shown?.list !== list || shown.version !== version) shown = { list, version, out: list.map((j) => ({ ...j, ...(progress.get(j.id) ?? { status: "queued" as const }) })) };
+  return shown.out;
+};
+const setProgress = (id: string, p: CourseJobProgress) => {
+  const was = progress.get(id);
+  if (was && was.status === p.status && was.output === p.output && was.error === p.error) return;
+  progress.set(id, p);
+  version++;
+  notify();
+};
+
+async function course(courseId: string) {
+  return (await db.entities.get(courseId)) as FolderEntity | undefined;
+}
+
+/** Update sources for a course, on the Mac. */
+export async function startScan(courseId: string, code: string) {
+  const id = await requestScan(courseId, code);
+  add({ id, courseId, code, kind: "scan", at: Date.now() });
+  return id;
+}
+
+/** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}) {
+  const id = await requestPipeline(folder, step, extra);
+  if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
+  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, at: Date.now() });
+  return id;
+}
+
+function add(job: CourseJob) {
+  writeValue(courseKeys(job.courseId).notes, null);
+  setJobs([...jobs().filter((j) => j.id !== job.id), job]);
+  setProgress(job.id, { status: "queued" });
+  wake();
+}
+
+export async function cancelCourseJob(id: string) {
+  setJobs(jobs().filter((j) => j.id !== id));
+  progress.delete(id);
+  await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
+}
+
+// ── Notices ──────────────────────────────────────────────────────────────────────────────────
+
+let notices: CourseNotice[] = [];
+let noticeId = 0;
+/** A notice on every screen; other background work (imports) uses it too. */
+export function showNotice(n: Omit<CourseNotice, "id">) {
+  notices = [...notices, { ...n, id: ++noticeId }].slice(-4);
+  notify();
+}
+export function dismissNotice(id: number) {
+  notices = notices.filter((n) => n.id !== id);
+  notify();
+}
+export const useCourseNotices = () => useSyncExternalStore(subscribe, () => notices, () => notices);
+
+// ── Polling and applying ─────────────────────────────────────────────────────────────────────
+
+interface ServerJob {
+  status: "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
+  output: string;
+  error: string | null;
+  createdAt: string;
+  resultFiles?: { path: string; text?: string }[];
+}
+
+async function getJob(id: string): Promise<ServerJob | null> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()) as { job: ServerJob }).job;
+}
+
+const finishing = new Set<string>();
+
+/** Runs `fn` once for a job: in one tab (the others skip it and see the job gone from the list), and once in this one. */
+async function once(id: string, fn: () => Promise<void>) {
+  if (finishing.has(id)) return;
+  finishing.add(id);
+  try {
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    if (!locks) return await fn();
+    await locks.request(`padsync.course-job.${id}`, { ifAvailable: true }, async (lock) => {
+      if (lock) await fn();
+    });
+  } finally {
+    finishing.delete(id);
+  }
+}
+
+const sourcesHref = (courseId: string, panel?: string) => `/sources?course=${encodeURIComponent(courseId)}${panel ? `&panel=${panel}` : ""}`;
+
+async function finish(job: CourseJob, done: ServerJob) {
+  const keys = courseKeys(job.courseId);
+  const label = LABELS[job.kind];
+  if (done.status !== "done") {
+    if (done.status === "cancelled") return;
+    const error = done.error ?? "The Mac couldn't finish it.";
+    writeValue(keys.notes, `${label.failed}: ${error}`);
+    showNotice({ tone: "error", message: `${job.code}: ${label.failed.toLowerCase()}`, href: sourcesHref(job.courseId), action: "See why" });
+    return;
+  }
+  if (job.kind === "scan") {
+    const scan = parseScan(done.output);
+    if (!scan) throw new Error("The Mac's scan couldn't be read.");
+    if (!scan.found) {
+      writeValue(keys.scanLast, `No folder at ${scan.folder} on the Mac yet. Make it and put the course's files in it.`);
+      showNotice({ tone: "error", message: `${job.code}: no course folder on the Mac yet`, href: sourcesHref(job.courseId), action: "Open" });
+      return;
+    }
+    const r = await saveScan(job.courseId, scan);
+    const down = downloadSummary(scan);
+    const line = summary(r);
+    writeValue(keys.scanLast, `${down.line ? `${down.line} · ` : ""}${line}${scan.skipped.length ? ` · skipped ${scan.skipped.length}: ${scan.skipped.slice(0, 3).join("; ")}` : ""} · ${new Date(scan.scannedAt).toLocaleString()}`);
+    if (down.errors.length) writeValue(keys.notes, down.errors.slice(0, 5).join("\n"));
+    showNotice({ tone: "done", message: `${job.code}: ${line}`, href: sourcesHref(job.courseId), action: "Open" });
+    return;
+  }
+  const result = parseResult(done);
+  if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
+  if (job.kind === "concepts") {
+    writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });
+    const n = result.proposal?.added.length ?? 0;
+    showNotice({ tone: "done", message: `${job.code}: ${n ? `${n} new concept${n === 1 ? "" : "s"} proposed` : "no new concepts"}`, href: sourcesHref(job.courseId, "pages"), action: "Review" });
+    return;
+  }
+  const applied = await applyResult(job.courseId, job.id, result);
+  writeValue(keys.deferred, result.deferredWeeks);
+  writeValue(keys.pipelineLast, `${applySummary(applied, result)} · ${new Date().toLocaleString()}`);
+  const names = new Map((await courseSources(job.courseId)).map((s) => [s.id, s.data.name]));
+  const problems = [...result.failed.map((f) => `${names.get(f.id) ?? f.id}: ${f.error}`), ...result.warnings];
+  if (problems.length) writeValue(keys.notes, problems.slice(0, 6).join("\n"));
+  showNotice({ tone: problems.length ? "error" : "done", message: `${job.code}: ${label.done.toLowerCase()}${problems.length ? ` (${problems.length} problem${problems.length === 1 ? "" : "s"})` : ""}`, href: sourcesHref(job.courseId, "pages"), action: "Open" });
+}
+
+/** One look at every job in flight, applying those that finished. Exported for tests; the loop calls it. */
+export async function pollCourseJobs() {
+  const list = jobs();
+  const now = Date.now();
+  const states = await Promise.all(list.map(async (j) => [j, await getJob(j.id).catch((e: Error) => e)] as const));
+  const running = new Set(states.filter(([, s]) => s && !(s instanceof Error) && s.status === "running").map(([j]) => j.courseId));
+  for (const [job, s] of states) {
+    if (s instanceof Error) {
+      setProgress(job.id, { ...(progress.get(job.id) ?? { status: "queued" }), error: s.message });
+      continue;
+    }
+    if (!s || ["done", "error", "cancelled"].includes(s.status)) {
+      await once(job.id, async () => {
+        // Another tab may have applied it while this one waited: its list is the one in storage.
+        if (!freshJobs().some((j) => j.id === job.id)) return;
+        try {
+          if (s) await finish(job, s);
+        } catch (e) {
+          writeValue(courseKeys(job.courseId).notes, (e as Error).message);
+          showNotice({ tone: "error", message: `${job.code}: ${LABELS[job.kind].failed.toLowerCase()}`, href: sourcesHref(job.courseId), action: "See why" });
+        }
+        setJobs(freshJobs().filter((j) => j.id !== job.id));
+        progress.delete(job.id);
+      });
+      continue;
+    }
+    if (now - job.at > GIVE_UP_MS) {
+      setJobs(jobs().filter((j) => j.id !== job.id));
+      continue;
+    }
+    const lines = s.status === "running" ? s.output.split("\n").filter(Boolean) : [];
+    // Queued behind this course's other job, or while the Mac runs other courses': waiting, not away.
+    const behind = list.some((o) => o.id !== job.id && o.courseId === job.courseId && o.at < job.at) || running.size > 0;
+    const status = s.status === "running" ? "running" : behind ? "waiting" : now - Date.parse(s.createdAt) > AWAY_MS ? "away" : "queued";
+    setProgress(job.id, { status, output: lines.slice(-8).join("\n") || undefined });
+  }
+}
+
+// ── The loop: one per tab, started once by the app (ClientOnly) ──────────────────────────────
+
+let started = false;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let polling = false;
+
+function wake() {
+  if (!started) return;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(tick, 0);
+}
+
+async function tick() {
+  timer = null;
+  if (polling) return;
+  polling = true;
+  try {
+    if (jobs().length) await pollCourseJobs();
+  } finally {
+    polling = false;
+    // Only while there's something to wait for; a new job, or another tab's, wakes it.
+    if (jobs().length) timer = setTimeout(tick, document.visibilityState === "hidden" ? POLL_MS * 5 : POLL_MS);
+  }
+}
+
+/** Starts this tab's loop (idempotent). Course jobs started in other tabs show up here too. */
+export function startCourseJobs() {
+  if (started || typeof window === "undefined") return;
+  started = true;
+  migrate();
+  window.addEventListener("storage", (e) => {
+    if (!e.key) return;
+    cache.delete(e.key);
+    if (e.key === JOBS_KEY) {
+      jobsSnapshot = null;
+      wake();
+    }
+    notify();
+  });
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
+  wake();
+}
+
+/** Jobs the panels kept before this module, one per course, become ordinary course jobs. */
+function migrate() {
+  try {
+    const found: CourseJob[] = [];
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      const m = key?.match(/^padsync\.(pipeline|sources)\.job\.(.+)$/);
+      if (!key || !m) continue;
+      const v = JSON.parse(localStorage.getItem(key) ?? "null") as { id: string; step: PipelineStep } | string | null;
+      localStorage.removeItem(key);
+      if (!v) continue;
+      const id = typeof v === "string" ? v : v.id;
+      found.push({ id, courseId: m[2], code: "Course", kind: typeof v === "string" ? "scan" : v.step, at: Date.now() });
+    }
+    if (found.length) {
+      setJobs([...jobs(), ...found.filter((f) => !jobs().some((j) => j.id === f.id))]);
+      // Their codes, for the notices.
+      void Promise.all(found.map(async (f) => ({ id: f.id, code: (await course(f.courseId))?.data.course?.code }))).then((codes) =>
+        setJobs(jobs().map((j) => ({ ...j, code: codes.find((c) => c.id === j.id)?.code ?? j.code }))),
+      );
+    }
+  } catch {}
+}

@@ -59,6 +59,18 @@ describe("nativeStore", () => {
     expect(sent).toEqual([{ op: "inbox" }, { op: "clearInbox", ids: ["1-notes.pdf"] }]);
   });
 
+  it("lists one kind across notebooks and logs events (bridge version 3)", async () => {
+    const event = { id: "e1", notebookId: "nb", sectionId: null, type: "card_review", t: 1, device: "web", data: {}, synced: 0 as const };
+    const { win, sent } = fakeApp((m) => (m.op === "list" ? [] : null));
+    win.padsyncNative.version = 3;
+    const store = nativeStore(win)!;
+    expect(store.version).toBe(3);
+    await store.list(undefined, { kind: "card" });
+    await store.log([]);
+    await store.log([event]);
+    expect(sent).toEqual([{ op: "list", kind: "card" }, { op: "log", events: [event] }]);
+  });
+
   it("passes the app's errors through", async () => {
     const { win } = fakeApp(() => { throw new Error("unknown op"); });
     await expect(nativeStore(win)!.notebooks()).rejects.toThrow("unknown op");

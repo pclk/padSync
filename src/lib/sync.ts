@@ -4,7 +4,7 @@ import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming
 import { setLiveInkInterval } from "./live-ink";
 import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncSocket } from "./sync-socket";
 import { NATIVE_COVER_EVENT, pageShown } from "./native";
-import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, type SyncConfig } from "./sync-policy";
+import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, SNAPSHOT_GAP, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
 import { hlcObserve, hlcWall } from "./hlc";
 import { recordLag } from "./lags";
@@ -257,7 +257,7 @@ async function runSync(context = { trigger: "manual", queueMs: 0, timerLateMs: 0
   try {
     let more = true;
     while (more && current === generation) {
-      more = await syncOnce(context);
+      more = (await snapshotOnce()) ?? (await syncOnce(context));
       context = { trigger: "pagination / backlog", queueMs: 0, timerLateMs: 0 };
     }
   } catch (error) {
@@ -318,7 +318,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: payload.length, phase: 'Round trip' });
 
     record(requestTimes);
-    let body: { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean } | undefined;
+    let body: { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean; head?: number } | undefined;
     // On start or wake the socket is usually a moment from open; a sync over it costs no function call.
     await socket?.ready(SOCKET_WAIT_MS);
     const overSocket = socket?.request(request);
@@ -362,7 +362,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
         return false;
       }
       const fetchStart = phaseStart;
-      body = (await res.json()) as { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean };
+      body = (await res.json()) as { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean; head?: number };
       recordNetworkTiming(trace, fetchStart);
     }
     const reply = body;
@@ -370,26 +370,21 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     phaseStart = debugNow();
     let applied: typeof reply.changes = [];
     let cursor = reply.cursor;
+    let farBehind = false;
     await db.transaction("rw", db.entities, db.events, db.meta, async () => {
       // Clear dirty only if the row was not rewritten while the request was in flight.
       const current = await db.entities.bulkGet(dirty.map((e) => e.id));
       const acked = dirty.filter((sent, i) => current[i]?.hlc === sent.hlc);
       if (acked.length) await db.entities.bulkUpdate(acked.map((e) => ({ key: e.id, changes: { dirty: 0 as const } })));
       if (events.length) await db.events.bulkUpdate(events.map((e) => ({ key: e.id, changes: { synced: 1 as const } })));
-      if (reply.changes.length) {
-        const locals = await db.entities.bulkGet(reply.changes.map((r) => r.id));
-        const newer = reply.changes.filter((remote, i) => {
-          hlcObserve(remote.hlc);
-          const local = locals[i];
-          return !local || remote.hlc > local.hlc;
-        });
-        applied = newer;
-        if (newer.length) await db.entities.bulkPut(newer.map((r) => ({ ...r, dirty: 0 as const })));
-      }
+      applied = await putNewer(reply.changes);
       // Rows the room sent while this request was out may have moved the cursor past this reply's.
       // Both only ever cover everything up to themselves, so the larger is the one to keep.
       cursor = Math.max((await getMeta<number>("cursor")) ?? 0, reply.cursor);
       await db.meta.put({ key: "cursor", value: cursor });
+      // Far behind (a long time away): the rest comes from a snapshot, not page by page.
+      farBehind = (reply.head ?? 0) - cursor > SNAPSHOT_GAP && !(await db.meta.get("snapshot"));
+      if (farBehind) await db.meta.put({ key: "snapshot", value: { after: cursor, fresh: false } satisfies SnapshotProgress });
     });
 
     const sentContent = dirty.filter(e => e.kind !== "presence");
@@ -403,7 +398,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     if (applied.some(e => e.kind === "stroke" || e.kind === "textbox" || e.kind === "section")) emitRemoteActivity(applied);
     completed = true;
     setStatus("synced");
-    return reply.more || unsized.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
+    return farBehind || reply.more || unsized.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
   } catch (error) {
     updateSyncDebugRequest(trace, { phase: `Error during ${trace?.phase ?? 'sync'} (${error instanceof Error ? error.name : 'unknown'})` });
     throw error;
@@ -411,6 +406,99 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     updateSyncDebugRequest(trace, { totalMs: debugNow() - began, ...(!completed && !trace?.phase.startsWith("Error") ? { phase: `${trace?.phase ?? "Failed"} · ${status}` } : {}) });
     if (trace && syncDebugEnabled()) recordSyncDebug('request', completed ? 'Sync completed' : 'Sync failed', { request: trace.id, trigger: trace.trigger, status, durationMs: debugNow() - began });
   }
+}
+
+/** Stores the rows newer than this device's copies; returns them. Inside the caller's transaction. */
+async function putNewer(changes: Omit<Entity, "dirty">[]) {
+  if (!changes.length) return [];
+  const locals = await db.entities.bulkGet(changes.map((r) => r.id));
+  const newer = changes.filter((remote, i) => {
+    hlcObserve(remote.hlc);
+    const local = locals[i];
+    return !local || remote.hlc > local.hlc;
+  });
+  if (newer.length) await db.entities.bulkPut(newer.map((r) => ({ ...r, dirty: 0 as const })));
+  return newer;
+}
+
+// A device starting empty, or SNAPSHOT_GAP rows behind, catches up from GET /api/sync/snapshot:
+// a few gzipped replies of up to 16 MB instead of thousands of pull pages (SyncStore.snapshot in
+// worker/src/core.ts). Progress is kept in meta "snapshot", so a reload or a failed reply resumes
+// where it stopped. Local edits wait for it, then go with the first ordinary sync.
+interface SnapshotProgress {
+  after: number;
+  /** The room's head when the snapshot began; set by the first reply. */
+  upto?: number;
+  /** Began with nothing from the server here, so deleted ink is left out. */
+  fresh: boolean;
+}
+const SNAPSHOT_TIMEOUT_MS = 120_000;
+
+async function snapshotProgress(): Promise<SnapshotProgress | null> {
+  const saved = await getMeta<SnapshotProgress>("snapshot");
+  if (saved) return saved;
+  // Synced before: the ordinary pull decides (syncOnce starts one when far behind).
+  if ((await getMeta<number>("cursor")) !== undefined) return null;
+  // Never synced. Only a device with no rows from the server can skip deleted ink: one that had
+  // them (a reset cursor) must hear that they were deleted.
+  const progress: SnapshotProgress = { after: 0, fresh: (await db.entities.where("dirty").equals(0).count()) === 0 };
+  await setMeta("snapshot", progress);
+  return progress;
+}
+
+/** One snapshot reply, applied; true when there's more to do. Null when no snapshot is under way.
+ *  Exported for tests. */
+export async function snapshotOnce(): Promise<boolean | null> {
+  const progress = await snapshotProgress();
+  if (!progress) return null;
+  if (!navigator.onLine) {
+    setStatus("offline");
+    return false;
+  }
+  setStatus("syncing");
+  const query = new URLSearchParams({ after: String(progress.after) });
+  if (progress.upto !== undefined) query.set("upto", String(progress.upto));
+  if (progress.fresh) query.set("fresh", "1");
+  const began = debugNow();
+  let res: Response;
+  try {
+    res = await fetch(`/api/sync/snapshot?${query}`, { signal: AbortSignal.timeout(SNAPSHOT_TIMEOUT_MS) });
+  } catch {
+    setStatus("offline");
+    return false;
+  }
+  if (res.status === 401) { setStatus("needs-login"); return false; }
+  if (res.status === 503) { setStatus("local-only"); return false; }
+  if (res.status === 404) {
+    // A server from before snapshots: the ordinary pull, from wherever this device got to.
+    await db.transaction("rw", db.meta, async () => {
+      await db.meta.delete("snapshot");
+      await db.meta.put({ key: "cursor", value: (await getMeta<number>("cursor")) ?? 0 });
+    });
+    return true;
+  }
+  if (!res.ok) { setStatus("error"); return false; }
+  let reply: { upto: number; after: number; done: boolean; changes: Omit<Entity, "dirty">[] };
+  try {
+    reply = await res.json();
+  } catch {
+    // Cut off mid-reply: ask again from the same place.
+    setStatus("offline");
+    return false;
+  }
+  let applied: Omit<Entity, "dirty">[] = [];
+  await db.transaction("rw", db.entities, db.meta, async () => {
+    applied = await putNewer(reply.changes);
+    if (reply.done) {
+      await db.meta.delete("snapshot");
+      await db.meta.put({ key: "cursor", value: Math.max((await getMeta<number>("cursor")) ?? 0, reply.upto) });
+    } else {
+      await db.meta.put({ key: "snapshot", value: { after: reply.after, upto: reply.upto, fresh: progress.fresh } satisfies SnapshotProgress });
+    }
+  });
+  recordSyncDebug("request", "Snapshot reply applied", { after: reply.after, upto: reply.upto, done: reply.done, rows: reply.changes.length, applied: applied.length, durationMs: debugNow() - began });
+  if (applied.length) activeAt = Date.now();
+  return true;
 }
 
 /** Another device's push, sent down the socket: every row in (from, to]. Applied only when it
@@ -460,6 +548,7 @@ export function stopSync() {
 
 export async function resetCursor() {
   await setMeta("cursor", 0);
+  await db.meta.delete("snapshot");
   requestSync(0);
 }
 

@@ -56,6 +56,33 @@ struct StoreBridgeTests {
         #expect(stored.data == .object(["pts": .array([.int(1), .int(2)])]))
     }
 
+    @Test func listsOneKindAcrossNotebooks() throws {
+        let db = try seeded()
+        _ = try StoreBridge.handle(["op": "put", "entities": [
+            ["id": "c1", "kind": "card", "notebookId": "nb", "parentId": "", "data": ["front": "a"], "deleted": 0],
+            ["id": "c2", "kind": "card", "notebookId": "other", "parentId": "", "data": ["front": "b"], "deleted": 0],
+        ]], db: db)
+        let rows = try #require(StoreBridge.handle(["op": "list", "kind": "card"], db: db).result as? [[String: Any]])
+        #expect(rows.compactMap { $0["id"] as? String } == ["c1", "c2"])
+        #expect(throws: StoreBridge.BridgeError.self) { try StoreBridge.handle(["op": "list"], db: db) }
+    }
+
+    @Test func logsEventsFromThisDeviceForSync() throws {
+        let db = try seeded()
+        let (_, wrote) = try StoreBridge.handle(["op": "log", "events": [
+            ["id": "e1", "notebookId": "nb", "sectionId": NSNull(), "type": "card_review", "t": 1_800_000_000_000,
+             "device": "webview", "data": ["rating": 3], "synced": 0],
+        ]], db: db)
+        #expect(wrote)
+        let batch = try db.pendingBatch(entityLimit: 10, eventLimit: 10)
+        let event = try #require(batch.events.first { $0.id == "e1" })
+        #expect(event.type == "card_review")
+        #expect(event.sectionId == nil)
+        #expect(event.device == db.device)
+        #expect(event.data == .object(["rating": .int(3)]))
+        #expect(throws: StoreBridge.BridgeError.self) { try StoreBridge.handle(["op": "log", "events": [["id": "e2"]]], db: db) }
+    }
+
     @Test func refusesBadRequests() throws {
         let db = try seeded()
         #expect(throws: StoreBridge.BridgeError.self) { try StoreBridge.handle(["id": "x"], db: db) }

@@ -10,7 +10,8 @@
 #   In:  {"id", "path", "prompt"?}               → {"id", "text"}
 #        {"id", "path", "timed": true}           → {"id", "text", "segments": [[start, end, text]…], "words": [[start, end, word]…]}
 #        {"id", "speak": "text", "voice"?}       → {"id", "audio": "<base64 WAV, 24 kHz mono 16-bit>"}
-#   Out: {"ready": true} once warmed up; {"id", "error"} when something fails.
+#   Out: {"ready": true} once warmed up; {"id", "error"} when something fails. Every reply carries
+#        "ms": how long the work itself took, so the bridge can tell it from waiting in line.
 import base64
 import io
 import json
@@ -88,6 +89,9 @@ class Models:
         return base64.b64encode(buf.getvalue()).decode()
 
     def warm_up(self):
+        # A lectures-only worker (bridge/speech.ts) loads Parakeet on its first recording instead.
+        if os.environ.get("PADSYNC_SPEECH_ROLE") == "lectures":
+            return
         # The first run of each compiles its Metal kernels; do it before any real turn.
         path = silence()
         try:
@@ -126,21 +130,25 @@ def main():
             req = json.loads(line)
         except ValueError:
             continue
+        t0 = time.perf_counter()
+        ms = lambda: round((time.perf_counter() - t0) * 1000)  # noqa: E731
         try:
             if "speak" in req:
-                say({"id": req.get("id"), "audio": models.speak(str(req["speak"])[:2000], req.get("voice"))})
+                audio = models.speak(str(req["speak"])[:2000], req.get("voice"))
+                say({"id": req.get("id"), "audio": audio, "ms": ms()})
             elif req.get("timed"):
                 # Long recordings go in 2-minute windows so memory stays flat.
                 result = models.parakeet().transcribe(req["path"], chunk_duration=120, overlap_duration=15)
                 say({
-                    "id": req.get("id"), "text": result.text.strip(),
+                    "id": req.get("id"), "text": result.text.strip(), "ms": ms(),
                     "segments": [[round(x.start, 2), round(x.end, 2), x.text.strip()] for x in result.sentences if x.text.strip()],
                     "words": words_of(result),
                 })
             else:
-                say({"id": req.get("id"), "text": models.voice(req["path"], req.get("prompt"))})
+                text = models.voice(req["path"], req.get("prompt"))
+                say({"id": req.get("id"), "text": text, "ms": ms()})
         except Exception as e:  # noqa: BLE001 - every failure goes back to the bridge
-            say({"id": req.get("id"), "error": str(e)[:500]})
+            say({"id": req.get("id"), "error": str(e)[:500], "ms": ms()})
 
 
 if __name__ == "__main__":

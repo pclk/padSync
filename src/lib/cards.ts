@@ -1,7 +1,8 @@
 import { nanoid } from "nanoid";
-import { db } from "./db";
-import { logEvent, newEntity, putEntities } from "./store";
-import type { CardData, CardEntity, CardStateData, CardStateEntity, Entity } from "./types";
+import { db, deviceId } from "./db";
+import { nativeStore, type NativeStore } from "./native-store";
+import { listNotebooks, logEvent, newEntity, putEntities } from "./store";
+import type { CardData, CardEntity, CardStateData, CardStateEntity, Entity, EntityKind, NotebookEntity } from "./types";
 
 // Mini ACS (plan §7.3–7.4, docs/cards.md): flashcards that live in padSync's store, reviewed with
 // FSRS. A card is content only; each thing it asks (the card itself, or one cloze number) has its
@@ -60,6 +61,46 @@ export function clozeText(text: string, n: number): { src: string; blanks: { ans
 }
 
 // ── Rows ─────────────────────────────────────────────────────────────────────────────────────
+// Inside the iOS app (bridge version 3) cards are read from and written to the app's own store.
+// The web view's copy only meets it through the server, and on a new device it lags hours behind
+// while the whole ink history downloads, cards last. Elsewhere, the web store as usual.
+
+/** The app's store when it can hold the cards, else null (a browser, or an older app build). */
+export function cardsAppStore(): NativeStore | null {
+  const store = nativeStore();
+  return store && store.version >= 3 ? store : null;
+}
+
+async function rowsOfKind(kind: EntityKind, notebookId?: string): Promise<Entity[]> {
+  const app = cardsAppStore();
+  if (app) return app.list(notebookId, { kind });
+  return notebookId
+    ? db.entities.where("[notebookId+kind]").equals([notebookId, kind]).toArray()
+    : db.entities.where("kind").equals(kind).toArray();
+}
+
+export async function cardRow(id: string): Promise<Entity | undefined> {
+  const app = cardsAppStore();
+  return app ? app.get(id) : db.entities.get(id);
+}
+
+/** Saves card and card state rows (a fresh hlc, then sync), wherever the cards live. */
+export async function putCardRows<E extends Entity>(rows: E[]): Promise<E[]> {
+  const app = cardsAppStore();
+  return app ? ((await app.put(rows)) as E[]) : putEntities(rows);
+}
+
+export async function logCardEvent(notebookId: string, sectionId: string | null, type: string, data: Record<string, unknown> = {}) {
+  const app = cardsAppStore();
+  if (!app) return logEvent(notebookId, sectionId, type, data);
+  await app.log([{ id: nanoid(), notebookId, sectionId, type, t: Date.now(), device: deviceId(), data, synced: 0 }]);
+}
+
+/** Live notebooks, for the cards screen's picker. */
+export async function cardNotebooks(): Promise<NotebookEntity[]> {
+  const app = cardsAppStore();
+  return app ? ((await app.notebooks()).filter((n) => !n.deleted) as NotebookEntity[]) : listNotebooks();
+}
 
 export const stateId = (cardId: string, n: number) => `${cardId}:${n}`;
 
@@ -76,21 +117,17 @@ export function newCard(notebookId: string, sectionId: string, data: Partial<Car
 }
 
 export async function saveCards(cards: CardEntity[]) {
-  return putEntities(cards);
+  return putCardRows(cards);
 }
 
 /** Live cards, in one notebook or (no id) every notebook, oldest first. */
 export async function liveCards(notebookId?: string): Promise<CardEntity[]> {
-  const rows = notebookId
-    ? await db.entities.where("[notebookId+kind]").equals([notebookId, "card"]).toArray()
-    : await db.entities.where("kind").equals("card").toArray();
+  const rows = await rowsOfKind("card", notebookId);
   return (rows.filter((r) => !r.deleted) as CardEntity[]).sort((a, b) => a.data.createdAt - b.data.createdAt || a.id.localeCompare(b.id));
 }
 
 export async function cardStates(notebookId?: string): Promise<Map<string, CardStateEntity>> {
-  const rows = notebookId
-    ? await db.entities.where("[notebookId+kind]").equals([notebookId, "cardstate"]).toArray()
-    : await db.entities.where("kind").equals("cardstate").toArray();
+  const rows = await rowsOfKind("cardstate", notebookId);
   return new Map((rows.filter((r) => !r.deleted) as CardStateEntity[]).map((r) => [r.id, r]));
 }
 
@@ -206,12 +243,12 @@ export async function answer(item: QueueItem, rating: Rating, opts: { now?: numb
   const before = item.state;
   const next = reviewed(s, before, rating, now);
   const id = stateId(item.card.id, item.n);
-  const prevRow = (await db.entities.get(id)) as CardStateEntity | undefined;
+  const prevRow = (await cardRow(id)) as CardStateEntity | undefined;
   const row: CardStateEntity = prevRow
     ? { ...prevRow, deleted: 0, data: next }
     : newEntity<"cardstate", CardStateData>("cardstate", item.card.notebookId, item.card.id, next, id);
-  await putEntities([row]);
-  await logEvent(item.card.notebookId, item.card.parentId || null, "card_review", {
+  await putCardRows([row]);
+  await logCardEvent(item.card.notebookId, item.card.parentId || null, "card_review", {
     card: item.card.id,
     n: item.n,
     rating,
@@ -225,9 +262,9 @@ export async function answer(item: QueueItem, rating: Rating, opts: { now?: numb
 
 /** Puts a prompt back to new (Undo of an answer restores the previous row instead). */
 export async function restoreState(previous: CardStateEntity | undefined, id: string) {
-  const now = (await db.entities.get(id)) as CardStateEntity | undefined;
+  const now = (await cardRow(id)) as CardStateEntity | undefined;
   if (!now) return;
-  await putEntities([previous ? { ...now, data: previous.data, deleted: previous.deleted } : { ...now, deleted: 1 }]);
+  await putCardRows([previous ? { ...now, data: previous.data, deleted: previous.deleted } : { ...now, deleted: 1 }]);
 }
 
 /** "10m", "4d", "3mo", "1.2y": how far away a due time is. */
@@ -373,7 +410,7 @@ export function parseCardChanges(text: string, cards: Map<string, CardEntity>): 
 /** Saves picked changes. New cards go into `notebookId`; nothing is deleted outright (soft delete). */
 export async function applyCardChanges(changes: CardChange[], notebookId: string, sectionId = "") {
   const ids = changes.filter((c) => c.id).map((c) => c.id!);
-  const rows = new Map(((await db.entities.bulkGet(ids)).filter(Boolean) as Entity[]).map((r) => [r.id, r as CardEntity]));
+  const rows = new Map(((await Promise.all(ids.map(cardRow))).filter(Boolean) as Entity[]).map((r) => [r.id, r as CardEntity]));
   const out: CardEntity[] = [];
   for (const c of changes) {
     if (c.kind === "add") out.push(newCard(notebookId, sectionId, c.data));
@@ -388,8 +425,8 @@ export async function applyCardChanges(changes: CardChange[], notebookId: string
       }
     }
   }
-  await putEntities(out);
-  if (out.length) await logEvent(notebookId, null, "cards_apply", { added: changes.filter((c) => c.kind === "add").length, updated: changes.filter((c) => c.kind === "update").length, deleted: changes.filter((c) => c.kind === "delete").length });
+  await putCardRows(out);
+  if (out.length) await logCardEvent(notebookId, null, "cards_apply", { added: changes.filter((c) => c.kind === "add").length, updated: changes.filter((c) => c.kind === "update").length, deleted: changes.filter((c) => c.kind === "delete").length });
   return out.length;
 }
 

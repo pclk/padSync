@@ -9,21 +9,61 @@ import { lecternHost } from "./lectern";
 /** Fades at each end of a sentence: long enough to hide a click, short enough not to be heard. */
 const FADE_S = 0.012;
 
+/** A sentence of the Mac's voice, with where the Mac's time went (its Server-Timing). */
+export interface FetchedSpeech {
+  wav: ArrayBuffer;
+  /** Waiting for the speech worker (starting it, or busy with a transcription or another sentence). */
+  waitMs?: number;
+  /** Kokoro making the sentence (0 when it was made ahead). */
+  synthMs?: number;
+  /** The Mac made it ahead, as the model wrote it. */
+  early?: boolean;
+}
+
+/** `wait;dur=3, synth;dur=240, early` → durations by name (0 for a name without one). */
+export function parseServerTiming(header: string | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const part of (header ?? "").split(",")) {
+    const [name, ...params] = part.trim().split(";");
+    const dur = params.map((p) => p.trim().match(/^dur=([\d.]+)$/)?.[1]).find(Boolean);
+    if (name) out[name] = dur ? Number(dur) : 0;
+  }
+  return out;
+}
+
 /** A sentence as a WAV from the Mac's voice, or null when the Mac can't speak (no bridge, speech off). */
-export async function fetchSpeech(text: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
+export async function fetchSpeech(text: string, signal?: AbortSignal): Promise<FetchedSpeech | null> {
   const host = await lecternHost().catch(() => null);
   if (!host) return null;
   const r = await fetch(`${host.url}/api/speak?text=${encodeURIComponent(text)}`, { headers: { authorization: `Bearer ${host.ticket}` }, cache: "no-store", signal }).catch(() => null);
-  return r?.ok ? r.arrayBuffer() : null;
+  if (!r?.ok) return null;
+  const t = parseServerTiming(r.headers.get("server-timing"));
+  return { wav: await r.arrayBuffer(), waitMs: t.wait, synthMs: t.synth, early: "early" in t };
+}
+
+/** When each step of saying one sentence happened (epoch ms), for the latency trace (src/lib/chat-trace.ts). */
+export interface SentenceTiming {
+  /** Asked the Mac for it. */
+  requested: number;
+  /** Its audio arrived. */
+  fetched?: number;
+  /** Decoded and ready to play. */
+  decoded?: number;
+  /** Began to play. */
+  started?: number;
+  waitMs?: number;
+  synthMs?: number;
+  early?: boolean;
 }
 
 export class VoiceStream {
   private ctx: AudioContext | null = null;
   private ready = new Map<string, Promise<AudioBuffer | null>>();
+  private timings = new Map<string, SentenceTiming>();
   private playing = new Set<{ src: AudioBufferSourceNode; gain: GainNode }>();
   private abort = new AbortController();
 
-  constructor(private fetchWav: (text: string, signal?: AbortSignal) => Promise<ArrayBuffer | null> = fetchSpeech) {}
+  constructor(private fetchWav: (text: string, signal?: AbortSignal) => Promise<FetchedSpeech | null> = fetchSpeech) {}
 
   private context() {
     this.ctx ??= new AudioContext();
@@ -36,8 +76,16 @@ export class VoiceStream {
     let p = this.ready.get(text);
     if (!p) {
       const ctx = this.context();
+      const timing: SentenceTiming = { requested: Date.now() };
+      this.timings.set(text, timing);
       p = this.fetchWav(text, this.abort.signal)
-        .then((wav) => (wav ? ctx.decodeAudioData(wav) : null))
+        .then(async (got) => {
+          if (!got) return null;
+          Object.assign(timing, { fetched: Date.now(), waitMs: got.waitMs, synthMs: got.synthMs, early: got.early });
+          const buf = await ctx.decodeAudioData(got.wav);
+          timing.decoded = Date.now();
+          return buf;
+        })
         .catch(() => null);
       this.ready.set(text, p);
     }
@@ -46,12 +94,15 @@ export class VoiceStream {
 
   /**
    * Plays a sentence; resolves true once it has been said, false when the Mac's voice couldn't
-   * say it (the caller falls back to the browser's speech) or it was cancelled.
+   * say it (the caller falls back to the browser's speech) or it was cancelled. `onStart` hears
+   * when it began to play, with how it got there.
    */
-  async play(text: string): Promise<boolean> {
+  async play(text: string, onStart?: (timing: SentenceTiming) => void): Promise<boolean> {
     const signal = this.abort.signal;
     const buf = await this.prefetch(text);
+    const timing = this.timings.get(text);
     this.ready.delete(text);
+    this.timings.delete(text);
     if (!buf || signal.aborted) return false;
     const ctx = this.context();
     const src = ctx.createBufferSource();
@@ -75,6 +126,7 @@ export class VoiceStream {
         resolve(!signal.aborted);
       };
       src.start(t);
+      if (timing) onStart?.({ ...timing, started: Date.now() + 10 });
     });
   }
 
@@ -83,6 +135,7 @@ export class VoiceStream {
     this.abort.abort();
     this.abort = new AbortController();
     this.ready.clear();
+    this.timings.clear();
     const ctx = this.ctx;
     if (!ctx) return;
     for (const { src, gain } of this.playing) {

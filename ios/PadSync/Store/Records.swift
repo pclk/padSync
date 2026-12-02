@@ -101,4 +101,12 @@ extension PadEvent: FetchableRecord, PersistableRecord {
         ["id": id, "notebookId": notebookId, "sectionId": sectionId ?? NSNull(), "type": type, "t": t,
          "device": device, "data": data.any]
     }
+
+    /// An event the web screens logged (StoreBridge `log`), not yet sent.
+    init?(wire: [String: Any]) {
+        guard let id = wire["id"] as? String, let type = wire["type"] as? String,
+              let t = (wire["t"] as? NSNumber)?.int64Value else { return nil }
+        self.init(id: id, notebookId: wire["notebookId"] as? String ?? "", sectionId: wire["sectionId"] as? String, type: type, t: t,
+                  device: wire["device"] as? String ?? "", data: JSONValue(any: wire["data"] ?? [String: Any]()), synced: false)
+    }
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { courseOf, courseStudy, studyForCards } from "@/lib/study";
-import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -9,12 +8,17 @@ import {
   answer,
   buildQueue,
   cardBundle,
+  cardNotebooks,
+  cardRow,
+  cardsAppStore,
   cardStates,
   clozeNumbers,
   formatInterval,
   liveCards,
+  logCardEvent,
   newCard,
   previewAnswers,
+  putCardRows,
   RATINGS,
   restoreState,
   saveCards,
@@ -23,10 +27,10 @@ import {
   type QueueItem,
   type Rating,
 } from "@/lib/cards";
-import { db } from "@/lib/db";
 import { useStoredState } from "@/lib/hooks";
+import { useStoreQuery } from "@/lib/store-query";
 import { useCardRetention, useCardsPerDay } from "@/lib/settings";
-import { liveSections, listNotebooks, logEvent, putEntities } from "@/lib/store";
+import { liveSections } from "@/lib/store";
 import type { CardData, CardEntity, CardStateData, CardStateEntity } from "@/lib/types";
 import { ChatPanel } from "../chat/ChatPanel";
 import type { ContextHandle } from "../chat/ContextPicker";
@@ -60,12 +64,12 @@ export default function CardsView() {
   const [chatOpen, setChatOpen] = useStoredState("padsync.cards.chat", window.innerWidth >= 820);
   const [current, setCurrent] = useState<CardEntity | null>(null);
 
-  const notebooks = useLiveQuery(listNotebooks, []);
-  const cards = useLiveQuery(() => liveCards(notebookId || undefined), [notebookId]);
-  const states = useLiveQuery(() => cardStates(notebookId || undefined), [notebookId]);
+  const notebooks = useStoreQuery(cardNotebooks, [], cardsAppStore);
+  const cards = useStoreQuery(() => liveCards(notebookId || undefined), [notebookId], cardsAppStore);
+  const states = useStoreQuery(() => cardStates(notebookId || undefined), [notebookId], cardsAppStore);
   const notebook = notebooks?.find((n) => n.id === notebookId);
   const deckTitle = notebookId ? (notebook?.data.title ?? "Notebook") : "All cards";
-  const withCards = useLiveQuery(async () => new Set((await liveCards()).map((c) => c.notebookId)), []);
+  const withCards = useStoreQuery(async () => new Set((await liveCards()).map((c) => c.notebookId)), [], cardsAppStore);
 
   // Where new cards (and cards the chat adds) go: this notebook, or the card on screen's.
   useEffect(() => {
@@ -236,7 +240,7 @@ function Review(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
 
   const rate = useCallback(async (it: QueueItem, rating: Rating, tookMs: number) => {
     const id = stateId(it.card.id, it.n);
-    const previous = (await db.entities.get(id)) as CardStateEntity | undefined;
+    const previous = (await cardRow(id)) as CardStateEntity | undefined;
     await answer(it, rating, { retention: p.retention, tookMs });
     setUndo({ id, previous });
     setNow(Date.now());
@@ -245,7 +249,7 @@ function Review(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
   const undoLast = useCallback(async () => {
     if (!undo) return;
     await restoreState(undo.previous, undo.id);
-    await logEvent((await db.entities.get(undo.id))?.notebookId ?? "", null, "card_review_undo", { state: undo.id });
+    await logCardEvent((await cardRow(undo.id))?.notebookId ?? "", null, "card_review_undo", { state: undo.id });
     setUndo(null);
     setNow(Date.now());
   }, [undo]);
@@ -405,8 +409,8 @@ function Browse(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
   const remove = async (card: CardEntity) => {
     const i = shown.findIndex((c) => c.id === card.id);
     setSelectedId((shown[i + 1] ?? shown[i - 1])?.id ?? null);
-    const row = await db.entities.get(card.id);
-    if (row) await putEntities([{ ...row, deleted: 1 }]);
+    const row = await cardRow(card.id);
+    if (row) await putCardRows([{ ...row, deleted: 1 as const }]);
   };
   const { onCurrent } = p;
   useEffect(() => onCurrent(selected), [selected, onCurrent]);
@@ -480,8 +484,8 @@ function Editor({ card, onDelete }: { card: CardEntity; onDelete(): void }) {
   const save = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    const row = (await db.entities.get(card.id)) as CardEntity | undefined;
-    if (row && !row.deleted && JSON.stringify(row.data) !== JSON.stringify(latest.current)) await putEntities([{ ...row, data: latest.current }]);
+    const row = (await cardRow(card.id)) as CardEntity | undefined;
+    if (row && !row.deleted && JSON.stringify(row.data) !== JSON.stringify(latest.current)) await putCardRows([{ ...row, data: latest.current }]);
     // Typing during the write started another save; until it runs, the box keeps what you typed.
     if (!timer.current) setPending(false);
   }, [card.id]);

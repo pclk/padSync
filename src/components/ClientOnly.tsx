@@ -8,6 +8,9 @@ import { startSync } from "@/lib/sync";
 import { deviceKind } from "@/lib/db";
 import { startDeviceSettings } from "@/lib/device-settings";
 import { installGuestApi, isGuest, setGuest } from "@/lib/guest";
+import { startCourseJobs } from "@/lib/course-jobs";
+import { startRecordCollector } from "@/lib/study";
+import { CourseNotices } from "./CourseNotices";
 
 // Every screen reads IndexedDB, so screens render only in the browser. The server sends a
 // static shell, which the service worker caches for offline use.
@@ -30,6 +33,10 @@ export function ClientOnly({ view }: { view: keyof typeof views }) {
     // Guest mode (lib/guest.ts): padSync's API is answered in this browser, and nothing syncs.
     if (isGuest()) return installGuestApi();
     startSync();
+    // Work on the Mac that outlives the screen that asked for it: course jobs (Update sources, the
+    // pipeline) and the study record's readings are applied wherever you are.
+    startCourseJobs();
+    startRecordCollector();
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
     }
@@ -45,6 +52,7 @@ export function ClientOnly({ view }: { view: keyof typeof views }) {
     <Suspense fallback={null}>
       <GuestBanner />
       <View />
+      <CourseNotices />
       <SyncDebugOverlay />
       <UpdatePrompt />
     </Suspense>

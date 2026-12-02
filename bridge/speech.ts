@@ -19,6 +19,11 @@ const SPEAK_TIMEOUT_MS = 30_000;
 const LECTURE_TIMEOUT_MS = 30 * 60_000;
 /** Frees the model's ~2 GB after this long without a voice message. */
 const IDLE_MS = 30 * 60_000;
+/** A sentence's voice made ahead (prepare) is kept this long for the device to ask for it. */
+const EARLY_MS = 2 * 60_000;
+const EARLY_MAX = 64;
+/** The worker takes one request at a time, the lowest first: your voice before the AI's. */
+const PRIORITY = { transcribe: 0, speak: 1, lecture: 2 };
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "transcribe.py");
 
@@ -28,13 +33,28 @@ export interface SpeechOptions {
   model?: string;
   /** The AI's voice: a Kokoro voice (default af_heart); `false` turns speech synthesis off. */
   voice?: string | false;
+  /**
+   * `lectures`: a worker only for lecture recordings, which take minutes and would otherwise hold
+   * up dialogue; it loads nothing until the first one. Default `voice`: your voice and the AI's.
+   */
+  role?: "voice" | "lectures";
   log?: (...a: unknown[]) => void;
 }
 
 /** A sentence of a timed transcription: start and end in seconds. */
 export type Segment = [number, number, string];
-type Reply = { text?: string; segments?: Segment[]; words?: Segment[]; audio?: string };
-type Pending = { resolve(r: Reply): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> };
+type Reply = { text?: string; segments?: Segment[]; words?: Segment[]; audio?: string; ms?: number };
+/**
+ * Where a request's time went: `waitMs` before the worker took it up (starting the worker,
+ * another request ahead of it: one worker does everything in turn) and `computeMs` the work.
+ */
+export interface SpeechTiming {
+  waitMs: number;
+  computeMs: number;
+}
+/** A sentence of the AI's voice, and how long it took; `early` when it was made ahead (prepare). */
+export type Spoken = SpeechTiming & { wav: Buffer; early?: boolean };
+type Pending = { resolve(r: Reply): void; reject(e: Error): void; timer?: ReturnType<typeof setTimeout>; sent?(): void };
 
 /** `uv`'s version, or null when it is not installed. */
 export function uvVersion(uvBin = "uv") {
@@ -43,7 +63,7 @@ export function uvVersion(uvBin = "uv") {
 }
 
 /** One line of the worker's output. */
-export function parseWorkerLine(line: string): { ready: true; seconds?: number } | { id: string; text?: string; error?: string; segments?: Segment[]; words?: Segment[]; audio?: string } | null {
+export function parseWorkerLine(line: string): { ready: true; seconds?: number } | { id: string; text?: string; error?: string; segments?: Segment[]; words?: Segment[]; audio?: string; ms?: number } | null {
   try {
     const v = JSON.parse(line);
     if (v?.ready === true) return { ready: true, seconds: typeof v.seconds === "number" ? v.seconds : undefined };
@@ -59,6 +79,10 @@ export class Speech {
   private child: ChildProcessWithoutNullStreams | null = null;
   private ready: Promise<void> | null = null;
   private pending = new Map<string, Pending>();
+  /** Requests not yet sent to the worker, and the one it is working on (its id). */
+  private queue: { prio: number; id: string; line: string }[] = [];
+  private inFlight: string | null = null;
+  private early = new Map<string, { at: number; voice: Promise<Spoken | null> }>();
   private next = 0;
   private idle: ReturnType<typeof setTimeout> | null = null;
 
@@ -76,6 +100,7 @@ export class Speech {
       ["run", "--no-project", "--quiet", "--python", PYTHON, ...PACKAGES.flatMap((p) => ["--with", p]), "python", "-I", SCRIPT],
       {
         env: { ...process.env, HF_HUB_DISABLE_TELEMETRY: "1", ...(this.opts.model ? { PADSYNC_SPEECH_MODEL: this.opts.model } : {}),
+          ...(this.opts.role === "lectures" ? { PADSYNC_SPEECH_ROLE: "lectures" } : {}),
           ...(this.opts.voice === false ? { PADSYNC_TTS: "0" } : this.opts.voice ? { PADSYNC_TTS_VOICE: this.opts.voice } : {}),
         },
         stdio: ["pipe", "pipe", "pipe"],
@@ -100,9 +125,15 @@ export class Speech {
           if (!msg) continue;
           if ("ready" in msg) {
             clearTimeout(timer);
-            log(`speech: model ready in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+            log(`speech${this.opts.role === "lectures" ? " (lectures)" : ""}: ready in ${((Date.now() - started) / 1000).toFixed(1)}s`);
             resolve();
+            this.pump();
             continue;
+          }
+          // The worker is free once it answers, even a request given up on meanwhile.
+          if (msg.id === this.inFlight) {
+            this.inFlight = null;
+            queueMicrotask(() => this.pump());
           }
           const p = this.pending.get(msg.id);
           if (!p) continue;
@@ -121,6 +152,8 @@ export class Speech {
           p.reject(e);
         }
         this.pending.clear();
+        this.queue = [];
+        this.inFlight = null;
         if (this.child === child) {
           this.child = null;
           this.ready = null;
@@ -134,45 +167,99 @@ export class Speech {
     return this.ready;
   }
 
-  /** The text of the audio file at `path` (any format ffmpeg reads). */
-  async transcribe(path: string, signal?: AbortSignal, prompt?: string): Promise<string> {
-    return (await this.request({ path, ...(prompt ? { prompt: prompt.slice(0, 800) } : {}) }, signal, TRANSCRIBE_TIMEOUT_MS)).text ?? "";
+  /** The text of the audio file at `path` (any format ffmpeg reads), and how long it took. */
+  async transcribe(path: string, signal?: AbortSignal, prompt?: string): Promise<SpeechTiming & { text: string }> {
+    const r = await this.request({ path, ...(prompt ? { prompt: prompt.slice(0, 800) } : {}) }, signal, TRANSCRIBE_TIMEOUT_MS, PRIORITY.transcribe);
+    return { text: r.text ?? "", waitMs: r.waitMs, computeMs: r.computeMs };
   }
 
   /** The AI's voice: `text` spoken as a WAV (24 kHz mono), or null when speech synthesis is off. */
-  async speak(text: string, signal?: AbortSignal): Promise<Buffer | null> {
+  async speak(text: string, signal?: AbortSignal): Promise<Spoken | null> {
     if (this.opts.voice === false) return null;
-    const r = await this.request({ speak: text.slice(0, 2000) }, signal, SPEAK_TIMEOUT_MS);
-    return r.audio ? Buffer.from(r.audio, "base64") : null;
+    const key = text.slice(0, 2000);
+    const early = this.early.get(key);
+    if (early) {
+      // Made ahead: the wait is only for the rest of it, if it isn't done yet.
+      const asked = Date.now();
+      const v = await early.voice;
+      if (v) return { ...v, waitMs: Date.now() - asked, computeMs: 0, early: true };
+    }
+    return this.synthesize(key, signal);
+  }
+
+  /**
+   * Starts making a sentence's voice now, before the device asks for it (speak): the bridge calls
+   * it as the model writes each sentence of a dialogue reply, so the voice is ready, or nearly,
+   * by the time the sentence has reached the device.
+   */
+  prepare(text: string) {
+    if (this.opts.voice === false) return;
+    const key = text.slice(0, 2000);
+    const now = Date.now();
+    for (const [k, v] of this.early) if (now - v.at > EARLY_MS || this.early.size >= EARLY_MAX) this.early.delete(k);
+    if (this.early.has(key)) return;
+    this.early.set(key, { at: now, voice: this.synthesize(key).catch(() => null) });
+  }
+
+  private async synthesize(text: string, signal?: AbortSignal): Promise<Spoken | null> {
+    const r = await this.request({ speak: text }, signal, SPEAK_TIMEOUT_MS, PRIORITY.speak);
+    return r.audio ? { wav: Buffer.from(r.audio, "base64"), waitMs: r.waitMs, computeMs: r.computeMs } : null;
   }
 
   /** A whole recording, sentence by sentence and word by word with times (a lecture: about a minute an hour once warm). */
   async transcribeTimed(path: string, signal?: AbortSignal): Promise<{ segments: Segment[]; words: Segment[] }> {
-    const r = await this.request({ path, timed: true }, signal, LECTURE_TIMEOUT_MS);
+    // Its timeout starts when the worker takes it up, not while it waits behind another course's
+    // lecture (course jobs run side by side): requests go to the worker one at a time (pump).
+    const r = await this.request({ path, timed: true }, signal, LECTURE_TIMEOUT_MS, PRIORITY.lecture);
     return { segments: r.segments ?? [], words: r.words ?? [] };
   }
 
-  private async request(body: Record<string, unknown>, signal: AbortSignal | undefined, timeoutMs: number): Promise<Reply> {
+  /** Sends the next request in line, if the worker is up and free. */
+  private pump() {
+    const child = this.child;
+    if (this.inFlight || !child || !this.queue.length) return;
+    // The lowest priority number first; in order of asking within one.
+    let at = 0;
+    for (let i = 1; i < this.queue.length; i++) if (this.queue[i].prio < this.queue[at].prio) at = i;
+    const [next] = this.queue.splice(at, 1);
+    this.inFlight = next.id;
+    this.pending.get(next.id)?.sent?.();
+    child.stdin.write(next.line);
+  }
+
+  private async request(body: Record<string, unknown>, signal: AbortSignal | undefined, timeoutMs: number, prio: number): Promise<Reply & SpeechTiming> {
     if (this.idle) clearTimeout(this.idle);
+    const asked = Date.now();
     try {
       await this.start();
-      const child = this.child;
-      if (!child) throw new Error("speech worker is not running");
+      if (!this.child) throw new Error("speech worker is not running");
       signal?.throwIfAborted();
       const id = String(++this.next);
-      return await new Promise<Reply>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          this.pending.delete(id);
-          reject(new Error("transcription timed out"));
-        }, timeoutMs);
-        this.pending.set(id, { resolve, reject, timer });
+      const r = await new Promise<Reply>((resolve, reject) => {
+        // The timeout runs from when the worker takes it up, not while it waits in line.
+        const p: Pending = {
+          resolve,
+          reject,
+          sent: () => {
+            p.timer = setTimeout(() => {
+              this.pending.delete(id);
+              reject(new Error("transcription timed out"));
+            }, timeoutMs);
+          },
+        };
+        this.pending.set(id, p);
         signal?.addEventListener("abort", () => {
           if (!this.pending.delete(id)) return;
-          clearTimeout(timer);
+          clearTimeout(p.timer);
+          this.queue = this.queue.filter((q) => q.id !== id);
           reject(signal.reason instanceof Error ? signal.reason : new Error("cancelled"));
         }, { once: true });
-        child.stdin.write(JSON.stringify({ id, ...body }) + "\n");
+        this.queue.push({ prio, id, line: JSON.stringify({ id, ...body }) + "\n" });
+        this.pump();
       });
+      const total = Date.now() - asked;
+      const computeMs = Math.min(total, Math.max(0, r.ms ?? total));
+      return { ...r, waitMs: total - computeMs, computeMs };
     } finally {
       this.idle = setTimeout(() => this.stop(), IDLE_MS);
       this.idle.unref();

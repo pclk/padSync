@@ -27,6 +27,11 @@ describe("Vad", () => {
     const end = feed(vad, 0.004, 1200, t);
     expect(end).toHaveLength(1);
     expect(end[0]).toMatchObject({ type: "end", keep: true });
+    // The speech stopped at the last loud moment; the hang after it isn't speech.
+    const e = end[0] as { lastSpeech: number };
+    expect(t.t - e.lastSpeech).toBeGreaterThanOrEqual(VAD_DEFAULTS.hangMs);
+    expect(e.lastSpeech).toBeLessThanOrEqual(2500);
+    expect(e.lastSpeech).toBeGreaterThan(2400);
   });
 
   it("drops a short sound, and keeps talking through a short pause", () => {
@@ -77,6 +82,38 @@ describe("nextSentences", () => {
   it("waits on a number that might go on, and splits on line breaks", () => {
     expect(nextSentences("It is 3.", 0, false).sentences).toEqual([]);
     expect(nextSentences("First line\nSecond", 0, false).sentences).toEqual(["First line"]);
+  });
+
+  it("ends the first piece at a clause once it is long enough, so the voice starts sooner", () => {
+    expect(nextSentences("That's a really good question, so tell me", 0, false).sentences).toEqual(["That's a really good question,"]);
+    // Too short for a clause of its own: the whole sentence.
+    expect(nextSentences("Yes, and why is that? Because", 0, false).sentences).toEqual(["Yes, and why is that?"]);
+    // Only the first piece: later ones are whole sentences.
+    const first = nextSentences("That's a really good question, so tell me why. And then, how about", 0, false);
+    expect(first.sentences).toEqual(["That's a really good question,", "so tell me why."]);
+    expect(nextSentences("That's a really good question, so tell me why. And then, how about it?", first.offset, true).sentences).toEqual(["And then, how about it?"]);
+  });
+
+  it("cuts a reply the same however much of it has arrived (the Mac voices it ahead of the device)", () => {
+    const replies = [
+      "That's a really good question, so tell me why you think the relation is reflexive. Take your time.",
+      "Right. Now look at the definition on the page: every element relates to itself; does yours?",
+      "Hmm, I think you're close — but the order matters here.\nTry it with two elements.",
+    ];
+    for (const reply of replies) {
+      const whole = nextSentences(reply, 0, true).sentences;
+      for (let step = 1; step <= 9; step += 4) {
+        const got: string[] = [];
+        let offset = 0;
+        for (let n = step; n < reply.length + step; n += step) {
+          const done = n >= reply.length;
+          const r = nextSentences(reply.slice(0, n), offset, done);
+          got.push(...r.sentences);
+          offset = r.offset;
+        }
+        expect(got).toEqual(whole);
+      }
+    }
   });
 });
 

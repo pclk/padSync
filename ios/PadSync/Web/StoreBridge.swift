@@ -8,7 +8,8 @@ import WebKit
 ///
 /// Requests are `{ op, ... }` and each gets one reply (`postMessage` returns a promise):
 /// - `get { id }` → the entity or null
-/// - `list { notebookId, kind?, parentId?, includeDeleted? }` → entities, in id order
+/// - `list { notebookId?, kind?, parentId?, includeDeleted? }` → entities, in id order; without a
+///   notebook, every notebook's rows of `kind` (the cards screen's "All notebooks")
 /// - `notebooks {}` → every notebook entity (including deleted, as Dexie's `kind` index gives them)
 /// - `searchInk { query }` → `[{ notebookId, sectionId, line }]`, notebooks whose handwriting
 ///   (read on the iPad, HandwritingIndex) contains the query, one hit each
@@ -16,6 +17,7 @@ import WebKit
 /// - `clearInbox { ids }` → removes those once the library has started importing them
 /// - `put { entities }` → stores them with a fresh hlc, dirty, and asks for a sync; replies with
 ///   what was written
+/// - `log { events }` → adds them to the event log, from this device, and asks for a sync
 ///
 /// Entities travel in the Dexie shape (`deleted` and `dirty` as 0/1). When anything in the store
 /// changes, the page gets a `padsync-native-change` event, so live queries can re-run.
@@ -38,9 +40,11 @@ enum StoreBridge {
             let e = try db.writer.read { db in try Entity.fetchOne(db, key: id) }
             return (e.map(dexie) ?? NSNull(), false)
         case "list":
-            guard let notebookId = body["notebookId"] as? String else { throw BridgeError(message: "list needs notebookId") }
-            var request = Entity.filter(Column("notebookId") == notebookId)
-            if let kind = body["kind"] as? String { request = request.filter(Column("kind") == kind) }
+            let notebookId = body["notebookId"] as? String, kind = body["kind"] as? String
+            guard notebookId != nil || kind != nil else { throw BridgeError(message: "list needs notebookId or kind") }
+            var request = Entity.all()
+            if let notebookId { request = request.filter(Column("notebookId") == notebookId) }
+            if let kind { request = request.filter(Column("kind") == kind) }
             if let parentId = body["parentId"] as? String { request = request.filter(Column("parentId") == parentId) }
             if body["includeDeleted"] as? Bool != true { request = request.filter(Column("deleted") == false) }
             let rows = try db.writer.read { db in try request.order(Column("id")).fetchAll(db) }
@@ -59,6 +63,16 @@ enum StoreBridge {
                 return e
             }
             return (try db.save(entities).map(dexie), !entities.isEmpty)
+        case "log":
+            guard let list = body["events"] as? [Any] else { throw BridgeError(message: "log needs events") }
+            let events = try list.map { item -> PadEvent in
+                guard let wire = item as? [String: Any], var e = PadEvent(wire: wire) else { throw BridgeError(message: "bad event") }
+                // Logged on this device, like the rows it stamps.
+                e.device = db.device
+                return e
+            }
+            for e in events { try db.log(e) }
+            return (NSNull(), !events.isEmpty)
         case "inbox":
             return (Inbox.list().map { ["id": $0.id, "name": $0.name, "base64": $0.base64] }, false)
         case "clearInbox":
