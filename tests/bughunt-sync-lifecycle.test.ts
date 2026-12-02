@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 // These cover the Postgres-realtime path: the deployment says the sync socket is off.
-vi.mock('@/lib/sync-socket', () => ({ onRoomFrame: () => () => {}, sendRoomFrame: () => false, SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onStatus: (s: 'disabled') => void }) => { h.onStatus('disabled'); return { request: () => null, ready: async () => {}, stop: () => {} }; } }));
+vi.mock('@/lib/sync-socket', () => ({ clockKnown: () => false, serverNow: () => Date.now(), onRoomFrame: () => () => {}, sendRoomFrame: () => false, SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onStatus: (s: 'disabled') => void }) => { h.onStatus('disabled'); return { request: () => null, ready: async () => {}, stop: () => {} }; } }));
 vi.mock('@/lib/db', () => ({
   db: {
     entities: { where: () => ({ equals: () => ({ limit: () => ({ toArray: async () => [] }) }) }), bulkGet: async () => [] },

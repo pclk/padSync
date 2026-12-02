@@ -9,7 +9,7 @@ import { addTextBox, createNotebook, lastEditedTimes, liveSections, newEntity, p
 import type { Entity, NotebookEntity, PresenceData, StrokeData } from "@/lib/types";
 
 const live = vi.hoisted(() => ({ values: [] as unknown[], call: 0 }));
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => live.values[live.call++ % 5] }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));

@@ -5,7 +5,7 @@ import { boxFrom, boxesOverlap, movable, parentFolder, rangeIds } from "@/lib/li
 import { createFolder, createNotebook, deleteFolders, listFolders, listNotebooks, moveItems, restoreFolders } from "@/lib/store";
 import type { FolderEntity, NotebookEntity } from "@/lib/types";
 
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
 const folder = (id: string, folderId?: string) => ({ id, kind: "folder", data: { name: id, createdAt: 1, ...(folderId ? { folderId } : {}) } }) as FolderEntity;
 const nb = (id: string, folderId?: string) => ({ id, kind: "notebook", data: { title: id, createdAt: 1, ...(folderId ? { folderId } : {}) } }) as NotebookEntity;

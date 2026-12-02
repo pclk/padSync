@@ -17,6 +17,7 @@ import { parseImport, parseSync, SyncStore, type Broadcast, type Sql, type SyncB
 //   room → client  {t: "rows", from, to, changes}  everything in (from, to], after another device's push
 //   room → bridge  {t: "jobs"}                  a job was queued (worker/src/api/jobs.ts wakeBridge)
 //   client → room  {t: "ink", ...}              a stroke still being drawn; passed to the other devices
+//   client → room  {t: "view", ...}             where the iPad is scrolled to, while it scrolls; passed on too
 //                                               as is and never stored (src/lib/live-ink.ts)
 // "ping" is answered "pong" by the runtime without waking the room. Device sockets (/ws) and the Mac
 // bridge's (/bridge) are told apart by their hibernation tags; a bridge socket can't sync.
@@ -147,7 +148,7 @@ export class SyncRoom extends DurableObject<Env> {
     if (typeof message !== "string" || this.ctx.getTags(ws).includes(BRIDGE)) return;
     let msg: { t?: unknown; id?: unknown; body?: unknown };
     try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
-    if (msg.t === "ink") {
+    if (msg.t === "ink" || msg.t === "view") {
       if (message.length <= MAX_INK_FRAME) this.relay(message, ws);
       return;
     }
@@ -156,7 +157,8 @@ export class SyncRoom extends DurableObject<Env> {
     if (!parsed.success) return ws.send(JSON.stringify({ t: "sync", id: msg.id, status: 400, error: parsed.error.issues.slice(0, 5) }));
     const { result, broadcast } = this.store.sync(parsed.data);
     // The reply goes first: the pusher must see its own cursor move before anything after it.
-    ws.send(JSON.stringify({ t: "sync", id: msg.id, ...result }));
+    // `now` lets each device line its clock up with the room's, to time live frames between devices.
+    ws.send(JSON.stringify({ t: "sync", id: msg.id, ...result, now: Date.now() }));
     this.broadcast(broadcast, ws);
     this.afterSync(parsed.data);
   }

@@ -38,6 +38,27 @@ export function sendRoomFrame(frame: RoomFrame) {
   return sendFrame?.(JSON.stringify(frame)) ?? false;
 }
 
+// The room's clock (each sync reply says what it is), so devices can time frames between them: a
+// frame stamped with serverNow() on one device is compared with serverNow() on another. The estimate
+// from the quickest round trip wins, since its midpoint is the closest to when the room read its clock.
+let clockOffset = 0;
+let clockRtt = Infinity;
+let clockAt = 0;
+function observeClock(sent: number, received: number, now: unknown) {
+  if (typeof now !== "number" || !Number.isFinite(now)) return;
+  const rtt = received - sent;
+  // a fresh estimate replaces an old one after a while, in case either clock stepped
+  if (rtt <= clockRtt || received - clockAt > 10 * 60_000) {
+    clockOffset = now - (sent + received) / 2;
+    clockRtt = rtt;
+    clockAt = received;
+  }
+}
+/** This device's time, lined up with the sync room's clock (Date.now() until a sync has answered). */
+export const serverNow = () => Date.now() + clockOffset;
+/** Whether serverNow() has been lined up with the room yet. */
+export const clockKnown = () => clockAt > 0;
+
 const PING_MS = 25_000;
 const PONG_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -66,7 +87,7 @@ export function startSyncSocket(handlers: {
   let ping: ReturnType<typeof setInterval> | undefined;
   let pongDue: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
-  const pending = new Map<string, { resolve: (r: SyncReply) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  const pending = new Map<string, { resolve: (r: SyncReply) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; sent: number }>();
   const active = () => !stopped && navigator.onLine && pageShown();
 
   function failAll(reason: string) {
@@ -129,7 +150,7 @@ export function startSyncSocket(handlers: {
     socket.onmessage = event => {
       if (ws !== socket || typeof event.data !== "string") return;
       if (event.data === "pong") { clearTimeout(pongDue); return; }
-      let msg: { t?: string; id?: string; status?: number; error?: unknown } & Partial<SyncReply & RowsMessage>;
+      let msg: { t?: string; id?: string; status?: number; error?: unknown; now?: number } & Partial<SyncReply & RowsMessage>;
       try { msg = JSON.parse(event.data); } catch { return; }
       if (msg.t === "rows") handlers.onRows(msg as RowsMessage);
       else if (typeof msg.t === "string" && msg.t !== "sync") frameListeners.forEach(l => l(msg as RoomFrame));
@@ -137,6 +158,7 @@ export function startSyncSocket(handlers: {
         const p = pending.get(msg.id);
         if (!p) return;
         pending.delete(msg.id); clearTimeout(p.timer);
+        observeClock(p.sent, Date.now(), msg.now);
         if (msg.status && msg.status >= 400) p.reject(new SocketSyncError(msg.status, JSON.stringify(msg.error)));
         else p.resolve({ changes: msg.changes ?? [], cursor: msg.cursor ?? 0, more: !!msg.more });
       }
@@ -169,7 +191,7 @@ export function startSyncSocket(handlers: {
       const id = `r${++nextId}`;
       return new Promise<SyncReply>((resolve, reject) => {
         const timer = setTimeout(() => { pending.delete(id); reject(new SocketSyncError(0, "timeout")); lost("request timeout"); }, REQUEST_TIMEOUT_MS);
-        pending.set(id, { resolve, reject, timer });
+        pending.set(id, { resolve, reject, timer, sent: Date.now() });
         socket.send(JSON.stringify({ t: "sync", id, body }));
       });
     },

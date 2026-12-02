@@ -6,6 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { watchLiveInk } from "@/lib/live-ink";
+import { LiveViewSender, watchLiveView } from "@/lib/live-view";
+import { syncConfigNow } from "@/lib/sync";
 import { InkController, type Selection, type ToolState } from "@/ink/controller";
 import type { Box } from "@/ink/geometry";
 import type { ContextTarget } from "./chat/ContextPicker";
@@ -49,8 +51,8 @@ const emitLocalText = (notebookId: string) => emitActivity({ notebookId, source:
 // How far two fingers must spread or close (as a share of their distance) before they zoom.
 const PINCH_DEAD_ZONE = 0.03;
 
-// The Mac only follows the iPad after this long without input of its own.
-const FOLLOW_IDLE_MS = 15000;
+// The Mac only follows the iPad after this long without input of its own (Settings → Performance "Follow after").
+const followIdleMs = () => syncConfigNow().followIdleMs;
 
 
 const TOOL_KINDS: ToolState["kind"][] = ["pen", "highlighter", "eraser", "lasso", "text"];
@@ -860,17 +862,23 @@ function Editor({ notebookId }: { notebookId: string }) {
     };
   }, [savePosition]);
 
-  const publishPresence = useCallback(() => {
+  const readPresence = useCallback((): PresenceData => {
     const sid = currentRef.current;
     const el = sid ? els.current.get(sid) : undefined;
     const offsetY = el ? (TOOLBAR_H - el.getBoundingClientRect().top) / controller.zoom : 0;
     const view = viewFromRects([...els.current].map(([id, e]) => ({ id, rect: e.getBoundingClientRect() })), { top: TOOLBAR_H, bottom: window.innerHeight, left: 0, right: window.innerWidth });
-    const data: PresenceData = { device: deviceId(), deviceKind: kind, sectionId: sid, offsetY: Math.round(offsetY), ...(view ? { view } : {}), at: Date.now() };
+    return { device: deviceId(), deviceKind: kind, sectionId: sid, offsetY: Math.round(offsetY), ...(view ? { view } : {}), at: Date.now() };
+  }, [controller, kind]);
+  const liveView = useMemo(() => new LiveViewSender(notebookId), [notebookId]);
+  useEffect(() => () => liveView.stop(), [liveView]);
+
+  const publishPresence = useCallback(() => {
+    const data = readPresence();
     lastPresence.current = Date.now();
     // Stamped after the stored row, so a clock that stepped back since can't make the server keep the old place.
     const id = `presence-${deviceId()}`;
     void db.entities.get(id).then((prev) => putEntities([{ id, kind: "presence", notebookId, parentId: "", data, hlc: prev?.hlc ?? "", deleted: 0, dirty: 1 }]));
-  }, [controller, kind, notebookId]);
+  }, [readPresence, notebookId]);
 
   useEffect(() => {
     let frame = 0;
@@ -897,6 +905,14 @@ function Editor({ notebookId }: { notebookId: string }) {
         // device's sync, so a following Mac or PC echoing its own scroll slowed the others down.
         if (!isIpad) return;
         if (presenceTimer.current) clearTimeout(presenceTimer.current);
+        // Live follow: frames while scrolling, and the saved place once it stops. Else the saved place
+        // at most every 800 ms.
+        const followMs = syncConfigNow().followMs;
+        if (followMs > 0) {
+          liveView.update(followMs, readPresence);
+          presenceTimer.current = setTimeout(publishPresence, 1000);
+          return;
+        }
         const wait = Math.max(0, 800 - (Date.now() - lastPresence.current));
         presenceTimer.current = setTimeout(publishPresence, wait);
       });
@@ -909,7 +925,7 @@ function Editor({ notebookId }: { notebookId: string }) {
       if (presenceTimer.current) clearTimeout(presenceTimer.current);
     };
     // the column changing (pages folded or opened) moves pages without a scroll event: look again
-  }, [notebookId, publishPresence, savePosition, sections?.length, items, isIpad]);
+  }, [notebookId, publishPresence, readPresence, liveView, savePosition, sections?.length, items, isIpad]);
 
   const presences = useLiveQuery(() => db.entities.where("kind").equals("presence").toArray(), []) as PresenceEntity[] | undefined;
   // Dialogue mode (src/lib/dialogue.ts): on or off for the notebook, and what the listening device is doing.
@@ -935,7 +951,7 @@ function Editor({ notebookId }: { notebookId: string }) {
     const mark = () => {
       lastInput.current = performance.now();
       clearTimeout(timer);
-      timer = setTimeout(() => setIdleAt(performance.now()), FOLLOW_IDLE_MS);
+      timer = setTimeout(() => setIdleAt(performance.now()), followIdleMs());
     };
     const inputs = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
     inputs.forEach((t) => window.addEventListener(t, mark, { passive: true, capture: true }));
@@ -950,22 +966,40 @@ function Editor({ notebookId }: { notebookId: string }) {
   // saved before the follow scroll began.
   const followTarget = useRef<{ sectionId: string; offsetY: number } | null>(null);
   const followWasOn = useRef(follow);
+  /** Scrolls to where the iPad is, unless this device was used too recently or is drawing. */
+  const followTo = useCallback((data: PresenceData, behavior: ScrollBehavior) => {
+    if (!data.sectionId) return;
+    if (performance.now() - lastInput.current < followIdleMs()) return;
+    followTarget.current = { sectionId: data.sectionId, offsetY: data.offsetY };
+    if (controller.isDrawing()) return;
+    const el = els.current.get(data.sectionId);
+    if (!el) return;
+    const delta = el.getBoundingClientRect().top + data.offsetY * controller.zoom - TOOLBAR_H;
+    if (Math.abs(delta) < 4) return;
+    window.scrollBy({ top: delta, behavior });
+  }, [controller]);
   useEffect(() => {
     // Turning Follow on is a request to go there now, not input to wait out.
     if (follow && !followWasOn.current) lastInput.current = -Infinity;
     followWasOn.current = follow;
     followTarget.current = null;
-    if (!follow || !ipad || ipad.notebookId !== notebookId || !ipad.data.sectionId) return;
-    if (performance.now() - lastInput.current < FOLLOW_IDLE_MS) return;
-    followTarget.current = { sectionId: ipad.data.sectionId, offsetY: ipad.data.offsetY };
-    if (controller.isDrawing()) return;
-    const el = els.current.get(ipad.data.sectionId);
-    if (!el) return;
-    const delta = el.getBoundingClientRect().top + ipad.data.offsetY * controller.zoom - TOOLBAR_H;
-    if (Math.abs(delta) < 4) return;
-    window.scrollBy({ top: delta, behavior: "smooth" });
+    if (!follow || !ipad || ipad.notebookId !== notebookId) return;
+    followTo(ipad.data, "smooth");
     // The iPad's page may arrive (or the column change) after its presence; look again when it does.
-  }, [follow, ipad, notebookId, controller, idleAt, sections, items]);
+  }, [follow, ipad, notebookId, followTo, idleAt, sections, items]);
+
+  // Live follow: the iPad's place while it scrolls (Settings → Performance "Scroll follow"). Each frame
+  // scrolls straight there, without re-rendering the editor.
+  const followRef = useRef(follow);
+  useEffect(() => {
+    followRef.current = follow;
+  }, [follow]);
+  useEffect(() => {
+    if (isIpad) return;
+    return watchLiveView(notebookId, (data) => {
+      if (followRef.current) followTo(data, "instant");
+    });
+  }, [isIpad, notebookId, followTo]);
 
   // The Mac refits its zoom when the side panel or tool sidebar changes the visible strip, keeping
   // the line at the top of the screen in place.
@@ -981,7 +1015,7 @@ function Editor({ notebookId }: { notebookId: string }) {
       window.removeEventListener("transitionend", end);
       flushSync(() => setZoom(fit));
       // Remote ink can switch the panel mode, and so the zoom, just as a follow scroll starts.
-      const target = performance.now() - lastInput.current >= FOLLOW_IDLE_MS ? followTarget.current : null;
+      const target = performance.now() - lastInput.current >= followIdleMs() ? followTarget.current : null;
       const followEl = target && els.current.get(target.sectionId);
       if (target && followEl) window.scrollBy(0, followEl.getBoundingClientRect().top + target.offsetY * fit - TOOLBAR_H);
       else if (entry) window.scrollBy(0, entry[1].getBoundingClientRect().top + offset * fit - TOOLBAR_H);

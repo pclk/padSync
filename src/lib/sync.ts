@@ -6,7 +6,8 @@ import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, typ
 import { NATIVE_COVER_EVENT, pageShown } from "./native";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
-import { hlcObserve } from "./hlc";
+import { hlcObserve, hlcWall } from "./hlc";
+import { recordLag } from "./lags";
 import type { Entity } from "./types";
 
 // Offline-first sync. Local writes land in IndexedDB marked dirty; this engine pushes them
@@ -79,6 +80,8 @@ export function getSyncTiming() {
 export function setSyncDebounce(value: number) {
   if (validDebounce(value)) setSyncConfig({ ...config, debounceMs: value });
 }
+/** The timing in force now (the performance preset and its fields). */
+export const syncConfigNow = (): SyncConfig => config;
 export function setSyncConfig(value: Partial<SyncConfig>) {
   config = normalizeSyncConfig({ ...config, ...value });
   debounceMs = config.debounceMs;
@@ -139,6 +142,28 @@ function schedule(delay: number, reason = "poll") {
     timer = null; dueAt = Infinity; void runSync(context);
   }, Math.max(0, due - Date.now()));
 }
+/** An erase, a lasso move, a recolour or typed text: sent after its own delay (Settings → Performance
+ *  "Erase and move"), which may be sooner than the send delay that strokes wait. */
+export function requestEditSync() {
+  activeAt = Date.now();
+  if (typeof window === "undefined") return;
+  record(editTimes);
+  recordSyncDebug("trigger", "Sync requested", { trigger: "edit", delayMs: config.editSyncMs });
+  schedule(Math.min(config.editSyncMs, debounceMs), "edit");
+}
+
+/** How long other devices' edits took to get here, by their stamps (their clock, so roughly). */
+function recordEditLags(applied: Omit<Entity, "dirty">[]) {
+  if (!applied.length) return;
+  const now = Date.now();
+  const mine = deviceId();
+  for (const e of applied) {
+    if (e.kind === "presence" || e.hlc.endsWith(`-${mine}`)) continue;
+    const wall = hlcWall(e.hlc);
+    if (wall) recordLag("edit", now - wall, now);
+  }
+}
+
 export function requestSync(delay?: number, reason = delay === undefined ? "local edit" : "manual") {
   activeAt = Date.now();
   if (typeof window === "undefined") return;
@@ -371,6 +396,9 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     const sentWalls = sentContent.map(e => Number(e.hlc.split("-")[0])).filter(Number.isFinite);
     updateSyncDebugRequest(trace, { applyMs: debugNow() - phaseStart, applied: applied.length, pushedContent: sentContent.length, sendAgeMs: sentWalls.length ? Date.now() - Math.min(...sentWalls) : undefined, phase: 'Done' });
     recordRemoteApplied(trace, applied);
+    // This device's oldest edit in the push until the room had it.
+    if (sentWalls.length && sentContent.some(e => e.hlc.endsWith(`-${deviceId()}`))) recordLag("save", Date.now() - Math.min(...sentWalls));
+    recordEditLags(applied);
     if (applied.length) activeAt = Date.now();
     if (applied.some(e => e.kind === "stroke" || e.kind === "textbox" || e.kind === "section")) emitRemoteActivity(applied);
     completed = true;
@@ -412,6 +440,7 @@ export async function applyRows(msg: RowsMessage) {
   recordSyncDebug("realtime", gap ? "Socket rows after a gap" : "Socket rows", { from: msg.from, to: msg.to, rows: msg.changes.length, applied: applied.length });
   if (gap) { requestSync(0, "socket gap"); return; }
   if (!applied.length) return;
+  recordEditLags(applied);
   activeAt = Date.now();
   lastSyncedAt = Date.now();
   if (applied.some(e => e.kind === "stroke" || e.kind === "textbox" || e.kind === "section")) emitRemoteActivity(applied);

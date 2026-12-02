@@ -7,6 +7,8 @@ const sent: Record<string, unknown>[] = [];
 let listener: ((f: Record<string, unknown>) => void) | null = null;
 let open = true;
 vi.mock("@/lib/sync-socket", () => ({
+  clockKnown: () => false,
+  serverNow: () => Date.now(),
   sendRoomFrame: (f: Record<string, unknown>) => (open ? (sent.push(f), true) : false),
   onRoomFrame: (l: (f: Record<string, unknown>) => void) => ((listener = l), () => (listener = null)),
 }));

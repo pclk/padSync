@@ -15,6 +15,8 @@ final class LiveInk {
     private var started: TimeInterval = 0
     private var sent = 0
     private var lastSend: TimeInterval = 0
+    /// Room-clock ms when the oldest unsent point was drawn.
+    private var waitingSince: Int64?
     private var timer: Task<Void, Never>?
     /// The Pencil lifted; the canvas's next drawing change says which stroke it became.
     private var finishing: Task<Void, Never>?
@@ -74,6 +76,8 @@ final class LiveInk {
             pts += [round2(p.x), round2(p.y), round3(t.type == .pencil ? force : 0.5), round3(Double(t.altitudeAngle)),
                     round3(Double(t.azimuthAngle(in: view))), max(0, ((t.timestamp - started) * 1000).rounded())]
         }
+        // When the oldest point not yet sent was drawn, on the room's clock: how the Mac times the lag.
+        if waitingSince == nil { waitingSince = context.sync.socket?.serverNow() }
         schedule()
     }
 
@@ -107,6 +111,7 @@ final class LiveInk {
         if fresh.isEmpty && end == nil { return }
         var frame: [String: Any] = ["t": "ink", "id": id, "notebookId": context.notebookId, "sectionId": sectionId, "from": sent, "pts": fresh]
         if sent == 0 { frame["style"] = style }
+        if let waitingSince, !fresh.isEmpty { frame["at"] = waitingSince }
         if let (how, strokeId) = end {
             frame["end"] = how
             if let strokeId { frame["strokeId"] = strokeId }
@@ -115,6 +120,7 @@ final class LiveInk {
         guard context.sync.socket?.sendFrame(frame) == true else { return }
         sent = pts.count
         lastSend = ProcessInfo.processInfo.systemUptime
+        waitingSince = nil
     }
 
     private func round2(_ v: CGFloat) -> Double { (Double(v) * 100).rounded() / 100 }

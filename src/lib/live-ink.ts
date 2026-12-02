@@ -1,4 +1,5 @@
-import { onRoomFrame, sendRoomFrame, type RoomFrame } from "./sync-socket";
+import { recordLag } from "./lags";
+import { clockKnown, onRoomFrame, sendRoomFrame, serverNow, type RoomFrame } from "./sync-socket";
 import { STROKE_STRIDE, type StrokeData } from "./types";
 
 // Live ink: a stroke still being drawn goes over the sync socket every few tens of milliseconds, so
@@ -21,6 +22,8 @@ export interface InkFrame extends RoomFrame {
   /** The stroke is finished: "kept" (saved, under `strokeId` when that differs from `id`) or "dropped". */
   end?: "kept" | "dropped";
   strokeId?: string;
+  /** When this frame's first point was drawn, on the room's clock: how the receiver times the lag. */
+  at?: number;
 }
 
 let intervalMs = 0;
@@ -33,11 +36,15 @@ export class LiveInkSender {
   private sent = 0;
   private last = -Infinity;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** When the oldest point not yet sent was drawn (room clock). */
+  private waitingSince = 0;
 
   constructor(private id: string, private notebookId: string, private sectionId: string, private data: StrokeData) {}
 
   update() {
-    if (!intervalMs || this.timer) return;
+    if (!intervalMs) return;
+    if (!this.waitingSince && clockKnown()) this.waitingSince = serverNow();
+    if (this.timer) return;
     const wait = this.last + intervalMs - performance.now();
     if (wait <= 0) this.flush();
     else this.timer = setTimeout(() => { this.timer = null; this.flush(); }, wait);
@@ -55,9 +62,10 @@ export class LiveInkSender {
     const { pts, ...style } = this.data;
     const fresh = pts.slice(this.sent);
     if (!fresh.length && !end) return;
-    const frame: InkFrame = { t: "ink", id: this.id, notebookId: this.notebookId, sectionId: this.sectionId, from: this.sent, pts: fresh, ...(this.sent ? {} : { style }), ...(end ? { end } : {}) };
+    const frame: InkFrame = { t: "ink", id: this.id, notebookId: this.notebookId, sectionId: this.sectionId, from: this.sent, pts: fresh, ...(this.sent ? {} : { style }), ...(end ? { end } : {}), ...(this.waitingSince && fresh.length ? { at: Math.round(this.waitingSince) } : {}) };
     // Not sent (socket closed): the next frame starts from the same place.
     if (!sendRoomFrame(frame)) return;
+    this.waitingSince = 0;
     this.sent = pts.length;
     this.last = performance.now();
   }
@@ -88,6 +96,7 @@ export function watchLiveInk(view: LiveInkView) {
     if (raw.t !== "ink") return;
     const f = raw as InkFrame;
     if (f.notebookId !== view.notebookId || typeof f.id !== "string" || !Array.isArray(f.pts)) return;
+    if (typeof f.at === "number" && clockKnown()) recordLag("ink", serverNow() - f.at);
     let s = strokes.get(f.id);
     if (!s) {
       // Joined after the stroke began: wait for the saved one.

@@ -11,6 +11,10 @@ struct SyncConfig: Decodable, Sendable, Equatable {
     var retryBaseMs = 2000
     /// How often a stroke in progress goes to other devices; 0 is off (LiveInk).
     var liveInkMs = 0
+    /// How soon erasing, lasso moves, recolouring and text are sent (Settings → Performance "Erase and move").
+    var editSyncMs = 2000
+    /// How often the place goes to a following Mac while scrolling; 0 sends only the saved place.
+    var followMs = 0
 
     init() {}
 
@@ -22,9 +26,11 @@ struct SyncConfig: Decodable, Sendable, Equatable {
         hiddenPollMs = try c.decodeIfPresent(Int.self, forKey: .hiddenPollMs) ?? d.hiddenPollMs
         retryBaseMs = try c.decodeIfPresent(Int.self, forKey: .retryBaseMs) ?? d.retryBaseMs
         liveInkMs = try c.decodeIfPresent(Int.self, forKey: .liveInkMs) ?? d.liveInkMs
+        editSyncMs = try c.decodeIfPresent(Int.self, forKey: .editSyncMs) ?? d.editSyncMs
+        followMs = try c.decodeIfPresent(Int.self, forKey: .followMs) ?? d.followMs
     }
 
-    private enum CodingKeys: String, CodingKey { case debounceMs, visiblePollMs, hiddenPollMs, retryBaseMs, liveInkMs }
+    private enum CodingKeys: String, CodingKey { case debounceMs, visiblePollMs, hiddenPollMs, retryBaseMs, liveInkMs, editSyncMs, followMs }
 }
 
 /// How the engine reaches the server; a stub in tests.
@@ -148,6 +154,12 @@ final class SyncEngine {
     func requestSync(after delay: TimeInterval? = nil, reason: String = "local edit") {
         activeAt = .now
         schedule(after: delay ?? Double(config.debounceMs) / 1000, reason: reason)
+    }
+
+    /// An erase, a lasso move, a recolour or text: after the "Erase and move" delay, which may be
+    /// sooner than the send delay new strokes wait (requestEditSync in sync.ts).
+    func requestEditSync(reason: String = "edit") {
+        requestSync(after: Double(min(config.editSyncMs, config.debounceMs)) / 1000, reason: reason)
     }
 
     /// The poll while the socket is live (SOCKET_POLL_MS in sync.ts): it costs one socket message.

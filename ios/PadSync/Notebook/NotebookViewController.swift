@@ -28,6 +28,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var restored = false
     private var presenceTimer: Timer?
     private var lastPresence = Date.distantPast
+    /// Live follow frames (sendLiveView).
+    private var viewTimer: Task<Void, Never>?
+    private var lastViewSend: TimeInterval = 0
     private var lastSectionId: String?
     private var fitted = false
     /// The width the zoom was last fitted to, and the column point at the viewport's top-left
@@ -485,9 +488,12 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             if let current { try? context.database.log(event(type: "focus", sectionId: current)) }
             reportPosition()
         }
-        // At most one presence report every 800 ms while scrolling (NotebookEditor.tsx).
         presenceTimer?.invalidate()
-        let wait = max(0, 0.8 - Date.now.timeIntervalSince(lastPresence))
+        // Live follow (Settings → Performance "Scroll follow"): frames while scrolling, and the saved
+        // place once it stops. Else at most one presence report every 800 ms (NotebookEditor.tsx).
+        let live = context.sync.config.followMs > 0
+        if live { sendLiveView() }
+        let wait = live ? 1 : max(0, 0.8 - Date.now.timeIntervalSince(lastPresence))
         presenceTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.publishPresence()
@@ -524,14 +530,44 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     // MARK: Presence and position
 
-    private func publishPresence() {
+    /// Where the iPad is, as presence data (PresenceData in src/lib/types.ts).
+    private func presenceData() -> [String: JSONValue]? {
         // "Where the iPad is" (the chat's This section, the web's follow mode): not the phone's reader.
-        guard !context.readOnly, let (sectionId, offsetY) = currentSection() else { return }
-        lastPresence = .now
-        let db = context.database
-        var data: [String: JSONValue] = ["device": .string(db.device), "deviceKind": .string("ipad"), "sectionId": .string(sectionId),
+        guard !context.readOnly, let (sectionId, offsetY) = currentSection() else { return nil }
+        var data: [String: JSONValue] = ["device": .string(context.database.device), "deviceKind": .string("ipad"), "sectionId": .string(sectionId),
                                          "offsetY": .int(Int64(offsetY.rounded())), "at": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]
         if let view = screenView() { data["view"] = view.json }
+        return data
+    }
+
+    /// The place while scrolling, over the sync socket at most every `followMs` (src/lib/live-view.ts),
+    /// the latest one last so the Mac ends where the iPad stopped.
+    private func sendLiveView() {
+        let interval = Double(context.sync.config.followMs) / 1000
+        guard interval > 0, viewTimer == nil else { return }
+        let wait = lastViewSend + interval - ProcessInfo.processInfo.systemUptime
+        if wait <= 0 { return flushLiveView() }
+        viewTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard let self, !Task.isCancelled else { return }
+            self.viewTimer = nil
+            self.flushLiveView()
+        }
+    }
+
+    private func flushLiveView() {
+        guard var data = presenceData() else { return }
+        // Stamped on the room's clock, so the Mac can time the lag.
+        if let now = context.sync.socket?.serverNow() { data["at"] = .int(now) }
+        var frame: [String: Any] = ["t": "view", "notebookId": context.notebookId]
+        for (k, v) in data { frame[k] = v.any }
+        if context.sync.socket?.sendFrame(frame) == true { lastViewSend = ProcessInfo.processInfo.systemUptime }
+    }
+
+    private func publishPresence() {
+        guard let data = presenceData() else { return }
+        lastPresence = .now
+        let db = context.database
         let presence = Entity(id: "presence-\(db.device)", kind: .presence, notebookId: context.notebookId, parentId: "",
                               data: .object(data),
                               hlc: "", deleted: false, dirty: true)
@@ -576,7 +612,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         let ids = rows.map(\.id)
         let before = (try? context.database.writer.read { db in try Entity.filter(keys: ids).fetchAll(db) }) ?? []
         guard (try? context.database.save(rows)) != nil else { return }
-        context.sync.requestSync(reason: "section")
+        context.sync.requestEditSync(reason: "section")
         let undoManager = view.window?.undoManager
         // A row that didn't exist (a new section) is undone by deleting it.
         let restore = rows.map { row in before.first { $0.id == row.id } ?? Sections.setDeleted(row, true) }
@@ -1258,7 +1294,7 @@ extension NotebookViewController {
         view.window?.undoManager?.setActionName(name)
         guard let saved = try? context.database.save(rows) else { return }
         for v in views.values { v.mergeImages(saved) }
-        context.sync.requestSync(reason: "image")
+        context.sync.requestEditSync(reason: "image")
     }
 
     // MARK: Copy and paste

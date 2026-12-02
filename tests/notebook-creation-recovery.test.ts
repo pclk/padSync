@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { createNotebook, listNotebooks, liveSections } from "@/lib/store";
 
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 beforeEach(async () => { await db.entities.clear(); await db.events.clear(); });
 afterEach(() => vi.restoreAllMocks());
 

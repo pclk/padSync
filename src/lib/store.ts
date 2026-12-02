@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { db, deviceId } from "./db";
 import { hlcNow, hlcObserve, hlcWall } from "./hlc";
 import type { SectionChange } from "./roundtrip";
-import { requestSync } from "./sync";
+import { requestEditSync, requestSync } from "./sync";
 import { debugNow, recordSyncDebug, syncDebugEnabled } from "./sync-debug";
 import {
   SCREEN_HEIGHT,
@@ -37,7 +37,10 @@ export async function putEntities<E extends Entity>(entities: E[]): Promise<E[]>
     durationMs: debugNow() - began, count: stamped.length,
     versions: stamped.slice(0, 8).map(entity => `${entity.kind}:${entity.id}@${entity.hlc}`).join(', '),
   });
-  requestSync();
+  // New pen strokes and the iPad's position wait for the send delay, batched; anything else
+  // (erasing, lasso moves, recolouring, text, pasted images, pages) is sent after the "Erase and move" delay.
+  if (entities.every((e) => e.kind === "presence" || (e.kind === "stroke" && !e.hlc))) requestSync();
+  else requestEditSync();
   return stamped;
 }
 

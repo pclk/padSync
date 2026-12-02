@@ -477,6 +477,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         var nextKeys: [StrokeCodec.Key: [String]] = [:]
         var writes: [Entity] = []
         var drawn: String?
+        // Erased, moved, recoloured or brought back: sent after the "Erase and move" delay, not the send delay.
+        var edited = false
         let device = context.database.device
 
         for stroke in canvasView.drawing.strokes {
@@ -489,6 +491,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 if transforms[id] != stroke.transform || colors[id] != stroke.ink.color.hex, var e = entities[id] {
                     e.data = StrokeCodec.data(for: stroke, device: device)
                     writes.append(e)
+                    edited = true
                 }
                 transforms[id] = stroke.transform
                 colors[id] = stroke.ink.color.hex
@@ -497,6 +500,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 restored.deleted = false
                 restored.data = StrokeCodec.data(for: stroke, device: device)
                 writes.append(restored)
+                edited = true
                 nextKeys[key, default: []].append(restored.id)
                 transforms[restored.id] = stroke.transform
                 colors[restored.id] = stroke.ink.color.hex
@@ -515,6 +519,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 guard var e = entities[id] else { continue }
                 e.deleted = true
                 writes.append(e)
+                edited = true
                 erased[key] = e
                 transforms[id] = nil
                 colors[id] = nil
@@ -535,7 +540,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                     known[e.id] = e.hlc
                 }
             }
-            context.sync.requestSync()
+            if edited { context.sync.requestEditSync() } else { context.sync.requestSync() }
             relayout()
         } catch {
             // The canvas keeps the ink; the next change retries the whole diff from what's stored.
@@ -724,7 +729,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                          data: TextBoxes.newData(x: p.x.rounded(), y: p.y.rounded()), hlc: "", deleted: false, dirty: true)
         guard let saved = try? context.database.save([box]).first else { return }
         logText("text_create", data: ["id": .string(saved.id)])
-        context.sync.requestSync()
+        context.sync.requestEditSync()
         textboxes.append(saved)
         layoutTextboxes()
         editText(saved.id)
@@ -778,7 +783,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         guard let saved = try? context.database.save([box]).first else { return layoutTextboxes() }
         if saved.deleted { textboxes.removeAll { $0.id == saved.id } }
         else if let i = textboxes.firstIndex(where: { $0.id == saved.id }) { textboxes[i] = saved }
-        context.sync.requestSync()
+        context.sync.requestEditSync()
         layoutTextboxes()
     }
 

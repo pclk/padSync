@@ -68,6 +68,29 @@ final class SyncSocket {
     private var pongDue: Task<Void, Never>?
     private var nextId = 0
     private var pending: [String: CheckedContinuation<Data, Error>] = [:]
+    /// When each pending sync went out, to line the clock up with the room's (serverNow).
+    private var sentAt: [String: Date] = [:]
+    /// The room's clock minus this device's, from the quickest round trip (sync-socket.ts observeClock).
+    private var clockOffset: TimeInterval = 0
+    private var clockRtt: TimeInterval = .infinity
+    private var clockAt: Date?
+
+    /// This device's time on the room's clock, in ms; nil until a sync over the socket has answered.
+    func serverNow() -> Int64? {
+        guard clockAt != nil else { return nil }
+        return Int64(((Date.now.timeIntervalSince1970 + clockOffset) * 1000).rounded())
+    }
+
+    private func observeClock(id: String, now: Any?) {
+        guard let sent = sentAt.removeValue(forKey: id), let now = (now as? NSNumber)?.doubleValue else { return }
+        let received = Date.now
+        let rtt = received.timeIntervalSince(sent)
+        if rtt <= clockRtt || received.timeIntervalSince(clockAt ?? .distantPast) > 600 {
+            clockOffset = now / 1000 - (sent.timeIntervalSince1970 + received.timeIntervalSince1970) / 2
+            clockRtt = rtt
+            clockAt = received
+        }
+    }
 
     init(makeConnection: @escaping () -> RoomConnection = { URLSessionRoomConnection() },
          makeRequest: @escaping () async -> URLRequest? = { await Server.syncSocketRequest() }) {
@@ -137,6 +160,7 @@ final class SyncSocket {
         } else if kind == "config", let config = msg["config"], let body = try? JSONSerialization.data(withJSONObject: config) {
             onConfig(body)
         } else if kind == "sync", let id = msg["id"] as? String, let waiter = pending.removeValue(forKey: id) {
+            observeClock(id: id, now: msg["now"])
             if let code = (msg["status"] as? NSNumber)?.intValue, code >= 400 {
                 waiter.resume(throwing: Refused(status: code))
             } else {
@@ -178,6 +202,7 @@ final class SyncSocket {
         old?.close()
         for (_, waiter) in pending { waiter.resume(throwing: Dropped()) }
         pending = [:]
+        sentAt = [:]
         publish(next)
     }
 
@@ -225,6 +250,7 @@ final class SyncSocket {
         defer { timeout.cancel() }
         return try await withCheckedThrowingContinuation { (waiter: CheckedContinuation<Data, Error>) in
             pending[id] = waiter
+            sentAt[id] = .now
             connection.send(text)
         }
     }

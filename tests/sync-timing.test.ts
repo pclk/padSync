@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FAST_SYNC_CONFIG, replaySyncRequests } from '@/lib/sync-policy';
 // These cover HTTP polling: the socket never carries a request, and the test says when it is live.
 const realtime = vi.hoisted(() => ({ status: undefined as ((status: 'live' | 'fallback' | 'disabled') => void) | undefined }));
-vi.mock('@/lib/sync-socket', () => ({ onRoomFrame: () => () => {}, sendRoomFrame: () => false, SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onStatus: (s: 'live' | 'fallback' | 'disabled') => void }) => {
+vi.mock('@/lib/sync-socket', () => ({ clockKnown: () => false, serverNow: () => Date.now(), onRoomFrame: () => () => {}, sendRoomFrame: () => false, SocketSyncError: class extends Error { status = 0; }, startSyncSocket: (h: { onStatus: (s: 'live' | 'fallback' | 'disabled') => void }) => {
  realtime.status = h.onStatus; h.onStatus('disabled'); return { request: () => null, ready: async () => {}, stop: () => {} };
 } }));
 let sync: typeof import('@/lib/sync');
