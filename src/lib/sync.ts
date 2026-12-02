@@ -257,7 +257,7 @@ async function runSync(context = { trigger: "manual", queueMs: 0, timerLateMs: 0
   try {
     let more = true;
     while (more && current === generation) {
-      more = (await snapshotOnce()) ?? (await syncOnce(context));
+      more = (await snapshotOnce(current)) ?? (await syncOnce(context, current));
       context = { trigger: "pagination / backlog", queueMs: 0, timerLateMs: 0 };
     }
   } catch (error) {
@@ -291,7 +291,14 @@ async function runSync(context = { trigger: "manual", queueMs: 0, timerLateMs: 0
 }
 
 /** One push+pull round trip; true when there is more to do. Exported for tests. */
-export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerLateMs: 0 }): Promise<boolean> {
+/**
+ * `gen`: the engine's generation the round belongs to (runSync passes it). A round whose engine was
+ * stopped meanwhile (stopSync: signing out, leaving guest mode) sends nothing; its rows stay dirty
+ * for the next start.
+ */
+const stoppedSince = (gen: number | undefined) => gen !== undefined && gen !== generation;
+
+export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerLateMs: 0 }, gen?: number): Promise<boolean> {
   const trace = beginSyncDebugRequest(context.trigger, context.queueMs, context.timerLateMs);
   const began = debugNow();
   let phaseStart = began;
@@ -321,6 +328,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     let body: { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean; head?: number } | undefined;
     // On start or wake the socket is usually a moment from open; a sync over it costs no function call.
     await socket?.ready(SOCKET_WAIT_MS);
+    if (stoppedSince(gen)) return false;
     const overSocket = socket?.request(request);
     if (overSocket) {
       phaseStart = debugNow();
@@ -334,6 +342,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
       }
     }
     if (!body) {
+      if (stoppedSince(gen)) return false;
       let res: Response;
       try {
         phaseStart = debugNow();
@@ -448,9 +457,10 @@ async function snapshotProgress(): Promise<SnapshotProgress | null> {
 
 /** One snapshot reply, applied; true when there's more to do. Null when no snapshot is under way.
  *  Exported for tests. */
-export async function snapshotOnce(): Promise<boolean | null> {
+export async function snapshotOnce(gen?: number): Promise<boolean | null> {
   const progress = await snapshotProgress();
   if (!progress) return null;
+  if (stoppedSince(gen)) return false;
   if (!navigator.onLine) {
     setStatus("offline");
     return false;

@@ -7,12 +7,13 @@ import type { Entity } from "@/lib/types";
 const sock = vi.hoisted(() => ({
   handlers: undefined as undefined | { onRows: (m: unknown) => void; onStatus: (s: string) => void },
   reply: vi.fn(),
+  ready: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/sync-socket", () => ({
   onRoomFrame: () => () => {},
   sendRoomFrame: () => false,
   SocketSyncError: class extends Error { constructor(readonly status: number, m: string) { super(m); } },
-  startSyncSocket: (h: typeof sock.handlers) => { sock.handlers = h; return { request: (body: unknown) => sock.reply(body), ready: async () => {}, stop: () => {} }; },
+  startSyncSocket: (h: typeof sock.handlers) => { sock.handlers = h; return { request: (body: unknown) => sock.reply(body), ready: () => sock.ready(), stop: () => {} }; },
 }));
 
 let sync: typeof import("@/lib/sync");
@@ -32,6 +33,8 @@ beforeEach(async () => {
   await db.db.entities.clear();
   await db.setMeta("cursor", 10);
   sock.reply.mockReset();
+  sock.ready.mockReset();
+  sock.ready.mockImplementation(async () => {});
   sync.startSync();
   sync.stopSync();
 });
@@ -113,4 +116,19 @@ it("does not resend over HTTP a batch the room refused", async () => {
   expect(fetchMock.mock.calls.filter(c => c[0] === "/api/sync")).toHaveLength(0);
   expect(sync.getSyncState().status).toBe("error");
   sync.stopSync();
+});
+
+it("sends nothing from a round whose engine was stopped meanwhile", async () => {
+  await db.db.entities.put({ ...row("mine", "010"), dirty: 1 });
+  let release!: () => void;
+  sock.ready.mockReturnValue(new Promise<void>(r => { release = r; }));
+  sync.startSync();
+  await vi.waitFor(() => expect(sock.ready).toHaveBeenCalled());
+  // Signed out (or the tab moved on) while the round waited for the socket.
+  sync.stopSync();
+  release();
+  await new Promise(r => setTimeout(r, 20));
+  expect(sock.reply).not.toHaveBeenCalled();
+  expect(fetchMock.mock.calls.filter(c => c[0] === "/api/sync")).toHaveLength(0);
+  expect((await db.db.entities.get("mine"))?.dirty).toBe(1);
 });
