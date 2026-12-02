@@ -9,7 +9,7 @@ import { courseNotebooks, courseSources, orphans, removeSource, saveScan } from 
 import { createFolder, liveSections, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SectionEntity, StrokeData } from "@/lib/types";
 
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
 // The pipeline's results in padSync (src/lib/pipeline.ts): pages into notebooks matched by
 // concept, ink kept, sources marked; the concept tree approved here.

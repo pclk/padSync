@@ -6,7 +6,7 @@ import { courseSources, orphans, reconcile, removeSource, restoreOrphan, saveSca
 import { createFolder, createNotebook, liveSections, newEntity, putEntities } from "@/lib/store";
 import type { SectionEntity, SourceEntity, StrokeData } from "@/lib/types";
 
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
 // Sources (src/lib/sources.ts): what a scan from the Mac changes, where a source was used, and
 // removing one without losing ink.

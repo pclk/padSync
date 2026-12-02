@@ -10,7 +10,7 @@ import {
 import { priorities } from "@/lib/priority";
 import type { FolderEntity, NotebookEntity } from "@/lib/types";
 
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
 // The study record (src/lib/study.ts): what you said about each concept, read by the Mac after a
 // conversation goes quiet, and given back to the AI with every turn.

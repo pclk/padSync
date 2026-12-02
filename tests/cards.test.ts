@@ -22,7 +22,7 @@ import { db } from "@/lib/db";
 import { lastEditedTimes, createNotebook } from "@/lib/store";
 import type { CardStateEntity } from "@/lib/types";
 
-vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
 // Mini ACS (src/lib/cards.ts): cloze prompts, the review queue, FSRS answers and their logs, and
 // the AI's out/cards.json changes.
