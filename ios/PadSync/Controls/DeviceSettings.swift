@@ -256,6 +256,17 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
         ChatPrompt(id: "ask", label: "Ask…", text: "About this page: ", send: false, voice: false, context: .chat, icon: "message"),
     ]
 
+    /// A book in reading mode has these instead (READING_PROMPTS in src/lib/reading.ts).
+    static let reading: [ChatPrompt] = [
+        ChatPrompt(id: "r-explain", label: "Explain", text: "Explain this passage in plain modern English: what's happening, and anything a reader could miss (irony, allusions, period details, what's left unsaid).", send: true, voice: false, context: .chat, icon: "help"),
+        ChatPrompt(id: "r-craft", label: "Why it works", text: "Why does this writing work? Break down the craft (word choice, rhythm, contrast, setup and payoff), then give me one sentence of my own, about everyday life, built the same way.", send: true, voice: false, context: .chat, icon: "sparkles"),
+        ChatPrompt(id: "r-today", label: "Say it today", text: "How would a sharp, articulate person say this in conversation today? Give me three versions, from casual to polished, and say when each fits.", send: true, voice: false, context: .chat, icon: "message"),
+        ChatPrompt(id: "r-words", label: "Words", text: "Pick out the words and phrases here worth adding to my vocabulary. For each: what it means here, and a natural modern sentence using it.", send: true, voice: false, context: .chat, icon: "search"),
+        ChatPrompt(id: "r-retell", label: "Retell (voice)", text: "Voice retell drill: in this recording I explain this passage in my own words, as if telling a friend over dinner. Coach me: was it clear, vivid and well paced? Quote my filler words and flat phrasing, give me a tighter version of what I said, and one thing to try next time.", send: true, voice: true, context: .chat, icon: "mic"),
+        ChatPrompt(id: "r-discuss", label: "Discuss…", text: "About this passage: ", send: false, voice: false, context: .chat, icon: "bulb"),
+        ChatPrompt(id: "r-recap", label: "Recap so far", text: "Recap the story so far, up to where I am, in a few short paragraphs, and remind me who the main people are. Nothing past my place.", send: true, voice: false, context: .notebook, icon: "list"),
+    ]
+
     /// Stored prompts made whole, as `normalizePrompts`: bad entries dropped, missing fields filled.
     static func normalize(_ json: JSONValue?) -> [ChatPrompt] {
         guard let list = json?.array else { return defaults }

@@ -15,13 +15,14 @@ import { legacyOverrides } from "@/ink/pen-feel";
 import { emitActivity } from "@/lib/activity";
 import { db, deviceId, deviceKind } from "@/lib/db";
 import { useLayoutMode, useStoredState } from "@/lib/hooks";
-import { addTextBox, insertSectionAfter, liveSections, logEvent, putEntities } from "@/lib/store";
+import { addTextBox, insertSectionAfter, liveSections, logEvent, putEntities, updateData } from "@/lib/store";
+import { advanceReached, READ_DWELL_MS, READING_PROMPTS } from "@/lib/reading";
 import { packPages, questionColumn, runOf, type ColumnItem, type PackPage } from "@/lib/pack";
 import { readPosition, writePosition } from "@/lib/position";
 import { registerDebugProbe } from "@/lib/sync-debug";
 import { renderFlag } from "@/lib/render-flags";
 import { RAIL_INSET, SIDEBAR_W, TOOLBAR_H, columnLayout, fitZoom, gutterFor, overlayInsets, pinchPlacement, toolbarVariant, verticalPadding, type PinchPlacement, type PinchStart } from "@/lib/notebook-viewport";
-import { PAGE_WIDTH, type NotebookEntity, type PresenceData, type PresenceEntity, type SectionEntity } from "@/lib/types";
+import { PAGE_WIDTH, type NotebookData, type NotebookEntity, type PresenceData, type PresenceEntity, type SectionEntity } from "@/lib/types";
 import { SectionView } from "./SectionView";
 import { SidePanel } from "./SidePanel";
 import { Toolbar } from "./Toolbar";
@@ -127,6 +128,18 @@ function Editor({ notebookId }: { notebookId: string }) {
   const [dragging, setDragging] = useState<Set<string> | null>(null);
   const [editingText, setEditingText] = useState<string | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
+
+  // A book remembers the furthest place read, so the reading AI knows where the spoilers start.
+  // A page counts once it has stayed on screen a while, so scrolling past it doesn't.
+  const reading = notebook?.data.reading;
+  const readIndex = sections && currentId ? sections.findIndex((s) => s.id === currentId) : -1;
+  useEffect(() => {
+    if (!reading || readIndex < 0 || advanceReached(reading, readIndex) === null) return;
+    const timer = setTimeout(() => {
+      void updateData<NotebookData>(notebookId, (d) => (d.reading && advanceReached(d.reading, readIndex) !== null ? { ...d, reading: { ...d.reading, reached: readIndex } } : d));
+    }, READ_DWELL_MS);
+    return () => clearTimeout(timer);
+  }, [reading, readIndex, notebookId]);
 
   // Annotation packs: the PDF's page map (lib/pack.ts) says which pages are questions. "Questions only" collapses each
   // run of other pages into one bar; tapping a bar, or jumping to a page in it, opens that run.
@@ -371,7 +384,9 @@ function Editor({ notebookId }: { notebookId: string }) {
   }, [lasso.shape, note]);
 
   // --- the prompt menu: ready-made chat prompts in a circle, from the toolbar or a gesture ----
-  const prompts = usePrompts();
+  const studyPrompts = usePrompts();
+  // A book in reading mode has the reading prompts instead (src/lib/reading.ts).
+  const prompts = notebook?.data.reading?.companion ? READING_PROMPTS : studyPrompts;
   const [promptFan, setPromptFanState] = useState<FanState | null>(null);
   // Touch handlers read the fan before React has re-rendered it.
   const promptFanRef = useRef<FanState | null>(null);
@@ -1259,6 +1274,7 @@ function Editor({ notebookId }: { notebookId: string }) {
           mode={!isIpad && layout.mode === "chat" ? "chat" : "drawing"}
           width={panelWidth}
           notebookTitle={notebook.data.title}
+          reading={notebook.data.reading}
           selection={selection}
           sections={sections}
           current={current}

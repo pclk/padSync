@@ -10,7 +10,8 @@ import {
 } from "react";
 import { sectionSource } from "@/lib/export";
 import type { Selection } from "@/ink/controller";
-import type { PresenceEntity, SectionEntity } from "@/lib/types";
+import type { PresenceEntity, ReadingData, SectionEntity } from "@/lib/types";
+import { companionOf, readingContext } from "@/lib/reading";
 import { addRenders, cropSelection, gatherSections } from "@/lib/ask-bundle";
 import {
   buildBundle,
@@ -67,6 +68,8 @@ export interface ContextProps {
   /** Sent instead of the notebook picker's context, with `chip` in its place (the card view), and
    *  the empty chat's line and suggestions for that view. */
   source?: { chip: ReactNode; prepare: ContextHandle["prepare"]; intro?: { text: string; suggestions: string[] } };
+  /** A book: in reading mode nothing past the furthest place read is sent (src/lib/reading.ts). */
+  reading?: ReadingData | null;
 }
 /** The sections a message sends, and (for the iPad's screen) the part of each it shows. */
 export interface ContextTarget {
@@ -132,20 +135,22 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
     const ctxFor = (sc: Scope): ContextOptions => {
       const view = sc === "section" && span === "viewport" ? screen() : null;
       const sectionIds = sc === "section" ? spanSectionIds(p.sections, focusedId, span, view) : ids;
+      const companion = companionOf({ reading: p.reading ?? undefined });
       return {
         ...options,
         scope: sc === "selection" ? "selection" : sc === "notebook" ? "all" : "sections",
         sectionIds,
         view: sc === "section" ? viewFor(span, view, sectionIds) : null,
+        ...(companion ? { reading: readingContext(p.notebookTitle, companion, p.sections, p.sections.findIndex((x) => x.id === focusedId)) } : {}),
       };
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    const ctx: ContextOptions = useMemo(() => ctxFor(scope), [options, scope, focusedId, ids, span, p.ipad, p.sections]);
+    const ctx: ContextOptions = useMemo(() => ctxFor(scope), [options, scope, focusedId, ids, span, p.ipad, p.sections, p.reading, p.notebookTitle]);
     // Marked on the pages: a selection shows as its own lasso box, and this screen's own view
     // is already what is in front of you, so only the iPad's screen is marked part by part.
     const target = useMemo((): ContextTarget | null => {
       if (scope === "none" || scope === "selection") return null;
-      if (scope === "notebook") return { sectionIds: p.sections.map((x) => x.id), view: null };
+      if (scope === "notebook") return { sectionIds: p.sections.slice(0, ctx.reading ? ctx.reading.reached + 1 : undefined).map((x) => x.id), view: null };
       return { sectionIds: ctx.sectionIds ?? [], view: focused.fromIpad ? (ctx.view ?? null) : null };
     }, [scope, ctx, p.sections, focused.fromIpad]);
     const { onTarget, visible } = p;

@@ -46,6 +46,12 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     /// The reader's Cards button: this notebook's cards (the web's /cards?notebook=<id>).
     var onCards: () -> Void = {}
     var notebookTitle: () -> String = { "" }
+    /// The notebook's `reading` (src/lib/reading.ts): a book whose AI may be in reading mode.
+    var notebookReading: () -> JSONValue? = { nil }
+    /// The prompt menu: the reading prompts for a book in reading mode, else the iPad's own.
+    private var prompts: [ChatPrompt] {
+        notebookReading()?["companion"]?.bool == true ? ChatPrompt.reading : settings.settings.prompts
+    }
     private(set) var overlay: ControlsOverlay!
     let watcher = TouchWatcher()
     private let settings = DeviceSettingsStore.shared
@@ -743,7 +749,7 @@ extension NotebookViewController {
             redo: { [unowned self] in self.redoTap() },
             canUndo: { [unowned self] in self.view.window?.undoManager?.canUndo ?? false },
             canRedo: { [unowned self] in self.view.window?.undoManager?.canRedo ?? false },
-            prompts: { [unowned self] in self.settings.settings.prompts },
+            prompts: { [unowned self] in self.prompts },
             sendPrompt: { [unowned self] in self.sendPrompt($0, fromSelection: false) },
             close: { [unowned self] in self.onClose() },
             syncStatus: { [unowned self] in self.syncLabel },
@@ -1140,7 +1146,7 @@ extension NotebookViewController {
 
     private func lassoPromptFan(sticky: Bool) -> FanState? {
         guard let circle = overlay.lassoCircle else { return nil }
-        let prompts = settings.settings.prompts
+        let prompts = self.prompts
         guard !prompts.isEmpty else {
             note("No prompts: add some in the web app's toolbar settings → Prompts", seconds: 2)
             return nil
@@ -1720,7 +1726,7 @@ extension NotebookViewController {
     // MARK: Prompts
 
     private func pickPrompt(_ id: String, fromSelection: Bool) {
-        guard var p = settings.settings.prompts.first(where: { $0.id == id }) else { return }
+        guard var p = prompts.first(where: { $0.id == id }) else { return }
         // From the lasso, "as set in the chat" means the selection (LassoCircle's onPrompt).
         if fromSelection && p.context == .chat { p.context = .selection }
         sendPrompt(p, fromSelection: fromSelection)
@@ -1775,7 +1781,7 @@ extension NotebookViewController {
                                   currentSectionId: currentSection()?.id, database: context.database,
                                   render: { [weak self] s, i, scale in await self?.renderSection(s, index: i, scale: scale) },
                                   handwriting: { [weak self] scope in await self?.handwritingNote(scope) },
-                                  span: settings.settings.sectionSpan, view: screenView())
+                                  span: settings.settings.sectionSpan, view: screenView(), reading: notebookReading())
         note("Sending: \(p.label)…", seconds: 30)
         Task {
             do {

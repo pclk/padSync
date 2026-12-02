@@ -128,7 +128,7 @@ export const SectionView = memo(function SectionView(p: Props) {
           </div>
         </>
       ) : (
-        <div ref={contentRef} className="section-content absolute top-0 px-14 pt-8 pb-6" style={{ left: margin?.side === "left" ? marginPx : 0, right: margin && margin.side !== "left" ? marginPx : 0 }}>
+        <div ref={contentRef} className={`section-content absolute top-0 px-14 pt-8 pb-6${section.data.chapter ? " book-prose" : ""}`} style={{ left: margin?.side === "left" ? marginPx : 0, right: margin && margin.side !== "left" ? marginPx : 0 }}>
           {!section.data.pdf && <SectionHeader section={section} index={p.index} />}
           <Blocks blocks={section.data.blocks} />
         </div>

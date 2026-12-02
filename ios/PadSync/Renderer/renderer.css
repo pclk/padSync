@@ -701,9 +701,6 @@ code.hljs {
   .pb-2 {
     padding-bottom: calc(var(--spacing) * 2);
   }
-  .pb-6 {
-    padding-bottom: calc(var(--spacing) * 6);
-  }
   .pl-3 {
     padding-left: calc(var(--spacing) * 3);
   }
@@ -1129,6 +1126,28 @@ input, textarea, pre, .prose-pad {
 }
 .prose-pad h3 {
   font-size: 1.1em;
+}
+.book-prose .prose-pad {
+  font-family: "Iowan Old Style", Palatino, Georgia, serif;
+  font-size: 22px;
+  line-height: 1.65;
+}
+.book-prose .prose-pad p {
+  margin: 0 0 0.8em;
+}
+.book-prose .prose-pad h2, .book-prose .prose-pad h3 {
+  margin: 1.4em 0 1em;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+.book-prose .prose-pad blockquote {
+  margin: 0.8em 2em;
+  font-style: italic;
+}
+.book-prose .prose-pad hr {
+  width: 6em;
+  margin: 1.6em auto;
+  border-color: var(--color-slate-300, #cbd5e1);
 }
 .prose-pad code {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
@@ -1775,6 +1794,20 @@ input, textarea, pre, .prose-pad {
 }
 .chat-prose.chat-thinking-text :where(strong) {
   color: inherit;
+}
+.card-cloze {
+  border-radius: 0.3em;
+  padding: 0 0.25em;
+  background: var(--color-brand-50);
+  color: var(--color-brand-700);
+  font-weight: 600;
+}
+.card-cloze.revealed {
+  background: var(--color-brand-100);
+}
+.card-text svg {
+  max-width: 100%;
+  height: auto;
 }
 @property --tw-space-y-reverse {
   syntax: "*";

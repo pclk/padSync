@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { cachedPdfRaster, pdfRaster } from '@/lib/pdf';
-import type { PdfPage } from '@/lib/pdf-meta';
+import { pdfWidth, type PdfPage } from '@/lib/pdf-meta';
 import { renderFlag } from '@/lib/render-flags';
 /**
  * Device pixels per page pixel for the raster: what the zoom shows on screen, rounded up to a
@@ -60,9 +60,10 @@ export function PdfBackground({ page, zoom }: { page: PdfPage; zoom: number }) {
     return () => abort.abort();
   }, [page, settled, near]);
   useEffect(() => () => URL.revokeObjectURL(shown.current), []);
-  return <div ref={ref} className="pointer-events-none absolute left-0 top-0" style={{ width: 1376, height: page.height }} data-pdf-background>
+  const width = pdfWidth(page);
+  return <div ref={ref} className="pointer-events-none absolute left-0 top-0" style={{ width, height: page.height }} data-pdf-background>
     {/* PDF rasters are local blob URLs, generated only near the viewport. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    {url ? <img src={url} alt={`${page.name}, page ${page.page}`} width={1376} height={page.height} decoding="sync" /> : <p role="status" className="p-6 text-slate-500">{error || `PDF page ${page.page} · loading when visible`}</p>}
+    {url ? <img src={url} alt={`${page.name}, page ${page.page}`} width={width} height={page.height} decoding="sync" /> : <p role="status" className="p-6 text-slate-500">{error || `PDF page ${page.page} · loading when visible`}</p>}
   </div>;
 }

@@ -1,6 +1,5 @@
 import { db, getMeta, setMeta } from './db';
-import { PAGE_WIDTH } from './types';
-import { pdfSignature, type PdfPage } from './pdf-meta';
+import { pdfSignature, pdfWidth, type PdfPage } from './pdf-meta';
 import { registerDebugProbe } from './sync-debug';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 let engine: Promise<typeof import('pdfjs-dist')> | undefined;
@@ -51,8 +50,8 @@ export async function openPdf(id: string) {
 // iOS Safari refuses canvases above ~16.7 MP; stay under it even for tall pages.
 const MAX_RASTER_PIXELS = 16_000_000;
 /** Device pixels per CSS pixel for a page: the screen's density (≤ 2), in quarter steps so the cache stays small. */
-export function rasterScale(page: Pick<PdfPage, 'height'>, density = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) {
-  const fit = Math.sqrt(MAX_RASTER_PIXELS / (PAGE_WIDTH * page.height));
+export function rasterScale(page: Pick<PdfPage, 'height' | 'width'>, density = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) {
+  const fit = Math.sqrt(MAX_RASTER_PIXELS / (pdfWidth(page) * page.height));
   return Math.max(0.25, Math.floor(Math.min(density, 2, fit) * 4) / 4);
 }
 // An LRU of compressed rasters, shared by the viewport and exports, kept to a byte budget rather
@@ -92,7 +91,7 @@ export function pdfRaster(page: PdfPage, density?: number, signal?: AbortSignal)
     const existing = renders.get(key); if (existing) return existing;
     signal?.throwIfAborted();
     const doc = await openPdf(page.documentId), p = await doc.getPage(page.page);
-    const viewport = p.getViewport({ scale: scale * PAGE_WIDTH / p.getViewport({ scale: 1 }).width });
+    const viewport = p.getViewport({ scale: scale * pdfWidth(page) / p.getViewport({ scale: 1 }).width });
     const canvas = document.createElement('canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
     try {
       await p.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;

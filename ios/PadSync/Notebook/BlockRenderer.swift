@@ -41,7 +41,7 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
     /// Whether the section has anything for the renderer: a header or blocks (PDF pages have neither).
     static func hasContent(_ section: Entity) -> Bool {
         let d = section.data
-        if d["pdf"] != nil { return !(d["blocks"]?.array?.isEmpty ?? true) }
+        if d["pdf"] != nil { return !(d["blocks"]?.array?.isEmpty ?? true) || d["margin"] != nil }
         if d["html"] != nil { return true } // a padSync HTML page (src/lib/html-page.ts)
         let header = ["title", "marks", "timeLimitMinutes", "kind"].contains { d[$0] != nil && d[$0] != .null }
             || !(d["objectives"]?.array?.isEmpty ?? true) || !(d["sources"]?.array?.isEmpty ?? true)

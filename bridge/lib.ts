@@ -373,6 +373,7 @@ export function attachedImages(files: JobDir["files"]): string[] {
 
 const FILE_ROLES: [RegExp, string][] = [
   [/^README\.md$/, "what each file is and how to return changes; read it first"],
+  [/^reading\.md$/, "the book I'm reading, where I am in it (no spoilers past it), and how to help"],
   [/^notebook\.md$/, "the chosen sections: printed content, my typed notes, and possibly reference solutions I have NOT seen"],
   [/^notebook\.json$/, "the same sections in padSync's format, with ids"],
   [/^selection\.md$/, "the part of the notebook I selected"],
@@ -429,8 +430,12 @@ export function buildBundlePrompt(question: string, d: Pick<JobDir, "dir" | "fil
   });
   const edits = options.allowEdits && d.out;
   if (options.dialogue) return dialoguePrompt(question, list, d.dir, attached.size + included.size > 0, inline);
+  // A book in reading mode (src/lib/reading.ts): reading.md sets the role instead.
+  const reading = (d.files ?? []).some((f) => f.path === "reading.md");
   return [
-    "You are helping me (a university student) with work from my iPad notebook in padSync.",
+    reading
+      ? "You are my reading companion in padSync: I'm reading a book on my iPad and writing notes beside it. `reading.md` says where I am and how to help; follow it, above all about spoilers."
+      : "You are helping me (a university student) with work from my iPad notebook in padSync.",
     `The material is in files in your working directory \`${d.dir}\`:\n${list.join("\n")}\n` +
       (attached.size || included.size
         ? "The files marked as attached or included are already in this message: answer from them directly, without opening them again. Use your file tools only for the others, and only if you need them."

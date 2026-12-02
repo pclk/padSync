@@ -37,6 +37,18 @@ export interface NotebookData {
   folderId?: string;
   /** A generated page's meta padsync-doc ("cs1231s/w05/reference"): the pipeline updates this notebook when it renders that page again. */
   doc?: string;
+  /** A book read in padSync (an EPUB, or a PDF imported for reading); see src/lib/reading.ts. */
+  reading?: ReadingData;
+}
+
+export interface ReadingData {
+  format: "epub" | "pdf";
+  author?: string;
+  /** The AI acts as a reading companion: reading prompts, spoiler-safe context. Off: as any notebook. */
+  companion: boolean;
+  /** The furthest section reached (its index in notebook order). With `companion`, the AI is not
+   *  shown, and is asked not to reveal, anything past it. */
+  reached?: number;
 }
 
 /** A library folder. Folders nest through folderId, like notebooks; notebookId is the folder's own id. */
@@ -127,6 +139,9 @@ export interface SectionData {
   /** Emptied when a source it was made from was removed (src/lib/sources.ts): hidden from the
    *  notebook, kept with its ink in the course's orphan tray until put back. */
   orphaned?: { sourceId: string; sourceName: string; at: number };
+  /** Book prose (EPUB import): the chapter this section is part of, and which part of it (from 0). */
+  chapter?: string;
+  part?: number;
   minHeight: number;
   createdAt: number;
 }

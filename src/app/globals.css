@@ -339,6 +339,32 @@ pre,
 .prose-pad h3 {
   font-size: 1.1em;
 }
+
+/* Book prose (EPUB import), set for reading. The same face on the Mac and in the iPad app's
+   renderer (globals.css is built into it), so ink beside a line stays beside it. */
+.book-prose .prose-pad {
+  font-family: "Iowan Old Style", Palatino, Georgia, serif;
+  font-size: 22px;
+  line-height: 1.65;
+}
+.book-prose .prose-pad p {
+  margin: 0 0 0.8em;
+}
+.book-prose .prose-pad h2,
+.book-prose .prose-pad h3 {
+  margin: 1.4em 0 1em;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+.book-prose .prose-pad blockquote {
+  margin: 0.8em 2em;
+  font-style: italic;
+}
+.book-prose .prose-pad hr {
+  width: 6em;
+  margin: 1.6em auto;
+  border-color: var(--color-slate-300, #cbd5e1);
+}
 .prose-pad code {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 0.88em;

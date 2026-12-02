@@ -15,7 +15,7 @@ import {
   swapSectionOrder,
 } from "@/lib/store";
 import type { Selection } from "@/ink/controller";
-import type { PresenceEntity, SectionEntity } from "@/lib/types";
+import type { PresenceEntity, ReadingData, SectionEntity } from "@/lib/types";
 import { EarlierQuestions } from "./AskPanel";
 import { useContainScroll } from "./contain-scroll";
 import { ChatPanel } from "./chat/ChatPanel";
@@ -23,6 +23,7 @@ import type { ContextTarget } from "./chat/ContextPicker";
 import { LecturePanel } from "./lecture/LecturePanel";
 import { Icon, type IconName } from "./Icons";
 import { MaterialPanel } from "./MaterialPanel";
+import { ReadingBar } from "./ReadingBar";
 import type { PackPage } from "@/lib/pack";
 import type { PanelMode } from "@/lib/chat-types";
 import { PROMPT_EVENT } from "@/lib/prompts";
@@ -44,6 +45,8 @@ interface Props {
   packMap?: Map<string, PackPage>;
   /** What the chat would send, for the notebook to mark (ContextPicker). */
   onTarget?: (t: ContextTarget | null) => void;
+  /** A book's reading settings (ContextPicker). */
+  reading?: ReadingData | null;
 }
 
 function fmt(ms: number) {
@@ -144,6 +147,7 @@ export function SidePanel(p: Props) {
           </button>
         ))}
       </div>
+      {tab === "chat" && <ReadingBar notebookId={p.notebookId} reading={p.reading} sections={p.sections} index={idx} />}
       <div className={tab === "chat" ? "flex min-h-0 flex-1" : "hidden"}>
         <ChatPanel {...p} mode={p.mode ?? "drawing"} visible={tab === "chat"} />
       </div>

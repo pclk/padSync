@@ -5,9 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import { pdfLecternLinks, type LecternLink } from "@/lib/lectern";
 import { pdfPack, resolveRef, type Pack, type PackPage, type PackRef, type PackRefKind, type ResolvedRef } from "@/lib/pack";
 import { pdfRaster } from "@/lib/pdf";
-import type { PdfPage } from "@/lib/pdf-meta";
+import { pdfWidth, type PdfPage } from "@/lib/pdf-meta";
 import { writePosition } from "@/lib/position";
-import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
+import type { SectionEntity } from "@/lib/types";
 import { Icon } from "./Icons";
 
 const GROUPS: { kind: PackRefKind; title: string }[] = [
@@ -210,7 +210,7 @@ function PagePreview({ pdf }: { pdf: PdfPage }) {
     };
   }, [pdf]);
   return (
-    <div className="relative w-full overflow-hidden rounded-md bg-white ring-1 ring-slate-200" style={{ aspectRatio: `${PAGE_WIDTH / 2} / ${pdf.height}` }}>
+    <div className="relative w-full overflow-hidden rounded-md bg-white ring-1 ring-slate-200" style={{ aspectRatio: `${pdfWidth(pdf) / 2} / ${pdf.height}` }}>
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt="" className="absolute left-0 top-0 h-full max-w-none" style={{ width: "200%" }} />

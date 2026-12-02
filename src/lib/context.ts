@@ -1,4 +1,5 @@
 import { maskAnswers, studyBlockMarkdown } from "./blocks";
+import { readingGuide, type ReadingContext } from "./reading";
 import { viewNote, type ScreenView } from "./section-span";
 import { htmlText } from "./html-page";
 import { SCHEMA_VERSION, type Block, type SectionData } from "./types";
@@ -27,6 +28,8 @@ export interface ContextOptions {
   /** What the screen shows, for a "this section" context covering the screen: noted in
    *  notebook.md, and the renders are cropped to it (src/lib/section-span.ts). */
   view?: ScreenView | null;
+  /** A book in reading mode: nothing past `reached` is sent, and reading.md says how to help. */
+  reading?: ReadingContext | null;
 }
 
 export const DEFAULT_CONTEXT: ContextOptions = {
@@ -62,6 +65,8 @@ export interface SectionInput {
   render?: Raster | null;
   /** Why there is no render, when it was left out on purpose. */
   renderNote?: string;
+  /** Has ink. A book sends renders only of the pages written on (src/lib/reading.ts). */
+  inked?: boolean;
 }
 
 export interface SelectionInput {
@@ -112,6 +117,11 @@ export function pickSections(sections: SectionInput[], o: ContextOptions, select
     picked = sections.filter((s) => ids.has(s.id));
   } else picked = sections;
   if (o.recentOnly && o.scope !== "selection") picked = picked.filter((s) => now - s.lastActivity <= RECENT_MS);
+  // A book: nothing past the furthest place read, whatever the scope.
+  if (o.reading) {
+    const ahead = new Set(sections.slice(o.reading.reached + 1).map((s) => s.id));
+    picked = picked.filter((s) => !ahead.has(s.id));
+  }
   return picked;
 }
 
@@ -184,7 +194,8 @@ export function imageTokens(r: Pick<Raster, "width" | "height">) {
 
 function sectionHeading(index: number, d: SectionData) {
   const marks = d.marks != null ? ` [${d.marks} marks]` : "";
-  return `## ${index + 1}. ${d.title?.trim() || "Untitled"}${marks}`;
+  const name = d.chapter ? `${d.chapter}${d.part ? ` (part ${d.part + 1})` : ""}` : d.title?.trim() || "Untitled";
+  return `## ${index + 1}. ${name}${marks}`;
 }
 
 function blockMarkdown(b: Block, assetRef: string | null, imagesIncluded: boolean, answers: boolean): string | null {
@@ -208,7 +219,7 @@ export function buildBundle(input: BundleInput, o: ContextOptions): Bundle {
   const picked = pickSections(input.sections, o, input.selection, input.now);
   const empty = (error: string): Bundle => ({ files: [], sectionIds: [], skipped: [], bytes: 0, tokens: 0, error });
   if (o.scope === "selection" && !hasSelection(input.selection)) return empty("Nothing is selected. Highlight text or lasso ink in a section first.");
-  if (!picked.length) return empty(o.recentOnly ? "No chosen section changed in the last 24 hours." : "No sections are chosen.");
+  if (!picked.length) return empty(o.reading ? "Everything chosen is past where you've read to." : o.recentOnly ? "No chosen section changed in the last 24 hours." : "No sections are chosen.");
 
   // Binary candidates, most important first; whatever overflows the budget is dropped from the end.
   const binaries: { file: BundleFile; tokens: number; label: string }[] = [];
@@ -226,7 +237,7 @@ export function buildBundle(input: BundleInput, o: ContextOptions): Bundle {
         }
     if (o.renders)
       for (const s of picked)
-        if (s.render) binaries.push({ file: { path: renderPath(indexOf.get(s.id)!, s.data.title), mime: "image/png", base64: s.render.base64 }, tokens: imageTokens(s.render), label: `render of section ${indexOf.get(s.id)! + 1}` });
+        if (s.render && wantsRender(s, o)) binaries.push({ file: { path: renderPath(indexOf.get(s.id)!, s.data.title), mime: "image/png", base64: s.render.base64 }, tokens: imageTokens(s.render), label: `render of section ${indexOf.get(s.id)! + 1}` });
   }
 
   const textFiles = (kept: Set<string>) => (sel ? selectionText(input, sel, o, kept, indexOf) : notebookText(input, picked, o, kept, indexOf));
@@ -248,13 +259,16 @@ export function buildBundle(input: BundleInput, o: ContextOptions): Bundle {
   }
   // A selection that is only an image must not go out as an empty shell.
   if (sel && !sel.text?.trim() && !kept.has("selection.png")) return empty(`The selected area is too large to send (over ${kb(maxBytes)}). Lasso a smaller area.`);
-  for (const s of picked) if (o.renders && !sel && !s.render) skipped.push(`render of section ${indexOf.get(s.id)! + 1} (${s.renderNote ?? "not on screen"})`);
+  for (const s of picked) if (o.renders && !sel && !s.render && wantsRender(s, o)) skipped.push(`render of section ${indexOf.get(s.id)! + 1} (${s.renderNote ?? "not on screen"})`);
 
   const files = [...textFiles(kept), ...binaries.filter((b) => kept.has(b.file.path)).map((b) => b.file)];
   const textChars = files.reduce((n, f) => n + (f.text?.length ?? 0), 0);
   const tokens = Math.ceil(textChars / 4) + binaries.filter((b) => kept.has(b.file.path)).reduce((n, b) => n + b.tokens, 0);
   return { files, sectionIds: picked.map((s) => s.id), skipped, bytes: files.reduce((n, f) => n + fileBytes(f), 0), tokens };
 }
+
+/** Whole-book context renders only the pages with ink: the rest is the book's own text. */
+const wantsRender = (s: SectionInput, o: ContextOptions) => !(o.reading && o.scope === "all" && s.inked === false);
 
 function notebookText(input: BundleInput, picked: SectionInput[], o: ContextOptions, kept: Set<string>, indexOf: Map<string, number>): BundleFile[] {
   const md: string[] = [`# ${input.title.trim() || "Untitled notebook"}`];
@@ -307,6 +321,7 @@ function notebookText(input: BundleInput, picked: SectionInput[], o: ContextOpti
   }
   return [
     { path: "README.md", mime: "text/markdown", text: readme(o, false) },
+    ...readingFile(o),
     { path: "notebook.md", mime: "text/markdown", text: md.join("\n\n") + "\n" },
     { path: "notebook.json", mime: "application/json", text: JSON.stringify(json, null, 2) + "\n" },
   ];
@@ -321,15 +336,19 @@ function selectionText(input: BundleInput, sel: SelectionInput, o: ContextOption
   if (sel.text?.trim()) md.push("## Selected text", sel.text.trim());
   return [
     { path: "README.md", mime: "text/markdown", text: readme(o, true) },
+    ...readingFile(o),
     { path: "selection.md", mime: "text/markdown", text: md.join("\n\n") + "\n" },
   ];
 }
+
+const readingFile = (o: ContextOptions): BundleFile[] => (o.reading ? [{ path: "reading.md", mime: "text/markdown", text: readingGuide(o.reading) }] : []);
 
 function readme(o: ContextOptions, selection: boolean) {
   const lines = [
     "# padSync export",
     "",
     "Files in this folder:",
+    ...(o.reading ? ["- `reading.md`: the book I'm reading, where I am in it, and how to help. Read it first."] : []),
     selection
       ? "- `selection.md`: only the part of the notebook I selected (and `selection.png`, the selected area, if present)."
       : [

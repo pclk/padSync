@@ -1,7 +1,8 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
-import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
+import { PAGE_WIDTH, type ReadingData, type SectionEntity } from "@/lib/types";
+import { companionOf, readingContext } from "@/lib/reading";
 import { DEFAULT_CONTEXT, buildBundle, type BundleInput, type ContextOptions } from "@/lib/context";
 import { readView } from "@/lib/section-span";
 
@@ -26,7 +27,7 @@ function Section({ section, index }: { section: SectionEntity; index: number }) 
   return (
     <section className="paper relative" style={{ width: PAGE_WIDTH, background: "transparent" }}>
       {margin && <MarginColumn margin={margin} width={marginPx} />}
-      <div id="content" className="section-content px-14 pt-8 pb-6" style={{ marginLeft: margin?.side === "left" ? marginPx : 0, marginRight: margin && margin.side !== "left" ? marginPx : 0 }}>
+      <div id="content" className={`section-content px-14 pt-8 pb-6${section.data.chapter ? " book-prose" : ""}`} style={{ marginLeft: margin?.side === "left" ? marginPx : 0, marginRight: margin && margin.side !== "left" ? marginPx : 0 }}>
         {!section.data.pdf && <SectionHeader section={section} index={index} />}
         <Blocks blocks={section.data.blocks ?? []} />
       </div>
@@ -57,8 +58,11 @@ Object.assign(window, { padsyncRender });
 /** The web's own Ask AI bundle builder (src/lib/context.ts), so a prompt sent from the app carries
  *  exactly the files the web would send. `scope` is a prompt's context (section, selection,
  *  notebook); renders and the selection crop come from the app. */
-function padsyncBundle(input: BundleInput, scope: "section" | "selection" | "notebook", sectionId: string, span?: { sectionIds: string[]; view: unknown }) {
+function padsyncBundle(input: BundleInput & { reading?: ReadingData }, scope: "section" | "selection" | "notebook", sectionId: string, span?: { sectionIds: string[]; view: unknown }) {
+  // A book in reading mode (src/lib/reading.ts): the app sends the notebook's reading data.
+  const companion = companionOf(input);
   const o: ContextOptions = {
+    ...(companion ? { reading: readingContext(input.title, companion, input.sections, input.sections.findIndex((s) => s.id === sectionId)) } : {}),
     ...DEFAULT_CONTEXT,
     scope: scope === "selection" ? "selection" : scope === "notebook" ? "all" : "sections",
     // A section prompt may cover a neighbour or the screen (src/lib/section-span.ts).

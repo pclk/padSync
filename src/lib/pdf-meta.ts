@@ -1,9 +1,17 @@
 import { PAGE_WIDTH, type SectionData } from './types';
 export const MAX_PDF_BYTES = 100 * 1024 * 1024;
 export const PDF_PART_BYTES = 8 * 1024 * 1024;
-export interface PdfPage { documentId: string; name: string; page: number; height: number; text: string }
-export function pdfSections(documentId: string, name: string, pages: { width: number; height: number; text: string }[]): Omit<SectionData, 'order' | 'createdAt'>[] {
+/** `width`: how wide the page shows, from the left edge (the full page width when missing); a PDF
+ *  imported for reading is narrower, with the notes margin beside it. */
+export interface PdfPage { documentId: string; name: string; page: number; height: number; width?: number; text: string }
+export const pdfWidth = (page: Pick<PdfPage, 'width'>) => page.width ?? PAGE_WIDTH;
+/** `margin`: the notes margin's share of the width, for a PDF read as a book. */
+export function pdfSections(documentId: string, name: string, pages: { width: number; height: number; text: string }[], margin?: number): Omit<SectionData, 'order' | 'createdAt'>[] {
   if (!pages.length || pages.length > 2000 || pages.some(p => !Number.isFinite(p.width) || !Number.isFinite(p.height) || p.width <= 0 || p.height <= 0 || p.height / p.width > 8)) throw new Error('Unsupported PDF page dimensions or count');
-  return pages.map((p, i) => { const height = Math.ceil(PAGE_WIDTH * p.height / p.width); return { title: String(i + 1), blocks: [], template: 'plain', minHeight: height, pdf: { documentId, name, page: i + 1, height, text: p.text } }; });
+  const width = margin ? PAGE_WIDTH - Math.round(PAGE_WIDTH * margin) : PAGE_WIDTH;
+  return pages.map((p, i) => {
+    const height = Math.ceil(width * p.height / p.width);
+    return { title: String(i + 1), blocks: [], template: 'plain', minHeight: height, pdf: { documentId, name, page: i + 1, height, ...(margin ? { width } : {}), text: p.text }, ...(margin ? { margin: { side: 'right' as const, width: margin } } : {}) };
+  });
 }
 export const pdfSignature = (bytes: Uint8Array) => bytes.length >= 5 && [37,80,68,70,45].every((b,i) => bytes[i] === b);

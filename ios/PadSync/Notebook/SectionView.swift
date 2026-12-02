@@ -294,7 +294,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let next = ceil(max(content, inkBottom + 360, textBottom + 200, imageBottom))
         let pdfHeight = CGFloat(section.data["pdf"]?["height"]?.double ?? 0)
         paper.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: next)
-        pdfView.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: pdfHeight)
+        // A PDF read as a book is narrower, with the notes margin beside it (pdfWidth in pdf-meta.ts).
+        let pdfWidth = CGFloat(section.data["pdf"]?["width"]?.double ?? Self.pageWidth)
+        pdfView.frame = CGRect(x: 0, y: 0, width: pdfWidth, height: pdfHeight)
         pdfStatus.frame = CGRect(x: 24, y: 24, width: Self.pageWidth - 48, height: 20)
         let titleSize = titleLabel.sizeThatFits(CGSize(width: Self.pageWidth - 112, height: .greatestFiniteMagnitude))
         titleLabel.frame = CGRect(x: 56, y: 32, width: Self.pageWidth - 112, height: titleSize.height)
@@ -326,7 +328,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         guard scale != renderedScale else { return }
         renderedScale = scale
         pdfTask?.cancel()
-        let size = CGSize(width: Self.pageWidth, height: pageHeight)
+        let size = CGSize(width: CGFloat(pdf["width"]?.double ?? Self.pageWidth), height: pageHeight)
         pdfTask = Task { [weak self] in
             let store = PDFStore.shared
             if self?.pdfView.image == nil, let quick = await store.cachedImage(documentId: documentId, page: Int(page), scales: [0.5, 1, 1.5, 2, 2.5, 3, 4]) {

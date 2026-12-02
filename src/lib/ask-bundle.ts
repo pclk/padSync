@@ -41,7 +41,8 @@ export async function gatherSections(sections: SectionEntity[]): Promise<Section
       for (const x of [...strokes, ...texts]) if (x.hlc > latest) latest = x.hlc;
       const lastActivity = Math.max(hlcTime(s.hlc), hlcTime(latest));
       const notes = texts.filter((t) => !t.deleted).sort((a, b) => a.data.y - b.data.y).map((t) => t.data.text);
-      return { id: s.id, data: s.data, notes, lastActivity, revision: `${s.hlc}|${latest}|${strokes.length}|${texts.length}` };
+      const inked = strokes.some((x) => !x.deleted);
+      return { id: s.id, data: s.data, notes, lastActivity, inked, revision: `${s.hlc}|${latest}|${strokes.length}|${texts.length}` };
     }),
   );
 }
@@ -49,7 +50,8 @@ export async function gatherSections(sections: SectionEntity[]): Promise<Section
 /** Adds renders for the sections the options pick (scale 2 for a single section, else 1). */
 export async function addRenders(inputs: SectionInput[], sections: SectionEntity[], o: ContextOptions, sectionEl: (id: string) => HTMLElement | undefined, selection?: SelectionInput | null) {
   if (!o.renders || o.scope === "selection") return inputs;
-  const picked = new Set(pickSections(inputs, o, selection).map((s) => s.id));
+  // A whole book renders only the pages with ink (wantsRender in context.ts).
+  const picked = new Set(pickSections(inputs, o, selection).filter((s) => !(o.reading && o.scope === "all" && s.inked === false)).map((s) => s.id));
   const scale = picked.size === 1 ? 2 : 1;
   const out: SectionInput[] = [];
   let used = 0;

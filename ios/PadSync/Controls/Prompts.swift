@@ -76,6 +76,9 @@ struct PromptSender {
     /// How much a section prompt covers, and what the screen shows for `.viewport`.
     var span: SectionSpan = .section
     var view: ScreenView?
+    /// The notebook's `reading`: in reading mode the bundle stops at the furthest place read, and a
+    /// whole-book prompt renders only the pages with ink (src/lib/reading.ts).
+    var reading: JSONValue?
     var client = ChatClient()
 
     struct Selection {
@@ -163,7 +166,11 @@ struct PromptSender {
             }
         case .notebook:
             var used = 0
+            let companion = reading?["companion"]?.bool == true
+            let reached = max(Int(reading?["reached"]?.int ?? 0), sections.firstIndex { $0.id == current } ?? 0)
             for (i, s) in sections.enumerated() {
+                // The rest is the book's own text, or past the spoiler line (not sent at all).
+                if companion && (i > reached || inputs[i]["inked"]?.bool == false) { continue }
                 if used >= Self.maxBytes {
                     inputs[i]["renderNote"] = .string("size limit")
                     continue
@@ -179,6 +186,7 @@ struct PromptSender {
             break
         }
         var input: [String: JSONValue] = ["title": .string(title), "sections": .array(inputs)]
+        if let reading { input["reading"] = reading }
         if let selection {
             input["selection"] = .object(["sectionId": .string(selection.sectionId),
                                           "crop": raster((selection.png, selection.width, selection.height))])
@@ -239,7 +247,8 @@ struct PromptSender {
                 .sorted { ($0.data["y"]?.double ?? 0) < ($1.data["y"]?.double ?? 0) }
                 .map { JSONValue.string($0.data["text"]?.string ?? "") }
             let last = max(HLC.wall(s.hlc) ?? 0, HLC.wall(latest) ?? 0)
-            return .object(["id": .string(s.id), "data": s.data, "notes": .array(notes), "lastActivity": .int(last)])
+            let inked = kids.contains { $0.kind == .stroke && !$0.deleted }
+            return .object(["id": .string(s.id), "data": s.data, "notes": .array(notes), "lastActivity": .int(last), "inked": .bool(inked)])
         }
     }
 
