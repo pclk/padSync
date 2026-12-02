@@ -38,7 +38,7 @@ interface Running {
   step: PipelineStep;
 }
 
-export function PipelinePanel({ course, sources, onError }: { course: FolderEntity; sources: SourceEntity[]; onError(e: string): void }) {
+export function PipelinePanel({ course, sources, onError, picked = [], onPicked }: { course: FolderEntity; sources: SourceEntity[]; onError(e: string): void; picked?: string[]; onPicked?(): void }) {
   const [running, setRunning] = useStoredState<Running | null>(`padsync.pipeline.job.${course.id}`, null);
   const [job, setJob] = useState<(PipelineJob & { away?: boolean }) | null>(null);
   const [proposal, setProposal] = useStoredState<{ jobId: string; result: PipelineResult } | null>(`padsync.pipeline.proposal.${course.id}`, null);
@@ -118,9 +118,15 @@ export function PipelinePanel({ course, sources, onError }: { course: FolderEnti
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("concepts")}>
           {concepts.length ? "Look for new concepts" : "Propose concepts from the syllabus"}
         </button>
-        <button className="btn btn-primary btn-sm" disabled={busy || !concepts.length || !todo.length} onClick={() => void start("process")} title={concepts.length ? undefined : "Approve the concept tree first"}>
-          <Icon name="refresh" className={busy && running?.step !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {todo.length || ""} source{todo.length === 1 ? "" : "s"}
-        </button>
+        {picked.length ? (
+          <button className="btn btn-primary btn-sm" disabled={busy || !concepts.length} onClick={() => { void start("process", { only: picked }); onPicked?.(); }} title={concepts.length ? "Process only the ticked sources" : "Approve the concept tree first"}>
+            <Icon name="refresh" className={busy && running?.step !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {picked.length} ticked
+          </button>
+        ) : (
+          <button className="btn btn-primary btn-sm" disabled={busy || !concepts.length || !todo.length} onClick={() => void start("process")} title={concepts.length ? "Tick sources below to process only those" : "Approve the concept tree first"}>
+            <Icon name="refresh" className={busy && running?.step !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {todo.length || ""} source{todo.length === 1 ? "" : "s"}
+          </button>
+        )}
       </div>
 
       {busy && (

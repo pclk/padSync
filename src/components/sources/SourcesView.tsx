@@ -62,6 +62,8 @@ export default function SourcesView() {
   const tray = useLiveQuery(() => orphans(courseId), [courseId]);
   const [filter, setFilter] = useState<SourceState | "all">("all");
   const [removing, setRemoving] = useState<SourceEntity | null>(null);
+  // Sources ticked to process on their own (a week at a time), instead of everything new.
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
 
   if (folder === undefined || !sources) return null;
@@ -91,7 +93,7 @@ export default function SourcesView() {
       {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <CourseSetup folder={folder} />}
       {code && <CodeLine folder={folder} code={code} />}
       {error && <p role="alert" className="mb-4 whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-      {code && <PipelinePanel course={folder} sources={sources} onError={setError} />}
+      {code && <PipelinePanel course={folder} sources={sources} onError={setError} picked={[...picked].filter((id) => sources.some((s) => s.id === id))} onPicked={() => setPicked(new Set())} />}
 
       {!!sources.length && (
         <div role="group" aria-label="Show" className="mb-4 flex flex-wrap gap-1.5">
@@ -123,7 +125,13 @@ export default function SourcesView() {
             </h2>
             <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
               {list.map((s) => (
-                <SourceRow key={s.id} source={s} onRemove={() => setRemoving(s)} />
+                <SourceRow
+                  key={s.id}
+                  source={s}
+                  onRemove={() => setRemoving(s)}
+                  picked={picked.has(s.id)}
+                  onPick={(on) => setPicked((old) => { const n = new Set(old); if (on) n.add(s.id); else n.delete(s.id); return n; })}
+                />
               ))}
             </ul>
           </section>
@@ -157,11 +165,12 @@ export default function SourcesView() {
   );
 }
 
-function SourceRow({ source: s, onRemove }: { source: SourceEntity; onRemove(): void }) {
+function SourceRow({ source: s, onRemove, picked, onPick }: { source: SourceEntity; onRemove(): void; picked: boolean; onPick(on: boolean): void }) {
   const [label, tone] = STATE[s.data.state];
   const dir = s.data.path.includes("/") ? s.data.path.slice(0, s.data.path.lastIndexOf("/")) : "";
   return (
     <li className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm" data-testid="source-row">
+      <input type="checkbox" aria-label={`Pick ${s.data.name} to process`} disabled={s.data.state === "deleted"} checked={picked} onChange={(e) => onPick(e.target.checked)} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium text-slate-800" title={s.data.path}>{s.data.name}</span>
         <span className="block truncate text-xs text-slate-500">
