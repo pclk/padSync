@@ -96,8 +96,8 @@ export function PipelinePanel({ course, sources, onError }: { course: FolderEnti
     }
   };
 
-  const todo = sources.filter((s) => (s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed") && s.data.class !== "video");
-  const videos = sources.filter((s) => (s.data.state === "new" || s.data.state === "changed") && s.data.class === "video").length;
+  const todo = sources.filter((s) => s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed");
+  const videos = todo.filter((s) => s.data.class === "video").length;
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
   const busy = !!running;
   const away = !!job?.away;
@@ -141,7 +141,7 @@ export function PipelinePanel({ course, sources, onError }: { course: FolderEnti
           <ConceptTree concepts={concepts} />
         )}
         {last && <p className="mt-2 text-slate-700" data-testid="pipeline-last">{last}</p>}
-        {!!videos && <p className="mt-1 text-xs text-slate-500">{videos} recording{videos === 1 ? " waits" : "s wait"} for Lectern on the Mac (the lecture-exam-prep skill); the pipeline doesn&apos;t process video yet.</p>}
+        {!!videos && <p className="mt-1 text-xs text-slate-500">{videos} of them {videos === 1 ? "is a recording" : "are recordings"}: the Mac transcribes {videos === 1 ? "it" : "them"} first (a few minutes each), then files what the lecturer says under the concepts.</p>}
         {!!concepts.length && (
           <div className="mt-2 flex flex-wrap gap-2">
             {!!deferred.length && (

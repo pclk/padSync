@@ -20,7 +20,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderOverview, renderReference, type PageUnit } from "./pages.ts";
+import { clock, renderOverview, renderReference, type PageUnit } from "./pages.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 
 // ── What padSync sends ───────────────────────────────────────────────────────────────────────
@@ -136,6 +136,9 @@ export interface Unit {
   /** A problem's solution, when the source has one: checked word for word too. */
   solution?: string;
   pastYear?: boolean;
+  /** A recording's clip: where the quote starts and ends, in seconds. */
+  t?: number;
+  tEnd?: number;
 }
 
 export interface Breakdown {
@@ -146,6 +149,8 @@ export interface Breakdown {
   /** Units the AI proposed that weren't kept, and why. */
   dropped: string[];
   at: number;
+  /** A recording: where it plays in Lectern (bridge/lectern-export.ts). */
+  lectern?: { module: string; id: string };
 }
 
 export const CONCEPT_ID_RE = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
@@ -190,7 +195,7 @@ const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.
  * Keeps the units that are really in the source: each quote must appear in its text (as normalized
  * above); concepts must be in the tree. The page is where the quote was found, not what the AI said.
  */
-export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string>): { units: Unit[]; dropped: string[] } {
+export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string>, times?: [number, number][]): { units: Unit[]; dropped: string[] } {
   const list = Array.isArray((raw as { units?: unknown })?.units) ? ((raw as { units: unknown[] }).units) : [];
   const { text, starts } = joinPages(pages);
   const units: Unit[] = [];
@@ -220,6 +225,9 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
     }
     const id = unitId(quote);
     if (seen.has(id)) continue;
+    // A recording's pages are its sentences: the clip runs from the first one's start to the last one's end.
+    const page = pageAt(starts, at);
+    const clip = times?.length ? { t: times[page - 1]?.[0] ?? 0, tEnd: times[pageAt(starts, at + normalizeText(quote).length - 1) - 1]?.[1] ?? 0 } : {};
     seen.add(id);
     const kind: UnitKind = r.kind === "problem" || r.kind === "exercise" ? r.kind : "passage";
     const solution = kind !== "passage" ? str(r.solution, MAX_QUOTE) : undefined;
@@ -227,7 +235,7 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
     if (solution && !solutionFound) dropped.push(`${label}: solution not found in the file (problem kept without it)`);
     const marks = typeof r.marks === "number" && r.marks > 0 && r.marks <= 1000 ? r.marks : undefined;
     units.push({
-      id, kind, concepts: [...new Set(concepts)], page: pageAt(starts, at), quote,
+      id, kind, concepts: [...new Set(concepts)], ...(times?.length ? clip : { page }), quote,
       ...(str(r.title, 120) ? { title: str(r.title, 120) } : {}),
       ...(marks ? { marks } : {}),
       ...(solutionFound ? { solution } : {}),
@@ -375,11 +383,11 @@ export async function extractPages(file: string, uvBin = "uv", signal?: AbortSig
 }
 
 /** Pages grouped into parts of about CHUNK_CHARS, each part's text marked with its page numbers. */
-export function chunkPages(pages: string[], size = CHUNK_CHARS) {
+export function chunkPages(pages: string[], size = CHUNK_CHARS, label = (i: number) => `page ${i + 1}`) {
   const parts: { from: number; text: string }[] = [];
   let cur: { from: number; text: string } | null = null;
   pages.forEach((p, i) => {
-    const block = `--- page ${i + 1} ---\n${p}\n`;
+    const block = `--- ${label(i)} ---\n${p}\n`;
     if (cur && cur.text.length + block.length > size) {
       parts.push(cur);
       cur = null;
@@ -424,7 +432,7 @@ export const loadBreakdown = (work: string, fingerprint: string) =>
 
 const RULES_QUOTES = [
   "Every `quote` is copied character for character from the text file: no paraphrase, no fixing typos or spacing, no ellipses, no joining pieces from different places. Code checks each quote against the file and drops any it can't find.",
-  "Leave out the `--- page N ---` markers; a quote may run across one if the passage does.",
+  "Leave out the `--- … ---` markers; a quote may run across them if the passage does.",
 ];
 
 export function conceptsPrompt(files: { tree: string; sources: string[]; current: boolean; note?: string; previous?: string }) {
@@ -448,12 +456,16 @@ export function conceptsPrompt(files: { tree: string; sources: string[]; current
   ].filter((l) => l !== "").join("\n");
 }
 
-export function breakdownPrompt(p: { tree: string; text: string; meta: string; part: number; parts: number; admin: boolean }) {
+export function breakdownPrompt(p: { tree: string; text: string; meta: string; part: number; parts: number; admin: boolean; video?: boolean }) {
   return [
-    "You are breaking one course file into concept-keyed pieces for a student's study pages.",
+    p.video
+      ? "You are breaking one lecture recording's transcript into concept-keyed clips for a student's study pages: where the lecturer explains each concept."
+      : "You are breaking one course file into concept-keyed pieces for a student's study pages.",
     "",
     `- \`${p.meta}\`: which file this is.`,
-    `- \`${p.text}\`: its text${p.parts > 1 ? ` (part ${p.part} of ${p.parts})` : ""}, with \`--- page N ---\` markers.`,
+    p.video
+      ? `- \`${p.text}\`: the transcript${p.parts > 1 ? ` (part ${p.part} of ${p.parts})` : ""}, one sentence per \`--- mm:ss ---\` marker. It is speech recognition: expect misheard words, and quote them as they are.`
+      : `- \`${p.text}\`: its text${p.parts > 1 ? ` (part ${p.part} of ${p.parts})` : ""}, with \`--- page N ---\` markers.`,
     `- \`${p.tree}\`: the course's concept tree. Use only its ids.`,
     "",
     "Write `out/units.json` and nothing else:",
@@ -463,7 +475,9 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
     '  { "kind": "problem", "concepts": ["C5.1", "C3.2"], "title": "Tutorial 5 Q2(b)", "marks": 4, "quote": "…", "solution": "…" }',
     "]" + (p.admin ? ',\n  "events": [ { "key": "midterm", "kind": "exam", "title": "CS1231S Midterm", "start": "2026-10-04T10:00+08:00", "end": "2026-10-04T11:30+08:00", "location": "MPSH 1" } ]' : "") + " }",
     "```",
-    "- `passage`: a self-contained piece that explains one concept: a definition, theorem, proof, worked example or explanation. 1–10 sentences.",
+    p.video
+      ? "- `passage`: a stretch where the lecturer explains one concept (a definition in their words, an intuition, a worked step), 2–15 sentences that make sense on their own. `title`: a few words on what it shows (\"Why the base case matters\"). Skip admin, logistics and chatter."
+      : "- `passage`: a self-contained piece that explains one concept: a definition, theorem, proof, worked example or explanation. 1–10 sentences.",
     "- `problem`: one question (sub-parts that test different concepts are separate units), with `title` as the course would cite it, `marks` when given, `pastYear: true` for past exam papers, and `solution` only when this file contains it (copied exactly, like quotes).",
     "- `exercise`: something to run or modify (code, a notebook cell).",
     "- `concepts`: the main concept first, then any others it also needs.",
@@ -499,6 +513,11 @@ export interface PipelineDeps {
   root: string;
   agent: AgentTask;
   extract: (file: string) => Promise<string[]>;
+  /** A recording, sentence by sentence and word by word with times (bridge/speech.ts); absent when speech is off. */
+  transcribe?: (file: string) => Promise<{ segments: [number, number, string][]; words?: [number, number, string][] }>;
+  transcribeOff?: string;
+  /** Puts a processed recording in the Lectern library; returns where it plays. Absent when Lectern is off. */
+  lectern?: (r: { course: string; file: string; source: PipelineSource; words: [number, number, string][]; units: Unit[]; labels: Map<string, string> }) => Promise<{ module: string; id: string }>;
   progress: (line: string) => void;
   /** Course events to the calendar; absent when it isn't connected. */
   calendar?: (course: string, events: CalendarEvent[]) => Promise<{ created: number; updated: number; deleted: number }>;
@@ -542,13 +561,20 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (now !== s.fingerprint) throw new Error("the file changed since the last Update sources; update again first");
     return file;
   };
-  const pagesOf = async (s: PipelineSource, file: string) => {
-    const cached = await readJson<{ pages: string[] }>(join(work, "text", `${s.fingerprint}.json`));
-    if (cached) return cached.pages;
-    const pages = await deps.extract(file);
-    await writeJson(join(work, "text", `${s.fingerprint}.json`), { pages });
-    return pages;
+  type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][] };
+  const textOf = async (s: PipelineSource, file: string): Promise<Text> => {
+    const cached = await readJson<Text>(join(work, "text", `${s.fingerprint}.json`));
+    if (cached) return cached;
+    let text: Text;
+    if (s.class === "video") {
+      if (!deps.transcribe) throw new Error(`recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"})`);
+      const { segments, words } = await deps.transcribe(file);
+      text = { pages: segments.map((x) => x[2]), times: segments.map((x) => [x[0], x[1]]), words: words?.length ? words : segments };
+    } else text = { pages: await deps.extract(file) };
+    await writeJson(join(work, "text", `${s.fingerprint}.json`), text);
+    return text;
   };
+  const pagesOf = async (s: PipelineSource, file: string) => (await textOf(s, file)).pages;
 
   if (req.step === "concepts") {
     const admin = req.sources.filter((s) => s.class === "admin" && s.state !== "deleted");
@@ -623,8 +649,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
     for (const [i, s] of todo.entries()) {
       aborted();
-      if (s.class === "video") {
-        result.skipped.push({ id: s.id, reason: "Recordings go through Lectern on the Mac (the lecture-exam-prep skill)." });
+      if (s.class === "video" && !deps.transcribe) {
+        result.skipped.push({ id: s.id, reason: `Recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"}).` });
         continue;
       }
       deps.progress(`(${i + 1}/${todo.length}) ${s.name}`);
@@ -632,10 +658,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const file = await fileOf(s);
         let b = await loadBreakdown(work, s.fingerprint);
         if (!b) {
-          const pages = await pagesOf(s, file);
+          const video = s.class === "video";
+          if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
+          const { pages, times } = await textOf(s, file);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
           if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
-          const parts = chunkPages(pages);
+          if (video && !pages.length) throw new Error("no speech found in the recording");
+          const parts = chunkPages(pages, CHUNK_CHARS, video ? (k) => clock(times?.[k]?.[0] ?? 0) : undefined);
           const units: Unit[] = [];
           const events: CalendarEvent[] = [];
           const dropped: string[] = [];
@@ -644,12 +673,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             if (parts.length > 1) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: part ${k + 1} of ${parts.length}`);
             const raw = await deps.agent({
               label: `breakdown ${s.name}`,
-              files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\nPages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${part.from})` : ""}\n` },
+              files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\n${video ? `Length: ${clock(times?.at(-1)?.[1] ?? 0)}` : `Pages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${part.from})` : ""}`}\n` },
               outFile: "units.json",
-              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin" }),
+              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video }),
             });
-            // Checked against the whole file, so a quote's page is right whichever part it came from.
-            const checked = checkUnits(raw, pages, conceptIds);
+            // Checked against the whole file, so a quote's page (or time) is right whichever part it came from.
+            const checked = checkUnits(raw, pages, conceptIds, times);
             const have = new Set(units.map((u) => u.id));
             units.push(...checked.units.filter((u) => !have.has(u.id)));
             dropped.push(...checked.dropped);
@@ -657,6 +686,17 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           }
           b = { version: 1, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)() };
           await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+        }
+        // A recording goes into Lectern (once), so the page's lecture quotes can play it.
+        if (s.class === "video" && deps.lectern && !b.lectern) {
+          deps.progress(`(${i + 1}/${todo.length}) ${s.name}: adding to Lectern`);
+          try {
+            const { words = [] } = await textOf(s, file);
+            b = { ...b, lectern: await deps.lectern({ course: req.course, file, source: s, words, units: b.units, labels: new Map(req.concepts.map((c) => [c.id, c.label])) }) };
+            await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+          } catch (e) {
+            result.warnings.push(`${s.name}: not added to Lectern (${(e as Error).message})`);
+          }
         }
         // A changed file: what it had before counts as touched too, so pages drop what's gone.
         if (s.processed && s.processed !== s.fingerprint) {
@@ -696,7 +736,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const s = sourceById.get(sid)!;
     for (const u of b.units) {
       const list = byConcept.get(u.concepts[0]) ?? [];
-      list.push({ ...u, sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class });
+      list.push({ ...u, sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class, ...(b.lectern && u.t !== undefined ? { watch: `/watch/${encodeURIComponent(b.lectern.module)}/${encodeURIComponent(b.lectern.id)}?t=${Math.floor(u.t)}` } : {}) });
       byConcept.set(u.concepts[0], list);
     }
   }

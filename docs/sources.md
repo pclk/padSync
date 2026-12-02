@@ -64,10 +64,10 @@ the **Study pages** panel on this page. **Mark processed** still sets it by hand
 don't want processed, say). A file the pipeline couldn't read is **Failed**, with the reason under
 its name; **Process** tries it again.
 
-With a course linked to Canvas, Update sources first downloads its files and announcements into
-`<course>/Canvas/` (docs/pipeline.md, Canvas).
+With a course linked to Canvas or Panopto, Update sources first downloads its files and
+announcements into `<course>/Canvas/` and its recordings into `<course>/Recordings/`
+(docs/pipeline.md).
 
 ## Not yet
 
-- Panopto: recordings go in the course folder by hand, and through Lectern on the Mac.
 - Uploading readable sources to the cloud (the iPad gets them through the generated pages).

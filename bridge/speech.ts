@@ -12,6 +12,8 @@ const PYTHON = "3.12";
 /** The first start downloads the model (~1.2 GB); later starts load it from the cache in seconds. */
 const START_TIMEOUT_MS = 15 * 60_000;
 const TRANSCRIBE_TIMEOUT_MS = 2 * 60_000;
+/** A lecture recording for the source pipeline: hours of audio, long-form. */
+const LECTURE_TIMEOUT_MS = 30 * 60_000;
 /** Frees the model's ~2 GB after this long without a voice message. */
 const IDLE_MS = 30 * 60_000;
 
@@ -24,7 +26,10 @@ export interface SpeechOptions {
   log?: (...a: unknown[]) => void;
 }
 
-type Pending = { resolve(text: string): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> };
+/** A sentence of a timed transcription: start and end in seconds. */
+export type Segment = [number, number, string];
+type Reply = { text?: string; segments?: Segment[]; words?: Segment[] };
+type Pending = { resolve(r: Reply): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> };
 
 /** `uv`'s version, or null when it is not installed. */
 export function uvVersion(uvBin = "uv") {
@@ -33,7 +38,7 @@ export function uvVersion(uvBin = "uv") {
 }
 
 /** One line of the worker's output. */
-export function parseWorkerLine(line: string): { ready: true; seconds?: number } | { id: string; text?: string; error?: string } | null {
+export function parseWorkerLine(line: string): { ready: true; seconds?: number } | { id: string; text?: string; error?: string; segments?: Segment[]; words?: Segment[] } | null {
   try {
     const v = JSON.parse(line);
     if (v?.ready === true) return { ready: true, seconds: typeof v.seconds === "number" ? v.seconds : undefined };
@@ -97,7 +102,7 @@ export class Speech {
           this.pending.delete(msg.id);
           clearTimeout(p.timer);
           if (msg.error !== undefined) p.reject(new Error(msg.error));
-          else p.resolve(msg.text ?? "");
+          else p.resolve(msg);
         }
       });
       const fail = (why: string) => {
@@ -124,6 +129,16 @@ export class Speech {
 
   /** The text of the audio file at `path` (any format ffmpeg reads). */
   async transcribe(path: string, signal?: AbortSignal): Promise<string> {
+    return (await this.request(path, signal, false, TRANSCRIBE_TIMEOUT_MS)).text ?? "";
+  }
+
+  /** A whole recording, sentence by sentence and word by word with times (a lecture: about a minute an hour once warm). */
+  async transcribeTimed(path: string, signal?: AbortSignal): Promise<{ segments: Segment[]; words: Segment[] }> {
+    const r = await this.request(path, signal, true, LECTURE_TIMEOUT_MS);
+    return { segments: r.segments ?? [], words: r.words ?? [] };
+  }
+
+  private async request(path: string, signal: AbortSignal | undefined, timed: boolean, timeoutMs: number): Promise<Reply> {
     if (this.idle) clearTimeout(this.idle);
     try {
       await this.start();
@@ -131,18 +146,18 @@ export class Speech {
       if (!child) throw new Error("speech worker is not running");
       signal?.throwIfAborted();
       const id = String(++this.next);
-      return await new Promise<string>((resolve, reject) => {
+      return await new Promise<Reply>((resolve, reject) => {
         const timer = setTimeout(() => {
           this.pending.delete(id);
           reject(new Error("transcription timed out"));
-        }, TRANSCRIBE_TIMEOUT_MS);
+        }, timeoutMs);
         this.pending.set(id, { resolve, reject, timer });
         signal?.addEventListener("abort", () => {
           if (!this.pending.delete(id)) return;
           clearTimeout(timer);
           reject(signal.reason instanceof Error ? signal.reason : new Error("cancelled"));
         }, { once: true });
-        child.stdin.write(JSON.stringify({ id, path }) + "\n");
+        child.stdin.write(JSON.stringify({ id, path, ...(timed ? { timed: true } : {}) }) + "\n");
       });
     } finally {
       this.idle = setTimeout(() => this.stop(), IDLE_MS);

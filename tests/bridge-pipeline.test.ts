@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { googleEvent, syncCalendar } from "../bridge/calendar";
 import { htmlToText, nextLink, pullCanvas, safeName } from "../bridge/canvas";
+import { explain, pullPanopto } from "../bridge/panopto";
+import { exportRecording } from "../bridge/lectern-export";
 import { renderReference, type PageUnit } from "../bridge/pages";
 import { checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
@@ -146,7 +148,7 @@ describe("runPipeline", () => {
     const calendar = vi.fn(async () => ({ created: 1, updated: 0, deleted: 0 }));
     const r = await runPipeline(request(), { root, agent, extract, progress: () => {}, calendar });
     expect(r.processed.map((p) => [p.id, p.units])).toEqual([["src-notes", 2], ["src-epp", 1], ["src-tut", 1], ["src-admin", 0]]);
-    expect(r.skipped).toEqual([{ id: "src-video", reason: expect.stringContaining("Lectern") }]);
+    expect(r.skipped).toEqual([{ id: "src-video", reason: expect.stringContaining("speech") }]);
     expect(calendar).toHaveBeenCalledWith("CS1231S", [expect.objectContaining({ key: "midterm", start: "2026-10-04T10:00+08:00" })]);
     expect(r.calendar).toEqual({ created: 1, updated: 0, deleted: 0 });
     expect(r.touched).toEqual(["C5.1", "C5.2"]);
@@ -172,6 +174,31 @@ describe("runPipeline", () => {
     const again = await runPipeline(request({ sources: done, step: "pages", weeksToRender: [5], commentary: false }), { root, agent, extract, progress: () => {} });
     expect(calls).toEqual([]);
     expect(again.pages[0].html).toContain('data-source="src-tut"');
+  });
+
+  it("transcribes a recording and files what the lecturer says under the concepts, cited by time", async () => {
+    const transcribe = vi.fn(async () => ({ segments: [
+      [0, 4.2, "Okay, let's start."],
+      [65.5, 70, "So an equivalence relation is one that is reflexive,"],
+      [70, 80.4, "symmetric and transitive, all three at once."],
+      [81, 90, "Any questions about the midterm?"],
+    ] as [number, number, string][] }));
+    const lectern = vi.fn(async () => ({ module: "CS1231S", id: "ps-abc" }));
+    answers["Okay, let's start"] = { units: [{ kind: "passage", concepts: ["C5.1"], title: "All three properties", quote: "So an equivalence relation is one that is reflexive, symmetric and transitive, all three at once." }] };
+    const r = await runPipeline(request({ only: ["src-video"], commentary: false }), { root, agent, extract, progress: () => {}, transcribe, lectern });
+    expect(r.processed).toEqual([expect.objectContaining({ id: "src-video", units: 1 })]);
+    const b = JSON.parse(await readFile(join(root, "CS1231S", ".padsync", "units", `${sha("video")}.json`), "utf8"));
+    expect(b.units[0]).toMatchObject({ t: 65.5, tEnd: 80.4 });
+    expect(b.units[0].page).toBeUndefined();
+    expect(r.pages[0].html).toContain('<figure class="quote lecture" data-source="src-video"');
+    expect(r.pages[0].html).toContain("L09.mp4, 1:05–1:20 (transcript)");
+    // It went into Lectern, words and all, and the quote links to the moment.
+    expect(lectern).toHaveBeenCalledWith(expect.objectContaining({ course: "CS1231S", words: expect.arrayContaining([[65.5, 70, "So an equivalence relation is one that is reflexive,"]]) }));
+    expect(r.pages[0].html).toContain('data-watch="/watch/CS1231S/ps-abc?t=65"');
+    // The transcript is kept: processing it again doesn't transcribe again.
+    await runPipeline(request({ only: ["src-video"], commentary: false, sources: sources().map((s) => ({ ...s, state: "changed" as const })) }), { root, agent, extract, progress: () => {}, transcribe, lectern });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(lectern).toHaveBeenCalledTimes(1);
   });
 
   it("won't process a file that changed since the scan, and reports it", async () => {
@@ -243,6 +270,83 @@ describe("calendar", () => {
   it("makes all-day events a day long and timed ones an hour by default", () => {
     expect(googleEvent("C", { key: "k", kind: "other", title: "t", start: "2026-10-04" }, "Asia/Singapore")).toMatchObject({ start: { date: "2026-10-04" }, end: { date: "2026-10-05" } });
     expect(googleEvent("C", { key: "k", kind: "other", title: "t", start: "2026-10-04T10:00+08:00" }, "Asia/Singapore")).toMatchObject({ start: { dateTime: "2026-10-04T10:00:00+08:00" }, end: { dateTime: "2026-10-04T03:00:00.000Z" } });
+  });
+});
+
+describe("lectern export", () => {
+  it("adds the recording with concept chapters, and defers to the skill's copy of the same recording", async () => {
+    const lib = await mkdtemp(join(tmpdir(), "padsync-lectern-"));
+    const file = join(lib, "L09.mp4");
+    await writeFile(file, "video");
+    const words: [number, number, string][] = [[0, 1, "Okay"], [65.5, 66, "So"], [300, 301, "done"]];
+    const units = [
+      { kind: "passage" as const, concepts: ["C5.1"], title: "All three", t: 65.5, tEnd: 80 },
+      { kind: "passage" as const, concepts: ["C5.1"], title: "Again", t: 90, tEnd: 95 },
+      { kind: "problem" as const, concepts: ["C5.2"], title: "Example 2", t: 120, tEnd: 200 },
+      { kind: "passage" as const, concepts: ["C5.2"], t: 210, tEnd: 220 },
+    ];
+    const labels = new Map([["C5.1", "Equivalence relations"], ["C5.2", "Partitions"]]);
+    const r = await exportRecording({ library: lib, course: "CS1231S", file, fingerprint: "f".repeat(64), title: "L09.mp4", words, units, labels });
+    expect(r).toEqual({ module: "CS1231S", id: "ps-ffffffffffff", existing: false });
+    const src = JSON.parse(await readFile(join(lib, "CS1231S", "sources", "ps-ffffffffffff.json"), "utf8"));
+    expect(src.chapters).toEqual([{ start: 65, title: "C5.1 Equivalence relations · All three" }, { start: 210, title: "C5.2 Partitions" }]);
+    expect(src.examples).toEqual([expect.objectContaining({ label: "Example 2", start: 120, end: 200 })]);
+    expect(await readFile(join(lib, "CS1231S", "media", "ps-ffffffffffff.mp4"), "utf8")).toBe("video");
+    const mod = JSON.parse(await readFile(join(lib, "CS1231S", "module.json"), "utf8"));
+    expect(mod.sources.map((s: { id: string; duration: number }) => [s.id, s.duration])).toEqual([["ps-ffffffffffff", 301]]);
+
+    // The skill's version of a recording (same length) is used instead of adding another.
+    await writeFile(join(lib, "CS1231S", "module.json"), JSON.stringify({ ...mod, sources: [{ id: "cs09", duration: 1800.4, order: 0 }, ...mod.sources] }));
+    expect(await exportRecording({ library: lib, course: "CS1231S", file, fingerprint: "e".repeat(64), title: "L10.mp4", words, units, labels, duration: 1799 })).toEqual({ module: "CS1231S", id: "cs09", existing: true });
+  });
+});
+
+describe("panopto", () => {
+  it("lists the course's folders and downloads the recordings it hasn't got", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "padsync-panopto-"));
+    const calls: string[][] = [];
+    const run = (async (args: string[], opts: { onLine?: (l: string) => void }) => {
+      calls.push(args);
+      if (args.includes("--flat-playlist")) {
+        return { code: 0, stderr: "", stdout: JSON.stringify({ entries: [
+          { id: "aaaaaaaa-1", title: "CS1231S Lecture 9", url: "https://x.panopto.com/Panopto/Pages/Viewer.aspx?id=aaaaaaaa-1" },
+          { id: "bbbbbbbb-2", title: "CS1231S Lecture 9" },
+          { id: "cccccccc-3", title: "Locked" },
+        ] }) };
+      }
+      const url = args.at(-1)!;
+      if (url.includes("cccccccc")) return { code: 1, stdout: "", stderr: "ERROR: [Panopto] cccccccc-3: HTTP Error 403: Forbidden" };
+      const out = args[args.indexOf("-o") + 1].replace(".%(ext)s", ".mp4");
+      await mkdir(join(out, ".."), { recursive: true });
+      await writeFile(out, "mp4");
+      opts.onLine?.("[download]  57.3% of 300MiB");
+      return { code: 0, stderr: "", stdout: `${out}\n` };
+    }) as unknown as import("../bridge/panopto").YtDlp;
+    const cfg = { browser: "chrome", courses: { CS1231S: ["https://x.panopto.com/Panopto/Pages/Sessions/List.aspx#folderID=f"] } };
+    const lines: string[] = [];
+    const r = await pullPanopto(cfg, "CS1231S", folder, { run, progress: (l) => lines.push(l) });
+    expect(r.listed).toBe(3);
+    expect(r.downloaded).toEqual(["Recordings/CS1231S Lecture 9.mp4", "Recordings/CS1231S Lecture 9 (bbbbbbbb).mp4"]);
+    expect(r.errors).toEqual([expect.stringContaining("sign in to Panopto in chrome")]);
+    expect(calls[0]).toEqual(expect.arrayContaining(["--cookies-from-browser", "chrome"]));
+    expect(calls[2].at(-1)).toBe("https://x.panopto.com/Panopto/Pages/Viewer.aspx?id=bbbbbbbb-2");
+    expect(lines).toContain("Panopto (1/3): CS1231S Lecture 9 · 50%");
+    // Again: only the one that failed is tried.
+    calls.length = 0;
+    expect((await pullPanopto(cfg, "CS1231S", folder, { run })).downloaded).toEqual([]);
+    expect(calls.map((c) => c.at(-1))).toEqual([cfg.courses.CS1231S[0], "https://x.panopto.com/Panopto/Pages/Viewer.aspx?id=cccccccc-3"]);
+  });
+
+  it("treats an empty folder Panopto refused as a sign-in problem", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "padsync-panopto-"));
+    const run = (async () => ({ code: 0, stdout: JSON.stringify({ _type: "playlist", entries: [] }), stderr: "WARNING: [PanoptoList] f: Unable to download JSON metadata: HTTP Error 500: Internal Server Error" })) as unknown as import("../bridge/panopto").YtDlp;
+    const r = await pullPanopto({ cookies: "~/c.txt", courses: { C: ["https://x.panopto.com/Panopto/Pages/Sessions/List.aspx#folderID=f"] } }, "C", folder, { run });
+    expect(r.errors).toEqual([expect.stringContaining("export the cookies again")]);
+  });
+
+  it("explains failures", () => {
+    expect(explain("ERROR: unable to download: .panobf3 not supported", {})).toMatch(/panobf/);
+    expect(explain("ERROR: This video is only available for registered users", { cookies: "~/c.txt" })).toMatch(/export the cookies again/);
   });
 });
 

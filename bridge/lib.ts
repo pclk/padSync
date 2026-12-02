@@ -12,6 +12,7 @@ import type { LecternConfig } from "./lectern.ts";
 import type { SourcesConfig } from "./sources.ts";
 import type { CalendarConfig } from "./calendar.ts";
 import type { CanvasConfig } from "./canvas.ts";
+import type { PanoptoConfig } from "./panopto.ts";
 import type { RoomTicket } from "./room.ts";
 
 export type Agent = "claude" | "codex" | "antigravity";
@@ -93,6 +94,8 @@ export interface BridgeConfig {
   calendar?: false | CalendarConfig;
   /** Canvas downloads before each scan (bridge/canvas.ts). */
   canvas?: CanvasConfig;
+  /** Panopto recordings downloaded before each scan (bridge/panopto.ts). */
+  panopto?: PanoptoConfig;
 }
 
 type Env = Record<string, string | undefined>;

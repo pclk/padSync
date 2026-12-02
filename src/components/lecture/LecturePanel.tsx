@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { lecternApi, parseWatch, pdfLecternLinks, useLecternHost, type LecternHost, type LecternLink, type WatchTarget } from "@/lib/lectern";
+import { htmlLecternLinks, lecternApi, parseWatch, pdfLecternLinks, useLecternHost, type LecternHost, type LecternLink, type WatchTarget } from "@/lib/lectern";
 import { fmt } from "@/lib/lectern/edl";
 import { startProgressSync, useResume } from "@/lib/lectern/progress";
 import type { Library, SearchHit, SourceSummary } from "@/lib/lectern/types";
@@ -89,9 +89,11 @@ export function LecturePanel({ current, visible, request }: {
   );
 }
 
-/** The lecture links printed on the current page of an annotation pack, top to bottom. */
+/** The lecture links on the current page: printed on an annotation pack, or in a generated page's lecture quotes. */
 function usePageLinks(current: SectionEntity | null) {
   const pdf = current?.data.pdf;
+  const body = current?.data.html?.body;
+  const inHtml = useMemo(() => (body ? htmlLecternLinks(body) : []), [body]);
   const key = pdf ? `${pdf.documentId}:${pdf.page}` : "";
   const [found, setFound] = useState<{ key: string; links: LecternLink[] } | null>(null);
   useEffect(() => {
@@ -102,6 +104,7 @@ function usePageLinks(current: SectionEntity | null) {
       live = false;
     };
   }, [pdf]);
+  if (!pdf) return inHtml;
   return found?.key === key ? found.links : [];
 }
 

@@ -140,6 +140,21 @@ export function lecternPath(url: string): string | null {
   }
 }
 
+/** Lectern clips in a padSync HTML page's section (the pipeline's lecture quotes carry
+ *  data-watch="/watch/…", bridge/pages.ts), in page order. */
+export function htmlLecternLinks(body: string): LecternLink[] {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = body;
+  const all = [...tpl.content.querySelectorAll("[data-watch]")];
+  const seen = new Set<string>();
+  return all.flatMap((a, i): LecternLink[] => {
+    const path = lecternPath(new URL(a.getAttribute("data-watch") ?? "", "http://lectern").href);
+    if (!path || seen.has(path)) return [];
+    seen.add(path);
+    return [{ path, label: (a.textContent ?? "").replace(/\s+/g, " ").trim() || path, top: i / Math.max(1, all.length) }];
+  });
+}
+
 const links = new Map<string, Promise<LecternLink[]>>();
 
 /** Lectern links on one PDF page, top to bottom (cached per page). */

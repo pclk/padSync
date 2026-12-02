@@ -54,6 +54,8 @@ import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
 import { extractPages, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
 import { signIn, syncCalendar } from "./calendar.ts";
 import { pullCanvas } from "./canvas.ts";
+import { authArgs, explain, pullPanopto, ytdlp } from "./panopto.ts";
+import { exportRecording, probeDuration } from "./lectern-export.ts";
 import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
 
@@ -129,6 +131,7 @@ async function status() {
   console.log(`sources     ${cfg.sources === false ? "off" : (cfg.sources || {}).root ?? defaultSourcesRoot()}`);
   console.log(`calendar    ${cfg.calendar === false ? "off" : !cfg.calendar ? "not set up (docs/pipeline.md)" : cfg.calendar.refreshToken ? `signed in, ${cfg.calendar.calendarId ?? "primary"}` : "not signed in (node bridge/padsync-bridge.ts calendar)"}`);
   console.log(`canvas      ${cfg.canvas?.token ? `${cfg.canvas.base}: ${Object.keys(cfg.canvas.courses).join(", ") || "no courses"}` : "not set up"}`);
+  console.log(`panopto     ${cfg.panopto ? `${Object.keys(cfg.panopto.courses).join(", ") || "no courses"} · ${cfg.panopto.cookies ? `cookies ${cfg.panopto.cookies}` : cfg.panopto.browser ? `${cfg.panopto.browser}'s sign-in` : "no sign-in"} · ${spawnSync(cfg.panopto.ytdlpBin ?? "yt-dlp", ["--version"], { encoding: "utf8" }).stdout?.trim() || "yt-dlp not found (brew install yt-dlp ffmpeg)"}` : "not set up"}`);
   console.log(`pdf text    ${uvVersion(cfg.speech ? cfg.speech.uvBin : undefined) ? "uv found" : "uv not found (brew install uv)"}`);
   console.log(`lectern     ${cfg.lectern === false ? "off" : `${(cfg.lectern || {}).library ?? defaultLibrary()} · ${cloudflaredVersion((cfg.lectern || {}).cloudflaredBin) ?? "cloudflared not found (brew install cloudflared)"}`}`);
   console.log(`speech      ${cfg.speech === false ? "off" : (uvVersion(cfg.speech?.uvBin) ?? "uv not found (brew install uv)")}`);
@@ -182,26 +185,37 @@ async function transcribe(file: JobFile, signal: AbortSignal) {
   }
 }
 
-/** Update sources: scans the course's folder and returns the list as the job's output (JSON). */
+const sourcesRoot = (cfg: BridgeConfig) => (cfg.sources || {}).root?.replace(/^~(?=\/|$)/, homedir()) ?? defaultSourcesRoot();
+
+/** Update sources: downloads from Canvas and Panopto, scans the course's folder and returns the list as the job's output (JSON). */
 async function handleSourcesJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob) {
   const abort = new AbortController();
+  const onShutdown = () => abort.abort();
+  shutdown.signal.addEventListener("abort", onShutdown);
   const progress = progressReporter(api, job.id, abort);
   try {
     const course = jobCourse(job.question);
     // Canvas first, so the scan sees what came down.
     const canvas = cfg.canvas?.token && cfg.canvas.courses[course]
-      ? await pullCanvas(cfg.canvas, course, join((cfg.sources || {}).root?.replace(/^~(?=\/|$)/, homedir()) ?? defaultSourcesRoot(), course), { progress: progress.line, signal: abort.signal })
+      ? await pullCanvas(cfg.canvas, course, join(sourcesRoot(cfg), course), { progress: progress.line, signal: abort.signal })
       : undefined;
     if (canvas) log(`job ${job.id}: canvas for ${course}: ${canvas.downloaded.length} downloaded, ${canvas.announcements} announcement(s)${canvas.errors.length ? `, ${canvas.errors.length} problem(s)` : ""}`);
+    const panopto = cfg.panopto?.courses[course]?.length
+      ? await pullPanopto(cfg.panopto, course, join(sourcesRoot(cfg), course), { progress: progress.line, signal: abort.signal })
+      : undefined;
+    if (panopto) log(`job ${job.id}: panopto for ${course}: ${panopto.listed} listed, ${panopto.downloaded.length} downloaded${panopto.errors.length ? `, ${panopto.errors.length} problem(s)` : ""}`);
     progress.stop();
-    const report = { ...(await scanCourse(course, cfg.sources || {})), ...(canvas ? { canvas } : {}) };
+    if (abort.signal.aborted) throw new Error(shutdown.signal.aborted ? "the Mac bridge was stopped; Update sources again" : "cancelled");
+    const report = { ...(await scanCourse(course, cfg.sources || {})), ...(canvas ? { canvas } : {}), ...(panopto ? { panopto } : {}) };
     log(`job ${job.id}: sources for ${course}: ${report.found ? `${report.files.length} file(s)` : `no folder at ${report.folder}`}`);
     await api.update(job.id, { output: JSON.stringify(report), status: "done" });
   } catch (e) {
     log(`job ${job.id}: sources failed: ${(e as Error).message}`);
+    if (abort.signal.aborted && !shutdown.signal.aborted) return; // cancelled in padSync
     await api.update(job.id, { status: "error", error: (e as Error).message }).catch(() => {});
   } finally {
     progress.stop();
+    shutdown.signal.removeEventListener("abort", onShutdown);
   }
 }
 
@@ -300,9 +314,21 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     };
     const cal = cfg.calendar;
     const result = await runPipeline(JSON.parse(input), {
-      root: (cfg.sources || {}).root?.replace(/^~(?=\/|$)/, homedir()) ?? defaultSourcesRoot(),
+      root: sourcesRoot(cfg),
       agent,
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
+      ...(speech ? { transcribe: (file: string) => speech!.transcribeTimed(file, abort.signal) } : {}),
+      transcribeOff: cfg.speech === false ? "speech is turned off in bridge.json" : "install uv (brew install uv) and restart the bridge",
+      ...(cfg.lectern === false ? {} : {
+        lectern: async (r: { course: string; file: string; source: { fingerprint: string; name: string }; words: [number, number, string][]; units: Parameters<typeof exportRecording>[0]["units"]; labels: Map<string, string> }) => {
+          const { module, id } = await exportRecording({
+            library: ((cfg.lectern || {}).library ?? defaultLibrary()).replace(/^~(?=\/|$)/, homedir()),
+            course: r.course, file: r.file, fingerprint: r.source.fingerprint, title: r.source.name,
+            words: r.words, units: r.units, labels: r.labels, duration: await probeDuration(r.file),
+          });
+          return { module, id };
+        },
+      }),
       progress: progress.line,
       ...(cal && cal.refreshToken ? { calendar: (course: string, events: Parameters<typeof syncCalendar>[2]) => syncCalendar(cal, course, events) } : {}),
       calendarOff: cal === false ? "turned off on this Mac" : !cal ? "not set up on this Mac" : "not signed in on this Mac",
@@ -328,7 +354,6 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
 }
 
 async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, trace: Record<string, number> = {}) {
-  if (job.kind === "sources") return handleSourcesJob(api, cfg, job);
   // Latency stamps (src/lib/chat-trace.ts), sent with every update; the first stamp of each counts.
   const mark = (event: string) => (trace[`bridge.${event}`] ??= Date.now());
   trace["bridge.updates"] = 0;
@@ -574,7 +599,9 @@ async function run() {
     void speech.start().catch(() => {});
   } else log(speechCfg ? "speech: uv not found, voice messages are off (brew install uv)" : "speech: turned off in the config");
   const features = ["chat", ...(speech ? ["voice"] : []), ...(cfg.sources === false ? [] : ["sources", "pipeline"])];
-  // A pipeline job can run for an hour: it runs beside the claim loop, one at a time, so chats go on.
+  // Course jobs (Update sources with its downloads, the pipeline) can run for an hour: they run
+  // beside the claim loop, one at a time, so chats go on.
+  const COURSE_FEATURES = ["sources", "pipeline"];
   let pipelineRun: Promise<void> | null = null;
   const stopLectern = cfg.lectern === false ? null : await serveLectern(api, cfg).catch((e: Error) => {
     log(`lectern: could not start: ${e.message}`);
@@ -665,7 +692,7 @@ async function run() {
     woken = false;
     try {
       const claimSent = Date.now();
-      active = api.claim(agents, info, pipelineRun ? features.filter((f) => f !== "pipeline") : features).then(async ({ job, serverTime, flushMs: chosen }) => {
+      active = api.claim(agents, info, pipelineRun ? features.filter((f) => !COURSE_FEATURES.includes(f)) : features).then(async ({ job, serverTime, flushMs: chosen }) => {
         if (typeof chosen === "number" && chosen >= 50 && chosen <= 2000) flushMs = chosen;
         if (!job) return false;
         const claimed = Date.now();
@@ -673,7 +700,7 @@ async function run() {
         const trace: Record<string, number> = { "bridge.claim_sent": claimSent, "bridge.claimed": claimed, "bridge.claim_rtt": claimed - claimSent };
         if (serverTime) trace["bridge.clock_offset"] = serverTime - (claimSent + claimed) / 2;
         if (shutdown.signal.aborted) await reportStopped(api, job.id);
-        else if (job.kind === "pipeline") pipelineRun = handlePipelineJob(api, cfg, job).finally(() => (pipelineRun = null));
+        else if (job.kind === "pipeline" || job.kind === "sources") pipelineRun = (job.kind === "pipeline" ? handlePipelineJob(api, cfg, job) : handleSourcesJob(api, cfg, job)).finally(() => (pipelineRun = null));
         else await handleJob(api, cfg, job, trace);
         return true;
       });
@@ -758,10 +785,47 @@ async function canvasSetup() {
   console.log(`Saved. Canvas account: ${me.name ?? "?"}. Courses: ${Object.entries(courses).map(([c, id]) => `${c} (${id})`).join(", ") || "none yet (add --course CODE=id)"}.`);
 }
 
-const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall, calendar, canvas: canvasSetup };
+/** Links a course to Panopto folders: `padsync-bridge panopto --course CS1231S=<folder URL> --browser chrome`. */
+async function panoptoSetup() {
+  const cfg = await loadConfig();
+  if (!cfg) throw new Error("run setup first");
+  const p = { courses: {}, ...cfg.panopto };
+  const browser = flag("--browser");
+  const cookies = flag("--cookies");
+  if (browser) {
+    p.browser = browser;
+    delete p.cookies;
+  }
+  if (cookies) {
+    p.cookies = cookies;
+    delete p.browser;
+  }
+  const added: [string, string][] = [];
+  for (const [i, a] of process.argv.entries()) {
+    if (a !== "--course") continue;
+    const m = /^([A-Za-z0-9][A-Za-z0-9 ._-]{0,63})=(https:\/\/[^\s]+\.panopto\.(?:com|eu)\/\S+)$/.exec(process.argv[i + 1] ?? "");
+    if (!m) throw new Error("--course takes CODE=<Panopto folder or session URL>, e.g. CS1231S=https://mediaweb.ap.panopto.com/Panopto/Pages/Sessions/List.aspx#folderID=…");
+    p.courses[m[1]] = [...new Set([...(p.courses[m[1]] ?? []), m[2]])];
+    added.push([m[1], m[2]]);
+  }
+  if (!added.length && !browser && !cookies) throw new Error("usage: padsync-bridge panopto --course CODE=<URL> [--browser chrome | --cookies ~/path/cookies.txt]");
+  // Check each new folder can be listed with this sign-in before saving it.
+  const run = ytdlp(p.ytdlpBin);
+  for (const [code, url] of added) {
+    const r = await run(["--flat-playlist", "-J", ...authArgs(p), url], {});
+    if (r.code !== 0) throw new Error(`${code}: ${explain(r.stderr, p)}`);
+    const n = ((JSON.parse(r.stdout) as { entries?: unknown[] }).entries ?? [1]).length;
+    if (!n && /Unable to download JSON metadata/.test(r.stderr)) throw new Error(`${code}: Panopto refused the folder listing; sign in to Panopto in the browser (or export the cookies again) and retry`);
+    console.log(`${code}: ${n} recording${n === 1 ? "" : "s"} in ${url}`);
+  }
+  await saveConfig({ ...cfg, panopto: p });
+  console.log(`Saved. Update sources downloads new recordings into <course>/Recordings/ (${p.cookies ? `cookies from ${p.cookies}` : p.browser ? `signed in through ${p.browser}` : "no sign-in"}).`);
+}
+
+const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall, calendar, canvas: canvasSetup, panopto: panoptoSetup };
 const cmd = commands[process.argv[2] ?? ""];
 if (!cmd) {
-  console.log("usage: padsync-bridge <setup|status|run|install|uninstall|calendar|canvas>");
+  console.log("usage: padsync-bridge <setup|status|run|install|uninstall|calendar|canvas|panopto>");
   process.exit(1);
 }
 cmd().catch((e) => {

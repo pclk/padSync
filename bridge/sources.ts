@@ -10,6 +10,7 @@ import { lstat, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
 import type { CanvasReport } from "./canvas.ts";
+import type { PanoptoReport } from "./panopto.ts";
 
 export interface SourcesConfig {
   /** The folder holding one folder per course (default ~/padSync/Courses). */
@@ -42,6 +43,8 @@ export interface ScanReport {
   scannedAt: number;
   /** What came down from Canvas first, when the course is linked to one (bridge/canvas.ts). */
   canvas?: CanvasReport;
+  /** Recordings that came down from Panopto first (bridge/panopto.ts). */
+  panopto?: PanoptoReport;
 }
 
 export const defaultSourcesRoot = () => join(homedir(), "padSync", "Courses");
@@ -64,6 +67,8 @@ export function classify(path: string): SourceClass {
   if (INTERACTIVE.test(path)) return "interactive";
   return "readable";
 }
+
+const PARTIAL = /\.(part|ytdl)$|\.part-Frag\d+$|\.temp\.\w+$/i;
 
 /** A course code is one folder name: letters, digits, space, . _ - (no separators, no leading dot). */
 export const COURSE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
@@ -96,7 +101,8 @@ export async function scanCourse(course: string, cfg: SourcesConfig = {}, now = 
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
-      if (e.name.startsWith(".")) continue;
+      // Hidden files, and downloads still in progress (yt-dlp's .part files).
+      if (e.name.startsWith(".") || PARTIAL.test(e.name)) continue;
       const full = join(dir, e.name);
       if (e.isDirectory()) await walk(full);
       else if (e.isFile()) {

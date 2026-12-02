@@ -3,11 +3,11 @@
 How a course's files become the weekly **Overview** and **Reference** pages (plan:
 `anki-card-studio/docs/STUDY-PIPELINE-PLAN.md` §4–§9, phase B1). padSync asks; the Mac does the
 work. Code: `bridge/pipeline.ts` (the steps), `bridge/pages.ts` (the page template),
-`bridge/calendar.ts`, `bridge/canvas.ts`, `bridge/extract.py`; in padSync `src/lib/pipeline.ts` and
-`src/components/sources/PipelinePanel.tsx`.
+`bridge/calendar.ts`, `bridge/canvas.ts`, `bridge/panopto.ts`, `bridge/lectern-export.ts`,
+`bridge/extract.py`; in padSync `src/lib/pipeline.ts` and `src/components/sources/PipelinePanel.tsx`.
 
 ```
- Canvas ──(Update sources)──▶ ~/padSync/Courses/CS1231S/ ◀── files you put there
+ Canvas, Panopto ──(Update sources)──▶ ~/padSync/Courses/CS1231S/ ◀── files you put there
                                       │ scan: source rows, new / changed / gone (docs/sources.md)
                                       ▼
   syllabus ──(Propose concepts)──▶ concept tree ──(you approve)──▶ stored on the course folder
@@ -41,27 +41,37 @@ each new, changed or failed file the Mac:
 
 1. checks the file still has the content the last scan saw (otherwise: *Update sources again*);
 2. reads its text: PDFs, DOCX and PPTX through `bridge/extract.py` (pypdf, run with `uv`), text
-   and code files as they are, notebooks cell by cell. A PDF with no text (a scan) fails with that
-   reason; OCR isn't built;
+   and code files as they are, notebooks cell by cell, and **recordings transcribed** on the Mac
+   (Parakeet, the bridge's speech model: sentence and word times, about a minute per lecture hour
+   once loaded). A PDF with no text (a scan) fails with that reason; OCR isn't built;
 3. asks the AI, in parts of about 60,000 characters, for its **units**: passages (definitions,
    theorems, explanations), problems (with title, marks, past-year flag, and the solution only if
    the file has it) and exercises, each with its concepts, primary first. Admin files also give
-   dated **events**;
+   dated **events**. For a recording the passages are **clips**: stretches where the lecturer
+   explains a concept, quoted from the transcript, with their start and end times; admin talk and
+   chatter are skipped;
 4. **checks every quote word for word** against the file (whitespace, typographic quotes and
    hyphens aside). A quote that isn't there, or that names no concept from the tree, is dropped
-   and counted. The page number is where the quote was found, not what the AI said;
+   and counted. The page number (or a clip's time) is where the quote was found, not what the AI
+   said;
 5. caches the result in `<course>/.padsync/units/<sha256>.json` (and the text in `text/`). The
    folder is hidden, so scans skip it. An unchanged file is never read twice; a moved one keeps
    its units; ids come from the quote's text, so an edited file keeps the ids of what didn't change.
 
-Recordings are skipped: they go through Lectern's `lecture-exam-prep` skill on the Mac.
+A processed recording also goes into **Lectern** (`~/Lectern/library/<CODE>/`, the library the
+bridge serves to padSync's Lecture tab): hard-linked, not copied, with the transcript as its
+subtitles and searchable words, one chapter per concept clip (`C5.1 Equivalence relations · …`)
+and its worked problems as examples. A recording the `lecture-exam-prep` skill already put in that
+module (the same length, within two seconds) isn't added again; the links go to the skill's
+curated version instead. Only sources whose id starts with `ps-` are ever written. `"lectern":
+false` in bridge.json turns this off.
 
 Then every **week touched** (the weeks of the concepts the new units are filed under, and those a
 changed file's old units were under) is rendered from all the units in use:
 
 | | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
-| Per concept | *How the sources put it*: every passage, quoted and cited (course material first, textbooks after) · *Commentary (AI)*: at most three sentences comparing the sources, the only words the AI writes · *Problems* (past-year first) · *Exercises* · *Also uses* (the cross-linked concepts) | The gist (the shortest whole passage) · *You'll be asked*: two problems, past-year first · *Your questions* |
+| Per concept | *How the sources put it*: every passage, quoted and cited (course material first, textbooks after; a lecture clip is marked **Lecture**, cited by time, `L09.mp4, 23:14–25:02 (transcript)`, with a ▶ the **Lecture** tab plays) · *Commentary (AI)*: at most three sentences comparing the sources, the only words the AI writes · *Problems* (past-year first) · *Exercises* · *Also uses* (the cross-linked concepts) | The gist (the shortest whole passage) · *You'll be asked*: two problems, past-year first · *Your questions* |
 | Solutions | Not on the page: the section's hidden solution, which the AI grades with | — |
 
 Every quote and problem carries `data-source="<source id>"`, so removing a source finds it;
@@ -123,21 +133,47 @@ in the course's Canvas address. Add more courses with `--course` (the saved toke
 `--new-token` to replace it). Some courses hide **Files** from students: the scan then says so, and
 those files go in by hand.
 
+## Panopto
+
+With a course linked, **Update sources** first lists its Panopto folders and downloads the
+recordings it hasn't got into `<course>/Recordings/` (named by their Panopto titles), so the scan
+finds them as video sources. It's yt-dlp's own Panopto support, the same route as the
+`panopto-ytdlp.user.js` userscript (Panopto's DeliveryInfo for each session), signed in with your
+browser's Panopto cookies. Downloads only; a recording already downloaded is never fetched again
+(`<course>/.padsync/panopto.json`); one that failed is tried again next time. Half-finished
+downloads (`.part`) are left out of the scan.
+
+```
+node bridge/padsync-bridge.ts panopto --course CS1231S='https://mediaweb.ap.panopto.com/Panopto/Pages/Sessions/List.aspx#folderID="…"' --browser chrome
+```
+
+- The folder URL is the course's Panopto folder (open it from Canvas, then *Open in Panopto*).
+  More than one: repeat `--course`. A single recording's `Viewer.aspx?id=…` works too.
+- Sign-in: `--browser chrome` (or safari, firefox, edge, brave, arc…) reads that browser's Panopto
+  cookies each time; stay signed in to Panopto there. Or `--cookies <file>`: a cookies.txt export
+  (it expires with your Panopto session). Chrome asks for Keychain access the first time.
+- The command lists each folder before saving, so a wrong URL or sign-in shows at once. Panopto
+  answers an unsigned listing with an error that yt-dlp treats as an empty folder; the bridge
+  reports it as a sign-in problem instead.
+- Needs `brew install yt-dlp ffmpeg`. Recordings in Panopto's `.panobf` format can't be downloaded.
+
 ## The bridge
 
 - The job kind is `pipeline`; bridges advertise the `pipeline` feature (with `sources`), and the
-  Worker hands a pipeline job only to a bridge running the agent it names. A bridge runs one at a
-  time, **beside** its other jobs, so chats and dialogue go on during a long run.
+  Worker hands a pipeline job only to a bridge running the agent it names. A bridge runs course jobs
+  (Update sources with its downloads, and the pipeline) one at a time, **beside** its other jobs,
+  so chats and dialogue go on during a long run.
 - Each AI task runs the job's agent (Claude by default) in a fresh job folder with only its input
   files, allowed to read them and write its answer to `out/` (no shell, no web).
 - Progress (the last lines) shows on the Sources page while it runs; Cancel stops it.
-- `node bridge/padsync-bridge.ts status` shows the calendar and Canvas set-up and whether `uv`
-  (for PDF text) is there.
+- `node bridge/padsync-bridge.ts status` shows the calendar, Canvas and Panopto set-up and
+  whether `uv` (PDF text, transcription) and yt-dlp are there.
 
 ## Not yet
 
-- Recordings: Panopto downloads, and the video steps (key frames, concept tags on chapters) in
-  Lectern's skill.
+- Key frames from recordings (the board or slide at each clip) for the pages.
+- Cuts and pause trimming for pipeline recordings in Lectern: that is still the skill's curated
+  pass; a pipeline recording plays in full, with chapters.
 - Figures: the Overview is meant to be figures first; extracting them from PDFs (and slide images)
   isn't built, so it leads with the gist quote.
 - OCR for scanned PDFs; maths from PDFs comes through as text, not LaTeX.

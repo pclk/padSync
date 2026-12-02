@@ -24,6 +24,26 @@ export interface ScanReport {
   files: { path: string; size: number; mtime: number; sha256: string; class: SourceClass }[];
   skipped: string[];
   scannedAt: number;
+  /** What came down first (bridge/canvas.ts, bridge/panopto.ts). */
+  canvas?: { files: number; downloaded: string[]; announcements: number; errors: string[] };
+  panopto?: { listed: number; downloaded: string[]; errors: string[] };
+}
+
+/** "Canvas: 2 files, 1 announcement · Panopto: 1 recording", and any problems. */
+export function downloadSummary(scan: Pick<ScanReport, "canvas" | "panopto">) {
+  const parts: string[] = [];
+  const errors: string[] = [];
+  if (scan.canvas) {
+    const c = scan.canvas;
+    parts.push(`Canvas: ${c.downloaded.length || c.announcements ? [c.downloaded.length && `${c.downloaded.length} file${c.downloaded.length === 1 ? "" : "s"}`, c.announcements && `${c.announcements} announcement${c.announcements === 1 ? "" : "s"}`].filter(Boolean).join(", ") : "nothing new"}`);
+    errors.push(...c.errors.map((e) => `Canvas: ${e}`));
+  }
+  if (scan.panopto) {
+    const n = scan.panopto.downloaded.length;
+    parts.push(`Panopto: ${n ? `${n} recording${n === 1 ? "" : "s"}` : "nothing new"}`);
+    errors.push(...scan.panopto.errors.map((e) => `Panopto: ${e}`));
+  }
+  return { line: parts.join(" · "), errors };
 }
 
 export function parseScan(output: string): ScanReport | null {

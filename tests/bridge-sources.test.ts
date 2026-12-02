@@ -37,6 +37,9 @@ describe("scanCourse", () => {
     await writeFile(join(course, ".cache", "x.pdf"), "x");
     await writeFile(join(root, "outside.pdf"), "secret");
     await symlink(join(root, "outside.pdf"), join(course, "link.pdf"));
+    // A recording still downloading.
+    await writeFile(join(course, "L10.mp4.part"), "half");
+    await writeFile(join(course, "L10.mp4.part-Frag12"), "frag");
     const r = await scanCourse("CS1231S", { root }, 42);
     expect(r).toMatchObject({ version: 1, course: "CS1231S", found: true, scannedAt: 42, skipped: [] });
     expect(r.files.map((f) => [f.path, f.class, f.size])).toEqual([

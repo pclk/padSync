@@ -9,6 +9,7 @@ import { useStoredState } from "@/lib/hooks";
 import {
   COURSE_RE,
   courseSources,
+  downloadSummary,
   getScanJob,
   markProcessed,
   orphans,
@@ -237,8 +238,10 @@ function UpdateBar({ courseId, code, onError }: { courseId: string; code: string
       return;
     }
     const r = await saveScan(courseId, scan);
-    setLast(`${summary(r)}${scan.skipped.length ? ` · skipped ${scan.skipped.length}: ${scan.skipped.slice(0, 3).join("; ")}` : ""} · ${new Date(scan.scannedAt).toLocaleString()}`);
-  }, [courseId, setLast]);
+    const down = downloadSummary(scan);
+    setLast(`${down.line ? `${down.line} · ` : ""}${summary(r)}${scan.skipped.length ? ` · skipped ${scan.skipped.length}: ${scan.skipped.slice(0, 3).join("; ")}` : ""} · ${new Date(scan.scannedAt).toLocaleString()}`);
+    if (down.errors.length) onError(down.errors.slice(0, 5).join("\n"));
+  }, [courseId, setLast, onError]);
 
   useEffect(() => {
     if (!jobId) return;
@@ -256,7 +259,8 @@ function UpdateBar({ courseId, code, onError }: { courseId: string; code: string
           return;
         }
         const away = job.status === "queued" && Date.now() - Date.parse(job.createdAt) > AWAY_MS;
-        setStatus({ phase: away ? "away" : job.status === "running" ? "running" : "queued" });
+        // While it downloads from Canvas or Panopto, the output is its latest progress line.
+        setStatus({ phase: away ? "away" : job.status === "running" ? "running" : "queued", line: job.status === "running" ? job.output.split("\n").filter(Boolean).pop() : undefined });
       } catch (e) {
         if (!live) return;
         setStatus({ phase: "away", line: (e as Error).message });
@@ -290,7 +294,7 @@ function UpdateBar({ courseId, code, onError }: { courseId: string; code: string
       </button>
       <span className="min-w-0 flex-1 text-sm text-slate-600" role="status">
         {status.phase === "queued" && "Asking the Mac…"}
-        {status.phase === "running" && "The Mac is scanning the course folder…"}
+        {status.phase === "running" && (status.line ?? "The Mac is scanning the course folder…")}
         {status.phase === "away" && (status.line ?? "Waiting for the Mac. Is it awake, with an up-to-date bridge running?")}
         {status.phase === "idle" && (last ?? "Scans the course folder on the Mac for new, changed and removed files.")}
       </span>

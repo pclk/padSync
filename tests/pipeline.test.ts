@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderReference, type PageUnit } from "../bridge/pages";
 import { db } from "@/lib/db";
+import { htmlLecternLinks } from "@/lib/lectern";
 import { applyPage, applyResult, applySummary, approveConcepts, type PipelineResult } from "@/lib/pipeline";
 import { courseNotebooks, courseSources, orphans, removeSource, saveScan } from "@/lib/sources";
 import { createFolder, liveSections, newEntity, putEntities } from "@/lib/store";
@@ -108,6 +109,15 @@ describe("applyPage", () => {
     await removeSource(src);
     expect((await liveSections(nb.id)).map((s) => s.data.html?.concept)).toEqual(["C5.2"]);
     expect((await orphans(course)).map((o) => o.section.id)).toEqual([s1.id]);
+  });
+});
+
+describe("lecture quotes", () => {
+  it("keep their Lectern links through import, for the Lecture tab", async () => {
+    await applyPage(course, page(["C5.1"], [unit("C5.1", "So an equivalence relation is reflexive, symmetric and transitive.", "src-vid", { t: 65.5, tEnd: 80, page: undefined, sourceName: "L09.mp4", sourcePath: "Recordings/L09.mp4", sourceClass: "video", title: "All three", watch: "/watch/CS1231S/ps-abc?t=65" })]));
+    const [nb] = await courseNotebooks(course);
+    const [s] = await liveSections(nb.id);
+    expect(htmlLecternLinks(s.data.html!.body)).toEqual([{ path: "/watch/CS1231S/ps-abc?t=65", label: "▶ All three · 1:05", top: 0 }]);
   });
 });
 

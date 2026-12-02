@@ -17,6 +17,12 @@ export interface PageUnit {
   marks?: number;
   solution?: string;
   pastYear?: boolean;
+  /** A recording's clip, in seconds. */
+  t?: number;
+  tEnd?: number;
+  /** Where the clip plays in Lectern: /watch/<module>/<id>?t=…, as data-watch (pages can't link out;
+   *  padSync's Lecture tab reads it and plays the clip from the Mac). */
+  watch?: string;
   sourceId: string;
   sourceName: string;
   sourcePath: string;
@@ -54,8 +60,19 @@ export function paragraphs(text: string) {
     .join("");
 }
 
-/** "Epp ch8.pdf, p. 513", "L09.pptx, slide 12"; files without pages are just named. */
-const plainCite = (u: PageUnit) => `${u.sourceName}${u.page && /\.(pdf|pptx)$/i.test(u.sourcePath) ? `, ${/\.pptx$/i.test(u.sourcePath) ? "slide" : "p."} ${u.page}` : ""}`;
+/** 754 → "12:34", 3754 → "1:02:34". */
+export function clock(seconds: number) {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(h ? 2 : 1, "0");
+  return `${h ? `${h}:` : ""}${mm}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** "Epp ch8.pdf, p. 513", "L09.pptx, slide 12", "L09.mp4, 23:14–25:02"; files without pages are just named. */
+const plainCite = (u: PageUnit) =>
+  u.t !== undefined
+    ? `${u.sourceName}, ${clock(u.t)}${u.tEnd ? `–${clock(u.tEnd)}` : ""}`
+    : `${u.sourceName}${u.page && /\.(pdf|pptx)$/i.test(u.sourcePath) ? `, ${/\.pptx$/i.test(u.sourcePath) ? "slide" : "p."} ${u.page}` : ""}`;
 const cite = (u: PageUnit) => esc(plainCite(u));
 
 /** Course material first (the professor's own notes, slides, problems), textbooks and readings after. */
@@ -97,10 +114,14 @@ function problem(u: PageUnit) {
 </div>`;
 }
 
+/** A recording's clip says so: the words are the lecturer's, as speech recognition heard them. */
+const isClip = (u: PageUnit) => u.t !== undefined;
+
 function quote(u: PageUnit) {
-  return `<figure class="quote" data-source="${esc(u.sourceId)}" data-unit="${u.id}">
-${u.title ? `<p class="qtitle">${esc(u.title)}</p>\n` : ""}<blockquote>${paragraphs(u.quote)}</blockquote>
-<figcaption>${cite(u)}</figcaption>
+  const clip = isClip(u);
+  return `<figure class="quote${clip ? " lecture" : ""}" data-source="${esc(u.sourceId)}" data-unit="${u.id}"${clip ? ` data-t="${Math.floor(u.t!)}"` : ""}>
+${u.title || clip ? `<p class="qtitle">${clip ? '<span class="tag">Lecture</span> ' : ""}${esc(u.title ?? "")}</p>\n` : ""}<blockquote>${paragraphs(u.quote)}</blockquote>
+<figcaption>${cite(u)}${clip ? " (transcript)" : ""}${u.watch ? ` · <span class="watch" data-watch="${esc(u.watch)}">▶ ${esc(u.title ?? "Watch")} · ${clock(u.t!)}</span>` : ""}</figcaption>
 </figure>`;
 }
 
@@ -142,7 +163,7 @@ ${alsoNeeds(units, c.id, ctx.tree)}
 
 /** The shortest passage that is still a whole thought: the Overview's one-line gist. */
 function gist(passages: PageUnit[]) {
-  return [...passages].sort((a, b) => Number(OUTSIDE.test(a.sourcePath)) - Number(OUTSIDE.test(b.sourcePath)) || a.quote.length - b.quote.length).find((u) => u.quote.length >= 40) ?? passages[0];
+  return [...passages].sort((a, b) => Number(isClip(a)) - Number(isClip(b)) || Number(OUTSIDE.test(a.sourcePath)) - Number(OUTSIDE.test(b.sourcePath)) || a.quote.length - b.quote.length).find((u) => u.quote.length >= 40) ?? passages[0];
 }
 
 /**
@@ -176,6 +197,9 @@ h3 { font: 600 12px/1.3 ui-sans-serif, system-ui, sans-serif; letter-spacing: .0
 .crumbs { font: 12px ui-sans-serif, system-ui, sans-serif; color: var(--muted); margin: 0; }
 figure.quote, .problem { margin: 0 0 12px; padding: 10px 14px; background: var(--quote); border-left: 3px solid var(--rule); border-radius: 4px; }
 .problem { border-left-color: var(--accent); background: #f3f7ff; }
+.lecture { border-left-color: #8b5cf6; background: #f7f4ff; }
+.watch { color: #6d28d9; }
+.tag { font: 600 10px ui-sans-serif, system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #6d28d9; background: #ede9fe; border-radius: 3px; padding: 1px 5px; }
 blockquote { margin: 0; }
 blockquote p { margin: 0 0 6px; }
 .qtitle { font: 600 13px ui-sans-serif, system-ui, sans-serif; margin: 0 0 4px; }
