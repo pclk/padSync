@@ -14,7 +14,11 @@ import {
   type PipelineResult,
   type PipelineStep,
 } from "@/lib/pipeline";
-import type { CourseConcept, FolderEntity, SourceEntity } from "@/lib/types";
+import { useLiveQuery } from "dexie-react-hooks";
+import { cardStates, liveCards } from "@/lib/cards";
+import { priorities, type ConceptPriority } from "@/lib/priority";
+import { courseNotebooks } from "@/lib/sources";
+import type { CourseConcept, CourseData, FolderEntity, SourceEntity } from "@/lib/types";
 import { Icon } from "../Icons";
 
 // The pipeline on the Sources page (docs/pipeline.md): the course's concept tree (proposed by the
@@ -138,7 +142,7 @@ export function PipelinePanel({ course, sources, onError }: { course: FolderEnti
             Everything is filed under the course&apos;s concepts. Put the syllabus (and the schedule, if it&apos;s separate) in the course folder, Update sources, then <strong>Propose concepts</strong>.
           </p>
         ) : (
-          <ConceptTree concepts={concepts} />
+          <ConceptTree concepts={concepts} course={course} />
         )}
         {last && <p className="mt-2 text-slate-700" data-testid="pipeline-last">{last}</p>}
         {!!videos && <p className="mt-1 text-xs text-slate-500">{videos} of them {videos === 1 ? "is a recording" : "are recordings"}: the Mac transcribes {videos === 1 ? "it" : "them"} first (a few minutes each), then files what the lecturer says under the concepts.</p>}
@@ -161,15 +165,76 @@ export function PipelinePanel({ course, sources, onError }: { course: FolderEnti
   );
 }
 
-function ConceptTree({ concepts }: { concepts: CourseConcept[] }) {
+const LEVEL: Record<ConceptPriority["level"], [string, string]> = {
+  high: ["High", "bg-rose-50 text-rose-700"],
+  medium: ["Medium", "bg-amber-50 text-amber-800"],
+  low: ["Low", "bg-slate-100 text-slate-500"],
+};
+
+/** The course's concepts by priority (src/lib/priority.ts), recomputed as cards are reviewed. */
+function usePriorities(course: FolderEntity, on: boolean) {
+  const data = course.data.course;
+  const cards = useLiveQuery(async () => {
+    if (!on) return null;
+    const nbs = new Set((await courseNotebooks(course.id)).map((n) => n.id));
+    const all = (await liveCards()).filter((c) => nbs.has(c.notebookId));
+    return { cards: all, states: await cardStates() };
+  }, [course.id, on]);
+  const [list, setList] = useState<ConceptPriority[] | null>(null);
+  useEffect(() => {
+    if (!on || !cards || !data) return;
+    let live = true;
+    void priorities(data as CourseData, cards.cards, cards.states).then((l) => live && setList(l));
+    return () => {
+      live = false;
+    };
+  }, [on, cards, data]);
+  return list;
+}
+
+function ConceptTree({ concepts, course }: { concepts: CourseConcept[]; course: FolderEntity }) {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useStoredState<"tree" | "priority">(`padsync.concepts.view.${course.id}`, "tree");
   const byId = useMemo(() => new Map(concepts.map((c) => [c.id, c])), [concepts]);
+  const ranked = usePriorities(course, open && view === "priority");
+  const hasStats = !!course.data.course?.stats;
   return (
     <div>
-      <button className="text-left text-slate-700 underline-offset-2 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {concepts.length} concepts {open ? "▾" : "▸"}
-      </button>
-      {open && (
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="text-left text-slate-700 underline-offset-2 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {concepts.length} concepts {open ? "▾" : "▸"}
+        </button>
+        {open && (
+          <div role="group" aria-label="Show concepts" className="ml-auto flex gap-1">
+            <button className="btn btn-ghost btn-sm" aria-pressed={view === "tree"} onClick={() => setView("tree")}>Tree</button>
+            <button className="btn btn-ghost btn-sm" aria-pressed={view === "priority"} onClick={() => setView("priority")}>By priority</button>
+          </div>
+        )}
+      </div>
+      {open && view === "priority" && (
+        <div className="mt-2" data-testid="concept-priority">
+          <p className="mb-1 text-xs text-slate-500">
+            Importance (what the course&apos;s files spend on it{hasStats ? "" : ": known once sources are processed"}) × how soon the next exam or quiz on it is × what you&apos;d forget (from your cards).
+          </p>
+          <ul className="max-h-96 overflow-auto rounded-lg border border-slate-100 p-1 text-sm">
+            {(ranked ?? []).map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded px-1.5 py-1 hover:bg-slate-50">
+                <span className={`w-16 shrink-0 rounded-full px-2 py-0.5 text-center text-[11px] font-medium ${LEVEL[p.level][1]}`}>{LEVEL[p.level][0]}</span>
+                <span className="w-14 shrink-0 font-mono text-xs text-slate-400">{p.id}</span>
+                <span className="min-w-0 flex-1 text-slate-800">{p.label}</span>
+                <span className="text-xs text-slate-500">
+                  {[
+                    p.next && `${p.next.title} ${p.next.days === 0 ? "today" : `in ${p.next.days} day${p.next.days === 1 ? "" : "s"}`}`,
+                    p.mastery === null ? "no cards" : `${Math.round(p.mastery * 100)}% recalled (${p.cards} card${p.cards === 1 ? "" : "s"})`,
+                  ].filter(Boolean).join(" · ")}
+                </span>
+              </li>
+            ))}
+            {!ranked && <li className="p-2 text-slate-500">Working it out…</li>}
+          </ul>
+        </div>
+      )}
+      {open && view === "tree" && (
         <ul className="mt-2 max-h-80 overflow-auto rounded-lg border border-slate-100 p-2 text-sm" data-testid="concept-tree">
           {concepts.map((c) => (
             <li key={c.id} style={{ paddingLeft: `${conceptDepth(c, byId) * 1.25}rem` }} className="flex gap-2 py-0.5">

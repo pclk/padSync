@@ -72,6 +72,10 @@ export interface CourseData {
   weeks?: CourseWeek[];
   /** Pipeline jobs whose results were applied (the latest few), so another device doesn't apply one twice. */
   applied?: string[];
+  /** What the course's files spend on each concept (bridge/pipeline.ts conceptStats): its importance. */
+  stats?: Record<string, { passages: number; problems: number; pastYear: number; marks: number; lecture: number; figures: number }>;
+  /** Dated exams, quizzes and deadlines from the admin files: urgency (src/lib/priority.ts). */
+  assessments?: { key: string; title: string; kind: string; start: string }[];
 }
 
 export type Template = "plain" | "dots" | "grid" | "lines";

@@ -35,6 +35,8 @@ export interface PipelineResult {
   deferredWeeks: number[];
   touched: string[];
   calendar?: { created: number; updated: number; deleted: number } | { error: string } | { off: string };
+  stats?: CourseData["stats"];
+  assessments?: CourseData["assessments"];
   warnings: string[];
 }
 
@@ -287,7 +289,12 @@ export async function applyResult(courseId: string, jobId: string, r: PipelineRe
     if (s) marks.push({ ...s, data: { ...s.data, state: "failed", error: f.error } });
   }
   await putEntities(marks);
-  await patchCourse(courseId, (c) => ({ ...c, applied: [...(c.applied ?? []), jobId].slice(-20) }));
+  await patchCourse(courseId, (c) => ({
+    ...c,
+    applied: [...(c.applied ?? []), jobId].slice(-20),
+    ...(r.stats ? { stats: r.stats } : {}),
+    ...(r.assessments ? { assessments: r.assessments.slice(0, 50).map(({ key, title, kind, start }) => ({ key, title, kind, start })) } : {}),
+  }));
   await logEvent(courseId, null, "pipeline_apply", { job: jobId, step: r.step, processed: r.processed.length, failed: r.failed.length, pages: pages.length, touched: r.touched.length });
   return { processed: marks.filter((m) => m.data.state === "processed").length, failed: r.failed.length, pages, alreadyApplied: false };
 }

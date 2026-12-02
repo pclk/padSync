@@ -51,7 +51,7 @@ import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
-import { extractPages, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
+import { extractPages, keyFrame, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
 import { signIn, syncCalendar } from "./calendar.ts";
 import { pullCanvas } from "./canvas.ts";
 import { authArgs, explain, pullPanopto, ytdlp } from "./panopto.ts";
@@ -317,6 +317,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       root: sourcesRoot(cfg),
       agent,
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
+      figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
+      frame: (file, t, out) => keyFrame(file, t, out, "ffmpeg", abort.signal),
       ...(speech ? { transcribe: (file: string) => speech!.transcribeTimed(file, abort.signal) } : {}),
       transcribeOff: cfg.speech === false ? "speech is turned off in bridge.json" : "install uv (brew install uv) and restart the bridge",
       ...(cfg.lectern === false ? {} : {

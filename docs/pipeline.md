@@ -43,18 +43,26 @@ each new, changed or failed file the Mac:
 2. reads its text: PDFs, DOCX and PPTX through `bridge/extract.py` (pypdf, run with `uv`), text
    and code files as they are, notebooks cell by cell, and **recordings transcribed** on the Mac
    (Parakeet, the bridge's speech model: sentence and word times, about a minute per lecture hour
-   once loaded). A PDF with no text (a scan) fails with that reason; OCR isn't built;
+   once loaded). Scanned PDF pages are read by OCR (macOS's own Vision text recognition, through
+   ocrmac), and the result says how many pages were, since OCR can misread. For a PDF the bridge
+   also notes which pages have pictures or drawings;
 3. asks the AI, in parts of about 60,000 characters, for its **units**: passages (definitions,
    theorems, explanations), problems (with title, marks, past-year flag, and the solution only if
    the file has it) and exercises, each with its concepts, primary first. Admin files also give
-   dated **events**. For a recording the passages are **clips**: stretches where the lecturer
+   dated **events**. **Figures**: on pages that have one, the AI can pick a figure (a diagram,
+   graph, table) with a title and its caption. For a recording the passages are **clips**: stretches where the lecturer
    explains a concept, quoted from the transcript, with their start and end times; admin talk and
    chatter are skipped;
-4. **checks every quote word for word** against the file (whitespace, typographic quotes and
+4. **checks every quote word for word** against the file (a figure must be on a page that has
+   one, and its caption on that page) (whitespace, typographic quotes and
    hyphens aside). A quote that isn't there, or that names no concept from the tree, is dropped
    and counted. The page number (or a clip's time) is where the quote was found, not what the AI
    said;
-5. caches the result in `<course>/.padsync/units/<sha256>.json` (and the text in `text/`). The
+5. makes the **pictures**: each figure is cropped from its page (the bounding box of the page's
+   drawings and pictures; a slide whole) at most 900 px wide, and each lecture clip gets a **key
+   frame** from the recording, 640 px wide. They're small JPEGs in `.padsync/figures/`, put in the
+   pages inline, so the pages stay self-contained;
+6. caches the result in `<course>/.padsync/units/<sha256>.json` (and the text in `text/`). The
    folder is hidden, so scans skip it. An unchanged file is never read twice; a moved one keeps
    its units; ids come from the quote's text, so an edited file keeps the ids of what didn't change.
 
@@ -71,7 +79,7 @@ changed file's old units were under) is rendered from all the units in use:
 
 | | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
-| Per concept | *How the sources put it*: every passage, quoted and cited (course material first, textbooks after; a lecture clip is marked **Lecture**, cited by time, `L09.mp4, 23:14–25:02 (transcript)`, with a ▶ the **Lecture** tab plays) · *Commentary (AI)*: at most three sentences comparing the sources, the only words the AI writes · *Problems* (past-year first) · *Exercises* · *Also uses* (the cross-linked concepts) | The gist (the shortest whole passage) · *You'll be asked*: two problems, past-year first · *Your questions* |
+| Per concept | *How the sources put it*: its figures, then every passage, quoted and cited (written course material first, then the lecturer, then textbooks; a lecture clip, with its key frame, is marked **Lecture**, cited by time, `L09.mp4, 23:14–25:02 (transcript)`, with a ▶ the **Lecture** tab plays) · *Commentary (AI)*: at most three sentences comparing the sources, the only words the AI writes · *Problems* (past-year first) · *Exercises* · *Also uses* (the cross-linked concepts) | **Figures first**: up to two (or a lecture key frame) · the gist (the shortest whole passage) · *You'll be asked*: two problems, past-year first · *Your questions* |
 | Solutions | Not on the page: the section's hidden solution, which the AI grades with | — |
 
 Every quote and problem carries `data-source="<source id>"`, so removing a source finds it;
@@ -95,6 +103,27 @@ still running; a result is applied once, recorded on the course):
   updated · calendar: 3 added`. Weeks that didn't fit in one result (2 MB) get **Render weeks …**;
   **Render all pages again** re-renders every week from what the Mac has (after approving new
   concepts, say). No AI reads the files for that, only the commentary is written again.
+
+Pictures make pages big. A week too big for one result leaves out the Reference's pictures,
+then the Overview's, and says so; other weeks wait for **Render weeks …**.
+
+## Priority
+
+Under the concept tree, **By priority** orders the concepts by importance × urgency × what you'd
+forget (plan §4.3; `src/lib/priority.ts`):
+
+- **Importance**: what the course's files spend on the concept and the concepts under it: past-year
+  marks and questions, problems, lecture time, passages and figures, each as a share of the most
+  any concept gets. The pipeline sends these counts with every result (`course.stats`). Before
+  anything is processed it's neutral.
+- **Urgency**: the next exam or quiz in the admin files (`course.assessments`) after the week the
+  concept is taught: 1 on the day, ½ a week before, ⅓ two weeks before. Deadlines don't count.
+- **Mastery**: the mean recall now of the concept's cards (cards whose `concept` is it or under it,
+  in the course's notebooks), from their FSRS state; a prompt never answered counts 0. Without
+  cards it counts as nothing learned.
+
+The top quarter is **High**, the next third **Medium**. Priority only orders and labels: nothing
+is hidden or demoted.
 
 ## The calendar
 
@@ -171,11 +200,9 @@ node bridge/padsync-bridge.ts panopto --course CS1231S='https://mediaweb.ap.pano
 
 ## Not yet
 
-- Key frames from recordings (the board or slide at each clip) for the pages.
 - Cuts and pause trimming for pipeline recordings in Lectern: that is still the skill's curated
   pass; a pipeline recording plays in full, with chapters.
-- Figures: the Overview is meant to be figures first; extracting them from PDFs (and slide images)
-  isn't built, so it leads with the gist quote.
-- OCR for scanned PDFs; maths from PDFs comes through as text, not LaTeX.
-- Priority (importance × urgency × mastery, plan §4.3) and the "new" marker on reopened concepts.
+- Figures from PPTX and DOCX files (only PDFs are rendered; export slides to PDF).
+- Maths from PDFs comes through as text, not LaTeX.
+- Mastery from the dialogues (plan §8), and the "new" marker on reopened concepts.
 - Survey questions filling *Your questions* (they need the per-concept dialogue history, plan §8).

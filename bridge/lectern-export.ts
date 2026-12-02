@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 type Word = [number, number, string];
 
 export interface ClipUnit {
-  kind: "passage" | "problem" | "exercise";
+  kind: "passage" | "problem" | "exercise" | "figure";
   concepts: string[];
   title?: string;
   t?: number;
@@ -118,7 +118,7 @@ export async function exportRecording(o: {
   // One chapter per concept clip, in time order; a later clip of the concept already started is merged.
   const chapters: { start: number; title: string }[] = [];
   const examples: { id: string; label: string; ref: string | null; kind: string; start: number; end: number }[] = [];
-  for (const u of [...o.units].filter((u) => u.t !== undefined).sort((a, b) => a.t! - b.t!)) {
+  for (const u of [...o.units].filter((u) => u.t !== undefined && u.kind !== "figure").sort((a, b) => a.t! - b.t!)) {
     const c = u.concepts[0];
     const title = `${c} ${o.labels.get(c) ?? ""}`.trim() + (u.title ? ` · ${u.title}` : "");
     if (u.kind === "passage") {

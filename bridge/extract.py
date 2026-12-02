@@ -1,11 +1,24 @@
-"""Text of one course file, page by page, for the source pipeline (bridge/pipeline.ts).
+"""Text and figures of one course file, for the source pipeline (bridge/pipeline.ts).
 
-  uv run --no-project --python 3.12 --with pypdf==7.2.0 python extract.py <file>
+  uv run --no-project --python 3.12 --with pypdf==7.2.0 --with pypdfium2==4.30.0 \\
+      --with pillow==11.0.0 --with ocrmac==1.0.0 --with fonttools==4.55.3 python extract.py <file>
+  … python extract.py figure <file.pdf> <page> <out.jpg>
 
-Prints {"pages": ["…", …]} on stdout: one string per PDF page or PPTX slide, one for a DOCX.
-A scanned PDF comes out with (nearly) empty pages; the pipeline reports it rather than guessing.
+Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …]}: one string per PDF page or
+PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each page has, and which
+pages were read by OCR (macOS's Vision, through ocrmac) because they had no text layer (a scan).
+
+Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
+when it is a slide or has none) as a JPEG at most 900 px wide.
 """
-import json, re, sys, zipfile
+import json, logging, re, sys, zipfile
+
+# pypdf logs every font it can't fully decode; the text still comes through.
+logging.getLogger("pypdf").setLevel(logging.ERROR)
+
+# Pictures or drawings smaller than this share of the page are rules, bullets and logos, not figures.
+MIN_AREA = 0.02
+MAX_WIDTH = 900
 
 
 def office_pages(path, inner):
@@ -22,20 +35,88 @@ def office_pages(path, inner):
         return out
 
 
-def main(path):
+def graphic_boxes(page):
+    """Bounding boxes (left, bottom, right, top) of the page's pictures and drawings worth calling figures."""
+    import pypdfium2.raw as raw
+    w, h = page.get_size()
+    boxes = []
+    for obj in page.get_objects(max_depth=2):
+        if obj.type not in (raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING):
+            continue
+        l, b, r, t = obj.get_pos()
+        if (r - l) * (t - b) >= MIN_AREA * w * h or (obj.type == raw.FPDF_PAGEOBJ_PATH and (r - l) * (t - b) >= 0.002 * w * h):
+            boxes.append((max(0, l), max(0, b), min(w, r), min(h, t)))
+    return boxes
+
+
+def ocr_page(page):
+    from ocrmac import ocrmac
+    img = page.render(scale=2).to_pil()
+    found = ocrmac.OCR(img, recognition_level="accurate").recognize()
+    # Vision's boxes are normalised with the origin at the bottom left: top to bottom, then left to right.
+    found.sort(key=lambda r: (-round(r[2][1] + r[2][3], 2), r[2][0]))
+    return "\n".join(r[0] for r in found)
+
+
+def pdf_text(path):
+    import pypdf, pypdfium2
+    reader = pypdf.PdfReader(path)
+    pages = [(p.extract_text() or "") for p in reader.pages]
+    doc = pypdfium2.PdfDocument(path)
+    figures, ocr = [], []
+    for i in range(len(doc)):
+        page = doc[i]
+        boxes = graphic_boxes(page)
+        figures.append(len(boxes))
+        if len(pages[i].strip()) < 30:
+            try:
+                text = ocr_page(page)
+            except Exception as e:  # noqa: BLE001 - a page OCR can't read stays empty
+                print(f"ocr page {i + 1}: {e}", file=sys.stderr)
+                continue
+            if len(text.strip()) > len(pages[i].strip()):
+                pages[i] = text
+                ocr.append(i + 1)
+                # A scanned page is one big picture of itself, not a figure.
+                figures[i] = 0
+    return {"pages": pages, "figures": figures, "ocr": ocr}
+
+
+def figure(path, n, out):
+    import pypdfium2
+    doc = pypdfium2.PdfDocument(path)
+    page = doc[n - 1]
+    w, h = page.get_size()
+    boxes = graphic_boxes(page)
+    if w > h or not boxes:
+        crop = (0, 0, 0, 0)  # a slide (or nothing found): the whole page
+    else:
+        l = min(b[0] for b in boxes); bot = min(b[1] for b in boxes); r = max(b[2] for b in boxes); t = max(b[3] for b in boxes)
+        pad = 12
+        l, bot, r, t = max(0, l - pad), max(0, bot - pad), min(w, r + pad), min(h, t + pad)
+        crop = (l, bot, w - r, h - t)
+    width = w - crop[0] - crop[2]
+    scale = min(3.0, MAX_WIDTH / max(1, width))
+    img = page.render(scale=scale, crop=crop).to_pil().convert("RGB")
+    img.save(out, "JPEG", quality=72, optimize=True)
+    json.dump({"width": img.width, "height": img.height, "whole": crop == (0, 0, 0, 0)}, sys.stdout)
+
+
+def main(argv):
+    if argv[1] == "figure":
+        return figure(argv[2], int(argv[3]), argv[4])
+    path = argv[1]
     ext = path.lower().rsplit(".", 1)[-1]
     if ext == "pdf":
-        import pypdf
-        reader = pypdf.PdfReader(path)
-        pages = [(p.extract_text() or "") for p in reader.pages]
+        out = pdf_text(path)
     elif ext == "docx":
-        pages = ["\n".join(office_pages(path, r"word/document\.xml"))]
+        out = {"pages": ["\n".join(office_pages(path, r"word/document\.xml"))]}
     elif ext == "pptx":
-        pages = office_pages(path, r"ppt/slides/slide\d+\.xml$")
+        out = {"pages": office_pages(path, r"ppt/slides/slide\d+\.xml$")}
     else:
         raise SystemExit(f"can't read .{ext} files")
-    json.dump({"pages": pages}, sys.stdout, ensure_ascii=False)
+    json.dump(out, sys.stdout, ensure_ascii=False)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv)

@@ -48,6 +48,17 @@ describe("checkUnits", () => {
     expect(checkUnits({ units: [{ concepts: ["C5.1"], quote: "R is an  equivalence relation" }] }, pages, ids).units[0].id).toBe(checkUnits({ units: [{ concepts: ["C5.1"], quote: "R is an equivalence relation" }] }, pages, ids).units[0].id);
   });
 
+  it("keeps figures only on pages that have one, with their caption if it's on that page", () => {
+    const { units, dropped } = checkUnits({ units: [
+      { kind: "figure", concepts: ["C5.2"], page: 2, title: "A partition", quote: "A partition of A" },
+      { kind: "figure", concepts: ["C5.1"], page: 1, title: "Nothing there" },
+      { kind: "figure", concepts: ["C5.2"], page: 2, title: "Same page again" },
+      { kind: "figure", concepts: ["C5.2"], page: 3 },
+    ] }, pages, ids, undefined, [0, 1]);
+    expect(units).toEqual([expect.objectContaining({ kind: "figure", page: 2, quote: "A partition of A", title: "A partition" })]);
+    expect(dropped).toEqual(["Nothing there: no figure on page 1", "unit 4: no figure on page 3"]);
+  });
+
   it("keeps dated events only, one per key", () => {
     expect(checkEvents({ events: [
       { key: "midterm", kind: "exam", title: "Midterm", start: "2026-10-04T10:00+08:00", end: "2026-10-04T11:30+08:00" },
@@ -167,6 +178,9 @@ describe("runPipeline", () => {
     expect(ref).toContain('<meta name="padsync-doc" content="cs1231s/w05/reference">');
     expect(r.pages[1].html).toContain("You'll be asked");
     expect(resultSummary(r, new Map([["src-notes", "notes.md"]]))).toContain("Processed 4: notes.md (2 pieces)");
+    // What padSync's priority is computed from.
+    expect(r.stats?.["C5.1"]).toEqual({ passages: 2, problems: 1, pastYear: 0, marks: 0, lecture: 0, figures: 0 });
+    expect(r.assessments).toEqual([expect.objectContaining({ key: "midterm", kind: "exam" })]);
 
     // Processed again with nothing changed: the units come from the Mac's cache, no AI reads the files.
     calls = [];
@@ -199,6 +213,35 @@ describe("runPipeline", () => {
     await runPipeline(request({ only: ["src-video"], commentary: false, sources: sources().map((s) => ({ ...s, state: "changed" as const })) }), { root, agent, extract, progress: () => {}, transcribe, lectern });
     expect(transcribe).toHaveBeenCalledTimes(1);
     expect(lectern).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts figures and key frames on the pages, and leaves pictures out of a week too big for one result", async () => {
+    answers["Week 5 notes"] = { units: [
+      ...(answers["Week 5 notes"] as { units: unknown[] }).units,
+      { kind: "figure", concepts: ["C5.2"], page: 1, title: "Classes partition A" },
+    ] };
+    const jpeg = (bytes: number) => Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(bytes, 7)]);
+    let size = 2000;
+    const figure = vi.fn(async (_f: string, _p: number, out: string) => writeFile(out, jpeg(size)));
+    const fig = (await import("node:fs/promises")).mkdir;
+    const ext = async (file: string) => ({ pages: [await readFile(file, "utf8")], figures: [1] });
+    const deps = { root, agent, extract: ext, progress: () => {}, figure: async (f: string, p: number, out: string) => { await fig(join(out, ".."), { recursive: true }); await figure(f, p, out); } };
+    let r = await runPipeline(request({ only: ["src-notes"], commentary: false }), deps);
+    expect(figure).toHaveBeenCalledWith(expect.stringContaining("notes.md"), 1, expect.stringMatching(/figures\/[0-9a-f]{16}-p1\.jpg$/));
+    const [ref, overview] = r.pages;
+    expect(overview.html).toMatch(/<figure class="fig" data-source="src-notes"[^>]*>\n<img src="data:image\/jpeg;base64,/);
+    const c52 = overview.html.slice(overview.html.indexOf('data-concept="C5.2"'));
+    expect(c52.indexOf('class="fig"')).toBeLessThan(c52.indexOf('class="quote"'));
+    expect(ref.html).toContain("<b>Classes partition A</b>");
+    expect(r.warnings.filter((w) => w.includes("pictures"))).toEqual([]);
+
+    // A huge picture: the Reference loses its pictures first, then the Overview.
+    await import("node:fs/promises").then((f) => f.rm(join(root, "CS1231S", ".padsync"), { recursive: true }));
+    size = 1_000_000;
+    r = await runPipeline(request({ only: ["src-notes"], commentary: false }), deps);
+    expect(r.warnings).toContain("Week 5: left out the Reference's pictures (too big for one result)");
+    expect(r.pages[0].html).not.toContain("<img");
+    expect(r.pages[1].html).toContain("<img");
   });
 
   it("won't process a file that changed since the scan, and reports it", async () => {

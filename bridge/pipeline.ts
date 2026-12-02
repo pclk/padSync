@@ -17,7 +17,7 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { clock, renderOverview, renderReference, type PageUnit } from "./pages.ts";
@@ -114,12 +114,28 @@ export interface PipelineResult {
   /** Concepts whose sections changed. */
   touched: string[];
   calendar?: { created: number; updated: number; deleted: number } | { error: string } | { off: string };
+  /** What the course's files say about each concept, for its importance (src/lib/priority.ts): every source in use. */
+  stats?: Record<string, ConceptStats>;
+  /** Dated assessments from the admin files (exams, quizzes, deadlines), for urgency. */
+  assessments?: CalendarEvent[];
   warnings: string[];
+}
+
+export interface ConceptStats {
+  passages: number;
+  problems: number;
+  /** Past-year problems, and their marks. */
+  pastYear: number;
+  marks: number;
+  /** Seconds of lecture explaining it. */
+  lecture: number;
+  figures: number;
 }
 
 // ── Units ────────────────────────────────────────────────────────────────────────────────────
 
-export type UnitKind = "passage" | "problem" | "exercise";
+/** A figure is a picture or drawing on a PDF page (its caption, if any, is the quote). */
+export type UnitKind = "passage" | "problem" | "exercise" | "figure";
 
 export interface Unit {
   /** From the quote's text, so an edited file keeps the ids of what didn't change. */
@@ -139,6 +155,8 @@ export interface Unit {
   /** A recording's clip: where the quote starts and ends, in seconds. */
   t?: number;
   tEnd?: number;
+  /** The figure's picture, or the clip's key frame: a JPEG in <course>/.padsync/figures/. */
+  image?: string;
 }
 
 export interface Breakdown {
@@ -195,7 +213,7 @@ const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.
  * Keeps the units that are really in the source: each quote must appear in its text (as normalized
  * above); concepts must be in the tree. The page is where the quote was found, not what the AI said.
  */
-export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string>, times?: [number, number][]): { units: Unit[]; dropped: string[] } {
+export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string>, times?: [number, number][], figures?: number[]): { units: Unit[]; dropped: string[] } {
   const list = Array.isArray((raw as { units?: unknown })?.units) ? ((raw as { units: unknown[] }).units) : [];
   const { text, starts } = joinPages(pages);
   const units: Unit[] = [];
@@ -205,6 +223,26 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
     const r = (u ?? {}) as Record<string, unknown>;
     const quote = str(r.quote, MAX_QUOTE + 1);
     const label = str(r.title, 80) ?? `unit ${i + 1}`;
+    if (r.kind === "figure") {
+      // Only on a page that has a picture or drawing; the caption, if given, must be on that page.
+      const page = Number(r.page);
+      if (!figures || !Number.isInteger(page) || page < 1 || page > pages.length || !(figures[page - 1] > 0)) {
+        dropped.push(`${label}: no figure on page ${String(r.page)}`);
+        continue;
+      }
+      const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c): c is string => typeof c === "string" && conceptIds.has(c));
+      if (!concepts.length) {
+        dropped.push(`${label}: no concept from the tree`);
+        continue;
+      }
+      const id = unitId(`figure on page ${page}`);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const caption = quote && quote.length <= 600 && normalizeText(pages[page - 1]).includes(normalizeText(quote)) ? quote : "";
+      if (quote && !caption) dropped.push(`${label}: caption not found on page ${page} (figure kept without it)`);
+      units.push({ id, kind: "figure", concepts: [...new Set(concepts)], page, quote: caption, ...(str(r.title, 120) ? { title: str(r.title, 120) } : {}) });
+      continue;
+    }
     if (!quote) {
       dropped.push(`${label}: no quote`);
       continue;
@@ -344,7 +382,7 @@ export function conceptWeek(id: string, byId: Map<string, Concept>) {
 
 // ── Reading a source ─────────────────────────────────────────────────────────────────────────
 
-const PYPDF = "pypdf==7.2.0";
+const PY_PACKAGES = ["pypdf==7.2.0", "pypdfium2==4.30.0", "pillow==11.0.0", "ocrmac==1.0.0", "fonttools==4.55.3"];
 const EXTRACT = join(dirname(fileURLToPath(import.meta.url)), "extract.py");
 const EXTRACT_TIMEOUT_MS = 5 * 60_000;
 /** Text sent to one breakdown: a long book goes in parts of about this many characters. */
@@ -352,15 +390,18 @@ export const CHUNK_CHARS = 60_000;
 const PLAIN = /\.(txt|md|markdown|tex|csv|py|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|html?)$/i;
 
 /** One string per page (PDF), slide (PPTX) or file. */
-export async function extractPages(file: string, uvBin = "uv", signal?: AbortSignal): Promise<string[]> {
-  if (PLAIN.test(file)) return [await readFile(file, "utf8")];
-  if (/\.ipynb$/i.test(file)) {
-    const nb = JSON.parse(await readFile(file, "utf8")) as { cells?: { cell_type?: string; source?: string | string[] }[] };
-    return (nb.cells ?? []).map((c) => `${c.cell_type === "code" ? "# code cell\n" : ""}${Array.isArray(c.source) ? c.source.join("") : (c.source ?? "")}`);
-  }
-  if (!/\.(pdf|docx|pptx)$/i.test(file)) throw new Error("padSync can't read this kind of file yet");
+/** A file's text, page by page; for a PDF, how many figures each page has and which pages were OCR'd. */
+export interface Extracted {
+  pages: string[];
+  figures?: number[];
+  ocr?: number[];
+}
+
+/** Runs bridge/extract.py with its pinned packages (pypdf for text, pdfium for figures, ocrmac for scans). */
+function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promise<string> {
+  const withs = PY_PACKAGES.flatMap((p) => ["--with", p]);
   return new Promise((resolve, reject) => {
-    const child = spawn(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", "--with", PYPDF, "python", EXTRACT, file], { stdio: ["ignore", "pipe", "pipe"], signal });
+    const child = spawn(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args], { stdio: ["ignore", "pipe", "pipe"], signal });
     let out = "";
     let err = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), EXTRACT_TIMEOUT_MS);
@@ -373,13 +414,53 @@ export async function extractPages(file: string, uvBin = "uv", signal?: AbortSig
     child.on("close", (code) => {
       clearTimeout(timer);
       if (code !== 0) return reject(new Error(`couldn't read the file: ${err.trim().split("\n").pop() || `exit ${code}`}`));
-      try {
-        resolve((JSON.parse(out) as { pages: string[] }).pages);
-      } catch {
-        reject(new Error("couldn't read the file's text"));
-      }
+      resolve(out);
     });
   });
+}
+
+export async function extractPages(file: string, uvBin = "uv", signal?: AbortSignal): Promise<Extracted> {
+  if (PLAIN.test(file)) return { pages: [await readFile(file, "utf8")] };
+  if (/\.ipynb$/i.test(file)) {
+    const nb = JSON.parse(await readFile(file, "utf8")) as { cells?: { cell_type?: string; source?: string | string[] }[] };
+    return { pages: (nb.cells ?? []).map((c) => `${c.cell_type === "code" ? "# code cell\n" : ""}${Array.isArray(c.source) ? c.source.join("") : (c.source ?? "")}`) };
+  }
+  if (!/\.(pdf|docx|pptx)$/i.test(file)) throw new Error("padSync can't read this kind of file yet");
+  const out = await runExtract([file], uvBin, signal);
+  try {
+    return JSON.parse(out) as Extracted;
+  } catch {
+    throw new Error("couldn't read the file's text");
+  }
+}
+
+/** A figure on a PDF page as a JPEG (the page's drawings and pictures, or the whole slide). */
+export async function renderFigure(file: string, page: number, out: string, uvBin = "uv", signal?: AbortSignal) {
+  await mkdir(dirname(out), { recursive: true });
+  await runExtract(["figure", file, String(page), out], uvBin, signal);
+}
+
+/** A recording's frame at `t` seconds (a couple of seconds in, past the cut), as a JPEG at most 640 px wide. */
+export function keyFrame(file: string, t: number, out: string, ffmpeg = "ffmpeg", signal?: AbortSignal): Promise<void> {
+  return mkdir(dirname(out), { recursive: true }).then(
+    () =>
+      new Promise((resolve, reject) => {
+        const child = spawn(ffmpeg, ["-loglevel", "error", "-y", "-ss", String(Math.max(0, t + 2)), "-i", file, "-frames:v", "1", "-vf", "scale='min(640,iw)':-2", "-q:v", "6", out], { stdio: ["ignore", "ignore", "pipe"], signal });
+        let err = "";
+        child.stderr.on("data", (d) => (err += d));
+        child.on("error", (e) => reject((e as NodeJS.ErrnoException).code === "ENOENT" ? new Error("key frames need ffmpeg (brew install ffmpeg)") : e));
+        child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split("\n").pop() || `ffmpeg exit ${code}`))));
+      }),
+  );
+}
+
+/** The pages of a part (by its page markers) that have a figure. */
+function figuresIn(figures: number[] | undefined, from: number, partText: string) {
+  if (!figures?.length) return undefined;
+  const count = (partText.match(/^--- page \d+ ---$/gm) ?? []).length;
+  const out: number[] = [];
+  for (let p = from; p < from + count; p++) if (figures[p - 1] > 0) out.push(p);
+  return out.length ? out : undefined;
 }
 
 /** Pages grouped into parts of about CHUNK_CHARS, each part's text marked with its page numbers. */
@@ -456,7 +537,7 @@ export function conceptsPrompt(files: { tree: string; sources: string[]; current
   ].filter((l) => l !== "").join("\n");
 }
 
-export function breakdownPrompt(p: { tree: string; text: string; meta: string; part: number; parts: number; admin: boolean; video?: boolean }) {
+export function breakdownPrompt(p: { tree: string; text: string; meta: string; part: number; parts: number; admin: boolean; video?: boolean; figurePages?: number[] }) {
   return [
     p.video
       ? "You are breaking one lecture recording's transcript into concept-keyed clips for a student's study pages: where the lecturer explains each concept."
@@ -480,6 +561,9 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
       : "- `passage`: a self-contained piece that explains one concept: a definition, theorem, proof, worked example or explanation. 1–10 sentences.",
     "- `problem`: one question (sub-parts that test different concepts are separate units), with `title` as the course would cite it, `marks` when given, `pastYear: true` for past exam papers, and `solution` only when this file contains it (copied exactly, like quotes).",
     "- `exercise`: something to run or modify (code, a notebook cell).",
+    p.figurePages?.length
+      ? `- \`figure\`: a diagram, graph, table or picture that shows a concept, on one of the pages that have one: ${p.figurePages.join(", ")}. Give \`page\`, a short \`title\` (what it shows), and as \`quote\` its caption copied exactly if the page has one (else leave \`quote\` out). At most one per page; only figures that teach something.`
+      : "",
     "- `concepts`: the main concept first, then any others it also needs.",
     ...RULES_QUOTES.map((r) => `- ${r}`),
     "- Skip what teaches nothing: title pages, contents, admin boilerplate, copyright, page headers.",
@@ -512,7 +596,10 @@ export interface PipelineDeps {
   /** Where the course folders are (bridge/sources.ts). */
   root: string;
   agent: AgentTask;
-  extract: (file: string) => Promise<string[]>;
+  extract: (file: string) => Promise<string[] | Extracted>;
+  /** Renders a PDF page's figure, and a recording's frame, to a JPEG; absent: pages without pictures. */
+  figure?: (file: string, page: number, out: string) => Promise<void>;
+  frame?: (file: string, t: number, out: string) => Promise<void>;
   /** A recording, sentence by sentence and word by word with times (bridge/speech.ts); absent when speech is off. */
   transcribe?: (file: string) => Promise<{ segments: [number, number, string][]; words?: [number, number, string][] }>;
   transcribeOff?: string;
@@ -561,7 +648,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (now !== s.fingerprint) throw new Error("the file changed since the last Update sources; update again first");
     return file;
   };
-  type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][] };
+  type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][]; figures?: number[]; ocr?: number[] };
   const textOf = async (s: PipelineSource, file: string): Promise<Text> => {
     const cached = await readJson<Text>(join(work, "text", `${s.fingerprint}.json`));
     if (cached) return cached;
@@ -570,7 +657,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (!deps.transcribe) throw new Error(`recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"})`);
       const { segments, words } = await deps.transcribe(file);
       text = { pages: segments.map((x) => x[2]), times: segments.map((x) => [x[0], x[1]]), words: words?.length ? words : segments };
-    } else text = { pages: await deps.extract(file) };
+    } else {
+      const got = await deps.extract(file);
+      text = Array.isArray(got) ? { pages: got } : got;
+    }
     await writeJson(join(work, "text", `${s.fingerprint}.json`), text);
     return text;
   };
@@ -660,7 +750,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         if (!b) {
           const video = s.class === "video";
           if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
-          const { pages, times } = await textOf(s, file);
+          const { pages, times, figures, ocr } = await textOf(s, file);
+          if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
           if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
           if (video && !pages.length) throw new Error("no speech found in the recording");
@@ -675,16 +766,48 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               label: `breakdown ${s.name}`,
               files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\n${video ? `Length: ${clock(times?.at(-1)?.[1] ?? 0)}` : `Pages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${part.from})` : ""}`}\n` },
               outFile: "units.json",
-              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video }),
+              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video, figurePages: figuresIn(figures, part.from, part.text) }),
             });
             // Checked against the whole file, so a quote's page (or time) is right whichever part it came from.
-            const checked = checkUnits(raw, pages, conceptIds, times);
+            const checked = checkUnits(raw, pages, conceptIds, times, figures);
             const have = new Set(units.map((u) => u.id));
             units.push(...checked.units.filter((u) => !have.has(u.id)));
             dropped.push(...checked.dropped);
             if (s.class === "admin") events.push(...checkEvents(raw));
           }
           b = { version: 1, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)() };
+          await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+        }
+        // Pictures: each figure's crop, each lecture clip's key frame (made once, kept in .padsync/figures).
+        const missing = b.units.filter((u) => !u.image && ((u.kind === "figure" && u.page) || (u.t !== undefined && u.kind === "passage")));
+        if (missing.length && (deps.figure || deps.frame)) {
+          deps.progress(`(${i + 1}/${todo.length}) ${s.name}: pictures`);
+          let failed = 0;
+          const units: Unit[] = [];
+          for (const u of b.units) {
+            if (!missing.includes(u)) {
+              units.push(u);
+              continue;
+            }
+            const name = u.kind === "figure" ? `${s.fingerprint.slice(0, 16)}-p${u.page}.jpg` : `${s.fingerprint.slice(0, 16)}-t${Math.floor(u.t!)}.jpg`;
+            try {
+              const out = join(work, "figures", name);
+              if (!(await stat(out).catch(() => null))) {
+                if (u.kind === "figure" && deps.figure) await deps.figure(file, u.page!, out);
+                else if (u.kind !== "figure" && deps.frame) await deps.frame(file, u.t!, out);
+                else {
+                  units.push(u);
+                  continue;
+                }
+              }
+              units.push({ ...u, image: name });
+            } catch {
+              failed++;
+              units.push(u);
+            }
+          }
+          if (failed) result.warnings.push(`${s.name}: ${failed} picture${failed === 1 ? "" : "s"} couldn't be made`);
+          b = { ...b, units };
           await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
         }
         // A recording goes into Lectern (once), so the page's lecture quotes can play it.
@@ -732,11 +855,19 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   // ── Pages: every unit in use, by primary concept ──
   const sourceById = new Map(req.sources.map((s) => [s.id, s]));
   const byConcept = new Map<string, PageUnit[]>();
+  /** The picture as a data: URL, read when the page is rendered (pages are self-contained). */
+  const picture = async (name?: string) => {
+    if (!name || !/^[0-9a-f]{16}-[pt]\d+\.jpg$/.test(name)) return undefined;
+    const buf = await readFile(join(work, "figures", name)).catch(() => null);
+    return buf ? `data:image/jpeg;base64,${buf.toString("base64")}` : undefined;
+  };
   for (const [sid, b] of done) {
     const s = sourceById.get(sid)!;
     for (const u of b.units) {
       const list = byConcept.get(u.concepts[0]) ?? [];
-      list.push({ ...u, sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class, ...(b.lectern && u.t !== undefined ? { watch: `/watch/${encodeURIComponent(b.lectern.module)}/${encodeURIComponent(b.lectern.id)}?t=${Math.floor(u.t)}` } : {}) });
+      const { image: file, ...rest } = u;
+      const image = weeksTouched.has(conceptWeek(u.concepts[0], byId)) ? await picture(file) : undefined;
+      list.push({ ...rest, ...(image ? { image } : {}), sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class, ...(b.lectern && u.t !== undefined ? { watch: `/watch/${encodeURIComponent(b.lectern.module)}/${encodeURIComponent(b.lectern.id)}?t=${Math.floor(u.t)}` } : {}) });
       byConcept.set(u.concepts[0], list);
     }
   }
@@ -768,12 +899,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     deps.progress(`Week ${week}: pages`);
     const ctx = { course: req.course, week, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept };
-    const ref = renderReference({ ...ctx, commentary, doc: docId(req.course, week, "reference") });
-    const pages: PageOut[] = [
-      { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions },
-      { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: renderOverview({ ...ctx, doc: docId(req.course, week, "overview") }), solutions: {} },
-    ];
-    const cost = pageCost(pages);
+    // Pictures make pages big: a week that doesn't fit drops the Reference's pictures, then the Overview's.
+    const render = (refPictures: boolean, overviewPictures: boolean): PageOut[] => {
+      const ref = renderReference({ ...ctx, commentary, doc: docId(req.course, week, "reference"), pictures: refPictures });
+      return [
+        { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions },
+        { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: renderOverview({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures }), solutions: {} },
+      ];
+    };
+    let pages = render(true, true);
+    let cost = pageCost(pages);
+    for (const [r, o, note] of [[false, true, "the Reference's pictures"], [false, false, "its pictures"]] as const) {
+      if (cost <= PAGE_BUDGET) break;
+      pages = render(r, o);
+      cost = pageCost(pages);
+      result.warnings.push(`Week ${week}: left out ${note} (too big for one result)`);
+    }
     if (size + cost > PAGE_BUDGET && result.pages.length) {
       result.deferredWeeks.push(week);
       continue;
@@ -783,7 +924,34 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const c of concepts) touched.add(c.id);
   }
   result.touched = sortConcepts([...touched].filter((id) => byId.has(id)).map((id) => byId.get(id)!)).map((c) => c.id);
+  result.stats = conceptStats(done.values());
+  const assessments = new Map<string, CalendarEvent>();
+  for (const s of req.sources.filter((x) => done.has(x.id) && x.class === "admin").sort((a, b) => a.modifiedAt - b.modifiedAt)) {
+    for (const e of done.get(s.id)!.events) if (e.kind === "exam" || e.kind === "quiz" || e.kind === "deadline") assessments.set(e.key, e);
+  }
+  result.assessments = [...assessments.values()].sort((a, b) => a.start.localeCompare(b.start));
   return result;
+}
+
+/** Per concept (primary concept of each unit): how much the course's files spend on it. */
+export function conceptStats(breakdowns: Iterable<Breakdown>): Record<string, ConceptStats> {
+  const out: Record<string, ConceptStats> = {};
+  for (const b of breakdowns) {
+    for (const u of b.units) {
+      const c = (out[u.concepts[0]] ??= { passages: 0, problems: 0, pastYear: 0, marks: 0, lecture: 0, figures: 0 });
+      if (u.kind === "figure") c.figures++;
+      else if (u.kind === "problem" || u.kind === "exercise") {
+        c.problems++;
+        if (u.pastYear) {
+          c.pastYear++;
+          c.marks += u.marks ?? 0;
+        }
+      } else if (u.t !== undefined) c.lecture += Math.max(0, (u.tEnd ?? u.t) - u.t);
+      else c.passages++;
+    }
+  }
+  for (const c of Object.values(out)) c.lecture = Math.round(c.lecture);
+  return out;
 }
 
 export function pageTitle(course: string, week: number, kind: "overview" | "reference", weeks: Week[]) {
