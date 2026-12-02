@@ -1,4 +1,5 @@
 import Dexie, { type Table } from "dexie";
+import { isGuest } from "./guest";
 import type { DeviceKind, Entity, PadEvent } from "./types";
 
 export interface Meta {
@@ -12,7 +13,8 @@ class PadDB extends Dexie {
   meta!: Table<Meta, string>;
 
   constructor() {
-    super("padsync");
+    // Guest mode (guest.ts) keeps its notebooks apart, so they can never sync into an account.
+    super(isGuest() ? "padsync-guest" : "padsync");
     this.version(1).stores({
       entities: "id, kind, dirty, [notebookId+kind], [parentId+kind]",
       events: "id, synced, notebookId, sectionId, t",

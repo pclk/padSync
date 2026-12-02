@@ -1,5 +1,6 @@
 "use client";
 
+import { setGuest } from "@/lib/guest";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { deviceId, deviceKind } from "@/lib/db";
@@ -17,6 +18,8 @@ import { ModelSettings } from "./ModelSettings";
 import { InfoList, Note, SETTINGS_SECTIONS, SectionIcon, SettingRow, SettingsSection, StatusPill, type SectionId } from "./SettingsUI";
 
 interface Status {
+  /** Guest mode (lib/guest.ts): signed-in screens open, kept in this browser. */
+  guest?: boolean;
   db: boolean;
   auth: boolean;
   authed: boolean;
@@ -45,8 +48,8 @@ export default function SettingsView() {
   }, []);
 
   useEffect(() => {
-    if (status?.authed) requestSync(0);
-  }, [status?.authed]);
+    if (status?.authed && !status.guest) requestSync(0);
+  }, [status?.authed, status?.guest]);
 
   const shown = SETTINGS_SECTIONS.filter((s) => status?.authed || !SIGNED_IN_ONLY.includes(s.id));
   const groups = [...new Set(shown.map((s) => s.group))].map((group) => ({ group, sections: shown.filter((s) => s.group === group) }));
@@ -226,6 +229,15 @@ function AccountSettings({ status }: { status: Status | null }) {
           <p className="text-slate-600">
             Set <code>GITHUB_CLIENT_ID</code>, <code>GITHUB_CLIENT_SECRET</code> and <code>SESSION_SECRET</code> on the Cloudflare Worker to enable sync.
           </p>
+        ) : status?.guest ? (
+          <div className="flex flex-wrap items-center gap-3.5" data-guest-account>
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-amber-100 text-xl text-amber-700"><Icon name="user" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-slate-900">Guest</span>
+              <span className="block text-xs text-slate-500">Every screen opens, but nothing syncs and nothing leaves this browser. Notebooks made here stay in guest mode; asking the AI or the Mac needs an account.</span>
+            </span>
+            <button className="btn btn-secondary shrink-0" onClick={() => setGuest(false)}>Leave guest mode</button>
+          </div>
         ) : status?.authed ? (
           <div className="flex items-center gap-3.5">
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-100 text-base font-semibold uppercase text-brand-700">{status.login?.[0] ?? "?"}</span>
@@ -243,6 +255,7 @@ function AccountSettings({ status }: { status: Status | null }) {
               <span className="block text-xs text-slate-500">Sign in to sync notebooks between devices. Only @{status?.allowed ?? "…"} can sign in.</span>
             </span>
             <a href="/api/auth/github?next=/settings" className="btn btn-primary shrink-0">Sign in with GitHub</a>
+            <button className="btn btn-secondary shrink-0" onClick={() => setGuest(true)} title="Open every screen without an account, kept in this browser only">Continue as guest</button>
           </div>
         )}
         {authError && <p className="text-rose-700">{authError}</p>}

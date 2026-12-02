@@ -12,7 +12,7 @@ export const SETTINGS_SECTIONS = [
   { id: "notebook", title: "Notebook", icon: "notebook", tint: "bg-amber-500", group: "Writing" },
   { id: "gestures", title: "Touch gestures", icon: "pointer", tint: "bg-orange-500", group: "Writing" },
   { id: "lasso", title: "Lasso", icon: "lasso", tint: "bg-pink-500", group: "Writing" },
-  { id: "models", title: "Chat models", icon: "sparkles", tint: "bg-fuchsia-500", group: "AI and sync" },
+  { id: "models", title: "AI models", icon: "sparkles", tint: "bg-fuchsia-500", group: "AI and sync" },
   { id: "performance", title: "Performance", icon: "activity", tint: "bg-emerald-500", group: "AI and sync" },
   { id: "bridge", title: "Mac bridge tokens", icon: "key", tint: "bg-gray-500", group: "AI and sync" },
   { id: "canvas", title: "NUS Canvas", icon: "school", tint: "bg-red-500", group: "Integrations" },

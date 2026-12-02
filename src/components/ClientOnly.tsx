@@ -1,10 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useSyncExternalStore } from "react";
+
+const noSubscribe = () => () => {};
 import { startSync } from "@/lib/sync";
 import { deviceKind } from "@/lib/db";
 import { startDeviceSettings } from "@/lib/device-settings";
+import { installGuestApi, isGuest, setGuest } from "@/lib/guest";
 
 // Every screen reads IndexedDB, so screens render only in the browser. The server sends a
 // static shell, which the service worker caches for offline use.
@@ -24,6 +27,8 @@ const SyncDebugOverlay = dynamic(() => import("./SyncDebugOverlay").then((m) => 
 
 export function ClientOnly({ view }: { view: keyof typeof views }) {
   useEffect(() => {
+    // Guest mode (lib/guest.ts): padSync's API is answered in this browser, and nothing syncs.
+    if (isGuest()) return installGuestApi();
     startSync();
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
@@ -34,11 +39,28 @@ export function ClientOnly({ view }: { view: keyof typeof views }) {
     void startDeviceSettings(deviceKind());
   }, []);
   const View = views[view];
+  // Answered locally before any screen's first request.
+  installGuestApi();
   return (
     <Suspense fallback={null}>
+      <GuestBanner />
       <View />
       <SyncDebugOverlay />
       <UpdatePrompt />
     </Suspense>
+  );
+}
+
+/** Says guest mode is on, everywhere, with the way out. After the first render, as the server's HTML can't know. */
+function GuestBanner() {
+  const guest = useSyncExternalStore(noSubscribe, isGuest, () => false);
+  if (!guest) return null;
+  return (
+    <div role="status" data-guest-banner className="fixed bottom-3 left-3 z-50 flex items-center gap-2 rounded-full bg-amber-100/95 py-1 pl-3 pr-1 text-xs font-medium text-amber-900 shadow-lift">
+      Guest mode: kept in this browser only
+      <button className="rounded-full px-2 py-1 hover:bg-amber-200" onClick={() => setGuest(false, "/settings")}>
+        Leave
+      </button>
+    </div>
   );
 }
