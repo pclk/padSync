@@ -115,3 +115,16 @@ describe("the bridge's dialogue turns", () => {
     expect(buildBundlePrompt("why", { dir: "/tmp/job", files, out: undefined }, "claude")).toMatch(/Format with Markdown/);
   });
 });
+
+describe("the vocabulary hint for Whisper", () => {
+  it("lists the page's headings and its distinctive words, most frequent first, within the limit", async () => {
+    const { vocabularyHint } = await import("../bridge/lib");
+    const md = "# CS1231S Week 5\n## 1. Equivalence relations [4 marks]\nA relation is reflexive. Reflexive and symmetric relations; the preimage of a bijection. $\\forall x$ between.\n```\nignoredcode\n```";
+    const hint = vocabularyHint([{ path: "notebook.md", mime: "text/markdown", text: md }]);
+    expect(hint.startsWith("CS1231S Week 5, Equivalence relations, relation")).toBe(true);
+    expect(hint).toContain("preimage");
+    expect(hint).not.toMatch(/ignoredcode|between|forall/);
+    expect(vocabularyHint([{ path: "notebook.md", mime: "text/markdown", text: md }], 30).length).toBeLessThanOrEqual(30);
+    expect(vocabularyHint([])).toBe("");
+  });
+});

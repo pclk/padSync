@@ -68,3 +68,36 @@ describe("bridge: the library server", () => {
     expect(line.match(QUICK_TUNNEL_RE)?.[0]).toBe("https://lucky-fox-a1b2.trycloudflare.com");
   });
 });
+
+describe("bridge: dialogue mode's voice", () => {
+  const key = tokenHash("speak-token");
+  const ticket = makeTicket({ lectern: "pclk", exp: Date.now() + 60_000 }, key);
+  const serve = async (speak?: (text: string) => Promise<Buffer | null>) => {
+    const server = http.createServer(lecternHandler(new LibraryStore(os.tmpdir()), { key, origins: ["https://p.siew.dev"], speak }));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    return { server, base: `http://127.0.0.1:${(server.address() as { port: number }).port}` };
+  };
+
+  it("speaks a sentence as a WAV with a ticket, and says when speech is off", async () => {
+    const said: string[] = [];
+    const { server, base } = await serve(async (text) => (said.push(text), Buffer.from("RIFFwav")));
+    try {
+      expect((await fetch(`${base}/api/speak?text=Hi`)).status).toBe(401);
+      const r = await fetch(`${base}/api/speak?text=${encodeURIComponent("Why reflexive?")}`, { headers: { authorization: `Bearer ${ticket}`, origin: "https://p.siew.dev" } });
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toBe("audio/wav");
+      expect(r.headers.get("access-control-allow-origin")).toBe("https://p.siew.dev");
+      expect(Buffer.from(await r.arrayBuffer()).toString()).toBe("RIFFwav");
+      expect(said).toEqual(["Why reflexive?"]);
+      expect((await fetch(`${base}/api/speak?text=`, { headers: { authorization: `Bearer ${ticket}` } })).status).toBe(400);
+    } finally {
+      server.close();
+    }
+    const off = await serve(async () => null);
+    try {
+      expect((await fetch(`${off.base}/api/speak?text=Hi`, { headers: { authorization: `Bearer ${ticket}` } })).status).toBe(503);
+    } finally {
+      off.server.close();
+    }
+  });
+});

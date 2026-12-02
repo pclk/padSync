@@ -46,6 +46,7 @@ import {
   type ClaimedJob,
   type JobFile,
   VOICE_PATH_RE,
+  vocabularyHint,
 } from "./lib.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
@@ -174,13 +175,13 @@ let catalog: Catalog = { accounts: [], homes: {} };
 let speech: Speech | null = null;
 
 /** The text of a voice message, written to a private temp file for the speech worker. */
-async function transcribe(file: JobFile, signal: AbortSignal) {
+async function transcribe(file: JobFile, signal: AbortSignal, hint?: string) {
   if (!speech) throw new Error("This Mac can't transcribe voice messages yet: install uv (brew install uv) and restart the bridge.");
   const dir = await mkdtemp(join(tmpdir(), "padsync-voice-"));
   try {
     const path = join(dir, file.path);
     await writeFile(path, Buffer.from(file.base64 ?? "", "base64"), { mode: 0o600, flag: "wx" });
-    return await speech.transcribe(path, signal);
+    return await speech.transcribe(path, signal, hint);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -437,7 +438,8 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     const voice = job.kind === "chat" ? job.files?.find((f) => VOICE_PATH_RE.test(f.path)) : undefined;
     if (voice) {
       const started = mark("transcribe_start");
-      const heard = await transcribe(voice, abort.signal);
+      // The words of what's on the page help Whisper spell course terms ("preimage", "bijection").
+      const heard = await transcribe(voice, abort.signal, vocabularyHint(job.files ?? []));
       mark("transcribed");
       if (!heard) throw new Error("No speech was heard in the voice message. Hold the mic (or ⌥M) and try again.");
       log(`job ${job.id}: transcribed in ${Date.now() - started} ms: ${heard.slice(0, 80)}`);
@@ -563,6 +565,8 @@ async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
   };
   const stop = await startLectern({
     cfg: cfg.lectern || {}, token: cfg.token, server: cfg.server, log,
+    // Started before the speech worker may be; looked up per request.
+    speak: async (text, signal) => (speech ? speech.speak(text, signal) : null),
     report: (next) => {
       url = next;
       send();

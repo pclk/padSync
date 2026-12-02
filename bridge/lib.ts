@@ -85,7 +85,8 @@ export interface BridgeConfig {
   /** Extra Antigravity logins besides the ~/.gemini_* folders found automatically: account id → GEMINI_HOME. */
   antigravityHomes?: Record<string, string>;
   /** Voice messages (bridge/speech.ts). `false` turns them off; `model` picks another Parakeet. */
-  speech?: false | { uvBin?: string; model?: string };
+  /** Voice: `model` hears you (Whisper or Parakeet), `voice` is the AI's Kokoro voice (false: none). */
+  speech?: false | { uvBin?: string; model?: string; voice?: string | false };
   /** The lecture library for padSync's Lecture tab (bridge/lectern.ts). `false` turns it off. */
   lectern?: false | LecternConfig;
   /** Course folders for Update sources (bridge/sources.ts). `false` turns the scans and the pipeline off. */
@@ -1125,3 +1126,30 @@ export async function runChatWithFallback(
     ? run(false, true)
     : result;
 }
+
+/**
+ * Words to expect in a spoken question, for Whisper's prompt: the headings and the distinctive
+ * longer words of the page sent with it (notebook.md), most frequent first. Whisper reads about
+ * 224 tokens of prompt, so this stays under ~600 characters.
+ */
+export function vocabularyHint(files: JobFile[], max = 600): string {
+  const md = files.find((f) => f.path === "notebook.md")?.text ?? "";
+  if (!md) return "";
+  const headings = [...md.matchAll(/^#{1,4}\s+(?:\d+\.\s*)?(.+)$/gm)].map((m) => m[1].replace(/\[[^\]]*marks\]/, "").trim());
+  const counts = new Map<string, number>();
+  const plain = md.replace(/```[\s\S]*?```/g, " ").replace(/\$[^$\n]*\$/g, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+  for (const w of plain.match(/[A-Za-z][A-Za-z-]{5,}/g) ?? []) {
+    const k = w.toLowerCase();
+    if (!COMMON.has(k)) counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const words = [...counts].sort((a, b) => b[1] - a[1]).map(([w]) => w);
+  let out = "";
+  for (const part of [...new Set(headings), ...words]) {
+    const next = out ? `${out}, ${part}` : part;
+    if (next.length > max) break;
+    out = next;
+  }
+  return out;
+}
+
+const COMMON = new Set("because before between called cannot change doesnt either example exported follows following having however itself letter little minutes number number numbers others people please question rather really really reference render renders section sections should something student through without within writing written answer always another another around became become below better changed choose chosen course create during enough every exactly expect figure figures having important instead little making matter number output points pretty remember result return returns screen second seems simple solution source sources special statement student studying support taking things though thought together toward typed unless useful usually various whether while within would yourself notebook handwriting padsync".split(" "));

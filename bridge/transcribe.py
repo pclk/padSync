@@ -1,10 +1,18 @@
-# Speech-to-text worker for the padSync bridge (bridge/speech.ts starts it with `uv run`).
-# Keeps NVIDIA Parakeet TDT loaded on the GPU via MLX, so a voice message takes ~0.1 s once warm.
-# Protocol: one JSON object per line. In: {"id": "...", "path": "/abs/audio"}.
-# Out: {"ready": true} once warmed up, then {"id": "...", "text": "..."} or {"id": "...", "error": "..."}.
-# With "timed": true (a lecture recording for the source pipeline) the reply also has
-# "segments": [[start, end, text], ...], one per sentence, and "words": [[start, end, word], ...],
-# in seconds (Lectern's subtitles and search use the words).
+# Speech worker for the padSync bridge (bridge/speech.ts starts it with `uv run`). Keeps the models
+# loaded on the GPU via MLX, so a turn takes well under a second once warm. Everything runs on this Mac.
+#
+#   your voice        Whisper large-v3-turbo (mlx-whisper), given the words of what you're studying as
+#                     a hint ("prompt"), so course terms come out right
+#   lecture recordings NVIDIA Parakeet TDT (parakeet-mlx), with sentence and word times ("timed")
+#   the AI's voice    Kokoro-82M (mlx-audio), a WAV per sentence ("speak")
+#
+# Protocol: one JSON object per line.
+#   In:  {"id", "path", "prompt"?}               → {"id", "text"}
+#        {"id", "path", "timed": true}           → {"id", "text", "segments": [[start, end, text]…], "words": [[start, end, word]…]}
+#        {"id", "speak": "text", "voice"?}       → {"id", "audio": "<base64 WAV, 24 kHz mono 16-bit>"}
+#   Out: {"ready": true} once warmed up; {"id", "error"} when something fails.
+import base64
+import io
 import json
 import os
 import struct
@@ -13,7 +21,11 @@ import tempfile
 import time
 import wave
 
-MODEL = os.environ.get("PADSYNC_SPEECH_MODEL", "mlx-community/parakeet-tdt-0.6b-v3")
+VOICE_MODEL = os.environ.get("PADSYNC_SPEECH_MODEL", "mlx-community/whisper-large-v3-turbo")
+LECTURE_MODEL = os.environ.get("PADSYNC_LECTURE_MODEL", "mlx-community/parakeet-tdt-0.6b-v3")
+TTS_MODEL = os.environ.get("PADSYNC_TTS_MODEL", "prince-canuma/Kokoro-82M")
+TTS_VOICE = os.environ.get("PADSYNC_TTS_VOICE", "af_heart")
+TTS_RATE = 24000
 
 
 def say(obj):
@@ -21,19 +33,72 @@ def say(obj):
     sys.stdout.flush()
 
 
-def warm_up(model):
-    # The first transcription compiles the Metal kernels (~2 s); do it before any real message.
+def silence(seconds=1.0):
     fd, path = tempfile.mkstemp(suffix=".wav")
     os.close(fd)
-    try:
-        with wave.open(path, "wb") as w:
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(struct.pack(f"<{int(16000 * seconds)}h", *([0] * int(16000 * seconds))))
+    return path
+
+
+class Models:
+    """Each model loads on first use (and the voice ones at start, so the first turn is quick)."""
+
+    def __init__(self):
+        self._parakeet = None
+        self._kokoro = None
+        self.whisper = "whisper" in VOICE_MODEL
+
+    def parakeet(self):
+        if self._parakeet is None:
+            from parakeet_mlx import from_pretrained
+            self._parakeet = from_pretrained(LECTURE_MODEL if self.whisper else VOICE_MODEL)
+        return self._parakeet
+
+    def kokoro(self):
+        if self._kokoro is None:
+            from mlx_audio.tts.utils import load_model
+            self._kokoro = load_model(TTS_MODEL)
+        return self._kokoro
+
+    def voice(self, path, prompt=None):
+        if not self.whisper:
+            return self.parakeet().transcribe(path).text.strip()
+        import mlx_whisper
+        r = mlx_whisper.transcribe(
+            path, path_or_hf_repo=VOICE_MODEL, language="en", initial_prompt=prompt or None,
+            condition_on_previous_text=False, temperature=0.0,
+        )
+        return r["text"].strip()
+
+    def speak(self, text, voice=None):
+        import numpy as np
+        chunks = [np.array(r.audio, dtype=np.float32) for r in self.kokoro().generate(text=text, voice=voice or TTS_VOICE, speed=1.05, lang_code="a")]
+        audio = np.concatenate(chunks) if chunks else np.zeros(1, dtype=np.float32)
+        pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
-            w.setframerate(16000)
-            w.writeframes(struct.pack("<16000h", *([0] * 16000)))
-        model.transcribe(path)
-    finally:
-        os.unlink(path)
+            w.setframerate(TTS_RATE)
+            w.writeframes(pcm)
+        return base64.b64encode(buf.getvalue()).decode()
+
+    def warm_up(self):
+        # The first run of each compiles its Metal kernels; do it before any real turn.
+        path = silence()
+        try:
+            self.voice(path)
+        finally:
+            os.unlink(path)
+        if os.environ.get("PADSYNC_TTS") != "0":
+            try:
+                self.speak("Ready.")
+            except Exception as e:  # noqa: BLE001 - no voice is reported per request, not fatal
+                sys.stderr.write(f"tts warm-up failed: {e}\n")
 
 
 def words_of(result):
@@ -52,25 +117,28 @@ def words_of(result):
 
 
 def main():
-    from parakeet_mlx import from_pretrained
-
     started = time.time()
-    model = from_pretrained(MODEL)
-    warm_up(model)
-    say({"ready": True, "model": MODEL, "seconds": round(time.time() - started, 2)})
+    models = Models()
+    models.warm_up()
+    say({"ready": True, "model": VOICE_MODEL, "seconds": round(time.time() - started, 2)})
     for line in sys.stdin:
         try:
             req = json.loads(line)
         except ValueError:
             continue
         try:
-            # Long recordings go in 2-minute windows so memory stays flat.
-            result = model.transcribe(req["path"], chunk_duration=120, overlap_duration=15)
-            reply = {"id": req.get("id"), "text": result.text.strip()}
-            if req.get("timed"):
-                reply["segments"] = [[round(x.start, 2), round(x.end, 2), x.text.strip()] for x in result.sentences if x.text.strip()]
-                reply["words"] = words_of(result)
-            say(reply)
+            if "speak" in req:
+                say({"id": req.get("id"), "audio": models.speak(str(req["speak"])[:2000], req.get("voice"))})
+            elif req.get("timed"):
+                # Long recordings go in 2-minute windows so memory stays flat.
+                result = models.parakeet().transcribe(req["path"], chunk_duration=120, overlap_duration=15)
+                say({
+                    "id": req.get("id"), "text": result.text.strip(),
+                    "segments": [[round(x.start, 2), round(x.end, 2), x.text.strip()] for x in result.sentences if x.text.strip()],
+                    "words": words_of(result),
+                })
+            else:
+                say({"id": req.get("id"), "text": models.voice(req["path"], req.get("prompt"))})
         except Exception as e:  # noqa: BLE001 - every failure goes back to the bridge
             say({"id": req.get("id"), "error": str(e)[:500]})
 

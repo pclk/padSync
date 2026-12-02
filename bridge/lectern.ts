@@ -240,7 +240,10 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: str
  * The request handler: the library API, the recordings with range support, and progress. `origins` may call it
  * from a page (CORS); `key` checks tickets, sent as `?k=` (a <video> can't send headers) or a Bearer header.
  */
-export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[] }) {
+/** Dialogue mode's voice (src/lib/voice.ts): a sentence spoken on this Mac as a WAV, or null when off. */
+export type SpeakFn = (text: string, signal?: AbortSignal) => Promise<Buffer | null>;
+
+export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn }) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const origin = req.headers.origin;
     const cors: Record<string, string> = origin && o.origins.includes(origin)
@@ -294,6 +297,23 @@ export function lecternHandler(store: LibraryStore, o: { key: string; origins: s
         }
         if (parts[1] === "examples" && parts.length === 3) return json(200, store.examples(parts[2]));
         if (parts[1] === "search" && parts.length === 2) return json(200, store.search(url.searchParams.get("q") ?? ""));
+        if (parts[1] === "speak" && parts.length === 2) {
+          const text = (url.searchParams.get("text") ?? "").trim().slice(0, 2000);
+          if (!text) return json(400, { error: "nothing to say" });
+          if (!o.speak) return json(503, { error: "speech is off on this Mac" });
+          const abort = new AbortController();
+          res.on("close", () => abort.abort());
+          o.speak(text, abort.signal).then(
+            (wav) => {
+              if (res.headersSent || res.destroyed) return;
+              if (!wav) return json(503, { error: "speech is off on this Mac" });
+              res.writeHead(200, { ...cors, "content-type": "audio/wav", "content-length": String(wav.length), "cache-control": "no-store" });
+              res.end(req.method === "HEAD" ? undefined : wav);
+            },
+            (e: Error) => !res.headersSent && !res.destroyed && json(500, { error: e.message }),
+          );
+          return;
+        }
         return json(404, { error: "unknown endpoint" });
       }
       if ((parts[0] === "media" || parts[0] === "packs") && parts.length === 3) {
@@ -374,11 +394,11 @@ export function runTunnel(o: { bin: string; port: number; tunnel?: LecternConfig
  * Starts the library server and its tunnel. `report` is called with each new public address (null when it goes
  * away); the bridge sends it to padSync. Returns a stop function.
  */
-export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void }) {
+export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void; speak?: SpeakFn }) {
   const store = new LibraryStore(o.cfg.library ?? defaultLibrary());
   const port = o.cfg.port ?? LECTERN_PORT;
   const origins = [o.server, "http://localhost:3000"];
-  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins }));
+  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins, speak: o.speak }));
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => resolve());

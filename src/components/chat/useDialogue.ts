@@ -19,6 +19,7 @@ import {
 } from "@/lib/dialogue";
 import type { Turn } from "@/lib/chat-types";
 import { useSetting } from "@/lib/settings";
+import { VoiceStream } from "@/lib/voice";
 import type { Entity } from "@/lib/types";
 
 // Dialogue mode's engine (src/lib/dialogue.ts), in the chat of each device on the notebook.
@@ -84,6 +85,39 @@ export function useDialogue(p: {
   useEffect(() => {
     speakerRef.current = audio.speaker;
   }, [audio.speaker]);
+  /** The Mac's voice (src/lib/voice.ts), one output for the whole conversation. */
+  const voice = useRef<VoiceStream | null>(null);
+  const voiceStream = () => (voice.current ??= new VoiceStream());
+  useEffect(() => () => voice.current?.close(), []);
+  /** Queues sentences to say, fetching the Mac's voice for each at once so they play back to back. */
+  const enqueue = useCallback((sentences: string[]) => {
+    queue.current.push(...sentences);
+    if (speakerRef.current) for (const s of sentences) void voiceStream().prefetch(s);
+  }, []);
+
+  /** The browser's speech, the fallback voice: one sentence, then `finish`. */
+  const browserSay = useCallback((s: string, finish: () => void) => {
+    if (!canSpeak()) return finish();
+    const u = new SpeechSynthesisUtterance(s);
+    const v = pickVoice();
+    if (v) u.voice = v;
+    u.rate = 1.05;
+    // Speech that never reports its end (no voice, a browser quirk) mustn't keep the mic shut.
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(watchdog);
+      finish();
+    };
+    const watchdog = setTimeout(end, 2 * sayMs(s) + 3000);
+    u.onend = end;
+    u.onerror = (e) => {
+      if (e.error === "not-allowed") latest.current.onError("Click anywhere on this page once so it may speak, then try again.");
+      end();
+    };
+    speechSynthesis.speak(u);
+  }, []);
 
   const speakNext = useCallback(function speakNext() {
     if (talking.current) return;
@@ -103,36 +137,23 @@ export function useDialogue(p: {
       talking.current = false;
       speakNext();
     };
-    if (speakerRef.current && canSpeak()) {
-      const u = new SpeechSynthesisUtterance(s);
-      const v = pickVoice();
-      if (v) u.voice = v;
-      u.rate = 1.05;
-      // Speech that never reports its end (no voice, a browser quirk) mustn't keep the mic shut.
-      let ended = false;
-      const end = () => {
-        if (ended) return;
-        ended = true;
-        clearTimeout(watchdog);
-        finish();
-      };
-      const watchdog = setTimeout(end, 2 * sayMs(s) + 3000);
-      u.onend = end;
-      u.onerror = (e) => {
-        if (e.error === "not-allowed") latest.current.onError("Click anywhere on this page once so it may speak, then try again.");
-        end();
-      };
-      speechSynthesis.speak(u);
+    if (speakerRef.current) {
+      // The Mac's voice; the browser's own when the Mac can't speak (no bridge, speech off).
+      void voiceStream()
+        .play(s)
+        .then((said) => (said || !talking.current ? finish() : browserSay(s, finish)));
     } else {
       // Another device speaks it (from our caption); wait about as long as that takes.
       remoteTimer.current = setTimeout(finish, sayMs(s));
     }
-  }, [setPhase]);
+  }, [setPhase, browserSay]);
+
 
   const hush = useCallback(() => {
     queue.current = [];
     talking.current = false;
     if (remoteTimer.current) clearTimeout(remoteTimer.current);
+    voice.current?.cancel();
     if (canSpeak()) speechSynthesis.cancel();
   }, []);
 
@@ -149,20 +170,20 @@ export function useDialogue(p: {
     if (turn.status === "error") {
       awaitAfter.current = null;
       replyDone.current = true;
-      queue.current.push("Sorry, that didn't work. " + (turn.error ?? ""));
+      enqueue(["Sorry, that didn't work. " + (turn.error ?? "")]);
       return speakNext();
     }
     if (phaseRef.current === "thinking" && turn.question && !turn.output) setCaption(`You: ${turn.question}`);
     const text = speakable(turn.output);
     const { sentences, offset } = nextSentences(text, spoken.current, done);
     spoken.current = offset;
-    queue.current.push(...sentences);
+    enqueue(sentences);
     if (done) {
       awaitAfter.current = null;
       replyDone.current = true;
     }
     if (sentences.length || done) speakNext();
-  }, [p.turns, listens, speakNext]);
+  }, [p.turns, listens, speakNext, enqueue]);
 
   // --- listening -------------------------------------------------------------------------------
   useEffect(() => {
@@ -270,7 +291,7 @@ export function useDialogue(p: {
   // --- a speaker for another device's engine ---------------------------------------------------
   const lastHeard = useRef(0);
   useEffect(() => {
-    if (!on || listens || !audio.speaker || !canSpeak()) return;
+    if (!on || listens || !audio.speaker) return;
     const theirs = rows
       .filter((r) => r.id.startsWith(DIALOGUE_STATUS_PREFIX) && r.notebookId === p.notebookId && !r.deleted)
       .map((r) => r.data as DialogueStatusData)
@@ -278,15 +299,22 @@ export function useDialogue(p: {
       .sort((a, b) => a.at - b.at);
     for (const d of theirs) {
       lastHeard.current = d.at;
-      const u = new SpeechSynthesisUtterance(d.caption);
-      const v = pickVoice();
-      if (v) u.voice = v;
-      u.rate = 1.05;
-      speechSynthesis.speak(u);
+      const s = d.caption;
+      void voiceStream().prefetch(s);
+      // In order, each after the last; the browser's voice when the Mac's can't say it.
+      remoteChain.current = remoteChain.current.then(
+        () => voiceStream().play(s).then((said) => (said ? undefined : new Promise<void>((done) => browserSay(s, done)))),
+      );
     }
-  }, [rows, on, listens, audio.speaker, p.notebookId]);
+  }, [rows, on, listens, audio.speaker, p.notebookId, browserSay]);
+  const remoteChain = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
-    if (on && audio.speaker && canSpeak()) return () => speechSynthesis.cancel();
+    if (on && audio.speaker)
+      return () => {
+        voice.current?.cancel();
+        remoteChain.current = Promise.resolve();
+        if (canSpeak()) speechSynthesis.cancel();
+      };
   }, [on, audio.speaker]);
 
   // --- telling the other devices -----------------------------------------------------------------

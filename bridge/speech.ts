@@ -1,17 +1,20 @@
-// Voice messages: runs bridge/transcribe.py (NVIDIA Parakeet on MLX) as a long-lived worker, so the
-// model stays loaded between messages. Started with the bridge, stopped after a quiet spell, and
-// started again on the next voice message. Erasable TypeScript only (see lib.ts).
+// Speech on this Mac: runs bridge/transcribe.py as a long-lived worker, so the models stay loaded
+// between turns: your voice (Whisper large-v3-turbo, with a hint of the words you're studying),
+// lecture recordings (Parakeet, with times) and the AI's voice (Kokoro). Started with the bridge,
+// stopped after a quiet spell, started again on the next turn. Erasable TypeScript only (see lib.ts).
 
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Pinned so a bridge restart never picks up an untested release. */
-const PARAKEET = "parakeet-mlx==0.7.0";
+const PACKAGES = ["parakeet-mlx==0.7.0", "mlx-whisper==0.4.3", "mlx-audio==0.6.9", "misaki[en]==0.9.4"];
 const PYTHON = "3.12";
-/** The first start downloads the model (~1.2 GB); later starts load it from the cache in seconds. */
+/** The first start downloads the models (~2 GB); later starts load them from the cache in seconds. */
 const START_TIMEOUT_MS = 15 * 60_000;
 const TRANSCRIBE_TIMEOUT_MS = 2 * 60_000;
+/** One sentence of the AI's voice (well under a second once warm). */
+const SPEAK_TIMEOUT_MS = 30_000;
 /** A lecture recording for the source pipeline: hours of audio, long-form. */
 const LECTURE_TIMEOUT_MS = 30 * 60_000;
 /** Frees the model's ~2 GB after this long without a voice message. */
@@ -21,14 +24,16 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "transcribe.py");
 
 export interface SpeechOptions {
   uvBin?: string;
-  /** A Hugging Face MLX Parakeet model; default mlx-community/parakeet-tdt-0.6b-v3. */
+  /** Your voice: a Hugging Face MLX Whisper (or Parakeet) model; default mlx-community/whisper-large-v3-turbo. */
   model?: string;
+  /** The AI's voice: a Kokoro voice (default af_heart); `false` turns speech synthesis off. */
+  voice?: string | false;
   log?: (...a: unknown[]) => void;
 }
 
 /** A sentence of a timed transcription: start and end in seconds. */
 export type Segment = [number, number, string];
-type Reply = { text?: string; segments?: Segment[]; words?: Segment[] };
+type Reply = { text?: string; segments?: Segment[]; words?: Segment[]; audio?: string };
 type Pending = { resolve(r: Reply): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> };
 
 /** `uv`'s version, or null when it is not installed. */
@@ -38,11 +43,11 @@ export function uvVersion(uvBin = "uv") {
 }
 
 /** One line of the worker's output. */
-export function parseWorkerLine(line: string): { ready: true; seconds?: number } | { id: string; text?: string; error?: string; segments?: Segment[]; words?: Segment[] } | null {
+export function parseWorkerLine(line: string): { ready: true; seconds?: number } | { id: string; text?: string; error?: string; segments?: Segment[]; words?: Segment[]; audio?: string } | null {
   try {
     const v = JSON.parse(line);
     if (v?.ready === true) return { ready: true, seconds: typeof v.seconds === "number" ? v.seconds : undefined };
-    if (typeof v?.id === "string" && (typeof v.text === "string" || typeof v.error === "string")) return v;
+    if (typeof v?.id === "string" && (typeof v.text === "string" || typeof v.error === "string" || typeof v.audio === "string")) return v;
   } catch {
     // Libraries print progress to stdout now and then; it is not a reply.
   }
@@ -68,9 +73,11 @@ export class Speech {
     const started = Date.now();
     const child = spawn(
       this.opts.uvBin ?? "uv",
-      ["run", "--no-project", "--quiet", "--python", PYTHON, "--with", PARAKEET, "python", "-I", SCRIPT],
+      ["run", "--no-project", "--quiet", "--python", PYTHON, ...PACKAGES.flatMap((p) => ["--with", p]), "python", "-I", SCRIPT],
       {
-        env: { ...process.env, HF_HUB_DISABLE_TELEMETRY: "1", ...(this.opts.model ? { PADSYNC_SPEECH_MODEL: this.opts.model } : {}) },
+        env: { ...process.env, HF_HUB_DISABLE_TELEMETRY: "1", ...(this.opts.model ? { PADSYNC_SPEECH_MODEL: this.opts.model } : {}),
+          ...(this.opts.voice === false ? { PADSYNC_TTS: "0" } : this.opts.voice ? { PADSYNC_TTS_VOICE: this.opts.voice } : {}),
+        },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
@@ -128,17 +135,24 @@ export class Speech {
   }
 
   /** The text of the audio file at `path` (any format ffmpeg reads). */
-  async transcribe(path: string, signal?: AbortSignal): Promise<string> {
-    return (await this.request(path, signal, false, TRANSCRIBE_TIMEOUT_MS)).text ?? "";
+  async transcribe(path: string, signal?: AbortSignal, prompt?: string): Promise<string> {
+    return (await this.request({ path, ...(prompt ? { prompt: prompt.slice(0, 800) } : {}) }, signal, TRANSCRIBE_TIMEOUT_MS)).text ?? "";
+  }
+
+  /** The AI's voice: `text` spoken as a WAV (24 kHz mono), or null when speech synthesis is off. */
+  async speak(text: string, signal?: AbortSignal): Promise<Buffer | null> {
+    if (this.opts.voice === false) return null;
+    const r = await this.request({ speak: text.slice(0, 2000) }, signal, SPEAK_TIMEOUT_MS);
+    return r.audio ? Buffer.from(r.audio, "base64") : null;
   }
 
   /** A whole recording, sentence by sentence and word by word with times (a lecture: about a minute an hour once warm). */
   async transcribeTimed(path: string, signal?: AbortSignal): Promise<{ segments: Segment[]; words: Segment[] }> {
-    const r = await this.request(path, signal, true, LECTURE_TIMEOUT_MS);
+    const r = await this.request({ path, timed: true }, signal, LECTURE_TIMEOUT_MS);
     return { segments: r.segments ?? [], words: r.words ?? [] };
   }
 
-  private async request(path: string, signal: AbortSignal | undefined, timed: boolean, timeoutMs: number): Promise<Reply> {
+  private async request(body: Record<string, unknown>, signal: AbortSignal | undefined, timeoutMs: number): Promise<Reply> {
     if (this.idle) clearTimeout(this.idle);
     try {
       await this.start();
@@ -157,7 +171,7 @@ export class Speech {
           clearTimeout(timer);
           reject(signal.reason instanceof Error ? signal.reason : new Error("cancelled"));
         }, { once: true });
-        child.stdin.write(JSON.stringify({ id, path, ...(timed ? { timed: true } : {}) }) + "\n");
+        child.stdin.write(JSON.stringify({ id, ...body }) + "\n");
       });
     } finally {
       this.idle = setTimeout(() => this.stop(), IDLE_MS);
