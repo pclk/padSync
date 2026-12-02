@@ -27,7 +27,7 @@ export const patchSchema = z
   .partial();
 
 const contextSchema = z.object({
-  scope: z.enum(["none", "section", "sections", "selection", "notebook", "cards"]),
+  scope: z.enum(["none", "section", "sections", "selection", "notebook", "cards", "sources"]),
   sectionIds: z.array(z.string().max(100)).max(2000),
   label: z.string().max(500),
   bytes: z.number().nonnegative(),

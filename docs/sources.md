@@ -19,6 +19,20 @@ name, then **Make it a course**. The code is the name of the course's folder on 
 
 Notebooks in the folder (or any folder inside it) are the course's notebooks.
 
+## The page
+
+Laid out like a notebook: the course's files on the left (by class, with their state and a tick to
+process just those), the picked file in the middle, and on the right a **Chat** about the files, the
+**Study pages** the pipeline makes from them, and the **Orphans** tray. On a narrow screen the side
+panels open over the file.
+
+The file is read from the Mac: the bridge serves the course folder beside the lectures
+(`/files/<course>/<path>`, bridge/lectern.ts), with the same ticket, only regular files inside that
+course's folder (no `..`, hidden names or symlinks out), and text of any kind as plain text. PDFs
+render a page at a time as they scroll into view, with a page box to jump; Markdown is sanitised;
+pictures, video and audio play; other files can be downloaded. The chat sends the course's file list
+and the file on screen: for a PDF, the text of the page you're on and its neighbours.
+
 ## Update sources
 
 **Update sources** queues a `sources` job. The Mac bridge that's awake takes it (bridges advertise

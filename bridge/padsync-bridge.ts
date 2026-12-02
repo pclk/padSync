@@ -567,6 +567,8 @@ async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
     cfg: cfg.lectern || {}, token: cfg.token, server: cfg.server, log,
     // Started before the speech worker may be; looked up per request.
     speak: async (text, signal) => (speech ? speech.speak(text, signal) : null),
+    // The Sources page previews the course files from here (off when scans are).
+    sourcesRoot: cfg.sources === false ? null : sourcesRoot(cfg),
     report: (next) => {
       url = next;
       send();

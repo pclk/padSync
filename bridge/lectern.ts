@@ -212,9 +212,34 @@ export function verifyTicket(ticket: string | null, key: string, now = Date.now(
 
 const MIME: Record<string, string> = { ".mp4": "video/mp4", ".pdf": "application/pdf" };
 
-function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: string, head: Record<string, string>) {
+/** A course file's type for the Sources page's preview. Text of any kind goes as plain text, so a
+ *  page (.html, .svg) never runs in the browser; anything else is a download. */
+const FILE_MIME: Record<string, string> = {
+  ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+  ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav",
+};
+const TEXT_EXT = new Set([".md", ".txt", ".csv", ".json", ".tex", ".py", ".java", ".c", ".cpp", ".h", ".js", ".ts", ".ipynb", ".html", ".htm", ".svg", ".xml", ".yaml", ".yml", ".r", ".m", ".sql"]);
+
+/**
+ * `<root>/<course>/<rel>` when it is a regular file inside the course's folder: no `..`, no hidden
+ * names, and no symlink leading out (both sides resolved). Null otherwise.
+ */
+export function courseFile(root: string, course: string, rel: string[]): string | null {
+  if (!/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/.test(course) || !rel.length) return null;
+  if (rel.some((p) => !p || p.startsWith(".") || p.includes("\\") || p.includes("\0"))) return null;
+  try {
+    const folder = fs.realpathSync(path.join(root, course));
+    const file = fs.realpathSync(path.join(folder, ...rel));
+    if (!file.startsWith(folder + path.sep) || !fs.statSync(file).isFile()) return null;
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: string, head: Record<string, string>, type?: string) {
   const stat = fs.statSync(file);
-  const base = { ...head, "content-type": MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream", "accept-ranges": "bytes", "cache-control": "private, max-age=3600", "last-modified": stat.mtime.toUTCString() };
+  const base = { ...head, "content-type": type ?? MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream", "accept-ranges": "bytes", "cache-control": "private, max-age=3600", "last-modified": stat.mtime.toUTCString() };
   const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
   if (range) {
     let start = range[1] ? Number(range[1]) : stat.size - Number(range[2]);
@@ -243,7 +268,7 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: str
 /** Dialogue mode's voice (src/lib/voice.ts): a sentence spoken on this Mac as a WAV, or null when off. */
 export type SpeakFn = (text: string, signal?: AbortSignal) => Promise<Buffer | null>;
 
-export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn }) {
+export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn; sourcesRoot?: string | null }) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const origin = req.headers.origin;
     const cors: Record<string, string> = origin && o.origins.includes(origin)
@@ -315,6 +340,14 @@ export function lecternHandler(store: LibraryStore, o: { key: string; origins: s
           return;
         }
         return json(404, { error: "unknown endpoint" });
+      }
+      // A course's file for the Sources page's preview (docs/sources.md): /files/<course>/<path…>
+      if (parts[0] === "files" && parts.length >= 3) {
+        const file = o.sourcesRoot ? courseFile(o.sourcesRoot, parts[1], parts.slice(2)) : null;
+        if (!file) return json(404, { error: "no such file" });
+        const ext = path.extname(file).toLowerCase();
+        const type = FILE_MIME[ext] ?? (TEXT_EXT.has(ext) ? "text/plain; charset=utf-8" : "application/octet-stream");
+        return sendFile(req, res, file, { ...cors, "x-content-type-options": "nosniff" }, type);
       }
       if ((parts[0] === "media" || parts[0] === "packs") && parts.length === 3) {
         // ?q=540 asks for a lower-quality copy; without one, the full proxy is served instead
@@ -394,11 +427,11 @@ export function runTunnel(o: { bin: string; port: number; tunnel?: LecternConfig
  * Starts the library server and its tunnel. `report` is called with each new public address (null when it goes
  * away); the bridge sends it to padSync. Returns a stop function.
  */
-export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void; speak?: SpeakFn }) {
+export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void; speak?: SpeakFn; sourcesRoot?: string | null }) {
   const store = new LibraryStore(o.cfg.library ?? defaultLibrary());
   const port = o.cfg.port ?? LECTERN_PORT;
   const origins = [o.server, "http://localhost:3000"];
-  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins, speak: o.speak }));
+  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins, speak: o.speak, sourcesRoot: o.sourcesRoot }));
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => resolve());
