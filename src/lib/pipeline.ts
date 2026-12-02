@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { parseHtmlPage } from "./html-page";
 import { courseNotebooks, courseSources } from "./sources";
+import { markReopened } from "./study";
 import { createNotebook, logEvent, newEntity, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
 
@@ -289,6 +290,9 @@ export async function applyResult(courseId: string, jobId: string, r: PipelineRe
     if (s) marks.push({ ...s, data: { ...s.data, state: "failed", error: f.error } });
   }
   await putEntities(marks);
+  // New material for a concept you'd already studied: its record asks for a short catch-up.
+  const fresh = r.processed.map((p) => rows.get(p.id)?.data.name).filter(Boolean);
+  if (r.step === "process" && fresh.length && r.touched.length) await markReopened(courseId, r.touched, fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? ", …" : ""), now);
   await patchCourse(courseId, (c) => ({
     ...c,
     applied: [...(c.applied ?? []), jobId].slice(-20),

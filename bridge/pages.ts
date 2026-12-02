@@ -154,7 +154,7 @@ const weekTitle = (ctx: PageContext) => (ctx.week ? `Week ${ctx.week}` : "Unsche
  * marked commentary, then the problems and exercises. Solutions don't go on the page; they come
  * back per concept for the section's hidden solution.
  */
-export function renderReference(ctx: PageContext & { commentary: Record<string, string> }) {
+export function renderReference(ctx: PageContext & { commentary: Record<string, string>; review?: boolean }) {
   const solutions: Record<string, string> = {};
   const sections = ctx.concepts.map((c) => {
     const units = [...(ctx.units.get(c.id) ?? [])].sort(byPriority);
@@ -174,8 +174,29 @@ ${exercises.length ? `<h3 data-frame>Exercises</h3>\n${exercises.map(problem).jo
 ${alsoNeeds(units, c.id, ctx.tree)}
 </section>`;
   });
+  if (ctx.concepts.length && ctx.review !== false) sections.push(reviewSection(ctx));
   const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
   return { html: `${head(title, ctx.doc ?? "", 0.55)}${sections.join("\n")}\n</body>\n</html>\n`, solutions };
+}
+
+/**
+ * ③ The Reference's last section, Consolidation & Review (plan §7): the week's concepts, the
+ * earlier ones they lean on, and the Overview's questions to try now. Its id is review-wNN, so a
+ * regenerated Reference keeps its ink; the dialogue on it is the week's review (src/lib/study.ts).
+ */
+export function reviewSection(ctx: PageContext) {
+  const week = String(ctx.week).padStart(2, "0");
+  const here = new Set(ctx.concepts.map((c) => c.id));
+  const earlier = [...new Set(ctx.concepts.flatMap((c) => (ctx.units.get(c.id) ?? []).flatMap((u) => u.concepts.slice(1))))].filter((id) => !here.has(id) && ctx.tree.has(id));
+  const asked = ctx.concepts.flatMap((c) => (ctx.units.get(c.id) ?? []).filter((u) => u.kind === "problem").sort((a, b) => Number(!!b.pastYear) - Number(!!a.pastYear) || a.quote.length - b.quote.length).slice(0, 2).map((u) => ({ c, u })));
+  return `<section data-concept="review-w${week}" data-title="${esc(`${weekTitle(ctx)}: Consolidation & Review`)}">
+<h2 data-frame>Consolidation &amp; Review <span class="cid">${esc(weekTitle(ctx))}</span></h2>
+<p class="slot" data-frame>What is the one idea of this week? How do these concepts connect, to each other and to earlier weeks? Talk it through, then write and draw it in your own words.</p>
+<h3 data-frame>This week</h3>
+<ul class="review" data-frame>${ctx.concepts.map((c) => `<li><span class="cid">${esc(c.id)}</span> ${esc(c.label)}</li>`).join("")}</ul>
+${earlier.length ? `<h3 data-frame>It builds on</h3>\n<ul class="review" data-frame>${earlier.map((id) => `<li><span class="cid">${esc(id)}</span> ${esc(ctx.tree.get(id)!.label)}</li>`).join("")}</ul>` : ""}
+${asked.length ? `<h3 data-frame>Can you do these now?</h3>\n<ul class="review" data-frame>${asked.map(({ c, u }) => `<li>${esc(problemLine(u) || "Problem")} <span class="cid">${esc(c.id)}</span></li>`).join("")}</ul>` : ""}
+</section>`;
 }
 
 /** The shortest passage that is still a whole thought: the Overview's one-line gist. */
@@ -233,5 +254,6 @@ figcaption::before, .cite::before { content: "— "; }
 .commentary .label { font-weight: 600; font-size: 12px; color: #8a5a00; margin: 0 0 4px; }
 .commentary p { margin: 0; }
 .also { font: 12px ui-sans-serif, system-ui, sans-serif; color: var(--muted); margin-top: 14px; }
+ul.review { margin: 0 0 6px; padding-left: 18px; font: 14px/1.6 ui-sans-serif, system-ui, sans-serif; }
 .slot { font: italic 13px ui-sans-serif, system-ui, sans-serif; color: var(--muted); border: 1px dashed var(--rule); border-radius: 4px; padding: 10px 14px; }
 `;

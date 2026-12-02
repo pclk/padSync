@@ -39,6 +39,7 @@ import { deviceKind } from "@/lib/db";
 import { latestChatPing, publishChatFocus } from "@/lib/chat-handoff";
 import type { ThreadListProps } from "./ThreadList";
 import type { ContextHandle } from "./ContextPicker";
+import { noteTurn } from "@/lib/study";
 
 export function useChat(p: { notebookId: string; visible: boolean }) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -106,6 +107,16 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   useEffect(() => {
     selected.current = id;
   }, [id]);
+  // A finished turn this device sent about one section goes to the study record once its
+  // conversation goes quiet (lib/study.ts; only a course concept's section is recorded).
+  useEffect(() => {
+    if (!id || !p.notebookId) return;
+    for (const t of turns) {
+      const one = t.context?.sectionIds.length === 1 ? t.context.sectionIds[0] : null;
+      if (t.status !== "done" || !one || localMarks(t.jobId)["client.response"] === undefined) continue;
+      noteTurn({ jobId: t.jobId, threadId: id, notebookId: p.notebookId, sectionId: one, question: t.question, output: t.output, at: Date.parse(t.finishedAt ?? t.updatedAt) || Date.now() });
+    }
+  }, [turns, id, p.notebookId]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);

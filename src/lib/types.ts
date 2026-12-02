@@ -11,7 +11,7 @@ export const SCHEMA_VERSION = 2;
 export const PAGE_WIDTH = 1376; // iPad Pro 13" (M4) landscape width in CSS px
 export const SCREEN_HEIGHT = 1032; // landscape height, used for default section sizes
 
-export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate" | "source";
+export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate" | "source" | "study";
 
 export interface Entity<K extends EntityKind = EntityKind, D = unknown> {
   id: string;
@@ -249,6 +249,34 @@ export type FolderEntity = Entity<"folder", FolderData>;
 export type CardEntity = Entity<"card", CardData>;
 export type CardStateEntity = Entity<"cardstate", CardStateData>;
 export type SourceEntity = Entity<"source", SourceData>;
+export type StudyEntity = Entity<"study", StudyData>;
+
+/** Survey (the Overview), Read & Recite (the Reference), Consolidation & Review (its last section). */
+export type StudyPhase = "survey" | "recite" | "review";
+
+/** A course concept's study record (src/lib/study.ts): notebookId is the course folder, id study-<course>-<concept>. */
+export interface StudyData {
+  concept: string;
+  /** Your questions, open until answered in a dialogue (or ticked off). */
+  questions: { id: string; text: string; at: number; phase: StudyPhase; closedAt?: number }[];
+  /** What the AI noticed you couldn't explain, or got wrong (a misconception); open until resolved. */
+  gaps: { id: string; text: string; at: number; misconception?: boolean; closedAt?: number }[];
+  /** Yours is the one that counts (when you said so); the AI's judgement is kept beside it. */
+  satisfied?: { user?: number | null; ai?: boolean; aiAt?: number };
+  interpretation?: string;
+  /** What you understand now, for the next conversation. */
+  summary?: string;
+  /** Other concepts the conversations kept relating it to. */
+  links?: string[];
+  /** When each phase last had a conversation. */
+  phases?: Partial<Record<StudyPhase, number>>;
+  conversations: { threadId: string; notebookId: string; sectionId: string; phase: StudyPhase; turns: number; at: number }[];
+  /** Chat turns already applied (job ids), so a reading is never applied twice. */
+  recorded: string[];
+  /** New material arrived after you'd studied it: a short catch-up dialogue. */
+  reopened?: { at: number; what: string };
+  updatedAt: number;
+}
 
 /** Append-only analytics log. Never updated, only inserted. */
 export interface PadEvent {

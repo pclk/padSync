@@ -1,0 +1,159 @@
+"use client";
+
+import { useLiveQuery } from "dexie-react-hooks";
+import { useState } from "react";
+import { db } from "@/lib/db";
+import { STUDY_PHASES, addQuestion, closeItem, courseOf, emptyStudy, getStudy, phaseOf, setSatisfied } from "@/lib/study";
+import type { NotebookEntity, SectionEntity, StudyData } from "@/lib/types";
+import { Icon } from "./Icons";
+
+// The Study tab (docs/study.md): the study record of the concept on screen. Your questions from
+// the Survey, the gaps the AI noticed, whether you're satisfied, and what you understood last
+// time. The dialogues fill it in; you can tick things off, add a question, or say you're done.
+
+export function StudyPanel({ notebookId, current, visible }: { notebookId: string; current: SectionEntity | null; visible: boolean }) {
+  const info = useLiveQuery(async () => {
+    if (!visible || !current) return null;
+    const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
+    const phase = nb ? phaseOf(nb, current) : null;
+    const course = phase ? await courseOf(notebookId) : null;
+    if (!phase || !course) return null;
+    const concept = current.data.html!.concept!;
+    const row = await getStudy(course.id, concept);
+    const label = course.data.course?.concepts?.find((c) => c.id === concept)?.label ?? current.data.title ?? concept;
+    return { courseId: course.id, concept, label, phase, data: row?.data ?? emptyStudy(concept) };
+  }, [visible, notebookId, current?.id, current?.data.html?.concept]);
+
+  if (!visible) return null;
+  if (!info)
+    return (
+      <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60 p-4 text-sm text-slate-500">
+        Study records are kept for the concepts of a course&apos;s Overview and Reference pages. Talk about a section in the chat (or in dialogue mode) and what you said is recorded here.
+      </div>
+    );
+  return <Record {...info} />;
+}
+
+function Record({ courseId, concept, label, phase, data }: { courseId: string; concept: string; label: string; phase: ReturnType<typeof phaseOf> & string; data: StudyData }) {
+  const [draft, setDraft] = useState("");
+  const [showClosed, setShowClosed] = useState(false);
+  const openQ = data.questions.filter((q) => !q.closedAt);
+  const openG = data.gaps.filter((g) => !g.closedAt);
+  const closed = [...data.questions.filter((q) => q.closedAt), ...data.gaps.filter((g) => g.closedAt)];
+  const userSat = !!data.satisfied?.user;
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto bg-slate-50/60" data-testid="study-panel">
+      <div className="space-y-3 p-3 pointer-coarse:p-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{STUDY_PHASES[phase].name}</div>
+          <div className="mt-0.5 font-semibold text-slate-900">
+            <span className="mr-1.5 font-mono text-xs text-slate-400">{concept.startsWith("review-") ? "" : concept}</span>
+            {concept.startsWith("review-") ? "The week's review" : label}
+          </div>
+          {data.reopened && (
+            <p className="mt-2 rounded-lg bg-sky-50 px-2.5 py-1.5 text-xs text-sky-800">New material since you studied it: {data.reopened.what}. A short dialogue catches you up.</p>
+          )}
+          {phase !== "survey" && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 text-sm text-slate-800">
+                <input type="checkbox" checked={userSat} onChange={(e) => void setSatisfied(courseId, concept, e.target.checked)} />
+                I&apos;m satisfied with this
+              </label>
+              {data.satisfied?.ai !== undefined && (
+                <span className={`rounded-full px-2 py-0.5 text-[11px] ${data.satisfied.ai ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+                  AI: {data.satisfied.ai ? "you explained it" : "not yet"}
+                </span>
+              )}
+            </div>
+          )}
+          {userSat && !!openG.length && <p className="mt-1 text-xs text-slate-500">The open gaps stay on the record; they raise this concept&apos;s priority until resolved.</p>}
+        </div>
+
+        {data.summary && (
+          <div className="rounded-xl border border-slate-200 bg-white p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Where you are</div>
+            <p className="mt-1 text-sm leading-relaxed text-slate-700">{data.summary}</p>
+            {data.interpretation && <p className="mt-1 text-xs text-slate-500">What clicked: {data.interpretation}</p>}
+            {!!data.links?.length && <p className="mt-1 text-xs text-slate-500">You keep connecting it to: {data.links.join(", ")}</p>}
+          </div>
+        )}
+
+        <Items
+          title="Your questions"
+          empty={phase === "survey" ? "Ask about the figures and the questions in the chat; what you want to know is kept here until it's answered." : "None open."}
+          items={openQ}
+          onTick={(id) => void closeItem(courseId, concept, "questions", id, true)}
+        >
+          <form
+            className="mt-2 flex gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void addQuestion(courseId, concept, draft);
+              setDraft("");
+            }}
+          >
+            <input className="field min-w-0 flex-1 text-sm" placeholder="Add a question…" value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Add a question" />
+            <button className="btn btn-secondary btn-sm" disabled={!draft.trim()}>Add</button>
+          </form>
+        </Items>
+
+        <Items
+          title="Open gaps"
+          empty={data.conversations.length ? "None: nothing the AI noticed is open." : "Nothing recorded yet."}
+          items={openG.map((g) => ({ ...g, text: g.misconception ? `Misconception: ${g.text}` : g.text }))}
+          onTick={(id) => void closeItem(courseId, concept, "gaps", id, true)}
+        />
+
+        {!!closed.length && (
+          <div className="px-1 text-xs text-slate-500">
+            <button className="underline-offset-2 hover:underline" aria-expanded={showClosed} onClick={() => setShowClosed(!showClosed)}>
+              {closed.length} answered or resolved {showClosed ? "▾" : "▸"}
+            </button>
+            {showClosed && (
+              <ul className="mt-1 space-y-1">
+                {closed.map((x) => (
+                  <li key={x.id} className="flex gap-2">
+                    <span className="text-emerald-600">✓</span>
+                    <span className="min-w-0 flex-1 line-through decoration-slate-300">{x.text}</span>
+                    <button className="shrink-0 hover:text-slate-800" onClick={() => void closeItem(courseId, concept, x.id.startsWith("q") ? "questions" : "gaps", x.id, false)}>Reopen</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
+        <p className="px-1 text-xs text-slate-400">
+          {data.conversations.length
+            ? `${data.conversations.reduce((n, c) => n + c.turns, 0)} turns over ${data.conversations.length} conversation${data.conversations.length === 1 ? "" : "s"} recorded · last ${new Date(Math.max(...data.conversations.map((c) => c.at))).toLocaleString()}`
+            : "Conversations are recorded a minute or two after they go quiet (the Mac reads them)."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Items({ title, empty, items, onTick, children }: { title: string; empty: string; items: { id: string; text: string }[]; onTick(id: string): void; children?: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        {title} {!!items.length && <span className="tabular-nums text-slate-400">{items.length}</span>}
+      </div>
+      {items.length ? (
+        <ul className="mt-1.5 space-y-1.5">
+          {items.map((x) => (
+            <li key={x.id} className="flex items-start gap-2 text-sm text-slate-800">
+              <button className="icon-btn mt-0.5 h-5 w-5 shrink-0 rounded border border-slate-300 text-[10px] text-transparent hover:text-emerald-600" aria-label={`Done: ${x.text}`} onClick={() => onTick(x.id)}>
+                <Icon name="check" />
+              </button>
+              <span>{x.text}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-sm text-slate-500">{empty}</p>
+      )}
+      {children}
+    </div>
+  );
+}

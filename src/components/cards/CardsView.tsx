@@ -1,5 +1,6 @@
 "use client";
 
+import { courseOf, courseStudy, studyForCards } from "@/lib/study";
 import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -43,7 +44,7 @@ const NOTES_CHARS = 200_000;
 
 const CHAT_INTRO = {
   text: "Ask about the card on screen or all of them. Changes come back for you to review before they're saved.",
-  suggestions: ["Propose cards from this notebook", "Is this card ambiguous?", "Add a mnemonic to this card", "Merge cards that ask the same thing"],
+  suggestions: ["Propose cards from this notebook", "Make cards from my gaps and misconceptions", "Is this card ambiguous?", "Merge cards that ask the same thing"],
 };
 
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.matches("input, textarea, select, [contenteditable=true]");
@@ -86,14 +87,17 @@ export default function CardsView() {
       const secs = await liveSections(notebookId);
       notes = (`# ${deckTitle}\n\n` + (await Promise.all(secs.map((s) => sectionSource(s)))).join("\n\n---\n\n")).slice(0, NOTES_CHARS);
     }
-    const files = cardBundle({ deckTitle, cards: all, current: cur, notes, allowEdits: true });
+    // The course's dialogue record, so "cards from my gaps" works (lib/study.ts).
+    const course = notebookId ? await courseOf(notebookId) : null;
+    const study = course ? studyForCards(await courseStudy(course.id), course) : undefined;
+    const files = cardBundle({ deckTitle, cards: all, current: cur, notes, study, allowEdits: true });
     const bytes = files.reduce((n, f) => n + new TextEncoder().encode(f.text).length, 0);
     return {
       files,
       context: {
         scope: "cards",
         sectionIds: [],
-        label: `${all.length} card${all.length === 1 ? "" : "s"}${notes ? " + notebook" : ""}`,
+        label: `${all.length} card${all.length === 1 ? "" : "s"}${notes ? " + notebook" : ""}${study ? " + dialogues" : ""}`,
         bytes,
         tokens: Math.round(bytes / 4),
       },

@@ -8,8 +8,9 @@ struct Entity: Sendable, Hashable, Identifiable {
         case notebook, section, stroke, textbox, image, presence, folder
         /// Flashcards and their review state (src/lib/cards.ts); kept and synced, not shown natively yet.
         case card, cardstate
-        /// A course's source files (src/lib/sources.ts); kept and synced, shown by the web screens.
-        case source
+        /// A course's source files (src/lib/sources.ts) and its study records (src/lib/study.ts);
+        /// kept and synced, shown by the web screens.
+        case source, study
     }
 
     var id: String

@@ -273,6 +273,8 @@ export interface CardBundleInput {
   current: CardEntity | null;
   /** Where the cards came from, as Markdown: the notebook's sections (page text and typed notes). */
   notes?: string;
+  /** What the course's dialogues recorded (lib/study.ts studyForCards): gaps, misconceptions, questions. */
+  study?: string;
   allowEdits: boolean;
 }
 
@@ -289,6 +291,7 @@ export function cardBundle(input: CardBundleInput) {
     { path: "cards.json", mime: "application/json", text: JSON.stringify({ cards: cards.map(cardJson) }, null, 2) + "\n" },
   ];
   if (input.notes) files.push({ path: "notebook.md", mime: "text/markdown", text: input.notes });
+  if (input.study) files.push({ path: "study.md", mime: "text/markdown", text: input.study });
   return files;
 }
 

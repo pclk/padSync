@@ -26,10 +26,10 @@ const unit = (concept: string, quote: string, sourceId = "src-notes", over: Part
   id: `u-${quote.length}`, kind: "passage", concepts: [concept], quote, sourceId, sourceName: "notes.pdf", sourcePath: "notes.pdf", sourceClass: "readable", page: 2, ...over,
 });
 
-function page(concepts: string[], units: PageUnit[]): PipelineResult["pages"][number] {
+function page(concepts: string[], units: PageUnit[], review = false): PipelineResult["pages"][number] {
   const byConcept = new Map<string, PageUnit[]>();
   for (const u of units) byConcept.set(u.concepts[0], [...(byConcept.get(u.concepts[0]) ?? []), u]);
-  const r = renderReference({ course: "CS1231S", week: 5, concepts: concepts.map((id) => tree.get(id)!), tree, units: byConcept, commentary: {}, doc: "cs1231s/w05/reference" });
+  const r = renderReference({ course: "CS1231S", week: 5, concepts: concepts.map((id) => tree.get(id)!), tree, units: byConcept, commentary: {}, doc: "cs1231s/w05/reference", review });
   return { doc: "cs1231s/w05/reference", week: 5, kind: "reference", title: "CS1231S · Week 5 Reference", html: r.html, solutions: r.solutions };
 }
 
@@ -109,6 +109,22 @@ describe("applyPage", () => {
     await removeSource(src);
     expect((await liveSections(nb.id)).map((s) => s.data.html?.concept)).toEqual(["C5.2"]);
     expect((await orphans(course)).map((o) => o.section.id)).toEqual([s1.id]);
+  });
+});
+
+describe("the week's review section", () => {
+  it("ends the Reference, lists what to connect and try, and keeps its place when the page changes", async () => {
+    await applyPage(course, page(["C5.1", "C5.2"], [unit("C5.1", "Def.", "src-notes", { concepts: ["C5.1", "C5"] }), unit("C5.2", "Partitions.", "src-epp"), unit("C5.1", "Prove R is one.", "src-tut", { kind: "problem", title: "T5 Q1" })], true));
+    const [nb] = await courseNotebooks(course);
+    let secs = await liveSections(nb.id);
+    expect(secs.map((s) => s.data.html?.concept)).toEqual(["C5.1", "C5.2", "review-w05"]);
+    const body = secs[2].data.html!.body;
+    expect(secs[2].data.title).toBe("Week 5: Consolidation & Review");
+    expect(body).toContain("T5 Q1");
+    expect(body).toContain("It builds on");
+    await applyPage(course, page(["C5.1"], [unit("C5.1", "Def.")], true));
+    secs = await liveSections(nb.id);
+    expect(secs.map((s) => s.data.html?.concept)).toEqual(["C5.1", "review-w05"]);
   });
 });
 

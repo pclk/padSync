@@ -1,5 +1,6 @@
 "use client";
 
+import { StudyPanel } from "./StudyPanel";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
 import { copySectionImage, sectionSource, sectionStats } from "@/lib/export";
@@ -131,7 +132,7 @@ export function SidePanel(p: Props) {
         role="tablist"
         aria-label="Side panel"
       >
-        {["chat", "section", "material", "lecture"].map((t) => (
+        {["chat", "study", "section", "material", "lecture"].map((t) => (
           <button
             key={t}
             role="tab"
@@ -159,6 +160,7 @@ export function SidePanel(p: Props) {
         }}
       />
       <LecturePanel current={current} visible={tab === "lecture"} request={play} />
+      <StudyPanel notebookId={p.notebookId} current={current} visible={tab === "study"} />
       <div className={tab === "section" ? "min-h-0 flex-1 overflow-y-auto bg-slate-50/60" : "hidden"}>
         <div className="space-y-4 p-3 pointer-coarse:p-4">
           <FollowCard follow={p.follow} setFollow={p.setFollow} ipad={p.ipad} ipadHere={!!ipadHere} sections={p.sections} />

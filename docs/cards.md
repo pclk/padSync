@@ -76,8 +76,8 @@ screen's notebook).
 
 ## Not yet
 
-- Cards proposed automatically at the end of Consolidation & Review, from recorded gaps and
-  misconceptions (needs the per-concept conversation history, plan §8). For now, ask the chat.
+- Cards proposed automatically at the end of Consolidation & Review. The cards chat has the
+  recorded gaps and misconceptions (docs/study.md): ask it to *make cards from my gaps*.
 - The native iPad notebook has no Cards button (use the library). Review in the apps is this web
   page (in the app's web view); there is no native review screen.
 - Review settings sync per device, not per course; fitting FSRS weights to the review log. The

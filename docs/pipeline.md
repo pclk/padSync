@@ -80,6 +80,7 @@ changed file's old units were under) is rendered from all the units in use:
 | | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
 | Per concept | *How the sources put it*: its figures, then every passage, quoted and cited (written course material first, then the lecturer, then textbooks; a lecture clip, with its key frame, is marked **Lecture**, cited by time, `L09.mp4, 23:14–25:02 (transcript)`, with a ▶ the **Lecture** tab plays) · *Commentary (AI)*: at most three sentences comparing the sources, the only words the AI writes · *Problems* (past-year first) · *Exercises* · *Also uses* (the cross-linked concepts) | **Figures first**: up to two (or a lecture key frame) · the gist (the shortest whole passage) · *You'll be asked*: two problems, past-year first · *Your questions* |
+| Last section | **Consolidation & Review** (`review-wNN`): the week's concepts, the earlier ones they build on, the preview questions to try now; the week's review dialogue happens here (docs/study.md) | — |
 | Solutions | Not on the page: the section's hidden solution, which the AI grades with | — |
 
 Every quote and problem carries `data-source="<source id>"`, so removing a source finds it;
@@ -118,7 +119,7 @@ forget (plan §4.3; `src/lib/priority.ts`):
   anything is processed it's neutral.
 - **Urgency**: the next exam or quiz in the admin files (`course.assessments`) after the week the
   concept is taught: 1 on the day, ½ a week before, ⅓ two weeks before. Deadlines don't count.
-- **Mastery**: the mean recall now of the concept's cards (cards whose `concept` is it or under it,
+- **Mastery**: the dialogues' verdict (docs/study.md) blended with the mean recall now of the concept's cards (cards whose `concept` is it or under it,
   in the course's notebooks), from their FSRS state; a prompt never answered counts 0. Without
   cards it counts as nothing learned.
 
@@ -204,5 +205,4 @@ node bridge/padsync-bridge.ts panopto --course CS1231S='https://mediaweb.ap.pano
   pass; a pipeline recording plays in full, with chapters.
 - Figures from PPTX and DOCX files (only PDFs are rendered; export slides to PDF).
 - Maths from PDFs comes through as text, not LaTeX.
-- Mastery from the dialogues (plan §8), and the "new" marker on reopened concepts.
 - Survey questions filling *Your questions* (they need the per-concept dialogue history, plan §8).

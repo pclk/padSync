@@ -18,6 +18,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { cardStates, liveCards } from "@/lib/cards";
 import { priorities, type ConceptPriority } from "@/lib/priority";
 import { courseNotebooks } from "@/lib/sources";
+import { courseStudy, officeHours } from "@/lib/study";
+import { downloadFile } from "@/lib/download";
 import type { CourseConcept, CourseData, FolderEntity, SourceEntity } from "@/lib/types";
 import { Icon } from "../Icons";
 
@@ -158,6 +160,16 @@ export function PipelinePanel({ course, sources, onError }: { course: FolderEnti
                 Render all pages again
               </button>
             )}
+            <button
+              className="btn btn-ghost btn-sm"
+              title="The questions and gaps your dialogues left open, per concept, as Markdown"
+              onClick={async () => {
+                const md = officeHours(await courseStudy(course.id), course);
+                downloadFile(`${course.data.course?.code ?? "course"} office hours.md`, md, "text/markdown");
+              }}
+            >
+              Office-hours list
+            </button>
           </div>
         )}
       </div>
@@ -178,13 +190,13 @@ function usePriorities(course: FolderEntity, on: boolean) {
     if (!on) return null;
     const nbs = new Set((await courseNotebooks(course.id)).map((n) => n.id));
     const all = (await liveCards()).filter((c) => nbs.has(c.notebookId));
-    return { cards: all, states: await cardStates() };
+    return { cards: all, states: await cardStates(), study: await courseStudy(course.id) };
   }, [course.id, on]);
   const [list, setList] = useState<ConceptPriority[] | null>(null);
   useEffect(() => {
     if (!on || !cards || !data) return;
     let live = true;
-    void priorities(data as CourseData, cards.cards, cards.states).then((l) => live && setList(l));
+    void priorities(data as CourseData, cards.cards, cards.states, Date.now(), cards.study).then((l) => live && setList(l));
     return () => {
       live = false;
     };
@@ -214,7 +226,7 @@ function ConceptTree({ concepts, course }: { concepts: CourseConcept[]; course: 
       {open && view === "priority" && (
         <div className="mt-2" data-testid="concept-priority">
           <p className="mb-1 text-xs text-slate-500">
-            Importance (what the course&apos;s files spend on it{hasStats ? "" : ": known once sources are processed"}) × how soon the next exam or quiz on it is × what you&apos;d forget (from your cards).
+            Importance (what the course&apos;s files spend on it{hasStats ? "" : ": known once sources are processed"}) × how soon the next exam or quiz on it is × what you haven&apos;t mastered (your cards and dialogues).
           </p>
           <ul className="max-h-96 overflow-auto rounded-lg border border-slate-100 p-1 text-sm">
             {(ranked ?? []).map((p) => (
@@ -225,7 +237,8 @@ function ConceptTree({ concepts, course }: { concepts: CourseConcept[]; course: 
                 <span className="text-xs text-slate-500">
                   {[
                     p.next && `${p.next.title} ${p.next.days === 0 ? "today" : `in ${p.next.days} day${p.next.days === 1 ? "" : "s"}`}`,
-                    p.mastery === null ? "no cards" : `${Math.round(p.mastery * 100)}% recalled (${p.cards} card${p.cards === 1 ? "" : "s"})`,
+                    p.mastery === null ? "not studied yet" : `${Math.round(p.mastery * 100)}% mastered${p.cards ? ` (${p.cards} card${p.cards === 1 ? "" : "s"})` : ""}`,
+                    p.open && `${p.open} open`,
                   ].filter(Boolean).join(" · ")}
                 </span>
               </li>

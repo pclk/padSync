@@ -1,5 +1,6 @@
 import { promptsOf, scheduler } from "./cards";
-import type { CardEntity, CardStateEntity, CourseConcept, CourseData } from "./types";
+import { dialogueMastery } from "./study";
+import type { CardEntity, CardStateEntity, CourseConcept, CourseData, StudyEntity } from "./types";
 
 // Priority (plan §4.3): which concepts to study next.
 //
@@ -9,7 +10,8 @@ import type { CardEntity, CardStateEntity, CourseConcept, CourseData } from "./t
 //   urgency(c)    = how soon the next exam or quiz that covers c is (a concept counts as covered by
 //                   the assessments after the week it's taught): 1 on the day, ½ a week before
 //   mastery(c)    = how much of it you'd recall now: the mean FSRS recall of its cards' prompts
-//                   (one never answered counts 0); unknown without cards
+//                   (one never answered counts 0), blended with the dialogues' verdict (satisfied,
+//                   open gaps: lib/study.ts dialogueMastery); unknown with neither
 //   priority(c)   = importance × urgency × (1 − mastery)
 //
 // Priority never hides anything: it orders the concepts and labels them.
@@ -21,9 +23,11 @@ export interface ConceptPriority {
   label: string;
   importance: number;
   urgency: number;
-  /** 0–1, or null when there are no cards for it yet. */
+  /** 0–1, or null when there are neither cards nor dialogues for it yet. */
   mastery: number | null;
   cards: number;
+  /** Open questions and gaps from the dialogues. */
+  open: number;
   priority: number;
   level: "high" | "medium" | "low";
   /** The next exam or quiz that covers it. */
@@ -132,17 +136,23 @@ export async function mastery(course: CourseData, cards: CardEntity[], states: M
 }
 
 /** Every concept with its priority, highest first; the top quarter is high, the next third medium. */
-export async function priorities(course: CourseData, cards: CardEntity[], states: Map<string, CardStateEntity>, now = Date.now()): Promise<ConceptPriority[]> {
+export async function priorities(course: CourseData, cards: CardEntity[], states: Map<string, CardStateEntity>, now = Date.now(), study: StudyEntity[] = []): Promise<ConceptPriority[]> {
   const imp = importance(course);
   const mas = await mastery(course, cards, states, now);
+  const talk = new Map(study.map((r) => [r.data.concept, r.data]));
   const list = (course.concepts ?? []).map((c): ConceptPriority => {
     const u = urgency(c, course, now);
     const m = mas.get(c.id);
+    const d = talk.get(c.id);
+    const said = dialogueMastery(d);
+    // Cards say what you recall; the dialogues, whether you could explain it.
+    const both = m && said !== null ? 0.6 * m.mastery + 0.4 * said : (m?.mastery ?? said);
     const importanceOf = imp.get(c.id) ?? 0;
     return {
       id: c.id, label: c.label, importance: importanceOf, urgency: u.urgency, next: u.next,
-      mastery: m?.mastery ?? null, cards: m?.cards ?? 0,
-      priority: importanceOf * u.urgency * (1 - (m?.mastery ?? 0)), level: "low",
+      mastery: both ?? null, cards: m?.cards ?? 0,
+      open: d ? d.questions.filter((q) => !q.closedAt).length + d.gaps.filter((g) => !g.closedAt).length : 0,
+      priority: importanceOf * u.urgency * (1 - (both ?? 0)), level: "low",
     };
   });
   list.sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id, undefined, { numeric: true }));

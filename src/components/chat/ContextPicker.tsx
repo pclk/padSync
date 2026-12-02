@@ -38,6 +38,7 @@ import {
   type ScreenView,
   type SectionSpan,
 } from "@/lib/section-span";
+import { studyContext } from "@/lib/study";
 import { Icon, type IconName } from "../Icons";
 import { usePopover } from "./Popover";
 export interface ContextHandle {
@@ -280,8 +281,10 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
       async prepare(override, opts) {
         const b = await prepare(true, override, opts?.textOnly);
         const scope = override ?? scopeNow;
+        // A course concept's section also sends its study record and the phase's way of talking (lib/study.ts).
+        const study = (scope === "section" || scope === "selection") && b.sectionIds.length === 1 ? await studyContext(p.notebookId, b.sectionIds[0]).catch(() => null) : null;
         return {
-          files: b.files,
+          files: study ? [...b.files, study] : b.files,
           context: {
             scope,
             sectionIds: b.sectionIds,

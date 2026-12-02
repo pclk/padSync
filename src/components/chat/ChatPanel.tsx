@@ -1,10 +1,12 @@
 "use client";
+import { useEffect } from "react";
 import * as api from "@/lib/chat-api";
 import type { PanelMode } from "@/lib/chat-types";
 import { exportMarkdown, pollDelay, writeDraft } from "@/lib/chat-ui";
 import { latencyReport } from "@/lib/chat-trace";
 import { useIsMac } from "./LatencyTrace";
 import { useChat } from "./useChat";
+import { startStudyRecorder } from "@/lib/study";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { Icon, type IconName } from "../Icons";
@@ -18,6 +20,8 @@ export function ChatPanel(
   const { open: menuOpen, setOpen: setMenuOpen, ref: menuRef } = usePopover();
   const c = useChat(p);
   const { thread, turns, id } = c;
+  // Turns about a course concept's section go to its study record (lib/study.ts).
+  useEffect(() => startStudyRecorder(), []);
   const isMac = useIsMac();
   const wide = p.mode === "chat";
   const running = turns.some((t) =>
