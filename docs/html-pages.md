@@ -47,6 +47,8 @@ Try `public/samples/cs1231s-week05.html`.
 | `data-title` | The section's name in padSync (else its first `h1`–`h3`). |
 | `data-math` | LaTeX, rendered with KaTeX: inline on a `span`, display on a `div` or with `data-math="display"`. `\( … \)` and `\[ … \]` in text work too; `$` does not (it's too common in prose). |
 | `data-source` | On any element taken from a course source (a quote, a figure): that source's id. Removing the source removes these elements first (docs/sources.md). |
+| `data-frame` | Scaffolding (headings, labels): doesn't count as content when a removed source empties a section. |
+| `meta padsync-doc` | The page's identity: the pipeline renders a page with the same id into the same notebook again, matching sections by `data-concept` (docs/pipeline.md). |
 | `meta padsync-width` | How much of the section the page takes (default 0.5). |
 
 ### What is allowed
@@ -78,8 +80,6 @@ light-themed: the page side is white, like the paper.
 
 ## Not yet
 
-- Regenerating a page into an existing notebook (matching sections by `data-concept`, orphaned ink
-  kept): the source pipeline's job (plan §9).
 - Clickable widgets (e.g. revealing a hidden answer): the ink surface takes every pointer.
 - The iPad app shows the page as a still snapshot (`ios/renderer`, `BlockRenderer.swift`); its lasso
   *Copy image* → pad needs the same beside-the-page placement natively.

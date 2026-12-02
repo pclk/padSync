@@ -35,6 +35,8 @@ export interface NotebookData {
   source?: { importHash: string; importedAt: number; jobId?: string };
   /** The library folder it sits in; missing (or a folder that no longer exists) means the top level. */
   folderId?: string;
+  /** A generated page's meta padsync-doc ("cs1231s/w05/reference"): the pipeline updates this notebook when it renders that page again. */
+  doc?: string;
 }
 
 /** A library folder. Folders nest through folderId, like notebooks; notebookId is the folder's own id. */
@@ -43,7 +45,33 @@ export interface FolderData {
   createdAt: number;
   folderId?: string;
   /** A course: its sources live in this folder on the Mac (`code`), see src/lib/sources.ts. */
-  course?: { code: string };
+  course?: CourseData;
+}
+
+/** A course concept (src/lib/pipeline.ts): the key every passage, problem and section is filed under. */
+export interface CourseConcept {
+  /** "C5.1": stable once approved, never renumbered. */
+  id: string;
+  label: string;
+  parent?: string;
+  /** The teaching week it is first taught in. */
+  week?: number;
+}
+
+export interface CourseWeek {
+  n: number;
+  /** Monday of the week, YYYY-MM-DD. */
+  from?: string;
+  label?: string;
+}
+
+export interface CourseData {
+  code: string;
+  /** The approved concept tree (empty until the first approval). */
+  concepts?: CourseConcept[];
+  weeks?: CourseWeek[];
+  /** Pipeline jobs whose results were applied (the latest few), so another device doesn't apply one twice. */
+  applied?: string[];
 }
 
 export type Template = "plain" | "dots" | "grid" | "lines";

@@ -1,0 +1,189 @@
+// The weekly Overview and Reference pages (plan §6, docs/html-pages.md), filled from the
+// pipeline's units by this fixed template: the AI chooses passages, the code lays them out. Every
+// piece taken from a source carries data-source="<source id>", so removing that source finds it;
+// headings and other scaffolding carry data-frame, so a section with only scaffolding left counts
+// as empty (src/lib/sources.ts). Erasable TypeScript only (see lib.ts).
+
+import type { SourceClass } from "./sources.ts";
+
+/** A unit (bridge/pipeline.ts) with the source it came from. */
+export interface PageUnit {
+  id: string;
+  kind: "passage" | "problem" | "exercise";
+  concepts: string[];
+  page?: number;
+  quote: string;
+  title?: string;
+  marks?: number;
+  solution?: string;
+  pastYear?: boolean;
+  sourceId: string;
+  sourceName: string;
+  sourcePath: string;
+  sourceClass: SourceClass;
+}
+
+interface ConceptNode {
+  id: string;
+  label: string;
+  parent?: string;
+}
+
+export interface PageContext {
+  course: string;
+  week: number;
+  weekInfo?: { n: number; from?: string; label?: string };
+  /** The week's concepts that have units, in tree order. */
+  concepts: ConceptNode[];
+  tree: Map<string, ConceptNode>;
+  /** Units by primary concept. */
+  units: Map<string, PageUnit[]>;
+  /** The page's meta padsync-doc. */
+  doc?: string;
+}
+
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** A quote's text as paragraphs: blank lines split them; single line breaks (PDF lines) are spaces. */
+export function paragraphs(text: string) {
+  return text
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .map((p) => `<p>${esc(p)}</p>`)
+    .join("");
+}
+
+/** "Epp ch8.pdf, p. 513", "L09.pptx, slide 12"; files without pages are just named. */
+const plainCite = (u: PageUnit) => `${u.sourceName}${u.page && /\.(pdf|pptx)$/i.test(u.sourcePath) ? `, ${/\.pptx$/i.test(u.sourcePath) ? "slide" : "p."} ${u.page}` : ""}`;
+const cite = (u: PageUnit) => esc(plainCite(u));
+
+/** Course material first (the professor's own notes, slides, problems), textbooks and readings after. */
+const OUTSIDE = /(^|\/)(text ?books?|books?|readings?|references?)(\/|$)/i;
+export function byPriority(a: PageUnit, b: PageUnit) {
+  return Number(OUTSIDE.test(a.sourcePath)) - Number(OUTSIDE.test(b.sourcePath)) || a.sourcePath.localeCompare(b.sourcePath) || (a.page ?? 0) - (b.page ?? 0);
+}
+
+const head = (title: string, doc: string, width: number) => `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>${esc(title)}</title>
+<meta name="padsync-doc" content="${esc(doc)}">
+<meta name="padsync-width" content="${width}">
+<style>${CSS}</style>
+</head>
+<body>
+`;
+
+const crumbs = (c: ConceptNode, tree: Map<string, ConceptNode>) => {
+  const path: string[] = [];
+  for (let p = c.parent ? tree.get(c.parent) : undefined, seen = new Set<string>(); p && !seen.has(p.id); p = p.parent ? tree.get(p.parent) : undefined) {
+    seen.add(p.id);
+    path.unshift(`${p.id} ${p.label}`);
+  }
+  return path.length ? `<p class="crumbs" data-frame>${esc(path.join(" › "))}</p>` : "";
+};
+
+const heading = (c: ConceptNode) => `<h2 data-frame>${esc(c.label)} <span class="cid">${esc(c.id)}</span></h2>`;
+
+const problemLine = (u: PageUnit) => [u.title, u.marks ? `${u.marks} mark${u.marks === 1 ? "" : "s"}` : "", u.pastYear ? "past year" : ""].filter(Boolean).map((s) => esc(s!)).join(" · ");
+
+function problem(u: PageUnit) {
+  return `<div class="problem" data-source="${esc(u.sourceId)}" data-unit="${u.id}">
+<p class="qtitle">${problemLine(u) || "Problem"}</p>
+<blockquote>${paragraphs(u.quote)}</blockquote>
+<p class="cite">${cite(u)}</p>
+</div>`;
+}
+
+function quote(u: PageUnit) {
+  return `<figure class="quote" data-source="${esc(u.sourceId)}" data-unit="${u.id}">
+${u.title ? `<p class="qtitle">${esc(u.title)}</p>\n` : ""}<blockquote>${paragraphs(u.quote)}</blockquote>
+<figcaption>${cite(u)}</figcaption>
+</figure>`;
+}
+
+/** Other concepts this section's pieces also need: the cross-links. */
+function alsoNeeds(units: PageUnit[], self: string, tree: Map<string, ConceptNode>) {
+  const ids = [...new Set(units.flatMap((u) => u.concepts.slice(1)))].filter((id) => id !== self && tree.has(id));
+  return ids.length ? `<p class="also" data-frame>Also uses: ${ids.map((id) => `${esc(id)} ${esc(tree.get(id)!.label)}`).join("; ")}</p>` : "";
+}
+
+const weekTitle = (ctx: PageContext) => (ctx.week ? `Week ${ctx.week}` : "Unscheduled") + (ctx.weekInfo?.label ? ` · ${ctx.weekInfo.label}` : "");
+
+/**
+ * ② Reference: per concept, how each source puts it (quoted, course material first), the AI's
+ * marked commentary, then the problems and exercises. Solutions don't go on the page; they come
+ * back per concept for the section's hidden solution.
+ */
+export function renderReference(ctx: PageContext & { commentary: Record<string, string> }) {
+  const solutions: Record<string, string> = {};
+  const sections = ctx.concepts.map((c) => {
+    const units = [...(ctx.units.get(c.id) ?? [])].sort(byPriority);
+    const passages = units.filter((u) => u.kind === "passage");
+    const problems = units.filter((u) => u.kind === "problem").sort((a, b) => Number(!!b.pastYear) - Number(!!a.pastYear) || byPriority(a, b));
+    const exercises = units.filter((u) => u.kind === "exercise");
+    const sol = problems.filter((u) => u.solution).map((u) => `**${u.title ?? "Problem"}** (${plainCite(u)})\n\n${u.solution!.split(/\n\s*\n/).map((p) => `> ${p.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
+    if (sol.length) solutions[c.id] = sol.join("\n\n");
+    const note = ctx.commentary[c.id];
+    return `<section data-concept="${esc(c.id)}" data-title="${esc(`${c.id} ${c.label}`)}">
+${crumbs(c, ctx.tree)}${heading(c)}
+${passages.length ? `<h3 data-frame>How the sources put it</h3>\n${passages.map(quote).join("\n")}` : ""}
+${note ? `<aside class="commentary" data-frame><p class="label">Commentary (AI, on the sources above)</p><p>${esc(note)}</p></aside>` : ""}
+${problems.length ? `<h3 data-frame>Problems</h3>\n${problems.map(problem).join("\n")}` : ""}
+${exercises.length ? `<h3 data-frame>Exercises</h3>\n${exercises.map(problem).join("\n")}` : ""}
+${alsoNeeds(units, c.id, ctx.tree)}
+</section>`;
+  });
+  const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
+  return { html: `${head(title, ctx.doc ?? "", 0.55)}${sections.join("\n")}\n</body>\n</html>\n`, solutions };
+}
+
+/** The shortest passage that is still a whole thought: the Overview's one-line gist. */
+function gist(passages: PageUnit[]) {
+  return [...passages].sort((a, b) => Number(OUTSIDE.test(a.sourcePath)) - Number(OUTSIDE.test(b.sourcePath)) || a.quote.length - b.quote.length).find((u) => u.quote.length >= 40) ?? passages[0];
+}
+
+/**
+ * ① Overview: per concept, the gist in one quote and the questions you'll be asked (past-year
+ * first), unanswered. Readable in ten minutes; the Reference has the rest.
+ */
+export function renderOverview(ctx: PageContext) {
+  const sections = ctx.concepts.map((c) => {
+    const units = ctx.units.get(c.id) ?? [];
+    const g = gist(units.filter((u) => u.kind === "passage"));
+    const asked = units.filter((u) => u.kind === "problem").sort((a, b) => Number(!!b.pastYear) - Number(!!a.pastYear) || a.quote.length - b.quote.length).slice(0, 2);
+    return `<section data-concept="${esc(c.id)}" data-title="${esc(`${c.id} ${c.label}`)}">
+${crumbs(c, ctx.tree)}${heading(c)}
+${g ? quote(g) : ""}
+${asked.length ? `<h3 data-frame>You'll be asked</h3>\n${asked.map(problem).join("\n")}` : ""}
+<h3 data-frame>Your questions</h3>
+<p class="slot" data-frame>Ask them in the Survey dialogue, or write them on the pad.</p>
+</section>`;
+  });
+  const title = `${ctx.course} · ${weekTitle(ctx)} Overview`;
+  return `${head(title, ctx.doc ?? "", 0.5)}${sections.join("\n")}\n</body>\n</html>\n`;
+}
+
+const CSS = `
+:root { --ink: #1d232b; --muted: #5d6875; --rule: #e3e7ec; --quote: #f6f8fa; --accent: #2f6fdf; --warm: #fff7e6; }
+body { color: var(--ink); font: 15px/1.55 ui-serif, Georgia, "Times New Roman", serif; }
+section { padding: 20px 24px 28px; }
+h2 { font: 600 21px/1.25 ui-sans-serif, system-ui, sans-serif; margin: 2px 0 12px; }
+h3 { font: 600 12px/1.3 ui-sans-serif, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 20px 0 8px; }
+.cid { font: 500 12px ui-monospace, monospace; color: var(--muted); margin-left: 6px; }
+.crumbs { font: 12px ui-sans-serif, system-ui, sans-serif; color: var(--muted); margin: 0; }
+figure.quote, .problem { margin: 0 0 12px; padding: 10px 14px; background: var(--quote); border-left: 3px solid var(--rule); border-radius: 4px; }
+.problem { border-left-color: var(--accent); background: #f3f7ff; }
+blockquote { margin: 0; }
+blockquote p { margin: 0 0 6px; }
+.qtitle { font: 600 13px ui-sans-serif, system-ui, sans-serif; margin: 0 0 4px; }
+figcaption, .cite { font: 12px ui-sans-serif, system-ui, sans-serif; color: var(--muted); margin: 4px 0 0; }
+figcaption::before, .cite::before { content: "— "; }
+.commentary { margin: 4px 0 14px; padding: 10px 14px; background: var(--warm); border-radius: 4px; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; }
+.commentary .label { font-weight: 600; font-size: 12px; color: #8a5a00; margin: 0 0 4px; }
+.commentary p { margin: 0; }
+.also { font: 12px ui-sans-serif, system-ui, sans-serif; color: var(--muted); margin-top: 14px; }
+.slot { font: italic 13px ui-sans-serif, system-ui, sans-serif; color: var(--muted); border: 1px dashed var(--rule); border-radius: 4px; padding: 10px 14px; }
+`;

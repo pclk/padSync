@@ -1,0 +1,767 @@
+// The source pipeline (docs/pipeline.md, plan §4–§9): turns a course's files into concept-keyed
+// pieces and the weekly Overview and Reference pages. Runs on the Mac as a `pipeline` job; padSync
+// sends what it knows (the approved concept tree, the course's source rows) as pipeline.json and
+// gets result.json back. Three steps:
+//
+//   concepts  the syllabus and schedule → a proposed concept tree (you approve it in padSync)
+//   process   each new or changed source → its text → {concept: passage | problem | exercise} units,
+//             every quote checked word for word against the file; then the weeks those units
+//             touch are rendered again (bridge/pages.ts) and course events go to the calendar
+//   pages     render the given weeks again from the units already on the Mac
+//
+// The AI never writes the explanations: it picks passages, and code checks each one is really in
+// the file. Its only own words are the marked commentary. Units are cached on the Mac in
+// <course>/.padsync/ (hidden, so scans skip it), by content fingerprint: an unchanged file is never
+// read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
+
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { renderOverview, renderReference, type PageUnit } from "./pages.ts";
+import { COURSE_RE, type SourceClass } from "./sources.ts";
+
+// ── What padSync sends ───────────────────────────────────────────────────────────────────────
+
+export interface Concept {
+  /** "C5", "C5.1", "C5.1.2": stable once approved, never renumbered. */
+  id: string;
+  label: string;
+  parent?: string;
+  /** The teaching week it is first taught in (0: not scheduled). */
+  week?: number;
+}
+
+export interface Week {
+  n: number;
+  /** Monday of the week, YYYY-MM-DD. */
+  from?: string;
+  label?: string;
+}
+
+export interface PipelineSource {
+  id: string;
+  path: string;
+  name: string;
+  fingerprint: string;
+  class: SourceClass;
+  state: "new" | "changed" | "processed" | "failed" | "deleted";
+  modifiedAt: number;
+  /** The content the pipeline last processed, when it has. */
+  processed?: string;
+}
+
+export type PipelineStep = "concepts" | "process" | "pages";
+
+export interface PipelineRequest {
+  version: 1;
+  course: string;
+  step: PipelineStep;
+  /** The approved tree (empty before the first approval). */
+  concepts: Concept[];
+  weeks: Week[];
+  /** Every live source of the course. */
+  sources: PipelineSource[];
+  /** process: the sources to process (default: every new and changed one). */
+  only?: string[];
+  /** pages: the weeks to render. */
+  weeksToRender?: number[];
+  /** concepts: what to change about the last proposal, and that proposal. */
+  note?: string;
+  previous?: Concept[];
+  /** AI commentary under each concept's quotes (default on). */
+  commentary?: boolean;
+}
+
+// ── What goes back ───────────────────────────────────────────────────────────────────────────
+
+export interface CalendarEvent {
+  /** Stable across sources, so an announcement moves an event instead of adding one ("L08", "midterm"). */
+  key: string;
+  title: string;
+  kind: "lecture" | "tutorial" | "lab" | "deadline" | "quiz" | "exam" | "other";
+  /** ISO 8601: a date (all day) or a date-time with its offset. */
+  start: string;
+  end?: string;
+  location?: string;
+}
+
+export interface PageOut {
+  /** cs1231s/w05/reference: how padSync finds the notebook to update. */
+  doc: string;
+  week: number;
+  kind: "overview" | "reference";
+  title: string;
+  html: string;
+  /** Per concept: the problems' solutions, for the section's hidden solution (the AI grades with it). */
+  solutions: Record<string, string>;
+}
+
+export interface PipelineResult {
+  version: 1;
+  step: PipelineStep;
+  course: string;
+  /** concepts: the proposed tree (approved ids kept as they were) and the ids it adds. */
+  proposal?: { concepts: Concept[]; weeks: Week[]; added: string[] };
+  processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
+  failed: { id: string; error: string }[];
+  skipped: { id: string; reason: string }[];
+  pages: PageOut[];
+  /** Weeks not rendered this time (the result's size limit): render them with the pages step. */
+  deferredWeeks: number[];
+  /** Concepts whose sections changed. */
+  touched: string[];
+  calendar?: { created: number; updated: number; deleted: number } | { error: string } | { off: string };
+  warnings: string[];
+}
+
+// ── Units ────────────────────────────────────────────────────────────────────────────────────
+
+export type UnitKind = "passage" | "problem" | "exercise";
+
+export interface Unit {
+  /** From the quote's text, so an edited file keeps the ids of what didn't change. */
+  id: string;
+  kind: UnitKind;
+  /** Primary first: where the unit is placed. The rest are cross-links. */
+  concepts: string[];
+  /** 1-based page the quote starts on. */
+  page?: number;
+  quote: string;
+  /** A problem's name ("Tutorial 5 Q2(b)"), a passage's heading. */
+  title?: string;
+  marks?: number;
+  /** A problem's solution, when the source has one: checked word for word too. */
+  solution?: string;
+  pastYear?: boolean;
+}
+
+export interface Breakdown {
+  version: 1;
+  fingerprint: string;
+  units: Unit[];
+  events: CalendarEvent[];
+  /** Units the AI proposed that weren't kept, and why. */
+  dropped: string[];
+  at: number;
+}
+
+export const CONCEPT_ID_RE = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
+const MAX_QUOTE = 2400;
+const EVENT_KINDS = ["lecture", "tutorial", "lab", "deadline", "quiz", "exam", "other"];
+
+/** The text a quote is compared against: compatibility forms, no soft hyphens, one space for any run of whitespace. */
+export function normalizeText(s: string) {
+  return s
+    .normalize("NFKC")
+    .replace(/­/g, "")
+    .replace(/[‘’‛]/g, "'")
+    .replace(/[“”‟]/g, '"')
+    .replace(/[‐-–]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The pages joined, with where each starts in the normalized text. */
+export function joinPages(pages: string[]) {
+  const starts: number[] = [];
+  let text = "";
+  for (const p of pages) {
+    if (text) text += " ";
+    starts.push(text.length);
+    text += normalizeText(p);
+  }
+  return { text, starts };
+}
+
+export const pageAt = (starts: number[], at: number) => {
+  let page = 1;
+  for (let i = 0; i < starts.length && starts[i] <= at; i++) page = i + 1;
+  return page;
+};
+
+export const unitId = (quote: string) => `u_${createHash("sha256").update(normalizeText(quote)).digest("hex").slice(0, 12)}`;
+
+const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+
+/**
+ * Keeps the units that are really in the source: each quote must appear in its text (as normalized
+ * above); concepts must be in the tree. The page is where the quote was found, not what the AI said.
+ */
+export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string>): { units: Unit[]; dropped: string[] } {
+  const list = Array.isArray((raw as { units?: unknown })?.units) ? ((raw as { units: unknown[] }).units) : [];
+  const { text, starts } = joinPages(pages);
+  const units: Unit[] = [];
+  const dropped: string[] = [];
+  const seen = new Set<string>();
+  for (const [i, u] of list.entries()) {
+    const r = (u ?? {}) as Record<string, unknown>;
+    const quote = str(r.quote, MAX_QUOTE + 1);
+    const label = str(r.title, 80) ?? `unit ${i + 1}`;
+    if (!quote) {
+      dropped.push(`${label}: no quote`);
+      continue;
+    }
+    if (quote.length > MAX_QUOTE) {
+      dropped.push(`${label}: quote over ${MAX_QUOTE} characters`);
+      continue;
+    }
+    const at = text.indexOf(normalizeText(quote));
+    if (at < 0) {
+      dropped.push(`${label}: quote not found in the file`);
+      continue;
+    }
+    const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c): c is string => typeof c === "string" && conceptIds.has(c));
+    if (!concepts.length) {
+      dropped.push(`${label}: no concept from the tree`);
+      continue;
+    }
+    const id = unitId(quote);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const kind: UnitKind = r.kind === "problem" || r.kind === "exercise" ? r.kind : "passage";
+    const solution = kind !== "passage" ? str(r.solution, MAX_QUOTE) : undefined;
+    const solutionFound = solution && text.includes(normalizeText(solution));
+    if (solution && !solutionFound) dropped.push(`${label}: solution not found in the file (problem kept without it)`);
+    const marks = typeof r.marks === "number" && r.marks > 0 && r.marks <= 1000 ? r.marks : undefined;
+    units.push({
+      id, kind, concepts: [...new Set(concepts)], page: pageAt(starts, at), quote,
+      ...(str(r.title, 120) ? { title: str(r.title, 120) } : {}),
+      ...(marks ? { marks } : {}),
+      ...(solutionFound ? { solution } : {}),
+      ...(r.pastYear === true ? { pastYear: true } : {}),
+    });
+  }
+  return { units, dropped };
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2}))?$/;
+
+/** Course events the AI found in an admin source: dated, keyed, one per key. */
+export function checkEvents(raw: unknown): CalendarEvent[] {
+  const list = Array.isArray((raw as { events?: unknown })?.events) ? (raw as { events: unknown[] }).events : [];
+  const out = new Map<string, CalendarEvent>();
+  for (const e of list) {
+    const r = (e ?? {}) as Record<string, unknown>;
+    const key = str(r.key, 60);
+    const title = str(r.title, 200);
+    const start = str(r.start, 40);
+    if (!key || !title || !start || !DATE_RE.test(start)) continue;
+    const end = str(r.end, 40);
+    out.set(key, {
+      key, title, start,
+      kind: (EVENT_KINDS.includes(r.kind as string) ? r.kind : "other") as CalendarEvent["kind"],
+      ...(end && DATE_RE.test(end) && end.length === start.length ? { end } : {}),
+      ...(str(r.location, 200) ? { location: str(r.location, 200) } : {}),
+    });
+  }
+  return [...out.values()];
+}
+
+// ── The concept tree ─────────────────────────────────────────────────────────────────────────
+
+const MAX_CONCEPTS = 400;
+
+/**
+ * A proposed tree, made safe: ids well formed and unique, parents that exist, at most four levels.
+ * Every approved concept is kept exactly as it was (ids never change once used); new ones are added.
+ */
+export function checkConcepts(raw: unknown, approved: Concept[], approvedWeeks: Week[]): { concepts: Concept[]; weeks: Week[]; added: string[] } {
+  const r = (raw ?? {}) as { concepts?: unknown; weeks?: unknown };
+  const byId = new Map(approved.map((c) => [c.id, c]));
+  const added: string[] = [];
+  for (const c of Array.isArray(r.concepts) ? r.concepts : []) {
+    const x = (c ?? {}) as Record<string, unknown>;
+    const id = typeof x.id === "string" ? x.id.trim() : "";
+    const label = str(x.label, 120);
+    if (!CONCEPT_ID_RE.test(id) || !label || byId.has(id) || byId.size >= MAX_CONCEPTS) continue;
+    const week = typeof x.week === "number" && Number.isInteger(x.week) && x.week >= 0 && x.week <= 30 ? x.week : undefined;
+    byId.set(id, { id, label, ...(typeof x.parent === "string" && x.parent ? { parent: x.parent } : {}), ...(week !== undefined ? { week } : {}) });
+    added.push(id);
+  }
+  // A new concept whose parent isn't in the tree hangs from the top.
+  for (const id of added) {
+    const c = byId.get(id)!;
+    if (c.parent && (!byId.has(c.parent) || c.parent === id)) delete c.parent;
+  }
+  // No cycles, no deeper than four levels: a new concept breaking either loses its parent.
+  const depth = (c: Concept) => {
+    let d = 1;
+    for (let p = c.parent, seen = new Set([c.id]); p && byId.has(p); p = byId.get(p)!.parent) {
+      if (seen.has(p)) return Infinity;
+      seen.add(p);
+      d++;
+    }
+    return d;
+  };
+  for (const id of added) {
+    const c = byId.get(id)!;
+    if (depth(c) > 4) delete c.parent;
+  }
+  const weeks = new Map(approvedWeeks.map((w) => [w.n, w]));
+  for (const w of Array.isArray(r.weeks) ? r.weeks : []) {
+    const x = (w ?? {}) as Record<string, unknown>;
+    if (typeof x.n !== "number" || !Number.isInteger(x.n) || x.n < 0 || x.n > 30 || weeks.has(x.n)) continue;
+    const from = str(x.from, 10);
+    weeks.set(x.n, { n: x.n, ...(from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? { from } : {}), ...(str(x.label, 80) ? { label: str(x.label, 80) } : {}) });
+  }
+  return { concepts: sortConcepts([...byId.values()]), weeks: [...weeks.values()].sort((a, b) => a.n - b.n), added };
+}
+
+/** C2 < C2.1 < C2.1.2 < C2.2 < C10. */
+export function sortConcepts(list: Concept[]) {
+  const key = (id: string) => id.slice(1).split(".").map(Number);
+  return [...list].sort((a, b) => {
+    const x = key(a.id);
+    const y = key(b.id);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      if (x[i] === undefined) return -1;
+      if (y[i] === undefined) return 1;
+      if (x[i] !== y[i]) return x[i] - y[i];
+    }
+    return 0;
+  });
+}
+
+/** The week a concept is taught: its own, else its nearest ancestor's, else 0. */
+export function conceptWeek(id: string, byId: Map<string, Concept>) {
+  for (let c = byId.get(id), seen = new Set<string>(); c && !seen.has(c.id); c = c.parent ? byId.get(c.parent) : undefined) {
+    seen.add(c.id);
+    if (c.week !== undefined) return c.week;
+  }
+  return 0;
+}
+
+// ── Reading a source ─────────────────────────────────────────────────────────────────────────
+
+const PYPDF = "pypdf==7.2.0";
+const EXTRACT = join(dirname(fileURLToPath(import.meta.url)), "extract.py");
+const EXTRACT_TIMEOUT_MS = 5 * 60_000;
+/** Text sent to one breakdown: a long book goes in parts of about this many characters. */
+export const CHUNK_CHARS = 60_000;
+const PLAIN = /\.(txt|md|markdown|tex|csv|py|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|html?)$/i;
+
+/** One string per page (PDF), slide (PPTX) or file. */
+export async function extractPages(file: string, uvBin = "uv", signal?: AbortSignal): Promise<string[]> {
+  if (PLAIN.test(file)) return [await readFile(file, "utf8")];
+  if (/\.ipynb$/i.test(file)) {
+    const nb = JSON.parse(await readFile(file, "utf8")) as { cells?: { cell_type?: string; source?: string | string[] }[] };
+    return (nb.cells ?? []).map((c) => `${c.cell_type === "code" ? "# code cell\n" : ""}${Array.isArray(c.source) ? c.source.join("") : (c.source ?? "")}`);
+  }
+  if (!/\.(pdf|docx|pptx)$/i.test(file)) throw new Error("padSync can't read this kind of file yet");
+  return new Promise((resolve, reject) => {
+    const child = spawn(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", "--with", PYPDF, "python", EXTRACT, file], { stdio: ["ignore", "pipe", "pipe"], signal });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => child.kill("SIGKILL"), EXTRACT_TIMEOUT_MS);
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject((e as NodeJS.ErrnoException).code === "ENOENT" ? new Error("Reading PDFs needs uv on this Mac (brew install uv).") : e);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error(`couldn't read the file: ${err.trim().split("\n").pop() || `exit ${code}`}`));
+      try {
+        resolve((JSON.parse(out) as { pages: string[] }).pages);
+      } catch {
+        reject(new Error("couldn't read the file's text"));
+      }
+    });
+  });
+}
+
+/** Pages grouped into parts of about CHUNK_CHARS, each part's text marked with its page numbers. */
+export function chunkPages(pages: string[], size = CHUNK_CHARS) {
+  const parts: { from: number; text: string }[] = [];
+  let cur: { from: number; text: string } | null = null;
+  pages.forEach((p, i) => {
+    const block = `--- page ${i + 1} ---\n${p}\n`;
+    if (cur && cur.text.length + block.length > size) {
+      parts.push(cur);
+      cur = null;
+    }
+    cur ??= { from: i + 1, text: "" };
+    cur.text += block;
+  });
+  if (cur) parts.push(cur);
+  return parts;
+}
+
+const sha256 = (file: string) =>
+  new Promise<string>((resolve, reject) => {
+    const h = createHash("sha256");
+    createReadStream(file).on("error", reject).on("data", (c) => h.update(c)).on("end", () => resolve(h.digest("hex")));
+  });
+
+// ── The work folder ──────────────────────────────────────────────────────────────────────────
+
+export const workDir = (courseFolder: string) => join(courseFolder, ".padsync");
+const FP_RE = /^[0-9a-f]{64}$/;
+
+async function readJson<T>(file: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+async function writeJson(file: string, v: unknown) {
+  await mkdir(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(v), { mode: 0o600 });
+  await rename(tmp, file);
+}
+
+export const loadBreakdown = (work: string, fingerprint: string) =>
+  FP_RE.test(fingerprint) ? readJson<Breakdown>(join(work, "units", `${fingerprint}.json`)) : Promise.resolve(null);
+
+// ── The agent's instructions (the pipeline's skill) ─────────────────────────────────────────
+
+const RULES_QUOTES = [
+  "Every `quote` is copied character for character from the text file: no paraphrase, no fixing typos or spacing, no ellipses, no joining pieces from different places. Code checks each quote against the file and drops any it can't find.",
+  "Leave out the `--- page N ---` markers; a quote may run across one if the passage does.",
+];
+
+export function conceptsPrompt(files: { tree: string; sources: string[]; current: boolean; note?: string; previous?: string }) {
+  return [
+    "You are building the concept tree for a university course: the dictionary every later step uses to file passages, problems and questions under.",
+    "",
+    `Read the course's admin files and an outline of its other material:\n${files.sources.map((f) => `- \`${f}\``).join("\n")}`,
+    files.current ? `\nThe tree already approved is \`${files.tree}\`. Keep every one of its ids and labels exactly; only add concepts it misses (new ids, never reusing or renumbering one).` : "",
+    files.previous ? `\nYour last proposal is \`${files.previous}\`; revise it as the student asks.` : "",
+    files.note ? `\nThe student asked: ${files.note}` : "",
+    "",
+    "Write `out/concepts.json` and nothing else:",
+    "```json",
+    '{ "concepts": [ { "id": "C5", "label": "Relations", "week": 5 }, { "id": "C5.1", "label": "Equivalence relations", "parent": "C5", "week": 5 } ],',
+    '  "weeks": [ { "n": 5, "from": "2026-09-08", "label": "Relations" } ] }',
+    "```",
+    "- Ids: `C` + numbers joined by dots, at most four levels; a child's id extends its parent's. Ids are permanent.",
+    "- One node per idea a student is examined on (a definition, a theorem, a technique), named as the course names it. 30–150 nodes for a semester.",
+    "- `week`: the teaching week it is first taught in, from the schedule; leave it out if the files don't say. `weeks[].from` is that week's Monday, when the schedule gives dates.",
+    "- Only what the files support; nothing from general knowledge about the subject.",
+  ].filter((l) => l !== "").join("\n");
+}
+
+export function breakdownPrompt(p: { tree: string; text: string; meta: string; part: number; parts: number; admin: boolean }) {
+  return [
+    "You are breaking one course file into concept-keyed pieces for a student's study pages.",
+    "",
+    `- \`${p.meta}\`: which file this is.`,
+    `- \`${p.text}\`: its text${p.parts > 1 ? ` (part ${p.part} of ${p.parts})` : ""}, with \`--- page N ---\` markers.`,
+    `- \`${p.tree}\`: the course's concept tree. Use only its ids.`,
+    "",
+    "Write `out/units.json` and nothing else:",
+    "```json",
+    '{ "units": [',
+    '  { "kind": "passage", "concepts": ["C5.1"], "title": "Definition 8.3.1", "quote": "Let A be a set and R a relation on A. R is an equivalence relation if and only if R is reflexive, symmetric, and transitive." },',
+    '  { "kind": "problem", "concepts": ["C5.1", "C3.2"], "title": "Tutorial 5 Q2(b)", "marks": 4, "quote": "…", "solution": "…" }',
+    "]" + (p.admin ? ',\n  "events": [ { "key": "midterm", "kind": "exam", "title": "CS1231S Midterm", "start": "2026-10-04T10:00+08:00", "end": "2026-10-04T11:30+08:00", "location": "MPSH 1" } ]' : "") + " }",
+    "```",
+    "- `passage`: a self-contained piece that explains one concept: a definition, theorem, proof, worked example or explanation. 1–10 sentences.",
+    "- `problem`: one question (sub-parts that test different concepts are separate units), with `title` as the course would cite it, `marks` when given, `pastYear: true` for past exam papers, and `solution` only when this file contains it (copied exactly, like quotes).",
+    "- `exercise`: something to run or modify (code, a notebook cell).",
+    "- `concepts`: the main concept first, then any others it also needs.",
+    ...RULES_QUOTES.map((r) => `- ${r}`),
+    "- Skip what teaches nothing: title pages, contents, admin boilerplate, copyright, page headers.",
+    p.admin
+      ? "- `events`: every dated course event (lectures, tutorials, labs, deadlines, quizzes, exams). `key` names the event the same way any file would (\"L08\", \"T5\", \"midterm\", \"PS3-due\"), so a later announcement that moves it updates it. Dates in ISO 8601 with the offset (Singapore is +08:00); a date alone for all-day events."
+      : "",
+    "Return an empty list if nothing in this part fits.",
+  ].filter((l) => l !== "").join("\n");
+}
+
+export function commentaryPrompt(p: { week: string }) {
+  return [
+    "A student's study page quotes several sources on each concept of the week. You write the only words on it that aren't quotes: a short commentary per concept.",
+    "",
+    `\`${p.week}\` has the week's concepts and, for each, the quotes (with their sources).`,
+    "",
+    'Write `out/commentary.json` and nothing else: `{ "C5.1": "…", "C5.2": "…" }`.',
+    "- At most three sentences per concept, about the sources: where they agree, where one is clearer or more formal, notation that differs, a step one skips. Name the sources.",
+    "- Don't explain the concept yourself or add facts the quotes don't contain. Leave a concept out if there's nothing useful to say (one quote, nothing to compare).",
+    "- Plain text; LaTeX inside \\( \\) for maths.",
+  ].join("\n");
+}
+
+// ── Running a step ───────────────────────────────────────────────────────────────────────────
+
+/** Runs the agent once in a fresh folder with these files; returns out/<outFile> parsed, or throws. */
+export type AgentTask = (t: { files: Record<string, string>; prompt: (dir: string) => string; outFile: string; label: string }) => Promise<unknown>;
+
+export interface PipelineDeps {
+  /** Where the course folders are (bridge/sources.ts). */
+  root: string;
+  agent: AgentTask;
+  extract: (file: string) => Promise<string[]>;
+  progress: (line: string) => void;
+  /** Course events to the calendar; absent when it isn't connected. */
+  calendar?: (course: string, events: CalendarEvent[]) => Promise<{ created: number; updated: number; deleted: number }>;
+  calendarOff?: string;
+  signal?: AbortSignal;
+  now?: () => number;
+}
+
+/** What the pages may take of result.json: the job's returned files are 2 MB, counted as the UTF-8
+ *  length of their text as JSON (src/lib/bundle.ts fileBytes), and the rest of the result needs room. */
+export const PAGE_BUDGET = 1_800_000;
+/** A page's share of that: its JSON inside result.json, itself JSON-encoded once more on the way. */
+const pageCost = (p: PageOut[]) => Buffer.byteLength(JSON.stringify(JSON.stringify(p)));
+
+function parseRequest(raw: unknown): PipelineRequest {
+  const r = (raw ?? {}) as Partial<PipelineRequest>;
+  if (r.version !== 1) throw new Error("This Mac's bridge is older than padSync's pipeline: update it.");
+  if (typeof r.course !== "string" || !COURSE_RE.test(r.course)) throw new Error("A pipeline job needs a course folder name.");
+  if (r.step !== "concepts" && r.step !== "process" && r.step !== "pages") throw new Error(`Unknown pipeline step "${String(r.step)}".`);
+  const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c) => c && CONCEPT_ID_RE.test(c.id) && typeof c.label === "string");
+  const sources = (Array.isArray(r.sources) ? r.sources : []).filter((s) => s && typeof s.id === "string" && typeof s.path === "string" && FP_RE.test(s.fingerprint ?? ""));
+  return { ...r, version: 1, course: r.course, step: r.step, concepts, weeks: Array.isArray(r.weeks) ? r.weeks : [], sources } as PipelineRequest;
+}
+
+const docId = (course: string, week: number, kind: string) => `${course.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/w${String(week).padStart(2, "0")}/${kind}`;
+
+export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Promise<PipelineResult> {
+  const req = parseRequest(rawRequest);
+  const folder = join(deps.root, req.course);
+  const work = workDir(folder);
+  const result: PipelineResult = { version: 1, step: req.step, course: req.course, processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [] };
+  const aborted = () => {
+    if (deps.signal?.aborted) throw new Error("cancelled");
+  };
+  /** A source's file, only if it still has the content padSync knows. */
+  const fileOf = async (s: PipelineSource) => {
+    const file = join(folder, ...s.path.split("/"));
+    if (s.path.split("/").some((p) => !p || p === "." || p === ".." || p.startsWith("."))) throw new Error("unsafe path");
+    const now = await sha256(file).catch(() => null);
+    if (!now) throw new Error("the file isn't in the course folder any more; Update sources again");
+    if (now !== s.fingerprint) throw new Error("the file changed since the last Update sources; update again first");
+    return file;
+  };
+  const pagesOf = async (s: PipelineSource, file: string) => {
+    const cached = await readJson<{ pages: string[] }>(join(work, "text", `${s.fingerprint}.json`));
+    if (cached) return cached.pages;
+    const pages = await deps.extract(file);
+    await writeJson(join(work, "text", `${s.fingerprint}.json`), { pages });
+    return pages;
+  };
+
+  if (req.step === "concepts") {
+    const admin = req.sources.filter((s) => s.class === "admin" && s.state !== "deleted");
+    const others = req.sources.filter((s) => (s.class === "readable" || s.class === "problem") && s.state !== "deleted");
+    if (!admin.length && !others.length) throw new Error("No sources yet: put the syllabus in the course folder and Update sources first.");
+    const files: Record<string, string> = {};
+    let budget = 250_000;
+    for (const s of admin) {
+      deps.progress(`Reading ${s.name}`);
+      try {
+        const pages = await pagesOf(s, await fileOf(s));
+        const text = chunkPages(pages, budget)[0]?.text ?? "";
+        budget -= text.length;
+        files[`admin-${Object.keys(files).length + 1}.txt`] = `# ${s.path}\n\n${text}`;
+      } catch (e) {
+        result.warnings.push(`${s.name}: ${(e as Error).message}`);
+      }
+      aborted();
+    }
+    // The rest only as an outline: each file's first pages, where the headings are.
+    const outline: string[] = [];
+    for (const s of others) {
+      if (budget < 5_000) break;
+      try {
+        const pages = await pagesOf(s, await fileOf(s));
+        const head = normalizeText(pages.slice(0, 3).join(" ")).slice(0, 3_000);
+        budget -= head.length;
+        outline.push(`## ${s.path}\n${head}`);
+      } catch (e) {
+        result.warnings.push(`${s.name}: ${(e as Error).message}`);
+      }
+      aborted();
+    }
+    if (outline.length) files["outline.txt"] = outline.join("\n\n");
+    if (req.concepts.length) files["approved.json"] = JSON.stringify({ concepts: req.concepts, weeks: req.weeks }, null, 1);
+    const previous = Array.isArray(req.previous) ? req.previous.filter((c) => c && CONCEPT_ID_RE.test(c.id)).slice(0, MAX_CONCEPTS) : [];
+    if (previous.length && req.note) files["previous.json"] = JSON.stringify({ concepts: previous }, null, 1);
+    deps.progress("Drafting the concept tree");
+    const raw = await deps.agent({
+      label: "concepts",
+      files,
+      outFile: "concepts.json",
+      prompt: (dir) => conceptsPrompt({ tree: join(dir, "approved.json"), sources: Object.keys(files).filter((f) => f !== "approved.json" && f !== "previous.json").map((f) => join(dir, f)), current: !!req.concepts.length, note: str(req.note, 1000), previous: files["previous.json"] ? join(dir, "previous.json") : undefined }),
+    });
+    result.proposal = checkConcepts(raw, req.concepts, req.weeks);
+    return result;
+  }
+
+  if (!req.concepts.length) throw new Error("Approve the course's concept tree first.");
+  const byId = new Map(req.concepts.map((c) => [c.id, c]));
+  const conceptIds = new Set(byId.keys());
+  const tree = JSON.stringify(req.concepts.map((c) => ({ ...c, week: conceptWeek(c.id, byId) })), null, 1);
+  const weeksTouched = new Set<number>();
+  const touched = new Set<string>();
+  const touch = (units: Unit[]) => {
+    for (const u of units) {
+      touched.add(u.concepts[0]);
+      weeksTouched.add(conceptWeek(u.concepts[0], byId));
+    }
+  };
+  /** Sources whose units make the pages: processed before, or now. */
+  const done = new Map<string, Breakdown>();
+  for (const s of req.sources) {
+    if (s.state === "processed" && s.processed === s.fingerprint) {
+      const b = await loadBreakdown(work, s.fingerprint);
+      if (b) done.set(s.id, b);
+    }
+  }
+
+  if (req.step === "process") {
+    const want = req.only ? new Set(req.only) : null;
+    const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
+    for (const [i, s] of todo.entries()) {
+      aborted();
+      if (s.class === "video") {
+        result.skipped.push({ id: s.id, reason: "Recordings go through Lectern on the Mac (the lecture-exam-prep skill)." });
+        continue;
+      }
+      deps.progress(`(${i + 1}/${todo.length}) ${s.name}`);
+      try {
+        const file = await fileOf(s);
+        let b = await loadBreakdown(work, s.fingerprint);
+        if (!b) {
+          const pages = await pagesOf(s, file);
+          const chars = pages.reduce((n, p) => n + p.trim().length, 0);
+          if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
+          const parts = chunkPages(pages);
+          const units: Unit[] = [];
+          const events: CalendarEvent[] = [];
+          const dropped: string[] = [];
+          for (const [k, part] of parts.entries()) {
+            aborted();
+            if (parts.length > 1) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: part ${k + 1} of ${parts.length}`);
+            const raw = await deps.agent({
+              label: `breakdown ${s.name}`,
+              files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\nPages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${part.from})` : ""}\n` },
+              outFile: "units.json",
+              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin" }),
+            });
+            // Checked against the whole file, so a quote's page is right whichever part it came from.
+            const checked = checkUnits(raw, pages, conceptIds);
+            const have = new Set(units.map((u) => u.id));
+            units.push(...checked.units.filter((u) => !have.has(u.id)));
+            dropped.push(...checked.dropped);
+            if (s.class === "admin") events.push(...checkEvents(raw));
+          }
+          b = { version: 1, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)() };
+          await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+        }
+        // A changed file: what it had before counts as touched too, so pages drop what's gone.
+        if (s.processed && s.processed !== s.fingerprint) {
+          const old = await loadBreakdown(work, s.processed);
+          if (old) touch(old.units);
+        }
+        touch(b.units);
+        done.set(s.id, b);
+        result.processed.push({ id: s.id, fingerprint: s.fingerprint, units: b.units.length, dropped: b.dropped.length, events: b.events.length });
+        if (b.dropped.length) result.warnings.push(`${s.name}: ${b.dropped.length} piece${b.dropped.length === 1 ? "" : "s"} left out (${b.dropped.slice(0, 3).join("; ")}${b.dropped.length > 3 ? "; …" : ""})`);
+      } catch (e) {
+        if (deps.signal?.aborted) throw e;
+        result.failed.push({ id: s.id, error: (e as Error).message });
+      }
+    }
+    // Calendar: every course event from the admin sources in use; a newer source's version of an event wins.
+    const admin = req.sources.filter((s) => done.has(s.id) && s.class === "admin").sort((a, b) => a.modifiedAt - b.modifiedAt);
+    const events = new Map<string, CalendarEvent>();
+    for (const s of admin) for (const e of done.get(s.id)!.events) events.set(e.key, e);
+    if (!deps.calendar) result.calendar = { off: deps.calendarOff ?? "not connected" };
+    else if (result.processed.some((p) => done.get(p.id)?.events.length) || result.processed.some((p) => req.sources.find((s) => s.id === p.id)?.class === "admin")) {
+      deps.progress("Updating the calendar");
+      try {
+        result.calendar = await deps.calendar(req.course, [...events.values()]);
+      } catch (e) {
+        result.calendar = { error: (e as Error).message };
+      }
+    }
+  } else {
+    for (const w of req.weeksToRender ?? []) if (Number.isInteger(w)) weeksTouched.add(w);
+  }
+
+  // ── Pages: every unit in use, by primary concept ──
+  const sourceById = new Map(req.sources.map((s) => [s.id, s]));
+  const byConcept = new Map<string, PageUnit[]>();
+  for (const [sid, b] of done) {
+    const s = sourceById.get(sid)!;
+    for (const u of b.units) {
+      const list = byConcept.get(u.concepts[0]) ?? [];
+      list.push({ ...u, sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class });
+      byConcept.set(u.concepts[0], list);
+    }
+  }
+  let size = 0;
+  for (const week of [...weeksTouched].sort((a, b) => a - b)) {
+    aborted();
+    const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week && byConcept.has(c.id)));
+    if (!concepts.length) {
+      // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
+      for (const kind of ["reference", "overview"] as const) {
+        const ctx = { course: req.course, week, weekInfo: req.weeks.find((w) => w.n === week), concepts: [], tree: byId, units: byConcept, doc: docId(req.course, week, kind) };
+        result.pages.push({ doc: ctx.doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: kind === "reference" ? renderReference({ ...ctx, commentary: {} }).html : renderOverview(ctx), solutions: {} });
+      }
+      continue;
+    }
+    let commentary: Record<string, string> = {};
+    if (req.commentary !== false) {
+      deps.progress(`Week ${week}: commentary`);
+      try {
+        const brief = concepts.map((c) => ({ id: c.id, label: c.label, quotes: (byConcept.get(c.id) ?? []).filter((u) => u.kind === "passage").map((u) => ({ source: u.sourceName, page: u.page, quote: u.quote })) })).filter((c) => c.quotes.length > 1);
+        if (brief.length) {
+          const raw = await deps.agent({ label: `commentary week ${week}`, files: { "week.json": JSON.stringify(brief, null, 1) }, outFile: "commentary.json", prompt: (dir) => commentaryPrompt({ week: join(dir, "week.json") }) });
+          commentary = Object.fromEntries(Object.entries((raw ?? {}) as Record<string, unknown>).filter(([k, v]) => conceptIds.has(k) && typeof v === "string" && v.trim()).map(([k, v]) => [k, (v as string).trim().slice(0, 900)]));
+        }
+      } catch (e) {
+        if (deps.signal?.aborted) throw e;
+        result.warnings.push(`Week ${week}: no commentary (${(e as Error).message})`);
+      }
+    }
+    deps.progress(`Week ${week}: pages`);
+    const ctx = { course: req.course, week, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept };
+    const ref = renderReference({ ...ctx, commentary, doc: docId(req.course, week, "reference") });
+    const pages: PageOut[] = [
+      { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions },
+      { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: renderOverview({ ...ctx, doc: docId(req.course, week, "overview") }), solutions: {} },
+    ];
+    const cost = pageCost(pages);
+    if (size + cost > PAGE_BUDGET && result.pages.length) {
+      result.deferredWeeks.push(week);
+      continue;
+    }
+    size += cost;
+    result.pages.push(...pages);
+    for (const c of concepts) touched.add(c.id);
+  }
+  result.touched = sortConcepts([...touched].filter((id) => byId.has(id)).map((id) => byId.get(id)!)).map((c) => c.id);
+  return result;
+}
+
+export function pageTitle(course: string, week: number, kind: "overview" | "reference", weeks: Week[]) {
+  const label = weeks.find((w) => w.n === week)?.label;
+  return `${course} · ${week ? `Week ${week}` : "Unscheduled"} ${kind === "overview" ? "Overview" : "Reference"}${label ? ` · ${label}` : ""}`;
+}
+
+/** The job's output: one readable line per thing that happened. */
+export function resultSummary(r: PipelineResult, names: Map<string, string>) {
+  const name = (id: string) => names.get(id) ?? id;
+  const lines: string[] = [];
+  if (r.proposal) lines.push(`Proposed ${r.proposal.concepts.length} concepts${r.proposal.added.length ? `, ${r.proposal.added.length} new` : ""}.`);
+  if (r.processed.length) lines.push(`Processed ${r.processed.length}: ${r.processed.map((p) => `${name(p.id)} (${p.units} piece${p.units === 1 ? "" : "s"})`).join(", ")}.`);
+  if (r.failed.length) lines.push(`Failed ${r.failed.length}: ${r.failed.map((f) => `${name(f.id)}: ${f.error}`).join("; ")}.`);
+  if (r.skipped.length) lines.push(`Skipped ${r.skipped.length}: ${r.skipped.map((s) => name(s.id)).join(", ")} (${r.skipped[0].reason})`);
+  if (r.pages.length) lines.push(`Pages: ${[...new Set(r.pages.map((p) => p.week))].map((w) => (w ? `week ${w}` : "unscheduled")).join(", ")}${r.touched.length ? `; sections ${r.touched.join(", ")}` : ""}.`);
+  if (r.deferredWeeks.length) lines.push(`Not yet rendered (too much for one result): weeks ${r.deferredWeeks.join(", ")}.`);
+  if (r.calendar) lines.push("created" in r.calendar ? `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.deleted} removed.` : "error" in r.calendar ? `Calendar failed: ${r.calendar.error}` : `Calendar: ${r.calendar.off}.`);
+  for (const w of r.warnings) lines.push(`Note: ${w}`);
+  return lines.join("\n") || "Nothing to do.";
+}

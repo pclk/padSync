@@ -1,0 +1,283 @@
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { googleEvent, syncCalendar } from "../bridge/calendar";
+import { htmlToText, nextLink, pullCanvas, safeName } from "../bridge/canvas";
+import { renderReference, type PageUnit } from "../bridge/pages";
+import { checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
+
+// The source pipeline on the Mac (bridge/pipeline.ts, pages.ts, calendar.ts, canvas.ts), with a
+// fake agent: the AI picks passages, code checks they are in the file and lays out the pages.
+
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+const TREE: Concept[] = [
+  { id: "C5", label: "Relations", week: 5 },
+  { id: "C5.1", label: "Equivalence relations", parent: "C5" },
+  { id: "C5.2", label: "Partitions", parent: "C5" },
+  { id: "C6", label: "Functions", week: 6 },
+];
+
+describe("checkUnits", () => {
+  const pages = ["Chapter 8\nLet A be a set and R a relation on A. R is an\nequivalence relation if and only if R is reflexive,\nsymmetric, and transitive.", "A partition of A is a set of non‑empty, pairwise disjoint subsets whose union is A."];
+  const ids = new Set(TREE.map((c) => c.id));
+
+  it("keeps quotes that are in the file, finds their page, and drops the rest", () => {
+    const { units, dropped } = checkUnits({
+      units: [
+        { kind: "passage", concepts: ["C5.1"], title: "Def", quote: "R is an equivalence relation if and only if R is reflexive, symmetric, and transitive." },
+        // Typographic quotes and hyphens and line breaks don't matter; the page is where it is, not what the AI said.
+        { kind: "passage", concepts: ["C5.2", "C5.1", "C99"], page: 7, quote: "A partition of A is a set of non-empty, pairwise\ndisjoint subsets" },
+        { kind: "passage", concepts: ["C5.1"], title: "Made up", quote: "An equivalence relation is a relation that is nice." },
+        { kind: "problem", concepts: ["C42"], title: "Stray", quote: "Chapter 8" },
+        { kind: "problem", concepts: ["C5.2"], title: "Q1", quote: "whose union is A", solution: "Not in the file" },
+      ],
+    }, pages, ids);
+    expect(units.map((u) => [u.title, u.concepts, u.page, u.kind])).toEqual([
+      ["Def", ["C5.1"], 1, "passage"],
+      [undefined, ["C5.2", "C5.1"], 2, "passage"],
+      ["Q1", ["C5.2"], 2, "problem"],
+    ]);
+    expect(units[2].solution).toBeUndefined();
+    expect(dropped).toEqual(["Made up: quote not found in the file", "Stray: no concept from the tree", "Q1: solution not found in the file (problem kept without it)"]);
+    // Same text, same id: an edited file keeps the ids of what didn't change.
+    expect(checkUnits({ units: [{ concepts: ["C5.1"], quote: "R is an  equivalence relation" }] }, pages, ids).units[0].id).toBe(checkUnits({ units: [{ concepts: ["C5.1"], quote: "R is an equivalence relation" }] }, pages, ids).units[0].id);
+  });
+
+  it("keeps dated events only, one per key", () => {
+    expect(checkEvents({ events: [
+      { key: "midterm", kind: "exam", title: "Midterm", start: "2026-10-04T10:00+08:00", end: "2026-10-04T11:30+08:00" },
+      { key: "L08", title: "Lecture 8", start: "next week" },
+      { key: "midterm", kind: "party", title: "Midterm (moved)", start: "2026-10-05" },
+    ] })).toEqual([{ key: "midterm", kind: "other", title: "Midterm (moved)", start: "2026-10-05" }]);
+  });
+});
+
+describe("the concept tree", () => {
+  it("keeps every approved concept as it was and adds well-formed new ones", () => {
+    const r = checkConcepts({
+      concepts: [
+        { id: "C5", label: "Renamed by the AI", week: 9 },
+        { id: "C5.3", label: "Equivalence classes", parent: "C5.1" },
+        { id: "C7", label: "Graphs", week: 7 },
+        { id: "C7.1", label: "Trees", parent: "C404" },
+        { id: "X1", label: "Bad id" },
+        { id: "C8", label: "" },
+      ],
+      weeks: [{ n: 5, from: "2026-09-08", label: "Relations" }, { n: 7, from: "soon" }, { n: 99 }],
+    }, TREE, []);
+    expect(r.added).toEqual(["C5.3", "C7", "C7.1"]);
+    expect(r.concepts.find((c) => c.id === "C5")).toEqual(TREE[0]);
+    expect(r.concepts.find((c) => c.id === "C7.1")).toEqual({ id: "C7.1", label: "Trees" });
+    expect(r.concepts.map((c) => c.id)).toEqual(["C5", "C5.1", "C5.2", "C5.3", "C6", "C7", "C7.1"]);
+    expect(r.weeks).toEqual([{ n: 5, from: "2026-09-08", label: "Relations" }, { n: 7 }]);
+  });
+
+  it("sorts by number and inherits weeks from ancestors", () => {
+    expect(sortConcepts([{ id: "C10", label: "" }, { id: "C2.1", label: "" }, { id: "C2", label: "" }, { id: "C2.10", label: "" }, { id: "C2.2", label: "" }]).map((c) => c.id)).toEqual(["C2", "C2.1", "C2.2", "C2.10", "C10"]);
+    const by = new Map(TREE.map((c) => [c.id, c]));
+    expect(conceptWeek("C5.2", by)).toBe(5);
+    expect(conceptWeek("C9", by)).toBe(0);
+  });
+
+  it("splits long files into parts on page boundaries", () => {
+    const parts = chunkPages(["a".repeat(40), "b".repeat(40), "c".repeat(10)], 90);
+    expect(parts.map((p) => p.from)).toEqual([1, 2]);
+    expect(parts[1].text).toContain("--- page 3 ---");
+  });
+});
+
+describe("runPipeline", () => {
+  let root: string;
+  const NOTES = "Week 5 notes\n\nDefinition. A relation R on A is an equivalence relation if it is reflexive, symmetric and transitive.\n\nTheorem. The equivalence classes of R partition A.";
+  const EPP = "Epp 8.3\n\nLet A be a set and R a relation on A. R is an equivalence relation if and only if R is reflexive, symmetric, and transitive.";
+  const TUT = "Tutorial 5\n\nQ1. Show that congruence mod 3 is an equivalence relation. [4 marks]\n\nAnswer: reflexive since 3 | 0.";
+  const ADMIN = "CS1231S schedule\nMidterm: 4 Oct 2026, 10:00-11:30, MPSH 1";
+
+  const sources = (state: PipelineRequest["sources"][number]["state"] = "new"): PipelineRequest["sources"] => [
+    { id: "src-notes", path: "Week 5/notes.md", name: "notes.md", fingerprint: sha(NOTES), class: "readable", state, modifiedAt: 1 },
+    { id: "src-epp", path: "Textbooks/Epp 8.3.txt", name: "Epp 8.3.txt", fingerprint: sha(EPP), class: "readable", state, modifiedAt: 1 },
+    { id: "src-tut", path: "Tutorials/T5.md", name: "T5.md", fingerprint: sha(TUT), class: "problem", state, modifiedAt: 1 },
+    { id: "src-admin", path: "Admin/schedule.txt", name: "schedule.txt", fingerprint: sha(ADMIN), class: "admin", state, modifiedAt: 1 },
+    { id: "src-video", path: "Recordings/L09.mp4", name: "L09.mp4", fingerprint: sha("video"), class: "video", state, modifiedAt: 1 },
+  ];
+
+  // What the AI returns for each file, keyed by a line in the file it was given.
+  const answers: Record<string, unknown> = {
+    "Week 5 notes": { units: [
+      { kind: "passage", concepts: ["C5.1"], title: "Definition", quote: "A relation R on A is an equivalence relation if it is reflexive, symmetric and transitive." },
+      { kind: "passage", concepts: ["C5.2", "C5.1"], title: "Theorem", quote: "The equivalence classes of R partition A." },
+    ] },
+    "Epp 8.3": { units: [{ kind: "passage", concepts: ["C5.1"], quote: "R is an equivalence relation if and only if R is reflexive, symmetric, and transitive." }] },
+    "Tutorial 5": { units: [{ kind: "problem", concepts: ["C5.1"], title: "T5 Q1", marks: 4, quote: "Show that congruence mod 3 is an equivalence relation.", solution: "reflexive since 3 | 0." }] },
+    "CS1231S schedule": { units: [], events: [{ key: "midterm", kind: "exam", title: "CS1231S Midterm", start: "2026-10-04T10:00+08:00", end: "2026-10-04T11:30+08:00", location: "MPSH 1" }] },
+  };
+
+  let calls: string[];
+  const agent: AgentTask = async ({ files, outFile, label }) => {
+    calls.push(label);
+    if (outFile === "commentary.json") return { "C5.1": "The notes and Epp agree; Epp says 'if and only if'.", C99: "dropped" };
+    if (outFile === "concepts.json") return { concepts: [...TREE, { id: "C5.3", label: "Equivalence classes", parent: "C5" }], weeks: [{ n: 5, label: "Relations" }] };
+    const key = Object.keys(answers).find((k) => files["source.txt"].includes(k));
+    return answers[key!];
+  };
+  const extract = async (file: string) => [await readFile(file, "utf8")];
+  const request = (over: Partial<PipelineRequest> = {}): PipelineRequest => ({ version: 1, course: "CS1231S", step: "process", concepts: TREE, weeks: [{ n: 5, label: "Relations" }], sources: sources(), ...over });
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "padsync-pipeline-"));
+    const course = join(root, "CS1231S");
+    for (const [path, text] of [["Week 5/notes.md", NOTES], ["Textbooks/Epp 8.3.txt", EPP], ["Tutorials/T5.md", TUT], ["Admin/schedule.txt", ADMIN], ["Recordings/L09.mp4", "video"]]) {
+      await mkdir(join(course, path, ".."), { recursive: true });
+      await writeFile(join(course, path), text);
+    }
+    calls = [];
+  });
+
+  it("proposes a concept tree from the admin files, keeping what was approved", async () => {
+    const r = await runPipeline(request({ step: "concepts" }), { root, agent, extract, progress: () => {} });
+    expect(r.proposal?.added).toEqual(["C5.3"]);
+    expect(calls).toEqual(["concepts"]);
+  });
+
+  it("breaks the sources down, renders the week and updates the calendar", async () => {
+    const calendar = vi.fn(async () => ({ created: 1, updated: 0, deleted: 0 }));
+    const r = await runPipeline(request(), { root, agent, extract, progress: () => {}, calendar });
+    expect(r.processed.map((p) => [p.id, p.units])).toEqual([["src-notes", 2], ["src-epp", 1], ["src-tut", 1], ["src-admin", 0]]);
+    expect(r.skipped).toEqual([{ id: "src-video", reason: expect.stringContaining("Lectern") }]);
+    expect(calendar).toHaveBeenCalledWith("CS1231S", [expect.objectContaining({ key: "midterm", start: "2026-10-04T10:00+08:00" })]);
+    expect(r.calendar).toEqual({ created: 1, updated: 0, deleted: 0 });
+    expect(r.touched).toEqual(["C5.1", "C5.2"]);
+    expect(r.pages.map((p) => [p.doc, p.title])).toEqual([
+      ["cs1231s/w05/reference", "CS1231S · Week 5 Reference · Relations"],
+      ["cs1231s/w05/overview", "CS1231S · Week 5 Overview · Relations"],
+    ]);
+    const ref = r.pages[0].html;
+    // Course notes before the textbook; every quote says where it came from.
+    expect(ref.indexOf('data-source="src-notes"')).toBeLessThan(ref.indexOf('data-source="src-epp"'));
+    expect(ref).toContain('<section data-concept="C5.1" data-title="C5.1 Equivalence relations">');
+    expect(ref).toContain("<figcaption>Epp 8.3.txt</figcaption>");
+    expect(ref).toContain("Commentary (AI, on the sources above)");
+    expect(ref).not.toContain("reflexive since 3 | 0");
+    expect(r.pages[0].solutions["C5.1"]).toContain("**T5 Q1** (T5.md)");
+    expect(ref).toContain('<meta name="padsync-doc" content="cs1231s/w05/reference">');
+    expect(r.pages[1].html).toContain("You'll be asked");
+    expect(resultSummary(r, new Map([["src-notes", "notes.md"]]))).toContain("Processed 4: notes.md (2 pieces)");
+
+    // Processed again with nothing changed: the units come from the Mac's cache, no AI reads the files.
+    calls = [];
+    const done = sources("processed").map((s) => ({ ...s, processed: s.fingerprint }));
+    const again = await runPipeline(request({ sources: done, step: "pages", weeksToRender: [5], commentary: false }), { root, agent, extract, progress: () => {} });
+    expect(calls).toEqual([]);
+    expect(again.pages[0].html).toContain('data-source="src-tut"');
+  });
+
+  it("won't process a file that changed since the scan, and reports it", async () => {
+    await writeFile(join(root, "CS1231S", "Week 5/notes.md"), NOTES + "\nMore.");
+    const r = await runPipeline(request({ only: ["src-notes"] }), { root, agent, extract, progress: () => {} });
+    expect(r.failed).toEqual([{ id: "src-notes", error: expect.stringContaining("changed since the last Update sources") }]);
+    expect(calls).toEqual([]);
+  });
+
+  it("renders an emptied week as empty pages, so its old sections go to the orphan tray", async () => {
+    const r = await runPipeline(request({ step: "pages", sources: [], weeksToRender: [5] }), { root, agent, extract, progress: () => {} });
+    expect(r.pages.map((p) => p.html.includes("<section"))).toEqual([false, false]);
+  });
+
+  it("needs an approved tree to process", async () => {
+    await expect(runPipeline(request({ concepts: [] }), { root, agent, extract, progress: () => {} })).rejects.toThrow("Approve");
+  });
+});
+
+describe("pages", () => {
+  it("puts past-year problems first and escapes what the files say", () => {
+    const u = (over: Partial<PageUnit>): PageUnit => ({ id: "u", kind: "problem", concepts: ["C5.1"], quote: "q", sourceId: "s", sourceName: "n.pdf", sourcePath: "n.pdf", sourceClass: "problem", ...over });
+    const { html } = renderReference({
+      course: "CS1231S", week: 5, concepts: [TREE[1]], tree: new Map(TREE.map((c) => [c.id, c])), commentary: {},
+      units: new Map([["C5.1", [u({ id: "a", title: "T5 Q1", quote: "x < y & <script>" }), u({ id: "b", title: "PYP 2023 Q4", pastYear: true, page: 3 })]]]),
+    });
+    expect(html.indexOf("PYP 2023 Q4")).toBeLessThan(html.indexOf("T5 Q1"));
+    expect(html).toContain("x &lt; y &amp; &lt;script&gt;");
+    expect(html).toContain("n.pdf, p. 3");
+    expect(html).toContain('<p class="crumbs" data-frame>C5 Relations</p>');
+  });
+});
+
+describe("calendar", () => {
+  const cal = { clientId: "id", refreshToken: "rt", timeZone: "Asia/Singapore" };
+
+  function fakeGoogle(existing: unknown[]) {
+    const calls: string[] = [];
+    const f = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      const method = init?.method ?? "GET";
+      if (u.includes("oauth2")) return Response.json({ access_token: "at" });
+      calls.push(`${method} ${u.replace(/^.*\/events/, "")}`);
+      if (method === "GET") return Response.json({ items: existing });
+      return method === "DELETE" ? new Response(null, { status: 204 }) : Response.json({});
+    });
+    return { f: f as unknown as typeof fetch, calls };
+  }
+
+  it("adds, moves and deletes only the course's own events", async () => {
+    const midterm = { key: "midterm", kind: "exam" as const, title: "Midterm", start: "2026-10-04T10:00+08:00" };
+    const moved = googleEvent("CS1231S", { ...midterm, start: "2026-10-03T10:00+08:00" }, "Asia/Singapore");
+    const { f, calls } = fakeGoogle([
+      { id: "g1", ...moved },
+      { id: "g2", ...googleEvent("CS1231S", { key: "L13", kind: "lecture", title: "Lecture 13", start: "2026-11-20" }, "Asia/Singapore") },
+    ]);
+    const count = await syncCalendar(cal, "CS1231S", [midterm, { key: "final", kind: "exam", title: "Final", start: "2026-11-28" }], f);
+    expect(count).toEqual({ created: 1, updated: 1, deleted: 1 });
+    expect(calls[0]).toBe("GET ?privateExtendedProperty=padsyncCourse%3DCS1231S&maxResults=2500");
+    expect(calls.slice(1)).toEqual(["PUT /g1", "POST ", "DELETE /g2"]);
+  });
+
+  it("changes nothing when a course has no events (more likely a failed read)", async () => {
+    const { f, calls } = fakeGoogle([{ id: "g1" }]);
+    expect(await syncCalendar(cal, "CS1231S", [], f)).toEqual({ created: 0, updated: 0, deleted: 0 });
+    expect(calls).toEqual([]);
+  });
+
+  it("makes all-day events a day long and timed ones an hour by default", () => {
+    expect(googleEvent("C", { key: "k", kind: "other", title: "t", start: "2026-10-04" }, "Asia/Singapore")).toMatchObject({ start: { date: "2026-10-04" }, end: { date: "2026-10-05" } });
+    expect(googleEvent("C", { key: "k", kind: "other", title: "t", start: "2026-10-04T10:00+08:00" }, "Asia/Singapore")).toMatchObject({ start: { dateTime: "2026-10-04T10:00:00+08:00" }, end: { dateTime: "2026-10-04T03:00:00.000Z" } });
+  });
+});
+
+describe("canvas", () => {
+  it("downloads new and updated files and announcements, never over a file of yours", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "padsync-canvas-"));
+    await mkdir(join(folder, "Canvas", "Lecture Notes"), { recursive: true });
+    await writeFile(join(folder, "Canvas", "Lecture Notes", "L01.pdf"), "mine");
+    let version = "2026-08-01";
+    const f = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes("/folders")) return Response.json([{ id: 1, full_name: "course files/Lecture Notes" }]);
+      if (u.includes("/files?")) {
+        // Two pages, as Canvas sends them.
+        if (!u.includes("page=2")) return new Response(JSON.stringify([{ id: 10, display_name: "L01.pdf", folder_id: 1, size: 3, updated_at: version, url: "https://c/dl/10" }]), { headers: { link: '<https://c/api/v1/courses/7/files?page=2&per_page=100>; rel="next"' } });
+        return Response.json([{ id: 11, display_name: ".hidden/../x.pdf", folder_id: 1, size: 1, updated_at: "x", url: "https://c/dl/11" }, { id: 12, display_name: "Locked.pdf", folder_id: 1, size: 1, updated_at: "x", url: "https://c/dl/12", locked_for_user: true }]);
+      }
+      if (u.includes("/dl/")) return new Response(`file ${u.slice(-2)} ${version}`);
+      if (u.includes("/announcements")) return Response.json([{ id: 5, title: "Midterm venue", message: "<p>MPSH&nbsp;1</p><p>Bring ID</p>", posted_at: "2026-09-30T02:00:00Z" }]);
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+    const cfg = { base: "https://c", token: "t", courses: { CS1231S: 7 } };
+    const r = await pullCanvas(cfg, "CS1231S", folder, { fetch: f });
+    expect(r).toMatchObject({ files: 2, downloaded: ["Canvas/Lecture Notes/L01 (Canvas).pdf", "Canvas/Lecture Notes/hidden-..-x.pdf"], announcements: 1, errors: [] });
+    expect(await readFile(join(folder, "Canvas", "Lecture Notes", "L01.pdf"), "utf8")).toBe("mine");
+    expect(await readFile(join(folder, "Canvas", "Announcements", "2026-09-30 Midterm venue.md"), "utf8")).toContain("MPSH 1\nBring ID");
+    // Nothing new: nothing downloaded. A newer version replaces Canvas's copy, at the same path.
+    expect((await pullCanvas(cfg, "CS1231S", folder, { fetch: f })).downloaded).toEqual([]);
+    version = "2026-08-02";
+    expect((await pullCanvas(cfg, "CS1231S", folder, { fetch: f })).downloaded).toEqual(["Canvas/Lecture Notes/L01 (Canvas).pdf"]);
+  });
+
+  it("helpers", () => {
+    expect(safeName("../.env")).toBe("-.env");
+    expect(nextLink('<a>; rel="current",<b>; rel="next"')).toBe("b");
+    expect(htmlToText("<ul><li>One</li><li>Two &amp; three</li></ul>")).toBe("- One\n- Two & three");
+  });
+});

@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { renderReference, type PageUnit } from "../bridge/pages";
+import { db } from "@/lib/db";
+import { applyPage, applyResult, applySummary, approveConcepts, type PipelineResult } from "@/lib/pipeline";
+import { courseNotebooks, courseSources, orphans, removeSource, saveScan } from "@/lib/sources";
+import { createFolder, liveSections, newEntity, putEntities } from "@/lib/store";
+import type { FolderEntity, SectionEntity, StrokeData } from "@/lib/types";
+
+vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
+
+// The pipeline's results in padSync (src/lib/pipeline.ts): pages into notebooks matched by
+// concept, ink kept, sources marked; the concept tree approved here.
+
+const TREE = [
+  { id: "C5", label: "Relations", week: 5 },
+  { id: "C5.1", label: "Equivalence relations", parent: "C5" },
+  { id: "C5.2", label: "Partitions", parent: "C5" },
+  { id: "C5.3", label: "Equivalence classes", parent: "C5" },
+];
+const tree = new Map(TREE.map((c) => [c.id, c]));
+
+const unit = (concept: string, quote: string, sourceId = "src-notes", over: Partial<PageUnit> = {}): PageUnit => ({
+  id: `u-${quote.length}`, kind: "passage", concepts: [concept], quote, sourceId, sourceName: "notes.pdf", sourcePath: "notes.pdf", sourceClass: "readable", page: 2, ...over,
+});
+
+function page(concepts: string[], units: PageUnit[]): PipelineResult["pages"][number] {
+  const byConcept = new Map<string, PageUnit[]>();
+  for (const u of units) byConcept.set(u.concepts[0], [...(byConcept.get(u.concepts[0]) ?? []), u]);
+  const r = renderReference({ course: "CS1231S", week: 5, concepts: concepts.map((id) => tree.get(id)!), tree, units: byConcept, commentary: {}, doc: "cs1231s/w05/reference" });
+  return { doc: "cs1231s/w05/reference", week: 5, kind: "reference", title: "CS1231S · Week 5 Reference", html: r.html, solutions: r.solutions };
+}
+
+const result = (over: Partial<PipelineResult> = {}): PipelineResult => ({ version: 1, step: "process", course: "CS1231S", processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [], ...over });
+
+let course: string;
+
+beforeEach(async () => {
+  await db.entities.clear();
+  await db.events.clear();
+  course = await createFolder("CS1231S");
+  const f = (await db.entities.get(course)) as FolderEntity;
+  await putEntities([{ ...f, data: { ...f.data, course: { code: "CS1231S", concepts: TREE.slice(0, 3) } } }]);
+});
+
+const ink = (nb: string, section: string) =>
+  putEntities([newEntity<"stroke", StrokeData>("stroke", nb, section, { tool: "pen", color: "#000", size: 2, pts: [0, 0, 0.5, 0, 0, 0], t0: 0, input: "pen", device: "x" })]);
+
+describe("applyPage", () => {
+  it("makes the week's notebook in the course, one section per concept, with its sources and solutions", async () => {
+    const p = page(["C5.1", "C5.2"], [
+      unit("C5.1", "R is reflexive, symmetric and transitive."),
+      unit("C5.1", "Show congruence mod 3 is one.", "src-tut", { kind: "problem", title: "T5 Q1", solution: "Reflexive since 3 | 0." }),
+      unit("C5.2", "A partition of A is a set of disjoint subsets.", "src-epp"),
+    ]);
+    const change = await applyPage(course, p);
+    expect(change).toMatchObject({ created: true, added: 2 });
+    const [nb] = await courseNotebooks(course);
+    expect(nb.data).toMatchObject({ title: "CS1231S · Week 5 Reference", doc: "cs1231s/w05/reference", folderId: course });
+    const secs = await liveSections(nb.id);
+    expect(secs.map((s) => [s.data.title, s.data.html?.concept, s.data.sources?.map((x) => x.attachmentId)])).toEqual([
+      ["C5.1 Equivalence relations", "C5.1", ["src-notes", "src-tut"]],
+      ["C5.2 Partitions", "C5.2", ["src-epp"]],
+    ]);
+    expect(secs[0].data.solution).toContain("Reflexive since 3 | 0.");
+    expect(secs[0].data.html?.body).not.toContain("Reflexive since");
+  });
+
+  it("updates the page side in place, keeps ink, adds new concepts, and sends a concept that left (with ink) to the orphan tray", async () => {
+    await applyPage(course, page(["C5.1", "C5.2"], [unit("C5.1", "First version."), unit("C5.2", "Partitions v1.")]));
+    const [nb] = await courseNotebooks(course);
+    const [s1, s2] = await liveSections(nb.id);
+    await ink(nb.id, s1.id);
+    // A section of your own, after C5.1.
+    const mine = newEntity<"section", SectionEntity["data"]>("section", nb.id, "", { blocks: [{ type: "markdown", text: "My notes" }], template: "dots", minHeight: 500, order: 1.5, createdAt: 1, title: "Mine" });
+    await putEntities([mine]);
+
+    // C5.1 changes and C5.3 arrives.
+    let change = await applyPage(course, page(["C5.1", "C5.2", "C5.3"], [unit("C5.1", "Second version."), unit("C5.2", "Partitions v1."), unit("C5.3", "Classes.")]));
+    expect(change).toMatchObject({ created: false, added: 1, updated: 1, orphaned: 0, removed: 0 });
+    let secs = await liveSections(nb.id);
+    expect(secs.map((s) => s.data.title)).toEqual(["C5.1 Equivalence relations", "Mine", "C5.2 Partitions", "C5.3 Equivalence classes"]);
+    expect(secs[0].id).toBe(s1.id);
+    expect(secs[0].data.html?.body).toContain("Second version.");
+
+    // C5.1 (inked) and C5.3 (no ink) leave the page.
+    change = await applyPage(course, page(["C5.2"], [unit("C5.2", "Partitions v1.")]));
+    expect(change).toMatchObject({ orphaned: 1, removed: 1 });
+    secs = await liveSections(nb.id);
+    expect(secs.map((s) => s.id)).toEqual([s2.id, mine.id]);
+    expect((await orphans(course)).map((o) => [o.section.id, o.ink])).toEqual([[s1.id, 1]]);
+
+    // C5.1 comes back: the same section, out of the tray, with its ink.
+    await applyPage(course, page(["C5.1", "C5.2"], [unit("C5.1", "Third."), unit("C5.2", "Partitions v1.")]));
+    secs = await liveSections(nb.id);
+    expect(secs[0].id).toBe(s1.id);
+    expect(await orphans(course)).toEqual([]);
+  });
+
+  it("lets a removed source empty a generated section (its headings don't count)", async () => {
+    await saveScan(course, { version: 1, course: "CS1231S", folder: "/x", found: true, files: [{ path: "notes.pdf", size: 1, mtime: 1, sha256: "a", class: "readable" }], skipped: [], scannedAt: 1 });
+    const [src] = await courseSources(course);
+    await applyPage(course, page(["C5.1", "C5.2"], [unit("C5.1", "Only from the notes.", src.id), unit("C5.2", "From the book.", "src-epp")]));
+    const [nb] = await courseNotebooks(course);
+    const [s1] = await liveSections(nb.id);
+    await ink(nb.id, s1.id);
+    await removeSource(src);
+    expect((await liveSections(nb.id)).map((s) => s.data.html?.concept)).toEqual(["C5.2"]);
+    expect((await orphans(course)).map((o) => o.section.id)).toEqual([s1.id]);
+  });
+});
+
+describe("applyResult", () => {
+  it("marks what the Mac processed (if still that content), records failures, and applies once", async () => {
+    await saveScan(course, { version: 1, course: "CS1231S", folder: "/x", found: true, files: [
+      { path: "a.pdf", size: 1, mtime: 1, sha256: "a", class: "readable" },
+      { path: "b.pdf", size: 1, mtime: 1, sha256: "b", class: "readable" },
+      { path: "c.pdf", size: 1, mtime: 1, sha256: "c", class: "readable" },
+    ], skipped: [], scannedAt: 1 });
+    const [a, b, c] = await courseSources(course);
+    const r = result({
+      processed: [{ id: a.id, fingerprint: "a", units: 3, dropped: 0, events: 0 }, { id: b.id, fingerprint: "old", units: 1, dropped: 0, events: 0 }],
+      failed: [{ id: c.id, error: "no text in this PDF (a scan?)" }],
+      pages: [page(["C5.1"], [unit("C5.1", "Q.", a.id)])],
+    });
+    const applied = await applyResult(course, "job1", r);
+    expect(applySummary(applied, r)).toBe("1 processed, 1 failed · Week 5 Reference: new");
+    const by = Object.fromEntries((await courseSources(course)).map((s) => [s.data.path, [s.data.state, s.data.error]]));
+    expect(by).toEqual({ "a.pdf": ["processed", undefined], "b.pdf": ["new", undefined], "c.pdf": ["failed", "no text in this PDF (a scan?)"] });
+    expect((await applyResult(course, "job1", r)).alreadyApplied).toBe(true);
+    expect((await courseNotebooks(course)).length).toBe(1);
+  });
+});
+
+describe("approveConcepts", () => {
+  it("adds the ticked new concepts (not the children of unticked ones) and never changes approved ones", async () => {
+    await approveConcepts(course, {
+      concepts: [{ id: "C5", label: "Renamed", week: 9 }, ...TREE.slice(1, 3), { id: "C6", label: "Functions", week: 6 }, { id: "C6.1", label: "Injective", parent: "C6" }, { id: "C7", label: "Graphs" }],
+      weeks: [{ n: 6, from: "2026-09-15" }],
+    }, new Set(["C6.1", "C7"]));
+    const f = (await db.entities.get(course)) as FolderEntity;
+    expect(f.data.course?.concepts?.map((c) => [c.id, c.label])).toEqual([["C5", "Relations"], ["C5.1", "Equivalence relations"], ["C5.2", "Partitions"], ["C7", "Graphs"]]);
+    expect(f.data.course?.weeks).toEqual([{ n: 6, from: "2026-09-15" }]);
+    expect(f.data.course?.code).toBe("CS1231S");
+  });
+});

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readdir, realpath, utimes, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -30,6 +31,19 @@ const sawContext = fs.existsSync("context.md") && fs.readFileSync("context.md", 
 const byPath = prompt.includes("\`" + process.cwd() + "/section.png\`") && !prompt.includes("base64");
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 out({ type: "system", subtype: "init" });
+// A pipeline task (bridge/pipeline.ts): quote the file's first real line under the tree's second concept.
+if (fs.existsSync("source.txt")) {
+  const tree = JSON.parse(fs.readFileSync("concepts.json", "utf8"));
+  const line = fs.readFileSync("source.txt", "utf8").split("\\n").find((l) => l.length > 20 && !l.startsWith("---"));
+  fs.writeFileSync("out/units.json", JSON.stringify({ units: [{ kind: "passage", concepts: [tree[1].id], title: "From the fake", quote: line }, { kind: "passage", concepts: [tree[1].id], quote: "Not in the file at all." }] }));
+  out({ type: "result", subtype: "success", is_error: false, result: "ok" });
+  process.exit(0);
+}
+if (fs.existsSync("week.json")) {
+  fs.writeFileSync("out/commentary.json", "{}");
+  out({ type: "result", subtype: "success", is_error: false, result: "ok" });
+  process.exit(0);
+}
 if (fs.existsSync("notebook.json")) {
   // Bundle job: edit a copy into out/, as the prompt asks. Also try to smuggle a link out.
   if (prompt.includes("FAIL")) { console.error("agent blew up"); process.exit(3); }
@@ -159,6 +173,31 @@ describe("bridge end to end", () => {
     const scan = JSON.parse(done.output);
     expect(scan).toMatchObject({ version: 1, course: "CS1231S", found: true });
     expect(scan.files.map((f: { path: string; class: string }) => [f.path, f.class])).toEqual([["Syllabus.pdf", "admin"], ["Week 5/L09 notes.pdf", "readable"]]);
+    expect(await leftovers()).toEqual([]);
+  });
+
+  it("runs the source pipeline: the agent picks passages, the bridge checks them and returns the week's pages", async () => {
+    const root = await mkdtemp(join(tmpdir(), "padsync-courses-"));
+    const text = "Week 5 notes\nAn equivalence relation is reflexive, symmetric and transitive.\n";
+    await mkdir(join(root, "CS1231S", "Week 5"), { recursive: true });
+    await writeFile(join(root, "CS1231S", "Week 5", "notes.md"), text);
+    await startBridge({ sources: { root } });
+    const request = {
+      version: 1, course: "CS1231S", step: "process",
+      concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }], weeks: [],
+      sources: [{ id: "src1", path: "Week 5/notes.md", name: "notes.md", fingerprint: createHash("sha256").update(text).digest("hex"), class: "readable", state: "new", modifiedAt: 1 }],
+    };
+    const res = await api.call("POST", "/api/jobs", { kind: "pipeline", notebookId: "course", agent: "claude", question: "Process", files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(request) }] });
+    expect(res.status).toBe(201);
+    const done = await waitFor(() => job(res.body.job.id), (j) => j.status === "done" || j.status === "error");
+    expect(done.status).toBe("done");
+    expect(done.output).toContain("Processed 1: notes.md (1 piece)");
+    const full = (await api.call("GET", `/api/jobs/${res.body.job.id}`)).body.job;
+    const result = JSON.parse(full.resultFiles[0].text);
+    expect(result.processed).toEqual([{ id: "src1", fingerprint: request.sources[0].fingerprint, units: 1, dropped: 1, events: 0 }]);
+    expect(result.pages[0].html).toContain('<figure class="quote" data-source="src1"');
+    expect(result.pages[0].html).toContain("An equivalence relation is reflexive, symmetric and transitive.");
+    expect(result.pages[0].html).not.toContain("Not in the file");
     expect(await leftovers()).toEqual([]);
   });
 

@@ -129,6 +129,15 @@ Progress is shared with Lectern's own player through the library's `.lectern-sta
   revoked token stops the lectures too. Videos stream from the Mac through Cloudflare's network and
   aren't stored there.
 
+### Course sources and study pages (the pipeline)
+
+A library folder can be a course (its **Sources** page): **Update sources** has the bridge scan
+`~/padSync/Courses/<code>/` (after downloading from Canvas, if linked), and **Study pages** turns
+the files into the weekly Overview and Reference notebooks, filed under a concept tree drafted from
+the syllabus. The AI picks passages; the bridge checks each quote is really in the file. Course
+events go to Google Calendar. Set-up (Canvas token, calendar sign-in) and how it works:
+[docs/sources.md](docs/sources.md), [docs/pipeline.md](docs/pipeline.md).
+
 ## Architecture
 
 ```

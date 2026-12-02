@@ -28,6 +28,7 @@ import type { FolderEntity, SourceClass, SourceEntity, SourceState } from "@/lib
 import { Dialog } from "../Dialog";
 import { Icon } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
+import { PipelinePanel } from "./PipelinePanel";
 
 // A course's sources (docs/sources.md): what Update sources found in the course's folder on the
 // Mac, the state of each, removing one (after showing what it fed), and the orphan tray.
@@ -88,7 +89,8 @@ export default function SourcesView() {
 
       {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <CourseSetup folder={folder} />}
       {code && <CodeLine folder={folder} code={code} />}
-      {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+      {error && <p role="alert" className="mb-4 whitespace-pre-line rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+      {code && <PipelinePanel course={folder} sources={sources} onError={setError} />}
 
       {!!sources.length && (
         <div role="group" aria-label="Show" className="mb-4 flex flex-wrap gap-1.5">
@@ -162,7 +164,7 @@ function SourceRow({ source: s, onRemove }: { source: SourceEntity; onRemove(): 
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium text-slate-800" title={s.data.path}>{s.data.name}</span>
         <span className="block truncate text-xs text-slate-500">
-          {[dir, size(s.data.size), s.data.processed && `processed ${new Date(s.data.processed.at).toLocaleDateString()}`].filter(Boolean).join(" · ")}
+          {[dir, size(s.data.size), s.data.processed && `processed ${new Date(s.data.processed.at).toLocaleDateString()}`, s.data.state === "failed" && s.data.error].filter(Boolean).join(" · ")}
         </span>
       </span>
       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${tone}`}>{label}</span>
@@ -211,7 +213,7 @@ function CodeLine({ folder, code }: { folder: FolderEntity; code: string }) {
         className="underline-offset-2 hover:underline"
         onClick={() => {
           const next = prompt("The course folder's name on the Mac", code)?.trim();
-          if (next && COURSE_RE.test(next) && next !== code) void putEntities([{ ...folder, data: { ...folder.data, course: { code: next } } }]);
+          if (next && COURSE_RE.test(next) && next !== code) void putEntities([{ ...folder, data: { ...folder.data, course: { ...folder.data.course, code: next } } }]);
         }}
       >
         Change

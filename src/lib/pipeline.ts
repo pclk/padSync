@@ -1,0 +1,306 @@
+import { db } from "./db";
+import { parseHtmlPage } from "./html-page";
+import { courseNotebooks, courseSources } from "./sources";
+import { createNotebook, logEvent, newEntity, putEntities } from "./store";
+import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
+
+// The source pipeline, padSync's side (docs/pipeline.md, plan §4–§9). The Mac does the work
+// (bridge/pipeline.ts): padSync sends what it knows as a `pipeline` job and applies what comes back.
+//
+//   Propose concepts  the syllabus → a concept tree, which you approve here (stored on the course folder)
+//   Process sources   new and changed files → concept-keyed pieces → the weekly Overview and
+//                     Reference pages, which go into the course's notebooks; the files are marked
+//                     processed (or failed, with why)
+//   Render pages      the given weeks again, from what the Mac already has
+//
+// A page goes into the notebook whose `doc` matches its meta padsync-doc, section by section on
+// `data-concept`: a concept's section keeps its id and ink when its page changes; a concept that
+// leaves the page takes its section to the orphan tray if it has ink (deleted if it hasn't); your
+// own sections stay where they were among the page's.
+
+export const CONCEPT_ID_RE = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
+
+export type PipelineStep = "concepts" | "process" | "pages";
+
+/** What the Mac returns (bridge/pipeline.ts PipelineResult). */
+export interface PipelineResult {
+  version: 1;
+  step: PipelineStep;
+  course: string;
+  proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[] };
+  processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
+  failed: { id: string; error: string }[];
+  skipped: { id: string; reason: string }[];
+  pages: { doc: string; week: number; kind: "overview" | "reference"; title: string; html: string; solutions: Record<string, string> }[];
+  deferredWeeks: number[];
+  touched: string[];
+  calendar?: { created: number; updated: number; deleted: number } | { error: string } | { off: string };
+  warnings: string[];
+}
+
+export interface PipelineJob {
+  id: string;
+  status: "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
+  output: string;
+  error: string | null;
+  createdAt: string;
+  resultFiles?: { path: string; text?: string }[];
+}
+
+/** The pipeline.json a job carries: the course's tree and every live source. */
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean } = {}) {
+  const c = course.data.course!;
+  return {
+    version: 1 as const,
+    course: c.code,
+    step,
+    concepts: c.concepts ?? [],
+    weeks: c.weeks ?? [],
+    sources: sources.filter((s) => !s.deleted && s.data.state !== "deleted").map((s) => ({
+      id: s.id, path: s.data.path, name: s.data.name, fingerprint: s.data.fingerprint, class: s.data.class as SourceClass,
+      state: s.data.state, modifiedAt: s.data.modifiedAt, ...(s.data.processed ? { processed: s.data.processed.fingerprint } : {}),
+    })),
+    ...extra,
+  };
+}
+
+const QUESTIONS: Record<PipelineStep, string> = {
+  concepts: "Propose the concept tree",
+  process: "Process new and changed sources",
+  pages: "Render pages again",
+};
+
+/** Queues a pipeline job for the Mac; returns its id. */
+export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}): Promise<string> {
+  const sources = await courseSources(course.id);
+  const body = pipelineRequest(course, sources, step, extra);
+  const res = await fetch("/api/jobs", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      kind: "pipeline", notebookId: course.id, agent: "claude", options,
+      question: `${QUESTIONS[step]} for ${body.course}`,
+      files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
+    }),
+  });
+  const r = (await res.json().catch(() => ({}))) as { job?: { id: string }; error?: string };
+  if (!res.ok || !r.job) throw new Error(r.error ?? `Couldn't ask the Mac (HTTP ${res.status}).`);
+  return r.job.id;
+}
+
+export async function getPipelineJob(id: string): Promise<PipelineJob> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()) as { job: PipelineJob }).job;
+}
+
+export function parseResult(job: Pick<PipelineJob, "resultFiles">): PipelineResult | null {
+  const text = job.resultFiles?.find((f) => f.path === "result.json")?.text;
+  if (!text) return null;
+  try {
+    const r = JSON.parse(text) as PipelineResult;
+    return r?.version === 1 && Array.isArray(r.pages) ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+// ── The concept tree ─────────────────────────────────────────────────────────────────────────
+
+async function patchCourse(courseId: string, patch: (c: CourseData) => CourseData) {
+  const row = (await db.entities.get(courseId)) as FolderEntity | undefined;
+  if (!row?.data.course) return;
+  await putEntities([{ ...row, data: { ...row.data, course: patch(row.data.course) } }]);
+}
+
+/** Approves a proposed tree. Concepts already approved can't change or go (their ids are in use). */
+export async function approveConcepts(courseId: string, proposal: { concepts: CourseConcept[]; weeks: CourseWeek[] }, keep?: Set<string>) {
+  await patchCourse(courseId, (c) => {
+    const have = new Map((c.concepts ?? []).map((x) => [x.id, x]));
+    const ids = new Set(have.keys());
+    for (const x of proposal.concepts) if (!have.has(x.id) && CONCEPT_ID_RE.test(x.id) && (!keep || keep.has(x.id))) ids.add(x.id);
+    const byId = new Map([...proposal.concepts.map((x) => [x.id, x] as const), ...have]);
+    // A concept left out takes its new children with it.
+    const concepts = [...ids].map((id) => byId.get(id)!).filter((x) => have.has(x.id) || !x.parent || ids.has(x.parent));
+    const weeks = new Map((c.weeks ?? []).map((w) => [w.n, w]));
+    for (const w of proposal.weeks) if (!weeks.has(w.n)) weeks.set(w.n, w);
+    return { ...c, concepts: sortConcepts(concepts), weeks: [...weeks.values()].sort((a, b) => a.n - b.n) };
+  });
+  await logEvent(courseId, null, "concepts_approve", { concepts: proposal.concepts.length });
+}
+
+export function sortConcepts<T extends { id: string }>(list: T[]) {
+  const key = (id: string) => id.slice(1).split(".").map(Number);
+  return [...list].sort((a, b) => {
+    const x = key(a.id);
+    const y = key(b.id);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      if (x[i] === undefined) return -1;
+      if (y[i] === undefined) return 1;
+      if (x[i] !== y[i]) return x[i] - y[i];
+    }
+    return 0;
+  });
+}
+
+/** How deep a concept sits (C5 is 0, C5.1 is 1), for indenting. */
+export const conceptDepth = (c: CourseConcept, byId: Map<string, CourseConcept>) => {
+  let d = 0;
+  for (let p = c.parent, seen = new Set<string>(); p && byId.has(p) && !seen.has(p); p = byId.get(p)!.parent) {
+    seen.add(p);
+    d++;
+  }
+  return d;
+};
+
+// ── Applying a result ────────────────────────────────────────────────────────────────────────
+
+const INK = ["stroke", "textbox", "image"] as const;
+
+async function inkCount(sectionId: string) {
+  return db.entities.where("[parentId+kind+deleted]").anyOf(INK.map((k) => [sectionId, k, 0])).count();
+}
+
+/** The sources a section's page quotes (its data-source attributes). */
+function quotedSources(body: string) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = body;
+  return [...new Set([...tpl.content.querySelectorAll("[data-source]")].map((el) => el.getAttribute("data-source")!).filter(Boolean))];
+}
+
+export interface PageChange {
+  notebookId: string;
+  title: string;
+  created: boolean;
+  added: number;
+  updated: number;
+  orphaned: number;
+  removed: number;
+}
+
+/** One rendered page into its notebook: made the first time, matched by concept after that. */
+export async function applyPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now()): Promise<PageChange | null> {
+  const parsed = page.html.includes("data-concept") ? parseHtmlPage(page.html, page.title) : { sections: [] as ReturnType<typeof parseHtmlPage>["sections"] };
+  const fresh = parsed.sections
+    .filter((s) => s.html?.concept)
+    .map((s) => ({
+      ...s,
+      sources: quotedSources(s.html!.body).map((id) => ({ attachmentId: id })),
+      ...(page.solutions[s.html!.concept!] ? { solution: page.solutions[s.html!.concept!] } : {}),
+    }));
+  const nb = (await courseNotebooks(courseId)).find((n) => n.data.doc === page.doc);
+  if (!nb) {
+    if (!fresh.length) return null;
+    const id = await createNotebook(page.title, fresh, undefined, undefined, undefined, courseId);
+    const row = (await db.entities.get(id)) as NotebookEntity;
+    await putEntities([{ ...row, data: { ...row.data, doc: page.doc } }]);
+    return { notebookId: id, title: page.title, created: true, added: fresh.length, updated: 0, orphaned: 0, removed: 0 };
+  }
+
+  const all = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[])
+    .filter((s) => !s.deleted)
+    .sort((a, b) => a.data.order - b.data.order);
+  const change: PageChange = { notebookId: nb.id, title: page.title, created: false, added: 0, updated: 0, orphaned: 0, removed: 0 };
+  const isPage = (s: SectionEntity) => !!s.data.html?.concept;
+  const byConcept = new Map<string, SectionEntity>();
+  for (const s of all) if (isPage(s) && !byConcept.has(s.data.html!.concept!)) byConcept.set(s.data.html!.concept!, s);
+  // Your own sections ride along with the page section above them (or stay at the top).
+  const followers = new Map<string, SectionEntity[]>();
+  const top: SectionEntity[] = [];
+  let anchor: string | null = null;
+  for (const s of all) {
+    if (isPage(s)) anchor = s.id;
+    else if (s.data.orphaned) continue;
+    else if (anchor) followers.set(anchor, [...(followers.get(anchor) ?? []), s]);
+    else top.push(s);
+  }
+
+  const order: SectionEntity[] = [...top];
+  const writes: Entity[] = [];
+  const wanted = new Set<string>();
+  for (const f of fresh) {
+    const concept = f.html!.concept!;
+    wanted.add(concept);
+    const old = byConcept.get(concept);
+    if (!old) {
+      const s = newEntity<"section", SectionData>("section", nb.id, "", { ...f, order: 0, createdAt: now });
+      order.push(s);
+      change.added++;
+      continue;
+    }
+    const { orphaned: _was, ...keep } = old.data;
+    void _was;
+    // The pad stays yours: only the page side, its title, sources and solution are the page's.
+    const data: SectionData = { ...keep, title: f.title, html: { ...f.html!, ...(old.data.html?.width && !f.html!.width ? { width: old.data.html.width } : {}) }, sources: f.sources, solution: f.solution };
+    if (JSON.stringify({ ...old.data, order: 0 }) !== JSON.stringify({ ...data, order: 0 })) change.updated++;
+    order.push({ ...old, data });
+    order.push(...(followers.get(old.id) ?? []));
+  }
+  // Concepts no longer on the page.
+  for (const s of all) {
+    if (!isPage(s) || wanted.has(s.data.html!.concept!) || byConcept.get(s.data.html!.concept!) !== s || s.data.orphaned) continue;
+    if ((await inkCount(s.id)) || s.data.blocks.length) {
+      writes.push({ ...s, data: { ...s.data, orphaned: { sourceId: "", sourceName: `${page.title} (the concept left the page)`, at: now } } });
+      change.orphaned++;
+    } else {
+      writes.push({ ...s, deleted: 1 });
+      change.removed++;
+    }
+    // Its followers go to the end, in their order.
+    order.push(...(followers.get(s.id) ?? []));
+  }
+  order.forEach((s, i) => {
+    const before = all.find((x) => x.id === s.id);
+    const next = { ...s, data: { ...s.data, order: i + 1 } };
+    if (!before || JSON.stringify(before.data) !== JSON.stringify(next.data)) writes.push(next);
+  });
+  if (nb.data.title !== page.title) writes.push({ ...nb, data: { ...nb.data, title: page.title } });
+  await putEntities(writes);
+  return change;
+}
+
+export interface ApplySummary {
+  processed: number;
+  failed: number;
+  pages: PageChange[];
+  alreadyApplied: boolean;
+}
+
+/** Applies a finished job's result: pages into notebooks, sources marked. Safe to call twice. */
+export async function applyResult(courseId: string, jobId: string, r: PipelineResult, now = Date.now()): Promise<ApplySummary> {
+  const course = (await db.entities.get(courseId)) as FolderEntity | undefined;
+  if (course?.data.course?.applied?.includes(jobId)) return { processed: 0, failed: 0, pages: [], alreadyApplied: true };
+  const pages: PageChange[] = [];
+  for (const p of r.pages) {
+    const c = await applyPage(courseId, p, now);
+    if (c) pages.push(c);
+  }
+  // Only a source still at the content the Mac processed: a scan since may have found a newer one.
+  const rows = new Map((await courseSources(courseId)).map((s) => [s.id, s]));
+  const marks: SourceEntity[] = [];
+  for (const p of r.processed) {
+    const s = rows.get(p.id);
+    if (s && s.data.fingerprint === p.fingerprint) marks.push({ ...s, data: { ...s.data, state: "processed", processed: { fingerprint: p.fingerprint, at: now }, error: undefined } });
+  }
+  for (const f of r.failed) {
+    const s = rows.get(f.id);
+    if (s) marks.push({ ...s, data: { ...s.data, state: "failed", error: f.error } });
+  }
+  await putEntities(marks);
+  await patchCourse(courseId, (c) => ({ ...c, applied: [...(c.applied ?? []), jobId].slice(-20) }));
+  await logEvent(courseId, null, "pipeline_apply", { job: jobId, step: r.step, processed: r.processed.length, failed: r.failed.length, pages: pages.length, touched: r.touched.length });
+  return { processed: marks.filter((m) => m.data.state === "processed").length, failed: r.failed.length, pages, alreadyApplied: false };
+}
+
+/** "3 processed, 1 failed · Week 5 Reference: 2 new, 4 updated, 1 to the orphan tray". */
+export function applySummary(a: ApplySummary, r: PipelineResult) {
+  if (a.alreadyApplied) return "Already applied.";
+  const parts = [
+    a.processed && `${a.processed} processed`,
+    a.failed && `${a.failed} failed`,
+    r.skipped.length && `${r.skipped.length} skipped`,
+  ].filter(Boolean).join(", ");
+  const pages = a.pages.map((p) => `${p.title.replace(/^.*? · /, "")}: ${p.created ? "new" : [p.added && `${p.added} new`, p.updated && `${p.updated} updated`, p.orphaned && `${p.orphaned} to the orphan tray`, p.removed && `${p.removed} removed`].filter(Boolean).join(", ") || "unchanged"}`);
+  const cal = r.calendar && ("created" in r.calendar ? (r.calendar.created + r.calendar.updated + r.calendar.deleted ? `calendar: ${r.calendar.created} added, ${r.calendar.updated} moved, ${r.calendar.deleted} removed` : "") : "error" in r.calendar ? `calendar failed: ${r.calendar.error}` : "");
+  return [parts, ...pages, cal].filter(Boolean).join(" · ") || "Nothing changed.";
+}

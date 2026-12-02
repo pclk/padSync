@@ -9,6 +9,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
+import type { CanvasReport } from "./canvas.ts";
 
 export interface SourcesConfig {
   /** The folder holding one folder per course (default ~/padSync/Courses). */
@@ -39,6 +40,8 @@ export interface ScanReport {
   /** Files skipped, with why (too many, unreadable). */
   skipped: string[];
   scannedAt: number;
+  /** What came down from Canvas first, when the course is linked to one (bridge/canvas.ts). */
+  canvas?: CanvasReport;
 }
 
 export const defaultSourcesRoot = () => join(homedir(), "padSync", "Courses");

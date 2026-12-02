@@ -411,3 +411,23 @@ describe("sources jobs (Update sources)", () => {
     expect(await claimAs(bridgeA, ["claude"], [])).toBeNull();
   });
 });
+
+describe("pipeline jobs (Process sources)", () => {
+  const process = (agent = "claude") =>
+    call(t, "POST", "/api/jobs", {
+      kind: "pipeline", notebookId: "folder1", agent, question: "Process CS1231S",
+      files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify({ version: 1, course: "CS1231S", step: "process" }) }],
+    });
+
+  it("go only to a bridge with the pipeline that runs the agent named", async () => {
+    const id = (await process()).body.job.id as string;
+    expect(await claimAs(bridgeA, ["claude"], ["chat", "sources"])).toBeNull();
+    expect(await claimAs(bridgeA, ["codex"], ["chat", "sources", "pipeline"])).toBeNull();
+    const job = await claimAs(bridgeA, ["claude"], ["chat", "sources", "pipeline"]);
+    expect(job).toMatchObject({ id, kind: "pipeline", notebookId: "folder1" });
+    expect(job.files[0].path).toBe("pipeline.json");
+    const result = { path: "result.json", mime: "application/json", text: JSON.stringify({ version: 1, pages: [] }) };
+    expect((await update(bridgeA, id, { output: "1 processed", status: "done", files: [result] })).status).toBe(200);
+    expect(await fetchJob(id)).toMatchObject({ status: "done", resultFiles: [{ path: "result.json", text: result.text }] });
+  });
+});

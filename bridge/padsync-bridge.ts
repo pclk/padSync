@@ -9,7 +9,7 @@
 //   node bridge/padsync-bridge.ts uninstall
 
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +20,7 @@ import {
   runChatWithFallback,
   ApiError,
   BridgeApi,
+  JOB_DIR_PREFIX,
   LAUNCHD_LABEL,
   agentCommand,
   agentEnv,
@@ -50,10 +51,13 @@ import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
+import { extractPages, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
+import { signIn, syncCalendar } from "./calendar.ts";
+import { pullCanvas } from "./canvas.ts";
 import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const POLL_MS = 3000;
 // For a while after a job, poll faster: a follow-up question in the same chat is likely.
 const FOLLOW_UP_POLL_MS = 1000;
@@ -82,9 +86,9 @@ const TOKEN_RE = /^psd_[A-Za-z0-9_-]{43}$/;
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function readStdin(): Promise<string> {
+async function readStdin(what = "the device token"): Promise<string> {
   if (process.stdin.isTTY) {
-    process.stdout.write("Paste the device token, then press Enter: ");
+    process.stdout.write(`Paste ${what}, then press Enter: `);
   }
   let data = "";
   for await (const chunk of process.stdin) {
@@ -123,6 +127,9 @@ async function status() {
   console.log(`server  ${cfg.server}\ntoken   ${maskToken(cfg.token)}\nconfig  ${configPath()}`);
   for (const a of cfg.agents ?? AGENTS) console.log(`${a.padEnd(11)} ${available(a, cfg) ?? "not found"}`);
   console.log(`sources     ${cfg.sources === false ? "off" : (cfg.sources || {}).root ?? defaultSourcesRoot()}`);
+  console.log(`calendar    ${cfg.calendar === false ? "off" : !cfg.calendar ? "not set up (docs/pipeline.md)" : cfg.calendar.refreshToken ? `signed in, ${cfg.calendar.calendarId ?? "primary"}` : "not signed in (node bridge/padsync-bridge.ts calendar)"}`);
+  console.log(`canvas      ${cfg.canvas?.token ? `${cfg.canvas.base}: ${Object.keys(cfg.canvas.courses).join(", ") || "no courses"}` : "not set up"}`);
+  console.log(`pdf text    ${uvVersion(cfg.speech ? cfg.speech.uvBin : undefined) ? "uv found" : "uv not found (brew install uv)"}`);
   console.log(`lectern     ${cfg.lectern === false ? "off" : `${(cfg.lectern || {}).library ?? defaultLibrary()} · ${cloudflaredVersion((cfg.lectern || {}).cloudflaredBin) ?? "cloudflared not found (brew install cloudflared)"}`}`);
   console.log(`speech      ${cfg.speech === false ? "off" : (uvVersion(cfg.speech?.uvBin) ?? "uv not found (brew install uv)")}`);
   const catalog = await discoverCatalog({ agents: cfg.agents ?? AGENTS, codexHomes: cfg.codexHomes, antigravityHomes: cfg.antigravityHomes, antigravityBin: cfg.antigravityBin });
@@ -177,14 +184,146 @@ async function transcribe(file: JobFile, signal: AbortSignal) {
 
 /** Update sources: scans the course's folder and returns the list as the job's output (JSON). */
 async function handleSourcesJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob) {
+  const abort = new AbortController();
+  const progress = progressReporter(api, job.id, abort);
   try {
     const course = jobCourse(job.question);
-    const report = await scanCourse(course, cfg.sources || {});
+    // Canvas first, so the scan sees what came down.
+    const canvas = cfg.canvas?.token && cfg.canvas.courses[course]
+      ? await pullCanvas(cfg.canvas, course, join((cfg.sources || {}).root?.replace(/^~(?=\/|$)/, homedir()) ?? defaultSourcesRoot(), course), { progress: progress.line, signal: abort.signal })
+      : undefined;
+    if (canvas) log(`job ${job.id}: canvas for ${course}: ${canvas.downloaded.length} downloaded, ${canvas.announcements} announcement(s)${canvas.errors.length ? `, ${canvas.errors.length} problem(s)` : ""}`);
+    progress.stop();
+    const report = { ...(await scanCourse(course, cfg.sources || {})), ...(canvas ? { canvas } : {}) };
     log(`job ${job.id}: sources for ${course}: ${report.found ? `${report.files.length} file(s)` : `no folder at ${report.folder}`}`);
     await api.update(job.id, { output: JSON.stringify(report), status: "done" });
   } catch (e) {
     log(`job ${job.id}: sources failed: ${(e as Error).message}`);
     await api.update(job.id, { status: "error", error: (e as Error).message }).catch(() => {});
+  } finally {
+    progress.stop();
+  }
+}
+
+/** The agent's environment for the job's account (its own CLAUDE_CONFIG_DIR, CODEX_HOME or GEMINI_HOME). */
+function profileEnv(agent: Agent, o: ReturnType<typeof cleanOptions>): { env: ReturnType<typeof agentEnv> } | { error: string } {
+  const profileHome = agent === "claude"
+    ? (o.account === "claude_work" ? catalog.claudeWorkHome : undefined)
+    : agent === "antigravity"
+      ? (o.account && catalog.antigravityHomes && Object.hasOwn(catalog.antigravityHomes, o.account) ? catalog.antigravityHomes[o.account] : undefined)
+      : (o.account && Object.hasOwn(catalog.homes, o.account) ? catalog.homes[o.account] : undefined);
+  if (o.account && !profileHome) {
+    const hint = agent === "antigravity"
+      ? ` Run: mkdir -p ~/.gemini_${o.account.replace(/^antigravity_/, "")} && GEMINI_HOME=~/.gemini_${o.account.replace(/^antigravity_/, "")} agy`
+      : " Pick another model.";
+    return { error: `Account "${o.account}" isn't set up for ${agent} on this Mac.${hint}` };
+  }
+  const env = agentEnv();
+  if (agent === "claude") env.CLAUDE_CONFIG_DIR = profileHome;
+  else if (agent === "antigravity") {
+    if (profileHome) env.GEMINI_HOME = profileHome;
+  } else if (profileHome) env.CODEX_HOME = profileHome;
+  return { env };
+}
+
+/** Sends a long job's progress (its last lines) every few seconds, and stops it when padSync cancels it. */
+function progressReporter(api: BridgeApi, jobId: string, abort: AbortController) {
+  const lines: string[] = [];
+  let sent = "";
+  let lastContact = Date.now();
+  let busy = false;
+  const tick = async () => {
+    const out = lines.slice(-30).join("\n");
+    if (busy || (out === sent && Date.now() - lastContact < HEARTBEAT_MS)) return;
+    busy = true;
+    try {
+      const r = await api.update(jobId, { output: out }, { signal: abort.signal });
+      sent = out;
+      lastContact = Date.now();
+      if (r.cancelled) {
+        log(`job ${jobId} cancelled by user`);
+        abort.abort();
+      }
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 401)) abort.abort();
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(() => void tick(), 1000);
+  return {
+    line(l: string) {
+      lines.push(l);
+      log(`job ${jobId}: ${l}`);
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
+/** One agent run per pipeline task, in its own job folder; the instructions say which file it writes to out/. */
+const PIPELINE_AGENT_MS = 20 * 60_000;
+
+/** Processes a course's sources (bridge/pipeline.ts) and returns result.json. Runs beside other jobs. */
+async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob) {
+  const abort = new AbortController();
+  const onShutdown = () => abort.abort();
+  shutdown.signal.addEventListener("abort", onShutdown);
+  const progress = progressReporter(api, job.id, abort);
+  log(`job ${job.id} (pipeline, ${job.agent}): ${job.question.slice(0, 80)}`);
+  try {
+    if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
+    const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
+    if (!input) throw new Error("The pipeline job came without its pipeline.json.");
+    const req = JSON.parse(input) as { sources?: { id: string; name: string }[] };
+    const o = cleanOptions(job.agent, job.options);
+    const profile = profileEnv(job.agent, o);
+    if ("error" in profile) throw new Error(profile.error);
+    const agent: AgentTask = async ({ files, prompt, outFile, label }) => {
+      const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
+      try {
+        for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text, { mode: 0o600 });
+        await mkdir(join(dir, "out"));
+        const command = agentCommand(job.agent, cfg, false, { ...o, allowEdits: true, allowCode: false, webSearch: false });
+        const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env: profile.env as NodeJS.ProcessEnv });
+        if (r.status === "cancelled") throw new Error("cancelled");
+        if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
+        const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
+        if (text === null) throw new Error(`${label}: the agent wrote no ${outFile}`);
+        try {
+          return JSON.parse(text) as unknown;
+        } catch {
+          throw new Error(`${label}: ${outFile} isn't valid JSON`);
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    };
+    const cal = cfg.calendar;
+    const result = await runPipeline(JSON.parse(input), {
+      root: (cfg.sources || {}).root?.replace(/^~(?=\/|$)/, homedir()) ?? defaultSourcesRoot(),
+      agent,
+      extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
+      progress: progress.line,
+      ...(cal && cal.refreshToken ? { calendar: (course: string, events: Parameters<typeof syncCalendar>[2]) => syncCalendar(cal, course, events) } : {}),
+      calendarOff: cal === false ? "turned off on this Mac" : !cal ? "not set up on this Mac" : "not signed in on this Mac",
+      signal: abort.signal,
+    });
+    progress.stop();
+    const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
+    await api.update(job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify(result) }] });
+    log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
+  } catch (e) {
+    progress.stop();
+    if (abort.signal.aborted) {
+      if (shutdown.signal.aborted) await reportStopped(api, job.id);
+      else log(`job ${job.id} cancelled`);
+      return;
+    }
+    log(`job ${job.id}: pipeline failed: ${(e as Error).message}`);
+    await api.update(job.id, { status: "error", error: (e as Error).message }).catch(() => {});
+  } finally {
+    progress.stop();
+    shutdown.signal.removeEventListener("abort", onShutdown);
   }
 }
 
@@ -205,23 +344,12 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   const o = cleanOptions(job.agent, job.options);
   const how = [o.model, o.effort && `effort ${o.effort}`, o.webSearch && "web search", o.allowEdits && "edits", o.allowCode && "code", (job.files?.length || job.uploads?.length) && `${(job.files?.length ?? 0) + (job.uploads?.length ?? 0)} files`].filter(Boolean).join(", ");
   log(`job ${job.id} (${job.agent}${how ? `: ${how}` : ""}): ${job.question.slice(0, 80)}`);
-  const profileHome = job.agent === "claude"
-    ? (o.account === "claude_work" ? catalog.claudeWorkHome : undefined)
-    : job.agent === "antigravity"
-      ? (o.account && catalog.antigravityHomes && Object.hasOwn(catalog.antigravityHomes, o.account) ? catalog.antigravityHomes[o.account] : undefined)
-      : (o.account && Object.hasOwn(catalog.homes, o.account) ? catalog.homes[o.account] : undefined);
-  if (o.account && !profileHome) {
-    const hint = job.agent === "antigravity"
-      ? ` Run: mkdir -p ~/.gemini_${o.account.replace(/^antigravity_/, "")} && GEMINI_HOME=~/.gemini_${o.account.replace(/^antigravity_/, "")} agy`
-      : " Pick another model.";
-    await update({ status: "error", error: `Account "${o.account}" isn't set up for ${job.agent} on this Mac.${hint}` }).catch(() => {});
+  const profile = profileEnv(job.agent, o);
+  if ("error" in profile) {
+    await update({ status: "error", error: profile.error }).catch(() => {});
     return;
   }
-  const env = agentEnv();
-  if (job.agent === "claude") env.CLAUDE_CONFIG_DIR = profileHome;
-  else if (job.agent === "antigravity") {
-    if (profileHome) env.GEMINI_HOME = profileHome;
-  } else if (profileHome) env.CODEX_HOME = profileHome;
+  const env = profile.env;
   const abort = new AbortController();
   const onShutdown = () => abort.abort();
   shutdown.signal.addEventListener("abort", onShutdown);
@@ -445,7 +573,9 @@ async function run() {
     log(`speech: ${uv}, loading the voice model`);
     void speech.start().catch(() => {});
   } else log(speechCfg ? "speech: uv not found, voice messages are off (brew install uv)" : "speech: turned off in the config");
-  const features = ["chat", ...(speech ? ["voice"] : []), ...(cfg.sources === false ? [] : ["sources"])];
+  const features = ["chat", ...(speech ? ["voice"] : []), ...(cfg.sources === false ? [] : ["sources", "pipeline"])];
+  // A pipeline job can run for an hour: it runs beside the claim loop, one at a time, so chats go on.
+  let pipelineRun: Promise<void> | null = null;
   const stopLectern = cfg.lectern === false ? null : await serveLectern(api, cfg).catch((e: Error) => {
     log(`lectern: could not start: ${e.message}`);
     return null;
@@ -462,8 +592,7 @@ async function run() {
     speech?.stop();
     stopLectern?.();
     setTimeout(() => process.exit(1), SHUTDOWN_EXIT_MS).unref();
-    void Promise.resolve(active)
-      .catch(() => {})
+    void Promise.all([active, pipelineRun].map((p) => Promise.resolve(p).catch(() => {})))
       .finally(() => process.exit(0));
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
@@ -536,7 +665,7 @@ async function run() {
     woken = false;
     try {
       const claimSent = Date.now();
-      active = api.claim(agents, info, features).then(async ({ job, serverTime, flushMs: chosen }) => {
+      active = api.claim(agents, info, pipelineRun ? features.filter((f) => f !== "pipeline") : features).then(async ({ job, serverTime, flushMs: chosen }) => {
         if (typeof chosen === "number" && chosen >= 50 && chosen <= 2000) flushMs = chosen;
         if (!job) return false;
         const claimed = Date.now();
@@ -544,6 +673,7 @@ async function run() {
         const trace: Record<string, number> = { "bridge.claim_sent": claimSent, "bridge.claimed": claimed, "bridge.claim_rtt": claimed - claimSent };
         if (serverTime) trace["bridge.clock_offset"] = serverTime - (claimSent + claimed) / 2;
         if (shutdown.signal.aborted) await reportStopped(api, job.id);
+        else if (job.kind === "pipeline") pipelineRun = handlePipelineJob(api, cfg, job).finally(() => (pipelineRun = null));
         else await handleJob(api, cfg, job, trace);
         return true;
       });
@@ -591,10 +721,47 @@ async function uninstall() {
   console.log("Uninstalled the launchd agent. (Config left in place; delete it to forget the token.)");
 }
 
-const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall };
+/** Signs in to Google Calendar for course events (bridge/calendar.ts); needs calendar.clientId in bridge.json. */
+async function calendar() {
+  const cfg = await loadConfig();
+  if (!cfg) throw new Error("run setup first");
+  if (!cfg.calendar || !cfg.calendar.clientId) {
+    throw new Error(`add "calendar": { "clientId": "…", "clientSecret": "…" } to ${configPath()} first: a Google Cloud OAuth client of type Desktop app (docs/pipeline.md)`);
+  }
+  const cal = cfg.calendar;
+  const refreshToken = await signIn(cal, (url) => {
+    console.log(`Opening Google sign-in. If no browser opens, visit:\n${url}`);
+    spawnSync("open", [url], { stdio: "ignore" });
+  });
+  await saveConfig({ ...cfg, calendar: { ...cal, refreshToken } });
+  console.log(`Signed in. Course events go to the ${cal.calendarId ?? "primary"} calendar; padSync only touches events it made.`);
+}
+
+/** Links courses to Canvas: `pbpaste | padsync-bridge canvas --base https://canvas.nus.edu.sg --course CS1231S=12345`. */
+async function canvasSetup() {
+  const cfg = await loadConfig();
+  if (!cfg) throw new Error("run setup first");
+  const base = (flag("--base") ?? cfg.canvas?.base ?? "").replace(/\/+$/, "");
+  if (!/^https:\/\/[^/]+$/.test(base)) throw new Error("usage: <token on stdin> | padsync-bridge canvas --base https://canvas.example.edu [--course CODE=123]");
+  const courses = { ...(cfg.canvas?.courses ?? {}) };
+  for (const [i, a] of process.argv.entries()) {
+    if (a !== "--course") continue;
+    const m = /^([A-Za-z0-9][A-Za-z0-9 ._-]{0,63})=(\d+)$/.exec(process.argv[i + 1] ?? "");
+    if (!m) throw new Error("--course takes CODE=<Canvas course id>, e.g. CS1231S=81234");
+    courses[m[1]] = Number(m[2]);
+  }
+  const token = process.stdin.isTTY && cfg.canvas?.token && !process.argv.includes("--new-token") ? cfg.canvas.token : await readStdin("the Canvas access token");
+  const res = await fetch(`${base}/api/v1/users/self`, { headers: { authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`Canvas refused the token (HTTP ${res.status})`);
+  const me = (await res.json()) as { name?: string };
+  await saveConfig({ ...cfg, canvas: { base, token, courses } });
+  console.log(`Saved. Canvas account: ${me.name ?? "?"}. Courses: ${Object.entries(courses).map(([c, id]) => `${c} (${id})`).join(", ") || "none yet (add --course CODE=id)"}.`);
+}
+
+const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall, calendar, canvas: canvasSetup };
 const cmd = commands[process.argv[2] ?? ""];
 if (!cmd) {
-  console.log("usage: padsync-bridge <setup|status|run|install|uninstall>");
+  console.log("usage: padsync-bridge <setup|status|run|install|uninstall|calendar|canvas>");
   process.exit(1);
 }
 cmd().catch((e) => {

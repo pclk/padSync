@@ -42,9 +42,6 @@ Classes, from the extension and folder names: video (`.mp4`, `.mov`, `.m4a`…),
 schedule, rubric, scope…), problem (tutorial, lab, assignment, past year, exam, quiz…), interactive
 (`.ipynb`, `.py`, `.java`…), readable (everything else).
 
-**Processed** is set by the pipeline (plan B1) once it has turned a source into pages, Lectern
-items and cards. Until then **Mark processed** sets it by hand.
-
 ## Provenance and removing a source
 
 Whatever is made from a source says so:
@@ -60,9 +57,17 @@ or source) is **orphaned**: hidden from its notebook on every device, but kept w
 course's **orphan tray** at the bottom of the page. **Put back** returns it to its notebook. The
 file on the Mac stays; the next Update sources finds it again unless it is moved out.
 
-## Not yet (the pipeline, B1)
+## Processing
 
-- Pulling from Canvas and Panopto; for now files are put in the course folder by hand.
-- Processing new and changed sources, and the report of sections updated.
+**Processed** is set by the pipeline once it has turned a source into pages (docs/pipeline.md):
+the **Study pages** panel on this page. **Mark processed** still sets it by hand (for a file you
+don't want processed, say). A file the pipeline couldn't read is **Failed**, with the reason under
+its name; **Process** tries it again.
+
+With a course linked to Canvas, Update sources first downloads its files and announcements into
+`<course>/Canvas/` (docs/pipeline.md, Canvas).
+
+## Not yet
+
+- Panopto: recordings go in the course folder by hand, and through Lectern on the Mac.
 - Uploading readable sources to the cloud (the iPad gets them through the generated pages).
-- A changed source's diff (units gone, added, kept), which needs the pipeline's units.

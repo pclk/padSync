@@ -183,10 +183,12 @@ function withoutSource(body: string, id: string): { body: string; pieces: number
   return { body: found.length ? tpl.innerHTML : body, pieces: found.length };
 }
 
-/** Text or a picture left: what keeps a section from being empty. */
+/** Text or a picture left: what keeps a section from being empty. A generated page's headings
+ *  and other scaffolding (data-frame, bridge/pages.ts) don't count. */
 function hasContent(body: string) {
   const tpl = document.createElement("template");
   tpl.innerHTML = body;
+  for (const el of tpl.content.querySelectorAll("[data-frame]")) el.remove();
   return !!tpl.content.textContent?.trim() || !!tpl.content.querySelector("img, svg, math, figure, table");
 }
 
