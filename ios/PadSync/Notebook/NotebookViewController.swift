@@ -2143,7 +2143,8 @@ extension NotebookViewController {
         let id = context.notebookId, writer = context.database.writer
         dialogueObservation = Task { [weak self] in
             let values = ValueObservation.tracking { db in
-                try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND id LIKE 'dialogue-%'", arguments: [id]).fetchAll(db)
+                // The Mac's chat focus too: its dialogue runs in that chat.
+                try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND (id LIKE 'dialogue-%' OR id LIKE 'chatfocus-%')", arguments: [id]).fetchAll(db)
             }.removeDuplicates().values(in: writer)
             do {
                 for try await rows in values { self?.applyDialogue(rows) }
@@ -2161,7 +2162,10 @@ extension NotebookViewController {
         let phase = status?.data["phase"]?.string ?? (on ? "listening" : "off")
         dialogue = (on, phase)
         overlay.setDialogue(on: on, phase: phase)
-        subtitles.show(on: on, status: status.map { (phase: phase, caption: $0.data["caption"]?.string ?? "") })
+        let mac = MacChat.openFocus(rows, notebookId: context.notebookId, device: context.database.device)
+        let isMac = mac != nil && status?.data["device"]?.string == mac?.device
+        subtitles.show(on: on, macOpen: mac != nil,
+                       status: status.map { (phase: phase, caption: $0.data["caption"]?.string ?? "", isMac: isMac) })
     }
 
     /// Whether a computer has this notebook's chat open now (MacChat).
@@ -2184,7 +2188,9 @@ extension NotebookViewController {
                          data: .object(data), hlc: "", deleted: false, dirty: true)
         _ = try? db.save([row])
         context.sync.requestSync(reason: "dialogue")
-        overlay.note.show(on ? (dialogue.on ? "Interrupted" : "Dialogue on: talk to the Mac") : "Dialogue off", seconds: 1.5)
+        let macOpen = macChatOpen()
+        overlay.note.show(on ? (dialogue.on ? "Interrupted" : MacChat.dialogueOn(macOpen: macOpen)) : "Dialogue off",
+                          seconds: on && !dialogue.on && !macOpen ? 3 : 1.5)
     }
 }
 
@@ -2211,25 +2217,20 @@ final class DialogueSubtitleView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(on: Bool, status: (phase: String, caption: String)?) {
+    /// `macOpen`: a computer has this notebook's chat open, where its dialogue mic runs. Without
+    /// one, nothing can listen, so that shows at once rather than after waiting for a status.
+    func show(on: Bool, macOpen: Bool, status: (phase: String, caption: String, isMac: Bool)?) {
         nobody?.invalidate()
         guard on else { pill.isHidden = true; return }
         if let status {
-            set(status.caption.isEmpty ? Self.label(status.phase) : status.caption, dim: status.caption.isEmpty)
+            set(status.caption.isEmpty ? MacChat.phaseLabel(status.phase, isMac: status.isMac) : status.caption, dim: status.caption.isEmpty)
+        } else if !macOpen {
+            set(MacChat.dialogueWaiting(macOpen: false), dim: true)
         } else {
-            set("Starting dialogue…", dim: true)
+            set(MacChat.dialogueWaiting(macOpen: true), dim: true)
             nobody = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.set("No device is listening. Open this notebook on the Mac, with the dialogue mic on there.", dim: true) }
+                MainActor.assumeIsolated { self?.set("The Mac isn’t listening. Check its dialogue mic is on for this notebook.", dim: true) }
             }
-        }
-    }
-
-    private static func label(_ phase: String) -> String {
-        switch phase {
-        case "hearing": "Hearing you…"
-        case "thinking": "Thinking…"
-        case "speaking": "Speaking…"
-        default: "Listening…"
         }
     }
 
