@@ -246,7 +246,8 @@ struct RootView: View {
             .fullScreenCover(item: $model.openNotebook) { route in
                 NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync, readOnly: model.isPhone,
                                onClose: { model.openNotebook = nil },
-                               onCards: { model.openWeb("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") })
+                               onCards: { model.openWeb("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") },
+                               onOpenNotebook: { model.openNotebook = NotebookRoute(id: $0) })
             }
             // The widget's padsync://notebook/<id> links.
             .onOpenURL { url in

@@ -1,5 +1,6 @@
 import GRDB
 import PencilKit
+import SwiftUI
 import UIKit
 
 /// The notebook as one zoomable column of sections, 24 pt apart (NotebookEditor.tsx). Only the
@@ -45,6 +46,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     var onClose: () -> Void = {}
     /// The reader's Cards button: this notebook's cards (the web's /cards?notebook=<id>).
     var onCards: () -> Void = {}
+    /// Another notebook, from Contents' recent notebooks.
+    var onOpenNotebook: (String) -> Void = { _ in }
     var notebookTitle: () -> String = { "" }
     /// The notebook's `reading` (src/lib/reading.ts): a book whose AI may be in reading mode.
     var notebookReading: () -> JSONValue? = { nil }
@@ -375,7 +378,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         super.viewDidAppear(animated)
         mountVisible()
         #if DEBUG
-        // `-demo panel|editTools|toolFan|promptFan|lasso`: shows a control after launch, for checking it in
+        // `-demo panel|editTools|toolFan|promptFan|lasso|contents|notebooks`: shows a control after launch, for checking it in
         // the simulator, which can't tap or draw.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-demo"), i + 1 < args.count { demo(args[i + 1]) }
@@ -407,6 +410,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
                 self.addLoop(Array(loop.dropFirst()))
                 self.endLoop(cancel: false)
                 if args(contains: "-demoAsk") { self.lassoAsk.onTap() }
+            case "contents", "notebooks":
+                self.showContents(tab: what == "notebooks" ? .notebooks : .contents)
             case "scrollCheck":
                 self.scrollCheck()
             default:
@@ -752,6 +757,7 @@ extension NotebookViewController {
             prompts: { [unowned self] in self.prompts },
             sendPrompt: { [unowned self] in self.sendPrompt($0, fromSelection: false) },
             close: { [unowned self] in self.onClose() },
+            contents: { [unowned self] in self.showContents() },
             syncStatus: { [unowned self] in self.syncLabel },
             pageMenu: { [unowned self] in self.pageMenu() },
             sectionSpan: { [unowned self] in self.settings.settings.sectionSpan },
@@ -2003,6 +2009,55 @@ extension NotebookViewController {
         guard let start = state.start, let sel = context.selection, let v = views[sel.sectionId] else { return }
         v.selectionView.transform = .identity
         v.setDrawing(start, save: false)
+    }
+
+    // MARK: Contents
+
+    /// The Contents popover beside the tool circle. It only reads; a choice jumps or leaves.
+    func showContents(tab: ContentsSheet.Tab = .contents) {
+        overlay.closePanel()
+        overlay.closeFans()
+        guard presentedViewController == nil else { return }
+        let sections = sections, here = currentSection()?.id, db = context.database
+        let docs = Array(Set(sections.compactMap { $0.data["pdf"]?["documentId"]?.string }))
+        let sheet = ContentsSheet(
+            notebookId: context.notebookId, title: notebookTitle(), startTab: tab,
+            initial: NotebookContents.entries(sections: sections, pdfs: [:]),
+            load: {
+                var pdfs: [String: PDFContents] = [:]
+                for doc in docs { pdfs[doc] = await PDFStore.shared.contents(documentId: doc) }
+                return NotebookContents.entries(sections: sections, pdfs: pdfs)
+            },
+            currentId: { NotebookContents.current($0, sections: sections, sectionId: here) },
+            recents: {
+                let rows = (try? await db.writer.read { try AppDatabase.recentNotebooks($0, limit: 12) }) ?? []
+                return rows.map { ContentsSheet.Recent(id: $0.id, title: $0.title, edited: $0.edited) }
+            },
+            onJump: { [weak self] id in
+                self?.dismiss(animated: true)
+                self?.jump(toSection: id)
+            },
+            onOpen: { [weak self] id in self?.dismiss(animated: true) { self?.onOpenNotebook(id) } },
+            onLibrary: { [weak self] in self?.dismiss(animated: true) { self?.onClose() } },
+            onCards: { [weak self] in self?.dismiss(animated: true) { self?.onCards() } },
+            onDone: { [weak self] in self?.dismiss(animated: true) })
+        let host = UIHostingController(rootView: sheet)
+        host.overrideUserInterfaceStyle = .light
+        host.modalPresentationStyle = .popover
+        host.preferredContentSize = CGSize(width: 420, height: min(680, view.bounds.height - 80))
+        if let popover = host.popoverPresentationController {
+            popover.sourceView = overlay.toolCircle
+            popover.sourceRect = overlay.toolCircle.bounds
+        }
+        present(host, animated: true)
+    }
+
+    /// Puts a section's top at the top of the screen, at the zoom you had.
+    func jump(toSection id: String) {
+        guard let i = sections.firstIndex(where: { $0.id == id }), tops.indices.contains(i) else { return }
+        let y = (tops[i] - Self.gap) * scrollView.zoomScale
+        let bottom = max(0, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(max(0, y), bottom)), animated: false)
     }
 
     // MARK: Page menu
