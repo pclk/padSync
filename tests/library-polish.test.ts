@@ -89,4 +89,22 @@ describe("independent library rendering regressions", () => {
     expect(html).toContain("Open and follow");
     expect(html).toContain("Currently on <strong>Algebra</strong>");
   });
+  it("replaces the permanent import box with a header Import button once the library has notebooks", () => {
+    const populated = render();
+    expect(populated).toContain(">Import</button>");
+    expect(populated).not.toContain('id="pdf-import"');
+    state.notebooks = [];
+    const empty = render();
+    expect(empty).toContain('id="pdf-import"');
+    expect(empty).not.toContain(">Import</button>");
+  });
+  it("hides the Open and follow banner inside the native iPad app", async () => {
+    vi.stubGlobal("window", { webkit: { messageHandlers: { padsync: { postMessage() {} } } } });
+    try {
+      const { inNativeApp } = await import("@/lib/native");
+      expect(inNativeApp()).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

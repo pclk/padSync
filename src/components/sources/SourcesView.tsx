@@ -24,6 +24,7 @@ import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
 import { PipelinePanel } from "./PipelinePanel";
+import { defaultSourcesTab, initialNarrowPane, visiblePanes, type NarrowPane, type SourcesTab } from "./layout";
 import { cancelCourseJob, courseKeys, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
 import { SourcePreview, type PreviewText } from "./SourcePreview";
 import { ChatPanel } from "../chat/ChatPanel";
@@ -78,11 +79,19 @@ export default function SourcesView() {
   // The file in the middle, remembered per course.
   const [fileId, setFileId] = useStoredState<string | null>(`padsync.sources.file.${courseId}`, null);
   // Like the notebook: the files on the left, the chat and the study pages on the right.
+  // Below the wide breakpoint, one active pane is tracked so left and right never both block each other.
   const wide = useWide();
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
-  // A notice's Review opens the Study pages (?panel=pages).
-  const [tab, setTab] = useState<"chat" | "pages" | "orphans">(() => (params.get("panel") === "pages" ? "pages" : "chat"));
+  const [pickedPane, setPickedPane] = useState<{ courseId: string; pane: NarrowPane } | null>(() =>
+    params.get("panel") === "pages" ? { courseId, pane: "panel" } : null,
+  );
+  const setNarrowPane = (pane: NarrowPane) => setPickedPane({ courseId, pane });
+  // A notice's Review opens Study pages (?panel=pages); otherwise default follows setup/unprocessed state.
+  const [pickedTab, setPickedTab] = useState<{ courseId: string; tab: SourcesTab } | null>(() =>
+    params.get("panel") === "pages" ? { courseId, tab: "pages" } : null,
+  );
+  const setTab = (next: SourcesTab) => setPickedTab({ courseId, tab: next });
   const [host] = useLecternHost(!!folder?.data.course?.code);
   const [text, setText] = useState<PreviewText>(null);
 
@@ -120,17 +129,42 @@ export default function SourcesView() {
       .map((dir) => ({ key: dir || "/", label: dir || "Top level", icon: "folder" as IconName, list: shown.filter((s) => dirOf(s.data.path) === dir) }));
   const live = sources.filter((s) => s.data.state !== "deleted");
   const pickedLive = [...picked].filter((id) => live.some((s) => s.id === id));
-  const showLeft = leftOpen && (wide || !rightOpen);
-  const showRight = rightOpen && !!code && (wide || !leftOpen);
+  const conceptsCount = folder.data.course?.concepts?.length ?? 0;
+  const tab = pickedTab?.courseId === courseId
+    ? pickedTab.tab
+    : defaultSourcesTab({ panelParam: params.get("panel"), conceptsCount, sources });
+  const narrowPane = pickedPane?.courseId === courseId
+    ? pickedPane.pane
+    : initialNarrowPane({ hasCourse: !!code, hasFile: !!file, panelParam: params.get("panel") });
+  const { showLeft, showRight } = visiblePanes({ wide, hasCourse: !!code, leftOpen, rightOpen, narrowPane });
+  const openLeft = () => {
+    if (wide) setLeftOpen(true);
+    else setNarrowPane("files");
+  };
+  const closeLeft = () => {
+    if (wide) setLeftOpen(false);
+    else setNarrowPane("preview");
+  };
+  const openRight = () => {
+    if (wide) setRightOpen(true);
+    else setNarrowPane("panel");
+  };
+  const closeRight = () => {
+    if (wide) setRightOpen(false);
+    else setNarrowPane("preview");
+  };
+  const rememberCourse = () => {
+    try { sessionStorage.setItem("padsync.library.folder", courseId); } catch {}
+  };
   const pick = (s: SourceEntity) => {
     setFileId(s.id);
     setText(null);
-    if (!wide) setLeftOpen(false);
+    if (!wide) setNarrowPane("preview");
   };
   const openPanel = (t: typeof tab) => {
     setTab(t);
-    setRightOpen(true);
-    if (!wide) setLeftOpen(false);
+    if (wide) setRightOpen(true);
+    else setNarrowPane("panel");
   };
   const chip = (
     <div className="flex min-w-0 flex-1 items-center gap-2 px-1 text-xs text-slate-500">
@@ -144,9 +178,9 @@ export default function SourcesView() {
       <div className="relative flex min-h-0 flex-1">
         {/* The files: what Update sources found in the course's folder on the Mac. */}
         {showLeft && (
-          <aside aria-label="Files" className={`flex w-80 shrink-0 flex-col border-r border-slate-200 bg-white ${wide ? "" : "absolute inset-y-0 left-0 z-30 shadow-lift"}`}>
+          <aside aria-label="Files" className={`flex w-[min(20rem,100vw)] shrink-0 flex-col border-r border-slate-200 bg-white ${wide ? "" : "max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:shadow-lift"}`}>
             <header className="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-2.5">
-              <Link href="/" className="icon-btn h-9 w-9 shrink-0 text-lg" aria-label="Library" title="Library">
+              <Link href="/" onClick={rememberCourse} className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
                 <Icon name="back" />
               </Link>
               <div className="min-w-0 flex-1">
@@ -154,7 +188,7 @@ export default function SourcesView() {
                 <p className="truncate text-xs text-slate-500">{code ? `${code} · ${live.length} file${live.length === 1 ? "" : "s"}` : "Sources"}</p>
               </div>
               <SyncBadge align="start" />
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setLeftOpen(false)} aria-label="Hide files" title="Hide files">
+              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={closeLeft} aria-label="Hide files" title="Hide files">
                 <Icon name="sidebar" />
               </button>
             </header>
@@ -197,10 +231,7 @@ export default function SourcesView() {
             )}
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
               {code && !sources.length && (
-                <div className="m-3 rounded-xl border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500">
-                  <span className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-lg text-slate-500"><Icon name="folder" /></span>
-                  No sources yet. Put the course&apos;s files in its folder on the Mac, then press <strong>Update sources</strong>.
-                </div>
+                <p className="px-4 py-6 text-center text-xs text-slate-400">Scanned files appear here.</p>
               )}
               {!!sources.length && !shown.length && (
                 <div className="p-6 text-center text-xs text-slate-500">
@@ -248,9 +279,15 @@ export default function SourcesView() {
         <main className="@container flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
             {!showLeft && (
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setLeftOpen(true)} aria-label="Show files" title="Show files">
-                <Icon name="sidebar" />
-              </button>
+              <>
+                <Link href="/" onClick={rememberCourse} className="btn btn-ghost btn-sm -ml-1 shrink-0 gap-1 px-2 text-slate-600 pointer-coarse:min-h-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+                  <Icon name="back" className="text-lg" />
+                  <span className="max-w-36 truncate @max-sm:sr-only">{folder.data.name}</span>
+                </Link>
+                <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={openLeft} aria-label="Show files" title="Show files">
+                  <Icon name="sidebar" />
+                </button>
+              </>
             )}
             {file ? (
               <>
@@ -278,7 +315,7 @@ export default function SourcesView() {
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700">{code ? "Preview" : folder.data.name}</span>
             )}
             {code && !showRight && (
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setRightOpen(true)} aria-label="Show chat and study pages" title="Show chat and study pages">
+              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={openRight} aria-label="Show chat and study pages" title="Show chat and study pages">
                 <Icon name="panel" />
               </button>
             )}
@@ -295,14 +332,19 @@ export default function SourcesView() {
               <div className="mx-auto max-w-xl p-6"><CourseSetup folder={folder} /></div>
             ) : !file ? (
               <EmptyPreview
+                code={code}
                 counts={counts}
-                total={sources.length}
+                total={live.length}
+                conceptsCount={conceptsCount}
+                showLeft={showLeft}
+                showRight={showRight}
                 onShow={(st) => {
                   setFilter(st);
                   setQuery("");
-                  setLeftOpen(true);
-                  if (!wide) setRightOpen(false);
+                  openLeft();
                 }}
+                onOpenFiles={openLeft}
+                onOpenPages={() => openPanel("pages")}
               />
             ) : host.status === "ready" ? (
               <SourcePreview
@@ -327,8 +369,11 @@ export default function SourcesView() {
 
         {/* The chat about the course's files, and what the pipeline makes of them. */}
         {showRight && code && (
-          <aside aria-label="Course panel" className={`flex w-[min(26rem,40vw)] shrink-0 flex-col border-l border-slate-200 bg-white ${wide ? "" : "absolute inset-y-0 right-0 z-30 w-[min(26rem,100vw)] shadow-lift"}`}>
+          <aside aria-label="Course panel" className={`flex w-[min(26rem,40vw)] shrink-0 flex-col border-l border-slate-200 bg-white ${wide ? "" : "md:w-[min(26rem,46vw)] max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-[min(26rem,100vw)] max-md:shadow-lift"}`}>
             <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-3 py-2.5">
+              <Link href="/" onClick={rememberCourse} className="icon-btn hidden h-9 w-9 shrink-0 text-lg max-md:inline-flex pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+                <Icon name="back" />
+              </Link>
               <div className="segmented min-w-0 flex-1" role="tablist" aria-label="Course panel">
                 {(["chat", "pages", "orphans"] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} className="flex-1 justify-center whitespace-nowrap pointer-coarse:py-2" onClick={() => setTab(t)}>
@@ -338,7 +383,7 @@ export default function SourcesView() {
                   </button>
                 ))}
               </div>
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setRightOpen(false)} aria-label="Hide the panel" title="Hide the panel">
+              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={closeRight} aria-label="Hide the panel" title="Hide the panel">
                 <Icon name="x" />
               </button>
             </div>
@@ -453,34 +498,117 @@ function Progress({ counts, total }: { counts: Record<SourceState, number>; tota
   );
 }
 
-/** The middle pane before a file is picked: where the course stands; a count shows those files. */
-function EmptyPreview({ counts, total, onShow }: { counts: Record<SourceState, number>; total: number; onShow(st: SourceState): void }) {
+/** The middle pane before a file is picked: an ordered setup checklist while empty, or file counts once scanned. */
+function EmptyPreview({
+  code,
+  counts,
+  total,
+  conceptsCount,
+  showLeft,
+  showRight,
+  onShow,
+  onOpenFiles,
+  onOpenPages,
+}: {
+  code: string;
+  counts: Record<SourceState, number>;
+  total: number;
+  conceptsCount: number;
+  showLeft: boolean;
+  showRight: boolean;
+  onShow(st: SourceState): void;
+  onOpenFiles(): void;
+  onOpenPages(): void;
+}) {
   const tiles: SourceState[] = ["new", "changed", "processed", "failed"];
+  const unprocessed = counts.new + counts.changed + counts.failed;
+  const steps = [
+    {
+      title: "Put files in the Mac folder",
+      detail: <>Drop the syllabus, slides and readings into <code className="rounded bg-slate-100 px-1 text-xs">~/padSync/Courses/{code}/</code>.</>,
+      done: total > 0,
+    },
+    {
+      title: "Update sources",
+      detail: "Scan the folder so padSync lists every file.",
+      done: total > 0,
+      action: !showLeft && total === 0 ? { label: "Open Files", onClick: onOpenFiles } : undefined,
+    },
+    {
+      title: "Propose concepts",
+      detail: "Build and approve the concept tree from the syllabus in Study pages.",
+      done: conceptsCount > 0,
+      action: !showRight && total > 0 && conceptsCount === 0 ? { label: "Open Study pages", onClick: onOpenPages } : undefined,
+    },
+    {
+      title: "Process",
+      detail: "Turn new and changed files into weekly Overview and Reference notebooks.",
+      done: counts.processed > 0 && unprocessed === 0,
+      action: !showRight && conceptsCount > 0 && unprocessed > 0 ? { label: "Open Study pages", onClick: onOpenPages } : undefined,
+    },
+  ];
+  const nextStep = steps.findIndex((s) => !s.done);
+
+  if (!total) {
+    return (
+      <div className="flex min-h-full items-center justify-center p-6 sm:p-8">
+        <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
+          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-xl text-brand-600"><Icon name="school" /></span>
+          <h2 className="text-lg font-semibold text-slate-900">Set up {code}</h2>
+          <p className="mt-1 text-sm text-slate-500">Follow these four steps to turn your course files into weekly study notebooks.</p>
+          <ol className="mt-5 space-y-3" data-testid="sources-checklist">
+            {steps.map((step, i) => (
+              <li key={step.title} className="flex items-start gap-3">
+                <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${step.done ? "bg-emerald-100 text-emerald-700" : i === nextStep ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-500"}`}>
+                  {step.done ? <Icon name="tick" /> : i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-slate-900">{step.title}</p>
+                  <p className="text-xs text-slate-500">{step.detail}</p>
+                </div>
+                {step.action && (
+                  <button type="button" onClick={step.action.onClick} className="btn btn-secondary btn-sm shrink-0">
+                    {step.action.label}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+          {!showRight && (
+            <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
+              <button type="button" onClick={onOpenPages} className="btn btn-secondary btn-sm">
+                <Icon name="panel" /> Study pages
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-full items-center justify-center p-8">
       <div className="w-full max-w-md text-center">
         <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-2xl text-brand-600"><Icon name="file" /></span>
-        <h2 className="text-lg font-semibold text-slate-900">{total ? "Pick a file to read it here" : "No files yet"}</h2>
+        <h2 className="text-lg font-semibold text-slate-900">Pick a file to read it here</h2>
         <p className="mt-1 text-sm text-slate-500">
-          {total ? "It's read straight from the Mac. Tick files to process only those from Study pages." : "Put the course's files in its folder on the Mac, then press Update sources."}
+          It&apos;s read straight from the Mac. Tick files to process only those from Study pages.
         </p>
-        {!!total && (
-          <ul className="mt-6 grid grid-cols-2 gap-2 @sm:grid-cols-4">
-            {tiles.map((st) => (
-              <li key={st}>
-                <button
-                  disabled={!counts[st]}
-                  onClick={() => onShow(st)}
-                  title={`Show the ${STATE[st][0].toLowerCase()} files`}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors enabled:hover:border-slate-300 enabled:hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <span className="flex items-center gap-1.5 text-xs text-slate-500"><span aria-hidden className={`h-1.5 w-1.5 rounded-full ${STATE[st][2]}`} />{STATE[st][0]}</span>
-                  <span className="mt-0.5 block text-xl font-semibold tabular-nums text-slate-900">{counts[st]}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul className="mt-6 grid grid-cols-2 gap-2 @sm:grid-cols-4">
+          {tiles.map((st) => (
+            <li key={st}>
+              <button
+                disabled={!counts[st]}
+                onClick={() => onShow(st)}
+                title={`Show the ${STATE[st][0].toLowerCase()} files`}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors enabled:hover:border-slate-300 enabled:hover:bg-slate-50 disabled:opacity-60"
+              >
+                <span className="flex items-center gap-1.5 text-xs text-slate-500"><span aria-hidden className={`h-1.5 w-1.5 rounded-full ${STATE[st][2]}`} />{STATE[st][0]}</span>
+                <span className="mt-0.5 block text-xl font-semibold tabular-nums text-slate-900">{counts[st]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ import {
   type PipelineStep,
 } from "@/lib/pipeline";
 import { cancelCourseJob, courseKeys, startPipeline, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
+import { processButtonLabel } from "./layout";
 import { useLiveQuery } from "dexie-react-hooks";
 import { cardStates, liveCards } from "@/lib/cards";
 import { priorities, type ConceptPriority } from "@/lib/priority";
@@ -27,6 +28,8 @@ import { Icon } from "../Icons";
 // weekly Overview and Reference pages. The jobs themselves are course jobs (src/lib/course-jobs.ts):
 // they go on, and their results are applied, wherever you go meanwhile. One at a time per course.
 
+export { processButtonLabel };
+
 export function PipelinePanel({ course, sources, onError, picked = [], onPicked }: { course: FolderEntity; sources: SourceEntity[]; onError(e: string): void; picked?: string[]; onPicked?(): void }) {
   const keys = courseKeys(course.id);
   const job = useCourseJobs(course.id).find((j) => j.kind !== "scan");
@@ -39,8 +42,10 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
     onError("");
     try {
       await startPipeline(course, step, extra);
+      return true;
     } catch (e) {
       onError((e as Error).message);
+      return false;
     }
   };
 
@@ -48,6 +53,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   const videos = todo.filter((s) => s.data.class === "video").length;
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
   const busy = !!job;
+  const label = processButtonLabel({ todoCount: todo.length, pickedCount: picked.length, job });
 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
@@ -57,15 +63,17 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("concepts")}>
           {concepts.length ? "Look for new concepts" : "Propose concepts from the syllabus"}
         </button>
-        {picked.length ? (
-          <button className="btn btn-primary btn-sm" disabled={busy || !concepts.length} onClick={() => { void start("process", { only: picked }); onPicked?.(); }} title={concepts.length ? "Process only the ticked sources" : "Approve the concept tree first"}>
-            <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {picked.length} ticked
-          </button>
-        ) : (
-          <button className="btn btn-primary btn-sm" disabled={busy || !concepts.length || !todo.length} onClick={() => void start("process")} title={concepts.length ? "Tick sources below to process only those" : "Approve the concept tree first"}>
-            <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> Process {todo.length || ""} source{todo.length === 1 ? "" : "s"}
-          </button>
-        )}
+        <button
+          className="btn btn-primary btn-sm"
+          disabled={busy || !concepts.length || (!picked.length && !todo.length)}
+          onClick={async () => {
+            const ok = picked.length ? await start("process", { only: picked }) : await start("process");
+            if (ok && picked.length) onPicked?.();
+          }}
+          title={concepts.length ? (picked.length ? "Process only the ticked sources" : "Tick sources below to process only those") : "Approve the concept tree first"}
+        >
+          <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> {label}
+        </button>
       </div>
 
       {job && (
@@ -77,7 +85,11 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
                 : job.status === "waiting"
                   ? "Waiting its turn on the Mac (it runs one job per course, and a few courses at once)…"
                   : job.status === "running"
-                    ? (job.kind === "concepts" ? "The Mac is reading the syllabus…" : "The Mac is working…")
+                    ? (job.kind === "concepts"
+                      ? "The Mac is reading the syllabus…"
+                      : job.kind === "process" && job.count !== undefined
+                        ? `The Mac is processing ${job.count} source${job.count === 1 ? "" : "s"}…`
+                        : "The Mac is working…")
                     : "Asking the Mac…"}
             </span>
             <button className="btn btn-ghost btn-sm ml-auto" onClick={() => void cancelCourseJob(job.id)}>

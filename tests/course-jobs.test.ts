@@ -2,10 +2,11 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { cancelCourseJob, courseKeys, pollCourseJobs, startPipeline, startScan } from "@/lib/course-jobs";
+import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan } from "@/lib/course-jobs";
+import { processButtonLabel } from "@/components/sources/layout";
 import type { PipelineResult } from "@/lib/pipeline";
-import { createFolder, putEntities } from "@/lib/store";
-import type { FolderEntity } from "@/lib/types";
+import { createFolder, newEntity, putEntities } from "@/lib/store";
+import type { FolderEntity, SourceData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
@@ -31,11 +32,12 @@ async function makeCourse(code: string) {
   return (await db.entities.get(id)) as FolderEntity;
 }
 const stored = (key: string) => JSON.parse(localStorage.getItem(key) ?? "null");
-const inFlight = () => (stored("padsync.courseJobs") ?? []) as { id: string; courseId: string }[];
+const inFlight = () => (stored("padsync.courseJobs") ?? []) as { id: string; courseId: string; count?: number }[];
 
 beforeEach(async () => {
   await db.entities.clear();
   localStorage.clear();
+  clearNotices();
   server = new Map();
   posted = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -104,5 +106,65 @@ describe("course jobs", () => {
     await cancelCourseJob(id);
     expect(inFlight()).toEqual([]);
     expect(server.get(id)?.status).toBe("cancelled");
+  });
+
+  it("links finished process jobs directly to the generated week notebooks", async () => {
+    const a = await makeCourse("CS2040S");
+    const id = await startPipeline(a, "process");
+    const html = (concept: string) => `<section data-concept="${concept}"><h2>${concept}</h2><p>Content</p></section>`;
+    finish(id, {
+      ...proposal([]),
+      step: "process",
+      proposal: undefined,
+      pages: [
+        { doc: "w5-overview", week: 5, kind: "overview", title: "CS2040S · Week 5 Overview", html: html("C1"), solutions: {} },
+        { doc: "w5-ref", week: 5, kind: "reference", title: "CS2040S · Week 5 Reference", html: html("C1"), solutions: {} },
+      ],
+    });
+    await pollCourseJobs();
+    const [notice] = currentNotices();
+    expect(notice).toBeDefined();
+    expect(notice.tone).toBe("done");
+    expect(notice.href).toMatch(/^\/notebook\?id=/);
+    expect(notice.links?.map((l) => l.label)).toEqual(["Week 5 Overview", "Week 5 Reference"]);
+    expect(notice.links?.every((l) => l.href.startsWith("/notebook?id=") && !!l.notebookId)).toBe(true);
+  });
+
+  it("falls back to Study pages when no notebooks were generated, and keeps See why alongside notebooks on warnings", () => {
+    const none = pipelineCompletionNotice({ courseId: "c1", code: "CS2040S", kind: "process" }, { pages: [] }, []);
+    expect(none.href).toBe("/sources?course=c1&panel=pages");
+    expect(none.action).toBe("Open");
+    expect(none.links).toBeUndefined();
+
+    const warned = pipelineCompletionNotice(
+      { courseId: "c1", code: "CS2040S", kind: "process" },
+      { pages: [{ notebookId: "nb1", title: "CS2040S · Week 2 Overview", created: true, added: 3, updated: 0, orphaned: 0, removed: 0 }] },
+      ["slides.pdf: OCR warning"],
+    );
+    expect(warned.tone).toBe("error");
+    expect(warned.links).toEqual([
+      { label: "Week 2 Overview", href: "/notebook?id=nb1", notebookId: "nb1" },
+      { label: "See why", href: "/sources?course=c1&panel=pages" },
+    ]);
+  });
+
+  it("records the exact queued source count for ticked vs all unprocessed sources", async () => {
+    const a = await makeCourse("CS2040S");
+    const mk = (id: string, state: SourceData["state"]) =>
+      newEntity<"source", SourceData>("source", a.id, "", {
+        name: `${id}.pdf`, path: `${id}.pdf`, class: "readable", origin: "folder", fingerprint: id, size: 100, modifiedAt: 1, state, addedAt: 1, seenAt: 1,
+      }, id);
+    await putEntities([mk("s1", "new"), mk("s2", "new"), mk("s3", "changed"), mk("s4", "processed"), mk("s5", "deleted")]);
+
+    const jOne = await startPipeline(a, "process", { only: ["s1"] });
+    expect(inFlight().find((j) => j.id === jOne)?.count).toBe(1);
+    expect(processButtonLabel({ todoCount: 3, pickedCount: 0, job: { kind: "process", count: 1 } })).toBe("Process 1 source");
+
+    await cancelCourseJob(jOne);
+    const jAll = await startPipeline(a, "process");
+    expect(inFlight().find((j) => j.id === jAll)?.count).toBe(3);
+    expect(processButtonLabel({ todoCount: 3, pickedCount: 0, job: { kind: "process", count: 3 } })).toBe("Process 3 sources");
+    expect(processButtonLabel({ todoCount: 0, pickedCount: 0 })).toBe("Process sources");
+    expect(processButtonLabel({ todoCount: 4, pickedCount: 2 })).toBe("Process 2 ticked");
   });
 });
