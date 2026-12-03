@@ -74,7 +74,10 @@ each new, changed or failed file the Mac:
    said. A problem's **solution** must also be its own, not just somewhere in the file: it's looked
    for after the problem; one printed under a later question (worked solutions) is that question's;
    two problems can't share one; and an answer key runs in the questions' order, so a swapped pair
-   loses both. The problem is kept without its solution, and the reason is listed. **Answers in
+   loses both. The problem is kept without its solution, and the reason is listed. A solution that
+   passes runs on in the file, line breaks and all, to where the next question starts (its label at
+   the start of a line, "Q10.2", "A3", or the next "Solution:"): the AI copies only its opening lines.
+   Sources processed before this are extended once, from the cached text, without the AI. **Answers in
    another file** (`bridge/pairs.ts`): `tut05qns`/`tut05ans_post`, `… qns`/`… solns` (or `soln`),
    `midterm24s1_qns`/`…_answer_sheet_ans`, in the same folder, are a pair. Each is broken down on
    its own; when the pages are made, a problem takes the solution of the answer file's copy of it
