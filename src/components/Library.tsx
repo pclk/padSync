@@ -21,7 +21,8 @@ import { Icon, Logo, type IconName } from "./Icons";
 import { Dialog } from "./Dialog";
 import { NotebookThumb } from "./NotebookThumb";
 import { deferredAction } from "@/lib/deferred";
-import { openNotebookNative } from "@/lib/native";
+import { inNativeApp, openNotebookNative } from "@/lib/native";
+import { COURSE_RE, suggestCode } from "@/lib/sources";
 import { NATIVE_INBOX_EVENT, nativeStore } from "@/lib/native-store";
 import { useMarquee, type MarqueeMode } from "./useMarquee";
 import { notebooksPdf } from "./PrintNotebook";
@@ -35,6 +36,7 @@ export const UNDO_MS = 6000;
 /** The open folder is kept for the tab, so coming back from a notebook lands in the same folder. */
 const FOLDER_KEY = "padsync.library.folder";
 const VIEW_KEY = "padsync.library.view";
+const OPENED_KEY = "padsync.library.recentOpened";
 const DRAG_TYPE = "application/x-padsync-items";
 const LONG_PRESS_MS = 480;
 type Item = LibraryItem;
@@ -45,6 +47,40 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 const noSubscribe = () => () => {};
 const readStore = (key: string) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const readLocal = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+
+/** Recently opened notebook timestamps stored locally for the Continue row. */
+export function readRecentOpened(): Map<string, number> {
+  try {
+    const raw = localStorage.getItem(OPENED_KEY);
+    if (!raw) return new Map();
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return new Map(Object.entries(parsed).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1])));
+  } catch {
+    return new Map();
+  }
+}
+
+export function recordRecentOpened(id: string, at = Date.now()): Map<string, number> {
+  const map = readRecentOpened();
+  map.set(id, at);
+  const top = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 24);
+  const next = new Map(top);
+  try { localStorage.setItem(OPENED_KEY, JSON.stringify(Object.fromEntries(top))); } catch {}
+  return next;
+}
+
+/** The 3–4 notebooks opened or edited last across every folder, for the Continue row. */
+export function continueNotebooks(
+  notebooks: readonly NotebookEntity[],
+  edited: ReadonlyMap<string, number> | undefined,
+  opened: ReadonlyMap<string, number>,
+  limit = 4,
+): NotebookEntity[] {
+  const rank = (nb: NotebookEntity) => Math.max(opened.get(nb.id) ?? 0, edited?.get(nb.id) ?? nb.data.createdAt);
+  return [...notebooks]
+    .sort((a, b) => rank(b) - rank(a) || a.id.localeCompare(b.id))
+    .slice(0, limit);
+}
 
 export default function Library() {
   const router = useRouter();
@@ -57,6 +93,9 @@ export default function Library() {
   const searchInput = useRef<HTMLInputElement>(null);
   // In the iPad app, search also looks through handwriting the app has read (HandwritingIndex).
   const inApp = useSyncExternalStore(noSubscribe, () => !!nativeStore(), () => false);
+  const native = useSyncExternalStore(noSubscribe, inNativeApp, () => false);
+  const [opened, setOpened] = useState<Map<string, number>>(() => readRecentOpened());
+  const markOpened = (id: string) => setOpened(recordRecentOpened(id));
   const [ink, setInk] = useState<{ term: string; hits: Map<string, string> }>();
   const inkTerm = query.trim();
   useEffect(() => {
@@ -120,6 +159,8 @@ export default function Library() {
 
   const [renaming, setRenaming] = useState<Item | null>(null);
   const [naming, setNaming] = useState<{ group?: string[] } | null>(null);
+  const [creatingCourse, setCreatingCourse] = useState(false);
+  const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState<string[] | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; ids: string[] } | null>(null);
@@ -169,6 +210,7 @@ export default function Library() {
     return m;
   }, []);
   const ipad = useLiveQuery(async () => {
+    if (inNativeApp()) return undefined;
     const ps = (await db.entities.where("kind").equals("presence").toArray()) as PresenceEntity[];
     return ps.filter((p) => p.data.deviceKind === "ipad" && p.data.device !== deviceId()).sort((a, b) => b.data.at - a.data.at)[0];
   }, []);
@@ -234,14 +276,27 @@ export default function Library() {
 
   const open = (item: Item, newTab = false) => {
     if (item.kind === "folder") return setFolder(item.id);
+    markOpened(item.id);
     if (newTab) window.open(`/notebook?id=${item.id}`, "_blank", "noopener");
     else if (!openNotebookNative(item.id)) router.push(`/notebook?id=${item.id}`);
   };
 
   const newBlank = () => mutate(async () => {
     const id = await createNotebook("Untitled notebook", [], undefined, undefined, undefined, current || undefined);
+    markOpened(id);
     if (!openNotebookNative(id)) router.push(`/notebook?id=${id}`);
   });
+
+  const newCourse = (name: string, code: string) => {
+    setCreatingCourse(false);
+    void mutate(async () => {
+      const id = await createFolder(name, current || undefined);
+      const row = (await db.entities.get(id)) as FolderEntity | undefined;
+      if (row) await putEntities([{ ...row, data: { ...row.data, course: { code } } }]);
+      try { sessionStorage.setItem(FOLDER_KEY, id); } catch {}
+      router.push(`/sources?course=${encodeURIComponent(id)}`);
+    });
+  };
 
   /** Moves, then offers to put each item back where it was. */
   const runMoves = (moves: { item: Item; to: string }[], message: string) => {
@@ -383,6 +438,7 @@ export default function Library() {
     const range = e.shiftKey, toggle = e.metaKey || e.ctrlKey;
     if (!range && !toggle && !selecting) {
       if (item.kind === "folder") return open(item);
+      markOpened(item.id);
       if (openNotebookNative(item.id)) e.preventDefault(); // otherwise the link opens it
       return;
     }
@@ -565,7 +621,8 @@ export default function Library() {
   const menuItems = (ids: string[]): MenuEntry[] => {
     const all = resolve(ids);
     if (!all.length) return [
-      { id: "new-notebook", icon: "plus", label: "New notebook" },
+      { id: "new-notebook", icon: "notebook", label: "New notebook" },
+      { id: "new-course", icon: "school", label: "New course" },
       { id: "new-folder", icon: "folderPlus", label: "New folder" },
       ...(cutLive.length ? [{ id: "paste" as const, icon: "copy" as const, label: `Paste ${plural(cutLive.length, "item")} here`, hint: "⌘V" }] : []),
       ...(order.length ? [{ id: "select-all" as const, icon: "check" as const, label: "Select all", hint: "⌘A" }] : []),
@@ -607,6 +664,7 @@ export default function Library() {
     const one = ids.length === 1 ? items.get(ids[0]) : undefined;
     switch (action) {
       case "new-notebook": return void newBlank();
+      case "new-course": return setCreatingCourse(true);
       case "new-folder": return setNaming({});
       case "select-all": return setSelected(new Set(order));
       case "open": return one && open(one);
@@ -737,6 +795,14 @@ export default function Library() {
   const loading = live === undefined || folders === undefined;
   const nothingAtAll = !loading && live.length === 0 && folders.length === 0;
   const crumbs = [{ id: "", name: "All notebooks" }, ...path.slice(0, -1).map((f) => ({ id: f.id, name: f.data.name }))];
+  const recent = !current && !searching && !loading && live.length > 0 && (folders.length > 0 || live.length > 3 || opened.size > 0)
+    ? continueNotebooks(live, edited, opened, 4)
+    : [];
+  const newMenuEntries: MenuEntry[] = [
+    { id: "new-notebook", icon: "notebook", label: "Notebook" },
+    { id: "new-course", icon: "school", label: "Course" },
+    { id: "new-folder", icon: "folderPlus", label: "Folder" },
+  ];
 
   return (
     <>
@@ -755,10 +821,27 @@ export default function Library() {
           </div>
           <SyncBadge align="start" />
           <nav aria-label="Library" className="ml-auto flex flex-wrap items-center gap-1.5">
-            <Link href="/settings" className="icon-btn" aria-label="Settings" title="Settings"><Icon name="settings" className="text-lg" /></Link>
+            <Link href="/settings" className="icon-btn pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Settings" title="Settings"><Icon name="settings" className="text-lg" /></Link>
             <CardsLink />
-            <button disabled={busy} onClick={() => setNaming({})} className="btn btn-secondary"><Icon name="folderPlus" />New folder</button>
-            <button disabled={busy} onClick={newBlank} className="btn btn-primary"><Icon name="plus" />{busy ? "Saving…" : "New notebook"}</button>
+            {!nothingAtAll && !loading && (
+              <button type="button" onClick={() => pdf.current?.open()} className="btn btn-secondary">
+                <Icon name="upload" />Import
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              aria-haspopup="menu"
+              aria-expanded={!!newMenu}
+              onClick={(e) => {
+                if (newMenu) return setNewMenu(null);
+                const r = e.currentTarget.getBoundingClientRect();
+                setNewMenu({ x: r.left, y: r.bottom + 6 });
+              }}
+              className="btn btn-primary"
+            >
+              <Icon name="plus" />{busy ? "Saving…" : "New"}<Icon name="chevronDown" className="-mr-0.5 text-sm opacity-80" />
+            </button>
           </nav>
         </header>
 
@@ -768,19 +851,23 @@ export default function Library() {
               <nav aria-label="Folders" className="mb-1 flex flex-wrap items-center gap-1 text-sm text-slate-500">
                 {crumbs.map((c) => (
                   <span key={c.id} className="flex items-center gap-1">
-                    <button type="button" onClick={() => setFolder(c.id)} data-drop={c.id} {...dropHandlers} className={`rounded-md px-1 hover:text-brand-700 hover:underline ${isDrop(c.id) ? "bg-brand-100 text-brand-800 ring-2 ring-brand-400" : ""}`}>{c.name}</button>
+                    <button
+                      type="button"
+                      onClick={() => setFolder(c.id)}
+                      data-drop={c.id}
+                      {...dropHandlers}
+                      title="Open folder, or drop items here to move them"
+                      className={`rounded-md px-1.5 py-0.5 hover:text-brand-700 hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2 ${isDrop(c.id) ? "bg-brand-100 text-brand-800 ring-2 ring-brand-400" : ""}`}
+                    >
+                      {c.name}
+                    </button>
                     <Icon name="chevronRight" className="text-slate-400" />
                   </span>
                 ))}
               </nav>
             )}
             <h2 id="library-title" className="break-words text-3xl font-semibold tracking-tight text-slate-900">{path.at(-1)?.data.name ?? "Your notebooks"}</h2>
-            {parent !== null ? (
-              <button type="button" onClick={() => setFolder(parent)} data-drop={parent} {...dropHandlers} title="Drop here to move up a level"
-                className={`mt-1 flex items-center gap-1 rounded-md px-1 text-sm text-slate-500 hover:text-brand-700 ${isDrop(parent) ? "bg-brand-100 text-brand-800 ring-2 ring-brand-400" : ""}`}>
-                <Icon name="back" />Back to {path.at(-2)?.data.name ?? "all notebooks"}
-              </button>
-            ) : <p className="mt-1 text-sm text-slate-500">A place to write, practise, and bring your notes together.</p>}
+            {parent === null && <p className="mt-1 text-sm text-slate-500">A place to write, practise, and bring your notes together.</p>}
           </div>
           {/* A folder can be a course: its source files, scanned from the Mac (src/lib/sources.ts). */}
           {!!path.length && (
@@ -816,14 +903,54 @@ export default function Library() {
         )}
 
         {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
-        {ipadNb && (
-          <Link href={`/notebook?id=${ipadNb.id}`} onClick={(e) => { if (openNotebookNative(ipadNb.id)) e.preventDefault(); }} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
+        {!native && ipadNb && (
+          <Link href={`/notebook?id=${ipadNb.id}`} onClick={(e) => { markOpened(ipadNb.id); if (openNotebookNative(ipadNb.id)) e.preventDefault(); }} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-on-accent"><Icon name="tablet" /></span>
             <span className="min-w-0 break-words">Currently on <strong>{ipadNb.data.title}</strong>. Open and follow →</span>
           </Link>
         )}
 
-        <div data-no-marquee><PdfImport ref={pdf} folderId={current} compact={!nothingAtAll} /></div>
+        <div data-no-marquee><PdfImport ref={pdf} folderId={current} inline={nothingAtAll} /></div>
+
+        {!!recent.length && (
+          <section aria-labelledby="continue-heading" className="mb-6" data-no-marquee>
+            <h3 id="continue-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700">Continue</h3>
+            <ul aria-label="Continue" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {recent.map((nb) => {
+                const loc = folderOf(nb, byId) ? where(nb) : "";
+                const stamp = edited === undefined ? undefined : edited.get(nb.id) ?? nb.data.createdAt;
+                return (
+                  <li key={nb.id} className="group card overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px">
+                    <Link
+                      href={`/notebook?id=${nb.id}`}
+                      onClick={(e) => {
+                        markOpened(nb.id);
+                        if (openNotebookNative(nb.id)) e.preventDefault();
+                      }}
+                      className="flex min-h-16 items-center gap-3 p-2.5 text-left"
+                    >
+                      <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-[#fdfdfb]">
+                        <NotebookThumb notebookId={nb.id} stamp={stamp} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-slate-900" title={nb.data.title}>{nb.data.title}</div>
+                        {loc && (
+                          <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                            <Icon name="folder" className="shrink-0" />
+                            <span className="truncate">{loc}</span>
+                          </div>
+                        )}
+                        <div className="mt-0.5 truncate text-xs text-slate-500">
+                          {edited === undefined ? "…" : formatEdited(edited.get(nb.id) ?? nb.data.createdAt, now)}
+                        </div>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
         {loading ? <p role="status" className="py-12 text-center text-slate-500">Loading notebooks…</p> : nothingAtAll ? (
           <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-card">
@@ -844,7 +971,7 @@ export default function Library() {
           ) : (
             <div className="mt-8 rounded-2xl border border-dashed border-slate-200 px-6 py-12 text-center">
               <p className="mb-2 font-medium text-slate-900">{path.length ? "This folder is empty" : "Nothing at the top level"}</p>
-              <p className="mx-auto max-w-md text-sm text-slate-500">Import PDFs above or start a notebook here. To bring in notebooks from elsewhere, select them and use Move to….</p>
+              <p className="mx-auto max-w-md text-sm text-slate-500">Drop PDFs here, use Import, or start a notebook. To bring in notebooks from elsewhere, select them and use Move to….</p>
               <button disabled={busy} onClick={newBlank} className="btn btn-primary mt-5"><Icon name="plus" />New notebook</button>
             </div>
           )
@@ -916,6 +1043,8 @@ export default function Library() {
       )}
 
       {menu && <ItemMenu x={menu.x} y={menu.y} entries={menuItems(menu.ids)} onPick={(action) => runMenu(action, menu.ids)} onClose={() => setMenu(null)} />}
+      {newMenu && <ItemMenu x={newMenu.x} y={newMenu.y} entries={newMenuEntries} onPick={(action) => runMenu(action, [])} onClose={() => setNewMenu(null)} />}
+      {creatingCourse && <NewCourseDialog onCancel={() => setCreatingCourse(false)} onCreate={newCourse} />}
       {renaming && (renaming.kind === "folder"
         ? <FolderNameDialog folder={renaming} onCancel={() => setRenaming(null)} onSave={(name) => rename(renaming, name)} />
         : <RenameDialog notebook={renaming} onCancel={() => setRenaming(null)} onRename={(title) => rename(renaming, title)} />)}
@@ -938,7 +1067,7 @@ function GroupHeading({ label, count, first }: { label: string; count: number; f
   );
 }
 
-type MenuAction = "new-notebook" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
+type MenuAction = "new-notebook" | "new-course" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
 interface MenuEntry { id: MenuAction; icon: IconName; label: string; hint?: string; danger?: boolean }
 
 /** A context menu at a point, kept on screen. Closes on Escape, a press outside, scroll or resize. */
@@ -1040,6 +1169,57 @@ export function FolderNameDialog({ folder, count, onCancel, onSave }: { folder?:
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="btn btn-secondary">Cancel</button>
         <button type="submit" disabled={!name.trim()} className="btn btn-primary">{folder ? "Rename" : "Create"}</button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Creates a folder configured as a course (name + Mac folder code), then opens its Sources. */
+export function NewCourseDialog({ onCancel, onCreate }: { onCancel: () => void; onCreate: (name: string, code: string) => void }) {
+  const [name, setName] = useState("");
+  const [customCode, setCustomCode] = useState<string | null>(null);
+  const code = customCode ?? (name.trim() ? suggestCode(name) : "");
+  const trimmedName = name.trim();
+  const trimmedCode = code.trim();
+  const codeOk = COURSE_RE.test(trimmedCode);
+  return (
+    <Dialog
+      title="New course"
+      onClose={onCancel}
+      onSubmit={() => { if (trimmedName && codeOk) onCreate(trimmedName, trimmedCode); }}
+    >
+      <div className="mt-4 space-y-3">
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-slate-800">Course name</span>
+          <input
+            data-autofocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. CS2040S Data Structures"
+            maxLength={200}
+            className="field"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium text-slate-800">Course code</span>
+          <input
+            value={code}
+            onChange={(e) => setCustomCode(e.target.value)}
+            placeholder="e.g. CS2040S"
+            maxLength={64}
+            className="field"
+          />
+          <span className="mt-1 block text-xs text-slate-500">
+            Files go in <code className="rounded bg-slate-100 px-1">~/padSync/Courses/{trimmedCode || "…"}/</code> on the Mac.
+          </span>
+          {!!trimmedCode && !codeOk && (
+            <span className="mt-1 block text-xs text-rose-700">Letters, digits, spaces and . _ - only.</span>
+          )}
+        </label>
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} className="btn btn-secondary">Cancel</button>
+        <button type="submit" disabled={!trimmedName || !codeOk} className="btn btn-primary">Create course</button>
       </div>
     </Dialog>
   );

@@ -12,7 +12,7 @@ vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() })
 vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => live.values[live.call++ % 5] }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));
-import Library, { MoveDialog } from "@/components/Library";
+import Library, { continueNotebooks, MoveDialog, NewCourseDialog } from "@/components/Library";
 
 const folder = (id: string, name: string, folderId?: string) => ({ id, kind: "folder", data: { name, createdAt: 1, ...(folderId ? { folderId } : {}) } }) as FolderEntity;
 const nb = (id: string, title: string, folderId?: string) => ({ id, kind: "notebook", data: { title, createdAt: 1, ...(folderId ? { folderId } : {}) } }) as NotebookEntity;
@@ -67,22 +67,41 @@ describe("library folders view", () => {
   const folders = [folder("a", "Year 1"), folder("b", "Physics", "a")];
   const notebooks = [nb("n1", "Top notebook"), nb("n2", "Mechanics", "b")];
   const render = () => { live.call = 0; return renderToStaticMarkup(createElement(Library)); };
-  it("shows only top-level folders and notebooks at the top level", () => {
+  it("shows only top-level folders and notebooks in the main lists, while Continue surfaces recents across folders", () => {
     live.values = [notebooks, new Map(), undefined, new Map(), folders];
     const html = render();
-    expect(html).toContain("Year 1");
-    expect(html).not.toContain("Physics");
-    expect(html).toContain("Top notebook");
-    expect(html).not.toContain("Mechanics");
+    const foldersList = html.match(/<ul aria-label="Folders"[\s\S]*?<\/ul>/)?.[0] ?? "";
+    const notebooksList = html.match(/<ul aria-label="Notebooks"[\s\S]*?<\/ul>/)?.[0] ?? "";
+    const continueList = html.match(/<ul aria-label="Continue"[\s\S]*?<\/ul>/)?.[0] ?? "";
+    expect(foldersList).toContain("Year 1");
+    expect(foldersList).not.toContain("Physics");
+    expect(notebooksList).toContain("Top notebook");
+    expect(notebooksList).not.toContain("Mechanics");
+    expect(continueList).toContain("Top notebook");
+    expect(continueList).toContain("Mechanics");
   });
-  it("opens the remembered folder with a breadcrumb", () => {
+  it("opens the remembered folder with a breadcrumb and no duplicate Back link", () => {
     sessionStorage.setItem("padsync.library.folder", "b");
     live.values = [notebooks, new Map(), undefined, new Map(), folders];
     const html = render();
     expect(html).toContain("Mechanics");
     expect(html).not.toContain("Top notebook");
     expect(html).toContain("All notebooks");
-    expect(html).toContain("Back to Year 1");
+    expect(html).toContain("Year 1");
+    expect(html).not.toContain("Back to Year 1");
+  });
+  it("ranks the Continue row by most recently opened or edited across folders (up to 4)", () => {
+    const many = [nb("n1", "One"), nb("n2", "Two", "a"), nb("n3", "Three", "b"), nb("n4", "Four"), nb("n5", "Five", "a")];
+    const edited = new Map([["n1", 10], ["n2", 50], ["n3", 30], ["n4", 20], ["n5", 40]]);
+    const opened = new Map([["n4", 100]]);
+    expect(continueNotebooks(many, edited, opened, 4).map((n) => n.id)).toEqual(["n4", "n2", "n5", "n3"]);
+  });
+  it("renders NewCourseDialog with course name, code and Mac folder path", () => {
+    const html = renderToStaticMarkup(createElement(NewCourseDialog, { onCancel: () => {}, onCreate: () => {} }));
+    expect(html).toContain("New course");
+    expect(html).toContain("Course name");
+    expect(html).toContain("Course code");
+    expect(html).toContain("~/padSync/Courses/");
   });
   it("move dialog leaves out the folder itself and folders inside it", () => {
     const html = renderToStaticMarkup(createElement(MoveDialog, { items: [folders[0]], folders, onCancel: () => {}, onMove: () => {} }));
