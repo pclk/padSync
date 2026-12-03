@@ -13,6 +13,8 @@ struct ControlsActions {
     /// A prompt picked from the prompt circle or a gesture (not the lasso's Ask AI).
     var sendPrompt: (ChatPrompt) -> Void
     var close: () -> Void
+    /// The Contents popover: this notebook's contents, recent notebooks, the library and cards.
+    var contents: () -> Void
     var syncStatus: () -> String
     var pageMenu: () -> UIMenu
     /// How much a section prompt sends.
@@ -462,7 +464,7 @@ enum ToolCircleSwipe {
 }
 
 /// The current tool's colours and sizes, from a tap on the tool circle (CirclePanel in
-/// ToolCircle.tsx), with undo, redo, the page menu, moving the circles and the way back to the
+/// ToolCircle.tsx), with undo, redo, the page menu, moving the circles, Contents and the way back to the
 /// library (there's no top bar).
 @MainActor
 final class CirclePanel: UIView {
@@ -626,6 +628,17 @@ final class CirclePanel: UIView {
         let backButton = UIButton(configuration: back)
         backButton.addAction(UIAction { _ in actions.close() }, for: .primaryActionTriggered)
         footer.addArrangedSubview(backButton)
+        var list = UIButton.Configuration.plain()
+        list.title = "Contents"
+        list.image = UIImage(systemName: "list.bullet")
+        list.imagePadding = 6
+        list.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+        let contentsButton = UIButton(configuration: list)
+        contentsButton.accessibilityHint = "This notebook's contents, your recent notebooks, the library and cards"
+        contentsButton.addAction(UIAction { _ in actions.contents() }, for: .primaryActionTriggered)
+        contentsButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        backButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        footer.addArrangedSubview(contentsButton)
         footer.addArrangedSubview(UIView())
         status.font = .systemFont(ofSize: 12, weight: .medium)
         status.textColor = UIColor(hex: "#64748b")

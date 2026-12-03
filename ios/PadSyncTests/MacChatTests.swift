@@ -1,0 +1,43 @@
+import Foundation
+import Testing
+@testable import padSync
+
+struct MacChatTests {
+    private let hour: Double = 3_600_000
+    private let now: Double = 1_800_000_000_000
+
+    private func focus(_ device: String, at: Double, notebook: String = "n", deleted: Bool = false) -> Entity {
+        Entity(id: "chatfocus-\(device)", kind: .presence, notebookId: notebook, parentId: "",
+               data: .object(["device": .string(device), "deviceKind": .string("chat"), "chatThreadId": .string("t"), "at": .double(at)]),
+               hlc: "", deleted: deleted, dirty: false)
+    }
+
+    @Test func aFocusRepublishedWithinTheLastRoundCountsAsOpen() {
+        let rows = [focus("mac", at: now - 2 * hour), focus("old", at: now - 3 * hour)]
+        #expect(MacChat.openFocus(rows, notebookId: "n", device: "ipad", now: now)?.device == "mac")
+    }
+
+    @Test func staleOtherNotebookDeletedOrOwnFocusIsNotOpen() {
+        let rows = [focus("old", at: now - 3 * hour), focus("elsewhere", at: now, notebook: "m"),
+                    focus("gone", at: now, deleted: true), focus("ipad", at: now)]
+        #expect(MacChat.openFocus(rows, notebookId: "n", device: "ipad", now: now) == nil)
+    }
+
+    @Test func theFreshestFocusWins() {
+        let rows = [focus("a", at: now - hour), focus("b", at: now - 60_000)]
+        #expect(MacChat.openFocus(rows, notebookId: "n", device: "ipad", now: now)?.device == "b")
+    }
+
+    @Test func theReceiptSaysWhereTheReplyIs() {
+        #expect(MacChat.receipt("Explain", macOpen: true) == "Sent: Explain · reply on the Mac")
+        #expect(MacChat.receipt("Explain", macOpen: false) == "Sent: Explain · no Mac open on this notebook — it’s in the notebook’s chat")
+    }
+
+    @Test func dialogueSaysWhoIsListening() {
+        #expect(MacChat.dialogueOn(macOpen: false).contains("no Mac"))
+        #expect(MacChat.dialogueWaiting(macOpen: false).hasPrefix("Nothing is listening"))
+        #expect(MacChat.phaseLabel("listening", isMac: true) == "The Mac is listening…")
+        #expect(MacChat.phaseLabel("hearing", isMac: false) == "Another device is hearing you…")
+        #expect(MacChat.phaseLabel("speaking", isMac: true) == "Speaking…")
+    }
+}

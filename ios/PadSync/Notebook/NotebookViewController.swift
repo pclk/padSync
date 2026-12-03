@@ -1,5 +1,6 @@
 import GRDB
 import PencilKit
+import SwiftUI
 import UIKit
 
 /// The notebook as one zoomable column of sections, 24 pt apart (NotebookEditor.tsx). Only the
@@ -38,6 +39,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var layoutWidth: CGFloat = 0
     private var reading = CGPoint.zero
     private var scrollToSection: String?
+    /// Counts the section on screen as read once it has stayed there (ReadingPosition).
+    private var readTimer: Task<Void, Never>?
     private let addButton = UIButton(configuration: .plain())
     /// Which section is current (index, count), for the page menu.
     private(set) var position = (index: 0, count: 0)
@@ -45,6 +48,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     var onClose: () -> Void = {}
     /// The reader's Cards button: this notebook's cards (the web's /cards?notebook=<id>).
     var onCards: () -> Void = {}
+    /// Another notebook, from Contents' recent notebooks.
+    var onOpenNotebook: (String) -> Void = { _ in }
     var notebookTitle: () -> String = { "" }
     /// The notebook's `reading` (src/lib/reading.ts): a book whose AI may be in reading mode.
     var notebookReading: () -> JSONValue? = { nil }
@@ -228,6 +233,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     func stop() {
         observation?.cancel()
+        readTimer?.cancel()
         dialogueObservation?.cancel()
         views.values.forEach { $0.teardown() }
         context.sync.isInking = { false }
@@ -375,7 +381,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         super.viewDidAppear(animated)
         mountVisible()
         #if DEBUG
-        // `-demo panel|editTools|toolFan|promptFan|lasso`: shows a control after launch, for checking it in
+        // `-demo panel|editTools|toolFan|promptFan|lasso|contents|notebooks`: shows a control after launch, for checking it in
         // the simulator, which can't tap or draw.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-demo"), i + 1 < args.count { demo(args[i + 1]) }
@@ -407,6 +413,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
                 self.addLoop(Array(loop.dropFirst()))
                 self.endLoop(cancel: false)
                 if args(contains: "-demoAsk") { self.lassoAsk.onTap() }
+            case "contents", "notebooks":
+                self.showContents(tab: what == "notebooks" ? .notebooks : .contents)
             case "scrollCheck":
                 self.scrollCheck()
             default:
@@ -493,6 +501,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             lastSectionId = current
             if let current { try? context.database.log(event(type: "focus", sectionId: current)) }
             reportPosition()
+            countAsRead(current)
         }
         presenceTimer?.invalidate()
         // Live follow (Settings → Performance "Scroll follow"): frames while scrolling, and the saved
@@ -598,6 +607,24 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
               let sectionId = saved["sectionId"]?.string, let i = sections.firstIndex(where: { $0.id == sectionId }) else { return }
         let y = (tops[i] + CGFloat(saved["offsetY"]?.double ?? 0)) * scrollView.zoomScale
         scrollView.contentOffset.y = min(max(0, y), max(0, scrollView.contentSize.height - scrollView.bounds.height / 2))
+    }
+
+    /// A book: once `sectionId` has stayed on screen for the dwell, writes it as the furthest place
+    /// read if it is further than before (the web editor's effect on `reading`).
+    private func countAsRead(_ sectionId: String?) {
+        readTimer?.cancel()
+        guard !context.readOnly, notebookReading() != nil, let sectionId else { return }
+        readTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ReadingPosition.dwell))
+            guard let self, !Task.isCancelled, self.currentSection()?.id == sectionId,
+                  let index = self.sections.firstIndex(where: { $0.id == sectionId }) else { return }
+            let id = self.context.notebookId, db = self.context.database
+            guard var row = try? await db.writer.read({ try Entity.filter(key: id).fetchOne($0) }), !row.deleted,
+                  let next = ReadingPosition.advanced(row.data["reading"], to: index) else { return }
+            row.data["reading"] = next
+            _ = try? db.save([row])
+            self.context.sync.requestSync(reason: "reading")
+        }
     }
 
     private func event(type: String, sectionId: String?) -> PadEvent {
@@ -752,6 +779,7 @@ extension NotebookViewController {
             prompts: { [unowned self] in self.prompts },
             sendPrompt: { [unowned self] in self.sendPrompt($0, fromSelection: false) },
             close: { [unowned self] in self.onClose() },
+            contents: { [unowned self] in self.showContents() },
             syncStatus: { [unowned self] in self.syncLabel },
             pageMenu: { [unowned self] in self.pageMenu() },
             sectionSpan: { [unowned self] in self.settings.settings.sectionSpan },
@@ -1783,11 +1811,13 @@ extension NotebookViewController {
                                   handwriting: { [weak self] scope in await self?.handwritingNote(scope) },
                                   span: settings.settings.sectionSpan, view: screenView(), reading: notebookReading())
         note("Sending: \(p.label)…", seconds: 30)
+        // Where the reply will be: the Mac's panel if it has this notebook's chat open.
+        let macOpen = macChatOpen()
         Task {
             do {
-                let done = try await sender.send(p, text: text, selection: selection, audio: audio)
+                _ = try await sender.send(p, text: text, selection: selection, audio: audio)
                 context.sync.requestSync(reason: "chat")
-                note(done, seconds: 1.5)
+                note(MacChat.receipt(p.label, macOpen: macOpen), seconds: macOpen ? 2.5 : 4)
             } catch {
                 note(error.localizedDescription, seconds: 3)
             }
@@ -2005,6 +2035,55 @@ extension NotebookViewController {
         v.setDrawing(start, save: false)
     }
 
+    // MARK: Contents
+
+    /// The Contents popover beside the tool circle. It only reads; a choice jumps or leaves.
+    func showContents(tab: ContentsSheet.Tab = .contents) {
+        overlay.closePanel()
+        overlay.closeFans()
+        guard presentedViewController == nil else { return }
+        let sections = sections, here = currentSection()?.id, db = context.database
+        let docs = Array(Set(sections.compactMap { $0.data["pdf"]?["documentId"]?.string }))
+        let sheet = ContentsSheet(
+            notebookId: context.notebookId, title: notebookTitle(), startTab: tab,
+            initial: NotebookContents.entries(sections: sections, pdfs: [:]),
+            load: {
+                var pdfs: [String: PDFContents] = [:]
+                for doc in docs { pdfs[doc] = await PDFStore.shared.contents(documentId: doc) }
+                return NotebookContents.entries(sections: sections, pdfs: pdfs)
+            },
+            currentId: { NotebookContents.current($0, sections: sections, sectionId: here) },
+            recents: {
+                let rows = (try? await db.writer.read { try AppDatabase.recentNotebooks($0, limit: 12) }) ?? []
+                return rows.map { ContentsSheet.Recent(id: $0.id, title: $0.title, edited: $0.edited) }
+            },
+            onJump: { [weak self] id in
+                self?.dismiss(animated: true)
+                self?.jump(toSection: id)
+            },
+            onOpen: { [weak self] id in self?.dismiss(animated: true) { self?.onOpenNotebook(id) } },
+            onLibrary: { [weak self] in self?.dismiss(animated: true) { self?.onClose() } },
+            onCards: { [weak self] in self?.dismiss(animated: true) { self?.onCards() } },
+            onDone: { [weak self] in self?.dismiss(animated: true) })
+        let host = UIHostingController(rootView: sheet)
+        host.overrideUserInterfaceStyle = .light
+        host.modalPresentationStyle = .popover
+        host.preferredContentSize = CGSize(width: 420, height: min(680, view.bounds.height - 80))
+        if let popover = host.popoverPresentationController {
+            popover.sourceView = overlay.toolCircle
+            popover.sourceRect = overlay.toolCircle.bounds
+        }
+        present(host, animated: true)
+    }
+
+    /// Puts a section's top at the top of the screen, at the zoom you had.
+    func jump(toSection id: String) {
+        guard let i = sections.firstIndex(where: { $0.id == id }), tops.indices.contains(i) else { return }
+        let y = (tops[i] - Self.gap) * scrollView.zoomScale
+        let bottom = max(0, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(max(0, y), bottom)), animated: false)
+    }
+
     // MARK: Page menu
 
     private func pageMenu() -> UIMenu {
@@ -2086,7 +2165,8 @@ extension NotebookViewController {
         let id = context.notebookId, writer = context.database.writer
         dialogueObservation = Task { [weak self] in
             let values = ValueObservation.tracking { db in
-                try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND id LIKE 'dialogue-%'", arguments: [id]).fetchAll(db)
+                // The Mac's chat focus too: its dialogue runs in that chat.
+                try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND (id LIKE 'dialogue-%' OR id LIKE 'chatfocus-%')", arguments: [id]).fetchAll(db)
             }.removeDuplicates().values(in: writer)
             do {
                 for try await rows in values { self?.applyDialogue(rows) }
@@ -2104,7 +2184,19 @@ extension NotebookViewController {
         let phase = status?.data["phase"]?.string ?? (on ? "listening" : "off")
         dialogue = (on, phase)
         overlay.setDialogue(on: on, phase: phase)
-        subtitles.show(on: on, status: status.map { (phase: phase, caption: $0.data["caption"]?.string ?? "") })
+        let mac = MacChat.openFocus(rows, notebookId: context.notebookId, device: context.database.device)
+        let isMac = mac != nil && status?.data["device"]?.string == mac?.device
+        subtitles.show(on: on, macOpen: mac != nil,
+                       status: status.map { (phase: phase, caption: $0.data["caption"]?.string ?? "", isMac: isMac) })
+    }
+
+    /// Whether a computer has this notebook's chat open now (MacChat).
+    func macChatOpen() -> Bool {
+        let id = context.notebookId
+        let rows = (try? context.database.writer.read { db in
+            try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND id LIKE 'chatfocus-%'", arguments: [id]).fetchAll(db)
+        }) ?? []
+        return MacChat.openFocus(rows, notebookId: id, device: context.database.device) != nil
     }
 
     /// The circle: turn dialogue on, cut the AI off while it speaks, or turn it off (pressDialogue).
@@ -2118,7 +2210,9 @@ extension NotebookViewController {
                          data: .object(data), hlc: "", deleted: false, dirty: true)
         _ = try? db.save([row])
         context.sync.requestSync(reason: "dialogue")
-        overlay.note.show(on ? (dialogue.on ? "Interrupted" : "Dialogue on: talk to the Mac") : "Dialogue off", seconds: 1.5)
+        let macOpen = macChatOpen()
+        overlay.note.show(on ? (dialogue.on ? "Interrupted" : MacChat.dialogueOn(macOpen: macOpen)) : "Dialogue off",
+                          seconds: on && !dialogue.on && !macOpen ? 3 : 1.5)
     }
 }
 
@@ -2145,25 +2239,20 @@ final class DialogueSubtitleView: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(on: Bool, status: (phase: String, caption: String)?) {
+    /// `macOpen`: a computer has this notebook's chat open, where its dialogue mic runs. Without
+    /// one, nothing can listen, so that shows at once rather than after waiting for a status.
+    func show(on: Bool, macOpen: Bool, status: (phase: String, caption: String, isMac: Bool)?) {
         nobody?.invalidate()
         guard on else { pill.isHidden = true; return }
         if let status {
-            set(status.caption.isEmpty ? Self.label(status.phase) : status.caption, dim: status.caption.isEmpty)
+            set(status.caption.isEmpty ? MacChat.phaseLabel(status.phase, isMac: status.isMac) : status.caption, dim: status.caption.isEmpty)
+        } else if !macOpen {
+            set(MacChat.dialogueWaiting(macOpen: false), dim: true)
         } else {
-            set("Starting dialogue…", dim: true)
+            set(MacChat.dialogueWaiting(macOpen: true), dim: true)
             nobody = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.set("No device is listening. Open this notebook on the Mac, with the dialogue mic on there.", dim: true) }
+                MainActor.assumeIsolated { self?.set("The Mac isn’t listening. Check its dialogue mic is on for this notebook.", dim: true) }
             }
-        }
-    }
-
-    private static func label(_ phase: String) -> String {
-        switch phase {
-        case "hearing": "Hearing you…"
-        case "thinking": "Thinking…"
-        case "speaking": "Speaking…"
-        default: "Listening…"
         }
     }
 

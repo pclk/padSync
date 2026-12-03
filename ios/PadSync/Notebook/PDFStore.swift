@@ -64,6 +64,27 @@ actor PDFStore {
         return nil
     }
 
+    private var contents: [String: PDFContents] = [:]
+
+    /// The PDF's bookmarks and annotation-pack page map, for the notebook's Contents (cached).
+    func contents(documentId id: String) async -> PDFContents? {
+        if let hit = contents[id] { return hit }
+        guard let doc = try? await document(id) else { return nil }
+        var out = PDFContents(pack: doc.documentRef.flatMap(PackPage.embedded(in:)))
+        func walk(_ node: PDFOutline, depth: Int) {
+            for i in 0..<node.numberOfChildren {
+                guard let child = node.child(at: i) else { continue }
+                if let label = child.label, let page = child.destination?.page {
+                    out.bookmarks.append(.init(label: label, page: doc.index(for: page) + 1, depth: depth))
+                }
+                walk(child, depth: depth + 1)
+            }
+        }
+        if let root = doc.outlineRoot { walk(root, depth: 0) }
+        contents[id] = out
+        return out
+    }
+
     private func document(_ id: String) async throws -> PDFDocument {
         if let doc = documents[id] {
             order.removeAll { $0 == id }

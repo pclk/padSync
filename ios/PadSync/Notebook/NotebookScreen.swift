@@ -13,6 +13,8 @@ struct NotebookScreen: View {
     let onClose: () -> Void
     /// The reader's Cards button.
     var onCards: () -> Void = {}
+    /// Another notebook, from Contents.
+    var onOpenNotebook: (String) -> Void = { _ in }
     @State private var summary: AppDatabase.NotebookSummary?
     @State private var editor: EditorBox?
 
@@ -40,6 +42,7 @@ struct NotebookScreen: View {
                         let box = EditorBox(notebookId: notebookId, database: database, sync: sync, readOnly: readOnly)
                         box.controller.onClose = onClose
                         box.controller.onCards = onCards
+                        box.controller.onOpenNotebook = onOpenNotebook
                         editor = box
                     }
                     if let editor {
