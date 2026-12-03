@@ -188,13 +188,24 @@ export function Composer(
   }, [p.busy, takeQueued]);
   // Dialogue mode (useDialogue.ts): each thing said is a voice turn with this chat's context,
   // answered in plain speech, with no edits.
+  // The section the iPad is on, as text: the AI doesn't need renders of the handwriting, and they'd slow each turn.
+  const spokenContext = () => context()?.prepare("section", { textOnly: true }) ?? null;
+  // Gathered while you talk: after you stopped it took 0.5-10 s, all of it silence before the reply.
+  // It is the page as it was when you started talking.
+  const early = useRef<{ at: number; bundle: NonNullable<ReturnType<typeof spokenContext>> } | null>(null);
   const dialogue = useDialogue({
     notebookId: p.notebookId,
     turns: p.turns,
-    // The section the iPad is on, as text: the AI doesn't need renders of the handwriting, and they'd slow each turn.
+    onSpeechStart: () => {
+      const bundle = spokenContext();
+      bundle?.catch(() => {});
+      early.current = bundle && { at: Date.now(), bundle };
+    },
     sendVoice: (audio, marks) => {
+      const made = early.current && Date.now() - early.current.at < 2 * 60_000 ? early.current.bundle : null;
+      early.current = null;
       const picker = context();
-      const prepared = picker && { prepare: () => picker.prepare("section", { textOnly: true }) };
+      const prepared = picker && { prepare: () => (made ? made.catch(() => picker.prepare("section", { textOnly: true })) : picker.prepare("section", { textOnly: true })) };
       return p.send("", prepared, [], { onProgress: () => {} }, audio, marks, { dialogue: true, allowEdits: false, allowCode: false });
     },
     onError: setError,

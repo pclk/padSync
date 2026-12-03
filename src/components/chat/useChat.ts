@@ -41,6 +41,19 @@ import type { ThreadListProps } from "./ThreadList";
 import type { ContextHandle } from "./ContextPicker";
 import { noteTurn } from "@/lib/study";
 
+/**
+ * Latency trace: when this device first had words, and the finished reply, of the turns it sent,
+ * by a poll or a realtime delta, whichever came first.
+ */
+function noteSeen(turns: Turn[], seenAt: number) {
+  const report = (jobId: string, trace: Record<string, number>) => void api.addTrace(jobId, trace).catch(() => {});
+  for (const t of turns) {
+    if (localMarks(t.jobId)["client.response"] === undefined) continue;
+    if (t.output && markLocal(t.jobId, "client.first_output_seen", seenAt)) report(t.jobId, { "client.first_output_seen": seenAt });
+    if (["done", "error", "cancelled"].includes(t.status) && markLocal(t.jobId, "client.done_seen", seenAt)) report(t.jobId, { "client.done_seen": seenAt });
+  }
+}
+
 export function useChat(p: { notebookId: string; visible: boolean }) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [id, setId] = useState("");
@@ -264,12 +277,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
           });
           const seenAt = Date.now();
           if (data.serverTime) noteServerTime(data.serverTime, sentAt, seenAt);
-          // Latency trace: when this device first showed words, and the finished reply, of turns it sent.
-          for (const t of data.turns) {
-            if (localMarks(t.jobId)["client.response"] === undefined) continue;
-            if (t.output && markLocal(t.jobId, "client.first_output_seen", seenAt)) reportMarks(t.jobId, { "client.first_output_seen": seenAt });
-            if (["done", "error", "cancelled"].includes(t.status) && markLocal(t.jobId, "client.done_seen", seenAt)) reportMarks(t.jobId, { "client.done_seen": seenAt });
-          }
+          noteSeen(data.turns, seenAt);
           if (!live || selected.current !== id) return;
           if (data.turns.length) activeAt.current = Date.now();
           setThread(data.thread);
@@ -317,6 +325,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       const delta = f.delta as api.TurnDelta | undefined;
       const next = delta ? api.applyTurnDelta(turnsRef.current, delta) : null;
       if (!next) return detailPoll.current?.refresh();
+      noteSeen(next, Date.now());
       turnsRef.current = next;
       setTurns((old) => api.applyTurnDelta(old, delta!) ?? old);
     });
@@ -480,8 +489,11 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
           base64: await readBase64(file, file.name),
         })),
       );
-      const audio = voice && { ...voiceFile(voice.type), base64: await readBase64(voice, "the recording") };
-      const bundle = await context?.prepare();
+      // Side by side: the context may still be gathering (dialogue starts it while you talk).
+      const [audio, bundle] = await Promise.all([
+        voice && readBase64(voice, "the recording").then((base64) => ({ ...voiceFile(voice.type), base64 })),
+        context?.prepare(),
+      ]);
       // A voice message rides in the turn itself when it fits (one request fewer before the Mac
       // can start); a long one goes up in parts like any other attachment.
       const bundleSize = (bundle?.files ?? []).reduce((n, f) => n + (f.text ?? f.base64 ?? "").length, 0);

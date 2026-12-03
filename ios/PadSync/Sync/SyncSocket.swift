@@ -32,6 +32,9 @@ final class SyncSocket {
     var onRows: (RoomRows) -> Void = { _ in }
     /// A new sync config from the room ({t: "config"}), as JSON.
     var onConfig: (Data) -> Void = { _ in }
+    /// Dialogue mode's status from the device running it ({t: "dialogue"}, src/lib/dialogue.ts): the
+    /// subtitle the moment it changes, ahead of the synced row.
+    var onDialogue: ([String: Any]) -> Void = { _ in }
 
     /// Sends a frame the room passes on to the other devices (live ink). False while not live.
     @discardableResult
@@ -159,6 +162,8 @@ final class SyncSocket {
             onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:))))
         } else if kind == "config", let config = msg["config"], let body = try? JSONSerialization.data(withJSONObject: config) {
             onConfig(body)
+        } else if kind == "dialogue" {
+            onDialogue(msg)
         } else if kind == "sync", let id = msg["id"] as? String, let waiter = pending.removeValue(forKey: id) {
             observeClock(id: id, now: msg["now"])
             if let code = (msg["status"] as? NSNumber)?.intValue, code >= 400 {

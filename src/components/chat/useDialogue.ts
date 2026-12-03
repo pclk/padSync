@@ -13,22 +13,31 @@ import {
   pressDialogue,
   publishDialogueStatus,
   speakable,
+  allCueLines,
+  cueLine,
+  isCue,
+  thinkCueAt,
+  type CaptionVoice,
+  type Cue,
   type DialogueAudio,
   type DialoguePhase,
   type DialogueStatusData,
 } from "@/lib/dialogue";
 import { addTrace } from "@/lib/chat-api";
 import { markLocal } from "@/lib/chat-trace";
+import { serverNow } from "@/lib/sync-socket";
 import type { Turn } from "@/lib/chat-types";
 import { useSetting } from "@/lib/settings";
-import { VoiceStream, type SentenceTiming } from "@/lib/voice";
+import { VoiceStream, waitCues, warmSpeech, type SentenceTiming } from "@/lib/voice";
 import type { Entity } from "@/lib/types";
 
 // Dialogue mode's engine (src/lib/dialogue.ts), in the chat of each device on the notebook.
 // - With this device's mic on: it listens, cuts what you say into utterances, sends each as a
 //   voice message (the bridge transcribes it and answers in plain speech), then speaks the reply a
 //   sentence at a time as it streams, and listens again. It doesn't listen while the reply is
-//   coming or being spoken, so it never answers itself.
+//   coming or being spoken, so it never answers itself. While the reply is slow to come it says
+//   so, in clips recorded when dialogue starts: "Hmm, let me think", or what the agent is doing
+//   ("Let me search the web for that", which the bridge tells it: bridge/cues.ts).
 // - With only the speaker on: it speaks the sentences another device's engine publishes.
 // Every device publishes what it's doing, for the mic circle and the subtitles.
 
@@ -39,6 +48,20 @@ interface Line {
   text: string;
   jobId?: string;
   at: number;
+  /** A spoken cue, not the reply: a clip kept for the whole conversation. */
+  cue?: boolean;
+}
+
+/** The turn waiting for its reply, for the cues: when you stopped talking, when your words were heard, what was said. */
+interface Waiting {
+  speechEnd: number;
+  jobId?: string;
+  heardAt?: number;
+  said: Set<Cue>;
+  /** Some of the reply has been queued: no more cues. */
+  replying: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  poll?: AbortController;
 }
 
 /** Adds stamps to a turn's latency trace (src/lib/chat-trace.ts); the first of each name counts. */
@@ -69,6 +92,8 @@ export function useDialogue(p: {
   turns: Turn[];
   /** Sends a recorded utterance as a dialogue turn of the open chat. */
   sendVoice(audio: Blob, marks: Record<string, number>): Promise<void>;
+  /** You started talking: get the turn's context ready meanwhile, so sending doesn't wait for it. */
+  onSpeechStart?(): void;
   onError(message: string): void;
 }) {
   const kind = deviceKind();
@@ -78,14 +103,24 @@ export function useDialogue(p: {
   const on = control?.on === true;
   const listens = on && audio.mic && canListen();
   const [phase, setPhaseState] = useState<DialoguePhase>("off");
-  const [caption, setCaption] = useState("");
+  const [caption, setCaptionText] = useState("");
+  /** When the caption is said, for karaoke subtitles: "pending" while its voice is on the way. */
+  const [captionVoice, setCaptionVoice] = useState<CaptionVoice | "pending" | null>(null);
+  const setCaption = useCallback((text: string, voice: CaptionVoice | "pending" | null = null) => {
+    setCaptionText(text);
+    setCaptionVoice(voice);
+  }, []);
+  /** A caption's voice began on this device `startedAt` (Date.now() time) and lasts `durationMs`. */
+  const voiced = useCallback((startedAt: number, durationMs: number) => {
+    setCaptionVoice({ startAt: serverNow() + (startedAt - Date.now()), durationMs });
+  }, []);
   const phaseRef = useRef<DialoguePhase>("off");
   /** The phase; a new phase clears the caption unless it is speaking (which sets its own). */
   const setPhase = useCallback((ph: DialoguePhase) => {
     if (ph !== phaseRef.current && ph !== "speaking") setCaption("");
     phaseRef.current = ph;
     setPhaseState(ph);
-  }, []);
+  }, [setCaption]);
   const latest = useRef(p);
   useEffect(() => {
     latest.current = p;
@@ -93,6 +128,8 @@ export function useDialogue(p: {
 
   // --- speaking --------------------------------------------------------------------------------
   const queue = useRef<Line[]>([]);
+  /** The turn whose reply is awaited, for its cues; null when none is. */
+  const waiting = useRef<Waiting | null>(null);
   /**
    * The reply being said, for its trace: when its last sentence ended, and the time lost between
    * sentences, waiting for the Mac's voice (`tts`) or for the reply to get that far (`llm`).
@@ -142,10 +179,17 @@ export function useDialogue(p: {
     s.ttsStall += Math.max(0, t.started - Math.max(s.lastEnd, line.at));
   }, []);
 
-  /** The browser's speech, the fallback voice: one sentence, then `finish`. */
-  const browserSay = useCallback((s: string, finish: () => void) => {
+  /** A cue began: something was said (the latency report's "first sound"); the first counts. */
+  const stampCue = useCallback((at: number) => {
+    const jobId = waiting.current?.jobId;
+    if (jobId) stamp(jobId, { "client.cue_start": at });
+  }, []);
+
+  /** The browser's speech, the fallback voice: one sentence, then `finish`; `onStart` when it begins. */
+  const browserSay = useCallback((s: string, finish: () => void, onStart?: () => void) => {
     if (!canSpeak()) return finish();
     const u = new SpeechSynthesisUtterance(s);
+    u.onstart = () => onStart?.();
     const v = pickVoice();
     if (v) u.voice = v;
     u.rate = 1.05;
@@ -170,6 +214,8 @@ export function useDialogue(p: {
     if (talking.current) return;
     const line = queue.current.shift();
     if (!line) {
+      // A cue said, the reply still to come.
+      if (!replyDone.current && phaseRef.current === "speaking") setPhase("thinking");
       // Nothing left to say and the reply is complete: your turn.
       if (replyDone.current && (phaseRef.current === "speaking" || phaseRef.current === "thinking")) {
         const s = said.current;
@@ -183,7 +229,8 @@ export function useDialogue(p: {
     const s = line.text;
     talking.current = true;
     setPhase("speaking");
-    setCaption(s);
+    // Shown at once, unlit; each word lights up as it is said once the voice starts.
+    setCaption(s, speakerRef.current ? "pending" : null);
     const finish = () => {
       talking.current = false;
       if (said.current && said.current.jobId === line.jobId) said.current.lastEnd = Date.now();
@@ -192,51 +239,106 @@ export function useDialogue(p: {
     if (speakerRef.current) {
       // The Mac's voice; the browser's own when the Mac can't speak (no bridge, speech off).
       void voiceStream()
-        .play(s, (t) => started(line, t))
-        .then((said) => (said || !talking.current ? finish() : browserSay(s, finish)));
+        .play(s, (t) => {
+          voiced(t.started!, t.durationMs ?? sayMs(s));
+          if (line.cue) stampCue(t.started!);
+          else started(line, t);
+        })
+        .then((said) => (said || !talking.current ? finish() : browserSay(s, finish, () => voiced(Date.now(), sayMs(s)))));
     } else {
       // Another device speaks it (from our caption); wait about as long as that takes.
       remoteTimer.current = setTimeout(finish, sayMs(s));
     }
-  }, [setPhase, browserSay, started]);
+  }, [setPhase, setCaption, voiced, browserSay, started, stampCue]);
 
+  // --- cues while the reply is slow ---------------------------------------------------------------
+  const cuesSaid = useRef(0);
+  /** Stops the cues for the turn waiting (its reply began, it ended, or it was cut off). */
+  const stopCues = useCallback(() => {
+    const w = waiting.current;
+    if (!w) return;
+    clearTimeout(w.timer);
+    w.poll?.abort();
+    waiting.current = null;
+  }, []);
+  /** Says a cue now, once a turn and only while nothing of the reply is ready to say. */
+  const sayCue = useCallback((cue: Cue) => {
+    const w = waiting.current;
+    if (!w || w.replying || w.said.has(cue) || queue.current.length) return;
+    // The thinking cue is redundant once a cue said what's going on.
+    if (cue === "think" && w.said.size) return;
+    w.said.add(cue);
+    queue.current.push({ text: cueLine(cue, cuesSaid.current++), jobId: w.jobId, at: Date.now(), cue: true });
+    speakNext();
+  }, [speakNext]);
 
   const hush = useCallback(() => {
+    stopCues();
     queue.current = [];
     said.current = null;
     talking.current = false;
     if (remoteTimer.current) clearTimeout(remoteTimer.current);
     voice.current?.cancel();
     if (canSpeak()) speechSynthesis.cancel();
-  }, []);
+  }, [stopCues]);
 
   // --- the reply to what was just said ----------------------------------------------------------
   /** Replies to turns after this one are ours to speak; null when not waiting for one. */
   const awaitAfter = useRef<number | null>(null);
-  const spoken = useRef(0);
+  /** How much of the reply's speakable text has been handed out, and that text then. */
+  const spoken = useRef({ text: "", offset: 0 });
   useEffect(() => {
     const after = awaitAfter.current;
     if (after === null || !listens) return;
     const turn = p.turns.filter((t) => t.turn > after).sort((a, b) => a.turn - b.turn)[0];
     if (!turn) return;
     const done = DONE.includes(turn.status);
+    const w = waiting.current;
     if (turn.status === "error") {
+      stopCues();
       awaitAfter.current = null;
       replyDone.current = true;
       enqueue(["Sorry, that didn't work. " + (turn.error ?? "")]);
       return speakNext();
     }
+    if (w && !w.jobId) {
+      // Ask the Mac what the agent gets busy with, until the turn ends.
+      w.jobId = turn.jobId;
+      const poll = (w.poll = new AbortController());
+      void (async () => {
+        for (let seen = 0; !poll.signal.aborted; ) {
+          const r = await waitCues(turn.jobId, seen, poll.signal).catch(() => null);
+          if (!r || poll.signal.aborted) return;
+          seen += r.cues.length;
+          for (const c of r.cues) if (isCue(c)) sayCue(c);
+          if (r.done) return;
+        }
+      })();
+    }
     if (phaseRef.current === "thinking" && turn.question && !turn.output) setCaption(`You: ${turn.question}`);
+    if (w && turn.question && w.heardAt === undefined) {
+      // Your words are back: if the reply stays silent a while longer, say it's coming.
+      w.heardAt = Date.now();
+      const at = thinkCueAt(w.speechEnd, w.heardAt);
+      if (at !== null) w.timer = setTimeout(() => sayCue("think"), Math.max(0, at - Date.now()));
+    }
     const text = speakable(turn.output);
-    const { sentences, offset } = nextSentences(text, spoken.current, done);
-    spoken.current = offset;
+    // The answer started over (what came before a tool moved to the thinking): it is new text, said from its start.
+    if (!text.startsWith(spoken.current.text.slice(0, spoken.current.offset))) spoken.current = { text: "", offset: 0 };
+    const { sentences, offset } = nextSentences(text, spoken.current.offset, done);
+    spoken.current = { text, offset };
+    if (sentences.length && w) {
+      w.replying = true;
+      clearTimeout(w.timer);
+    }
     enqueue(sentences, turn.jobId);
     if (done) {
+      stopCues();
       awaitAfter.current = null;
       replyDone.current = true;
     }
     if (sentences.length || done) speakNext();
-  }, [p.turns, listens, speakNext, enqueue]);
+  }, [p.turns, listens, speakNext, enqueue, setCaption, sayCue, stopCues]);
 
   // --- listening -------------------------------------------------------------------------------
   useEffect(() => {
@@ -271,6 +373,9 @@ export function useDialogue(p: {
       ctx.createMediaStreamSource(stream).connect(analyser);
       const buf = new Float32Array(analyser.fftSize);
       setPhase("listening");
+      warmSpeech();
+      // The cues, recorded now in the Mac's voice so each plays the moment it's needed.
+      if (speakerRef.current) for (const line of allCueLines()) voiceStream().keep(line);
       timer = setInterval(() => {
         // Not while the reply is coming or being said.
         if (phaseRef.current !== "listening" && phaseRef.current !== "hearing") return vad.reset();
@@ -279,6 +384,8 @@ export function useDialogue(p: {
         for (const x of buf) sum += x * x;
         const e = vad.push(Math.sqrt(sum / buf.length), performance.now());
         if (e?.type === "start") {
+          warmSpeech();
+          latest.current.onSpeechStart?.();
           const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"].find((f) => MediaRecorder.isTypeSupported(f));
           const r = new MediaRecorder(stream!, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
           const chunks: Blob[] = [];
@@ -292,7 +399,9 @@ export function useDialogue(p: {
             // You stopped talking here; the quiet after it (the VAD's hang) is part of the wait.
             const speechEnd = (r as MediaRecorder & { speechEnd?: number }).speechEnd ?? endedAt;
             awaitAfter.current = Math.max(0, ...latest.current.turns.map((t) => t.turn));
-            spoken.current = 0;
+            spoken.current = { text: "", offset: 0 };
+            stopCues();
+            waiting.current = { speechEnd, said: new Set(), replying: false };
             replyDone.current = false;
             setPhase("thinking");
             setCaption("");
@@ -329,7 +438,7 @@ export function useDialogue(p: {
       setPhase("off");
       setCaption("");
     };
-  }, [listens, setPhase, hush]);
+  }, [listens, setPhase, setCaption, hush, stopCues]);
 
   // Someone cut the AI off (the circle, or the button here): stop talking and listen.
   const interrupt = control?.interrupt ?? 0;
@@ -375,8 +484,8 @@ export function useDialogue(p: {
 
   // --- telling the other devices -----------------------------------------------------------------
   useEffect(() => {
-    void publishDialogueStatus(p.notebookId, listens ? phase : "off", listens ? caption : "");
-  }, [p.notebookId, listens, phase, caption]);
+    void publishDialogueStatus(p.notebookId, listens ? phase : "off", listens ? caption : "", listens ? captionVoice : null);
+  }, [p.notebookId, listens, phase, caption, captionVoice]);
 
   return {
     on,

@@ -12,7 +12,7 @@
 // bridge's token hash (worker/src/api/bridge.ts lecternTicket), so the address alone opens nothing.
 // Uses only erasable syntax, like the rest of bridge/.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import { homedir } from "node:os";
@@ -269,7 +269,14 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: str
 /** A sentence of the AI's voice as a WAV; the times (ms) go back in Server-Timing for the latency trace. */
 export type SpeakFn = (text: string, signal?: AbortSignal) => Promise<{ wav: Buffer; waitMs?: number; computeMs?: number; early?: boolean } | null>;
 
-export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn; sourcesRoot?: string | null }) {
+/** A dialogue turn's spoken cues after the first `after` (bridge/cues.ts), waiting for one. */
+export type CuesFn = (jobId: string, after: number, signal: AbortSignal) => Promise<{ cues: string[]; done: boolean }>;
+
+/**
+ * `local`: this server on 127.0.0.1, which a page on this Mac can reach without the tunnel's round
+ * trip (src/lib/voice.ts); `id` tells this bridge from any other that answers on the port.
+ */
+export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn; warm?: () => void; cues?: CuesFn; sourcesRoot?: string | null; local?: { port: number; id: string } }) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const origin = req.headers.origin;
     const cors: Record<string, string> = origin && o.origins.includes(origin)
@@ -281,12 +288,14 @@ export function lecternHandler(store: LibraryStore, o: { key: string; origins: s
     };
     try {
       if (req.method === "OPTIONS") {
-        res.writeHead(204, cors);
+        // A public page asking for 127.0.0.1 (Private Network Access) needs the extra yes.
+        const pna = cors["access-control-allow-origin"] && req.headers["access-control-request-private-network"] === "true";
+        res.writeHead(204, pna ? { ...cors, "access-control-allow-private-network": "true" } : cors);
         return res.end();
       }
       const url = new URL(req.url ?? "/", "http://x");
       const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-      if (url.pathname === "/health") return json(200, { ok: true });
+      if (url.pathname === "/health") return json(200, { ok: true, ...(o.local ? { id: o.local.id } : {}) });
       const bearer = req.headers.authorization?.match(/^Bearer\s+(\S+)$/i)?.[1] ?? null;
       if (!verifyTicket(url.searchParams.get("k") ?? bearer, o.key)) return json(401, { error: "missing or expired ticket" });
 
@@ -323,6 +332,24 @@ export function lecternHandler(store: LibraryStore, o: { key: string; origins: s
         }
         if (parts[1] === "examples" && parts.length === 3) return json(200, store.examples(parts[2]));
         if (parts[1] === "search" && parts.length === 2) return json(200, store.search(url.searchParams.get("q") ?? ""));
+        // Dialogue heard you start talking (src/lib/voice.ts warmSpeech): get ready for the turn coming.
+        if (parts[1] === "warm" && parts.length === 2) {
+          o.warm?.();
+          return json(200, { ok: true, ...(o.local ? { local: o.local } : {}) });
+        }
+        if (parts[1] === "cues" && parts.length === 2) {
+          const job = url.searchParams.get("job") ?? "";
+          const after = Math.max(0, Number(url.searchParams.get("after")) || 0);
+          if (!/^[\w-]{1,80}$/.test(job)) return json(400, { error: "which job?" });
+          if (!o.cues) return json(200, { cues: [], done: true });
+          const abort = new AbortController();
+          res.on("close", () => abort.abort());
+          o.cues(job, after, abort.signal).then(
+            (r) => !res.headersSent && !res.destroyed && json(200, r),
+            (e: Error) => !res.headersSent && !res.destroyed && json(500, { error: e.message }),
+          );
+          return;
+        }
         if (parts[1] === "speak" && parts.length === 2) {
           const text = (url.searchParams.get("text") ?? "").trim().slice(0, 2000);
           if (!text) return json(400, { error: "nothing to say" });
@@ -474,11 +501,11 @@ export function runTunnel(o: {
  * Starts the library server and its tunnel. `report` is called with each new public address (null when it goes
  * away); the bridge sends it to padSync. Returns a stop function.
  */
-export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void; speak?: SpeakFn; sourcesRoot?: string | null }) {
+export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void; speak?: SpeakFn; warm?: () => void; cues?: CuesFn; sourcesRoot?: string | null }) {
   const store = new LibraryStore(o.cfg.library ?? defaultLibrary());
   const port = o.cfg.port ?? LECTERN_PORT;
   const origins = [o.server, "http://localhost:3000"];
-  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins, speak: o.speak, sourcesRoot: o.sourcesRoot }));
+  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins, speak: o.speak, warm: o.warm, cues: o.cues, sourcesRoot: o.sourcesRoot, local: { port, id: randomBytes(9).toString("base64url") } }));
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => resolve());

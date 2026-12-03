@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { ChatAgent, ChatOptions, Turn } from "@/lib/chat-types";
+import type { CatalogAccount, ChatAgent, ChatOptions, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";
 import { hasNewOutput, queuedAfterPrevious } from "@/lib/chat-ui";
 import { turnCost, type Price } from "@/lib/chat-cost";
@@ -24,6 +24,8 @@ export function Conversation(p: {
   fork(turn: Turn, question: string): Promise<void>;
   modelLabel(s: { agent: ChatAgent; options: ChatOptions }): string;
   priceOf(s: { agent: ChatAgent; options: ChatOptions }): Price | null;
+  /** The Mac's logins, to name sub-agents' models. */
+  accounts: CatalogAccount[];
   /** Fills the composer from an empty-state suggestion. */
   suggest(text: string): void;
   /** The empty chat's line and suggestions, when not the notebook's. */
@@ -94,6 +96,7 @@ export function Conversation(p: {
                 queued={queuedAfterPrevious(t, p.turns)}
                 last={i === p.turns.length - 1}
                 modelLabel={p.modelLabel(t)}
+                accounts={p.accounts}
                 cost={turnCost(p.turns, i, p.priceOf(t))}
               />
             ))}

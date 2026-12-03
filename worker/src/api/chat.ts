@@ -5,7 +5,7 @@ import { MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, type UploadSpec } from "../../../src
 import type { SqlValue } from "../core";
 import {
   ACTIVE, ACTIVE_SQL, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
-  traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
+  subtasksOf, traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
 } from "./jobs";
 import { error, json, type Area, type RoomContext } from "./types";
 
@@ -125,6 +125,7 @@ function getTurns(room: RoomContext, threadId: string, since?: number, from = ""
        and (? is null or updated_at > ? or status in ('uploading', 'queued', 'running')) order by turn`,
     threadId, jobId ?? null, jobId ?? null, since ?? null, since ?? null,
   ).toArray();
+  const subtasks = subtasksOf(room, rows.map((r) => r.id));
   return rows.map((r) => {
     const running = r.status === "running";
     const outputOffset = running ? Math.min(cpLength(r.output), offsets[r.turn!] ?? 0) : 0;
@@ -148,6 +149,7 @@ function getTurns(room: RoomContext, threadId: string, since?: number, from = ""
       updatedAt: iso(r.updated_at)!,
       finishedAt: iso(r.finished_at),
       resultFiles: parse<JobFile[]>(r.result_files, []).map((f) => ({ path: f.path, mime: f.mime, size: cpLength(f.text ?? f.base64 ?? "") })),
+      ...(subtasks.has(r.id) ? { subtasks: subtasks.get(r.id) } : {}),
     };
   });
 }
@@ -312,6 +314,22 @@ export const chat: Area = {
     },
     createTurn(room: RoomContext, a: { id: string; input: TurnInput; receivedAt: number }) {
       return createTurn(room, a.id, a.input, undefined, a.receivedAt);
+    },
+    /**
+     * Background sub-agents' answers, handed back to the lead that started them as a new turn of
+     * its chat (bridge/harness.ts), with the same model. Only for a chat turn the device claimed.
+     */
+    followUp(room: RoomContext, a: { jobId: string; deviceId: string; results: string; count: number }): Turn | null {
+      const r = room.sql.exec<JobRow>("select * from jobs where id = ? and claimed_by = ? and kind = 'chat' and thread_id is not null", a.jobId, a.deviceId).toArray()[0];
+      if (!r) return null;
+      const options = { ...parse<JobOptions>(r.options, {}), followup: true };
+      delete options.dialogue;
+      return createTurn(room, r.thread_id!, {
+        question: a.count === 1 ? "The background sub-agent finished: its answer is attached." : `The ${a.count} background sub-agents finished: their answers are attached.`,
+        files: [{ path: "subagent-results.md", mime: "text/markdown", text: a.results }],
+        uploads: [],
+        options,
+      });
     },
     /** Runs the last turn again as a new turn; null unless `turn` is the last. */
     regenerate(room: RoomContext, a: { id: string; turn: number }): Turn | null {

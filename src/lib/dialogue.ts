@@ -1,5 +1,6 @@
 import { db, deviceId } from "./db";
 import { putEntities } from "./store";
+import { sendRoomFrame, type RoomFrame } from "./sync-socket";
 import type { DeviceKind, Entity } from "./types";
 
 // Dialogue mode: a spoken conversation with the AI about the section you're on, while you keep
@@ -8,7 +9,9 @@ import type { DeviceKind, Entity } from "./types";
 // Mac's chat), and every device sees it through synced presence rows (like chat-handoff.ts):
 // - `dialogue-on-<notebook>`: whether dialogue mode is on for the notebook (whoever last toggled).
 // - `dialogue-status-<device>`: what that device is doing (listening, thinking, speaking) and the
-//   caption it is speaking, so the other devices can show subtitles and the circle's state.
+//   caption it is speaking, so the other devices can show subtitles and the circle's state. The
+//   same status also goes straight to the other devices as a room frame ({t: "dialogue"}), since
+//   the row takes a sync to get there; the row is for a device that looks later.
 // The device whose mic is on runs the conversation (chat/useDialogue.ts): its chat sends each
 // thing you say as a voice message, which the Mac bridge transcribes, and speaks the reply.
 
@@ -28,6 +31,12 @@ export interface DialogueControlData {
   interrupt?: number;
 }
 
+/** When a caption is said: its voice starts at `startAt` (the sync room's clock, serverNow) and lasts `durationMs`. */
+export interface CaptionVoice {
+  startAt: number;
+  durationMs: number;
+}
+
 export interface DialogueStatusData {
   deviceKind: "dialogue";
   device: string;
@@ -35,6 +44,10 @@ export interface DialogueStatusData {
   /** What is being said now: the reply's sentence, or what you said ("You: …"). */
   caption: string;
   at: number;
+  /** The caption's voice, for karaoke subtitles (each word lights up as it is said). */
+  voice?: CaptionVoice;
+  /** Its voice is still on the way: the words show unlit until `voice` says when they are said. */
+  pending?: boolean;
 }
 
 export type DialogueControl = Entity<"presence", DialogueControlData>;
@@ -47,17 +60,65 @@ export async function setDialogueOn(notebookId: string, on: boolean, interrupt?:
   await putEntities([{ id, kind: "presence", notebookId, parentId: "", data, hlc: prev?.hlc ?? "", deleted: 0, dirty: 1 }]);
 }
 
+export const DIALOGUE_FRAME = "dialogue";
+
 let lastStatus = "";
-/** Publishes this device's dialogue state; repeats of the same state are skipped. */
-export async function publishDialogueStatus(notebookId: string, phase: DialoguePhase, caption = "") {
-  const key = `${notebookId}|${phase}|${caption}`;
+/**
+ * Publishes this device's dialogue state, to the other devices at once (a room frame) and in its
+ * synced row; repeats of the same state are skipped. `voice`: the caption's timing, or "pending"
+ * while its voice is on the way.
+ */
+export async function publishDialogueStatus(notebookId: string, phase: DialoguePhase, caption = "", voice?: CaptionVoice | "pending" | null) {
+  const key = JSON.stringify([notebookId, phase, caption, voice ?? null]);
   if (key === lastStatus) return;
   lastStatus = key;
   const id = DIALOGUE_STATUS_PREFIX + deviceId();
+  const data: DialogueStatusData = {
+    deviceKind: "dialogue", device: deviceId(), phase, caption: caption.slice(0, 2000), at: Date.now(),
+    ...(voice === "pending" ? { pending: true } : voice ? { voice } : {}),
+  };
+  sendRoomFrame({ t: DIALOGUE_FRAME, notebookId, ...data });
   const prev = await db.entities.get(id);
-  const data: DialogueStatusData = { deviceKind: "dialogue", device: deviceId(), phase, caption: caption.slice(0, 600), at: Date.now() };
   await putEntities([{ id, kind: "presence", notebookId, parentId: "", data, hlc: prev?.hlc ?? "", deleted: 0, dirty: 1 }]);
 }
+
+/** A dialogue status that came as a room frame for this notebook, or null. */
+export function dialogueFrame(f: RoomFrame, notebookId: string): DialogueStatusData | null {
+  if (f.t !== DIALOGUE_FRAME || f.notebookId !== notebookId || typeof f.phase !== "string" || typeof f.caption !== "string" || typeof f.at !== "number") return null;
+  const data = { ...f } as Partial<RoomFrame>;
+  delete data.t;
+  delete data.notebookId;
+  return data as unknown as DialogueStatusData;
+}
+
+/**
+ * The status to show: the freshest of the synced rows' (latestDialogueStatus) and the last frame
+ * (which gets here first, the row catching up with it a sync later). A device that went "off" shows none.
+ */
+export function freshestDialogueStatus(row: DialogueStatusData | null, frame: DialogueStatusData | null, now = Date.now()): DialogueStatusData | null {
+  if (!frame || now - frame.at >= STATUS_STALE_MS || (row && row.at >= frame.at)) return row;
+  return frame.phase === "off" ? (row && row.device !== frame.device ? row : null) : frame;
+}
+
+/**
+ * When each word of a caption is said, as a fraction of its voice (0 to 1): the voice gives no
+ * word times, so by length, with the pauses a comma or a full stop makes. The iPad's subtitles
+ * (NotebookViewController.swift DialogueSubtitleView) do the same.
+ */
+export function wordStarts(text: string): { word: string; at: number }[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const weight = (w: string) => w.replace(/[^\p{L}\p{N}]/gu, "").length + 2 + (/[.!?]["')\]]*$/.test(w) ? 7 : /[,;:\u2014\u2013]["')\]]*$/.test(w) ? 4 : 0);
+  const total = words.reduce((n, w) => n + weight(w), 0) || 1;
+  let sum = 0;
+  return words.map((word) => {
+    const at = sum / total;
+    sum += weight(word);
+    return { word, at };
+  });
+}
+
+/** How far through its voice a caption is now (0 to 1); `now` on the sync room's clock. */
+export const captionProgress = (voice: CaptionVoice, now: number) => Math.min(1, Math.max(0, (now - voice.startAt) / Math.max(1, voice.durationMs)));
 
 const isControl = (e: Entity, notebookId: string): e is DialogueControl => e.id === DIALOGUE_ON_PREFIX + notebookId && !e.deleted;
 
@@ -175,3 +236,38 @@ export class Vad {
 // Speaking the reply: shared with the Mac bridge, which voices each sentence ahead of the device.
 
 export { FIRST_CLAUSE_MIN, nextSentences, speakable } from "../../bridge/speech-text";
+
+// ---------------------------------------------------------------------------------------------
+// Spoken cues: something said at once while the reply takes its time (docs/dialogue-latency.md).
+// Recorded in the Mac's voice when dialogue starts (VoiceStream.keep), so they play instantly.
+
+/** "think": the reply is slow to come; the rest are what the agent is doing (bridge/cues.ts). */
+export type Cue = "think" | "search" | "look" | "consult" | "work";
+
+export const CUE_LINES: Record<Cue, string[]> = {
+  think: ["Hmm, let me think.", "Okay, one moment.", "Let me think about that."],
+  search: ["Let me search the web for that.", "I'll look that up."],
+  look: ["Let me look at your page."],
+  consult: ["Let me check with another model."],
+  work: ["One moment, I'm working on it."],
+};
+
+export const isCue = (c: string): c is Cue => Object.hasOwn(CUE_LINES, c);
+
+/** Every cue line, to record ahead. */
+export const allCueLines = () => Object.values(CUE_LINES).flat();
+
+/** The `n`th line for a cue, so the same words don't come every time. */
+export const cueLine = (cue: Cue, n: number) => CUE_LINES[cue][n % CUE_LINES[cue].length];
+
+/**
+ * When a silent reply gets the thinking cue: a while after you stopped talking, and after your
+ * words were heard (a turn with none ends in an error, not a cue), so a quick reply never waits
+ * behind one. Epoch ms; `heardAt` undefined until the transcript is back.
+ */
+export function thinkCueAt(speechEnd: number, heardAt: number | undefined): number | null {
+  if (heardAt === undefined) return null;
+  return Math.max(speechEnd + THINK_CUE_AFTER_SPEECH_MS, heardAt + THINK_CUE_AFTER_HEARD_MS);
+}
+export const THINK_CUE_AFTER_SPEECH_MS = 3500;
+export const THINK_CUE_AFTER_HEARD_MS = 2000;

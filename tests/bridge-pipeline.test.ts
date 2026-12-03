@@ -8,7 +8,7 @@ import { htmlToText, nextLink, pullCanvas, safeName } from "../bridge/canvas";
 import { explain, pullPanopto } from "../bridge/panopto";
 import { exportRecording } from "../bridge/lectern-export";
 import { renderReference, type PageUnit } from "../bridge/pages";
-import { checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
+import { CONCEPTS_RECIPE, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // The source pipeline on the Mac (bridge/pipeline.ts, pages.ts, calendar.ts, canvas.ts), with a
 // fake agent: the AI picks passages, code checks they are in the file and lays out the pages.
@@ -163,8 +163,10 @@ describe("runPipeline", () => {
   };
 
   let calls: string[];
-  const agent: AgentTask = async ({ files, outFile, label }) => {
+  let recipes: Record<string, string | undefined>;
+  const agent: AgentTask = async ({ files, outFile, label, recipe }) => {
     calls.push(label);
+    recipes[label] = recipe;
     if (outFile === "commentary.json") return { "C5.1": "The notes and Epp agree; Epp says 'if and only if'.", C99: "dropped" };
     if (outFile === "concepts.json") return { concepts: [...TREE, { id: "C5.3", label: "Equivalence classes", parent: "C5" }], weeks: [{ n: 5, label: "Relations" }] };
     const key = Object.keys(answers).find((k) => files["source.txt"].includes(k));
@@ -181,12 +183,15 @@ describe("runPipeline", () => {
       await writeFile(join(course, path), text);
     }
     calls = [];
+    recipes = {};
   });
 
   it("proposes a concept tree from the admin files, keeping what was approved", async () => {
     const r = await runPipeline(request({ step: "concepts" }), { root, agent, extract, progress: () => {} });
     expect(r.proposal?.added).toEqual(["C5.3"]);
     expect(calls).toEqual(["concepts"]);
+    // The tree gets an independent check by a sub-agent when the setting allows one (docs/harness.md).
+    expect(recipes.concepts).toBe(CONCEPTS_RECIPE);
   });
 
   it("breaks the sources down, renders the week and updates the calendar", async () => {

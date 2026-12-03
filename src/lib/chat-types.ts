@@ -17,6 +17,8 @@ export interface ChatOptions {
   account?: string;
   /** A turn of dialogue mode (src/lib/dialogue.ts): spoken question, reply read aloud. */
   dialogue?: boolean;
+  /** A turn the Mac added: background sub-agents' answers, handed back to the lead (docs/harness.md). */
+  followup?: boolean;
 }
 
 /** A model one of the Mac's logins can run (bridge/catalog.ts sends these). */
@@ -111,6 +113,31 @@ export interface ThreadSummary {
   forkedFrom: { threadId: string; turn: number } | null;
 }
 
+export type SubtaskStatus = "queued" | "running" | "done" | "error" | "cancelled";
+
+/** A sub-agent the lead model called on during a turn (bridge/harness.ts), shown as a card under the reply. */
+export interface Subtask {
+  id: string;
+  title: string;
+  agent: ChatAgent;
+  account: string;
+  model: string;
+  effort?: string;
+  status: SubtaskStatus;
+  /** It keeps working after the lead's reply; its answer comes back as a new turn. */
+  background?: boolean;
+  /** The last of what it has written, while it runs. */
+  progress?: string;
+  /** Its answer, shortened for the card. */
+  output?: string;
+  error?: string;
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+  /** The student asked to stop it; the Mac hasn't yet. */
+  cancelRequested?: boolean;
+}
+
 export interface Turn {
   jobId: string;
   turn: number;
@@ -133,6 +160,8 @@ export interface Turn {
   updatedAt: string;
   finishedAt: string | null;
   resultFiles: FileInfo[];
+  /** Sub-agents the lead called on (docs/harness.md). */
+  subtasks?: Subtask[];
 }
 
 export interface ThreadListResponse {

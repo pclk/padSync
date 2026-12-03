@@ -18,6 +18,7 @@ import { parseImport, parseSnapshot, parseSync, SyncStore, type Broadcast, type 
 //   room → bridge  {t: "jobs"}                  a job was queued (worker/src/api/jobs.ts wakeBridge)
 //   client → room  {t: "ink", ...}              a stroke still being drawn; passed to the other devices
 //   client → room  {t: "view", ...}             where the iPad is scrolled to, while it scrolls; passed on too
+//   client → room  {t: "dialogue", ...}         dialogue mode's status and subtitle (src/lib/dialogue.ts); passed on too
 //                                               as is and never stored (src/lib/live-ink.ts)
 // "ping" is answered "pong" by the runtime without waking the room. Device sockets (/ws) and the Mac
 // bridge's (/bridge) are told apart by their hibernation tags; a bridge socket can't sync.
@@ -154,7 +155,7 @@ export class SyncRoom extends DurableObject<Env> {
     if (typeof message !== "string" || this.ctx.getTags(ws).includes(BRIDGE)) return;
     let msg: { t?: unknown; id?: unknown; body?: unknown };
     try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
-    if (msg.t === "ink" || msg.t === "view") {
+    if (msg.t === "ink" || msg.t === "view" || msg.t === "dialogue") {
       if (message.length <= MAX_INK_FRAME) this.relay(message, ws);
       return;
     }

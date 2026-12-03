@@ -41,8 +41,8 @@ import { DEFAULT_RAIL, normalizeRail, railFloats, railThickness, type RailLayout
 import { Icon } from "./Icons";
 import { viewFromRects } from "@/lib/section-span";
 import { besidePage, encodeImage } from "@/lib/page-images";
-import { dialogueOn, latestDialogueStatus, pressDialogue } from "@/lib/dialogue";
-import { DialogueSubtitles } from "./DialogueSubtitles";
+import { dialogueOn, freshestDialogueStatus, latestDialogueStatus, pressDialogue } from "@/lib/dialogue";
+import { DialogueSubtitles, useDialogueFrame } from "./DialogueSubtitles";
 import { htmlPx } from "./SectionContent";
 import { cropPng } from "@/lib/ask-bundle";
 import type { LassoAction } from "@/lib/lasso-settings";
@@ -973,7 +973,8 @@ function Editor({ notebookId, navigate, undoMove }: {
 
   const presences = useLiveQuery(() => db.entities.where("kind").equals("presence").toArray(), []) as PresenceEntity[] | undefined;
   // Dialogue mode (src/lib/dialogue.ts): on or off for the notebook, and what the listening device is doing.
-  const dialogueStatus = latestDialogueStatus(presences ?? [], notebookId);
+  const dialogueFrameStatus = useDialogueFrame(notebookId);
+  const dialogueStatus = freshestDialogueStatus(latestDialogueStatus(presences ?? [], notebookId), dialogueFrameStatus);
   const dialogueIsOn = dialogueOn(presences ?? [], notebookId);
   const dialoguePhase = dialogueStatus?.phase ?? (dialogueIsOn ? "listening" : "off");
   const dialogue = useMemo(

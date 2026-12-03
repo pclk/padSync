@@ -434,3 +434,62 @@ describe("applyTurnDelta", () => {
     expect(applyTurnDelta([turn], d({ jobId: "other" }))).toBeNull();
   });
 });
+
+describe("sub-agents (docs/harness.md)", () => {
+  const card = (id: string, o: Record<string, unknown> = {}) => ({ id, title: `check ${id}`, agent: "codex", account: "codex_personal", model: "gpt-6.2", effort: "high", status: "running", createdAt: 1, ...o });
+  const save = (jobId: string, subtasks: unknown[], b = mac) => call(t, "POST", `/api/bridge/jobs/${jobId}/subtasks`, { subtasks }, { bearer: b.token });
+
+  it("a claimed chat turn carries the sub-agent setting and the chat's hidden models", async () => {
+    const th = await newThread();
+    await send(th.id);
+    expect((await claim()).subagents).toEqual({ pref: null, disabled: {} });
+    const pref = { enabled: true, models: { codex_personal: { "gpt-6.2": { min: "medium", max: "high" } } }, maxRunning: 2 };
+    expect((await call(t, "PUT", "/api/prefs", { key: "ai.subagents", value: pref })).status).toBe(200);
+    expect((await call(t, "PUT", "/api/prefs", { key: "ai.subagents", value: { ...pref, maxRunning: 9 } })).status).toBe(400);
+    await send(th.id, { question: "again" });
+    await update((await turns(th.id))[0].jobId, { status: "done", output: "a" });
+    expect((await claim()).subagents).toEqual({ pref, disabled: {} });
+  });
+
+  it("shows the bridge's cards on the turn, even after it finished, and relays a cancel", async () => {
+    const th = await newThread();
+    await send(th.id);
+    const job = await claim();
+    expect((await save(job.id, [card("t1"), card("t2", { background: true })])).body).toEqual({ ok: true, cancel: [] });
+    expect((await turns(th.id))[0].subtasks.map((s: Json) => s.id)).toEqual(["t1", "t2"]);
+    // Another device's bridge, or a malformed card, is refused.
+    expect((await save(job.id, [card("t3")], other)).status).toBe(409);
+    expect((await save(job.id, [card("x1")])).status).toBe(400);
+    await update(job.id, { status: "done", output: "answer" });
+    const done = (await turns(th.id))[0];
+    // A card changing after the reply is still fetched by devices that saw the finished turn.
+    t.setNow(Date.now() + 5000);
+    await save(job.id, [card("t2", { background: true, progress: "halfway" })]);
+    const later = await turns(th.id, `?since=${encodeURIComponent(done.updatedAt)}`);
+    expect(later.map((x: Json) => x.subtasks?.find((s: Json) => s.id === "t2")?.progress)).toEqual(["halfway"]);
+    // The student stops t2; the bridge hears it with its next update. A finished one can't be stopped.
+    expect((await call(t, "POST", `/api/jobs/${job.id}/subtasks/t2/cancel`)).body).toEqual({ ok: true });
+    expect((await turns(th.id))[0].subtasks[1]).toMatchObject({ id: "t2", cancelRequested: true });
+    await save(job.id, [card("t1", { status: "done", output: "fine" })]);
+    expect((await save(job.id, [])).body.cancel).toEqual(["t2"]);
+    expect((await call(t, "POST", `/api/jobs/${job.id}/subtasks/t1/cancel`)).status).toBe(409);
+    expect((await call(t, "POST", `/api/jobs/${job.id}/subtasks/t9/cancel`)).status).toBe(404);
+    await save(job.id, [card("t2", { status: "cancelled" })]);
+    expect((await save(job.id, [])).body.cancel).toEqual([]);
+  });
+
+  it("hands background answers back to the lead as a new turn with the same model", async () => {
+    const th = await newThread({ agent: "codex" });
+    await send(th.id, { options: { model: "gpt-6.2", effort: "high", dialogue: true } });
+    const job = await claim();
+    await update(job.id, { status: "done", output: "first" });
+    const r = await call(t, "POST", `/api/bridge/jobs/${job.id}/followup`, { results: "# Answers\nt1 says yes", subtasks: ["t1"] }, { bearer: mac.token });
+    expect(r.body).toEqual({ ok: true, turn: 2 });
+    const next = await claim();
+    expect(next).toMatchObject({ agent: "codex", question: "The background sub-agent finished: its answer is attached.", options: { model: "gpt-6.2", effort: "high", followup: true } });
+    expect(next.options.dialogue).toBeUndefined();
+    expect(next.files).toEqual([expect.objectContaining({ path: "subagent-results.md", text: "# Answers\nt1 says yes" })]);
+    // Only the device that ran the lead's turn.
+    expect((await call(t, "POST", `/api/bridge/jobs/${job.id}/followup`, { results: "x", subtasks: [] }, { bearer: other.token })).status).toBe(409);
+  });
+});

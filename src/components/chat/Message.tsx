@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Turn } from "@/lib/chat-types";
+import type { CatalogAccount, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";
 import { editNeedsFork } from "@/lib/chat-ui";
 import { formatUsd, type turnCost } from "@/lib/chat-cost";
@@ -9,6 +9,7 @@ import { renderChatMarkdown, renderMarkdown } from "@/lib/markdown";
 import { WIDGET_HEIGHT, WIDGET_MAX_HEIGHT, WIDGET_THEME } from "@/lib/widget";
 import { ReturnedFiles } from "@/components/ReturnedFiles";
 import { LatencyTrace, useIsMac } from "./LatencyTrace";
+import { SubagentCards } from "./Subagents";
 import { Icon, type IconName } from "../Icons";
 
 function Action({ icon, label, onClick, done }: { icon: IconName; label: string; onClick(): void; done?: boolean }) {
@@ -85,6 +86,7 @@ export function Message({
   fork,
   queued,
   modelLabel,
+  accounts,
   cost,
 }: {
   turn: Turn;
@@ -96,6 +98,7 @@ export function Message({
   fork(turn: Turn, question: string): Promise<void>;
   queued: boolean;
   modelLabel: string;
+  accounts: CatalogAccount[];
   /** What this turn would cost on the API; null when the model has no known price. */
   cost: ReturnType<typeof turnCost>;
 }) {
@@ -228,99 +231,105 @@ export function Message({
     );
   return (
     <article className="space-y-3">
-      {/* You */}
-      <div className="group/user flex flex-col items-end gap-1">
-        {(t.attachments.length > 0 || t.context) && (
-          <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
-            {t.context && t.context.scope !== "none" && (
-              <details className="text-xs">
-                <summary
-                  title={sectionNames}
-                  className="flex cursor-pointer list-none items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-500 hover:bg-slate-50"
-                >
-                  <Icon name="layers" /> {t.context.label}
-                </summary>
-                <p className="mt-1 max-w-xs rounded-lg bg-slate-50 p-2 text-slate-600">
-                  {t.context.scope} · {sectionNames || "no sections"} · {t.context.bytes.toLocaleString()} bytes · ~{t.context.tokens.toLocaleString()} tokens
-                  {cost && ` · ~${formatUsd(cost.input)} input on the API`}
-                </p>
-              </details>
-            )}
-            {t.attachments.map((a) => (
-              <span key={a.path} className="flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-500">
-                {VOICE_PATH_RE.test(a.path) ? (
-                  <>
-                    <Icon name="mic" /> Voice message
-                  </>
-                ) : (
-                  <>
-                    <Icon name="paperclip" /> {a.path}
-                  </>
-                )}
-              </span>
-            ))}
-          </div>
-        )}
-        {editing ? (
-          <div className="w-full max-w-[85%] space-y-2 rounded-3xl bg-slate-100 p-3">
-            <textarea
-              aria-label="Edit message"
-              autoFocus
-              className="field min-h-24 resize-y"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setEditing(false);
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  if (question.trim()) void save();
-                }
-              }}
-            />
-            {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
-            <div className="flex justify-end gap-2">
-              {conflict && (
-                <button className="btn btn-secondary btn-sm" disabled={saving} onClick={() => void startFork()}>
-                  Start a fork with this draft
-                </button>
+      {/* You, or the Mac handing background sub-agents' answers back to the lead */}
+      {t.options.followup ? (
+        <p className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
+          <Icon name="layers" /> {t.question}
+        </p>
+      ) : (
+        <div className="group/user flex flex-col items-end gap-1">
+          {(t.attachments.length > 0 || t.context) && (
+            <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
+              {t.context && t.context.scope !== "none" && (
+                <details className="text-xs">
+                  <summary
+                    title={sectionNames}
+                    className="flex cursor-pointer list-none items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-500 hover:bg-slate-50"
+                  >
+                    <Icon name="layers" /> {t.context.label}
+                  </summary>
+                  <p className="mt-1 max-w-xs rounded-lg bg-slate-50 p-2 text-slate-600">
+                    {t.context.scope} · {sectionNames || "no sections"} · {t.context.bytes.toLocaleString()} bytes · ~{t.context.tokens.toLocaleString()} tokens
+                    {cost && ` · ~${formatUsd(cost.input)} input on the API`}
+                  </p>
+                </details>
               )}
-              <button className="btn btn-ghost btn-sm" disabled={saving} onClick={() => setEditing(false)}>
-                Cancel
-              </button>
-              <button className="btn btn-primary btn-sm" disabled={saving || !question.trim()} onClick={() => void save()}>
-                Send
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div
-            className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-[15px] leading-6 text-slate-900"
-            onClick={() => {
-              if (window.matchMedia("(hover: none)").matches && !window.getSelection()?.toString()) setRevealed(!revealed);
-            }}
-          >
-            {t.question ||
-              (voice && (
-                <span className="flex items-center gap-2 text-slate-500">
-                  <Icon name="mic" className={active ? "animate-pulse motion-reduce:animate-none" : ""} />
-                  {active ? "Transcribing your voice message…" : "Voice message (not transcribed)"}
+              {t.attachments.map((a) => (
+                <span key={a.path} className="flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-500">
+                  {VOICE_PATH_RE.test(a.path) ? (
+                    <>
+                      <Icon name="mic" /> Voice message
+                    </>
+                  ) : (
+                    <>
+                      <Icon name="paperclip" /> {a.path}
+                    </>
+                  )}
                 </span>
               ))}
-          </div>
-        )}
-        {!editing && (
-          <div className={`flex items-center gap-0.5 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100 ${revealed ? "" : "opacity-0 pointer-coarse:hidden"}`}>
-            <time className="px-1 text-xs text-slate-400" dateTime={t.createdAt}>
-              {new Date(t.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-            </time>
-            <Action icon="edit" label="Edit and resend" onClick={() => {
-              setQuestion(t.question);
-              setEditing(true);
-            }} />
-            <Action icon="copy" label="Copy message" done={copiedQ} onClick={() => copyQ(t.question)} />
-          </div>
-        )}
-      </div>
+            </div>
+          )}
+          {editing ? (
+            <div className="w-full max-w-[85%] space-y-2 rounded-3xl bg-slate-100 p-3">
+              <textarea
+                aria-label="Edit message"
+                autoFocus
+                className="field min-h-24 resize-y"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setEditing(false);
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    if (question.trim()) void save();
+                  }
+                }}
+              />
+              {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+              <div className="flex justify-end gap-2">
+                {conflict && (
+                  <button className="btn btn-secondary btn-sm" disabled={saving} onClick={() => void startFork()}>
+                    Start a fork with this draft
+                  </button>
+                )}
+                <button className="btn btn-ghost btn-sm" disabled={saving} onClick={() => setEditing(false)}>
+                  Cancel
+                </button>
+                <button className="btn btn-primary btn-sm" disabled={saving || !question.trim()} onClick={() => void save()}>
+                  Send
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-[15px] leading-6 text-slate-900"
+              onClick={() => {
+                if (window.matchMedia("(hover: none)").matches && !window.getSelection()?.toString()) setRevealed(!revealed);
+              }}
+            >
+              {t.question ||
+                (voice && (
+                  <span className="flex items-center gap-2 text-slate-500">
+                    <Icon name="mic" className={active ? "animate-pulse motion-reduce:animate-none" : ""} />
+                    {active ? "Transcribing your voice message…" : "Voice message (not transcribed)"}
+                  </span>
+                ))}
+            </div>
+          )}
+          {!editing && (
+            <div className={`flex items-center gap-0.5 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100 ${revealed ? "" : "opacity-0 pointer-coarse:hidden"}`}>
+              <time className="px-1 text-xs text-slate-400" dateTime={t.createdAt}>
+                {new Date(t.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+              </time>
+              <Action icon="edit" label="Edit and resend" onClick={() => {
+                setQuestion(t.question);
+                setEditing(true);
+              }} />
+              <Action icon="copy" label="Copy message" done={copiedQ} onClick={() => copyQ(t.question)} />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Assistant */}
       <div className="group/reply flex gap-3">
@@ -354,6 +363,7 @@ export function Message({
             />
           )}
           {t.status === "running" && t.output && <span className="chat-caret" aria-hidden="true" />}
+          {!!t.subtasks?.length && <SubagentCards jobId={t.jobId} subtasks={t.subtasks} accounts={accounts} />}
           {t.error && (
             <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
               <Icon name="alert" className="mt-0.5 shrink-0" />

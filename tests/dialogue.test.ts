@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "mac" }));
 vi.mock("@/lib/store", () => ({ putEntities: vi.fn() }));
-const { Vad, VAD_DEFAULTS, defaultDialogueAudio, dialogueOn, latestDialogueStatus, nextSentences, speakable } = await import("@/lib/dialogue");
+const { Vad, VAD_DEFAULTS, THINK_CUE_AFTER_HEARD_MS, THINK_CUE_AFTER_SPEECH_MS, captionProgress, cueLine, isCue, thinkCueAt, defaultDialogueAudio, dialogueFrame, dialogueOn, freshestDialogueStatus, latestDialogueStatus, nextSentences, speakable, wordStarts } = await import("@/lib/dialogue");
 
 /** Feeds `ms` of one level, a frame every 20 ms; returns the events. */
 function feed(vad: InstanceType<typeof Vad>, level: number, ms: number, t0: { t: number }) {
@@ -163,5 +163,65 @@ describe("the vocabulary hint for Whisper", () => {
     expect(hint).not.toMatch(/ignoredcode|between|forall/);
     expect(vocabularyHint([{ path: "notebook.md", mime: "text/markdown", text: md }], 30).length).toBeLessThanOrEqual(30);
     expect(vocabularyHint([])).toBe("");
+  });
+});
+
+describe("karaoke subtitles", () => {
+  it("times each word by its length, with pauses after commas and full stops", () => {
+    const w = wordStarts("Yes, that works. Now  try three.");
+    expect(w.map((x) => x.word)).toEqual(["Yes,", "that", "works.", "Now", "try", "three."]);
+    expect(w[0].at).toBe(0);
+    for (let i = 1; i < w.length; i++) expect(w[i].at).toBeGreaterThan(w[i - 1].at);
+    // "Yes," weighs 3 letters + 2 + a comma's 4; "that" 4 + 2; "works." 5 + 2 + a full stop's 7; 53 in all.
+    expect(w[1].at).toBeCloseTo(9 / 53);
+    expect(w[3].at).toBeCloseTo(29 / 53);
+    expect(wordStarts("")).toEqual([]);
+  });
+
+  it("follows the voice from its start to its end", () => {
+    const voice = { startAt: 1_000, durationMs: 2_000 };
+    expect(captionProgress(voice, 500)).toBe(0);
+    expect(captionProgress(voice, 2_000)).toBe(0.5);
+    expect(captionProgress(voice, 9_000)).toBe(1);
+  });
+
+  const status = (at: number, phase = "speaking", device = "mac") =>
+    ({ deviceKind: "dialogue" as const, device, phase: phase as "speaking", caption: `said at ${at}`, at });
+
+  it("shows a frame until the synced row catches up with it", () => {
+    const now = 10_000;
+    expect(freshestDialogueStatus(status(1_000), status(2_000), now)?.at).toBe(2_000);
+    expect(freshestDialogueStatus(status(2_000), status(2_000), now)?.at).toBe(2_000);
+    expect(freshestDialogueStatus(status(3_000), status(2_000), now)?.at).toBe(3_000);
+    expect(freshestDialogueStatus(null, status(2_000), now)?.at).toBe(2_000);
+    // A device that stopped shows nothing, unless another one is still in the dialogue.
+    expect(freshestDialogueStatus(status(1_000), status(2_000, "off"), now)).toBeNull();
+    expect(freshestDialogueStatus(status(1_000, "speaking", "ipad"), status(2_000, "off"), now)?.device).toBe("ipad");
+    // An old frame (its device went away) gives way to the rows.
+    expect(freshestDialogueStatus(null, status(1_000), 1_000 + 3 * 60_000)).toBeNull();
+  });
+
+  it("reads a frame for this notebook only", () => {
+    const frame = { t: "dialogue", notebookId: "nb", ...status(5), voice: { startAt: 1, durationMs: 2 } };
+    expect(dialogueFrame(frame, "nb")).toEqual({ ...status(5), voice: { startAt: 1, durationMs: 2 } });
+    expect(dialogueFrame(frame, "other")).toBeNull();
+    expect(dialogueFrame({ t: "view", notebookId: "nb" }, "nb")).toBeNull();
+  });
+});
+
+describe("spoken cues", () => {
+  it("says it's thinking only once your words are back and the reply is slow", () => {
+    expect(thinkCueAt(1_000, undefined)).toBeNull();
+    // Words back quickly: a while after you stopped talking.
+    expect(thinkCueAt(1_000, 2_000)).toBe(1_000 + THINK_CUE_AFTER_SPEECH_MS);
+    // Words back late: still a moment for the reply after them.
+    expect(thinkCueAt(1_000, 4_000)).toBe(4_000 + THINK_CUE_AFTER_HEARD_MS);
+  });
+
+  it("varies the words, and knows the bridge's cues", () => {
+    expect(cueLine("think", 0)).not.toBe(cueLine("think", 1));
+    expect(cueLine("search", 7)).toMatch(/search|look/i);
+    for (const c of ["search", "look", "consult", "work"]) expect(isCue(c)).toBe(true);
+    expect(isCue("constructor")).toBe(false);
   });
 });

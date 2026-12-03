@@ -94,6 +94,9 @@ export const putPref = (key: string, value: unknown) =>
   call<{ prefs: Record<string, unknown>; updatedAt: Record<string, string> }>("/api/prefs", "PUT", { key, value });
 export const cancelTurn = (jobId: string) =>
   call<unknown>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, "POST");
+/** Stops one of a turn's sub-agents (docs/harness.md); the Mac hears it within seconds. */
+export const cancelSubtask = (jobId: string, id: string) =>
+  call<{ ok: true }>(`/api/jobs/${encodeURIComponent(jobId)}/subtasks/${encodeURIComponent(id)}/cancel`, "POST");
 export function mergeTurns(prev: Turn[], incoming: Turn[]): Turn[] {
   const map = new Map(prev.map((t) => [t.turn, t]));
   for (const t of incoming) {

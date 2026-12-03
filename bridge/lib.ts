@@ -7,6 +7,7 @@ import { constants as fsc } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ACCOUNT_RE, type CatalogAccount } from "./catalog.ts";
 import type { LecternConfig } from "./lectern.ts";
 import type { SourcesConfig } from "./sources.ts";
@@ -15,6 +16,9 @@ import type { CanvasConfig } from "./canvas.ts";
 import type { PanoptoConfig } from "./panopto.ts";
 import type { RoomTicket } from "./room.ts";
 import type { AccountUsage } from "./usage.ts";
+import type { SubagentPref } from "./subagent-policy.ts";
+import type { Subtask } from "./harness.ts";
+import { HARNESS_SERVER } from "./harness-tools.ts";
 
 export type Agent = "claude" | "codex" | "antigravity";
 export const AGENTS: Agent[] = ["claude", "codex", "antigravity"];
@@ -36,6 +40,8 @@ export interface JobOptions {
   account?: string;
   /** A turn of dialogue mode: the question was spoken and the answer is read aloud. */
   dialogue?: boolean;
+  /** A chat turn padSync added with background sub-agents' answers (bridge/harness.ts). */
+  followup?: boolean;
 }
 
 /** A file of the job's context bundle (src/lib/context.ts), or one the agent wrote to out/. */
@@ -72,6 +78,8 @@ export interface ClaimedJob {
   files?: JobFile[];
   /** Inputs too large for the claim response; fetch them with fetchUploads. */
   uploads?: UploadSpec[];
+  /** A chat turn's sub-agent setting (bridge/subagent-policy.ts) and the models hidden from the chat. */
+  subagents?: { pref: SubagentPref | null; disabled: Record<string, string[]> };
 }
 
 export interface BridgeConfig {
@@ -105,6 +113,8 @@ export interface BridgeConfig {
    * while padSync is in use. Default 60; 0 turns the probe off (readings then come only from real runs).
    */
   usageProbeMins?: number;
+  /** Sub-agents running at once (bridge/harness.ts): per login (default 2) and on this Mac (default 4). */
+  subagents?: { perAccount?: number; total?: number };
 }
 
 type Env = Record<string, string | undefined>;
@@ -477,6 +487,8 @@ export const DIALOGUE_GUIDE = [
   "This is a spoken dialogue. I am writing on my iPad while I talk; my words come from speech recognition (expect small transcription errors), and your reply will be read aloud to me.",
   "How to reply:",
   "- Speak, don't write: one to four short sentences of plain conversational English. No Markdown, lists, headings, tables, code or LaTeX; say any maths in words.",
+  "- Open with a few words that answer or respond to what I said directly (they are read aloud while you write the rest), not filler like 'Great question'.",
+  "- If you need to search or look something up, just do it: padSync tells me you're searching, so don't announce it.",
   "- Ask before you tell. When I'm learning a concept, make me explain it: ask one question at a time that probes the gap, the 'why', or a word I used without explaining.",
   "- Don't explain the concept in your own words. If I'm stuck, point me to the exact part of the page (the quoted source and its citation) that answers it, or give a small hint.",
   "- When I explain something correctly, say so briefly and specifically, then push one step further or connect it to another concept on the page.",
@@ -542,6 +554,8 @@ export interface AgentUpdate {
   thinkingDelta?: string;
   /** The agent started using a tool, so the answer text before it was a preamble: it moves to thinking. */
   tool?: boolean;
+  /** Which tool, as the CLI names it (WebSearch, web_search, Read…), when it says. */
+  toolName?: string;
   /** The answer is complete; the CLI may still be saving its session before it exits. */
   complete?: boolean;
   /** Authoritative final answer (replaces streamed text). */
@@ -558,14 +572,15 @@ export function parseClaudeLine(line: string): AgentUpdate | null {
     const blocks: { type?: string; text?: string; thinking?: string }[] = ev.message?.content ?? [];
     const text = blocks.filter((c) => c?.type === "text").map((c) => c.text ?? "").join("");
     const thinking = blocks.filter((c) => c?.type === "thinking").map((c) => c.thinking ?? "").join("\n\n");
-    const tool = blocks.some((c) => c?.type === "tool_use");
-    const u: AgentUpdate = { ...(thinking ? { thinking } : {}), ...(text ? { text } : {}), ...(tool ? { tool } : {}) };
+    const used = blocks.find((c) => c?.type === "tool_use") as { name?: unknown } | undefined;
+    const u: AgentUpdate = { ...(thinking ? { thinking } : {}), ...(text ? { text } : {}), ...(used ? { tool: true, ...(typeof used.name === "string" ? { toolName: used.name } : {}) } : {}) };
     return Object.keys(u).length ? u : null;
   }
   if (ev.type === "stream_event") {
     const e = ev.event;
     const d = e?.delta;
-    if (e?.type === "content_block_start" && e.content_block?.type === "tool_use") return { tool: true };
+    if (e?.type === "content_block_start" && (e.content_block?.type === "tool_use" || e.content_block?.type === "server_tool_use"))
+      return { tool: true, ...(typeof e.content_block.name === "string" ? { toolName: e.content_block.name } : {}) };
     if (e?.type !== "content_block_delta") return null;
     if (d?.type === "text_delta" && typeof d.text === "string" && d.text) return { delta: d.text };
     if (d?.type === "thinking_delta" && typeof d.thinking === "string" && d.thinking) return { thinkingDelta: d.thinking };
@@ -593,7 +608,7 @@ export function parseCodexLine(line: string): AgentUpdate | null {
   if (ev.type === "item.completed" && ev.item?.type === "reasoning" && typeof ev.item.text === "string" && ev.item.text) {
     return { thinking: ev.item.text };
   }
-  if ((ev.type === "item.started" || ev.type === "item.completed") && CODEX_TOOL_ITEMS.has(ev.item?.type)) return { tool: true };
+  if ((ev.type === "item.started" || ev.type === "item.completed") && CODEX_TOOL_ITEMS.has(ev.item?.type)) return { tool: true, toolName: ev.item.type };
   // item.completed with item.type "error" is a non-fatal warning (e.g. config notices).
   if (ev.type === "turn.completed") return { complete: true };
   if (ev.type === "turn.failed") return { error: ev.error?.message ?? "Codex turn failed" };
@@ -609,7 +624,7 @@ export function parseAntigravityLine(line: string): AgentUpdate | null {
     const su = ev.step_update as Record<string, unknown>;
     if (typeof su.thinking_delta === "string" && su.thinking_delta) return { thinkingDelta: su.thinking_delta };
     if (typeof su.text_delta === "string" && su.text_delta) return { delta: su.text_delta };
-    if (su.step_type === "tool_use" || su.step_type === "tool_call" || typeof su.tool_name === "string") return { tool: true };
+    if (su.step_type === "tool_use" || su.step_type === "tool_call" || typeof su.tool_name === "string") return { tool: true, ...(typeof su.tool_name === "string" ? { toolName: su.tool_name } : {}) };
     return null;
   }
   if (ev.event === "result" && ev.result && typeof ev.result === "object") {
@@ -649,6 +664,8 @@ export interface AgentCommand {
   inlineImages?: string[];
   /** Flag that passes the prompt as an argument (e.g. "--print" for agy) instead of stdin. */
   promptFlag?: string;
+  /** The prompt goes in as a stream-json message (Claude --input-format stream-json), which it waits for. */
+  streamInput?: boolean;
 }
 
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/;
@@ -659,8 +676,9 @@ const EFFORTS: Record<Agent, string[]> = {
 };
 
 /**
- * A spoken dialogue turn's effort unless the chat sets one: the reply is a few spoken sentences,
- * and every second of thinking is a second of silence before the voice (docs/dialogue-latency.md).
+ * A spoken dialogue turn's effort, over the chat's: the reply is a few spoken sentences, and every
+ * second of thinking is a second of silence before the voice (docs/dialogue-latency.md). A chat
+ * left at medium took 4-11 s to its first words; typed turns in it keep the chat's effort.
  */
 export const DIALOGUE_EFFORT = "low";
 
@@ -669,7 +687,7 @@ export function cleanOptions(agent: Agent, o: JobOptions = {}): JobOptions {
   const effort = (agent === "claude" || agent === "antigravity") && o.effort === "ultra" ? "max" : o.effort;
   return {
     model: typeof o.model === "string" && MODEL_RE.test(o.model) ? o.model : undefined,
-    effort: effort && EFFORTS[agent].includes(effort) ? effort : o.dialogue === true ? DIALOGUE_EFFORT : undefined,
+    effort: o.dialogue === true ? DIALOGUE_EFFORT : effort && EFFORTS[agent].includes(effort) ? effort : undefined,
     webSearch: o.webSearch === true,
     allowEdits: o.allowEdits === true,
     allowCode: o.allowEdits === true && o.allowCode === true,
@@ -695,8 +713,26 @@ export function claudeThinkingSupported(bin = "claude"): boolean {
   return /summarized/.test(`${r.stderr ?? ""}${r.stdout ?? ""}`);
 }
 
-/** `claudeThinking`: pass --thinking-display summarized (see claudeThinkingSupported). */
-export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" | "codexBin" | "antigravityBin"> & { claudeThinking?: boolean }, images: boolean | string[], options?: JobOptions): AgentCommand {
+/** Where a lead model's harness tools are served (bridge/harness.ts): its MCP server passes calls there. */
+export interface HarnessLink {
+  url: string;
+  token: string;
+}
+
+/** The harness's MCP server (bridge/harness-mcp.ts), started by the lead's CLI with the bridge's own node. */
+export const HARNESS_MCP_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "harness-mcp.ts");
+/** How long a lead's CLI lets one harness call run: a wait blocks up to 240 s. */
+export const HARNESS_TOOL_TIMEOUT_S = 330;
+
+/** Whether a lead on this agent can get the harness tools: Claude Code and Codex take an MCP server per run. */
+export const harnessCapable = (agent: Agent) => agent === "claude" || agent === "codex";
+
+function harnessServer(h: HarnessLink) {
+  return { command: process.execPath, args: [HARNESS_MCP_SCRIPT], env: { PADSYNC_HARNESS_URL: h.url, PADSYNC_HARNESS_TOKEN: h.token } };
+}
+
+/** `claudeThinking`: pass --thinking-display summarized (see claudeThinkingSupported). `harness`: give the lead the sub-agent tools. */
+export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" | "codexBin" | "antigravityBin"> & { claudeThinking?: boolean }, images: boolean | string[], options?: JobOptions, harness?: HarnessLink): AgentCommand {
   const o = cleanOptions(agent, options);
   if (agent === "antigravity") {
     return {
@@ -719,7 +755,7 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
     const tools = ["Read", ...(o.allowEdits ? ["Glob", "Grep"] : []), ...edit, ...code, ...web];
     // Write/Edit are available but not pre-approved: acceptEdits approves them inside the cwd only,
     // and anything outside would need a prompt, which print mode denies.
-    const allowed = tools.filter((t) => !edit.includes(t));
+    const allowed = [...tools.filter((t) => !edit.includes(t)), ...(harness ? [`mcp__${HARNESS_SERVER}`] : [])];
     const denied = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"].filter((t) => !tools.includes(t));
     const inline = Array.isArray(images) ? images : [];
     return {
@@ -728,7 +764,9 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
       args: [
         // Partial messages stream the answer as it is written, not a whole message at a time.
         "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-        ...(inline.length ? ["--input-format", "stream-json"] : []),
+        // Images ride in the message; a dialogue turn's CLI starts before its words are known and
+        // waits for them, which only stream-json input does (plain stdin gives up after a few seconds).
+        ...(inline.length || o.dialogue ? ["--input-format", "stream-json"] : []),
         // Thinking otherwise arrives empty (only a token count); summaries show the reasoning.
         ...(cfg.claudeThinking ? ["--thinking-display", "summarized"] : []),
         ...(o.model ? ["--model", o.model] : []),
@@ -736,10 +774,12 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
         ...(o.allowEdits ? ["--permission-mode", "acceptEdits"] : []),
         ...(o.allowCode ? ["--settings", CLAUDE_SANDBOX_SETTINGS] : []),
         "--tools", tools.join(","), "--strict-mcp-config",
+        ...(harness ? ["--mcp-config", JSON.stringify({ mcpServers: { [HARNESS_SERVER]: { type: "stdio", ...harnessServer(harness) } } })] : []),
         "--allowedTools", ...allowed,
         "--disallowedTools", ...denied,
       ],
       parse: parseClaudeLine,
+      ...(inline.length || o.dialogue ? { streamInput: true } : {}),
       ...(inline.length ? { inlineImages: inline } : {}),
     };
   }
@@ -751,14 +791,33 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
   if (o.model) args.push("--model", o.model);
   if (o.effort) args.push("-c", `model_reasoning_effort="${o.effort}"`);
   // Reasoning summaries come through as "reasoning" items (Codex ignores config keys it doesn't know).
-  args.push("-c", 'model_reasoning_summary="detailed"', "-c", "hide_agent_reasoning=false");
+  // A spoken turn has no use for them, and writing them held the answer back 0.2-1 s.
+  if (o.dialogue) args.push("-c", 'model_reasoning_summary="none"');
+  else args.push("-c", 'model_reasoning_summary="detailed"', "-c", "hide_agent_reasoning=false");
+  if (harness) {
+    // Passed as config overrides, which apply even with --ignore-user-config (values are TOML).
+    const srv = harnessServer(harness);
+    const key = `mcp_servers.${HARNESS_SERVER}`;
+    args.push(
+      "-c", `${key}.command=${JSON.stringify(srv.command)}`,
+      "-c", `${key}.args=${JSON.stringify(srv.args)}`,
+      "-c", `${key}.env={${Object.entries(srv.env).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(",")}}`,
+      "-c", `${key}.tool_timeout_sec=${HARNESS_TOOL_TIMEOUT_S}`,
+      // `codex exec` never asks, so a tool that needs approval fails: these are padSync's own.
+      "-c", `${key}.default_tools_approval_mode="approve"`,
+    );
+  }
   for (const img of images === true ? [IMAGE_FILE] : images || []) args.push("--image", img);
   return { bin: cfg.codexBin ?? "codex", args, parse: parseCodexLine, finalFile: "final.md" };
 }
 
 export interface RunOptions {
   cwd: string;
-  prompt: string;
+  /**
+   * Still to come (a voice turn's words, transcribing): a CLI that reads its prompt from stdin is
+   * started now and given it when it comes, so its start-up runs beside the transcription.
+   */
+  prompt: string | Promise<string>;
   command: AgentCommand;
   timeoutMs: number;
   onText: (fullText: string) => void;
@@ -766,6 +825,10 @@ export interface RunOptions {
   onThinking?: (fullThinking: string) => void;
   /** The agent's first line of output: it has started up (latency traces). */
   onFirstLine?: () => void;
+  /** The prompt went to the CLI (latency traces). */
+  onPromptSent?: () => void;
+  /** The agent began using a tool (its name, when the CLI says): dialogue tells you it's searching. */
+  onTool?: (name: string) => void;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
   /** Every line the CLI prints, before it is parsed (bridge/usage.ts reads Claude's rate limits from them). */
@@ -792,8 +855,8 @@ export function agentEnv(env: Env = process.env): Env {
 export const MAX_INLINE_IMAGE = 3_700_000;
 
 /** The prompt for stdin: plain text, or one stream-json user message carrying `images` too. */
-export async function agentInput(cwd: string, prompt: string, images: string[] = []): Promise<string> {
-  if (!images.length) return prompt;
+export async function agentInput(cwd: string, prompt: string, images: string[] = [], stream = images.length > 0): Promise<string> {
+  if (!images.length && !stream) return prompt;
   const content: unknown[] = [];
   const left: string[] = [];
   for (const path of images) {
@@ -816,7 +879,17 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
   const { command } = opts;
   if (opts.signal?.aborted) return { status: "cancelled", output: "" };
   const cap = (text: string) => text.slice(0, MAX_OUTPUT).replace(/[\uD800-\uDBFF]$/, "");
-  const input = await agentInput(opts.cwd, opts.prompt, command.inlineImages);
+  const pending = Promise.resolve(opts.prompt).then((p) => agentInput(opts.cwd, p, command.inlineImages, command.streamInput));
+  // A prompt passed as an argument must be known before the CLI starts.
+  const early = typeof opts.prompt !== "string" && !command.promptFlag;
+  let input = "";
+  if (!early) {
+    try {
+      input = await pending;
+    } catch (e) {
+      return { status: "error", output: "", error: (e as Error).message };
+    }
+  }
   if (opts.signal?.aborted) return { status: "cancelled", output: "" };
   return new Promise((resolve) => {
     const args = command.promptFlag ? [...command.args, command.promptFlag, input] : command.args;
@@ -916,6 +989,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
         lastText = u.text;
         opts.onText(streamed);
       }
+      if (u.tool) opts.onTool?.(u.toolName ?? "");
       if (u.tool && visible()) {
         // Text written before using a tool was a preamble ("Let me look at…"), not the answer.
         thoughts = join(thoughts, visible());
@@ -965,7 +1039,23 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     });
 
     child.stdin.on("error", () => {}); // agent may exit before reading stdin
-    child.stdin.end(command.promptFlag ? undefined : input);
+    if (!early) {
+      child.stdin.end(command.promptFlag ? undefined : input);
+      opts.onPromptSent?.();
+    } else {
+      pending.then(
+        (text) => {
+          if (settled) return;
+          child.stdin.end(text);
+          opts.onPromptSent?.();
+        },
+        // No prompt after all (nothing heard): the CLI that was waiting for it goes.
+        (e: Error) => {
+          killTree("SIGKILL");
+          finish({ status: "error", output: "", error: e.message });
+        },
+      );
+    }
   });
 }
 
@@ -1073,6 +1163,16 @@ export class BridgeApi {
   /** What this Mac can run, for padSync's model picker (bridge/catalog.ts). */
   catalog(accounts: CatalogAccount[]) {
     return this.call<{ ok: true }>("POST", "/api/bridge/catalog", { accounts });
+  }
+
+  /** A lead's sub-agent cards, as they change (bridge/harness.ts); padSync answers with the ones the student cancelled. */
+  subtasks(jobId: string, subtasks: Subtask[]) {
+    return this.call<{ ok: true; cancel?: string[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/subtasks`, { subtasks });
+  }
+
+  /** Background sub-agents' answers, back to the lead as a new turn of its chat. */
+  followUp(jobId: string, results: string, subtasks: Subtask[]) {
+    return this.call<{ ok: true; turn?: number }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/followup`, { results, subtasks: subtasks.map((s) => s.id) });
   }
 
   /** How much of each Claude and Codex login's plan is used (bridge/usage.ts). */

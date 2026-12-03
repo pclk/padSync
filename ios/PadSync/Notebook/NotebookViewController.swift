@@ -25,6 +25,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     /// Dialogue mode (src/lib/dialogue.ts): its synced rows, whether it's on, the listening device's phase.
     private var dialogueObservation: Task<Void, Never>?
     private var dialogue: (on: Bool, phase: String) = (false, "off")
+    private var dialogueRows: [Entity] = []
+    /// The last status the device running the dialogue sent as a room frame (it beats its row here).
+    private var dialogueFrame: JSONValue?
     private let subtitles = DialogueSubtitleView()
     private var restored = false
     private var presenceTimer: Timer?
@@ -240,6 +243,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         observation?.cancel()
         readTimer?.cancel()
         dialogueObservation?.cancel()
+        context.sync.socket?.onDialogue = { _ in }
         views.values.forEach { $0.teardown() }
         context.sync.isInking = { false }
     }
@@ -2169,6 +2173,9 @@ extension NotebookViewController {
     /// Follows this notebook's dialogue rows: the on/off switch and each device's status.
     fileprivate func observeDialogue() {
         let id = context.notebookId, writer = context.database.writer
+        let socket = context.sync.socket
+        subtitles.clock = { socket?.serverNow().map(Double.init) ?? Date.now.timeIntervalSince1970 * 1000 }
+        socket?.onDialogue = { [weak self] msg in self?.applyDialogueFrame(msg) }
         dialogueObservation = Task { [weak self] in
             let values = ValueObservation.tracking { db in
                 // The Mac's chat focus too: its dialogue runs in that chat.
@@ -2181,19 +2188,38 @@ extension NotebookViewController {
     }
 
     private func applyDialogue(_ rows: [Entity]) {
+        dialogueRows = rows
+        renderDialogue()
+    }
+
+    /// A status the device running the dialogue sent as a room frame: here a sync before its row.
+    private func applyDialogueFrame(_ msg: [String: Any]) {
+        guard msg["notebookId"] as? String == context.notebookId else { return }
+        dialogueFrame = JSONValue(any: msg)
+        renderDialogue()
+    }
+
+    private func renderDialogue() {
+        let rows = dialogueRows
         let on = rows.first { $0.id == "dialogue-on-\(context.notebookId)" }?.data["on"]?.bool == true
         let now = Date.now.timeIntervalSince1970 * 1000
         // The freshest status from a device in the dialogue (latestDialogueStatus).
-        let status = rows
+        var status = rows
             .filter { $0.id.hasPrefix("dialogue-status-") && $0.data["phase"]?.string != "off" && now - ($0.data["at"]?.double ?? 0) < 120_000 }
-            .max { ($0.data["at"]?.double ?? 0) < ($1.data["at"]?.double ?? 0) }
-        let phase = status?.data["phase"]?.string ?? (on ? "listening" : "off")
+            .max { ($0.data["at"]?.double ?? 0) < ($1.data["at"]?.double ?? 0) }?.data
+        // Or the frame, when it is newer (freshestDialogueStatus).
+        if let frame = dialogueFrame, let at = frame["at"]?.double, now - at < 120_000, at > status?["at"]?.double ?? 0 {
+            status = frame["phase"]?.string == "off" ? (status?["device"]?.string != frame["device"]?.string ? status : nil) : frame
+        }
+        let phase = status?["phase"]?.string ?? (on ? "listening" : "off")
         dialogue = (on, phase)
         overlay.setDialogue(on: on, phase: phase)
         let mac = MacChat.openFocus(rows, notebookId: context.notebookId, device: context.database.device)
-        let isMac = mac != nil && status?.data["device"]?.string == mac?.device
-        subtitles.show(on: on, macOpen: mac != nil,
-                       status: status.map { (phase: phase, caption: $0.data["caption"]?.string ?? "", isMac: isMac) })
+        let isMac = mac != nil && status?["device"]?.string == mac?.device
+        subtitles.show(on: on, macOpen: mac != nil, status: status.map { s in
+            let voice = s["voice"].flatMap { v in v["startAt"]?.double.flatMap { start in v["durationMs"]?.double.map { (startAt: start, durationMs: $0) } } }
+            return DialogueSubtitleView.Status(phase: phase, caption: s["caption"]?.string ?? "", isMac: isMac, voice: voice, pending: s["pending"]?.bool == true)
+        })
     }
 
     /// Whether a computer has this notebook's chat open now (MacChat).
@@ -2223,11 +2249,32 @@ extension NotebookViewController {
 }
 
 /// Dialogue mode's subtitles (DialogueSubtitles.tsx): what the AI is saying, in a translucent pill
-/// at the bottom that lets every touch through.
+/// at the bottom that lets every touch through. A sentence shows whole as soon as it is known, unlit,
+/// and each word lights up as the Mac's voice says it (karaoke).
 final class DialogueSubtitleView: UIView {
+    /// A listening device's status: its caption and, for karaoke, when the caption's voice plays.
+    struct Status {
+        var phase: String
+        var caption: String
+        var isMac: Bool
+        /// When the voice starts (the sync room's clock, ms) and how long it lasts.
+        var voice: (startAt: Double, durationMs: Double)?
+        /// The voice is on its way: the words wait unlit.
+        var pending: Bool
+    }
+
+    /// Now on the sync room's clock (ms), which the caption's `startAt` is on.
+    var clock: () -> Double = { Date.now.timeIntervalSince1970 * 1000 }
+
     private let pill = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
     private let label = UILabel()
     private var nobody: Timer?
+    private var text = ""
+    private var words: [(range: NSRange, at: Double)] = []
+    private var voice: (startAt: Double, durationMs: Double)?
+    /// Words lit now; nil shows them all lit (a caption without a voice to follow).
+    private var lit: Int?
+    private var ticker: CADisplayLink?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -2235,7 +2282,9 @@ final class DialogueSubtitleView: UIView {
         pill.layer.cornerRadius = 18
         pill.clipsToBounds = true
         pill.isHidden = true
-        label.numberOfLines = 3
+        // Every line of it: a long sentence or question was cut off at three.
+        label.numberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
         label.textAlignment = .center
         label.textColor = .white
         label.font = .preferredFont(forTextStyle: .title3)
@@ -2247,11 +2296,13 @@ final class DialogueSubtitleView: UIView {
 
     /// `macOpen`: a computer has this notebook's chat open, where its dialogue mic runs. Without
     /// one, nothing can listen, so that shows at once rather than after waiting for a status.
-    func show(on: Bool, macOpen: Bool, status: (phase: String, caption: String, isMac: Bool)?) {
+    func show(on: Bool, macOpen: Bool, status: Status?) {
         nobody?.invalidate()
-        guard on else { pill.isHidden = true; return }
-        if let status {
-            set(status.caption.isEmpty ? MacChat.phaseLabel(status.phase, isMac: status.isMac) : status.caption, dim: status.caption.isEmpty)
+        guard on else { stopTicking(); pill.isHidden = true; return }
+        if let status, !status.caption.isEmpty {
+            set(status.caption, dim: false, voice: status.voice, pending: status.pending)
+        } else if let status {
+            set(MacChat.phaseLabel(status.phase, isMac: status.isMac), dim: true)
         } else if !macOpen {
             set(MacChat.dialogueWaiting(macOpen: false), dim: true)
         } else {
@@ -2262,18 +2313,85 @@ final class DialogueSubtitleView: UIView {
         }
     }
 
-    private func set(_ text: String, dim: Bool) {
-        label.text = text
+    private func set(_ text: String, dim: Bool, voice: (startAt: Double, durationMs: Double)? = nil, pending: Bool = false) {
+        let changed = text != self.text
+        self.text = text
+        if changed { words = Self.wordStarts(text) }
+        self.voice = voice
         label.alpha = dim ? 0.8 : 1
         pill.isHidden = false
-        setNeedsLayout()
+        lit = voice != nil || pending ? 0 : nil
+        render(force: true)
+        if voice != nil, ticker == nil {
+            let link = CADisplayLink(target: self, selector: #selector(tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30)
+            link.add(to: .main, forMode: .common)
+            ticker = link
+        } else if voice == nil {
+            stopTicking()
+        }
+        if changed { setNeedsLayout() }
+    }
+
+    @objc private func tick() { render(force: false) }
+
+    /// Lights the words the voice has said by now; stops once it has said them all.
+    private func render(force: Bool) {
+        var count = lit
+        if let voice {
+            let progress = min(1, max(0, (clock() - voice.startAt) / max(1, voice.durationMs)))
+            count = words.filter { $0.at < progress }.count
+            if progress >= 1 { stopTicking() }
+        }
+        if !force, count == lit, label.attributedText?.string == text { return }
+        lit = count
+        let shown = NSMutableAttributedString(string: text, attributes: [.foregroundColor: UIColor.white, .font: label.font!])
+        if let count {
+            for (i, w) in words.enumerated() where i >= count {
+                shown.addAttribute(.foregroundColor, value: UIColor.white.withAlphaComponent(0.4), range: w.range)
+            }
+        }
+        label.attributedText = shown
+    }
+
+    private func stopTicking() {
+        ticker?.invalidate()
+        ticker = nil
+    }
+
+    /// When each word is said, as a fraction of the voice: by length, with the pauses a comma or a
+    /// full stop makes (wordStarts in src/lib/dialogue.ts; the two must agree).
+    static func wordStarts(_ text: String) -> [(range: NSRange, at: Double)] {
+        let ns = text as NSString
+        let found = (try? NSRegularExpression(pattern: "\\S+"))?.matches(in: text, range: NSRange(location: 0, length: ns.length)) ?? []
+        let closers = CharacterSet(charactersIn: "\"')]")
+        func weight(_ word: String) -> Double {
+            let letters = word.unicodeScalars.filter { CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0) }.count
+            let bare = word.trimmingCharacters(in: closers)
+            let pause: Double = bare.last.map { ".!?".contains($0) ? 7 : ",;:\u{2014}\u{2013}".contains($0) ? 4 : 0 } ?? 0
+            return Double(letters) + 2 + pause
+        }
+        let weights = found.map { weight(ns.substring(with: $0.range)) }
+        let total = max(1, weights.reduce(0, +))
+        var sum = 0.0
+        return zip(found, weights).map { m, w in
+            defer { sum += w }
+            return (m.range, sum / total)
+        }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let maxW = min(720, bounds.width - 48)
+        let maxH = max(80, bounds.height * 0.4)
+        // A very long caption (what you said, at length) steps down a size rather than being cut.
+        for style in [UIFont.TextStyle.title3, .body, .footnote] {
+            label.font = .preferredFont(forTextStyle: style)
+            if label.sizeThatFits(CGSize(width: maxW - 40, height: .greatestFiniteMagnitude)).height + 20 <= maxH { break }
+        }
+        render(force: true)
         let s = label.sizeThatFits(CGSize(width: maxW - 40, height: .greatestFiniteMagnitude))
-        let w = min(maxW, s.width + 40), h = s.height + 20
+        let w = min(maxW, s.width + 40), h = min(maxH, s.height + 20)
         pill.frame = CGRect(x: (bounds.width - w) / 2, y: bounds.height - safeAreaInsets.bottom - 24 - h, width: w, height: h)
         label.frame = pill.bounds.insetBy(dx: 20, dy: 10)
     }

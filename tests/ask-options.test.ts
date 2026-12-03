@@ -78,9 +78,10 @@ describe("agent command options", () => {
     expect(cleanOptions("claude", { effort: "ultra" }).effort).toBe("max");
     expect(cleanOptions("codex", { model: "-c sandbox=x", effort: "nope" })).toEqual({ model: undefined, effort: undefined, webSearch: false, allowEdits: false, allowCode: false });
     expect(cleanOptions("claude", { webSearch: "yes" as unknown as boolean }).webSearch).toBe(false);
-    // A spoken turn thinks briefly unless the chat says otherwise: thinking is silence before the voice.
+    // A spoken turn thinks briefly, whatever the chat says: thinking is silence before the voice.
     expect(cleanOptions("claude", { dialogue: true }).effort).toBe("low");
-    expect(cleanOptions("claude", { dialogue: true, effort: "high" }).effort).toBe("high");
+    expect(cleanOptions("claude", { dialogue: true, effort: "high" }).effort).toBe("low");
+    expect(cleanOptions("claude", { effort: "high" }).effort).toBe("high");
     expect(agentCommand("claude", {}, false, { dialogue: true }).args).toEqual(expect.arrayContaining(["--effort", "low"]));
     expect(agentCommand("codex", {}, false, { model: "--full-auto" }).args).not.toContain("--full-auto");
   });

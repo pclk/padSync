@@ -1,0 +1,620 @@
+// The agent harness (docs/harness.md): the model the student talks to (the lead) calls on other
+// models as sub-agents, reads what they return and makes the call. Whatever model leads, it gets the
+// same tools (bridge/harness-tools.ts) through an MCP server its CLI starts (bridge/harness-mcp.ts),
+// which passes each call here over localhost.
+//
+// One session per lead turn. Sub-agents run beside the lead in a pool with a cap per login and in
+// all, read-only, in their own folders; the setting (bridge/subagent-policy.ts) decides who may run
+// and at what effort, and is enforced here, not left to the lead. Each sub-agent's card (a Subtask)
+// is sent to padSync as it changes. A sub-agent started with background: true outlives the lead's
+// turn: when the last one finishes, its answers come back to the lead as a new turn of the chat.
+
+import { randomBytes } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { MAX_WAIT_SEC } from "./harness-tools.ts";
+import { clampEffort, findAgent, type AllowedAgent, type SubagentPolicy } from "./subagent-policy.ts";
+import type { AccountUsage } from "./usage.ts";
+
+export type SubtaskStatus = "queued" | "running" | "done" | "error" | "cancelled";
+
+/** A sub-agent's card, as padSync shows it under the lead's reply. */
+export interface Subtask {
+  id: string;
+  title: string;
+  agent: string;
+  account: string;
+  model: string;
+  effort?: string;
+  status: SubtaskStatus;
+  background?: boolean;
+  /** The last of what it has written, while it runs. */
+  progress?: string;
+  /** Its answer (shortened for the card; the lead gets it whole). */
+  output?: string;
+  error?: string;
+  createdAt: number;
+  startedAt?: number;
+  endedAt?: number;
+}
+
+export interface SubRun {
+  agent: string;
+  account: string;
+  model: string;
+  effort?: string;
+  prompt: string;
+  cwd: string;
+  webSearch: boolean;
+  signal: AbortSignal;
+  onText: (text: string) => void;
+}
+
+export interface HarnessDeps {
+  /** Runs one sub-agent's CLI to the end (the bridge's runAgent with the login's environment). */
+  run: (r: SubRun) => Promise<{ status: "done" | "error" | "cancelled"; output: string; error?: string }>;
+  /** The latest plan usage of every login (bridge/usage.ts). */
+  usage: () => AccountUsage[];
+  /** Sends changed cards to padSync; answers with the ids the student cancelled there. */
+  report: (jobId: string, subtasks: Subtask[]) => Promise<{ cancel?: string[] }>;
+  /** Hands background sub-agents' answers back to the lead as a new turn of its chat. */
+  followUp: (jobId: string, results: string, subtasks: Subtask[]) => Promise<void>;
+  log: (s: string) => void;
+}
+
+export interface PoolLimits {
+  /** Sub-agents running at once on one login. */
+  perAccount: number;
+  /** Sub-agents running at once on this Mac. */
+  total: number;
+}
+
+const SUB_TIMEOUT_MS = 20 * 60_000;
+const MAX_TASK = 20_000;
+const MAX_CONTEXT = 200_000;
+const MAX_FILES = 20;
+const MAX_FILE_BYTES = 5_000_000;
+const CARD_OUTPUT = 20_000;
+const LEAD_OUTPUT = 60_000;
+const PROGRESS_CHARS = 400;
+const REPORT_MS = 1500;
+const HEARTBEAT_MS = 5000;
+/** A login at or above this share of a window is refused, so the lead picks another. */
+const FULL_PERCENT = 98;
+
+interface Task {
+  sub: Subtask;
+  abort: AbortController;
+  done: Promise<void>;
+  full: string;
+  collected: boolean;
+}
+
+export interface SessionOpts {
+  jobId: string;
+  /** The lead's working folder: `files` and verify_quotes paths are relative to it. */
+  dir: string;
+  leadAgent: string;
+  policy: SubagentPolicy;
+  webSearch: boolean;
+  /** The lead's job: aborting it stops every sub-agent, background ones too. */
+  signal: AbortSignal;
+  /** A turn that is itself background answers: its sub-agents can't go to the background, so the chain ends. */
+  noBackground?: boolean;
+}
+
+export class HarnessSession {
+  readonly token = randomBytes(24).toString("base64url");
+  readonly tasks = new Map<string, Task>();
+  spawned = 0;
+  /** The lead's turn ended; only background sub-agents may still be running. */
+  detached = false;
+  readonly abort = new AbortController();
+  private dirty = new Set<string>();
+  private reportTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private reporting: Promise<void> | null = null;
+
+  readonly opts: SessionOpts;
+  private hub: HarnessHub;
+
+  constructor(opts: SessionOpts, hub: HarnessHub) {
+    this.opts = opts;
+    this.hub = hub;
+    if (opts.signal.aborted) this.abort.abort();
+    opts.signal.addEventListener("abort", () => this.abort.abort(), { once: true });
+  }
+
+  running() {
+    return [...this.tasks.values()].filter((t) => t.sub.status === "queued" || t.sub.status === "running");
+  }
+
+  list(): Subtask[] {
+    return [...this.tasks.values()].map((t) => t.sub);
+  }
+
+  /** Marks a card changed; sent within REPORT_MS (at once when `now`). */
+  touch(id: string, now = false) {
+    this.dirty.add(id);
+    if (this.reportTimer && !now) return;
+    if (this.reportTimer) clearTimeout(this.reportTimer);
+    this.reportTimer = setTimeout(() => void this.flush(), now ? 0 : REPORT_MS);
+    this.reportTimer.unref?.();
+    // While any run, a heartbeat asks padSync whether the student cancelled one.
+    this.heartbeat ??= setInterval(() => {
+      if (!this.running().length) {
+        clearInterval(this.heartbeat!);
+        this.heartbeat = null;
+        return;
+      }
+      void this.flush(true);
+    }, HEARTBEAT_MS);
+    this.heartbeat.unref?.();
+  }
+
+  async flush(heartbeat = false) {
+    if (this.reporting) return this.reporting;
+    this.reportTimer = null;
+    const ids = [...this.dirty];
+    if (!ids.length && !heartbeat) return;
+    this.dirty.clear();
+    const subs = ids.map((id) => this.tasks.get(id)?.sub).filter((s): s is Subtask => !!s);
+    this.reporting = this.hub.deps
+      .report(this.opts.jobId, subs)
+      .then((r) => {
+        for (const id of r.cancel ?? []) this.cancel(id, "cancelled in padSync");
+      })
+      .catch((e: Error) => {
+        for (const id of ids) this.dirty.add(id);
+        this.hub.deps.log(`harness ${this.opts.jobId}: could not send the sub-agents' cards: ${e.message}`);
+      })
+      .finally(() => (this.reporting = null));
+    return this.reporting;
+  }
+
+  cancel(id: string, why = "cancelled") {
+    const t = this.tasks.get(id);
+    if (!t || (t.sub.status !== "queued" && t.sub.status !== "running")) return false;
+    t.sub.error = why;
+    t.abort.abort();
+    return true;
+  }
+
+  stopTimers() {
+    if (this.reportTimer) clearTimeout(this.reportTimer);
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.reportTimer = null;
+    this.heartbeat = null;
+  }
+}
+
+/** Pool slots, sessions and the localhost endpoint the MCP servers call. One per bridge. */
+export class HarnessHub {
+  private sessions = new Map<string, HarnessSession>();
+  private server: Server | null = null;
+  private url = "";
+  private runningBy = new Map<string, number>();
+  private runningTotal = 0;
+  private waiting: (() => void)[] = [];
+
+  readonly deps: HarnessDeps;
+  private limits: PoolLimits;
+
+  constructor(deps: HarnessDeps, limits: PoolLimits = { perAccount: 2, total: 4 }) {
+    this.deps = deps;
+    this.limits = limits;
+  }
+
+  /** The endpoint's address, starting it the first time. */
+  async endpoint(): Promise<string> {
+    if (this.url) return this.url;
+    this.server = createServer((req, res) => void this.serve(req, res));
+    // A long wait is answered after up to MAX_WAIT_SEC.
+    this.server.requestTimeout = (MAX_WAIT_SEC + 60) * 1000;
+    this.server.headersTimeout = 30_000;
+    await new Promise<void>((resolve, reject) => {
+      this.server!.once("error", reject);
+      this.server!.listen(0, "127.0.0.1", () => resolve());
+    });
+    const addr = this.server.address();
+    if (!addr || typeof addr === "string") throw new Error("harness endpoint has no port");
+    this.server.unref();
+    this.url = `http://127.0.0.1:${addr.port}/call`;
+    return this.url;
+  }
+
+  async open(opts: SessionOpts): Promise<{ session: HarnessSession; url: string; token: string }> {
+    const url = await this.endpoint();
+    const session = new HarnessSession(opts, this);
+    this.sessions.set(session.token, session);
+    return { session, url, token: session.token };
+  }
+
+  /**
+   * The lead's turn is over. Sub-agents it was waiting on are stopped; background ones run on, and
+   * when the last finishes their answers go back to the lead as a new turn. The token stops working.
+   */
+  async close(session: HarnessSession, leadFinished: boolean) {
+    this.sessions.delete(session.token);
+    session.detached = true;
+    for (const t of session.tasks.values()) if (!t.sub.background || !leadFinished) session.cancel(t.sub.id, leadFinished ? "the lead finished without waiting for it" : "the lead's turn stopped");
+    const background = [...session.tasks.values()].filter((t) => t.sub.background && !t.collected);
+    if (!leadFinished || !background.length) {
+      await Promise.all([...session.tasks.values()].map((t) => t.done));
+      await session.flush();
+      session.stopTimers();
+      return;
+    }
+    // The stopped ones' cards are final before the lead's answer is; background ones run on beside everything
+    // else, then their answers go back.
+    await Promise.all([...session.tasks.values()].filter((t) => !background.includes(t)).map((t) => t.done));
+    await session.flush();
+    void (async () => {
+      await Promise.all(background.map((t) => t.done));
+      await session.flush();
+      session.stopTimers();
+      if (session.abort.signal.aborted) return;
+      const subs = background.map((t) => t.sub);
+      const results = followUpText(background.map((t) => ({ sub: t.sub, full: t.full })));
+      await this.deps.followUp(session.opts.jobId, results, subs).catch((e: Error) => this.deps.log(`harness ${session.opts.jobId}: could not hand back the background answers: ${e.message}`));
+    })();
+  }
+
+  /** Sessions still running sub-agents (background ones after their lead finished included), for shutdown. */
+  busy() {
+    return this.runningTotal > 0;
+  }
+
+  private async serve(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== "POST" || req.url !== "/call") return send(404, { error: "not found" });
+    const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+    const session = this.sessions.get(token);
+    if (!session) return send(401, { error: "This sub-agent session has ended." });
+    let body = "";
+    for await (const chunk of req) {
+      body += chunk;
+      if (body.length > 1_000_000) return send(413, { error: "too large" });
+    }
+    let parsed: { tool?: string; args?: Record<string, unknown> };
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      return send(400, { error: "bad JSON" });
+    }
+    try {
+      const out = await this.call(session, String(parsed.tool ?? ""), parsed.args ?? {});
+      send(200, out);
+    } catch (e) {
+      send(200, { text: (e as Error).message, isError: true });
+    }
+  }
+
+  /** Runs one tool for a lead. Errors come back as text the lead can act on. */
+  async call(session: HarnessSession, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
+    switch (tool) {
+      case "list_agents":
+        return { text: JSON.stringify(this.listAgents(session), null, 1) };
+      case "usage_limits":
+        return { text: JSON.stringify(usageReport(this.deps.usage()), null, 1) };
+      case "spawn_agent":
+        return this.spawn(session, args);
+      case "wait":
+        return { text: JSON.stringify(await this.wait(session, args), null, 1) };
+      case "check_task": {
+        const t = session.tasks.get(String(args.id ?? ""));
+        if (!t) return { text: `No task ${String(args.id)}.`, isError: true };
+        return { text: JSON.stringify({ id: t.sub.id, status: t.sub.status, agent: refOf(t.sub), effort: t.sub.effort, so_far: t.full.slice(-2000), error: t.sub.error }, null, 1) };
+      }
+      case "cancel_task":
+        return session.cancel(String(args.id ?? ""), "cancelled by the lead") ? { text: "Cancelled." } : { text: `No running task ${String(args.id)}.`, isError: true };
+      case "verify_quotes":
+        return { text: JSON.stringify(await verifyQuotes(session.opts.dir, args), null, 1) };
+      default:
+        return { text: `No tool ${tool}.`, isError: true };
+    }
+  }
+
+  private listAgents(session: HarnessSession) {
+    const usage = new Map(this.deps.usage().map((u) => [u.account, u]));
+    return {
+      agents: session.opts.policy.agents.map((a) => ({
+        agent: a.ref,
+        family: a.agent,
+        login: a.accountLabel,
+        model: a.modelLabel,
+        efforts: a.efforts,
+        ...(a.defaultEffort ? { default_effort: a.defaultEffort } : {}),
+        usage: a.agent === "antigravity" ? "not reported" : usageLine(usage.get(a.account)),
+      })),
+      limits: { running_at_once: session.opts.policy.maxRunning, per_turn: session.opts.policy.maxPerTurn, started_this_turn: session.spawned },
+    };
+  }
+
+  private spawn(session: HarnessSession, args: Record<string, unknown>): { text: string; isError?: boolean } {
+    const err = (text: string) => ({ text, isError: true });
+    const policy = session.opts.policy;
+    if (session.spawned >= policy.maxPerTurn) return err(`You've started ${session.spawned} sub-agents this turn, the most allowed. Work with their answers.`);
+    const found = findAgent(policy, String(args.agent ?? ""));
+    if ("error" in found) return err(found.error);
+    const task = typeof args.task === "string" ? args.task.trim() : "";
+    if (!task) return err("task is required.");
+    if (task.length > MAX_TASK) return err(`task is over ${MAX_TASK} characters; put material in context or files.`);
+    const context = typeof args.context === "string" ? args.context : "";
+    if (context.length > MAX_CONTEXT) return err(`context is over ${MAX_CONTEXT} characters; pass long material as files.`);
+    const files = Array.isArray(args.files) ? args.files.filter((f): f is string => typeof f === "string") : [];
+    if (files.length > MAX_FILES) return err(`At most ${MAX_FILES} files.`);
+    if (found.agent !== "antigravity") {
+      const u = this.deps.usage().find((x) => x.account === found.account);
+      const peak = u ? (u.limited ? 100 : Math.max(0, ...u.windows.map((w) => w.usedPercent))) : 0;
+      if (peak >= FULL_PERCENT) return err(`${found.accountLabel} is at its plan's limit (${usageLine(u)}). Pick another agent.`);
+    }
+    const wanted = typeof args.effort === "string" ? args.effort : undefined;
+    const effort = clampEffort(found.efforts, wanted) ?? found.defaultEffort;
+    const id = `t${++session.spawned}`;
+    const sub: Subtask = {
+      id,
+      title: (typeof args.title === "string" && args.title.trim() ? args.title.trim() : task.split("\n")[0]).slice(0, 80),
+      agent: found.agent,
+      account: found.account,
+      model: found.model,
+      ...(effort ? { effort } : {}),
+      status: "queued",
+      ...(args.background === true && !session.opts.noBackground ? { background: true } : {}),
+      createdAt: Date.now(),
+    };
+    const abort = new AbortController();
+    const onStop = () => abort.abort();
+    session.abort.signal.addEventListener("abort", onStop, { once: true });
+    const t: Task = { sub, abort, full: "", collected: false, done: Promise.resolve() };
+    session.tasks.set(id, t);
+    t.done = this.runTask(session, t, found, { task, context, files }).finally(() => session.abort.signal.removeEventListener("abort", onStop));
+    session.touch(id, true);
+    this.deps.log(`harness ${session.opts.jobId}: ${id} → ${found.ref}${effort ? ` (${effort})` : ""}${sub.background ? ", background" : ""}: ${sub.title}`);
+    const notes = [
+      ...(wanted && effort !== wanted ? [`effort ${wanted} isn't allowed for it; using ${effort ?? "its default"}`] : []),
+      ...(args.background === true && !sub.background ? ["this turn already answers background sub-agents, so wait for this one here"] : []),
+    ];
+    const note = notes.length ? { note: notes.join("; ") } : {};
+    return { text: JSON.stringify({ id, agent: found.ref, effort: effort ?? null, status: "started", background: !!sub.background, ...note }) };
+  }
+
+  private async runTask(session: HarnessSession, t: Task, a: AllowedAgent, input: { task: string; context: string; files: string[] }) {
+    const { sub, abort } = t;
+    let release: (() => void) | null = null;
+    let dir = "";
+    try {
+      release = await this.acquire(session, sub.account, abort.signal);
+      sub.status = "running";
+      sub.startedAt = Date.now();
+      session.touch(sub.id, true);
+      dir = await mkdtemp(join(tmpdir(), "padsync-sub-"));
+      const copied = await copyInputs(session.opts.dir, dir, input.files);
+      // Stopped while it was setting up: its CLI never starts.
+      if (abort.signal.aborted) throw new Error("cancelled before it started");
+      let lastTouch = 0;
+      const timeout = AbortSignal.timeout(SUB_TIMEOUT_MS);
+      const r = await this.deps.run({
+        agent: a.agent, account: a.account, model: a.model, effort: sub.effort, cwd: dir, webSearch: session.opts.webSearch,
+        prompt: subPrompt({ lead: session.opts.leadAgent, task: input.task, context: input.context, files: copied, dir }),
+        signal: AbortSignal.any([abort.signal, timeout]),
+        onText: (text) => {
+          t.full = text;
+          sub.progress = text.slice(-PROGRESS_CHARS);
+          if (Date.now() - lastTouch > REPORT_MS) {
+            lastTouch = Date.now();
+            session.touch(sub.id);
+          }
+        },
+      });
+      t.full = r.output || t.full;
+      if (r.status === "done") {
+        sub.status = "done";
+        sub.output = t.full.slice(0, CARD_OUTPUT);
+      } else if (r.status === "cancelled" || abort.signal.aborted) {
+        sub.status = "cancelled";
+        sub.error ??= timeout.aborted ? `timed out after ${SUB_TIMEOUT_MS / 60_000} minutes` : "cancelled";
+        if (timeout.aborted) sub.status = "error";
+      } else {
+        sub.status = "error";
+        sub.error = r.error ?? "the sub-agent failed";
+      }
+    } catch (e) {
+      sub.status = abort.signal.aborted ? "cancelled" : "error";
+      sub.error ??= (e as Error).message;
+    } finally {
+      release?.();
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {});
+      delete sub.progress;
+      sub.endedAt = Date.now();
+      if (sub.status !== "done" && t.full) sub.output = t.full.slice(0, CARD_OUTPUT);
+      session.touch(sub.id, true);
+      this.deps.log(`harness ${session.opts.jobId}: ${sub.id} ${sub.status}${sub.error ? `: ${sub.error}` : ""}`);
+    }
+  }
+
+  /** A pool slot: within the login's and the Mac's caps, and the lead's own running limit. */
+  private acquire(session: HarnessSession, account: string, signal: AbortSignal): Promise<() => void> {
+    const fits = () =>
+      (this.runningBy.get(account) ?? 0) < this.limits.perAccount &&
+      this.runningTotal < this.limits.total &&
+      [...session.tasks.values()].filter((t) => t.sub.status === "running").length < session.opts.policy.maxRunning;
+    return new Promise((resolve, reject) => {
+      const tryTake = () => {
+        if (signal.aborted) {
+          drop();
+          reject(new Error("cancelled before it started"));
+          return true;
+        }
+        if (!fits()) return false;
+        drop();
+        this.runningBy.set(account, (this.runningBy.get(account) ?? 0) + 1);
+        this.runningTotal++;
+        let released = false;
+        resolve(() => {
+          if (released) return;
+          released = true;
+          this.runningBy.set(account, (this.runningBy.get(account) ?? 1) - 1);
+          this.runningTotal--;
+          for (const w of [...this.waiting]) w();
+        });
+        return true;
+      };
+      const waiter = () => void tryTake();
+      const drop = () => {
+        const i = this.waiting.indexOf(waiter);
+        if (i >= 0) this.waiting.splice(i, 1);
+        signal.removeEventListener("abort", waiter);
+      };
+      if (tryTake()) return;
+      this.waiting.push(waiter);
+      signal.addEventListener("abort", waiter, { once: true });
+    });
+  }
+
+  private async wait(session: HarnessSession, args: Record<string, unknown>) {
+    const ids = Array.isArray(args.ids) ? args.ids.map(String) : [...session.tasks.values()].filter((t) => !t.collected).map((t) => t.sub.id);
+    const tasks = ids.map((id) => session.tasks.get(id)).filter((t): t is Task => !!t);
+    const unknown = ids.filter((id) => !session.tasks.has(id));
+    const secs = Math.max(1, Math.min(MAX_WAIT_SEC, typeof args.timeout_sec === "number" ? args.timeout_sec : MAX_WAIT_SEC));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all(tasks.map((t) => t.done)),
+      new Promise<void>((resolve) => (timer = setTimeout(resolve, secs * 1000))),
+      new Promise<void>((resolve) => session.abort.signal.addEventListener("abort", () => resolve(), { once: true })),
+    ]);
+    clearTimeout(timer);
+    return {
+      tasks: tasks.map((t) => {
+        const finished = t.sub.status === "done" || t.sub.status === "error" || t.sub.status === "cancelled";
+        if (finished) t.collected = true;
+        return {
+          id: t.sub.id,
+          agent: refOf(t.sub),
+          effort: t.sub.effort,
+          status: t.sub.status,
+          ...(finished ? { answer: t.full.length > LEAD_OUTPUT ? `${t.full.slice(0, LEAD_OUTPUT)}\n…(cut at ${LEAD_OUTPUT} characters)` : t.full } : { so_far: t.full.slice(-1000) }),
+          ...(t.sub.error ? { error: t.sub.error } : {}),
+        };
+      }),
+      ...(unknown.length ? { unknown_ids: unknown } : {}),
+    };
+  }
+}
+
+const refOf = (s: Subtask) => `${s.account}/${s.model}`;
+
+function resetsIn(at: number | undefined) {
+  if (!at) return "";
+  const mins = Math.max(0, Math.round((at - Date.now()) / 60_000));
+  return mins < 60 ? ` (resets in ${mins}m)` : mins < 2880 ? ` (resets in ${Math.round(mins / 60)}h)` : ` (resets in ${Math.round(mins / 1440)}d)`;
+}
+
+/** "5 hours 72% used (resets in 2h), Week 62% used (resets in 3d)". */
+export function usageLine(u: AccountUsage | undefined): string {
+  if (!u) return "no reading yet";
+  const ws = u.windows.map((w) => `${w.label} ${Math.round(w.usedPercent)}% used${resetsIn(w.resetsAt)}`).join(", ");
+  return `${u.limited ? "AT ITS LIMIT. " : ""}${ws || "no windows"}`;
+}
+
+export function usageReport(all: AccountUsage[]) {
+  return {
+    logins: all.map((u) => ({
+      login: u.account,
+      family: u.agent,
+      ...(u.plan ? { plan: u.plan } : {}),
+      ...(u.limited ? { at_limit: true } : {}),
+      windows: u.windows.map((w) => ({ window: w.label, used_percent: Math.round(w.usedPercent), ...(w.resetsAt ? { resets_at: new Date(w.resetsAt).toISOString() } : {}) })),
+      read_minutes_ago: Math.round((Date.now() - u.at) / 60_000),
+    })),
+    note: "Gemini (Antigravity) logins report no usage.",
+  };
+}
+
+/** Copies the lead's files the sub-agent was given into its folder (regular files inside the lead's folder only). */
+async function copyInputs(from: string, to: string, files: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const f of files) {
+    const src = insideDir(from, f);
+    if (!src) throw new Error(`"${f}" isn't a file in your working folder`);
+    const st = await lstat(src).catch(() => null);
+    if (!st?.isFile()) throw new Error(`"${f}" isn't a file in your working folder`);
+    if (st.size > MAX_FILE_BYTES) throw new Error(`"${f}" is over ${MAX_FILE_BYTES / 1_000_000} MB`);
+    const rel = src.slice(from.length + 1);
+    const dest = join(to, rel);
+    await mkdir(dirname(dest), { recursive: true });
+    await copyFile(src, dest);
+    out.push(rel);
+  }
+  return out;
+}
+
+/** An absolute or relative path, if it's inside `dir` (no "..", no escaping). */
+export function insideDir(dir: string, path: string): string | null {
+  const rel = path.startsWith(dir + "/") ? path.slice(dir.length + 1) : path;
+  if (!rel || rel.startsWith("/") || rel.split("/").some((p) => p === ".." || p === "")) return null;
+  return join(dir, rel);
+}
+
+const normalize = (s: string) =>
+  s
+    .normalize("NFKC")
+    .replace(/[‘’‚‛′]/g, "'")
+    .replace(/[“”„‟″]/g, '"')
+    .replace(/[‐‑‒–—―−]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+export async function verifyQuotes(dir: string, args: Record<string, unknown>) {
+  const file = String(args.file ?? "");
+  const path = insideDir(dir, file);
+  if (!path) throw new Error(`"${file}" isn't a file in your working folder`);
+  const st = await lstat(path).catch(() => null);
+  if (!st?.isFile()) throw new Error(`"${file}" isn't a file in your working folder`);
+  if (st.size > 20_000_000) throw new Error(`"${file}" is too large to check`);
+  const text = normalize(await readFile(path, "utf8"));
+  const quotes = Array.isArray(args.quotes) ? args.quotes.filter((q): q is string => typeof q === "string").slice(0, 100) : [];
+  return { file: basename(path), results: quotes.map((q) => ({ quote: q.length > 200 ? `${q.slice(0, 200)}…` : q, found: !!normalize(q) && text.includes(normalize(q)) })) };
+}
+
+export function subPrompt(o: { lead: string; task: string; context: string; files: string[]; dir: string }) {
+  return [
+    `You are a sub-agent. Another AI model (the lead, ${o.lead}) is helping a university student in padSync, a study app, and has asked for your independent work on the task below. The lead will read your answer and decide; write for the lead.`,
+    o.files.length ? `Files in your working folder \`${o.dir}\` (read them as you need):\n${o.files.map((f) => `- \`${f}\``).join("\n")}` : "",
+    o.context ? `<context>\n${o.context.replace(/<\/context>/g, "<\\/context>")}\n</context>` : "",
+    `Task:\n${o.task}`,
+    [
+      "How to answer:",
+      "- Do the task directly and thoroughly; you don't see the conversation, only what's above.",
+      "- When you rely on the files, cite the file and quote the exact words.",
+      "- Say how sure you are, and what you're unsure of or would check next. If the task or material seems wrong or ambiguous, say so.",
+      "- Don't create or modify files. Format with Markdown; maths in LaTeX ($...$).",
+    ].join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** What the lead gets back when its background sub-agents are done. */
+export function followUpText(done: { sub: Subtask; full: string }[]) {
+  return [
+    "# Answers from your background sub-agents",
+    "",
+    "You started these sub-agents with background: true in your previous turn. Read their answers, decide, and tell the student what changes (or that nothing does).",
+    ...done.map(({ sub, full }) =>
+      [
+        "",
+        `## ${sub.id}: ${sub.title}`,
+        `Agent: ${refOf(sub)}${sub.effort ? ` (effort ${sub.effort})` : ""} · ${sub.status}${sub.error ? ` (${sub.error})` : ""}`,
+        "",
+        full ? (full.length > LEAD_OUTPUT ? `${full.slice(0, LEAD_OUTPUT)}\n…(cut)` : full) : "_No answer._",
+      ].join("\n"),
+    ),
+  ].join("\n");
+}

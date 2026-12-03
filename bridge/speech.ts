@@ -22,6 +22,8 @@ const IDLE_MS = 30 * 60_000;
 /** A sentence's voice made ahead (prepare) is kept this long for the device to ask for it. */
 const EARLY_MS = 2 * 60_000;
 const EARLY_MAX = 64;
+/** A warm-up (warm) is skipped when the worker did something this recently: it is still hot. */
+const WARM_AFTER_MS = 45_000;
 /** The worker takes one request at a time, the lowest first: your voice before the AI's. */
 const PRIORITY = { transcribe: 0, speak: 1, lecture: 2 };
 
@@ -85,6 +87,7 @@ export class Speech {
   private early = new Map<string, { at: number; voice: Promise<Spoken | null> }>();
   private next = 0;
   private idle: ReturnType<typeof setTimeout> | null = null;
+  private usedAt = 0;
 
   constructor(opts: SpeechOptions = {}) {
     this.opts = opts;
@@ -173,6 +176,17 @@ export class Speech {
     return { text: r.text ?? "", waitMs: r.waitMs, computeMs: r.computeMs };
   }
 
+  /**
+   * Gets Whisper ready for a voice message about to come (dialogue heard you start talking):
+   * starts a stopped worker, and after a quiet spell runs it once on silence, since the first
+   * transcription after one took ~6 s instead of under 1. Skipped while the worker is in use.
+   */
+  warm() {
+    if (Date.now() - this.usedAt < WARM_AFTER_MS || this.opts.role === "lectures") return;
+    this.usedAt = Date.now();
+    this.request({ warm: true }, undefined, TRANSCRIBE_TIMEOUT_MS, PRIORITY.transcribe).catch(() => {});
+  }
+
   /** The AI's voice: `text` spoken as a WAV (24 kHz mono), or null when speech synthesis is off. */
   async speak(text: string, signal?: AbortSignal): Promise<Spoken | null> {
     if (this.opts.voice === false) return null;
@@ -230,6 +244,7 @@ export class Speech {
   private async request(body: Record<string, unknown>, signal: AbortSignal | undefined, timeoutMs: number, prio: number): Promise<Reply & SpeechTiming> {
     if (this.idle) clearTimeout(this.idle);
     const asked = Date.now();
+    this.usedAt = asked;
     try {
       await this.start();
       if (!this.child) throw new Error("speech worker is not running");

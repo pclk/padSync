@@ -31,14 +31,73 @@ export function parseServerTiming(header: string | null): Record<string, number>
   return out;
 }
 
-/** A sentence as a WAV from the Mac's voice, or null when the Mac can't speak (no bridge, speech off). */
-export async function fetchSpeech(text: string, signal?: AbortSignal): Promise<FetchedSpeech | null> {
+// The bridge is reached through its Cloudflare tunnel, from anywhere. When this device is the Mac
+// running it (dialogue's usual place), it also answers on 127.0.0.1, which skips the trip out to
+// Cloudflare and back: 0.3-0.7 s on every sentence's voice. The tunnel tells the port and the
+// bridge's id (/api/warm); the local address is used once it answers with the same id, and dropped
+// on the first failure.
+let local: { url: string; id: string } | null = null;
+const triedLocal = new Set<string>();
+
+async function tryLocal(l: unknown) {
+  const { port, id } = (l ?? {}) as { port?: unknown; id?: unknown };
+  if (typeof port !== "number" || typeof id !== "string" || local?.id === id || triedLocal.has(id)) return;
+  triedLocal.add(id);
+  const url = `http://127.0.0.1:${port}`;
+  const r = await fetch(`${url}/health`, { cache: "no-store", signal: AbortSignal.timeout(1500) }).catch(() => null);
+  const body = (await r?.json().catch(() => null)) as { id?: string } | null;
+  if (body?.id === id) local = { url, id };
+}
+
+/** A request to the bridge with its ticket, on this Mac when it can be, else through the tunnel; null when there is no bridge. */
+async function bridgeFetch(path: string, signal?: AbortSignal): Promise<Response | null> {
   const host = await lecternHost().catch(() => null);
   if (!host) return null;
-  const r = await fetch(`${host.url}/api/speak?text=${encodeURIComponent(text)}`, { headers: { authorization: `Bearer ${host.ticket}` }, cache: "no-store", signal }).catch(() => null);
+  const ask = (base: string) => fetch(`${base}${path}`, { headers: { authorization: `Bearer ${host.ticket}` }, cache: "no-store", signal });
+  const near = local;
+  if (near) {
+    const r = await ask(near.url).catch(() => null);
+    if (r && r.status !== 401) return r;
+    if (signal?.aborted) return null;
+    local = null;
+  }
+  return ask(host.url).catch(() => null);
+}
+
+/** A sentence as a WAV from the Mac's voice, or null when the Mac can't speak (no bridge, speech off). */
+export async function fetchSpeech(text: string, signal?: AbortSignal): Promise<FetchedSpeech | null> {
+  const r = await bridgeFetch(`/api/speak?text=${encodeURIComponent(text)}`, signal);
   if (!r?.ok) return null;
   const t = parseServerTiming(r.headers.get("server-timing"));
   return { wav: await r.arrayBuffer(), waitMs: t.wait, synthMs: t.synth, early: "early" in t };
+}
+
+/**
+ * What a dialogue turn's agent is busy with after the first `after` (bridge/cues.ts): "search",
+ * "look", "consult", "work". Waits on the Mac until there is one or the turn ends; null when the
+ * bridge can't say (none, or an older one).
+ */
+export async function waitCues(jobId: string, after: number, signal: AbortSignal): Promise<{ cues: string[]; done: boolean } | null> {
+  const r = await bridgeFetch(`/api/cues?job=${encodeURIComponent(jobId)}&after=${after}`, signal);
+  if (!r?.ok) return null;
+  const body = (await r.json().catch(() => null)) as { cues?: unknown; done?: unknown } | null;
+  return Array.isArray(body?.cues) ? { cues: body.cues.filter((c): c is string => typeof c === "string"), done: body.done === true } : null;
+}
+
+let warmedAt = 0;
+/**
+ * Tells the Mac a voice turn is coming (dialogue heard you start talking, bridge/lectern.ts
+ * /api/warm): it wakes Whisper, which ran ~6 s instead of under 1 after a quiet spell, and polls
+ * for the turn briskly in case its realtime wake is down. At most every 20 s; nothing waits on it.
+ * Its answer says where the bridge is on this Mac, if this is its Mac.
+ */
+export function warmSpeech() {
+  if (Date.now() - warmedAt < 20_000) return;
+  warmedAt = Date.now();
+  void bridgeFetch("/api/warm")
+    .then((r) => r?.json())
+    .then((body: { local?: unknown } | undefined) => tryLocal(body?.local))
+    .catch(() => {});
 }
 
 /** When each step of saying one sentence happened (epoch ms), for the latency trace (src/lib/chat-trace.ts). */
@@ -51,6 +110,8 @@ export interface SentenceTiming {
   decoded?: number;
   /** Began to play. */
   started?: number;
+  /** How long it plays. */
+  durationMs?: number;
   waitMs?: number;
   synthMs?: number;
   early?: boolean;
@@ -61,6 +122,8 @@ export class VoiceStream {
   private ready = new Map<string, Promise<AudioBuffer | null>>();
   private timings = new Map<string, SentenceTiming>();
   private playing = new Set<{ src: AudioBufferSourceNode; gain: GainNode }>();
+  /** Clips kept for the whole conversation (keep), played as often as they're needed. */
+  private kept = new Set<string>();
   private abort = new AbortController();
 
   constructor(private fetchWav: (text: string, signal?: AbortSignal) => Promise<FetchedSpeech | null> = fetchSpeech) {}
@@ -92,6 +155,12 @@ export class VoiceStream {
     return p;
   }
 
+  /** Fetches a clip now and keeps it, so it plays at once, every time (dialogue's spoken cues). */
+  keep(text: string) {
+    this.kept.add(text);
+    void this.prefetch(text);
+  }
+
   /**
    * Plays a sentence; resolves true once it has been said, false when the Mac's voice couldn't
    * say it (the caller falls back to the browser's speech) or it was cancelled. `onStart` hears
@@ -101,8 +170,11 @@ export class VoiceStream {
     const signal = this.abort.signal;
     const buf = await this.prefetch(text);
     const timing = this.timings.get(text);
-    this.ready.delete(text);
-    this.timings.delete(text);
+    // A kept clip stays, unless it failed (fetched again next time).
+    if (!this.kept.has(text) || !buf) {
+      this.ready.delete(text);
+      this.timings.delete(text);
+    }
     if (!buf || signal.aborted) return false;
     const ctx = this.context();
     const src = ctx.createBufferSource();
@@ -126,7 +198,7 @@ export class VoiceStream {
         resolve(!signal.aborted);
       };
       src.start(t);
-      if (timing) onStart?.({ ...timing, started: Date.now() + 10 });
+      onStart?.({ ...(timing ?? { requested: Date.now() }), started: Date.now() + 10, durationMs: Math.round(buf.duration * 1000) });
     });
   }
 
@@ -134,8 +206,11 @@ export class VoiceStream {
   cancel() {
     this.abort.abort();
     this.abort = new AbortController();
-    this.ready.clear();
-    this.timings.clear();
+    for (const text of [...this.ready.keys()]) {
+      if (this.kept.has(text)) continue;
+      this.ready.delete(text);
+      this.timings.delete(text);
+    }
     const ctx = this.ctx;
     if (!ctx) return;
     for (const { src, gain } of this.playing) {

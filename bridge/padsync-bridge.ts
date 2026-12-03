@@ -32,6 +32,8 @@ import {
   collectOutFiles,
   configPath,
   fetchUploads,
+  harnessCapable,
+  HARNESS_TOOL_TIMEOUT_S,
   inlineTexts,
   launchdPlist,
   loadConfig,
@@ -61,7 +63,11 @@ import { exportRecording, probeDuration } from "./lectern-export.ts";
 import { report, runChecks } from "./doctor.ts";
 import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
+import { CueBoard, cueFor } from "./cues.ts";
 import { claudeRateLimit, probeClaude, readCodexLimits, UsageTracker } from "./usage.ts";
+import { HarnessHub, type HarnessSession } from "./harness.ts";
+import { harnessGuide } from "./harness-tools.ts";
+import { resolvePolicy } from "./subagent-policy.ts";
 
 const VERSION = "0.6.0";
 const POLL_MS = 3000;
@@ -71,6 +77,11 @@ const FOLLOW_UP_MS = 5 * 60_000;
 // With the room's socket open a new job wakes the bridge at once, so polling is only a rare backup
 // (each claim is a Worker request). padSync tells the bridge is away from a turn left queued, not from claims.
 const LIVE_POLL_MS = 30 * 60_000;
+// While a dialogue is on (the device says it heard you start talking, /api/warm), a voice turn is
+// seconds away: poll often enough that a missed wake (the socket reconnecting) costs at most this.
+const DIALOGUE_POLL_MS = 1000;
+const DIALOGUE_LIVE_POLL_MS = 5000;
+const DIALOGUE_FOR_MS = 90_000;
 const MAX_BACKOFF_MS = 60_000;
 // How often new text goes to padSync while the agent writes (only the new part is sent).
 const FLUSH_MS = 250;
@@ -175,6 +186,11 @@ let claudeThinking = false;
 /** The latest discovered catalog; handleJob maps a job's account to its local profile with it. */
 let catalog: Catalog = { accounts: [], homes: {} };
 
+/** Sub-agents for lead models (bridge/harness.ts); set up in run(). */
+let harness: HarnessHub | null = null;
+/** How long one sub-agent may run. */
+const SUB_AGENT_MS = 20 * 60_000;
+
 /** Each Claude and Codex login's plan usage (bridge/usage.ts); set up in run(). */
 let usage: UsageTracker | null = null;
 /** When a job last started here: usage readings are refreshed often only while padSync is in use. */
@@ -233,6 +249,13 @@ async function renewUsage(cfg: BridgeConfig) {
 
 /** Transcribes voice messages; null when they are turned off or uv is missing. */
 let speech: Speech | null = null;
+/** What each dialogue turn's agent is busy with, for the device to say (bridge/cues.ts). */
+const cues = new CueBoard();
+/** How long the device's ask for cues may wait for one. */
+const CUE_WAIT_MS = 25_000;
+/** Until when a dialogue turn is expected (DIALOGUE_POLL_MS), and how to end the wait between polls now. */
+let dialogueUntil = 0;
+let expectTurn: (() => void) | null = null;
 /** Lecture recordings, in a worker of their own so an hour of audio never holds up a dialogue. */
 let lectureSpeech: Speech | null = null;
 
@@ -357,14 +380,29 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const o = cleanOptions(job.agent, job.options);
     const profile = profileEnv(job.agent, o);
     if ("error" in profile) throw new Error(profile.error);
-    const agent: AgentTask = async ({ files, prompt, outFile, label }) => {
+    // A step with a recipe leads sub-agents, when the setting allows any (docs/harness.md).
+    const policy = harness && job.subagents && harnessCapable(job.agent) ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
+    const agent: AgentTask = async ({ files, prompt, outFile, label, recipe }) => {
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
+      let hx: Awaited<ReturnType<HarnessHub["open"]>> | null = null;
       try {
         // Plain text only: a stray NUL makes some agents (Antigravity) refuse the file as binary.
         for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), cleanText(text), { mode: 0o600 });
         await mkdir(join(dir, "out"));
-        const command = agentCommand(job.agent, cfg, false, { ...o, allowEdits: true, allowCode: false, webSearch: false });
-        const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env: profile.env as NodeJS.ProcessEnv, onLine: usageTap(job.agent, o.account) });
+        const env = { ...profile.env } as NodeJS.ProcessEnv;
+        let guide = "";
+        if (recipe && policy?.enabled) {
+          hx = await harness!.open({ jobId: job.id, dir, leadAgent: [job.agent, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true });
+          if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
+          guide = `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn })}\n\n${recipe}`;
+          progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
+        }
+        const command = agentCommand(job.agent, cfg, false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
+        const r = await runAgent({ cwd: dir, prompt: prompt(dir) + guide, command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env, onLine: usageTap(job.agent, o.account) });
+        if (hx) {
+          await harness!.close(hx.session, false);
+          hx = null;
+        }
         if (r.status === "cancelled") throw new Error("cancelled");
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
         const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
@@ -378,6 +416,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           throw new Error(`${label}: ${outFile} isn't valid JSON`);
         }
       } finally {
+        if (hx) await harness!.close(hx.session, false);
         await rm(dir, { recursive: true, force: true });
       }
     };
@@ -509,6 +548,8 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   const ticker = setInterval(() => {
     flushing ??= flush().finally(() => (flushing = null));
   }, flushMs);
+  // The turn's harness session, while its lead runs.
+  let hx = null as { session: HarnessSession; url: string; token: string } | null;
 
   try {
     // Large inputs come in parts; once fetched they are ordinary job files for withJobDir.
@@ -519,23 +560,34 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       latest = "";
       mark("inputs_fetched");
     }
-    // A voice message becomes the question; the agent gets the words, not the audio.
+    // A voice message becomes the question; the agent gets the words, not the audio. They are
+    // transcribed beside the job folder and the agent's start-up (`words`): a CLI that reads its
+    // prompt from stdin is started now and given them when they come.
     const voice = job.kind === "chat" ? job.files?.find((f) => VOICE_PATH_RE.test(f.path)) : undefined;
+    let words: Promise<string> | null = null;
+    let questionSent: Promise<unknown> = Promise.resolve();
     if (voice) {
-      const started = mark("transcribe_start");
+      const typed = job.question.trim();
       // The words of what's on the page help Whisper spell course terms ("preimage", "bijection").
-      const { text: heard, waitMs, computeMs } = await transcribe(voice, abort.signal, vocabularyHint(job.files ?? []));
-      mark("transcribed");
-      // Waiting: the worker starting up, or busy with something else (a lecture, the AI's voice).
-      trace["bridge.stt_wait_ms"] = waitMs;
-      trace["bridge.stt_compute_ms"] = computeMs;
-      if (!heard) throw new Error("No speech was heard in the voice message. Hold the mic (or ⌥M) and try again.");
-      log(`job ${job.id}: transcribed in ${Date.now() - started} ms (${computeMs} ms work, ${waitMs} ms waiting): ${heard.slice(0, 80)}`);
-      // Anything typed before recording comes first.
-      const question = [job.question.trim(), heard].filter(Boolean).join("\n\n").slice(0, 4000);
-      await update({ question }, { signal: abort.signal });
-      mark("transcript_sent");
-      job = { ...job, question, files: job.files?.filter((f) => f !== voice) };
+      const hint = vocabularyHint(job.files ?? []);
+      words = (async () => {
+        const started = mark("transcribe_start");
+        const { text: heard, waitMs, computeMs } = await transcribe(voice, abort.signal, hint);
+        mark("transcribed");
+        // Waiting: the worker starting up, or busy with something else (a lecture, the AI's voice).
+        trace["bridge.stt_wait_ms"] = waitMs;
+        trace["bridge.stt_compute_ms"] = computeMs;
+        if (!heard) throw new Error("No speech was heard in the voice message. Hold the mic (or ⌥M) and try again.");
+        log(`job ${job.id}: transcribed in ${Date.now() - started} ms (${computeMs} ms work, ${waitMs} ms waiting): ${heard.slice(0, 80)}`);
+        // Anything typed before recording comes first.
+        const question = [typed, heard].filter(Boolean).join("\n\n").slice(0, 4000);
+        // To padSync beside the agent, which needn't wait for the round trip.
+        questionSent = update({ question }, { signal: abort.signal }).then(() => mark("transcript_sent"));
+        questionSent.catch(() => {});
+        return question;
+      })();
+      words.catch(() => {}); // awaited below, or by the agent it was handed to
+      job = { ...job, files: job.files?.filter((f) => f !== voice) };
     }
     if (job.kind === 'chat') job = { ...job, files: job.files?.length ? job.files : [{path:'README.md',mime:'text/markdown',text:'Chat turn. Return changed files in out/ when edits are allowed.'}] };
     // Inputs and the agent's out/ share the job folder, so withJobDir's clean-up covers both,
@@ -550,13 +602,28 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       if (session?.agent !== job.agent || !sameLogin) session = null;
       // In the prompt rather than a file, which would cost the agent a tool round trip to read.
       const historyPrompt = () => `The conversation so far:\n<conversation>\n${chatHistory(job.history ?? [])}\n</conversation>\n\n`;
-      const basePrompt = bundle ? buildBundlePrompt(job.question, d, job.agent, runOpts, inlineTexts(job.files)) : buildAgentPrompt(job.question, d, job.agent);
-      const command = agentCommand(job.agent, { ...cfg, claudeThinking }, bundle ? attachedImages(d.files) : !!d.image, runOpts);
+      // A chat turn's lead gets the sub-agent tools when the setting allows any (docs/harness.md).
+      const policy = harness && job.kind === "chat" && job.subagents && harnessCapable(job.agent)
+        ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled)
+        : null;
+      if (policy?.enabled) {
+        const lead = [job.agent, o.model, o.account].filter(Boolean).join(" ");
+        hx = await harness!.open({ jobId: job.id, dir: d.dir, leadAgent: lead, policy, webSearch: !!runOpts.webSearch, signal: abort.signal, noBackground: !!job.options?.followup });
+        if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
+      }
+      const guide = hx && policy ? `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, voice: !!o.dialogue })}` : "";
+      const promptFor = (question: string) => (bundle ? buildBundlePrompt(question, d, job.agent, runOpts, inlineTexts(job.files)) : buildAgentPrompt(question, d, job.agent)) + guide;
+      const command = agentCommand(job.agent, { ...cfg, claudeThinking }, bundle ? attachedImages(d.files) : !!d.image, runOpts, hx ? { url: hx.url, token: hx.token } : undefined);
+      // Started before its words are known: Codex starts up (~1.8 s) before it reads stdin, Claude
+      // waits for a stream-json message; a CLI given the prompt as an argument (Antigravity), or
+      // plain stdin (which Claude gives up on after a few seconds), waits for them here.
+      const early = !!words && !command.promptFlag && (job.agent === "codex" || !!command.streamInput);
+      const known = words && !early ? await words : job.question;
       const run = (resume: boolean, prefix: string) => {
         mark("agent_spawn");
         return runAgent({
         cwd: d.dir,
-        prompt: prefix + basePrompt,
+        prompt: early && words ? words.then((q) => prefix + promptFor(q)) : prefix + promptFor(known),
         command: resume && session ? resumeCommand(command, job.agent, session.sessionId) : command,
         timeoutMs: JOB_TIMEOUT_MS,
         onText: (t) => {
@@ -571,6 +638,13 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
           latestThinking = t;
         },
         onFirstLine: () => mark("agent_first_event"),
+        onPromptSent: () => mark("prompt_sent"),
+        // A dialogue says what takes a while: "Let me search the web" (bridge/cues.ts).
+        onTool: (name) => {
+          if (!o.dialogue) return;
+          mark("first_tool");
+          cues.add(job.id, cueFor(name));
+        },
         signal: abort.signal,
         env: env as NodeJS.ProcessEnv,
         onLine: usageTap(job.agent, o.account),
@@ -584,6 +658,11 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         })
         : await run(false, '');
       mark("agent_exit");
+      // Its sub-agents: the ones it didn't wait for stop, background ones run on; their cards are final before the answer is.
+      if (hx) {
+        await harness!.close(hx.session, result.status === "done");
+        hx = null;
+      }
       if (result.status === "done") voiceAhead(result.output, true);
       let files: JobFile[] = [];
       if (result.status === "done" && d.out && runOpts.allowEdits) {
@@ -597,6 +676,8 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     });
     clearInterval(ticker);
     await flushing;
+    // The transcript went beside the agent: saved before the answer is final.
+    await questionSent.catch((e: Error) => log(`job ${job.id}: could not send the transcript: ${e.message}`));
     if (result.status === "cancelled") {
       // Tell padSync now rather than leaving the job to go stale and be reclaimed in 10 minutes.
       if (shutdown.signal.aborted) await reportStopped(api, job.id, result.output);
@@ -629,7 +710,9 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     await update({ status: "error", error: (e as Error).message }).catch(() => {});
   } finally {
     clearInterval(ticker);
+    cues.end(job.id);
     shutdown.signal.removeEventListener("abort", onShutdown);
+    if (hx) void harness?.close(hx.session, false);
   }
 }
 
@@ -660,6 +743,15 @@ async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
     cfg: cfg.lectern || {}, token: cfg.token, server: cfg.server, log,
     // Started before the speech worker may be; looked up per request.
     speak: async (text, signal) => (speech ? speech.speak(text, signal) : null),
+    // What a dialogue turn's agent is busy with (bridge/cues.ts), for the device to say.
+    cues: (jobId, after, signal) => cues.wait(jobId, after, CUE_WAIT_MS, signal),
+    // Dialogue heard you start talking: Whisper warmed, and the claim loop polling briskly.
+    warm: () => {
+      speech?.warm();
+      const was = dialogueUntil;
+      dialogueUntil = Date.now() + DIALOGUE_FOR_MS;
+      if (was < Date.now()) expectTurn?.();
+    },
     // The Sources page previews the course files from here (off when scans are).
     sourcesRoot: cfg.sources === false ? null : sourcesRoot(cfg),
     report: (next) => {
@@ -693,6 +785,23 @@ async function run() {
   const api = new BridgeApi(cfg);
   const info = { hostname: hostname(), version: VERSION };
   usage = new UsageTracker({ send: (all) => api.usage(all), log });
+  harness = new HarnessHub({
+    run: async (r) => {
+      const agent = r.agent as Agent;
+      const o = cleanOptions(agent, { model: r.model, effort: r.effort, account: r.account, webSearch: r.webSearch });
+      const profile = profileEnv(agent, o);
+      if ("error" in profile) return { status: "error", output: "", error: profile.error };
+      // Read-only, whatever the lead's turn allows.
+      const command = agentCommand(agent, cfg, false, { ...o, allowEdits: false, allowCode: false });
+      const res = await runAgent({ cwd: r.cwd, prompt: r.prompt, command, timeoutMs: SUB_AGENT_MS, onText: r.onText, signal: r.signal, env: profile.env as NodeJS.ProcessEnv, onLine: usageTap(agent, o.account) });
+      if (agent === "codex") void refreshCodexUsage(cfg, o.account).catch(() => {});
+      return res;
+    },
+    usage: () => usage?.list() ?? [],
+    report: (jobId, subtasks) => api.subtasks(jobId, subtasks),
+    followUp: (jobId, results, subtasks) => api.followUp(jobId, results, subtasks).then(() => log(`job ${jobId}: background sub-agents' answers sent back as a new turn`)),
+    log,
+  }, { perAccount: Math.max(1, Math.min(4, cfg.subagents?.perAccount ?? 2)), total: Math.max(1, Math.min(8, cfg.subagents?.total ?? 4)) });
   // Load the speech model now, so the first voice message is as quick as the rest.
   const speechCfg = cfg.speech === false ? null : (cfg.speech ?? {});
   const uv = speechCfg && uvVersion(speechCfg.uvBin);
@@ -801,6 +910,7 @@ async function run() {
     },
     (signal) => wake.steady(signal),
   );
+  expectTurn = () => endNap?.();
   shutdown.signal.addEventListener("abort", () => {
     stopWatching();
     wake.stop();
@@ -847,7 +957,8 @@ async function run() {
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
       continue;
     }
-    await nap(live ? LIVE_POLL_MS : Date.now() - lastJobAt < FOLLOW_UP_MS ? FOLLOW_UP_POLL_MS : POLL_MS);
+    const dialogue = Date.now() < dialogueUntil;
+    await nap(dialogue ? (live ? DIALOGUE_LIVE_POLL_MS : DIALOGUE_POLL_MS) : live ? LIVE_POLL_MS : Date.now() - lastJobAt < FOLLOW_UP_MS ? FOLLOW_UP_POLL_MS : POLL_MS);
   }
 }
 

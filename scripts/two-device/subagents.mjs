@@ -1,0 +1,118 @@
+// Sub-agent cards across devices (docs/harness.md): a lead's cards show on the Mac and the iPad,
+// a stop on the iPad reaches the Mac's bridge, and the result reaches both. The bridge is played
+// here with a device token (its harness itself: tests/bridge-harness.test.ts). Against a local
+// Worker (README.md):
+//   node scripts/two-device/subagents.mjs
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { BASE, devices, importFile, sessionToken, until, wait } from "./devices.mjs";
+
+const work = mkdtempSync(path.join(os.tmpdir(), "padsync-subagents-"));
+const shots = process.env.SHOTS ?? path.join(work, "shots");
+mkdirSync(shots, { recursive: true });
+const failures = [];
+const check = (ok, what, detail = "") => {
+  console.log(`${ok ? "✓" : "✗"} ${what}${detail ? ` (${detail})` : ""}`);
+  if (!ok) failures.push(what);
+};
+
+/** The API as the signed-in student, or as the Mac's bridge with `bearer`. */
+async function api(method, url, body, bearer) {
+  const res = await fetch(BASE + url, {
+    method,
+    headers: { "content-type": "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : { cookie: `padsync_session=${sessionToken()}` }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+const file = path.join(work, "notes.html");
+writeFileSync(file, `<!doctype html><html><head><title>Sub-agent check</title></head><body><section data-title="One"><h2>One</h2><p>${"Some notes. ".repeat(40)}</p></section></body></html>`);
+
+const card = (id, o = {}) => ({ id, title: `Check part ${id.slice(1)}`, agent: "codex", account: "codex_personal", model: "gpt-check", effort: "high", status: "running", createdAt: Date.now(), startedAt: Date.now(), ...o });
+const cardOn = (page, id) => page.$eval(`[data-subtask="${id}"]`, (e) => e.getAttribute("data-status")).catch(() => null);
+
+const { mac, ipad, close } = await devices();
+try {
+  const { token: bridge } = await api("POST", "/api/tokens", { name: "Sub-agent check bridge" });
+  const id = await importFile(mac.page, file);
+  const { thread } = await api("POST", "/api/chat/threads", { notebookId: id, agent: "claude", title: "Sub-agent check" });
+  const { turn } = await api("POST", `/api/chat/threads/${thread.id}/turns`, { question: "Is the proof right?", files: [], uploads: [] });
+  // The local Worker keeps jobs between runs: the bridge finishes any older ones first.
+  let job = null;
+  for (let i = 0; i < 50 && job?.id !== turn.jobId; i++) {
+    job = (await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"] }, bridge)).job;
+    if (!job) break;
+    if (job.id !== turn.jobId) await api("POST", `/api/bridge/jobs/${job.id}`, { status: "error", error: "left over from an earlier check" }, bridge);
+  }
+  check(job?.kind === "chat" && "subagents" in job, "the bridge's claim of a chat turn carries the sub-agent setting");
+
+  // Both devices open the chat on that thread: the side panel (the iPad's is closed at first), its
+  // Chat tab, then the thread from the switcher.
+  for (const d of [mac, ipad]) {
+    await d.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });
+    await until(() => d.page.$("[data-section-id]"), 20_000);
+    const tab = d.page.getByRole("tab", { name: /^chat$/i });
+    if (!(await until(async () => (await tab.count()) > 0, 3_000))) await d.page.getByRole("button", { name: "Toggle side panel" }).click();
+    await until(async () => (await tab.count()) > 0, 10_000);
+    await tab.first().click();
+    await d.page.locator("[data-chat-switcher] > button").first().click();
+    const item = await until(async () => {
+      const el = d.page.getByRole("dialog", { name: "Chats" }).getByText("Sub-agent check");
+      return (await el.count()) ? el : null;
+    }, 20_000);
+    if (item) await item.value.first().click();
+    if (process.env.DEBUG) await d.page.screenshot({ path: path.join(shots, `${d === mac ? "mac" : "ipad"}-open.png`) });
+  }
+
+  // 1. The lead starts two sub-agents: both devices show their cards.
+  await api("POST", `/api/bridge/jobs/${job.id}/subtasks`, { subtasks: [card("t1", { progress: "Reading the proof" }), card("t2")] }, bridge);
+  for (const [name, d] of [["Mac", mac], ["iPad", ipad]]) {
+    const got = await until(async () => (await cardOn(d.page, "t1")) === "running" && (await cardOn(d.page, "t2")) === "running", 15_000);
+    check(!!got, `the ${name} shows the running sub-agents`, got ? `${got.ms} ms` : "no cards");
+  }
+  await ipad.page.screenshot({ path: path.join(shots, "ipad-running.png") });
+
+  // 2. A stop on the iPad reaches the bridge with its next card update, and both show it stopping.
+  await ipad.page.getByRole("button", { name: "Stop Check part 1" }).click();
+  const heard = await until(async () => (await api("POST", `/api/bridge/jobs/${job.id}/subtasks`, { subtasks: [] }, bridge)).cancel?.includes("t1"), 10_000);
+  check(!!heard, "a stop on the iPad reaches the Mac's bridge", heard ? `${heard.ms} ms` : "never asked");
+  const stopping = await until(async () => (await mac.page.$eval('[data-subtask="t1"]', (e) => e.textContent).catch(() => "")).includes("stopping"), 10_000);
+  check(!!stopping, "the Mac shows the sub-agent stopping");
+
+  // 3. The bridge stops t1 and t2 answers; the lead replies. Both devices show the outcome.
+  await api("POST", `/api/bridge/jobs/${job.id}/subtasks`, { subtasks: [card("t1", { status: "cancelled", error: "cancelled in padSync", endedAt: Date.now() }), card("t2", { status: "done", output: "The proof holds.", endedAt: Date.now() + 1000 })] }, bridge);
+  await api("POST", `/api/bridge/jobs/${job.id}`, { status: "done", output: "Codex checked it: the proof holds." }, bridge);
+  for (const [name, d] of [["Mac", mac], ["iPad", ipad]]) {
+    const got = await until(async () => (await cardOn(d.page, "t1")) === "cancelled" && (await cardOn(d.page, "t2")) === "done", 15_000);
+    check(!!got, `the ${name} shows one stopped and one done`, got ? `${got.ms} ms` : `${await cardOn(d.page, "t1")}, ${await cardOn(d.page, "t2")}`);
+  }
+
+  // 4. A background card that changes after the reply finished still reaches both.
+  await wait(500);
+  await api("POST", `/api/bridge/jobs/${job.id}/subtasks`, { subtasks: [card("t3", { background: true, progress: "Checking the full derivation" })] }, bridge);
+  for (const [name, d] of [["Mac", mac], ["iPad", ipad]]) {
+    const got = await until(async () => (await cardOn(d.page, "t3")) === "running", 15_000);
+    check(!!got, `the ${name} shows a background sub-agent after the reply finished`, got ? `${got.ms} ms` : "missing");
+  }
+  await api("POST", `/api/bridge/jobs/${job.id}/subtasks`, { subtasks: [card("t3", { background: true, status: "done", output: "Derivation fine.", endedAt: Date.now() })] }, bridge);
+
+  // 5. Its answer comes back to the lead as a new turn, shown as a note on both.
+  await api("POST", `/api/bridge/jobs/${job.id}/followup`, { results: "# Answers\n\nt3: Derivation fine.", subtasks: ["t3"] }, bridge);
+  for (const [name, d] of [["Mac", mac], ["iPad", ipad]]) {
+    const got = await until(async () => (await d.page.getByText("The background sub-agent finished: its answer is attached.").count()) > 0, 15_000);
+    check(!!got, `the ${name} shows the follow-up turn`, got ? `${got.ms} ms` : "missing");
+  }
+  await mac.page.screenshot({ path: path.join(shots, "mac-done.png") });
+  await ipad.page.screenshot({ path: path.join(shots, "ipad-done.png") });
+} finally {
+  await close();
+}
+console.log(`\nScreenshots: ${shots}`);
+if (failures.length) {
+  console.log(`${failures.length} failed`);
+  process.exit(1);
+}

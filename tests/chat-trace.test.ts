@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignedMarks, formatMs, latencyReport, noteServerTime, clientClock, timeline, voicePipeline } from "@/lib/chat-trace";
+import { alignedMarks, causalOffset, formatMs, latencyReport, noteServerTime, clientClock, timeline, voicePipeline } from "@/lib/chat-trace";
 import type { Turn } from "@/lib/chat-types";
 import { parseServerTiming } from "@/lib/voice";
 
@@ -36,12 +36,12 @@ describe("latency trace", () => {
     const ms = Object.fromEntries(stages.map((s) => [s.label, s.ms]));
     expect(ms["Prepare on this device (context, attachments)"]).toBe(40);
     expect(ms["Request to padSync"]).toBe(80);
-    expect(ms["Wait for the bridge's next poll"]).toBe(1_350);
+    expect(ms["Wait for the Mac to ask for it (realtime wake, else its poll)"]).toBe(1_350);
     expect(ms["Job reaches the Mac"]).toBe(30);
     expect(ms["Agent starts up"]).toBe(500);
     expect(ms["Agent thinks (to its first words)"]).toBe(1_500);
     expect(ms["Final update to padSync"]).toBe(80);
-    expect(ms["Device sees the reply (includes its poll)"]).toBe(750);
+    expect(ms["Device sees the finished reply"]).toBe(750);
     expect(ms["Transcribe the voice message"]).toBeUndefined();
     expect(firstWords).toBe(4_600);
     expect(total).toBe(8_400);
@@ -76,7 +76,7 @@ describe("latency report", () => {
     ];
     const md = latencyReport({ id: "t1", title: "Maths" }, turns, { device: "test", pollMs: { active: 1500, idle: 15000 }, bridgePollMs: 3000, now: new Date(0) });
     expect(md).toContain('Chat: "Maths" (t1), 2 turns, 1 with timings');
-    expect(md).toContain("| Wait for the bridge's next poll | 1 | 1.50 s | 1.50 s |");
+    expect(md).toContain("| Wait for the Mac to ask for it (realtime wake, else its poll) | 1 | 1.50 s | 1.50 s |");
     expect(md).toContain("codex · gpt-6.2-sol · effort medium · web search");
     expect(md).toContain("voice message, 30 KB, 4.20 s recorded");
     expect(md).toContain("## Turn 2: done");
@@ -120,7 +120,8 @@ describe("latency report", () => {
       expect(v.total).toBe(5_440);
       expect(v.steps.reduce((a, s) => a + s.ms, 0)).toBe(5_440);
       expect(ms["Quiet that ends your turn (silence detection)"]).toBe(950);
-      expect(ms["To the Mac (prepare, upload, queue, claim)"]).toBe(750);
+      expect(ms["Prepare on the device (context, voice file)"]).toBe(50);
+      expect(ms["Up to padSync and picked up by the Mac"]).toBe(700);
       expect(ms["Speech to text: waiting for the speech worker"]).toBe(100);
       expect(ms["Speech to text: Whisper"]).toBe(400);
       expect(ms["Model starts and thinks (to its first words)"]).toBe(2_000);
@@ -150,9 +151,98 @@ describe("latency report", () => {
       expect(md).toContain("| Model starts and thinks (to its first words) | llm | 1 | 2.00 s | 2.00 s | 37% |");
     });
 
+    it("splits the model's time into its CLI starting and its thinking", () => {
+      const v = voicePipeline({ ...spoken, "bridge.agent_first_event": 3_300 }, device)!;
+      const ms = Object.fromEntries(v.steps.map((s) => [s.short, s.ms]));
+      expect(ms["CLI start"]).toBe(1_000);
+      expect(ms["thinking"]).toBe(1_000);
+      expect(ms["model"]).toBeUndefined();
+    });
+
     it("reads the Mac's Server-Timing", () => {
       expect(parseServerTiming("wait;dur=3, synth;dur=240.5")).toEqual({ wait: 3, synth: 240.5 });
       expect(parseServerTiming(null)).toEqual({});
     });
+  });
+});
+
+describe("clock alignment from a real dialogue turn", () => {
+  // Turn 4 of a report whose single claim round trip (259 ms) put the bridge's clock 100 ms off:
+  // the final update came out at -25 ms and the first sentence 592 ms before the words it is from.
+  const trace = {
+    "client.response": 1796277554173, "client.pressed": 1796277552489, "client.speech_end": 1796277552489, "client.recorded": 1796277553213,
+    "client.sent": 1796277554108, "client.clock_offset": 9.5, "client.clock_rtt": 29, "server.received": 1796277554146, "server.created": 1796277554159,
+    "server.claimed": 1796277554354, "bridge.claim_sent": 1796277554170, "bridge.claimed": 1796277554429, "bridge.claim_rtt": 259, "bridge.clock_offset": 100.5,
+    "bridge.transcribe_start": 1796277554429, "bridge.transcribed": 1796277555325, "bridge.transcript_sent": 1796277555402, "bridge.agent_spawn": 1796277555404,
+    "bridge.agent_first_event": 1796277558002, "bridge.first_text": 1796277565851, "server.first_output": 1796277565992, "bridge.agent_exit": 1796277566482,
+    "bridge.final_sent": 1796277566482, "server.finished": 1796277566557,
+  };
+  const device = {
+    "client.response": 1796277554173, "client.first_output_seen": 1796277566609, "client.done_seen": 1796277566609, "client.tts_first_sentence": 1796277566017,
+    "client.tts_requested": 1796277566017, "client.tts_fetched": 1796277566801, "client.tts_decoded": 1796277566810, "client.audio_start": 1796277566820,
+    "client.audio_end": 1796277583474,
+  };
+
+  it("narrows each clock so no stage runs backwards", () => {
+    expect(causalOffset(100.5, trace, [["bridge.final_sent", "server.finished"]], [["server.claimed", "bridge.claimed"]])).toBe(75);
+    const { stages } = timeline(trace, device);
+    for (const s of stages) expect(s.ms, s.label).toBeGreaterThanOrEqual(0);
+    expect(voicePipeline(trace, device)!.steps.every((s) => s.ms >= 0)).toBe(true);
+  });
+
+  it("keeps a measurement the stamps contradict", () => {
+    expect(causalOffset(10, { a: 0, s: 5, b: 100 }, [["a", "s"]], [["s", "b"]])).toBe(5);
+    expect(causalOffset(10, { a: 100, s: 5, b: 0 }, [["a", "s"]], [["s", "b"]])).toBe(10);
+  });
+
+  it("marks what runs beside the wait and after it, and leaves cancelled turns out of the summary", () => {
+    const base = { options: { dialogue: true, effort: "medium" }, attachments: [], question: "q", output: "a", resultFiles: [], agent: "antigravity", context: null };
+    const turns = [
+      { ...base, turn: 1, jobId: "a", status: "done", trace: { ...trace, ...device } },
+      { ...base, turn: 2, jobId: "b", status: "cancelled", output: "", trace: { "client.pressed": 0, "client.sent": 900, "server.received": 910, "server.created": 915 } },
+    ] as unknown as Turn[];
+    const md = latencyReport({ id: "t", title: "T" }, turns, { device: "Mac", pollMs: { active: 3000, idle: 30000 }, bridgePollMs: 3000, now: new Date(0) });
+    expect(md).toContain("1 finished turns (1 cancelled or failed left out)");
+    expect(md).toMatch(/\| Response back to the device \| 1 \| [^|]+ \| [^|]+ \| beside \|/);
+    expect(md).toMatch(/\| Speak the reply \| 1 \| [^|]+ \| [^|]+ \| after \|/);
+    expect(md).toMatch(/\| Agent writes the reply \| 1 \| [^|]+ \| [^|]+ \| beside \|/);
+    expect(md).toContain("effort low (dialogue)");
+    expect(md).toContain("CLI start 2.60 s, thinking 7.85 s");
+  });
+});
+
+describe("an agent started while the voice is transcribed", () => {
+  // All on the server's clock. The CLI starts at 1 000, the words are back at 1 900 and go to it at
+  // 1 905, the transcript reaches padSync at 1 980 beside it; a cue is said at 4 000.
+  const trace = {
+    "client.speech_end": 0, "client.pressed": 0, "client.recorded": 700, "client.sent": 750,
+    "server.received": 760, "server.created": 770, "server.claimed": 800, "bridge.claimed": 820,
+    "bridge.transcribe_start": 830, "bridge.agent_spawn": 1_000, "bridge.transcribed": 1_900,
+    "bridge.prompt_sent": 1_905, "bridge.transcript_sent": 1_980, "bridge.agent_first_event": 1_950,
+    "bridge.first_text": 2_700, "bridge.agent_exit": 3_500, "bridge.final_sent": 3_510, "server.finished": 3_520,
+  };
+  const device = { "client.cue_start": 2_500, "client.tts_first_sentence": 3_000, "client.tts_requested": 3_000, "client.tts_fetched": 3_200, "client.audio_start": 3_220, "client.done_seen": 3_560 };
+
+  it("puts the start-up and the transcript beside the wait, and nothing runs backwards", async () => {
+    const { agentOrder, alignedMarks } = await import("@/lib/chat-trace");
+    expect(agentOrder(alignedMarks(trace, {}))).toBe("early");
+    const { stages, firstSound } = timeline(trace, device);
+    for (const s of stages) expect(s.ms, s.label).toBeGreaterThanOrEqual(0);
+    const by = Object.fromEntries(stages.map((s) => [s.label, s]));
+    expect(by["Agent starts up (beside the transcription)"]).toMatchObject({ ms: 905, note: "beside" });
+    expect(by["Send the transcript (beside the agent)"]).toMatchObject({ ms: 80, note: "beside" });
+    expect(by["Agent takes its prompt (started already)"]).toMatchObject({ ms: 50, onPath: true });
+    expect(by["Agent starts up"]).toBeUndefined();
+    expect(firstSound).toBe(2_500);
+  });
+
+  it("cuts the voice steps the same way, and counts the cue", () => {
+    const v = voicePipeline(trace, device)!;
+    const ms = Object.fromEntries(v.steps.map((s) => [s.short, s.ms]));
+    expect(ms["transcript"]).toBeUndefined();
+    expect(ms["prompt"]).toBe(50);
+    expect(ms["thinking"]).toBe(750);
+    expect(v.steps.reduce((a, s) => a + s.ms, 0)).toBe(v.total);
+    expect(v.cue).toBe(2_500);
   });
 });

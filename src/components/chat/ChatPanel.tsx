@@ -181,6 +181,7 @@ export function ChatPanel(
           action={c.action}
           modelLabel={c.modelLabel}
           priceOf={c.priceOf}
+          accounts={c.accounts}
           loading={c.loading}
           intro={p.source?.intro}
           readingCompanion={p.desktop && !!p.reading?.companion}

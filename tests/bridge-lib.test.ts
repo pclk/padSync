@@ -40,7 +40,7 @@ describe("parsing real agent output", () => {
   });
 
   it("claude: a tool_use block marks a tool call; non-JSON lines are ignored", () => {
-    expect(parseClaudeLine(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read" }] } }))).toEqual({ tool: true });
+    expect(parseClaudeLine(JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Read" }] } }))).toEqual({ tool: true, toolName: "Read" });
     expect(parseClaudeLine("not json")).toBeNull();
     expect(parseClaudeLine("{broken")).toBeNull();
   });
@@ -192,7 +192,7 @@ describe("runAgent (with fake agent processes)", () => {
 
   it("codex: reasoning summaries are thinking, tool items mark tool calls", () => {
     expect(parseCodexLine(JSON.stringify({ type: "item.completed", item: { type: "reasoning", text: "**Verifying the count**" } }))).toEqual({ thinking: "**Verifying the count**" });
-    expect(parseCodexLine(JSON.stringify({ type: "item.started", item: { type: "command_execution", command: "cat notebook.md" } }))).toEqual({ tool: true });
+    expect(parseCodexLine(JSON.stringify({ type: "item.started", item: { type: "command_execution", command: "cat notebook.md" } }))).toEqual({ tool: true, toolName: "command_execution" });
     expect(parseCodexLine(JSON.stringify({ type: "item.completed", item: { type: "reasoning", text: "" } }))).toBeNull();
   });
 

@@ -90,6 +90,17 @@ describe("library folders view", () => {
     expect(html).toContain("Year 1");
     expect(html).not.toContain("Back to Year 1");
   });
+  it("lists courses apart from folders, each with a way to its sources", () => {
+    const course = { ...folder("cs", "CS2040S Data Structures"), data: { name: "CS2040S Data Structures", createdAt: 1, course: { code: "CS2040S" } } } as FolderEntity;
+    live.values = [notebooks, new Map(), undefined, new Map(), [...folders, course]];
+    const html = render();
+    const coursesList = html.match(/<ul aria-label="Courses"[\s\S]*?<\/ul>/)?.[0] ?? "";
+    const foldersList = html.match(/<ul aria-label="Folders"[\s\S]*?<\/ul>/)?.[0] ?? "";
+    expect(coursesList).toContain("CS2040S Data Structures");
+    expect(coursesList).toContain('href="/sources?course=cs"');
+    expect(foldersList).not.toContain("CS2040S");
+    expect(foldersList).toContain("Year 1");
+  });
   it("ranks the Continue row by most recently opened or edited across folders (up to 4)", () => {
     const many = [nb("n1", "One"), nb("n2", "Two", "a"), nb("n3", "Three", "b"), nb("n4", "Four"), nb("n5", "Five", "a")];
     const edited = new Map([["n1", 10], ["n2", 50], ["n3", 30], ["n4", 20], ["n5", 40]]);

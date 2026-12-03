@@ -40,4 +40,14 @@ struct MacChatTests {
         #expect(MacChat.phaseLabel("hearing", isMac: false) == "Another device is hearing you…")
         #expect(MacChat.phaseLabel("speaking", isMac: true) == "Speaking…")
     }
+
+    /// The karaoke subtitles time words as the web's do (wordStarts in tests/dialogue.test.ts).
+    @MainActor @Test func subtitleWordsAreTimedLikeTheWebs() {
+        let words = DialogueSubtitleView.wordStarts("Yes, that works. Now  try three.")
+        #expect(words.count == 6)
+        #expect(words[0].at == 0)
+        #expect(abs(words[1].at - 9.0 / 53) < 1e-9)
+        #expect(abs(words[3].at - 29.0 / 53) < 1e-9)
+        #expect(DialogueSubtitleView.wordStarts("").isEmpty)
+    }
 }

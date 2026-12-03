@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Subtask } from "../../../src/lib/chat-types";
 import { BUNDLE_MIMES, BUNDLE_PATH_RE, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, fileBytes, isBinaryMime } from "../../../src/lib/bundle";
 import { MAX_FILE_CHARS, MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, PART_CHARS, partLength, partsFor, type UploadSpec } from "../../../src/lib/uploads";
 import { base64url } from "../auth";
@@ -49,6 +50,8 @@ export const jobOptionsSchema = z
     allowCode: z.boolean().optional(),
     account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/, "account: letters, digits, _ and - only").optional(),
     dialogue: z.boolean().optional(),
+    /** A turn the Mac added with background sub-agents' answers (docs/harness.md). */
+    followup: z.boolean().optional(),
   })
   .strict();
 export type JobOptions = z.infer<typeof jobOptionsSchema>;
@@ -170,6 +173,8 @@ export interface ClaimedJob extends Job {
   /** A chat turn's thread (its agent session) and earlier answers. */
   thread?: { agent: string; agent_session: unknown };
   history?: { question: string; output: string }[];
+  /** A chat turn's sub-agent setting (bridge/subagent-policy.ts) and the models hidden from the chat. */
+  subagents?: { pref: unknown; disabled: Record<string, string[]> };
 }
 
 /** A jobs row as SQLite holds it: times in ms, JSON as text, booleans as 0/1. */
@@ -306,6 +311,37 @@ export type InputResult = { ok: true; status: JobStatus; received: number; expec
 
 export type UpdateResult = { ok: true; status: JobStatus } | { ok: false; reason: "cancelled" | "not_claimed" };
 
+/** The sub-agent setting and the chat's hidden models (worker/src/api/account.ts prefs); the room has one user. */
+function subagentPrefs(room: RoomContext): { pref: unknown; disabled: Record<string, string[]> } {
+  const read = (key: string) => {
+    const v = room.sql.exec<{ value: string }>("select value from user_prefs where key = ? order by updated_at desc limit 1", key).toArray()[0]?.value;
+    try {
+      return v ? JSON.parse(v) : null;
+    } catch {
+      return null;
+    }
+  };
+  return { pref: read("ai.subagents"), disabled: read("chat.disabledModels") ?? {} };
+}
+
+/** Every sub-agent card of these jobs, by job. */
+export function subtasksOf(room: RoomContext, jobIds: string[]): Map<string, Subtask[]> {
+  const out = new Map<string, Subtask[]>();
+  if (!jobIds.length) return out;
+  const rows = room.sql.exec<{ job_id: string; data: string; cancel: number }>(
+    `select job_id, data, cancel from job_subtasks where job_id in (${jobIds.map(() => "?").join(", ")}) order by job_id, cast(substr(id, 2) as integer)`,
+    ...jobIds,
+  ).toArray();
+  for (const r of rows) {
+    const sub = parse<Subtask>(r.data, null as unknown as Subtask);
+    if (!sub) continue;
+    const list = out.get(r.job_id) ?? [];
+    list.push(r.cancel && (sub.status === "queued" || sub.status === "running") ? { ...sub, cancelRequested: true } : sub);
+    out.set(r.job_id, list);
+  }
+  return out;
+}
+
 export const jobs: Area = {
   name: "jobs",
   schema: [
@@ -324,6 +360,9 @@ export const jobs: Area = {
     `create index if not exists jobs_notebook_idx on jobs(notebook_id, created_at)`,
     `create table if not exists job_inputs (job_id text not null, path text not null, part integer not null, data text not null, primary key (job_id, path, part))`,
     `create table if not exists chat_input_parts (job_id text not null, path text not null, part integer not null, data text not null, primary key (job_id, path, part))`,
+    // A lead's sub-agents (bridge/harness.ts): one card each, sent by the bridge as it changes.
+    `create table if not exists job_subtasks (job_id text not null, id text not null, data text not null, cancel integer not null default 0, updated_at integer not null, primary key (job_id, id))`,
+    `delete from job_subtasks where job_id not in (select id from jobs)`,
     // Housekeeping, as Postgres ran it on cold starts: imports abandoned mid-upload (tab closed) for a
     // day, and parts left by jobs that already finished.
     `update jobs set status = 'cancelled', finished_at = unixepoch('now') * 1000, updated_at = unixepoch('now') * 1000, files = null
@@ -362,6 +401,42 @@ export const jobs: Area = {
     cancel(room: RoomContext, a: { id: string }) {
       return cancelJob(room, a.id);
     },
+    /**
+     * The bridge's sub-agent cards for a job it claimed (bridge/harness.ts). Background ones go on
+     * after the job finished, so its status doesn't matter. Answers with the ones the student cancelled.
+     */
+    saveSubtasks(room: RoomContext, a: { id: string; deviceId: string; subtasks: Subtask[] }): { ok: boolean; cancel: string[] } {
+      const r = room.sql.exec<{ thread_id: string | null }>("select thread_id from jobs where id = ? and claimed_by = ?", a.id, a.deviceId).toArray()[0];
+      if (!r) return { ok: false, cancel: [] };
+      const now = room.now();
+      room.transaction(() => {
+        for (const sub of a.subtasks) {
+          room.sql.exec(
+            `insert into job_subtasks (job_id, id, data, updated_at) values (?, ?, ?, ?)
+              on conflict (job_id, id) do update set data = excluded.data, updated_at = excluded.updated_at`,
+            a.id, sub.id, JSON.stringify(sub), now,
+          );
+        }
+        // Devices fetch turns changed since their last look, so a finished turn's cards still reach them.
+        if (a.subtasks.length) room.sql.exec("update jobs set updated_at = max(updated_at + 1, ?) where id = ?", now, a.id);
+      });
+      if (a.subtasks.length) chatHint(room, r.thread_id);
+      const cancel = room.sql.exec<{ id: string; data: string }>("select id, data from job_subtasks where job_id = ? and cancel = 1", a.id).toArray()
+        .filter((x) => ["queued", "running"].includes(parse<Subtask>(x.data, { status: "done" } as Subtask).status))
+        .map((x) => x.id);
+      return { ok: true, cancel };
+    },
+    /** The student stops one sub-agent; the bridge hears it with its next card update (within seconds). */
+    cancelSubtask(room: RoomContext, a: { id: string; sub: string }) {
+      const r = room.sql.exec<{ data: string; thread_id: string | null }>("select s.data, j.thread_id from job_subtasks s join jobs j on j.id = s.job_id where s.job_id = ? and s.id = ?", a.id, a.sub).toArray()[0];
+      if (!r) return null;
+      const sub = parse<Subtask>(r.data, null as unknown as Subtask);
+      if (!sub || !["queued", "running"].includes(sub.status)) return { ok: false };
+      room.sql.exec("update job_subtasks set cancel = 1, updated_at = ? where job_id = ? and id = ?", room.now(), a.id, a.sub);
+      room.sql.exec("update jobs set updated_at = max(updated_at + 1, ?) where id = ?", room.now(), a.id);
+      chatHint(room, r.thread_id);
+      return { ok: true };
+    },
     /** Hands the oldest runnable job to this device (or reclaims a stale one). A claim doubles as its heartbeat. */
     claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown>; busy?: string[] }): ClaimedJob | null {
       const now = room.now();
@@ -397,11 +472,13 @@ export const jobs: Area = {
       chatHint(room, r.thread_id);
       // A chat turn's files live once, in chat_files (worker/src/api/chat.ts createTurn).
       const job: ClaimedJob = { ...toJob(r), context: r.context ?? "", image: r.image ?? null, files: parse(r.files ?? (r.kind === "chat" ? r.chat_files : null), []) };
+      // A course pipeline step may lead sub-agents too (bridge/pipeline.ts recipes).
+      if (r.kind === "pipeline") return { ...job, subagents: subagentPrefs(room) };
       if (r.kind !== "chat" || !r.thread_id) return job;
       // A chat turn also carries the thread's agent session and its earlier answers.
       const thread = room.sql.exec<{ agent: string; agent_session: string | null }>("select agent, agent_session from chat_threads where id = ?", r.thread_id).toArray()[0];
       const history = room.sql.exec<{ question: string; output: string }>("select question, output from jobs where thread_id = ? and turn < ? and status = 'done' order by turn", r.thread_id, r.turn).toArray();
-      return { ...job, ...(thread ? { thread: { agent: thread.agent, agent_session: parse(thread.agent_session, null) } } : {}), history };
+      return { ...job, ...(thread ? { thread: { agent: thread.agent, agent_session: parse(thread.agent_session, null) } } : {}), history, subagents: subagentPrefs(room) };
     },
     /**
      * A bridge update to a job it holds. Only the claiming device may write, and only while the job is
@@ -546,6 +623,15 @@ export const jobs: Area = {
       async handler(ctx) {
         const job = await ctx.room("jobs", "cancel", { id: ctx.params.id });
         return job ? json({ job }) : error(409, "job is not queued or running");
+      },
+    },
+    {
+      // Stops one of a turn's sub-agents (bridge/harness.ts); the rest go on.
+      method: "POST", path: "/api/jobs/:id/subtasks/:sub/cancel", auth: "session",
+      async handler(ctx) {
+        const r = await ctx.room<{ ok: boolean } | null>("jobs", "cancelSubtask", { id: ctx.params.id, sub: ctx.params.sub });
+        if (!r) return error(404, "no such sub-agent");
+        return r.ok ? json({ ok: true }) : error(409, "the sub-agent already finished");
       },
     },
     {

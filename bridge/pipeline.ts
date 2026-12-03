@@ -660,8 +660,21 @@ export function commentaryPrompt(p: { week: string }) {
 
 // ── Running a step ───────────────────────────────────────────────────────────────────────────
 
-/** Runs the agent once in a fresh folder with these files; returns out/<outFile> parsed, or throws. */
-export type AgentTask = (t: { files: Record<string, string>; prompt: (dir: string) => string; outFile: string; label: string }) => Promise<unknown>;
+/**
+ * Runs the agent once in a fresh folder with these files; returns out/<outFile> parsed, or throws.
+ * `recipe`: how this step should use sub-agents (docs/harness.md), when the setting allows any.
+ */
+export type AgentTask = (t: { files: Record<string, string>; prompt: (dir: string) => string; outFile: string; label: string; recipe?: string }) => Promise<unknown>;
+
+/** The concept tree decides what everything else is filed under, so it gets an independent check. */
+export const CONCEPTS_RECIPE = [
+  "## How to use sub-agents for this tree",
+  "Before you finalise, spawn one sub-agent from a different model family than yours, passing it the same files (not your draft). Ask it to list every examinable objective, definition, theorem and technique the files name, with the teaching week of each and a quote that shows it. Then wait for it and reconcile:",
+  "- add any concept it found that the files support and your tree misses;",
+  "- check week numbers where you disagree against the schedule;",
+  "- verify its quotes with verify_quotes before you trust them.",
+  "Write the reconciled tree. If no sub-agent is available or it fails, write your own tree anyway.",
+].join("\n");
 
 export interface PipelineDeps {
   /** Where the course folders are (bridge/sources.ts). */
@@ -779,6 +792,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       label: "concepts",
       files,
       outFile: "concepts.json",
+      recipe: CONCEPTS_RECIPE,
       prompt: (dir) => conceptsPrompt({ tree: join(dir, "approved.json"), sources: Object.keys(files).filter((f) => f !== "approved.json" && f !== "previous.json").map((f) => join(dir, f)), current: !!req.concepts.length, note: str(req.note, 1000), previous: files["previous.json"] ? join(dir, "previous.json") : undefined }),
     });
     result.proposal = checkConcepts(raw, req.concepts, req.weeks);

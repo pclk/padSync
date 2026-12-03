@@ -25,7 +25,9 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    `live.mjs` (live following: how soon it starts, stalled screen frames, "Sent to AI" while
    scrolling; it sets the room's Scroll follow to live 30 fps, `FOLLOW_MS` to change) and `ink.mjs`
    (strokes drawn and erased on the iPad: saved on the Mac, no live copy left floating, erases sent
-   while the eraser is still down; Fast timings, `LIVE_INK_MS` to change). Each check
+   while the eraser is still down; Fast timings, `LIVE_INK_MS` to change) and `subagents.mjs` (a lead's
+   sub-agent cards on both devices, a stop on the iPad reaching the Mac's bridge, background answers
+   coming back as a turn; the bridge is played with a device token). Each check
    prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
    `HEADED=1` shows the browsers.
 

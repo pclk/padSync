@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
-import type { AccountUsage, CatalogAccount, CatalogResponse, UsageResponse } from "../../../src/lib/chat-types";
+import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse } from "../../../src/lib/chat-types";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { equal, makeToken, sign } from "../auth";
 import { AGENTS, BRIDGE_FEATURES, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
@@ -96,6 +96,26 @@ export const usageSchema = z.object({
     )
     .max(12),
 });
+
+/** A lead's sub-agent cards (bridge/harness.ts). */
+const subtaskSchema = z.object({
+  id: z.string().regex(/^t\d{1,3}$/),
+  title: text(80),
+  agent: z.enum(AGENTS),
+  account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),
+  model: z.string().regex(ID_RE),
+  effort: EFFORT.optional(),
+  status: z.enum(["queued", "running", "done", "error", "cancelled"]),
+  background: z.boolean().optional(),
+  progress: z.string().max(1000).optional(),
+  output: z.string().max(20_000).optional(),
+  error: z.string().max(2000).optional(),
+  createdAt: z.number().int().nonnegative(),
+  startedAt: z.number().int().nonnegative().optional(),
+  endedAt: z.number().int().nonnegative().optional(),
+});
+const subtasksSchema = z.object({ subtasks: z.array(subtaskSchema).max(12) });
+const followUpSchema = z.object({ results: z.string().min(1).max(1_000_000), subtasks: z.array(z.string().max(10)).max(12) });
 
 const claimSchema = z.object({
   agents: z.array(z.enum(AGENTS)).min(1).max(AGENTS.length),
@@ -261,6 +281,26 @@ export const bridge: Area = {
         if (!parsed.success) return error(400, parsed.error.message);
         await ctx.room("bridge", "saveCatalog", { deviceId: device(ctx).deviceId, accounts: parsed.data.accounts });
         return json({ ok: true });
+      },
+    },
+    {
+      // A lead's sub-agent cards as they change; the answer names any the student cancelled.
+      method: "POST", path: "/api/bridge/jobs/:id/subtasks", auth: "device",
+      async handler(ctx) {
+        const parsed = subtasksSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.message);
+        const r = await ctx.room<{ ok: boolean; cancel: string[] }>("jobs", "saveSubtasks", { id: ctx.params.id, deviceId: device(ctx).deviceId, subtasks: parsed.data.subtasks });
+        return r.ok ? json({ ok: true, cancel: r.cancel }) : error(409, "the job isn't claimed by this device");
+      },
+    },
+    {
+      // Background sub-agents' answers, back to their lead as a new turn of its chat.
+      method: "POST", path: "/api/bridge/jobs/:id/followup", auth: "device",
+      async handler(ctx) {
+        const parsed = followUpSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.message);
+        const turn = await ctx.room<Turn | null>("chat", "followUp", { jobId: ctx.params.id, deviceId: device(ctx).deviceId, results: parsed.data.results, count: Math.max(1, parsed.data.subtasks.length) });
+        return turn ? json({ ok: true, turn: turn.turn }) : error(409, "not a chat turn this device claimed, or its chat is gone");
       },
     },
     {

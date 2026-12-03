@@ -44,6 +44,16 @@ const PREF_SCHEMAS = {
   "ai.pipeline": modelChoice,
   "ai.studyRecord": modelChoice,
   "chat.disabledModels": z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/), z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/)).max(100)).nullable(),
+  // Which models a lead may call on as sub-agents, and at what effort (bridge/subagent-policy.ts).
+  "ai.subagents": z.object({
+    enabled: z.boolean().optional(),
+    models: z.record(
+      z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),
+      z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/), z.object({ min: z.enum(EFFORTS), max: z.enum(EFFORTS) }).strict()),
+    ).optional(),
+    maxRunning: z.number().int().min(1).max(6).optional(),
+    maxPerTurn: z.number().int().min(1).max(12).optional(),
+  }).strict().nullable(),
   "device.ipad": deviceSettings,
   "device.desktop": deviceSettings,
 } as const;

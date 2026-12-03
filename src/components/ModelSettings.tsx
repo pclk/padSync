@@ -17,6 +17,7 @@ import { TaskModelPicker } from "./TaskModelPicker";
 import { TASKS, type Task } from "@/lib/task-models";
 import { useAccountUsage } from "@/lib/account-usage";
 import { UsageBars } from "./UsageMeter";
+import { SubagentSettings } from "./SubagentSettings";
 
 /** Settings section for enabling or disabling chat models per provider/account. */
 export function ModelSettings() {
@@ -109,6 +110,8 @@ export function ModelSettings() {
           </div>
         ))}
       </div>
+
+      <SubagentSettings accounts={accounts} real={!!catalog?.length} disabled={disabled} />
 
       <div className="space-y-2.5">
         {accounts.map((a) => {

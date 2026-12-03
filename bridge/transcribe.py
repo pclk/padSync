@@ -10,6 +10,7 @@
 #   In:  {"id", "path", "prompt"?}               → {"id", "text"}
 #        {"id", "path", "timed": true}           → {"id", "text", "segments": [[start, end, text]…], "words": [[start, end, word]…]}
 #        {"id", "speak": "text", "voice"?}       → {"id", "audio": "<base64 WAV, 24 kHz mono 16-bit>"}
+#        {"id", "warm": true}                    → {"id", "text": ""} (a turn is coming: run Whisper once)
 #   Out: {"ready": true} once warmed up; {"id", "error"} when something fails. Every reply carries
 #        "ms": how long the work itself took, so the bridge can tell it from waiting in line.
 import base64
@@ -133,7 +134,16 @@ def main():
         t0 = time.perf_counter()
         ms = lambda: round((time.perf_counter() - t0) * 1000)  # noqa: E731
         try:
-            if "speak" in req:
+            if req.get("warm"):
+                # After a quiet spell the first transcription ran ~6 s instead of under 1: the
+                # weights and kernels had gone cold. Half a second of silence brings them back.
+                path = silence(0.5)
+                try:
+                    models.voice(path)
+                finally:
+                    os.unlink(path)
+                say({"id": req.get("id"), "text": "", "ms": ms()})
+            elif "speak" in req:
                 audio = models.speak(str(req["speak"])[:2000], req.get("voice"))
                 say({"id": req.get("id"), "audio": audio, "ms": ms()})
             elif req.get("timed"):
