@@ -49,6 +49,13 @@ export interface ReadingData {
   /** The furthest section reached (its index in notebook order). With `companion`, the AI is not
    *  shown, and is asked not to reveal, anything past it. */
   reached?: number;
+  /** On the Books shelf, apart from notebooks, courses and cards. Missing: an EPUB is, a PDF isn't
+   *  (PDFs read as books before the shelf existed stay where they were until moved). */
+  shelf?: boolean;
+  /** A small cover picture (a data: URL), taken from the EPUB at import. */
+  cover?: string;
+  /** When it was marked finished; cleared on "Read again". */
+  finishedAt?: number;
 }
 
 /** A library folder. Folders nest through folderId, like notebooks; notebookId is the folder's own id. */
@@ -204,6 +211,13 @@ export type DeviceKind = "ipad" | "desktop";
 
 /** A flashcard (src/lib/cards.ts). notebookId is the notebook it is for; parentId its section, or "". */
 export interface CardData {
+  /** Cards saved before approval was introduced were already accepted. */
+  status?: "pending" | "approved" | "excluded";
+  why?: string;
+  warnings?: string[];
+  feedback?: string;
+  revisionOf?: { front: string; back: string };
+
   type: "basic" | "cloze";
   /** Markdown + LaTeX (inline SVG allowed). A cloze card's text, with {{c1::answer::hint}} deletions. */
   front: string;

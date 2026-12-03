@@ -3,6 +3,7 @@ import { taskModel } from "./task-models";
 import { htmlText } from "./html-page";
 import { newEntity, putEntities } from "./store";
 import type { BundleFile } from "./context";
+import { onShelf } from "./reading";
 import { STUDY_PHASES, emptyStudy, open, phaseOf, studyFile } from "./study-file";
 import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyEntity, StudyPhase } from "./types";
 
@@ -21,9 +22,10 @@ import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyEntit
 
 export const studyId = (courseId: string, concept: string) => `study-${courseId}-${concept}`.slice(0, 100);
 
-/** The course folder a notebook is in (directly or deeper), or null. */
+/** The course folder a notebook is in (directly or deeper), or null. A book on the shelf has none. */
 export async function courseOf(notebookId: string): Promise<FolderEntity | null> {
   const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
+  if (onShelf(nb?.data)) return null;
   for (let id = nb?.data.folderId, seen = new Set<string>(); id && !seen.has(id); ) {
     seen.add(id);
     const f = (await db.entities.get(id)) as FolderEntity | undefined;

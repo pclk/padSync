@@ -17,6 +17,8 @@ export interface Book {
   title: string;
   author?: string;
   chapters: { title: string; blocks: Block[] }[];
+  /** The cover picture the package names (EPUB 3 cover-image, else EPUB 2 meta name="cover"). */
+  cover?: { bytes: Uint8Array; mime: string };
 }
 
 /** Turns a picture in the book into an image block's src (a data: URL), or null to leave it out. */
@@ -249,9 +251,10 @@ export async function parseEpub(bytes: Uint8Array, image: ImageResolver = async 
 
   const manifest = new Map<string, { href: string; type: string; props: string }>();
   const spine: string[] = [];
-  let ncxId = "";
+  let ncxId = "", coverId = "";
   for (const tok of tokens(opf)) {
     if (tok.t !== "open") continue;
+    if (tok.name === "meta" && tok.attrs.name === "cover" && tok.attrs.content) coverId = tok.attrs.content;
     if (tok.name === "item" && tok.attrs.id && tok.attrs.href) manifest.set(tok.attrs.id, { href: resolvePath(opfPath, tok.attrs.href), type: tok.attrs["media-type"] ?? "", props: tok.attrs.properties ?? "" });
     else if (tok.name === "itemref" && tok.attrs.idref && tok.attrs.linear !== "no") spine.push(tok.attrs.idref);
     else if (tok.name === "spine") ncxId = tok.attrs.toc ?? "";
@@ -285,7 +288,11 @@ export async function parseEpub(bytes: Uint8Array, image: ImageResolver = async 
     chapters.push({ title: toc.get(item.href) ?? heading ?? (n === 0 ? title : `Part ${chapters.length + 1}`), blocks });
   }
   if (!chapters.length) throw new Error("This EPUB has no readable chapters.");
-  return { title, ...(author ? { author } : {}), chapters };
+  const coverItem = [...manifest.values()].find((m) => m.props.split(/\s+/).includes("cover-image")) ?? manifest.get(coverId);
+  const coverMime = coverItem && (IMAGE_MIME[coverItem.href.split(".").pop()!.toLowerCase()] ?? coverItem.type);
+  const cover = coverItem && coverMime && coverMime !== "image/svg+xml" && /^image\//.test(coverMime) && zip.has(coverItem.href)
+    ? { bytes: await zip.bytesOf(coverItem.href).catch(() => null), mime: coverMime } : null;
+  return { title, ...(author ? { author } : {}), chapters, ...(cover?.bytes ? { cover: { bytes: cover.bytes, mime: cover.mime } } : {}) };
 }
 
 /** File path → the title the table of contents gives it (its first entry). EPUB 3 nav, else NCX. */

@@ -28,7 +28,10 @@ import { useMarquee, type MarqueeMode } from "./useMarquee";
 import { notebooksPdf } from "./PrintNotebook";
 import { downloadFile } from "@/lib/download";
 import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
-import { CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
+import { BOOKS, CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
+import { Bookshelf } from "./Bookshelf";
+import { onShelf } from "@/lib/reading";
+import { updateData } from "@/lib/store";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
 export const UNDO_MS = 6000;
@@ -232,9 +235,13 @@ export default function Library() {
     return () => clearInterval(id);
   }, []);
 
-  const live = hidden.size ? notebooks?.filter((n) => !hidden.has(n.id)) : notebooks;
+  const all = hidden.size ? notebooks?.filter((n) => !hidden.has(n.id)) : notebooks;
+  // Books sit on their own shelf (Bookshelf.tsx); everything else in the library is about notebooks.
+  const live = all?.filter((n) => !onShelf(n.data));
+  const books = all?.filter((n) => onShelf(n.data));
+  const shelf = folder === BOOKS;
   const byId = new Map((folders ?? []).map((f) => [f.id, f]));
-  const items = new Map<string, Item>([...(folders ?? []), ...(live ?? [])].map((i) => [i.id, i]));
+  const items = new Map<string, Item>([...(folders ?? []), ...(all ?? [])].map((i) => [i.id, i]));
   // A folder deleted on another device drops back to the top level.
   const current = byId.has(folder) ? folder : "";
   const path = folderPath(current, byId);
@@ -252,14 +259,14 @@ export default function Library() {
   // Courses come first and get their own cards; the rest are plain folders.
   const shownCourses = shownFolders.filter((f) => f.data.course?.code);
   const shownPlain = shownFolders.filter((f) => !f.data.course?.code);
-  const order = [...shownCourses, ...shownPlain, ...sorted].map((i) => i.id);
+  const order = shelf ? [] : [...shownCourses, ...shownPlain, ...sorted].map((i) => i.id);
   // Items can vanish under the selection (moved, deleted, synced away); only what is shown counts.
   const sel = order.filter((id) => selected.has(id));
   const selecting = selectMode || sel.length > 0;
   const inside = (id: string) => (live ?? []).filter((n) => folderOf(n, byId) === id).length + (folders ?? []).filter((f) => folderOf(f, byId) === id).length;
   const where = (item: Item) => folderPath(folderOf(item, byId), byId).map((f) => f.data.name).join(" › ") || "Top level";
   const folderName = (id: string) => (id ? `“${byId.get(id)?.data.name ?? "folder"}”` : "the top level");
-  const ipadNb = ipad && live?.find((n) => n.id === ipad.notebookId);
+  const ipadNb = ipad && all?.find((n) => n.id === ipad.notebookId);
   const resolve = (ids: string[]) => ids.map((id) => items.get(id)).filter((i): i is Item => !!i);
 
   // ---------------------------------------------------------------------------------------------
@@ -383,6 +390,18 @@ export default function Library() {
       const row = (await db.entities.get(item.id)) as Item | undefined;
       if (!row || row.deleted) return;
       await putEntities([row.kind === "folder" ? { ...row, data: { ...row.data, name } } : { ...row, data: { ...row.data, title: name } }]);
+    });
+  };
+
+  /** Puts books read from PDFs (made before the shelf, or moved off it) on the Books shelf. */
+  const shelve = (ids: string[]) => {
+    const nbs = resolve(ids).filter((i): i is NotebookEntity => i.kind === "notebook" && !!i.data.reading);
+    if (!nbs.length) return;
+    const flip = (shelf: boolean) => Promise.all(nbs.map((n) => updateData<NotebookEntity["data"]>(n.id, (d) => (d.reading ? { ...d, reading: { ...d.reading, shelf } } : d)))).then(() => {});
+    clearSelection();
+    void mutate(async () => {
+      await flip(true);
+      showToast(nbs.length === 1 ? `Moved “${nbs[0].data.title}” to Books` : `Moved ${plural(nbs.length, "book")} to Books`, () => flip(false));
     });
   };
 
@@ -602,6 +621,7 @@ export default function Library() {
   const dropTo = (e: DragEvent) => (e.currentTarget as HTMLElement).dataset.drop ?? "";
   const onDropOver = (e: DragEvent) => {
     const files = dragHasFiles(e), to = dropTo(e);
+    if (!files && to === BOOKS) return;
     if (!files && !(e.dataTransfer.types.includes(DRAG_TYPE) && accepts(to))) return;
     e.preventDefault();
     e.stopPropagation();
@@ -615,7 +635,8 @@ export default function Library() {
       if (dragHasFiles(e)) {
         e.preventDefault();
         e.stopPropagation();
-        pdf.current?.importFiles(Array.from(e.dataTransfer.files), to);
+        if (to === BOOKS) pdf.current?.importFiles(Array.from(e.dataTransfer.files), "", true);
+        else pdf.current?.importFiles(Array.from(e.dataTransfer.files), to);
         return;
       }
       const raw = e.dataTransfer.getData(DRAG_TYPE);
@@ -647,6 +668,7 @@ export default function Library() {
       !!one && { id: "open", icon: one.kind === "folder" ? "folder" : "notebook", label: "Open", hint: "↵" },
       one?.kind === "notebook" && { id: "open-tab", icon: "globe", label: "Open in new tab" },
       one?.kind === "folder" && { id: "sources", icon: "school", label: one.data.course?.code ? "Open sources" : "Make it a course…" },
+      all.every((i) => i.kind === "notebook" && i.data.reading) && { id: "shelve", icon: "book", label: "Move to Books" },
       !!one && { id: "rename", icon: "edit", label: "Rename", hint: "F2" },
       all.some((i) => i.kind === "notebook") && { id: "export-pdf", icon: "download", label: "Export as PDF" },
       { id: "move", icon: "folderMove", label: "Move to…" },
@@ -663,7 +685,7 @@ export default function Library() {
   const [exporting, setExporting] = useState<string | null>(null);
   /** The notebooks among `ids`, in library order, rendered into one PDF. */
   const exportPdf = (ids: string[]) => {
-    const nbs = order.filter((id) => ids.includes(id) && items.get(id)?.kind === "notebook");
+    const nbs = (shelf ? ids : order.filter((id) => ids.includes(id))).filter((id) => items.get(id)?.kind === "notebook");
     if (exporting || !nbs.length) return;
     setExporting("Preparing…");
     const first = items.get(nbs[0]) as NotebookEntity;
@@ -694,6 +716,7 @@ export default function Library() {
       case "select": setSelectMode(true); select(ids, "add"); anchor.current = ids[0]; return;
       case "delete": return setDeleting(ids);
       case "export-pdf": return exportPdf(ids);
+      case "shelve": return shelve(ids);
     }
   };
 
@@ -866,6 +889,9 @@ export default function Library() {
             folders={folders ?? []}
             path={path}
             notebookCount={live?.length}
+            books={books ?? []}
+            shelf={shelf}
+            onImportBook={() => { setFolder(BOOKS); pdf.current?.open(); }}
             busyCourses={new Set(courseJobs.map((j) => j.courseId))}
             ipad={wide ? follow : undefined}
             sync={wide}
@@ -881,9 +907,9 @@ export default function Library() {
       <main
         ref={mainRef}
         onPointerDown={marquee.onPointerDown}
-        onContextMenu={(e) => { if (e.target instanceof Element && !e.target.closest("a, button, input, select, textarea, [data-item-id], [data-no-marquee]")) { e.preventDefault(); openMenu([], e.clientX, e.clientY); } }}
+        onContextMenu={(e) => { if (!shelf && e.target instanceof Element && !e.target.closest("a, button, input, select, textarea, [data-item-id], [data-no-marquee]")) { e.preventDefault(); openMenu([], e.clientX, e.clientY); } }}
         onDragOver={(e) => { if (dragHasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
-        onDrop={(e) => { if (dragHasFiles(e)) { e.preventDefault(); pdf.current?.importFiles(Array.from(e.dataTransfer.files), current); } }}
+        onDrop={(e) => { if (dragHasFiles(e)) { e.preventDefault(); pdf.current?.importFiles(Array.from(e.dataTransfer.files), shelf ? "" : current, shelf); } }}
         className={`min-h-screen min-w-0 flex-1 px-4 pt-4 sm:px-8 sm:pt-8 ${selecting ? "pb-32" : "pb-16"}`}
       >
        <div className="mx-auto max-w-6xl">
@@ -895,6 +921,7 @@ export default function Library() {
           {!wide && <SyncBadge align="start" />}
         </div>
 
+        {!shelf && <>
         <header className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3" aria-labelledby="library-title">
           <div className="min-w-0">
             {!!path.length && (
@@ -958,8 +985,15 @@ export default function Library() {
           </Link>
         )}
 
-        <div data-no-marquee><PdfImport ref={pdf} folderId={current} inline={nothingAtAll} /></div>
+        </>}
 
+        <div data-no-marquee><PdfImport ref={pdf} folderId={current} inline={!shelf && nothingAtAll} books={shelf} /></div>
+
+        {shelf ? (
+          <Bookshelf books={books ?? []} counts={counts} edited={edited} opened={opened} now={now}
+            onOpen={(b, newTab) => open(b, newTab)} onImport={() => pdf.current?.open()}
+            onRename={setRenaming} onDelete={setDeleting} onExport={exportPdf} />
+        ) : <>
         {!!recent.length && (
           <section aria-labelledby="continue-heading" className="mb-8" data-no-marquee>
             <h2 id="continue-heading" className="mb-3 text-sm font-semibold text-slate-700">Continue</h2>
@@ -1076,6 +1110,7 @@ export default function Library() {
             {!sorted.length && !searching && path.length > 0 && <p className="mt-6 text-center text-sm text-slate-400">No notebooks in this folder yet.</p>}
           </>
         )}
+        </>}
        </div>
       </main>
       </div>
@@ -1136,11 +1171,11 @@ function GroupHeading({ label, count, first }: { label: string; count: number; f
   );
 }
 
-type MenuAction = "new-notebook" | "new-course" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "sources" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
-interface MenuEntry { id: MenuAction; icon: IconName; label: string; hint?: string; danger?: boolean }
+type MenuAction = "shelve" | "new-notebook" | "new-course" | "new-folder" | "select-all" | "cut" | "paste" | "open" | "open-tab" | "sources" | "rename" | "move" | "move-up" | "group" | "deselect" | "select" | "delete" | "export-pdf";
+export interface MenuEntry<A extends string = MenuAction> { id: A; icon: IconName; label: string; hint?: string; danger?: boolean }
 
 /** A context menu at a point, kept on screen. Closes on Escape, a press outside, scroll or resize. */
-export function ItemMenu({ x, y, entries, onPick, onClose }: { x: number; y: number; entries: MenuEntry[]; onPick: (action: MenuAction) => void; onClose: () => void }) {
+export function ItemMenu<A extends string = MenuAction>({ x, y, entries, onPick, onClose }: { x: number; y: number; entries: MenuEntry<A>[]; onPick: (action: A) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });

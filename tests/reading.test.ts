@@ -4,7 +4,7 @@ import { DEFAULT_CONTEXT, buildBundle, type ContextOptions, type SectionInput } 
 import { CHUNK_CHARS, READING_MARGIN, bookSections, escapeMd, parseEpub, resolvePath, xhtmlPieces, type Book } from "@/lib/epub";
 import { renderMarkdown } from "@/lib/markdown";
 import { pdfSections } from "@/lib/pdf-meta";
-import { advanceReached, readingContext, READING_PROMPTS } from "@/lib/reading";
+import { advanceReached, bookProgress, onShelf, readingContext, READING_PROMPTS } from "@/lib/reading";
 import type { SectionData } from "@/lib/types";
 import { ZipReader } from "@/lib/zip";
 
@@ -246,5 +246,32 @@ describe("reading companion", () => {
     const files = [{ path: "reading.md", mime: "text/markdown" as const, text: "# Reading companion" }];
     expect(buildBundlePrompt("Why?", { dir: "/tmp/job", files, out: undefined }, "claude")).toMatch(/^You are my reading companion/);
     expect(buildBundlePrompt("Why?", { dir: "/tmp/job", files: [], out: undefined }, "claude")).toMatch(/university student/);
+  });
+});
+
+describe("the Books shelf", () => {
+  it("puts EPUBs on the shelf and leaves PDFs read as books where they were unless moved", () => {
+    expect(onShelf({ reading: { format: "epub", companion: true } })).toBe(true);
+    expect(onShelf({ reading: { format: "pdf", companion: true } })).toBe(false);
+    expect(onShelf({ reading: { format: "pdf", companion: true, shelf: true } })).toBe(true);
+    expect(onShelf({ reading: { format: "epub", companion: true, shelf: false } })).toBe(false);
+    expect(onShelf({})).toBe(false);
+  });
+
+  it("tells unread, reading and finished apart", () => {
+    expect(bookProgress({ format: "epub", companion: true, reached: 0 }, 11)).toEqual({ fraction: 0, state: "unread" });
+    expect(bookProgress({ format: "epub", companion: true, reached: 0 }, 11, true).state).toBe("reading");
+    expect(bookProgress({ format: "epub", companion: true, reached: 5 }, 11)).toEqual({ fraction: 0.5, state: "reading" });
+    expect(bookProgress({ format: "epub", companion: true, reached: 2, finishedAt: 1 }, 11)).toEqual({ fraction: 1, state: "finished" });
+  });
+
+  it("finds the cover the package names", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const files = epubFiles({ "OEBPS/images/eyes.png": png });
+    files["OEBPS/content.opf"] = (files["OEBPS/content.opf"] as string).replace('<item id="img" href="images/eyes.png" media-type="image/png"/>', '<item id="img" href="images/eyes.png" media-type="image/png" properties="cover-image"/>');
+    const book = await parseEpub(await zip(files));
+    expect(book.cover?.mime).toBe("image/png");
+    expect([...book.cover!.bytes]).toEqual([...png]);
+    expect((await parseEpub(await zip(epubFiles()))).cover).toBeUndefined();
   });
 });

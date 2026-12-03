@@ -7,7 +7,7 @@ import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/
 import { createNotebook } from '@/lib/store';
 import { isHtmlFile, parseHtmlPage } from '@/lib/html-page';
 import { bookSections, epubSignature, MAX_EPUB_BYTES, parseEpub, READING_MARGIN } from '@/lib/epub';
-import { encodeImage } from '@/lib/page-images';
+import { encodeCover, encodeImage } from '@/lib/page-images';
 import { openNotebookNative } from '@/lib/native';
 import { showNotice } from '@/lib/course-jobs';
 import { Dialog } from './Dialog';
@@ -27,7 +27,7 @@ function put(url: string, blob: Blob, signal: AbortSignal, progress: (n: number)
   });
 }
 /** Lets the library start an import from a drop anywhere on the page, onto a folder, or from the header Import button. */
-export interface PdfImportHandle { importFiles(files: File[], folderId: string): void; open(): void }
+export interface PdfImportHandle { importFiles(files: File[], folderId: string, asBook?: boolean): void; open(): void }
 /** Whether a drag carries files from outside (not a card being moved inside the library). */
 const isEpub = (file: File) => /\.epub$/i.test(file.name) || file.type === 'application/epub+zip';
 export const dragHasFiles = (e: { dataTransfer: DataTransfer }) => e.dataTransfer.types.includes('Files');
@@ -35,6 +35,7 @@ export const dragHasFiles = (e: { dataTransfer: DataTransfer }) => e.dataTransfe
 // Imports outlive the library: they run here, at module level, not in the component, so going to
 // a notebook or Settings while a book is read or a PDF uploads doesn't cancel it. The box shows
 // the import in progress whenever it's on screen again.
+/** `asBook`: imported onto the Books shelf (PDFs get the notes margin); EPUBs always go there. */
 interface ImportOptions { local: boolean; asBook: boolean }
 interface ImportState { busy: boolean; status: string; problems: string[]; progress: number }
 let state: ImportState = { busy: false, status: '', problems: [], progress: 0 };
@@ -45,19 +46,20 @@ let cancel: AbortController | null = null;
 /** How the import box on screen opens a notebook; null while it isn't (the library was left). */
 let opener: ((id: string) => void) | null = null;
 
-/** Imports one EPUB as a book: its text and pictures become the sections, so nothing is uploaded. */
-async function importBook(file: File, signal: AbortSignal, say: (s: string) => void, into: string) {
+/** Imports one EPUB as a book on the shelf (never in a folder): its text and pictures become the sections, so nothing is uploaded. */
+async function importBook(file: File, signal: AbortSignal, say: (s: string) => void) {
   if (file.size > MAX_EPUB_BYTES) throw new Error('Choose an EPUB up to 100 MiB.');
   say('Reading the book…');
   const bytes = new Uint8Array(await file.arrayBuffer()); signal.throwIfAborted();
   const book = await parseEpub(bytes, async (b, mime) => (await encodeImage(new Blob([b as BlobPart], { type: mime })))?.src ?? null);
+  const cover = book.cover ? await encodeCover(new Blob([book.cover.bytes as BlobPart], { type: book.cover.mime })) : null;
   signal.throwIfAborted(); say('Saving the book…');
-  return createNotebook(book.title, bookSections(book), book.author ? `by ${book.author}` : undefined, undefined, nanoid(), into || undefined, { format: 'epub', companion: true, reached: 0, ...(book.author ? { author: book.author } : {}) });
+  return createNotebook(book.title, bookSections(book), book.author ? `by ${book.author}` : undefined, undefined, nanoid(), undefined, { format: 'epub', companion: true, reached: 0, shelf: true, ...(book.author ? { author: book.author } : {}), ...(cover ? { cover } : {}) });
 }
 /** Imports one PDF as a notebook and returns its id. `say` prefixes progress with the file's place in the queue. */
 async function importOne(file: File, signal: AbortSignal, say: (s: string) => void, into: string, { local, asBook }: ImportOptions) {
   if (isHtmlFile(file)) return importPage(file, say, into);
-  if (isEpub(file) || epubSignature(new Uint8Array(await file.slice(0,4).arrayBuffer()))) return importBook(file,signal,say,into);
+  if (isEpub(file) || epubSignature(new Uint8Array(await file.slice(0,4).arrayBuffer()))) return importBook(file,signal,say);
   let remoteId = '', committed = false;
   try {
     if (file.size > MAX_PDF_BYTES || !pdfSignature(new Uint8Array(await file.slice(0,5).arrayBuffer()))) throw new Error('Choose a PDF up to 100 MiB.');
@@ -92,7 +94,7 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     }
     signal.throwIfAborted(); say('Saving notebook…');
     await cachePdf(documentId,file);
-    await createNotebook(file.name.replace(/\.pdf$/i,''),pdfSections(documentId,file.name,pages,margin),local ? 'PDF stored on this device only.' : undefined,undefined,notebookId,into || undefined,asBook ? { format: 'pdf', companion: true, reached: 0 } : undefined);
+    await createNotebook(file.name.replace(/\.pdf$/i,''),pdfSections(documentId,file.name,pages,margin),local ? 'PDF stored on this device only.' : undefined,undefined,notebookId,asBook ? undefined : into || undefined,asBook ? { format: 'pdf', companion: true, reached: 0, shelf: true } : undefined);
     committed = true; return notebookId;
   } finally { if (remoteId && !committed) await api({ action: 'abort', id: remoteId }).catch(() => {}); }
 }
@@ -128,7 +130,8 @@ export async function runImport(list: FileList | File[] | null | undefined, into
     showNotice({ tone: 'done', message: `Imported “${files[0].name.replace(/\.(pdf|epub|x?html?)$/i,'')}”`, href: `/notebook?id=${made[0]}`, action: 'Open' });
     return;
   }
-  const done = made.length ? `Imported ${made.length} ${made.length === 1 ? 'notebook' : 'notebooks'}.` : '';
+  const noun = options.asBook ? 'book' : 'notebook';
+  const done = made.length ? `Imported ${made.length} ${made.length === 1 ? noun : `${noun}s`}.` : '';
   if (signal.aborted) set({ status: `Import cancelled.${done ? ` ${done}` : ''}` });
   else if (files.length === 1) set({ status: errors[0]?.error ?? 'Import failed.' });
   else set({ status: errors.length ? `${done} ${errors.length} could not be imported:`.trim() : done, problems: errors.map(f => `${f.name}: ${f.error}`) });
@@ -136,20 +139,23 @@ export async function runImport(list: FileList | File[] | null | undefined, into
 }
 
 /** `inline`: full dropzone card (shown when the library is empty); when false, only active import status/errors and the on-demand Import dialog render. */
-export default function PdfImport({ folderId, inline = true, ref }: { folderId?: string; inline?: boolean; ref?: Ref<PdfImportHandle> }) {
+export default function PdfImport({ folderId, inline = true, books = false, ref }: { folderId?: string; inline?: boolean; books?: boolean; ref?: Ref<PdfImportHandle> }) {
   const router = useRouter();
   const { busy, status, problems, progress } = useSyncExternalStore(subscribe, () => state, () => state);
-  const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false), [asBook,setAsBook] = useState(false);
+  const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   useEffect(() => { opener = (id) => router.push(`/notebook?id=${id}`); return () => { opener = null; }; }, [router]);
   useEffect(() => { const update = () => setOffline(!navigator.onLine); update(); window.addEventListener('online',update); window.addEventListener('offline',update); return () => { window.removeEventListener('online',update); window.removeEventListener('offline',update); }; },[]);
-  const run = (list: FileList | File[] | null | undefined, into = folderId ?? '') => {
+  // On the Books shelf every file is a book; elsewhere PDFs are notebooks and EPUBs still go to Books.
+  const run = (list: FileList | File[] | null | undefined, into = folderId ?? '', asBook = books) => {
     setDialogOpen(false);
     return runImport(list, into, { local, asBook });
   };
-  useImperativeHandle(ref, () => ({ importFiles: (files, into) => void run(files, into), open: () => setDialogOpen(true) }));
+  useImperativeHandle(ref, () => ({ importFiles: (files, into, asBook) => void run(files, into, asBook), open: () => setDialogOpen(true) }));
   const failed = !busy && !!status && status !== 'Saving notebook…' && !status.startsWith('Imported');
-  const about = 'Drop PDFs, EPUBs or padSync HTML pages here; each becomes a notebook. A PDF has one page per section; a book (EPUB, or a PDF read as a book) gets a notes margin and the reading companion; an HTML page sits beside the pad. Up to 100 MiB each.';
+  const about = 'Drop PDFs or padSync HTML pages here; each becomes a notebook. A PDF has one page per section; an HTML page sits beside the pad. EPUBs go to Books. Up to 100 MiB each.';
+  const accept = books ? 'application/epub+zip,.epub,application/pdf,.pdf' : 'application/pdf,.pdf,application/epub+zip,.epub,text/html,.html,.htm';
+  const noun = books ? 'books' : 'PDFs, books or pages';
   const statusBlock = (busy || status || (inline && offline)) && (
     <div className={inline ? 'w-full space-y-2 border-t border-slate-100 pt-3' : 'mb-5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-card space-y-2'}>
       {offline && <p className="text-sm text-amber-700">Offline — local import is available.</p>}
@@ -175,7 +181,7 @@ export default function PdfImport({ folderId, inline = true, ref }: { folderId?:
     return <>
       {statusBlock}
       {dialogOpen && (
-        <Dialog title="Import PDFs, books or pages" onClose={() => setDialogOpen(false)} onSubmit={() => {}}>
+        <Dialog title={`Import ${noun}`} onClose={() => setDialogOpen(false)} onSubmit={() => {}}>
           <div
             data-over={over}
             className="dropzone mt-4 flex flex-col items-center gap-3 p-5 text-center"
@@ -184,17 +190,14 @@ export default function PdfImport({ folderId, inline = true, ref }: { folderId?:
             onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}
           >
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-xl text-rose-600"><Icon name="upload" /></span>
-            <p className="text-sm text-slate-600">Drop PDFs, EPUBs or padSync HTML pages here — or anywhere on the library.</p>
+            <p className="text-sm text-slate-600">{books ? 'Drop EPUBs, or PDFs to read as books, here — or anywhere on the shelf.' : 'Drop PDFs, EPUBs or padSync HTML pages here — or anywhere on the library.'}</p>
             <label className={`btn btn-primary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
               <Icon name="upload" />Choose files
-              <input aria-label="Import PDFs, books or pages" type="file" accept="application/pdf,.pdf,application/epub+zip,.epub,text/html,.html,.htm" multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
+              <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
             </label>
           </div>
           <div className="mt-4 space-y-2 text-sm text-slate-700">
-            <label className="flex min-h-8 cursor-pointer items-center gap-2.5 pointer-coarse:min-h-11" title="PDFs get a notes margin beside each page and the reading companion. EPUBs always do">
-              <input type="checkbox" checked={asBook} disabled={busy} onChange={e => setAsBook(e.target.checked)} />
-              <span>Read PDFs as books <span className="text-xs text-slate-500">(notes margin and reading companion)</span></span>
-            </label>
+            {books && <p className="text-xs text-slate-500">Each book gets a notes margin beside the text and the reading companion.</p>}
             <label className="flex min-h-8 cursor-pointer items-center gap-2.5 pointer-coarse:min-h-11" title="The PDF stays on this device and is not uploaded">
               <input type="checkbox" checked={local} disabled={busy} onChange={e => setLocal(e.target.checked)} />
               <span>Local only <span className="text-xs text-slate-500">(keep the PDF on this device)</span></span>
@@ -214,18 +217,15 @@ export default function PdfImport({ folderId, inline = true, ref }: { folderId?:
     onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}>
     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-xl text-rose-600"><Icon name="upload" /></span>
     <div className="min-w-0 flex-1 basis-56">
-      <p className="font-medium text-slate-900">Import PDFs, books or pages</p>
+      <p className="font-medium text-slate-900">Import {noun}</p>
       <p className="text-sm text-slate-500">{about}</p>
     </div>
-    <label className="ml-auto flex items-center gap-2 text-sm text-slate-600" title="PDFs get a notes margin beside each page and the reading companion. EPUBs always do">
-      <input type="checkbox" checked={asBook} disabled={busy} onChange={e => setAsBook(e.target.checked)} /> Read PDFs as books
-    </label>
-    <label className="flex items-center gap-2 text-sm text-slate-600" title="The PDF stays on this device and is not uploaded">
+    <label className="ml-auto flex items-center gap-2 text-sm text-slate-600" title="The PDF stays on this device and is not uploaded">
       <input type="checkbox" checked={local} disabled={busy} onChange={e => setLocal(e.target.checked)} /> Local only
     </label>
     <label className={`btn btn-secondary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
       <Icon name="upload" />Choose files
-      <input aria-label="Import PDFs, books or pages" type="file" accept="application/pdf,.pdf,application/epub+zip,.epub,text/html,.html,.htm" multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
+      <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
     </label>
     {statusBlock}
   </div>;

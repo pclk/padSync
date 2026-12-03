@@ -11,8 +11,8 @@ import { SyncBadge } from "./SyncBadge";
 import { CardsLink } from "./cards/CardsLink";
 
 // The library's sidebar and course banner (Library.tsx). The sidebar is where you go: all
-// notebooks, the cards, each course and folder (each also a drop target), and the notebook open on
-// the iPad. A course's sources get a banner at the top of the course instead of a header button.
+// notebooks, the cards, each course and folder (each also a drop target), the Books shelf with the
+// books being read, and the notebook open on the iPad. A course's sources get a banner at the top of the course instead of a header button.
 
 export interface DropHandlers {
   onDragOver: (e: DragEvent) => void;
@@ -21,6 +21,8 @@ export interface DropHandlers {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The library's "folder" when the Books shelf is open (Bookshelf.tsx). */
+export const BOOKS = "books";
 export const sourcesHref = (courseId: string) => `/sources?course=${encodeURIComponent(courseId)}`;
 
 const rowClass = (here: boolean, drop: boolean) =>
@@ -29,11 +31,15 @@ const rowClass = (here: boolean, drop: boolean) =>
     : here ? "bg-brand-50 font-medium text-brand-800"
     : "text-slate-700 hover:bg-slate-100"}`;
 
-export function LibrarySidebar({ folders, path, notebookCount, busyCourses, ipad, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
+export function LibrarySidebar({ folders, path, notebookCount, books, shelf, onImportBook, busyCourses, ipad, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
   folders: FolderEntity[];
   /** The open folder's path from the top level; empty at the top level. */
   path: FolderEntity[];
   notebookCount?: number;
+  /** The books on the shelf, and whether it's open. */
+  books: NotebookEntity[];
+  shelf: boolean;
+  onImportBook: () => void;
   /** Courses with a job running on the Mac. */
   busyCourses: ReadonlySet<string>;
   /** The notebook open on the iPad, to follow from here. */
@@ -48,7 +54,9 @@ export function LibrarySidebar({ folders, path, notebookCount, busyCourses, ipad
   onNewFolder: () => void;
 }) {
   const byId = new Map(folders.map((f) => [f.id, f]));
-  const current = path.at(-1)?.id ?? "";
+  const current = shelf ? BOOKS : path.at(-1)?.id ?? "";
+  // The books being read, last opened first, so the one you're in is a tap away.
+  const reading = books.filter((b) => (b.data.reading?.reached ?? 0) > 0 && !b.data.reading?.finishedAt).sort((a, b) => b.hlc.localeCompare(a.hlc)).slice(0, 3);
   const onPath = new Set(path.map((f) => f.id));
   const top = sortFolders(folders.filter((f) => !folderOf(f, byId)));
   const courses = top.filter((f) => f.data.course?.code);
@@ -106,6 +114,25 @@ export function LibrarySidebar({ folders, path, notebookCount, busyCourses, ipad
         {courses.length
           ? <ul className="space-y-0.5">{courses.map((f) => row(f, 0))}</ul>
           : <p className="px-2.5 text-xs text-slate-400">A course keeps a class&apos;s notebooks with its files from the Mac.</p>}
+      </SidebarGroup>
+
+      <SidebarGroup title="Books" addLabel="Import book" onAdd={onImportBook}>
+        <ul className="space-y-0.5">
+          <li>
+            <button type="button" onClick={() => onOpen(BOOKS)} data-drop={BOOKS} {...dropHandlers} aria-current={shelf ? "page" : undefined} className={rowClass(shelf, dropTarget === BOOKS)}>
+              <Icon name="book" className="shrink-0 text-amber-600" />
+              <span className="flex-1">Bookshelf</span>
+              <span className="text-xs tabular-nums text-slate-400">{books.length}</span>
+            </button>
+          </li>
+          {reading.map((b) => (
+            <li key={b.id}>
+              <Link href={`/notebook?id=${b.id}`} onClick={(e) => { if (onOpenNotebook(b.id)) e.preventDefault(); }} title={b.data.title} className={`${rowClass(false, false)} pl-8`}>
+                <span className="min-w-0 flex-1 truncate">{b.data.title}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </SidebarGroup>
 
       {!!plain.length && (

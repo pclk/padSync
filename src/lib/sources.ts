@@ -2,6 +2,7 @@ import { nanoid } from "nanoid";
 import { db } from "./db";
 import { sanitizeHtml } from "./html-page";
 import { logEvent, newEntity, putEntities } from "./store";
+import { onShelf } from "./reading";
 import type { Entity, FolderEntity, ImageEntity, NotebookEntity, SectionEntity, SourceClass, SourceData, SourceEntity, StrokeEntity, TextBoxEntity } from "./types";
 
 // Sources (plan §9, docs/sources.md): the files a course's material comes from. A course is a
@@ -154,7 +155,7 @@ export async function courseSources(courseId: string, includeDeleted = false): P
   return rows.filter((r) => includeDeleted || !r.deleted).sort((a, b) => a.data.path.localeCompare(b.data.path));
 }
 
-/** The notebooks in a course: in its folder or any folder inside it. */
+/** The notebooks in a course: in its folder or any folder inside it. Books on the shelf never are. */
 export async function courseNotebooks(courseId: string): Promise<NotebookEntity[]> {
   const all = (await db.entities.where("kind").anyOf("notebook", "folder").toArray()).filter((e) => !e.deleted) as (NotebookEntity | FolderEntity)[];
   const parent = new Map(all.filter((e) => e.kind === "folder").map((f) => [f.id, f.data.folderId ?? ""]));
@@ -165,7 +166,7 @@ export async function courseNotebooks(courseId: string): Promise<NotebookEntity[
     }
     return false;
   };
-  return all.filter((e): e is NotebookEntity => e.kind === "notebook" && inside(e.data.folderId));
+  return all.filter((e): e is NotebookEntity => e.kind === "notebook" && !onShelf(e.data) && inside(e.data.folderId));
 }
 
 async function courseSections(courseId: string) {

@@ -83,3 +83,18 @@ export const READING_PROMPTS: ChatPrompt[] = [
   prompt({ id: "r-discuss", label: "Discuss…", icon: "bulb", send: false, text: "About this passage: " }),
   prompt({ id: "r-recap", label: "Recap so far", icon: "list", context: "notebook", text: "Recap the story so far, up to where I am, in a few short paragraphs, and remind me who the main people are. Nothing past my place." }),
 ];
+
+// --- the Books shelf ---------------------------------------------------------------------------
+
+/** Whether a notebook is a book on the Books shelf (src/components/Bookshelf.tsx) rather than a notebook. */
+export const onShelf = (nb: Pick<NotebookData, "reading"> | null | undefined) => !!nb?.reading && (nb.reading.shelf ?? nb.reading.format === "epub");
+
+export type BookState = "unread" | "reading" | "finished";
+
+/** Where a reader is in a book of `total` sections: how far (0–1) and whether started or finished. */
+export function bookProgress(reading: ReadingData, total: number, opened = false): { fraction: number; state: BookState } {
+  if (reading.finishedAt) return { fraction: 1, state: "finished" };
+  const reached = Math.max(0, reading.reached ?? 0);
+  const fraction = total > 1 ? Math.min(1, reached / (total - 1)) : 0;
+  return { fraction, state: reached > 0 || opened ? "reading" : "unread" };
+}

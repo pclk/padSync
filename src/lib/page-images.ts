@@ -93,3 +93,21 @@ export async function cropImage(d: Pick<ImageData, "x" | "y" | "w" | "h" | "src"
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
   return blob ? ((await encodeImage(blob))?.src ?? null) : null;
 }
+
+/** A book cover small enough to keep on the notebook row: at most 360 px tall, JPEG. */
+export async function encodeCover(blob: Blob): Promise<string | null> {
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(blob);
+  } catch {
+    return null;
+  }
+  const k = Math.min(1, 360 / bmp.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bmp.width * k));
+  canvas.height = Math.max(1, Math.round(bmp.height * k));
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const src = canvas.toDataURL("image/jpeg", 0.8);
+  return src.length <= 120_000 ? src : null;
+}
