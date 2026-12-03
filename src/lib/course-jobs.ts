@@ -3,7 +3,10 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { db } from "./db";
 import { applyResult, applySummary, parseResult, requestPipeline, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
-import { courseSources, downloadSummary, parseScan, requestScan, saveScan, summary } from "./sources";
+import { courseNotebooks, courseSources, downloadSummary, parseScan, requestScan, saveScan, summary } from "./sources";
+import { cardStates, liveCards } from "./cards";
+import { courseStudy } from "./study";
+import { priorities } from "./priority";
 import type { FolderEntity } from "./types";
 
 // Course jobs (docs/pipeline.md): Update sources and the pipeline's steps (proposing a course's
@@ -163,8 +166,19 @@ export async function startScan(courseId: string, code: string) {
   return id;
 }
 
+/** The course's concepts by priority (src/lib/priority.ts), highest first, for the Mac to order the Overview by. */
+async function coursePriority(folder: FolderEntity) {
+  if (!folder.data.course?.concepts?.length) return undefined;
+  const nbs = new Set((await courseNotebooks(folder.id)).map((n) => n.id));
+  const cards = (await liveCards()).filter((c) => nbs.has(c.notebookId));
+  const list = await priorities(folder.data.course, cards, await cardStates(), Date.now(), await courseStudy(folder.id));
+  return list.map((p) => ({ id: p.id, level: p.level }));
+}
+
 /** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
 export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}) {
+  // The pages come out in priority order (the Overview reads most important first).
+  if (step !== "concepts" && !extra.priority) extra = { ...extra, priority: await coursePriority(folder).catch(() => undefined) };
   const id = await requestPipeline(folder, step, extra);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   let count: number | undefined;

@@ -29,7 +29,7 @@ const unit = (concept: string, quote: string, sourceId = "src-notes", over: Part
 function page(concepts: string[], units: PageUnit[], review = false): PipelineResult["pages"][number] {
   const byConcept = new Map<string, PageUnit[]>();
   for (const u of units) byConcept.set(u.concepts[0], [...(byConcept.get(u.concepts[0]) ?? []), u]);
-  const r = renderReference({ course: "CS1231S", week: 5, concepts: concepts.map((id) => tree.get(id)!), tree, units: byConcept, commentary: {}, doc: "cs1231s/w05/reference", review });
+  const r = renderReference({ course: "CS1231S", week: 5, concepts: concepts.map((id) => tree.get(id)!), tree, units: byConcept, doc: "cs1231s/w05/reference", review });
   return { doc: "cs1231s/w05/reference", week: 5, kind: "reference", title: "CS1231S · Week 5 Reference", html: r.html, solutions: r.solutions };
 }
 
@@ -65,7 +65,8 @@ describe("applyPage", () => {
       ["C5.2 Partitions", "C5.2", ["src-epp"]],
     ]);
     expect(secs[0].data.solution).toContain("Reflexive since 3 | 0.");
-    expect(secs[0].data.html?.body).not.toContain("Reflexive since");
+    // Shown folded under its problem (docs/pipeline.md), and kept for grading too.
+    expect(secs[0].data.html?.body).toMatch(/<details class="solution"><summary>Solution<\/summary><blockquote><p>Reflexive since/);
   });
 
   it("updates the page side in place, keeps ink, adds new concepts, and sends a concept that left (with ink) to the orphan tray", async () => {
@@ -174,7 +175,7 @@ describe("links between concepts", () => {
     expect((await read()).concepts?.find((c) => c.id === "C5.2")?.related).toEqual(["C5.1"]);
     // On the pages, the link shows on both concepts.
     const p = page(["C5.1", "C5.2"], [unit("C5.1", "Def."), unit("C5.2", "Partitions.")]);
-    const html = renderReference({ course: "CS1231S", week: 5, concepts: [tree.get("C5.1")!], tree: new Map([...tree].map(([k, v]) => [k, k === "C5.2" ? { ...v, related: ["C5.1"] } : v])), units: new Map([["C5.1", [unit("C5.1", "Def.")]]]), commentary: {} }).html;
+    const html = renderReference({ course: "CS1231S", week: 5, concepts: [tree.get("C5.1")!], tree: new Map([...tree].map(([k, v]) => [k, k === "C5.2" ? { ...v, related: ["C5.1"] } : v])), units: new Map([["C5.1", [unit("C5.1", "Def.")]]]) }).html;
     expect(html).toContain("Related: C5.2 Partitions");
     expect(html).toContain("It builds on");
     expect(p.html).not.toContain("Related:");

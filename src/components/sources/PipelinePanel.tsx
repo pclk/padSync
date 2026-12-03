@@ -22,6 +22,9 @@ import { courseStudy, officeHours } from "@/lib/study";
 import { downloadFile } from "@/lib/download";
 import type { CourseConcept, CourseData, FolderEntity, SourceEntity } from "@/lib/types";
 import { Icon } from "../Icons";
+import { atLimit, blockedUntil, effectiveWindows, resetsIn, useAccountUsage } from "@/lib/account-usage";
+import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
+import { taskModel } from "@/lib/task-models";
 
 // The pipeline on the Sources page (docs/pipeline.md): the course's concept tree (proposed by the
 // Mac from the syllabus, approved here) and Process, which turns new and changed files into the
@@ -29,6 +32,30 @@ import { Icon } from "../Icons";
 // they go on, and their results are applied, wherever you go meanwhile. One at a time per course.
 
 export { processButtonLabel };
+
+/** What processing these sources will take (src/lib/pipeline-estimate.ts), beside how much the pipeline's login has left. */
+function RunEstimateLine({ sources, concepts }: { sources: SourceEntity[]; concepts: CourseConcept[] }) {
+  const usage = useAccountUsage();
+  const e = useMemo(() => estimateRun(sources, concepts), [sources, concepts]);
+  const model = taskModel("pipeline");
+  const account = model.options.account ?? (model.agent === "claude" ? "claude" : undefined);
+  const u = account ? usage.find((x) => x.account === account) : undefined;
+  const tight = effectiveWindows(u ?? { windows: [] }).reduce<{ label: string; left: number } | null>((m, w) => (!m || w.leftPercent < m.left ? { label: w.label, left: w.leftPercent } : m), null);
+  const room = model.agent === "antigravity"
+    ? "Gemini reports no usage"
+    : !u
+      ? "no usage reading yet for its login"
+      : atLimit(u)
+        ? `its login is at its limit${blockedUntil(u) ? `, usable again ${resetsIn(blockedUntil(u))}` : ""}`
+        : tight
+          ? `its login has ${Math.round(tight.left)}% of its ${tight.label.toLowerCase()} left`
+          : "";
+  return (
+    <p className="border-b border-slate-100 px-3 py-2 text-xs text-slate-500" data-estimate>
+      {describeEstimate(e)}{e.weeks ? `, then ${e.weeks} week${e.weeks === 1 ? "" : "s"} of pages written` : ""} (estimated from the files&apos; sizes; maths pages take longer){room ? ` · ${room}` : ""}.
+    </p>
+  );
+}
 
 export function PipelinePanel({ course, sources, onError, picked = [], onPicked }: { course: FolderEntity; sources: SourceEntity[]; onError(e: string): void; picked?: string[]; onPicked?(): void }) {
   const keys = courseKeys(course.id);
@@ -75,6 +102,10 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
           <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> {label}
         </button>
       </div>
+
+      {!busy && concepts.length > 0 && (picked.length > 0 || todo.length > 0) && (
+        <RunEstimateLine sources={picked.length ? sources.filter((x) => picked.includes(x.id)) : todo} concepts={concepts} />
+      )}
 
       {job && (
         <div className="border-b border-slate-100 p-3 text-sm" role="status">

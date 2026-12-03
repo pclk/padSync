@@ -1,0 +1,202 @@
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { checkComposed, clusterUnits, evidenceFor } from "../bridge/compose";
+import { agree, likeness, mathsOf, matchesTextLayer, needsPageImage, skeleton, transcribeBatch } from "../bridge/math-pages";
+import { joinAnswers, overlap, pairKey, pairSources, questionLabel } from "../bridge/pairs";
+import { conceptMap, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
+import { runPipeline, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
+
+// Course material v2 (docs/pipeline.md): maths read from page images, answers joined from their own
+// files, near-duplicates folded, and the week's writing laid out between the sources.
+
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+// MA1521's Complex Number Primer as the PDF's text layer gives it (fractions flattened, exponents
+// and spaces lost), and a faithful transcription of the same page.
+const LAYER = `Complex Number Primer Conjugate and Modulus
+Example 2
+Evaluate 6 + 3i 10 + 8i .
+Solution
+z2 = 10 − 8i |z2|2 = 102 + 82 = 164
+Thequotient is then,
+6 + 3i
+10 + 8i = (6 + 3i) (10 − 8i) 164 = 60 − 48i + 30i − 24i2 164 = 21 41 − 9 82 i
+Hereare some morenice facts about themodulusof a complexnumber.
+© August 2026 Paul Dawkins – 13 –`;
+const GOOD = String.raw`**Example 2** Evaluate \(\frac{6 + 3i}{10 + 8i}\).
+
+**Solution**
+\[\bar z_2 = 10 - 8i \qquad |z_2|^2 = 10^2 + 8^2 = 164\]
+The quotient is then,
+\[\frac{6 + 3i}{10 + 8i} = \frac{(6 + 3i)(10 - 8i)}{164} = \frac{60 - 48i + 30i - 24i^2}{164} = \frac{21}{41} - \frac{9}{82} i\]
+Here are some more nice facts about the modulus of a complex number.`;
+
+describe("reading maths from the page image", () => {
+  it("knows which pages lost their maths", () => {
+    expect(needsPageImage(LAYER)).toBe(true);
+    expect(needsPageImage("A relation R on A is an equivalence relation if it is reflexive, symmetric and transitive.")).toBe(false);
+  });
+
+  it("holds a transcription's words to the text layer, which can't be trusted with the maths", () => {
+    expect(skeleton(String.raw`\frac{21}{41} - 10^2`, true)).toBe("2141-102");
+    expect(matchesTextLayer(LAYER, GOOD)).toBe(true);
+    // A formula the layer turned to noise doesn't count against a faithful reading.
+    expect(matchesTextLayer("The following equations define w implicitly.\nFind dw in terms of all the variables.\na) 1\nb) ư= + 2U₴ + 3г= = 10\nt", String.raw`The following equations define \(w\) implicitly. Find \(dw\) in terms of all the variables. a) \(\frac{1}{w} = \frac{1}{t}\) b) \(u^2 + 2v^2 + 3w^2 = 10\)`)).toBe(true);
+    expect(matchesTextLayer(LAYER, GOOD.replace("Here are some more nice facts about the modulus of a complex number.", ""))).toBe(false);
+    expect(matchesTextLayer(LAYER, "Complex quotients: multiply by the conjugate.")).toBe(false);
+  });
+
+  it("trusts the maths only when two readings agree on every digit and sign", () => {
+    expect(agree(GOOD, GOOD.replace("\\qquad", "\\quad").replace("**Solution**", "Solution"))).toBe(true);
+    expect(agree(GOOD, GOOD.replace("60 - 48i", "60 + 48i"))).toBe(false);
+    expect(agree(GOOD, GOOD.replace(String.raw`\frac{9}{82}`, String.raw`\frac{9}{84}`))).toBe(false);
+    expect(mathsOf(String.raw`\(x^2 \leq 10\)`)).toBe("2≤10");
+    expect(likeness("the quotient is", "the quotent is")).toBeGreaterThan(0.9);
+  });
+
+  it("reads each page twice, settles a disagreement with a third reading, and drops what never agrees", async () => {
+    const asked: string[][] = [];
+    const flip = GOOD.replace("60 - 48i", "60 + 48i");
+    const readings = [
+      { "page-1.jpg": GOOD, "page-2.jpg": "Plain words on a page.", "page-3.jpg": GOOD },
+      { "page-1.jpg": flip, "page-2.jpg": "Plain words on a page.", "page-3.jpg": flip },
+      { "page-1.jpg": GOOD, "page-3.jpg": GOOD.replace("60 - 48i", "61 - 48i") },
+    ];
+    const agent: AgentTask = async ({ images }) => {
+      asked.push(images ?? []);
+      return readings[asked.length - 1];
+    };
+    const out = await transcribeBatch(agent, { "page-1.jpg": new Uint8Array([1]), "page-2.jpg": new Uint8Array([2]), "page-3.jpg": new Uint8Array([3]) }, [LAYER, "Plain words on a page.", LAYER]);
+    expect(asked).toEqual([["page-1.jpg", "page-2.jpg", "page-3.jpg"], ["page-1.jpg", "page-2.jpg", "page-3.jpg"], ["page-1.jpg", "page-3.jpg"]]);
+    expect(out).toEqual({ "page-1.jpg": GOOD, "page-2.jpg": "Plain words on a page." });
+  });
+});
+
+describe("answers in their own files", () => {
+  it("pairs question and answer files the way both courses name them", () => {
+    const files = [
+      "Tutorials/tut05qns.pdf", "Tutorials/tut05ans_post.pdf", "Lectures/MA1521 L1 Week 05 Mon qns.pdf", "Lectures/MA1521 L1 Week 05 Mon solns.pdf",
+      "Lectures (L2 group)/L2 Week 05 1st (Tue) qns.pdf", "Lectures (L2 group)/L2 Week 05 1st (Tue) soln.pdf",
+      "Past papers/Midterms/2024s1 midterm24s1_qns.pdf", "Past papers/Midterms/2024s1 midterm24s1_answer_sheet_ans.pdf", "Past papers/Midterms/2024s1 midterm24s1_answer_sheet_blank.pdf",
+      "Assignments/assign1_26s1_qns.pdf", "Assignments/assign1_26s1_ans_post.pdf", "Other/tut05ans_post.pdf", "Lectures/Lecture05_SetTheory_full.pdf",
+    ];
+    const pairs = pairSources(files.map((p) => ({ id: p, path: p })));
+    expect([...pairs].map(([a, q]) => [q.split("/").pop(), a.split("/").pop()])).toEqual([
+      ["tut05qns.pdf", "tut05ans_post.pdf"],
+      ["MA1521 L1 Week 05 Mon qns.pdf", "MA1521 L1 Week 05 Mon solns.pdf"],
+      ["L2 Week 05 1st (Tue) qns.pdf", "L2 Week 05 1st (Tue) soln.pdf"],
+      ["2024s1 midterm24s1_qns.pdf", "2024s1 midterm24s1_answer_sheet_ans.pdf"],
+      ["assign1_26s1_qns.pdf", "assign1_26s1_ans_post.pdf"],
+    ]);
+    // A blank answer sheet is neither, and an answer file in another folder pairs with nothing.
+    expect(pairKey("x/midterm24s1_answer_sheet_blank.pdf")).toBeNull();
+    expect(["Tutorial 5 Q2(b)", "Week 05 Mon Q4(a)", "Question 3", "Exercise 4"].map(questionLabel)).toEqual(["2b", "4a", "3", "4"]);
+  });
+
+  it("gives a problem the solution of the answer file's copy, by number or wording, and folds the copy away", () => {
+    const u = (o: Partial<PageUnit>): PageUnit => ({ id: o.id!, kind: "problem", concepts: ["C1"], quote: "", sourceId: "q", sourceName: "tut05qns.pdf", sourcePath: "tut05qns.pdf", sourceClass: "problem", ...o });
+    const units = [
+      u({ id: "q1", title: "Tutorial 5 Q1", quote: "Show that congruence mod 3 is an equivalence relation on the integers." }),
+      u({ id: "q2", title: "Tutorial 5 Q2", quote: "Prove that the relation R defined by a R b iff a divides b is a partial order." }),
+      u({ id: "a2", title: "Q2", quote: "Prove that the relation R defined by a R b iff a divides b is a partial order.", solution: "Reflexive: a | a. Antisymmetric: …", sourceId: "a", sourceName: "tut05ans_post.pdf", page: 2 }),
+      u({ id: "a1", title: "Question 1", quote: "Show that congruence modulo 3 is an equivalence relation on the integers Z.", solution: "Reflexive since 3 | 0 …", sourceId: "a", sourceName: "tut05ans_post.pdf", page: 1 }),
+    ];
+    const folded = joinAnswers(units, new Map([["a", "q"]]));
+    expect([...folded].map((x) => x.id).sort()).toEqual(["a1", "a2"]);
+    expect(units[0]).toMatchObject({ solution: "Reflexive since 3 | 0 …", solutionFrom: { sourceId: "a", sourceName: "tut05ans_post.pdf", page: 1 } });
+    expect(units[1].solution).toBe("Reflexive: a | a. Antisymmetric: …");
+    expect(overlap("a b c d e f", "x a b c d e")).toBeGreaterThan(0.5);
+  });
+
+  it("shows the paired file's solution under the problem, when the pages are made", async () => {
+    const root = await mkdtemp(join(tmpdir(), "padsync-pairs-"));
+    const Q = "Tutorial 5\n\nQ1. Show that congruence mod 3 is an equivalence relation.";
+    const A = "Tutorial 5 answers\n\nQ1. Show that congruence mod 3 is an equivalence relation.\n\nAnswer: reflexive since 3 | 0; symmetric since …";
+    await mkdir(join(root, "C", "Tutorials"), { recursive: true });
+    await writeFile(join(root, "C", "Tutorials", "tut05qns.md"), Q);
+    await writeFile(join(root, "C", "Tutorials", "tut05ans_post.md"), A);
+    const tree: Concept[] = [{ id: "C1", label: "Equivalence relations", week: 5 }];
+    const agent: AgentTask = async ({ files }) => {
+      const text = String(files["source.txt"] ?? "");
+      return text.includes("answers")
+        ? { units: [{ kind: "problem", concepts: ["C1"], title: "Q1", quote: "Show that congruence mod 3 is an equivalence relation.", solution: "reflexive since 3 | 0; symmetric since …" }] }
+        : { units: [{ kind: "problem", concepts: ["C1"], title: "Tutorial 5 Q1", quote: "Show that congruence mod 3 is an equivalence relation." }] };
+    };
+    const req: PipelineRequest = {
+      version: 1, course: "C", step: "process", concepts: tree, weeks: [{ n: 5 }], commentary: false,
+      sources: [
+        { id: "q", path: "Tutorials/tut05qns.md", name: "tut05qns.md", fingerprint: sha(Q), class: "problem", state: "new", modifiedAt: 1 },
+        { id: "a", path: "Tutorials/tut05ans_post.md", name: "tut05ans_post.md", fingerprint: sha(A), class: "problem", state: "new", modifiedAt: 1 },
+      ],
+    };
+    const r = await runPipeline(req, { root, agent, extract: async (f) => [await readFile(f, "utf8")], progress: () => {} });
+    const ref = r.pages.find((p) => p.kind === "reference")!.html;
+    expect(ref.match(/class="problem"/g)).toHaveLength(1);
+    expect(ref).toContain('<details class="solution" data-source="a"><summary>Solution</summary><blockquote><p>reflexive since 3 | 0; symmetric since …</p></blockquote><p class="cite">tut05ans_post.md</p></details>');
+    expect(r.pages[0].solutions.C1).toContain("reflexive since 3 | 0");
+  });
+});
+
+describe("the week's writing", () => {
+  const tree = new Map<string, Concept>([["C1", { id: "C1", label: "Equivalence relations", week: 5 }], ["C0", { id: "C0", label: "Relations", week: 4 }]]);
+  const unit = (o: Partial<PageUnit>): PageUnit => ({ id: o.id!, kind: "passage", concepts: ["C1"], quote: "", sourceId: "s", sourceName: "L06.pdf", sourcePath: "Lectures/L06.pdf", sourceClass: "readable", ...o });
+  const SLIDE = "A relation R on a set A is an equivalence relation if and only if R is reflexive, symmetric and transitive on the set A.";
+
+  it("folds near-duplicates under the course's own copy, naming the others", () => {
+    const kept = clusterUnits([
+      unit({ id: "book", quote: SLIDE, sourceId: "b", sourceName: "Epp.pdf", sourcePath: "Textbooks/Epp.pdf" }),
+      unit({ id: "l1", quote: SLIDE, page: 4 }),
+      unit({ id: "l2", quote: `${SLIDE} (L2 group)`, sourceId: "l2", sourceName: "L2 Week 5.pdf", sourcePath: "Lectures (L2 group)/L2 Week 5.pdf", page: 9 }),
+      unit({ id: "other", quote: "Think of an equivalence relation as sorting the set into bins: two things are related when they land in the same bin." }),
+    ]);
+    expect(kept.map((u) => u.id)).toEqual(["l2", "other"]);
+    expect(kept[0].alsoIn?.map((a) => a.id).sort()).toEqual(["book", "l1"]);
+  });
+
+  it("keeps only writing whose citations are real, and maps them to the units", () => {
+    const ev = evidenceFor(tree.get("C1")!, [unit({ id: "u1", quote: SLIDE }), unit({ id: "p", kind: "problem", quote: "Show R is an equivalence relation.", solution: "…" })], tree);
+    const dropped: string[] = [];
+    const c = checkComposed({
+      body: [{ t: "say", text: "Three properties.", cite: ["s1", "s9"] }, { t: "say", text: "No source.", cite: [] }, { t: "show", id: "s1" }, { t: "show", id: "s1" }, { t: "example", id: "p1" }],
+      recall: [{ q: "Which three?", a: "Reflexive, symmetric, transitive.", cite: ["s1"] }, { q: "No answer", cite: ["s1"] }],
+      problems: ["p7"],
+    }, "C1", ev, dropped);
+    expect(c.body).toEqual([{ t: "say", text: "Three properties.", cite: ["u1"] }, { t: "show", id: "u1" }, { t: "example", id: "p" }]);
+    expect(c.recall).toHaveLength(1);
+    // The worked example isn't listed again among the problems.
+    expect(c.problems).toEqual([]);
+    expect(dropped).toEqual(['C1: "No source.…" cites no source']);
+  });
+
+  it("renders transcribed Markdown and maths for KaTeX, and escapes the rest", () => {
+    expect(markdown("# Example\n- **one** \\(x^2\\)\n- two\n\n| a | b |\n|---|---|\n| 1 | <2 |\n\nText *here*.")).toBe(
+      '<p class="mdh"><strong>Example</strong></p><ul><li><strong>one</strong> \\(x^2\\)</li><li>two</li></ul><table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>&lt;2</td></tr></table><p>Text <em>here</em>.</p>',
+    );
+  });
+
+  it("puts the week at a glance on the Overview: summary, map, what to refresh and where it's heading", () => {
+    const units = new Map<string, PageUnit[]>([
+      ["C1", [unit({ id: "u1", quote: SLIDE, concepts: ["C1", "C0"] }), unit({ id: "p", kind: "problem", title: "2024 midterm Q3", pastYear: true, marks: 6, quote: "Prove …", sourceId: "pp", sourceName: "midterm24s1_qns.pdf", sourcePath: "Past papers/midterm24s1_qns.pdf", sourceClass: "problem" })]],
+      ["C2", [unit({ id: "u2", quote: "Partitions.", concepts: ["C2"] })]],
+    ]);
+    const t = new Map(tree).set("C2", { id: "C2", label: "Partitions", week: 5 });
+    const ctx = {
+      course: "CS1231S", week: 5, concepts: [t.get("C1")!, t.get("C2")!], tree: t, units, byId: new Map([...units.values()].flat().map((u) => [u.id, u])),
+      writing: { composed: new Map(), week: { summary: { text: "Relations that behave like equality.", cite: ["C1"] } }, rest: new Map(), alsoIn: new Map() },
+      extras: { buildsOn: [{ id: "C0", week: 4, q: "What is a relation on A?", a: "A subset of A × A.", cite: ["u1"] }], heading: units.get("C1")![1], interleave: [], pastPapers: [{ id: "C1", papers: ["midterm24s1_qns"] }] },
+    };
+    const html = renderOverview(ctx);
+    expect(html).toContain('<section data-concept="survey-w05" data-title="Week 5 at a glance">');
+    expect(html).toContain("Relations that behave like equality.");
+    expect(html).toContain("<svg");
+    expect(conceptMap(ctx)).toContain("C0 Relations");
+    expect(html).toContain("What is a relation on A?");
+    expect(html).toContain("Where this is heading");
+    const ref = renderReference(ctx).html;
+    expect(ref).toContain("What past papers ask");
+    expect(ref).toContain("midterm24s1_qns");
+  });
+});

@@ -46,9 +46,23 @@ each new, changed or failed file the Mac:
    once loaded). Scanned PDF pages are read by OCR (macOS's own Vision text recognition, through
    ocrmac), and the result says how many pages were, since OCR can misread. For a PDF the bridge
    also notes which pages have pictures or drawings;
-3. asks the AI, in parts of about 60,000 characters, for its **units**: passages (definitions,
-   theorems, explanations), problems (with title, marks, past-year flag, and the solution only if
-   the file has it) and exercises, each with its concepts, primary first. Admin files also give
+   - **Maths read from the page** (`bridge/math-pages.ts`). A PDF's text layer flattens maths
+     (21/41 comes out as `21 41`, 10² as `102`), runs words together, and turns formulas set in
+     maths fonts into noise. A page that looks like that is rendered and the AI transcribes it to
+     Markdown with LaTeX, **twice, independently**. A transcription is kept only when its words
+     match the text layer (reliable for prose, not maths) and the two readings agree on every digit
+     and sign in the same order, and on nearly every word; when they don't, a third reading decides.
+     A page with no agreement is shown on the pages as its picture, and the result says which.
+     Checked transcriptions are cached in `.padsync/transcriptions/`;
+   - **Textbooks** of 80 pages or more are mapped to the tree first (`bridge/book-outline.ts`):
+     each section is *teaches*, *prerequisite*, *deeper* or *unrelated*, and only the unrelated
+     ones are skipped, since background and a cleaner proof help with what is examined;
+3. asks the AI, in parts of about 60,000 characters (split at a page, else a heading or a numbered
+   item), for its **units**: passages (definitions, theorems, explanations, each with its **role**:
+   definition, intuition, theorem, proof, worked example, application, pitfall, notation,
+   motivation or summary, and its **level**: first look, core or deeper), problems (with title,
+   marks, past-year flag, and the solution only if the file has it) and exercises, each with its
+   concepts, primary first. Admin files also give
    dated **events**. **Figures**: on pages that have one, the AI can pick a figure (a diagram,
    graph, table) with a title and its caption. For a recording the passages are **clips**: stretches where the lecturer
    explains a concept, quoted from the transcript, with their start and end times; admin talk and
@@ -60,7 +74,11 @@ each new, changed or failed file the Mac:
    said. A problem's **solution** must also be its own, not just somewhere in the file: it's looked
    for after the problem; one printed under a later question (worked solutions) is that question's;
    two problems can't share one; and an answer key runs in the questions' order, so a swapped pair
-   loses both. The problem is kept without its solution, and the reason is listed;
+   loses both. The problem is kept without its solution, and the reason is listed. **Answers in
+   another file** (`bridge/pairs.ts`): `tut05qns`/`tut05ans_post`, `… qns`/`… solns` (or `soln`),
+   `midterm24s1_qns`/`…_answer_sheet_ans`, in the same folder, are a pair. Each is broken down on
+   its own; when the pages are made, a problem takes the solution of the answer file's copy of it
+   (the same question number, or the same wording) and that copy is folded into it;
 5. makes the **pictures**: each figure is cropped from its page (the bounding box of the page's
    drawings and pictures; a slide whole) at most 900 px wide, and each lecture clip gets a **key
    frame** from the recording, 640 px wide. They're small JPEGs in `.padsync/figures/`, put in the
@@ -77,18 +95,58 @@ module (the same length, within two seconds) isn't added again; the links go to 
 curated version instead. Only sources whose id starts with `ps-` are ever written. `"lectern":
 false` in bridge.json turns this off.
 
-Then every **week touched** (the weeks of the concepts the new units are filed under, and those a
-changed file's old units were under) is rendered from all the units in use:
+Then every **week touched** (the weeks of every concept the new units serve, and those a changed
+file's old units served) is written and rendered from all the units in use. A unit is filed under
+each concept it names, not only its first.
+
+### Writing the pages
+
+The **Overview** is read *before* the lecture (Survey & Question: get curious, know what to look
+for); the **Reference** *after* it (Read, Recite, Review: one explanation per concept that blends
+every source's angle, then its problems). The Overview's concepts come most important first, with
+**High priority** marked: padSync sends its priorities with each page job (`src/lib/priority.ts`:
+importance in the course's files × how soon it's examined × how little you know it yet). The AI
+writes the pages, but only from the sources (`bridge/compose.ts`):
+
+1. **Per concept**, the AI gets its sources (near-duplicates folded together: the two lecture
+   groups' copies of a slide, a summary repeating the lecture; the course's own copy represents
+   them, "also in …" names the rest) and its problems, and arranges them into blocks: a source
+   **shown** as it is; its own short **sentences** joining them, each citing the sources it rests
+   on; two or three sources **compared** side by side where they differ (notation, rigour, angle);
+   **pitfalls**; a **worked example** (a problem with its solution); then 2–3 **check yourself**
+   questions and the problems easiest first. For the Overview: a two-sentence **preview**, a
+   **question to guess** before the lecture (answered in the Reference) and what to **watch for**.
+   Small concepts share a call; a week is a few calls.
+2. **The week**: a summary, why it matters and the week's one idea, from the checked previews.
+3. **The check**: every sentence the AI wrote goes, with the full text of what it cites, to a
+   checking pass that rejects anything the sources don't support (with a sub-agent from another
+   model family when the student's setting allows one, docs/harness.md). Code has already dropped
+   anything citing nothing, or a source the concept doesn't have. Rejected sentences are left out
+   and counted in the result. Writing that couldn't be checked isn't shown.
+4. The checked writing is cached in `.padsync/compose/` by its inputs, so **Render all pages
+   again** writes nothing new unless a concept's sources changed.
 
 | | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
 | --- | --- | --- |
-| Per concept | *How the sources put it*: its figures, then every passage, quoted and cited (written course material first, then the lecturer, then textbooks; a lecture clip, with its key frame, is marked **Lecture**, cited by time, `L09.mp4, 23:14–25:02 (transcript)`, with a ▶ the **Lecture** tab plays) · *Commentary (AI)*: at most three sentences comparing the sources, the only words the AI writes · *Problems* (past-year first) · *Exercises* · *Also uses* (the cross-linked concepts) | **Figures first**: up to two (or a lecture key frame) · the gist (the shortest whole passage) · *You'll be asked*: two problems, past-year first · *Your questions* |
-| Last section | **Consolidation & Review** (`review-wNN`): the week's concepts, the earlier ones they build on, the preview questions to try now; the week's review dialogue happens here (docs/study.md) | — |
-| Solutions | Not on the page: the section's hidden solution, which the AI grades with | — |
+| Top | A key: shaded blocks are the sources word for word; plain text is the AI's, from the sources it names | **Week N at a glance** (`survey-wNN`): the summary, why it matters, a **map** of the week's concepts and the earlier ones they build on (inline SVG), **Refresh first** (one question per earlier concept, from its own writing), **Where this is heading** (the week's biggest past-year question, not to try yet) |
+| Per concept | The blended explanation (a lecture clip, with its key frame, is marked **Lecture**, cited by time, with a ▶ the **Lecture** tab plays; it reads tidied: the model takes out false starts and fillers and splits run-on speech into sentences, and code accepts the tidy-up only if it deleted words and changed punctuation, never added, changed or reordered one, and kept every negation and number (`bridge/clips.ts`); otherwise just fillers and stutters such as "um" and "the the" go. The words as heard are folded under *As said*) · *Check yourself* (the Overview's question answered first; answers folded) · *Problems*, each with its **solution folded** under it (from the answer file when that's where it is) · *More from your sources*: everything the explanation didn't show, folded · *Also uses* | The preview · a figure (or a lecture key frame) · *Guess before the lecture* · *Watch for in the lecture* · *Your questions* |
+| Last section | **Consolidation & Review** (`review-wNN`): the week in one idea, its concepts and the earlier ones they build on, *What past papers ask* (which papers ask about each concept), *Can you do these now?*, and a problem from each earlier concept (mixed in); the week's review dialogue happens here (docs/study.md) | — |
+| Solutions | Also the section's hidden solution, which the AI grades with | — |
 
-Every quote and problem carries `data-source="<source id>"`, so removing a source finds it;
+Without writing (turned off, or it failed), a concept shows its sources as they are: figures, every
+passage, then its problems. Every quote, problem and written sentence carries
+`data-source="<source id>"` (a sentence, every source it cites), so removing a source finds it;
 headings carry `data-frame`, so a section with only headings left counts as empty
 (docs/sources.md).
+
+### Before a run
+
+Under **Process N sources**, padSync estimates the run before it starts (`src/lib/pipeline-estimate.ts`):
+the AI calls and minutes, as a range from the files' sizes (about 35 KB a PDF page, the median of
+CS1231S's and MA1521's), from "no page needs reading as maths" to "every page does", a book read
+in part after its outline, a recording by the hour, and the weeks written afterwards. Beside it,
+how much the pipeline's login has left (Settings → Models), or when it's usable again if it's at its
+limit. Maths pages are read 4 to a call, 3 calls at once.
 
 ## 3. Back in padSync
 
@@ -106,10 +164,24 @@ still running; a result is applied once, recorded on the course):
 - The line under the tree says what happened: `3 processed, 1 failed · Week 5 Reference: 2 new, 4
   updated · calendar: 3 added`. Weeks that didn't fit in one result (2 MB) get **Render weeks …**;
   **Render all pages again** re-renders every week from what the Mac has (after approving new
-  concepts, say). No AI reads the files for that, only the commentary is written again.
+  concepts, say). No AI reads the files for that; only concepts whose sources changed are written
+  again.
 
 Pictures make pages big. A week too big for one result leaves out the Reference's pictures,
 then the Overview's, and says so; other weeks wait for **Render weeks …**.
+
+## Checking quality
+
+`scripts/pipeline-eval.ts` runs the pipeline on a real course folder without padSync, with its own
+tree, state and caches under `--out`, and writes the week's pages there as HTML:
+
+```
+node scripts/pipeline-eval.ts MA1521 concepts --out ~/padsync-eval/ma1521
+node scripts/pipeline-eval.ts MA1521 process --only 'Week 05|lec_week05' --out ~/padsync-eval/ma1521
+node scripts/pipeline-eval.ts MA1521 pages --weeks 5 --out ~/padsync-eval/ma1521
+```
+
+Render the same weeks before and after a change and compare them side by side.
 
 ## Priority
 
@@ -227,5 +299,4 @@ each with how to fix it. It changes nothing; it exits 1 while something required
   pass; a pipeline recording plays in full, with chapters.
 - Figures from DOCX files, and shapes drawn in PowerPoint (a PPTX slide's figure is its largest
   picture; export the slides to PDF for drawn diagrams).
-- Maths from PDFs comes through as text, not LaTeX.
 - Survey questions filling *Your questions* (they need the per-concept dialogue history, plan §8).

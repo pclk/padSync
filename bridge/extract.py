@@ -3,6 +3,7 @@
   uv run --no-project --python 3.12 --with pypdf==7.2.0 --with pypdfium2==4.30.0 \\
       --with pillow==11.0.0 --with ocrmac==1.0.0 --with fonttools==4.55.3 python extract.py <file>
   … python extract.py figure <file.pdf> <page> <out.jpg>
+  … python extract.py pages <file.pdf> <out dir> <longest side px> <page>…
 
 Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …]}: one string per PDF page or
 PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each page has, and which
@@ -147,6 +148,20 @@ def figure(path, n, out):
 
 
 def main(argv):
+    if argv[1] == "pages":
+        # pages <file.pdf> <out dir> <longest side px> <page>…: whole pages, for a model to read (or show).
+        import pypdfium2
+        from pathlib import Path
+        doc = pypdfium2.PdfDocument(argv[2])
+        side = int(argv[4])
+        for number in map(int, argv[5:]):
+            page = doc[number - 1]
+            width, height = page.get_size()
+            image = page.render(scale=min(3, side / max(width, height))).to_pil()
+            image.convert("RGB").save(Path(argv[3]) / f"page-{number}.jpg", quality=85 if side > 1200 else 70, optimize=True)
+            page.close()
+        doc.close()
+        return
     if argv[1] == "figure":
         return figure(argv[2], int(argv[3]), argv[4])
     path = argv[1]

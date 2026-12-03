@@ -32,7 +32,7 @@ import {
   collectOutFiles,
   configPath,
   fetchUploads,
-  harnessCapable,
+  harnessWorkspace,
   HARNESS_TOOL_TIMEOUT_S,
   inlineTexts,
   launchdPlist,
@@ -55,7 +55,7 @@ import { Speech, uvVersion } from "./speech.ts";
 import { nextSentences, speakable } from "./speech-text.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
-import { cleanText, extractPages, keyFrame, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
+import { cleanText, extractPages, keyFrame, renderPdfPages, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
 import { signIn, syncCalendar } from "./calendar.ts";
 import { pullCanvas } from "./canvas.ts";
 import { authArgs, explain, pullPanopto, ytdlp } from "./panopto.ts";
@@ -381,23 +381,27 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const profile = profileEnv(job.agent, o);
     if ("error" in profile) throw new Error(profile.error);
     // A step with a recipe leads sub-agents, when the setting allows any (docs/harness.md).
-    const policy = harness && job.subagents && harnessCapable(job.agent) ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
-    const agent: AgentTask = async ({ files, prompt, outFile, label, recipe }) => {
+    const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
+    const agent: AgentTask = async ({ files, prompt, outFile, label, recipe, images }) => {
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
       let hx: Awaited<ReturnType<HarnessHub["open"]>> | null = null;
       try {
         // Plain text only: a stray NUL makes some agents (Antigravity) refuse the file as binary.
-        for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), cleanText(text), { mode: 0o600 });
+        for (const [name, data] of Object.entries(files)) {
+          await mkdir(dirname(join(dir, name)), { recursive: true });
+          await writeFile(join(dir, name), typeof data === "string" ? cleanText(data) : data, { mode: 0o600 });
+        }
         await mkdir(join(dir, "out"));
         const env = { ...profile.env } as NodeJS.ProcessEnv;
         let guide = "";
         if (recipe && policy?.enabled) {
           hx = await harness!.open({ jobId: job.id, dir, leadAgent: [job.agent, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true });
           if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
+          if (job.agent === "antigravity") await harnessWorkspace(dir, hx);
           guide = `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn })}\n\n${recipe}`;
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
-        const command = agentCommand(job.agent, cfg, false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
+        const command = agentCommand(job.agent, cfg, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
         const r = await runAgent({ cwd: dir, prompt: prompt(dir) + guide, command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env, onLine: usageTap(job.agent, o.account) });
         if (hx) {
           await harness!.close(hx.session, false);
@@ -424,6 +428,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const result = await runPipeline(JSON.parse(input), {
       root: sourcesRoot(cfg),
       agent,
+      pdfPages: job.agent === "antigravity" ? undefined : (file, pages, side) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       frame: (file, t, out) => keyFrame(file, t, out, "ffmpeg", abort.signal),
@@ -603,13 +608,14 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       // In the prompt rather than a file, which would cost the agent a tool round trip to read.
       const historyPrompt = () => `The conversation so far:\n<conversation>\n${chatHistory(job.history ?? [])}\n</conversation>\n\n`;
       // A chat turn's lead gets the sub-agent tools when the setting allows any (docs/harness.md).
-      const policy = harness && job.kind === "chat" && job.subagents && harnessCapable(job.agent)
+      const policy = harness && job.kind === "chat" && job.subagents
         ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled)
         : null;
       if (policy?.enabled) {
         const lead = [job.agent, o.model, o.account].filter(Boolean).join(" ");
         hx = await harness!.open({ jobId: job.id, dir: d.dir, leadAgent: lead, policy, webSearch: !!runOpts.webSearch, signal: abort.signal, noBackground: !!job.options?.followup });
         if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
+        if (job.agent === "antigravity") await harnessWorkspace(d.dir, hx);
       }
       const guide = hx && policy ? `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, voice: !!o.dialogue })}` : "";
       const promptFor = (question: string) => (bundle ? buildBundlePrompt(question, d, job.agent, runOpts, inlineTexts(job.files)) : buildAgentPrompt(question, d, job.agent)) + guide;

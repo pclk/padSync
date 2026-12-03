@@ -724,11 +724,17 @@ export const HARNESS_MCP_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 
 /** How long a lead's CLI lets one harness call run: a wait blocks up to 240 s. */
 export const HARNESS_TOOL_TIMEOUT_S = 330;
 
-/** Whether a lead on this agent can get the harness tools: Claude Code and Codex take an MCP server per run. */
-export const harnessCapable = (agent: Agent) => agent === "claude" || agent === "codex";
-
 function harnessServer(h: HarnessLink) {
   return { command: process.execPath, args: [HARNESS_MCP_SCRIPT], env: { PADSYNC_HARNESS_URL: h.url, PADSYNC_HARNESS_TOKEN: h.token } };
+}
+
+/**
+ * Antigravity has no per-run MCP flag, but reads a workspace's `.agents/mcp_config.json`: the lead's
+ * job folder gets one naming the harness server, so the user's own Antigravity setup is untouched.
+ */
+export async function harnessWorkspace(dir: string, h: HarnessLink) {
+  await mkdir(join(dir, ".agents"), { recursive: true });
+  await writeFile(join(dir, ".agents", "mcp_config.json"), JSON.stringify({ mcpServers: { [HARNESS_SERVER]: harnessServer(h) } }), { mode: 0o600 });
 }
 
 /** `claudeThinking`: pass --thinking-display summarized (see claudeThinkingSupported). `harness`: give the lead the sub-agent tools. */
@@ -743,6 +749,9 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
         ...(o.model ? ["--model", o.model] : []),
         ...(o.effort ? ["--effort", o.effort] : []),
         ...(o.allowEdits ? ["--mode", "accept-edits"] : ["--sandbox"]),
+        // The harness server comes from the job folder's .agents/mcp_config.json (harnessWorkspace);
+        // print mode can't ask, so its tools are allowed for this run only, never saved.
+        ...(harness ? ["--settings", JSON.stringify({ permissions: { allow: [`mcp(${HARNESS_SERVER}/*)`] } })] : []),
       ],
       promptFlag: "--print",
       parse: parseAntigravityLine,

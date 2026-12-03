@@ -9,18 +9,26 @@
 //             touch are rendered again (bridge/pages.ts) and course events go to the calendar
 //   pages     render the given weeks again from the units already on the Mac
 //
-// The AI never writes the explanations: it picks passages, and code checks each one is really in
-// the file. Its only own words are the marked commentary. Units are cached on the Mac in
+// The AI picks passages, and code checks each one is really in the file; pages whose maths the text
+// layer garbles are read from their image first (bridge/math-pages.ts). The week's writing joins the
+// passages into one explanation per concept, every sentence citing its sources and checked against
+// them (bridge/compose.ts). Units are cached on the Mac in
 // <course>/.padsync/ (hidden, so scans skip it), by content fingerprint: an unchanged file is never
 // read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
 
+import { cachedComposed, writeWeek, type WeekWriting } from "./compose.ts";
+import { joinAnswers, pairSources } from "./pairs.ts";
+import { selectBookPages } from "./book-outline.ts";
+import { needsPageImage, transcribeBatch } from "./math-pages.ts";
+import { readableClips } from "./clips.ts";
+import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clock, renderOverview, renderReference, type PageUnit } from "./pages.ts";
+import { clock, renderOverview, renderReference, type PageUnit, type WeekExtras } from "./pages.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 
 // ── What padSync sends ───────────────────────────────────────────────────────────────────────
@@ -73,8 +81,10 @@ export interface PipelineRequest {
   /** concepts: what to change about the last proposal, and that proposal. */
   note?: string;
   previous?: Concept[];
-  /** AI commentary under each concept's quotes (default on). */
+  /** The week's writing between the quotes (bridge/compose.ts; default on). Off: the sources as they are. */
   commentary?: boolean;
+  /** Concepts highest priority first, as padSync works it out (src/lib/priority.ts): the Overview's order. */
+  priority?: { id: string; level: "high" | "medium" | "low" }[];
 }
 
 // ── What goes back ───────────────────────────────────────────────────────────────────────────
@@ -159,10 +169,26 @@ export interface Unit {
   tEnd?: number;
   /** The figure's picture, or the clip's key frame: a JPEG in <course>/.padsync/figures/. */
   image?: string;
+  /** Its page's maths couldn't be read reliably: the page's picture is shown instead of the quote. */
+  originalPage?: boolean;
+  /** What the passage does (definition, intuition, theorem, proof, example, …), the breakdown's call. */
+  role?: UnitRole;
+  /** first-look, core or deeper. */
+  level?: UnitLevel;
+  /** The quote is Markdown with LaTeX (from a transcribed page). */
+  md?: boolean;
 }
 
+export const UNIT_ROLES = ["definition", "intuition", "theorem", "proof", "worked-example", "application", "pitfall", "notation", "motivation", "summary", "other"] as const;
+export type UnitRole = (typeof UNIT_ROLES)[number];
+export const UNIT_LEVELS = ["first-look", "core", "deeper"] as const;
+export type UnitLevel = (typeof UNIT_LEVELS)[number];
+
+/** 2: units have roles and levels, and transcribed pages' quotes are Markdown. */
+export const BREAKDOWN_VERSION = 2;
+
 export interface Breakdown {
-  version: 1;
+  version: 1 | 2;
   fingerprint: string;
   units: Unit[];
   events: CalendarEvent[];
@@ -282,6 +308,8 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
       ...(marks ? { marks } : {}),
       ...(solAt >= 0 ? { solution } : {}),
       ...(r.pastYear === true ? { pastYear: true } : {}),
+      ...(kind === "passage" && UNIT_ROLES.includes(r.role as UnitRole) ? { role: r.role as UnitRole } : {}),
+      ...(kind === "passage" && UNIT_LEVELS.includes(r.level as UnitLevel) ? { level: r.level as UnitLevel } : {}),
     };
     units.push(unit);
     if (kind !== "passage") problems.push({ unit, label, at, solAt });
@@ -431,6 +459,10 @@ export const PY_PACKAGES = ["pypdf==7.2.0", "pypdfium2==4.30.0", "pillow==11.0.0
 const EXTRACT = join(dirname(fileURLToPath(import.meta.url)), "extract.py");
 const EXTRACT_TIMEOUT_MS = 5 * 60_000;
 /** Text sent to one breakdown: a long book goes in parts of about this many characters. */
+/** Maths pages go to the model this many at a time, and this many batches at once. */
+const TRANSCRIBE_BATCH = 4;
+const TRANSCRIBE_PARALLEL = 3;
+
 export const CHUNK_CHARS = 60_000;
 const PLAIN = /\.(txt|md|markdown|tex|csv|py|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|html?)$/i;
 
@@ -511,6 +543,22 @@ export async function renderFigure(file: string, page: number, out: string, uvBi
   await runExtract(["figure", file, String(page), out], uvBin, signal);
 }
 
+/** Whole PDF pages as JPEGs ("page-<n>.jpg"), for the model to read (1800 px) or to show (1100 px). */
+export async function renderPdfPages(file: string, numbers: number[], uvBin = "uv", signal?: AbortSignal, side = 1800) {
+  const dir = await mkdtemp(join(tmpdir(), "padsync-pages-"));
+  try {
+    await runExtract(["pages", file, dir, String(side), ...numbers.map(String)], uvBin, signal);
+    const files: Record<string, Uint8Array> = {};
+    for (const number of numbers) {
+      const name = `page-${number}.jpg`;
+      files[name] = await readFile(join(dir, name));
+    }
+    return files;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 /** A recording's frame at `t` seconds (a couple of seconds in, past the cut), as a JPEG at most 640 px wide. */
 export function keyFrame(file: string, t: number, out: string, ffmpeg = "ffmpeg", signal?: AbortSignal): Promise<void> {
   return mkdir(dirname(out), { recursive: true }).then(
@@ -526,11 +574,9 @@ export function keyFrame(file: string, t: number, out: string, ffmpeg = "ffmpeg"
 }
 
 /** The pages of a part (by its page markers) that have a figure. */
-function figuresIn(figures: number[] | undefined, from: number, partText: string) {
+function figuresIn(figures: number[] | undefined, partText: string) {
   if (!figures?.length) return undefined;
-  const count = (partText.match(/^--- page \d+ ---$/gm) ?? []).length;
-  const out: number[] = [];
-  for (let p = from; p < from + count; p++) if (figures[p - 1] > 0) out.push(p);
+  const out = [...partText.matchAll(/^--- page (\d+) ---$/gm)].map((m) => Number(m[1])).filter((p) => figures[p - 1] > 0);
   return out.length ? out : undefined;
 }
 
@@ -538,14 +584,31 @@ function figuresIn(figures: number[] | undefined, from: number, partText: string
 export function chunkPages(pages: string[], size = CHUNK_CHARS, label = (i: number) => `page ${i + 1}`) {
   const parts: { from: number; text: string }[] = [];
   let cur: { from: number; text: string } | null = null;
-  pages.forEach((p, i) => {
-    const block = `--- ${label(i)} ---\n${p}\n`;
-    if (cur && cur.text.length + block.length > size) {
-      parts.push(cur);
-      cur = null;
-    }
-    cur ??= { from: i + 1, text: "" };
-    cur.text += block;
+  if (size <= 0) return parts;
+  pages.forEach((page, i) => {
+    const header = `--- ${label(i)} ---\n`;
+    const limit = Math.max(1, size - header.length - 1);
+    let rest = page;
+    do {
+      let end = rest.length;
+      if (end > limit) {
+        const window = rest.slice(0, limit);
+        // Prefer a heading or a numbered item in long, single-page DOCX and text files.
+        const headings = [...window.matchAll(/\n(?=(?:#{1,6} |(?:Definition|Theorem|Example|Exercise|Question) +\d|\d+[.)]\s*\S))/gi)];
+        end = headings.at(-1)?.index ?? window.lastIndexOf("\n\n");
+        if (end < limit / 2) end = window.lastIndexOf("\n");
+        if (end < limit / 2) end = window.lastIndexOf(" ");
+        if (end < limit / 2) end = limit;
+      }
+      const block = header + rest.slice(0, end) + "\n";
+      if (cur && cur.text.length + block.length > size) {
+        parts.push(cur);
+        cur = null;
+      }
+      cur ??= { from: i + 1, text: "" };
+      cur.text += block;
+      rest = rest.slice(end);
+    } while (rest);
   });
   if (cur) parts.push(cur);
   return parts;
@@ -623,7 +686,7 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
     "Write `out/units.json` and nothing else:",
     "```json",
     '{ "units": [',
-    '  { "kind": "passage", "concepts": ["C5.1"], "title": "Definition 8.3.1", "quote": "Let A be a set and R a relation on A. R is an equivalence relation if and only if R is reflexive, symmetric, and transitive." },',
+    '  { "kind": "passage", "concepts": ["C5.1"], "role": "definition", "level": "core", "title": "Definition 8.3.1", "quote": "Let A be a set and R a relation on A. R is an equivalence relation if and only if R is reflexive, symmetric, and transitive." },',
     '  { "kind": "problem", "concepts": ["C5.1", "C3.2"], "title": "Tutorial 5 Q2(b)", "marks": 4, "quote": "…", "solution": "…" }',
     "]" + (p.admin ? ',\n  "events": [ { "key": "midterm", "kind": "exam", "title": "CS1231S Midterm", "start": "2026-10-04T10:00+08:00", "end": "2026-10-04T11:30+08:00", "location": "MPSH 1" } ]' : "") + " }",
     "```",
@@ -636,6 +699,8 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
       ? `- \`figure\`: a diagram, graph, table or picture that shows a concept, on one of the pages that have one: ${p.figurePages.join(", ")}. Give \`page\`, a short \`title\` (what it shows), and as \`quote\` its caption copied exactly if the page has one (else leave \`quote\` out). At most one per page; only figures that teach something.`
       : "",
     "- `concepts`: the main concept first, then any others it also needs.",
+    "- `role` (passages): what it does for a student: `definition`, `intuition` (an informal picture or analogy), `theorem` (a statement), `proof`, `worked-example`, `application`, `pitfall` (a common mistake or subtle point), `notation`, `motivation` (why it matters), `summary`, or `other`. `level`: `first-look` (gentle, for meeting the idea), `core`, or `deeper` (beyond what's examined, or more rigorous).",
+    "- Different sources explaining the same idea differently are all worth keeping: a second intuition, another example or a more formal version is a new angle. Keep what teaches; skip only what teaches nothing.",
     ...RULES_QUOTES.map((r) => `- ${r}`),
     "- Skip what teaches nothing: title pages, contents, admin boilerplate, copyright, page headers.",
     p.admin
@@ -645,18 +710,6 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
   ].filter((l) => l !== "").join("\n");
 }
 
-export function commentaryPrompt(p: { week: string }) {
-  return [
-    "A student's study page quotes several sources on each concept of the week. You write the only words on it that aren't quotes: a short commentary per concept.",
-    "",
-    `\`${p.week}\` has the week's concepts and, for each, the quotes (with their sources).`,
-    "",
-    'Write `out/commentary.json` and nothing else: `{ "C5.1": "…", "C5.2": "…" }`.',
-    "- At most three sentences per concept, about the sources: where they agree, where one is clearer or more formal, notation that differs, a step one skips. Name the sources.",
-    "- Don't explain the concept yourself or add facts the quotes don't contain. Leave a concept out if there's nothing useful to say (one quote, nothing to compare).",
-    "- Plain text; LaTeX inside \\( \\) for maths.",
-  ].join("\n");
-}
 
 // ── Running a step ───────────────────────────────────────────────────────────────────────────
 
@@ -664,7 +717,15 @@ export function commentaryPrompt(p: { week: string }) {
  * Runs the agent once in a fresh folder with these files; returns out/<outFile> parsed, or throws.
  * `recipe`: how this step should use sub-agents (docs/harness.md), when the setting allows any.
  */
-export type AgentTask = (t: { files: Record<string, string>; prompt: (dir: string) => string; outFile: string; label: string; recipe?: string }) => Promise<unknown>;
+export type AgentTask = (t: {
+  files: Record<string, string | Uint8Array>;
+  prompt: (dir: string) => string;
+  outFile: string;
+  label: string;
+  recipe?: string;
+  /** Files among `files` to show the model as pictures (page renders). */
+  images?: string[];
+}) => Promise<unknown>;
 
 /** The concept tree decides what everything else is filed under, so it gets an independent check. */
 export const CONCEPTS_RECIPE = [
@@ -679,6 +740,10 @@ export const CONCEPTS_RECIPE = [
 export interface PipelineDeps {
   /** Where the course folders are (bridge/sources.ts). */
   root: string;
+  /** Optional cache for an offline evaluation with its own generated units and figures. */
+  cacheDir?: string;
+  /** Whole PDF pages as JPEGs ("page-<n>.jpg"), at most `side` px (default 1800, for the model to read). */
+  pdfPages?: (file: string, numbers: number[], side?: number) => Promise<Record<string, Uint8Array>>;
   agent: AgentTask;
   extract: (file: string) => Promise<string[] | Extracted>;
   /** Renders a PDF page's figure, and a recording's frame, to a JPEG; absent: pages without pictures. */
@@ -718,7 +783,7 @@ const docId = (course: string, week: number, kind: string) => `${course.toLowerC
 export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Promise<PipelineResult> {
   const req = parseRequest(rawRequest);
   const folder = join(deps.root, req.course);
-  const work = workDir(folder);
+  const work = deps.cacheDir ?? workDir(folder);
   const result: PipelineResult = { version: 1, step: req.step, course: req.course, processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [] };
   const aborted = () => {
     if (deps.signal?.aborted) throw new Error("cancelled");
@@ -734,7 +799,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   };
   type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][]; figures?: number[]; ocr?: number[] };
   const textOf = async (s: PipelineSource, file: string): Promise<Text> => {
-    const cached = await readJson<Text>(join(work, "text", `${s.fingerprint}.json`));
+    const key = join("text", `${s.fingerprint}.json`);
+    const cached = await readJson<Text>(join(work, key)) ?? (deps.cacheDir ? await readJson<Text>(join(workDir(folder), key)) : null);
     // Text read before cleanText existed is cleaned on the way out.
     if (cached) return { ...cached, pages: cached.pages.map(cleanText) };
     let text: Text;
@@ -758,6 +824,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const files: Record<string, string> = {};
     let budget = 250_000;
     for (const s of admin) {
+      if (budget < 100) {
+        result.warnings.push("The concept proposal reached its admin-text limit before reading all admin files.");
+        break;
+      }
       deps.progress(`Reading ${s.name}`);
       try {
         const pages = await pagesOf(s, await fileOf(s));
@@ -807,8 +877,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const touched = new Set<string>();
   const touch = (units: Unit[]) => {
     for (const u of units) {
-      touched.add(u.concepts[0]);
-      weeksTouched.add(conceptWeek(u.concepts[0], byId));
+      for (const c of u.concepts) {
+        touched.add(c);
+        weeksTouched.add(conceptWeek(c, byId));
+      }
     }
   };
   /** Sources whose units make the pages: processed before, or now. */
@@ -837,11 +909,63 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const video = s.class === "video";
           if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
           const { pages, times, figures, ocr } = await textOf(s, file);
+          const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
+          const selected = book ? await selectBookPages(pages, tree, deps.agent, deps.progress) : null;
+          const originals = new Map<number, string>();
+          /** Pages whose text is now a checked transcription (Markdown with LaTeX). */
+          const transcribed = new Set<number>();
+          const pdfPages = deps.pdfPages;
+          if (pdfPages && /\.pdf$/i.test(file) && s.class !== "admin") {
+            const pending: number[] = [];
+            const cache = join(work, "transcriptions", s.fingerprint);
+            for (const [p, page] of pages.entries()) {
+              if ((selected && !selected.has(p + 1)) || !needsPageImage(page)) continue;
+              const saved = await readJson<string>(join(cache, `${p + 1}.json`));
+              if (typeof saved === "string") {
+                pages[p] = saved;
+                transcribed.add(p + 1);
+              } else pending.push(p + 1);
+            }
+            // Batches of pages, a few side by side: a 100-page lecture is ~25 batches of a minute each.
+            const batches: number[][] = [];
+            for (let k = 0; k < pending.length; k += TRANSCRIBE_BATCH) batches.push(pending.slice(k, k + TRANSCRIBE_BATCH));
+            let doneBatches = 0;
+            const readBatch = async (numbers: number[]) => {
+              aborted();
+              deps.progress(`(${i + 1}/${todo.length}) ${s.name}: reading the maths on page${numbers.length === 1 ? "" : "s"} ${numbers.join(", ")}${batches.length > 1 ? ` (batch ${++doneBatches} of ${batches.length})` : ""}`);
+              const images = await pdfPages(file, numbers);
+              const verified = await transcribeBatch(deps.agent, images, pages);
+              for (const number of numbers) {
+                const text = verified[`page-${number}.jpg`];
+                if (text) {
+                  pages[number - 1] = text;
+                  transcribed.add(number);
+                  await writeJson(join(cache, `${number}.json`), text);
+                } else {
+                  // Shown as the page itself, smaller than the model's copy.
+                  const name = `${s.fingerprint.slice(0, 16)}-m${number}.jpg`;
+                  const small = await pdfPages(file, [number], 1100).catch(() => null);
+                  await mkdir(join(work, "figures"), { recursive: true });
+                  await writeFile(join(work, "figures", name), small?.[`page-${number}.jpg`] ?? images[`page-${number}.jpg`]);
+                  originals.set(number, name);
+                  result.warnings.push(`${s.name}, page ${number}: its maths couldn't be read reliably, so the page is shown as a picture`);
+                }
+              }
+            };
+            let next = 0;
+            await Promise.all(Array.from({ length: Math.min(TRANSCRIBE_PARALLEL, batches.length) }, async () => {
+              while (next < batches.length) await readBatch(batches[next++]);
+            }));
+          }
           if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
           if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
           if (video && !pages.length) throw new Error("no speech found in the recording");
-          const parts = chunkPages(pages, CHUNK_CHARS, video ? (k) => clock(times?.[k]?.[0] ?? 0) : undefined);
+          const included = pages.map((_, index) => index).filter((index) => !selected || selected.has(index + 1));
+          const parts = chunkPages(included.map((index) => pages[index]), CHUNK_CHARS, (k) => {
+            const index = included[k];
+            return video ? clock(times?.[index]?.[0] ?? 0) : `page ${index + 1}`;
+          });
           const units: Unit[] = [];
           const events: CalendarEvent[] = [];
           const dropped: string[] = [];
@@ -850,9 +974,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             if (parts.length > 1) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: part ${k + 1} of ${parts.length}`);
             const raw = await deps.agent({
               label: `breakdown ${s.name}`,
-              files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\n${video ? `Length: ${clock(times?.at(-1)?.[1] ?? 0)}` : `Pages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${part.from})` : ""}`}\n` },
+              files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\n${video ? `Length: ${clock(times?.at(-1)?.[1] ?? 0)}` : `Pages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${included[part.from - 1] + 1})` : ""}`}\n` },
               outFile: "units.json",
-              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video, figurePages: figuresIn(figures, part.from, part.text) }),
+              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video, figurePages: figuresIn(figures, part.text) }),
             });
             // Checked against the whole file, so a quote's page (or time) is right whichever part it came from.
             const checked = checkUnits(raw, pages, conceptIds, times, figures);
@@ -861,7 +985,16 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             dropped.push(...checked.dropped);
             if (s.class === "admin") events.push(...checkEvents(raw));
           }
-          b = { version: 1, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)() };
+          for (const unit of units) {
+            if (unit.page && transcribed.has(unit.page)) unit.md = true;
+            const original = originals.get(unit.page ?? 0);
+            if (original && unit.kind !== "figure") {
+              unit.originalPage = true;
+              unit.image = original;
+              delete unit.solution;
+            }
+          }
+          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)() };
           await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
         }
         // Pictures: each figure's crop, each lecture clip's key frame (made once, kept in .padsync/figures).
@@ -938,56 +1071,101 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const w of req.weeksToRender ?? []) if (Number.isInteger(w)) weeksTouched.add(w);
   }
 
-  // ── Pages: every unit in use, by primary concept ──
+  // ── Pages: every unit in use, under each concept it serves ──
   const sourceById = new Map(req.sources.map((s) => [s.id, s]));
   const byConcept = new Map<string, PageUnit[]>();
+  const unitById = new Map<string, PageUnit>();
   /** The picture as a data: URL, read when the page is rendered (pages are self-contained). */
   const picture = async (name?: string) => {
-    if (!name || !/^[0-9a-f]{16}-[pt]\d+\.jpg$/.test(name)) return undefined;
+    if (!name || !/^[0-9a-f]{16}-[ptm]\d+\.jpg$/.test(name)) return undefined;
     const buf = await readFile(join(work, "figures", name)).catch(() => null);
     return buf ? `data:image/jpeg;base64,${buf.toString("base64")}` : undefined;
   };
+  const all: PageUnit[] = [];
+  const ids = new Set<string>();
   for (const [sid, b] of done) {
-    const s = sourceById.get(sid)!;
+    const s = sourceById.get(sid);
+    if (!s) continue;
     for (const u of b.units) {
-      const list = byConcept.get(u.concepts[0]) ?? [];
-      const { image: file, ...rest } = u;
-      const image = weeksTouched.has(conceptWeek(u.concepts[0], byId)) ? await picture(file) : undefined;
-      list.push({ ...rest, ...(image ? { image } : {}), sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class, ...(b.lectern && u.t !== undefined ? { watch: `/watch/${encodeURIComponent(b.lectern.module)}/${encodeURIComponent(b.lectern.id)}?t=${Math.floor(u.t)}` } : {}) });
-      byConcept.set(u.concepts[0], list);
+      const { image: file, ...unit } = u;
+      // Ids come from the quote: the same words in two files (a question and its answer file) get the file's id too.
+      const rest = ids.has(u.id) ? { ...unit, id: `${u.id}-${sid}` } : unit;
+      ids.add(rest.id);
+      const image = u.concepts.some((c) => weeksTouched.has(conceptWeek(c, byId))) ? await picture(file) : undefined;
+      all.push({ ...rest, ...(image ? { image } : {}), sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class, ...(b.lectern && u.t !== undefined ? { watch: `/watch/${encodeURIComponent(b.lectern.module)}/${encodeURIComponent(b.lectern.id)}?t=${Math.floor(u.t)}` } : {}) });
     }
   }
+  // Answer files join their question files: a problem takes its solution, and the answer file's copy goes.
+  const folded = joinAnswers(all, pairSources(req.sources.filter((s) => done.has(s.id))));
+  for (const u of all) {
+    if (folded.has(u)) continue;
+    unitById.set(u.id, u);
+    for (const c of new Set(u.concepts)) byConcept.set(c, [...(byConcept.get(c) ?? []), u]);
+  }
+  const primary = (id: string) => (byConcept.get(id) ?? []).filter((u) => u.concepts[0] === id);
+  /** Writing for concepts of other weeks, read from the cache only (for the refresh questions). */
+  const earlierWriting = new Map<string, Awaited<ReturnType<typeof cachedComposed>>>();
   let size = 0;
   for (const week of [...weeksTouched].sort((a, b) => a - b)) {
     aborted();
-    const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week && byConcept.has(c.id)));
+    const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week && primary(c.id).length));
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
       for (const kind of ["reference", "overview"] as const) {
         const ctx = { course: req.course, week, weekInfo: req.weeks.find((w) => w.n === week), concepts: [], tree: byId, units: byConcept, doc: docId(req.course, week, kind) };
-        result.pages.push({ doc: ctx.doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: kind === "reference" ? renderReference({ ...ctx, commentary: {} }).html : renderOverview(ctx), solutions: {} });
+        result.pages.push({ doc: ctx.doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: kind === "reference" ? renderReference(ctx).html : renderOverview(ctx), solutions: {} });
       }
       continue;
     }
-    let commentary: Record<string, string> = {};
+    const label = `Week ${week}`;
+    let writing: WeekWriting | undefined;
     if (req.commentary !== false) {
-      deps.progress(`Week ${week}: commentary`);
       try {
-        const brief = concepts.map((c) => ({ id: c.id, label: c.label, quotes: (byConcept.get(c.id) ?? []).filter((u) => u.kind === "passage").map((u) => ({ source: u.sourceName, page: u.page, quote: u.quote })) })).filter((c) => c.quotes.length > 1);
-        if (brief.length) {
-          const raw = await deps.agent({ label: `commentary week ${week}`, files: { "week.json": JSON.stringify(brief, null, 1) }, outFile: "commentary.json", prompt: (dir) => commentaryPrompt({ week: join(dir, "week.json") }) });
-          commentary = Object.fromEntries(Object.entries((raw ?? {}) as Record<string, unknown>).filter(([k, v]) => conceptIds.has(k) && typeof v === "string" && v.trim()).map(([k, v]) => [k, (v as string).trim().slice(0, 900)]));
-        }
+        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, progress: deps.progress, warnings: result.warnings, label });
       } catch (e) {
-        if (deps.signal?.aborted) throw e;
-        result.warnings.push(`Week ${week}: no commentary (${(e as Error).message})`);
+        aborted();
+        result.warnings.push(`${label}: showing the sources as they are (${(e as Error).message})`);
       }
     }
-    deps.progress(`Week ${week}: pages`);
-    const ctx = { course: req.course, week, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept };
+    for (const [id, also] of writing?.alsoIn ?? []) {
+      const u = unitById.get(id);
+      if (u) u.alsoIn = also;
+    }
+    // The week's lecture clips, tidied for reading (bridge/clips.ts); the words as heard stay behind them.
+    if (req.commentary !== false) {
+      const clips = concepts.flatMap((c) => primary(c.id)).filter((u) => u.t !== undefined && u.kind === "passage" && !u.readable);
+      if (clips.length) {
+        const tidy = await readableClips(clips, deps.agent, work, (l) => deps.progress(`${label}: ${l}`)).catch(() => new Map<string, string>());
+        for (const u of clips) if (tidy.has(u.id)) u.readable = tidy.get(u.id);
+      }
+    }
+    // What the week builds on: earlier concepts its units also need, or that are linked to it.
+    const here = new Set(concepts.map((c) => c.id));
+    const leans = new Map<string, number>();
+    for (const c of concepts) {
+      for (const u of primary(c.id)) for (const x of u.concepts.slice(1)) if (!here.has(x)) leans.set(x, (leans.get(x) ?? 0) + 1);
+      for (const x of c.related ?? []) if (!here.has(x)) leans.set(x, (leans.get(x) ?? 0) + 2);
+    }
+    const buildsOn: WeekExtras["buildsOn"] = [];
+    for (const [id] of [...leans].sort((a, b) => b[1] - a[1])) {
+      const w = conceptWeek(id, byId);
+      if (!byId.has(id) || w >= week) continue;
+      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work));
+      const r = earlierWriting.get(id)?.recall[0];
+      buildsOn.push({ id, week: w, ...(r ? { q: r.q, a: r.text, cite: r.cite } : {}) });
+      if (buildsOn.length >= 6) break;
+    }
+    const weekProblems = concepts.flatMap((c) => primary(c.id).filter((u) => u.kind === "problem"));
+    const heading = weekProblems.filter((u) => u.pastYear).sort((a, b) => (b.marks ?? 0) - (a.marks ?? 0) || a.quote.length - b.quote.length)[0];
+    const interleave = buildsOn.flatMap((b) => primary(b.id).filter((u) => u.kind === "problem").sort((a, c) => Number(!!c.pastYear) - Number(!!a.pastYear) || a.quote.length - c.quote.length).slice(0, 1)).slice(0, 3);
+    const pastPapers = concepts.map((c) => ({ id: c.id, papers: [...new Set(primary(c.id).filter((u) => u.pastYear).map((u) => u.sourceName.replace(/\.[a-z0-9]+$/i, "")))] }));
+    const extras: WeekExtras = { buildsOn, ...(heading ? { heading } : {}), interleave, pastPapers };
+    deps.progress(`${label}: pages`);
+    const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
+    const ctx = { course: req.course, week, writing, extras, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
     // Pictures make pages big: a week that doesn't fit drops the Reference's pictures, then the Overview's.
     const render = (refPictures: boolean, overviewPictures: boolean): PageOut[] => {
-      const ref = renderReference({ ...ctx, commentary, doc: docId(req.course, week, "reference"), pictures: refPictures });
+      const ref = renderReference({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures });
       return [
         { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions },
         { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: renderOverview({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures }), solutions: {} },

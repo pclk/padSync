@@ -7,7 +7,8 @@ import { googleEvent, syncCalendar } from "../bridge/calendar";
 import { htmlToText, nextLink, pullCanvas, safeName } from "../bridge/canvas";
 import { explain, pullPanopto } from "../bridge/panopto";
 import { exportRecording } from "../bridge/lectern-export";
-import { renderReference, type PageUnit } from "../bridge/pages";
+import { readable, renderReference, type PageUnit } from "../bridge/pages";
+import { VERIFY_RECIPE } from "../bridge/compose";
 import { CONCEPTS_RECIPE, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // The source pipeline on the Mac (bridge/pipeline.ts, pages.ts, calendar.ts, canvas.ts), with a
@@ -167,9 +168,36 @@ describe("runPipeline", () => {
   const agent: AgentTask = async ({ files, outFile, label, recipe }) => {
     calls.push(label);
     recipes[label] = recipe;
-    if (outFile === "commentary.json") return { "C5.1": "The notes and Epp agree; Epp says 'if and only if'.", C99: "dropped" };
+    if (outFile === "composed.json") {
+      // The writing: find each source's short id by its words, as the model would read them.
+      const given = JSON.parse(files["concepts.json"] as string) as { concept: string; sources: { id: string; text: string }[]; problems: { id: string }[] }[];
+      const out: Record<string, unknown> = {};
+      for (const c of given) {
+        const id = (words: string) => c.sources.find((x) => x.text.includes(words))?.id ?? "s99";
+        out[c.concept] = c.concept === "C5.1"
+          ? {
+              body: [
+                { t: "say", text: "An equivalence relation bundles three properties.", cite: [id("reflexive, symmetric and transitive")] },
+                { t: "say", text: "Every relation is an equivalence relation.", cite: [id("reflexive, symmetric and transitive")] },
+                { t: "say", text: "Made up and uncited." },
+                { t: "compare", ids: [id("reflexive, symmetric and transitive"), id("if and only if")], text: "The notes say if; Epp says if and only if.", cite: [id("reflexive, symmetric and transitive"), id("if and only if")] },
+                { t: "show", id: "s42" },
+              ],
+              recall: [{ q: "Name the three properties.", a: "Reflexive, symmetric, transitive.", cite: [id("if and only if")] }],
+              problems: c.problems.map((p) => p.id),
+              preview: { text: "Some relations behave like equality.", cite: [id("if and only if")] },
+              prequestion: { q: "Is 'same birthday as' an equivalence relation?", a: "Yes: it is reflexive, symmetric and transitive.", cite: [id("if and only if")] },
+              watch: { text: "Watch for all three properties being needed.", cite: [id("reflexive, symmetric and transitive")] },
+            }
+          : { body: [{ t: "show", id: id("partition A") }], recall: [], problems: [], preview: { text: "Classes split a set.", cite: [id("partition A")] } };
+      }
+      return out;
+    }
+    if (outFile === "week.json") return { summary: { text: "This week is about relations that behave like equality, and the classes they make.", cite: ["C5.1", "C5.2"] }, oneIdea: { text: "Equivalence relations and partitions are two views of one thing.", cite: ["C5.1", "C5.2", "C9"] } };
+    if (outFile === "verdict.json") return { reject: [{ key: "C5.1/body/1", why: "Not every relation is." }] };
     if (outFile === "concepts.json") return { concepts: [...TREE, { id: "C5.3", label: "Equivalence classes", parent: "C5" }], weeks: [{ n: 5, label: "Relations" }] };
-    const key = Object.keys(answers).find((k) => files["source.txt"].includes(k));
+    const source = files["source.txt"];
+    const key = Object.keys(answers).find((k) => typeof source === "string" && source.includes(k));
     return answers[key!];
   };
   const extract = async (file: string) => [await readFile(file, "utf8")];
@@ -207,26 +235,56 @@ describe("runPipeline", () => {
       ["cs1231s/w05/overview", "CS1231S · Week 5 Overview · Relations"],
     ]);
     const ref = r.pages[0].html;
-    // Course notes before the textbook; every quote says where it came from.
-    expect(ref.indexOf('data-source="src-notes"')).toBeLessThan(ref.indexOf('data-source="src-epp"'));
+    // The writing joins the sources, each sentence naming what it rests on and wrapped in their data-source.
+    expect(calls.slice(-3)).toEqual(["write C5.1, C5.2", "write the week's summary", "check the written claims"]);
+    expect(recipes["check the written claims"]).toBe(VERIFY_RECIPE);
     expect(ref).toContain('<section data-concept="C5.1" data-title="C5.1 Equivalence relations">');
+    expect(ref).toContain('<div data-source="src-notes"><div class="ai"><p>An equivalence relation bundles three properties. <span class="refs">notes.md</span></p></div></div>');
+    // The sources side by side: course notes before the textbook, each saying where it came from.
+    const compare = ref.slice(ref.indexOf('<div class="cols">'));
+    expect(compare.indexOf('data-source="src-notes"')).toBeLessThan(compare.indexOf('data-source="src-epp"'));
     expect(ref).toContain("<figcaption>Epp 8.3.txt</figcaption>");
-    expect(ref).toContain("Commentary (AI, on the sources above)");
-    expect(ref).not.toContain("reflexive since 3 | 0");
+    // What the check rejected, and what cited nothing or something unknown, isn't on the page.
+    expect(ref).not.toContain("Every relation is an equivalence relation");
+    expect(ref).not.toContain("Made up and uncited");
+    expect(r.warnings).toContainEqual(expect.stringContaining("1 written claim failed the check"));
+    // Check yourself (the Overview's question answered), then the problems with their solutions folded.
+    expect(ref).toContain("From the Overview");
+    expect(ref.indexOf("Check yourself")).toBeLessThan(ref.indexOf("T5 Q1"));
+    expect(ref).toMatch(/<details class="solution"><summary>Solution<\/summary><blockquote><p>reflexive since 3 \| 0\.<\/p>/);
     expect(r.pages[0].solutions["C5.1"]).toContain("**T5 Q1** (T5.md)");
+    expect(ref).toContain("The week in one idea");
     expect(ref).toContain('<meta name="padsync-doc" content="cs1231s/w05/reference">');
-    expect(r.pages[1].html).toContain("You'll be asked");
+    // The Overview: the week at a glance, then per concept a preview, a question to guess and what to watch for.
+    const overview = r.pages[1].html;
+    expect(overview).toContain("This week is about relations that behave like equality");
+    expect(overview).toContain("Guess before the lecture");
+    expect(overview).toContain("Is &#39;same birthday as&#39; an equivalence relation?".replace(/&#39;/g, "'"));
+    expect(overview).not.toContain("Yes: it is reflexive");
+    expect(overview).toContain("Watch for in the lecture");
     expect(resultSummary(r, new Map([["src-notes", "notes.md"]]))).toContain("Processed 4: notes.md (2 pieces)");
     // What padSync's priority is computed from.
     expect(r.stats?.["C5.1"]).toEqual({ passages: 2, problems: 1, pastYear: 0, marks: 0, lecture: 0, figures: 0 });
     expect(r.assessments).toEqual([expect.objectContaining({ key: "midterm", kind: "exam" })]);
 
-    // Processed again with nothing changed: the units come from the Mac's cache, no AI reads the files.
+    // Rendered again with nothing changed: the units and the checked writing come from the Mac's cache.
     calls = [];
     const done = sources("processed").map((s) => ({ ...s, processed: s.fingerprint }));
-    const again = await runPipeline(request({ sources: done, step: "pages", weeksToRender: [5], commentary: false }), { root, agent, extract, progress: () => {} });
+    const again = await runPipeline(request({ sources: done, step: "pages", weeksToRender: [5] }), { root, agent, extract, progress: () => {} });
     expect(calls).toEqual([]);
+    expect(again.pages[0].html).toContain("An equivalence relation bundles three properties.");
     expect(again.pages[0].html).toContain('data-source="src-tut"');
+    // Without writing, the sources as they are.
+    const plain = await runPipeline(request({ sources: done, step: "pages", weeksToRender: [5], commentary: false }), { root, agent, extract, progress: () => {} });
+    expect(plain.pages[0].html).toContain("How the sources put it");
+    expect(plain.pages[1].html).toContain("You'll be asked");
+    // With padSync's priorities, the Overview reads most important first and says which is high.
+    const ranked = await runPipeline(request({ sources: done, step: "pages", weeksToRender: [5], priority: [{ id: "C5.2", level: "high" }, { id: "C5.1", level: "low" }] }), { root, agent, extract, progress: () => {} });
+    const ov = ranked.pages[1].html;
+    expect(ov.indexOf('data-concept="C5.2"')).toBeGreaterThan(-1);
+    expect(ov.indexOf('data-concept="C5.2"')).toBeLessThan(ov.indexOf('data-concept="C5.1"'));
+    expect(ov.slice(ov.indexOf('data-concept="C5.2"'), ov.indexOf('data-concept="C5.1"'))).toContain("High priority");
+    expect(ov.slice(ov.indexOf('data-concept="C5.1"'))).not.toContain("High priority");
   });
 
   it("transcribes a recording and files what the lecturer says under the concepts, cited by time", async () => {
@@ -304,7 +362,7 @@ describe("pages", () => {
   it("puts past-year problems first and escapes what the files say", () => {
     const u = (over: Partial<PageUnit>): PageUnit => ({ id: "u", kind: "problem", concepts: ["C5.1"], quote: "q", sourceId: "s", sourceName: "n.pdf", sourcePath: "n.pdf", sourceClass: "problem", ...over });
     const { html } = renderReference({
-      course: "CS1231S", week: 5, concepts: [TREE[1]], tree: new Map(TREE.map((c) => [c.id, c])), commentary: {},
+      course: "CS1231S", week: 5, concepts: [TREE[1]], tree: new Map(TREE.map((c) => [c.id, c])),
       units: new Map([["C5.1", [u({ id: "a", title: "T5 Q1", quote: "x < y & <script>" }), u({ id: "b", title: "PYP 2023 Q4", pastYear: true, page: 3 })]]]),
     });
     expect(html.indexOf("PYP 2023 Q4")).toBeLessThan(html.indexOf("T5 Q1"));
@@ -475,5 +533,13 @@ describe("extracted text", () => {
     // ∀x ∃y, and a probability tutorial's card suits.
     expect(cleanText("x y:  ")).toBe("∀x ∃y: ♣♦♥♠ ⇒");
     expect(cleanText("tab\tand\nnewline stay; é and — too")).toBe("tab\tand\nnewline stay; é and — too");
+  });
+});
+
+describe("readable lecture clips", () => {
+  it("drops fillers and stutters, and leaves meaning alone", () => {
+    expect(readable("Um, so the the relation R is, uh, reflexive. Uh we we say it's symmetric.")).toBe("So the relation R is reflexive. We say it's symmetric.");
+    expect(readable("He said that that was wrong, and we had had enough.")).toBe("He said that that was wrong, and we had had enough.");
+    expect(readable("Umbrella terms are fine. Ahmed asked about the error term.")).toBe("Umbrella terms are fine. Ahmed asked about the error term.");
   });
 });
