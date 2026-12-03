@@ -173,9 +173,9 @@ describe("HarnessHub", () => {
     const s2 = (await hub.open({ jobId: "j2", dir, leadAgent: "x", policy: policy(), webSearch: false, signal: new AbortController().signal })).session;
     expect((await hub.call(s2, "spawn_agent", { agent: "gpt", task: "t" })).text).toContain("at its plan's limit");
     const listed = parse(await hub.call(s2, "list_agents", {}));
-    expect(listed.agents.find((a: { agent: string }) => a.agent === "codex_personal/gpt").usage).toBe("Week 99% used");
+    expect(listed.agents.find((a: { agent: string }) => a.agent === "codex_personal/gpt").usage).toBe("AT ITS LIMIT: nothing left");
     expect(listed.agents.find((a: { agent: string }) => a.agent === "antigravity/gemini").usage).toBe("not reported");
-    expect(parse(await hub.call(s2, "usage_limits", {})).logins[0]).toMatchObject({ login: "codex_personal", windows: [{ window: "Week", used_percent: 99 }] });
+    expect(parse(await hub.call(s2, "usage_limits", {})).logins[0]).toMatchObject({ login: "codex_personal", at_limit: true, left_now_percent: 0, windows: [{ window: "Week", left_percent: 0, used_percent: 99 }] });
     await hub.close(s2, true);
   });
 

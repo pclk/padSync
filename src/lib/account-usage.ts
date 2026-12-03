@@ -44,15 +44,10 @@ export function useAccountUsage(): AccountUsage[] {
   return usage;
 }
 
-/** The fullest of a login's windows (100 when it's refused), or undefined with no reading. */
-export function peakPercent(u: AccountUsage | undefined): number | undefined {
-  if (!u) return undefined;
-  if (u.limited) return 100;
-  return u.windows.reduce((m, w) => Math.max(m, w.usedPercent), 0);
-}
+export { atLimit, blockedUntil, effectiveWindows, leftNow } from "../../bridge/usage-windows";
 
-/** "ok" under 70%, "high" under 90%, then "full". */
-export const usageTone = (pct: number | undefined) => (pct === undefined ? "none" : pct >= 90 ? "full" : pct >= 70 ? "high" : "ok");
+/** By what's left: "ok" over 30%, "high" over 10%, then "full". */
+export const usageTone = (left: number | undefined) => (left === undefined ? "none" : left <= 10 ? "full" : left <= 30 ? "high" : "ok");
 
 /** "in 3h 20m", "in 2d 4h", "now". */
 export function resetsIn(at: number | undefined, now = Date.now()): string {

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CatalogAccount, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";
 import { editNeedsFork } from "@/lib/chat-ui";
@@ -10,6 +10,8 @@ import { WIDGET_HEIGHT, WIDGET_MAX_HEIGHT, WIDGET_THEME } from "@/lib/widget";
 import { ReturnedFiles } from "@/components/ReturnedFiles";
 import { LatencyTrace, useIsMac } from "./LatencyTrace";
 import { SubagentCards } from "./Subagents";
+import { Differences } from "./Differences";
+import { markDifferences, splitDifferences } from "@/lib/differences";
 import { Icon, type IconName } from "../Icons";
 
 function Action({ icon, label, onClick, done }: { icon: IconName; label: string; onClick(): void; done?: boolean }) {
@@ -139,6 +141,29 @@ export function Message({
     }
   }
   const body = useRef<HTMLDivElement>(null);
+  // Points where the models differed come in a block at the end of the reply: shown apart, marked in it.
+  const { text: reply, points } = useMemo(() => splitDifferences(t.output), [t.output]);
+  const [openPoint, setOpenPoint] = useState<number | null>(null);
+  useEffect(() => {
+    const root = body.current;
+    if (!root || !points.length) return;
+    const marks = markDifferences(root, points);
+    const open = (e: Event) => {
+      const m = (e.target as Element).closest<HTMLElement>("mark[data-difference]");
+      if (!m || (e instanceof KeyboardEvent && e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      const i = Number(m.dataset.difference);
+      setOpenPoint(i);
+      document.getElementById(`difference-${i}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    root.addEventListener("click", open);
+    root.addEventListener("keydown", open);
+    return () => {
+      root.removeEventListener("click", open);
+      root.removeEventListener("keydown", open);
+      for (const m of marks) m.replaceWith(...m.childNodes);
+    };
+  }, [points, reply]);
   useEffect(() => {
     const buttons: HTMLButtonElement[] = [];
     body.current?.querySelectorAll("pre").forEach((pre) => {
@@ -359,10 +384,13 @@ export function Message({
             <div
               ref={body}
               className="prose-pad chat-prose break-words"
-              dangerouslySetInnerHTML={{ __html: renderChatMarkdown(t.output) }}
+              dangerouslySetInnerHTML={{ __html: renderChatMarkdown(reply) }}
             />
           )}
           {t.status === "running" && t.output && <span className="chat-caret" aria-hidden="true" />}
+          {points.length > 0 && t.status !== "running" && (
+            <Differences points={points} subtasks={t.subtasks ?? []} accounts={accounts} leadLabel={modelLabel} open={openPoint} onOpen={setOpenPoint} />
+          )}
           {!!t.subtasks?.length && <SubagentCards jobId={t.jobId} subtasks={t.subtasks} accounts={accounts} />}
           {t.error && (
             <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
@@ -389,7 +417,7 @@ export function Message({
                 <Icon name="refresh" /> Retry
               </button>
             )}
-            {finished && t.output && <Action icon="copy" label="Copy reply" done={copiedA} onClick={() => copyA(t.output)} />}
+            {finished && t.output && <Action icon="copy" label="Copy reply" done={copiedA} onClick={() => copyA(reply)} />}
             {last && finished && <Action icon="refresh" label="Regenerate" onClick={() => action("regenerate", t)} />}
             {isMac && <Action icon="activity" label={tracing ? "Hide latency trace" : "Latency trace"} onClick={() => setTracing(!tracing)} />}
             {finished && (

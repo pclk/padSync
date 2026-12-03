@@ -18,13 +18,13 @@ export const HARNESS_TOOLS: ToolDef[] = [
   {
     name: "list_agents",
     description:
-      "The models you may call on as sub-agents (the student's setting), each with its allowed efforts, and how much of its login's plan is used. Call this before spawn_agent.",
+      "The models you may call on as sub-agents (the student's setting), each with its allowed efforts, and how much of its login's plan is left. Call this before spawn_agent.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "usage_limits",
     description:
-      "How much of each Claude and Codex login's plan is used: the 5-hour and weekly windows, with when they reset. Gemini (Antigravity) reports none. Prefer logins with room left; avoid one near 100%.",
+      "How much of each Claude and Codex login's plan is left: the 5-hour and weekly windows as % left, with when they reset, and when a login at its limit can run again. Gemini (Antigravity) reports none. Prefer logins with room left; avoid one with little left.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -100,11 +100,12 @@ export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; eff
     `You can consult other AI models through the padSync tools (${t("list_agents")}, ${t("spawn_agent")}, ${t("wait")}, …). You stay responsible for the answer: they advise, you decide.`,
     "Use them when a second, independent view is worth the wait: checking a proof, derivation or calculation; an exam-critical or ambiguous question; a large or high-stakes piece of work (a concept tree, a set of flashcards, a study plan); or when the student asks for another model's opinion. Don't use them for quick or casual replies.",
     "How:",
-    `- ${t("list_agents")} shows who you may use (${o.agents.map((a) => a.ref).join(", ")}) and how much of each login's plan is used. Prefer a different model family from your own for independence, and logins with room left.`,
+    `- ${t("list_agents")} shows who you may use (${o.agents.map((a) => a.ref).join(", ")}) and how much of each login's plan is left. Prefer a different model family from your own for independence, and logins with room left.`,
     "- Brief each sub-agent fully: it doesn't see this conversation. For an independent check, give it the problem, not your answer, unless the task is to review your answer.",
     `- Start the ones you need with ${t("spawn_agent")} (they run in parallel), then ${t("wait")}. At most ${o.maxPerTurn} per turn.`,
     `- Read what they return. Where they cite the student's files, check the quotes with ${t("verify_quotes")}. Their agreement is weaker evidence than a quote that's really in the student's sources.`,
     "- Then decide, and say briefly in your reply what you asked whom, where they agreed or differed, and why you went the way you did.",
+    '- Where a sub-agent disagreed with you or another on a point that matters, end your reply with a block the student\'s app shows as marks on those sentences: ```padsync-differences, then a JSON list of { "claim": the sentence of your reply it\'s about, copied word for word; "positions": [{ "who": "lead" for you or the task id ("t1"), "says": what that side said, briefly }]; "decided": what you went with and why; "support": "sources" if a quote in the student\'s files settles it (checked with verify_quotes), "models" if most models agree, else "unchecked" }, then ``` to close. Leave it out when they all agreed.',
     "- A long check the student needn't wait for can run with background: true; you'll get its answer in a new turn.",
     ...(o.voice ? ["This is a spoken conversation: only consult sub-agents if the student asks, and keep the reply short."] : []),
   ].join("\n");

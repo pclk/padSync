@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { claudeRateLimit, codexUsage, minutesLabel, UsageTracker, type AccountUsage } from "../bridge/usage";
+import { blockedUntil, effectiveWindows, leftNow } from "../bridge/usage-windows";
 
 // Plan usage on the Mac (bridge/usage.ts): Claude's from its stream, Codex's from its app server.
 
@@ -65,5 +66,25 @@ describe("UsageTracker", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("effectiveWindows", () => {
+  const H = 3_600_000;
+  it("shows what's left, and nothing anywhere while the login is at its limit, until the full window resets", () => {
+    const now = Date.now();
+    // Claude Personal: the 5 hours used up, the week 99% used. The 5-hour reset doesn't help: the week holds it.
+    const personal = { limited: true, windows: [{ id: "five_hour", label: "5 hours", usedPercent: 100, resetsAt: now + 3 * H }, { id: "seven_day", label: "Week", usedPercent: 99, resetsAt: now + 11 * H }] };
+    expect(blockedUntil(personal)).toBe(now + 11 * H);
+    expect(effectiveWindows(personal).map((w) => w.leftPercent)).toEqual([0, 0]);
+    const fullWeek = { windows: [{ id: "five_hour", label: "5 hours", usedPercent: 20, resetsAt: now + 3 * H }, { id: "seven_day", label: "Week", usedPercent: 100, resetsAt: now + 11 * H }] };
+    expect(blockedUntil(fullWeek)).toBe(now + 11 * H);
+    expect(effectiveWindows(fullWeek).map((w) => [w.leftPercent, w.usableAt])).toEqual([[0, now + 11 * H], [0, now + 11 * H]]);
+    expect(leftNow(fullWeek)).toBe(0);
+    // Claude Work: 14% and 67% used are 86% and 33% left.
+    const work = { windows: [{ id: "five_hour", label: "5 hours", usedPercent: 14 }, { id: "seven_day", label: "Week", usedPercent: 67 }] };
+    expect(effectiveWindows(work).map((w) => w.leftPercent)).toEqual([86, 33]);
+    expect(leftNow(work)).toBe(33);
+    expect(blockedUntil(work)).toBeUndefined();
   });
 });

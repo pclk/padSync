@@ -47,6 +47,8 @@ function texToWords(tex: string) {
 /** A reply in Markdown as plain text to read aloud. */
 export function speakable(md: string): string {
   return md
+    // Where the models differed (src/lib/differences.ts) is shown in the chat, not said.
+    .replace(/```padsync-differences[\s\S]*?(```|$)/g, " ")
     .replace(/```[\s\S]*?(```|$)/g, " (code is in the chat) ")
     .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => texToWords(a ?? b))
     .replace(/\$((?:\\\$|[^$\n])+?)\$|\\\(([\s\S]+?)\\\)/g, (_m, a, b) => texToWords(a ?? b))

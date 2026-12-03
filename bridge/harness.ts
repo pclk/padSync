@@ -17,6 +17,7 @@ import { basename, dirname, join } from "node:path";
 import { MAX_WAIT_SEC } from "./harness-tools.ts";
 import { clampEffort, findAgent, type AllowedAgent, type SubagentPolicy } from "./subagent-policy.ts";
 import type { AccountUsage } from "./usage.ts";
+import { atLimit, blockedUntil, effectiveWindows, leftNow } from "./usage-windows.ts";
 
 export type SubtaskStatus = "queued" | "running" | "done" | "error" | "cancelled";
 
@@ -81,8 +82,8 @@ const LEAD_OUTPUT = 60_000;
 const PROGRESS_CHARS = 400;
 const REPORT_MS = 1500;
 const HEARTBEAT_MS = 5000;
-/** A login at or above this share of a window is refused, so the lead picks another. */
-const FULL_PERCENT = 98;
+/** A login with nothing usable left (bridge/usage-windows.ts counts 2% or less as nothing) is refused, so the lead picks another. */
+const MIN_LEFT_PERCENT = 1;
 
 interface Task {
   sub: Subtask;
@@ -351,8 +352,7 @@ export class HarnessHub {
     if (files.length > MAX_FILES) return err(`At most ${MAX_FILES} files.`);
     if (found.agent !== "antigravity") {
       const u = this.deps.usage().find((x) => x.account === found.account);
-      const peak = u ? (u.limited ? 100 : Math.max(0, ...u.windows.map((w) => w.usedPercent))) : 0;
-      if (peak >= FULL_PERCENT) return err(`${found.accountLabel} is at its plan's limit (${usageLine(u)}). Pick another agent.`);
+      if (u && leftNow(u) < MIN_LEFT_PERCENT) return err(`${found.accountLabel} is at its plan's limit (${usageLine(u)}). Pick another agent.`);
     }
     const wanted = typeof args.effort === "string" ? args.effort : undefined;
     const effort = clampEffort(found.efforts, wanted) ?? found.defaultEffort;
@@ -509,30 +509,40 @@ export class HarnessHub {
 
 const refOf = (s: Subtask) => `${s.account}/${s.model}`;
 
-function resetsIn(at: number | undefined) {
-  if (!at) return "";
+function inTime(at: number) {
   const mins = Math.max(0, Math.round((at - Date.now()) / 60_000));
-  return mins < 60 ? ` (resets in ${mins}m)` : mins < 2880 ? ` (resets in ${Math.round(mins / 60)}h)` : ` (resets in ${Math.round(mins / 1440)}d)`;
+  return mins < 60 ? `${mins}m` : mins < 2880 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
 }
 
-/** "5 hours 72% used (resets in 2h), Week 62% used (resets in 3d)". */
+/** "5 hours 86% left (resets in 4h), Week 33% left (resets in 1d)"; at its limit, when it's usable again. */
 export function usageLine(u: AccountUsage | undefined): string {
   if (!u) return "no reading yet";
-  const ws = u.windows.map((w) => `${w.label} ${Math.round(w.usedPercent)}% used${resetsIn(w.resetsAt)}`).join(", ");
-  return `${u.limited ? "AT ITS LIMIT. " : ""}${ws || "no windows"}`;
+  const until = blockedUntil(u);
+  if (atLimit(u)) return `AT ITS LIMIT: nothing left${until ? ` until ${new Date(until).toISOString()} (in ${inTime(until)})` : ""}`;
+  return effectiveWindows(u).map((w) => `${w.label} ${Math.round(w.leftPercent)}% left${w.resetsAt ? ` (resets in ${inTime(w.resetsAt)})` : ""}`).join(", ") || "no windows";
 }
 
+/** What usage_limits answers: each login's windows as % left (what can still be used), like Claude Code and Codex show it. */
 export function usageReport(all: AccountUsage[]) {
   return {
-    logins: all.map((u) => ({
-      login: u.account,
-      family: u.agent,
-      ...(u.plan ? { plan: u.plan } : {}),
-      ...(u.limited ? { at_limit: true } : {}),
-      windows: u.windows.map((w) => ({ window: w.label, used_percent: Math.round(w.usedPercent), ...(w.resetsAt ? { resets_at: new Date(w.resetsAt).toISOString() } : {}) })),
-      read_minutes_ago: Math.round((Date.now() - u.at) / 60_000),
-    })),
-    note: "Gemini (Antigravity) logins report no usage.",
+    logins: all.map((u) => {
+      const until = blockedUntil(u);
+      return {
+        login: u.account,
+        family: u.agent,
+        ...(u.plan ? { plan: u.plan } : {}),
+        left_now_percent: Math.round(leftNow(u)),
+        ...(atLimit(u) ? { at_limit: true, ...(until ? { usable_again_at: new Date(until).toISOString() } : {}) } : {}),
+        windows: effectiveWindows(u).map((w) => ({
+          window: w.label,
+          left_percent: Math.round(w.leftPercent),
+          used_percent: Math.round(w.usedPercent),
+          ...(w.resetsAt ? { resets_at: new Date(w.resetsAt).toISOString() } : {}),
+        })),
+        read_minutes_ago: Math.round((Date.now() - u.at) / 60_000),
+      };
+    }),
+    note: "left_percent is what can still be used in that window; a login at its limit has nothing left in any window until usable_again_at. Gemini (Antigravity) logins report no usage.",
   };
 }
 
