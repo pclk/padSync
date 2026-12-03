@@ -986,19 +986,21 @@ function Editor({ notebookId, navigate, undoMove }: {
     return row?.kind === "notebook" && !row.deleted ? row : null;
   }, [otherId]);
 
-  // Clicking, scrolling, typing (chat included) or opening the notebook restarts the idle clock;
-  // moving the pointer alone does not, so reading with the mouse resting on the page still follows.
+  // Clicking, scrolling or typing on the page, or opening the notebook, restarts the idle clock.
+  // The side panel doesn't: picking a tab, playing a clip or chatting is what the Mac is for while it
+  // follows. Moving the pointer alone doesn't either, so reading with the mouse resting still follows.
   const lastInput = useRef(0);
   const [idleAt, setIdleAt] = useState(0);
   useEffect(() => {
     if (isIpad) return;
     let timer: ReturnType<typeof setTimeout>;
-    const mark = () => {
+    const mark = (event?: Event) => {
+      if (event?.target instanceof Element && event.target.closest(".side-panel, [role=status]")) return;
       lastInput.current = performance.now();
       clearTimeout(timer);
       timer = setTimeout(() => setIdleAt(performance.now()), followIdleMs());
     };
-    const inputs = ["pointerdown", "wheel", "keydown", "touchstart", "focusout", "input"] as const;
+    const inputs = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
     inputs.forEach((t) => window.addEventListener(t, mark, { passive: true, capture: true }));
     mark();
     return () => {
@@ -1189,6 +1191,10 @@ function Editor({ notebookId, navigate, undoMove }: {
   if (!notebook || notebook.deleted) return <Missing />;
 
   const current = sections.find((s) => s.id === currentId) ?? sections[0] ?? null;
+  // While this Mac follows, its side panel (Material, Lecture, Study) is about the page the iPad is on,
+  // even when this page hasn't scrolled there (paused by a click on the page, or not caught up yet).
+  const ipadHere = !isIpad && follow && ipad?.notebookId === notebookId ? sections.find((s) => s.id === ipad.data.sectionId) : undefined;
+  const panelCurrent = ipadHere ?? current;
   const showPanel = panelShown;
 
   return (
@@ -1325,7 +1331,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           reading={notebook.data.reading}
           selection={selection}
           sections={sections}
-          current={current}
+          current={panelCurrent}
           sectionEl={sectionEl}
           follow={follow}
           setFollow={setFollow}

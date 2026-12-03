@@ -587,7 +587,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
                               data: .object(data),
                               hlc: "", deleted: false, dirty: true)
         _ = try? db.save([presence])
-        context.sync.requestSync(reason: "presence")
+        // Almost at once, so a following Mac keeps up (PRESENCE_SYNC_MS in src/lib/store.ts).
+        context.sync.requestSync(after: 0.25, reason: "presence")
     }
 
     private var positionKey: String { "position:\(context.notebookId)" }

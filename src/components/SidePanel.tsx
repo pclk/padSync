@@ -67,8 +67,12 @@ export function SidePanel(p: Props) {
   const { current } = p;
   const [wantedTab, setTab] = useState("chat");
   const study = useSectionStudy(p.notebookId, current, p.shown !== false && (p.desktop || wantedTab === "study"));
-  const links = usePageLinks(p.shown === false ? null : current);
-  const tabs = notebookTabs({ desktop: !!p.desktop, book: !!p.reading, pack: !!p.packMap?.size, lecture: !!links.length, study: !!study });
+  const links = usePageLinks(current);
+  // Once a page with lecture links has shown, the Lecture tab stays for this notebook: a clip keeps
+  // playing while you (or the iPad) move on to pages without links.
+  const [lectureSeen, setLectureSeen] = useState(false);
+  if (links.length && !lectureSeen) setLectureSeen(true);
+  const tabs = notebookTabs({ desktop: !!p.desktop, book: !!p.reading, pack: !!p.packMap?.size, lecture: lectureSeen || !!links.length, study: !!study });
   const tab = selectedNotebookTab(wantedTab, tabs);
   const { open: actionsOpen, setOpen: setActionsOpen, ref: actionsRef } = usePopover();
   const [toast, setToast] = useState<string | null>(null);
@@ -269,7 +273,8 @@ export function SidePanel(p: Props) {
           setTab("lecture");
         }}
       />
-      {p.shown !== false && tabs.includes("lecture") && <LecturePanel links={links} visible={tab === "lecture"} request={play?.sectionId === current?.id ? play : null} />}
+      {/* Always mounted, so a playing clip survives hiding the panel, switching tabs and moving pages. */}
+      <LecturePanel links={links} visible={p.shown !== false && tab === "lecture"} request={play} />
       <StudyPanel info={study} visible={tab === "study"} />
       <div className={tab === "section" || tab === "contents" ? "min-h-0 flex-1 overflow-y-auto bg-slate-50/60" : "hidden"}>
         <div className="space-y-4 p-3 pointer-coarse:p-4">

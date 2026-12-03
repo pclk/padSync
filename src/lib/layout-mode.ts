@@ -40,7 +40,8 @@ export function notebookTabs(context: { desktop: boolean; book: boolean; pack: b
   const tabs = ["chat"];
   if (!context.book) {
     if (context.pack) tabs.push("material");
-    if (context.lecture) tabs.push("lecture");
+    // A pack's pages link to lecture moments; the player stays in reach on every page of it.
+    if (context.pack || context.lecture) tabs.push("lecture");
     if (context.study) tabs.push("study");
   }
   return [...tabs, "contents"];

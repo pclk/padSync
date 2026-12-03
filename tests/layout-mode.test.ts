@@ -35,6 +35,8 @@ describe("companion tabs", () => {
   it("adds tabs for the current material", () => {
     expect(notebookTabs({ ...context, pack: true, lecture: true })).toEqual(["chat", "material", "lecture", "contents"]);
     expect(notebookTabs({ ...context, study: true })).toEqual(["chat", "study", "contents"]);
+    // A pack keeps the player in reach on pages without lecture links.
+    expect(notebookTabs({ ...context, pack: true })).toEqual(["chat", "material", "lecture", "contents"]);
   });
   it("shows Chat when a tab becomes unavailable", () => {
     expect(selectedNotebookTab("lecture", notebookTabs(context))).toBe("chat");

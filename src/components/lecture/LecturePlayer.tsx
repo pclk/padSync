@@ -395,7 +395,7 @@ function PlayerView({ host, target, order, onOpen, src }: Props & { src: Source 
           <Banner>
             <span className="min-w-0 flex-1 truncate">How did <b>{toRate.ref ?? "this example"}</b> go?</span>
             {(Object.keys(RATING_LABEL) as Rating[]).map((r) => (
-              <button key={r} className="rounded-md bg-white/15 px-2 py-1 text-xs font-medium hover:bg-white/25" onClick={() => {
+              <button key={r} className="rounded-md bg-on-accent/15 px-2 py-1 text-xs font-medium hover:bg-on-accent/25" onClick={() => {
                 ratings.set(`${key}/${toRate.id}`, r);
                 setToRate(null);
                 flash(RATING_LABEL[r]);
@@ -409,10 +409,10 @@ function PlayerView({ host, target, order, onOpen, src }: Props & { src: Source 
           </Banner>
         )}
         {ended && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 p-4 text-center text-white">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/75 p-4 text-center text-on-accent">
             {next ? (
               <>
-                <p className="text-xs uppercase tracking-wider text-white/60">Up next</p>
+                <p className="text-xs uppercase tracking-wider text-on-accent/60">Up next</p>
                 <p className="font-semibold">{next.label} · {next.title}</p>
               </>
             ) : (
@@ -420,18 +420,18 @@ function PlayerView({ host, target, order, onOpen, src }: Props & { src: Source 
             )}
             <div className="flex gap-2">
               {next && <button className="btn btn-primary" onClick={() => go(next)}><Icon name="play" fill="currentColor" />Play next</button>}
-              <button className="btn bg-white/15 text-white hover:bg-white/25" onClick={() => { seek(0); tryPlay(); }}><Icon name="back10" />Replay</button>
+              <button className="btn bg-on-accent/15 text-on-accent hover:bg-on-accent/25" onClick={() => { seek(0); tryPlay(); }}><Icon name="back10" />Replay</button>
             </div>
           </div>
         )}
         {videoError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 text-center text-sm text-white">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 text-center text-sm text-on-accent">
             <p>{videoError}</p>
-            <p className="text-xs text-white/60">Is the bridge still running on your Mac? Chapters and the transcript still work.</p>
-            <button className="btn bg-white/15 text-white hover:bg-white/25" onClick={() => { setVideoError(""); video.current?.load(); }}>Try again</button>
+            <p className="text-xs text-on-accent/60">Is the bridge still running on your Mac? Chapters and the transcript still work.</p>
+            <button className="btn bg-on-accent/15 text-on-accent hover:bg-on-accent/25" onClick={() => { setVideoError(""); video.current?.load(); }}>Try again</button>
           </div>
         )}
-        {toast && <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1.5 text-xs text-white">{toast}</div>}
+        {toast && <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1.5 text-xs text-on-accent">{toast}</div>}
       </div>
 
       <SeekBar src={src} tl={tl} t={t} onSeek={seek} />
@@ -505,12 +505,12 @@ function PlayerView({ host, target, order, onOpen, src }: Props & { src: Source 
 }
 
 function Banner({ children }: { children: React.ReactNode }) {
-  return <div className="absolute inset-x-2 top-2 flex items-center gap-1.5 rounded-lg bg-black/70 px-2.5 py-1.5 text-xs text-white backdrop-blur">{children}</div>;
+  return <div className="absolute inset-x-2 top-2 flex items-center gap-1.5 rounded-lg bg-black/70 px-2.5 py-1.5 text-xs text-on-accent backdrop-blur">{children}</div>;
 }
 
 function OverlayButton({ label, on, onClick, children }: { label: string; on?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button aria-label={label} title={label} aria-pressed={on} onClick={onClick} className={`grid size-7 shrink-0 place-items-center rounded-md text-sm hover:bg-white/20 ${on ? "bg-white/25" : ""}`}>
+    <button aria-label={label} title={label} aria-pressed={on} onClick={onClick} className={`grid size-7 shrink-0 place-items-center rounded-md text-sm hover:bg-on-accent/20 ${on ? "bg-on-accent/25" : ""}`}>
       {children}
     </button>
   );
@@ -550,9 +550,9 @@ function Subtitles({ lines, t, karaoke }: { lines: Line[]; t: number; karaoke: b
   const k = currentWord(line, t);
   return (
     <div className="pointer-events-none absolute inset-x-3 bottom-3 text-center leading-snug" style={{ fontSize: "clamp(13px, 3.4cqw, 26px)" }}>
-      <span className="rounded-md bg-black/70 box-decoration-clone px-2 py-0.5 text-white">
+      <span className="rounded-md bg-black/70 box-decoration-clone px-2 py-0.5 text-on-accent">
         {line.words.map((w, j) => (
-          <span key={j} className={!karaoke ? "" : j < k ? "text-white" : j === k ? "text-amber-300" : "text-white/65"}>{w[2]} </span>
+          <span key={j} className={!karaoke ? "" : j < k ? "text-on-accent" : j === k ? "text-amber-300" : "text-on-accent/65"}>{w[2]} </span>
         ))}
       </span>
     </div>

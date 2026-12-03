@@ -29,7 +29,11 @@ export function ReadingBar({ notebookId, reading, sections, index }: { notebookI
       <label className="flex items-center gap-2">
         <Icon name="book" className="shrink-0 text-brand-600" />
         <span className="min-w-0 flex-1 font-medium text-slate-800">Reading companion</span>
-        <input type="checkbox" role="switch" aria-label="Reading companion" checked={reading.companion} onChange={(e) => set((r) => ({ ...r, companion: e.target.checked }))} />
+        <input type="checkbox" role="switch" aria-label="Reading companion" checked={reading.companion} onChange={(e) => {
+          // Read now: the controlled box is back to its old state by the time the update runs.
+          const companion = e.target.checked;
+          set((r) => ({ ...r, companion }));
+        }} />
       </label>
       {reading.companion && (
         <div className="flex items-center gap-2">

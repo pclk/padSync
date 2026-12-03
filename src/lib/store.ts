@@ -24,6 +24,9 @@ import {
 
 // All local writes go through here: stamp a fresh clock, mark dirty, schedule a push.
 
+/** How soon a position-only write is sent (presence rows: where the iPad is, chat focus and pings). */
+export const PRESENCE_SYNC_MS = 250;
+
 export async function putEntities<E extends Entity>(entities: E[]): Promise<E[]> {
   if (!entities.length) return [];
   const device = deviceId();
@@ -37,9 +40,11 @@ export async function putEntities<E extends Entity>(entities: E[]): Promise<E[]>
     durationMs: debugNow() - began, count: stamped.length,
     versions: stamped.slice(0, 8).map(entity => `${entity.kind}:${entity.id}@${entity.hlc}`).join(', '),
   });
-  // New pen strokes and the iPad's position wait for the send delay, batched; anything else
-  // (erasing, lasso moves, recolouring, text, pasted images, pages) is sent after the "Erase and move" delay.
-  if (entities.every((e) => e.kind === "presence" || (e.kind === "stroke" && !e.hlc))) requestSync();
+  // The iPad's position goes almost at once, so a following Mac keeps up (one small socket message,
+  // at most every 800 ms while scrolling). New pen strokes wait for the send delay, batched; anything
+  // else (erasing, lasso moves, recolouring, text, pasted images, pages) after the "Erase and move" delay.
+  if (entities.every((e) => e.kind === "presence")) requestSync(PRESENCE_SYNC_MS, "presence");
+  else if (entities.every((e) => e.kind === "presence" || (e.kind === "stroke" && !e.hlc))) requestSync();
   else requestEditSync();
   return stamped;
 }
