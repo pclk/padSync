@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { StudyPanel } from "./StudyPanel";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +16,7 @@ import {
   swapSectionOrder,
 } from "@/lib/store";
 import type { Selection } from "@/ink/controller";
-import type { PresenceEntity, ReadingData, SectionEntity } from "@/lib/types";
+import type { NotebookEntity, PresenceEntity, ReadingData, SectionEntity } from "@/lib/types";
 import { EarlierQuestions } from "./AskPanel";
 import { useContainScroll } from "./contain-scroll";
 import { ChatPanel } from "./chat/ChatPanel";
@@ -29,6 +30,8 @@ import type { PanelMode } from "@/lib/chat-types";
 import { PROMPT_EVENT } from "@/lib/prompts";
 
 interface Props {
+  desktop: boolean;
+  otherNotebook?: NotebookEntity | null;
   mode?: PanelMode;
   width?: number;
   notebookId: string;
@@ -130,6 +133,7 @@ export function SidePanel(p: Props) {
       style={{ width: p.width ?? 360 }}
       className="side-panel fixed bottom-0 right-0 top-0 z-30 flex flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-250 motion-reduce:transition-none"
     >
+      {p.desktop && <FollowHeader {...p} />}
       <div
         className="flex shrink-0 items-center border-b border-slate-200 px-3 py-2"
         role="tablist"
@@ -167,7 +171,7 @@ export function SidePanel(p: Props) {
       <StudyPanel notebookId={p.notebookId} current={current} visible={tab === "study"} />
       <div className={tab === "section" ? "min-h-0 flex-1 overflow-y-auto bg-slate-50/60" : "hidden"}>
         <div className="space-y-4 p-3 pointer-coarse:p-4">
-          <FollowCard follow={p.follow} setFollow={p.setFollow} ipad={p.ipad} ipadHere={!!ipadHere} sections={p.sections} />
+          {!p.desktop && <FollowCard follow={p.follow} setFollow={p.setFollow} ipad={p.ipad} ipadHere={!!ipadHere} sections={p.sections} />}
 
           {current && (
             <SectionCard title={current.data.title ?? `Section ${idx + 1}`} eyebrow={`Section ${idx + 1} of ${p.sections.length}`}>
@@ -323,6 +327,24 @@ function ArrangeButton({ icon, label, short, onClick, disabled, danger }: { icon
       <Icon name={icon} className="text-sm" />
       {short}
     </button>
+  );
+}
+
+function FollowHeader({ follow, setFollow, ipad, notebookId, otherNotebook, sections }: Props) {
+  const section = sections.findIndex((s) => s.id === ipad?.data.sectionId);
+  const elsewhere = ipad && ipad.notebookId !== notebookId;
+  const location = section >= 0 ? sections[section].data.title || `Section ${section + 1}` : "This notebook";
+  const status = elsewhere ? `iPad is on ${otherNotebook?.data.title || "another notebook"}`
+    : !follow ? "Paused" : ipad ? `Following iPad · ${location}` : "Waiting for iPad";
+  return (
+    <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs">
+      <Icon name="tablet" className="shrink-0 text-base text-brand-700" />
+      <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={status}>{status}</span>
+      {elsewhere && otherNotebook && <Link className="font-semibold text-brand-700" href={`/notebook?id=${encodeURIComponent(otherNotebook.id)}`}>Open it</Link>}
+      <button className="shrink-0 font-medium text-brand-700" onClick={() => setFollow(!follow)}>
+        {follow ? "Pause" : "Resume following"}
+      </button>
+    </header>
   );
 }
 

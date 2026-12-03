@@ -952,9 +952,16 @@ function Editor({ notebookId }: { notebookId: string }) {
     [dialogueIsOn, dialoguePhase, notebookId],
   );
   const ipad = useMemo(() => {
-    const others = (presences ?? []).filter((p) => p.data.deviceKind === "ipad" && p.data.device !== deviceId());
+    const others = (presences ?? []).filter((p) => !p.deleted && p.data.deviceKind === "ipad" && p.data.device !== deviceId());
     return others.sort((a, b) => b.data.at - a.data.at)[0] ?? null;
   }, [presences]);
+
+  const otherId = !isIpad && ipad?.notebookId !== notebookId ? ipad?.notebookId : undefined;
+  const otherNotebook = useLiveQuery(async () => {
+    if (!otherId) return null;
+    const row = await db.entities.get(otherId) as NotebookEntity | undefined;
+    return row?.kind === "notebook" && !row.deleted ? row : null;
+  }, [otherId]);
 
   // Clicking, scrolling, typing (chat included) or opening the notebook restarts the idle clock;
   // moving the pointer alone does not, so reading with the mouse resting on the page still follows.
@@ -1270,6 +1277,8 @@ function Editor({ notebookId }: { notebookId: string }) {
 
       {showPanel && (
         <SidePanel
+          desktop={!isIpad}
+          otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null}
           notebookId={notebookId}
           mode={!isIpad && layout.mode === "chat" ? "chat" : "drawing"}
           width={panelWidth}
