@@ -1309,8 +1309,10 @@ function Editor({ notebookId, navigate, undoMove }: {
         {gestureNote && <span key={gestureNote.n} className="rounded-full bg-slate-900/80 px-3 py-1 text-sm font-medium text-white shadow-lift">{gestureNote.text}</span>}
       </div>
 
-      {showPanel && (
+      {(showPanel || !isIpad) && (
         <SidePanel
+          shown={showPanel}
+          openPanel={openPanel}
           desktop={!isIpad}
           otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null}
           notebookId={notebookId}

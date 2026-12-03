@@ -31,6 +31,8 @@ import { PROMPT_EVENT } from "@/lib/prompts";
 
 interface Props {
   desktop: boolean;
+  shown: boolean;
+  openPanel(): void;
   otherNotebook?: NotebookEntity | null;
   mode?: PanelMode;
   width?: number;
@@ -75,6 +77,18 @@ export function SidePanel(p: Props) {
     window.addEventListener(PROMPT_EVENT, show);
     return () => window.removeEventListener(PROMPT_EVENT, show);
   }, []);
+
+  const { desktop, notebookId, openPanel } = p;
+  useEffect(() => {
+    if (!desktop) return;
+    function showPing(event: Event) {
+      if ((event as CustomEvent).detail?.notebookId !== notebookId) return;
+      setTab("chat");
+      openPanel();
+    }
+    window.addEventListener("padsync:chat-ping", showPing);
+    return () => window.removeEventListener("padsync:chat-ping", showPing);
+  }, [desktop, notebookId, openPanel]);
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -130,7 +144,7 @@ export function SidePanel(p: Props) {
   return (
     <aside
       ref={aside}
-      style={{ width: p.width ?? 360 }}
+      style={{ width: p.width ?? 360, display: p.shown ? undefined : "none" }}
       className="side-panel fixed bottom-0 right-0 top-0 z-30 flex flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-250 motion-reduce:transition-none"
     >
       {p.desktop && <FollowHeader {...p} />}
@@ -153,7 +167,7 @@ export function SidePanel(p: Props) {
       </div>
       {tab === "chat" && <ReadingBar notebookId={p.notebookId} reading={p.reading} sections={p.sections} index={idx} />}
       <div className={tab === "chat" ? "flex min-h-0 flex-1" : "hidden"}>
-        <ChatPanel {...p} mode={p.mode ?? "drawing"} visible={tab === "chat"} />
+        <ChatPanel {...p} mode={p.mode ?? "drawing"} visible={p.shown && tab === "chat"} />
       </div>
       <MaterialPanel
         notebookId={p.notebookId}
