@@ -36,7 +36,7 @@ import { onRoomFrame, roomSocketOpen } from "@/lib/sync-socket";
 import { voiceFile } from "./useVoice";
 import { useLiveQuery } from "dexie-react-hooks";
 import { deviceKind } from "@/lib/db";
-import { CHAT_PING_EVENT, adoptedTurn, latestChatPing, publishChatFocus, type ChatPingDetail } from "@/lib/chat-handoff";
+import { CHAT_PING_EVENT, FOCUS_REFRESH_MS, adoptedTurn, latestChatPing, publishChatFocus, type ChatPingDetail } from "@/lib/chat-handoff";
 import type { ThreadListProps } from "./ThreadList";
 import type { ContextHandle } from "./ContextPicker";
 import { noteTurn } from "@/lib/study";
@@ -157,8 +157,9 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   useEffect(() => {
     if (!desktop || !p.visible || !tabVisible || !id || !p.notebookId) return;
     void publishChatFocus(p.notebookId, id);
-    // The iPad trusts a focus for 12 h (ios/PadSync/Controls/Prompts.swift); each write wakes the database.
-    const timer = setInterval(() => void publishChatFocus(p.notebookId, id), 2 * 3_600_000);
+    // The iPad sends to a focus up to 12 h old (ios/PadSync/Controls/Prompts.swift), but only says
+    // "reply on the Mac" while it's fresh (MacChat.swift), so it's republished often while it shows.
+    const timer = setInterval(() => void publishChatFocus(p.notebookId, id), FOCUS_REFRESH_MS);
     return () => clearInterval(timer);
   }, [desktop, p.visible, tabVisible, id, p.notebookId]);
   const ping = useLiveQuery(() => (desktop && p.notebookId ? latestChatPing(p.notebookId) : undefined), [desktop, p.notebookId]);

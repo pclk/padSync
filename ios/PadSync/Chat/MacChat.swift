@@ -4,8 +4,9 @@ import Foundation
 /// where an iPad prompt's reply will show, and whether anything can listen in dialogue mode (the
 /// Mac's dialogue runs in its chat panel). The iPad has no chat of its own, so its notes say this.
 enum MacChat {
-    /// The Mac republishes its focus every 2 h while the panel shows the chat (useChat.ts); some slack.
-    static let freshMs: Double = 2.5 * 3600 * 1000
+    /// The Mac republishes its focus every 5 minutes while the panel shows the chat (useChat.ts,
+    /// FOCUS_REFRESH_MS in src/lib/chat-handoff.ts); twice that, for a sync in between.
+    static let freshMs: Double = 10 * 60 * 1000
 
     /// The freshest focus another device published on the notebook, if it is still fresh.
     static func openFocus(_ rows: [Entity], notebookId: String, device: String, now: Double = Date.now.timeIntervalSince1970 * 1000) -> (device: String, at: Double)? {

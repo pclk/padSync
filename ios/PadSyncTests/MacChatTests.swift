@@ -3,7 +3,7 @@ import Testing
 @testable import padSync
 
 struct MacChatTests {
-    private let hour: Double = 3_600_000
+    private let minute: Double = 60_000
     private let now: Double = 1_800_000_000_000
 
     private func focus(_ device: String, at: Double, notebook: String = "n", deleted: Bool = false) -> Entity {
@@ -13,18 +13,18 @@ struct MacChatTests {
     }
 
     @Test func aFocusRepublishedWithinTheLastRoundCountsAsOpen() {
-        let rows = [focus("mac", at: now - 2 * hour), focus("old", at: now - 3 * hour)]
+        let rows = [focus("mac", at: now - 7 * minute), focus("old", at: now - 11 * minute)]
         #expect(MacChat.openFocus(rows, notebookId: "n", device: "ipad", now: now)?.device == "mac")
     }
 
     @Test func staleOtherNotebookDeletedOrOwnFocusIsNotOpen() {
-        let rows = [focus("old", at: now - 3 * hour), focus("elsewhere", at: now, notebook: "m"),
+        let rows = [focus("old", at: now - 11 * minute), focus("elsewhere", at: now, notebook: "m"),
                     focus("gone", at: now, deleted: true), focus("ipad", at: now)]
         #expect(MacChat.openFocus(rows, notebookId: "n", device: "ipad", now: now) == nil)
     }
 
     @Test func theFreshestFocusWins() {
-        let rows = [focus("a", at: now - hour), focus("b", at: now - 60_000)]
+        let rows = [focus("a", at: now - 8 * minute), focus("b", at: now - minute)]
         #expect(MacChat.openFocus(rows, notebookId: "n", device: "ipad", now: now)?.device == "b")
     }
 

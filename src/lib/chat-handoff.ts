@@ -11,6 +11,10 @@ import type { Entity } from "./types";
 export const FOCUS_PREFIX = "chatfocus-";
 export const PING_PREFIX = "chatping-";
 
+/** How often a computer republishes its focus while its chat shows: the iPad app takes a focus
+ *  older than twice this as "no Mac open" (ios/PadSync/Chat/MacChat.swift). */
+export const FOCUS_REFRESH_MS = 5 * 60_000;
+
 /** Fired on `window` when a ping arrives, so the side panel can bring the chat into view. */
 export const CHAT_PING_EVENT = "padsync:chat-ping";
 export interface ChatPingDetail {
