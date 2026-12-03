@@ -40,3 +40,38 @@ it("has no idle delay now that the layout has no Auto mode", async () => {
   expect(notebook).not.toContain("Layout idle delay");
   expect(notebook).not.toContain("Auto layout");
 });
+
+it("hides signed-in-only sections and sync/server controls in guest mode", async () => {
+  const { AccountSettings, visibleSettingsSections } = await import("@/components/SettingsView");
+  const guestIds = visibleSettingsSections({ authed: true, guest: true }).map((s) => s.id);
+  expect(guestIds).not.toContain("models");
+  expect(guestIds).not.toContain("performance");
+  expect(guestIds).not.toContain("bridge");
+
+  const signedInIds = visibleSettingsSections({ authed: true, guest: false }).map((s) => s.id);
+  expect(signedInIds).toContain("models");
+  expect(signedInIds).toContain("performance");
+  expect(signedInIds).toContain("bridge");
+
+  const guestHtml = renderToStaticMarkup(
+    createElement(AccountSettings, {
+      status: { db: true, auth: true, authed: true, guest: true, login: "guest", allowed: "", canvas: { configured: false, expiresAt: null } },
+    }),
+  );
+  expect(guestHtml).toContain("Guest");
+  expect(guestHtml).toContain("Leave guest mode");
+  expect(guestHtml).toContain("This device");
+  expect(guestHtml).not.toContain("Sync now");
+  expect(guestHtml).not.toContain("Re-download everything");
+  expect(guestHtml).not.toContain("Server");
+
+  const signedInHtml = renderToStaticMarkup(
+    createElement(AccountSettings, {
+      status: { db: true, auth: true, authed: true, guest: false, login: "alice", allowed: "alice", canvas: { configured: false, expiresAt: null } },
+    }),
+  );
+  expect(signedInHtml).toContain("Sync now");
+  expect(signedInHtml).toContain("Re-download everything");
+  expect(signedInHtml).toContain("Server");
+  expect(signedInHtml).toContain("Connected");
+});

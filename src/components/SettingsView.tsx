@@ -37,6 +37,12 @@ interface CanvasCheck {
 // The sections that need a signed-in account; the others always show.
 const SIGNED_IN_ONLY: SectionId[] = ["models", "performance", "bridge"];
 
+/** Sections visible for the current account status: signed-in-only sections stay hidden in guest mode. */
+export function visibleSettingsSections(status: Pick<Status, "authed" | "guest"> | null) {
+  const signedIn = Boolean(status?.authed && !status.guest);
+  return SETTINGS_SECTIONS.filter((s) => signedIn || !SIGNED_IN_ONLY.includes(s.id));
+}
+
 export default function SettingsView() {
   const [status, setStatus] = useState<Status | null>(null);
 
@@ -51,7 +57,7 @@ export default function SettingsView() {
     if (status?.authed && !status.guest) requestSync(0);
   }, [status?.authed, status?.guest]);
 
-  const shown = SETTINGS_SECTIONS.filter((s) => status?.authed || !SIGNED_IN_ONLY.includes(s.id));
+  const shown = visibleSettingsSections(status);
   const groups = [...new Set(shown.map((s) => s.group))].map((group) => ({ group, sections: shown.filter((s) => s.group === group) }));
   const active = useActiveSection(shown.map((s) => s.id));
 
@@ -85,7 +91,7 @@ export default function SettingsView() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-24 pt-5 text-sm sm:px-8 sm:pt-8">
-      <Link href="/" className="btn btn-ghost -ml-2 px-2"><Icon name="back" className="text-lg" />Library</Link>
+      <Link href="/" className="btn btn-ghost -ml-2 px-2 pointer-coarse:min-h-11"><Icon name="back" className="text-lg" />Library</Link>
       <header className="mb-6 mt-3 md:mb-10">
         <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Settings</h1>
         <p className="mt-1 text-slate-500">Your account, how writing feels, and the tools around your notebooks.</p>
@@ -211,7 +217,7 @@ const SYNC_LABELS: Record<SyncStatus, [string, "ok" | "busy" | "warn" | "off"]> 
   error: ["Sync error", "warn"],
 };
 
-function AccountSettings({ status }: { status: Status | null }) {
+export function AccountSettings({ status }: { status: Status | null }) {
   const sync = useSyncStatus();
   const [authError] = useState(() => new URLSearchParams(window.location.search).get("auth_error"));
   const [label, tone] = SYNC_LABELS[sync.status];
@@ -261,19 +267,21 @@ function AccountSettings({ status }: { status: Status | null }) {
         {authError && <p className="text-rose-700">{authError}</p>}
       </div>
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <StatusPill tone={tone}>{label}</StatusPill>
-            <span className="text-xs text-slate-500">{sync.lastSyncedAt ? `Last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}` : "Not synced yet"}</span>
+        {!status?.guest && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <StatusPill tone={tone}>{label}</StatusPill>
+              <span className="text-xs text-slate-500">{sync.lastSyncedAt ? `Last synced ${new Date(sync.lastSyncedAt).toLocaleTimeString()}` : "Not synced yet"}</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn btn-secondary btn-sm" onClick={() => requestSync(0)}><Icon name="refresh" />Sync now</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => resetCursor()} title="Fetch every notebook from the server again"><Icon name="download" />Re-download everything</button>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button className="btn btn-secondary btn-sm" onClick={() => requestSync(0)}><Icon name="refresh" />Sync now</button>
-            <button className="btn btn-ghost btn-sm" onClick={() => resetCursor()} title="Fetch every notebook from the server again"><Icon name="download" />Re-download everything</button>
-          </div>
-        </div>
+        )}
         <InfoList
           items={[
-            ["Server", status ? (status.db ? "Connected" : "Not configured") : "Unreachable"],
+            ...(!status?.guest ? [["Server", status ? (status.db ? "Connected" : "Not configured") : "Unreachable"] as [string, React.ReactNode]] : []),
             ["This device", `${deviceKind()} · ${deviceId()}`],
           ]}
         />
