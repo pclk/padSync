@@ -57,19 +57,20 @@ describe("checkUnits", () => {
 
     it("keeps an answer key that follows the questions in order", () => {
       const { units, dropped } = checkUnits({ units: [p("Q1", "Show that 3 divides 0", "0 = 3 x 0"), p("Q2", "Show that 5 divides 10", "10 = 5 x 2"), p("Q3", "Show that 7 divides 14", "14 = 7 x 2")] }, paper, ids);
-      expect(solutions(units)).toEqual({ Q1: "0 = 3 x 0", Q2: "10 = 5 x 2", Q3: "14 = 7 x 2" });
+      // Each answer whole, to the next answer's label.
+      expect(solutions(units)).toEqual({ Q1: "0 = 3 x 0.", Q2: "10 = 5 x 2.", Q3: "14 = 7 x 2." });
       expect(dropped).toEqual([]);
     });
 
     it("drops both solutions of a swapped answer key", () => {
       const { units, dropped } = checkUnits({ units: [p("Q1", "Show that 3 divides 0", "0 = 3 x 0"), p("Q2", "Show that 5 divides 10", "14 = 7 x 2"), p("Q3", "Show that 7 divides 14", "10 = 5 x 2")] }, paper, ids);
-      expect(solutions(units)).toEqual({ Q1: "0 = 3 x 0", Q2: undefined, Q3: undefined });
+      expect(solutions(units)).toEqual({ Q1: "0 = 3 x 0.", Q2: undefined, Q3: undefined });
       expect(dropped).toEqual(["Q2: solutions of Q2 and Q3 are in the wrong order (problem kept without it)", "Q3: solutions of Q2 and Q3 are in the wrong order (problem kept without it)"]);
     });
 
     it("drops a worked solution printed under a later question", () => {
       const { units, dropped } = checkUnits({ units: [p("Q1", "Show that 3 divides 0", "10 = 5 x 2"), p("Q2", "Show that 5 divides 10"), p("Q3", "Show that 7 divides 14", "14 = 7 x 2")] }, worked, ids);
-      expect(solutions(units)).toEqual({ Q1: undefined, Q2: undefined, Q3: "14 = 7 x 2" });
+      expect(solutions(units)).toEqual({ Q1: undefined, Q2: undefined, Q3: "14 = 7 x 2." });
       expect(dropped).toEqual(["Q1: solution is printed under Q2 (problem kept without it)"]);
     });
 
@@ -81,6 +82,16 @@ describe("checkUnits", () => {
       expect(before.units[0].solution).toBeUndefined();
       expect(before.dropped).toEqual(["Q3: solution not found after the problem (problem kept without it)"]);
     });
+  });
+
+  it("runs a checked solution on to where the next question starts, with its lines", () => {
+    const soln = ["Q10.1. Find the tangent plane to f = 4 at (0, 1, 2).\nSolution: S is the level surface f(x, y, z) = 4.\nThen \\nabla f = (1, 2, 3), so the plane is\nx + 2y + 3z = 8.", "Q10.2. Find the normal line.\nSolution: The line is r(t) = (0, 1, 2) + t(1, 2, 3)."];
+    const { units } = checkUnits({ units: [
+      { kind: "problem", concepts: ["C5.1"], title: "Q10.1", quote: "Find the tangent plane to f = 4 at (0, 1, 2).", solution: "Solution: S is the level surface f(x, y, z) = 4." },
+      { kind: "problem", concepts: ["C5.1"], title: "Q10.2", quote: "Find the normal line.", solution: "Solution: The line is" },
+    ] }, soln, ids);
+    expect(units[0].solution).toBe("Solution: S is the level surface f(x, y, z) = 4.\nThen \\nabla f = (1, 2, 3), so the plane is\nx + 2y + 3z = 8.");
+    expect(units[1].solution).toBe("Solution: The line is r(t) = (0, 1, 2) + t(1, 2, 3).");
   });
 
   it("keeps figures only on pages that have one, with their caption if it's on that page", () => {

@@ -197,6 +197,8 @@ export interface Breakdown {
   at: number;
   /** A recording: where it plays in Lectern (bridge/lectern-export.ts). */
   lectern?: { module: string; id: string };
+  /** Its solutions run to the next question (extendSolutions); older breakdowns are extended once. */
+  solutionsWhole?: boolean;
 }
 
 export const CONCEPT_ID_RE = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
@@ -315,7 +317,76 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
     if (kind !== "passage") problems.push({ unit, label, at, solAt });
   }
   pairSolutions(problems, dropped);
+  extendSolutions(problems, pages);
   return { units, dropped };
+}
+
+/** The longest a solution grows to (a worked solution can run over pages). */
+const MAX_SOLUTION = 8000;
+/**
+ * Where the next question starts: its label at the start of a line ("Q10.2", "Question 3", "Problem 4",
+ * or an answer key's "A2", "Answer 3"),
+ * or the next "Solution:". Not "(a)" or "1.": a worked solution is full of numbered steps and parts.
+ */
+const NEXT_QUESTION = /(?:^|\n)[ \t#*]*(?:(?:Q(?:uestion)?|A(?:ns(?:wer)?)?)\s?\d+(?:\.\d+)*[a-z]?\b|Problem\s+\d+|Exercise\s+\d+)|\bSolutions?\s*[:.]/g;
+
+/** `raw`'s normalized text (as normalizeText makes it), with each of its characters' position in `raw`. */
+export function normalizeWithMap(raw: string): { text: string; at: number[] } {
+  let text = "";
+  const at: number[] = [];
+  let space = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i].normalize("NFKC").replace(/\u00ad/g, "").replace(/[‘’‛]/g, "'").replace(/[“”‟]/g, '"').replace(/[‐-–]/g, "-");
+    if (/^\s+$/.test(c)) {
+      if (text && !space) {
+        text += " ";
+        at.push(i);
+      }
+      space = true;
+      continue;
+    }
+    space = false;
+    for (const ch of c) {
+      text += ch;
+      at.push(i);
+    }
+  }
+  if (text.endsWith(" ")) {
+    text = text.slice(0, -1);
+    at.pop();
+  }
+  return { text, at };
+}
+
+/**
+ * The AI copies a solution's opening lines; the student needs all of it. A solution checked to be its
+ * own problem's runs on, in the file as it is (line breaks and Markdown kept), to where the next
+ * question starts: another problem's quote, a question label at the start of a line ("Q10.2",
+ * "Question 3", "(b)"), or the next "Solution:", at most MAX_SOLUTION characters.
+ */
+function extendSolutions(problems: PlacedProblem[], pages: string[]) {
+  const kept = problems.filter((p) => p.unit.solution);
+  if (!kept.length) return;
+  const raw = pages.join("\n\n");
+  const full = normalizeWithMap(raw);
+  const starts = problems.map((p) => full.text.indexOf(normalizeText(p.unit.quote))).filter((i) => i >= 0);
+  for (const p of kept) {
+    const sol = normalizeText(p.unit.solution!);
+    const q = full.text.indexOf(normalizeText(p.unit.quote));
+    const from = full.text.indexOf(sol, Math.max(0, q));
+    if (from < 0) continue;
+    const after = from + sol.length;
+    let end = Math.min(full.text.length, from + MAX_SOLUTION);
+    for (const s of starts) if (s >= after && s < end) end = s;
+    // Labels are looked for in the file itself, where line starts are still there.
+    const rawAfter = full.at[after - 1] + 1;
+    const rawEnd = end >= full.text.length ? raw.length : full.at[end];
+    NEXT_QUESTION.lastIndex = rawAfter;
+    const m = NEXT_QUESTION.exec(raw);
+    const stop = m && m.index < rawEnd ? m.index : rawEnd;
+    const text = raw.slice(full.at[from], stop).trim();
+    if (text.length > p.unit.solution!.length) p.unit.solution = text;
+  }
 }
 
 interface PlacedProblem { unit: Unit; label: string; at: number; solAt: number }
@@ -816,6 +887,28 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     return text;
   };
   const pagesOf = async (s: PipelineSource, file: string) => (await textOf(s, file)).pages;
+  /**
+   * A breakdown from before solutions ran on to the next question: its solutions are extended once,
+   * from the cached text and its transcribed pages, without the AI (extendSolutions).
+   */
+  const wholeSolutions = async (s: PipelineSource, b: Breakdown): Promise<Breakdown> => {
+    if (b.solutionsWhole || !b.units.some((u) => u.solution)) return b;
+    try {
+      const pages = [...(await textOf(s, await fileOf(s))).pages];
+      for (const [p] of pages.entries()) {
+        const saved = await readJson<string>(join(work, "transcriptions", s.fingerprint, `${p + 1}.json`));
+        if (typeof saved === "string") pages[p] = saved;
+      }
+      const units = b.units.map((u) => ({ ...u }));
+      extendSolutions(units.filter((u) => u.kind !== "passage").map((unit) => ({ unit, label: unit.title ?? "", at: 0, solAt: 0 })), pages);
+      const next = { ...b, units, solutionsWhole: true };
+      await writeJson(join(work, "units", `${s.fingerprint}.json`), next);
+      return next;
+    } catch {
+      // The file moved or its text isn't cached: the solutions stay as they were.
+      return b;
+    }
+  };
 
   if (req.step === "concepts") {
     const admin = req.sources.filter((s) => s.class === "admin" && s.state !== "deleted");
@@ -888,7 +981,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   for (const s of req.sources) {
     if (s.state === "processed" && s.processed === s.fingerprint) {
       const b = await loadBreakdown(work, s.fingerprint);
-      if (b) done.set(s.id, b);
+      if (b) done.set(s.id, await wholeSolutions(s, b));
     }
   }
 
@@ -994,9 +1087,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               delete unit.solution;
             }
           }
-          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)() };
+          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true };
           await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
-        }
+        } else b = await wholeSolutions(s, b);
         // Pictures: each figure's crop, each lecture clip's key frame (made once, kept in .padsync/figures).
         const missing = b.units.filter((u) => !u.image && ((u.kind === "figure" && u.page) || (u.t !== undefined && u.kind === "passage")));
         if (missing.length && (deps.figure || deps.frame)) {

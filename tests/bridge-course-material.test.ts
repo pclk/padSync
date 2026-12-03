@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkComposed, clusterUnits, evidenceFor } from "../bridge/compose";
-import { agree, likeness, mathsOf, matchesTextLayer, needsPageImage, skeleton, transcribeBatch } from "../bridge/math-pages";
+import { agree, likeness, mathsOf, matchesTextLayer, needsPageImage, skeleton, transcribeBatch, repeatedLines } from "../bridge/math-pages";
 import { joinAnswers, overlap, pairKey, pairSources, questionLabel } from "../bridge/pairs";
 import { conceptMap, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
 import { runPipeline, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
@@ -198,5 +198,33 @@ describe("the week's writing", () => {
     const ref = renderReference(ctx).html;
     expect(ref).toContain("What past papers ask");
     expect(ref).toContain("midterm24s1_qns");
+  });
+});
+
+describe("the text-layer check on slides", () => {
+  const nav = "Relations on Sets Reflexivity, Symmetry and Transitivity Equivalence Relations Partial Order Relations";
+  const slide = (body: string, n: number) => `${nav}\nDefinitions\n${n}\n${body}`;
+  const body5 = "As the topic of relations is built on sets, definitions on sets, such as ordered pair, ordered tuple, Cartesian product, etc. will be referred to here.\nRecall: The Cartesian product of sets consists of all ordered pairs whose first element is in A and second element in B.";
+  const pages = [1, 2, 3, 4, 5].map((n) => slide(n === 5 ? body5 : `Slide ${n} text about something else entirely, page ${n}.`, n));
+
+  it("leaves out a deck's navigation bar, and matches a slide read in another order than its text layer", () => {
+    const rep = repeatedLines(pages);
+    const read = "Recall: The Cartesian product of sets consists of all ordered pairs whose first element is in \\(A\\) and second element in \\(B\\).\n\nAs the topic of relations is built on sets, definitions on sets, such as ordered pair, ordered tuple, Cartesian product, etc. will be referred to here.";
+    expect(matchesTextLayer(pages[4], read, rep)).toBe(true);
+    expect(matchesTextLayer(pages[4], read)).toBe(false);
+  });
+
+  it("accepts handwritten working the text layer doesn't have, and keeps a named function's letters", () => {
+    const printed = "Solution: S is the level surface f(x, y, z) = 4,\nwhere f(x, y, z) = cos(πx) − x2y + exz + yz = 4.\nGiven the point P(0, 1, 2) on S.";
+    const read = String.raw`**Solution:** \(S\) is the level surface \(f(x,y,z)=4\), where \(f(x,y,z)=\cos(\pi x)-x^2y+e^{xz}+yz\). Given the point \(P(0,1,2)\) on \(S\).` +
+      String.raw`\[
+abla f = \langle -\pi\sin(\pi x)-2xy+ze^{xz},\ -x^2+z,\ xe^{xz}+yangle\]`.repeat(6) + String.raw`\[2x+2y+z=4\]`;
+    expect(matchesTextLayer(printed, read)).toBe(true);
+    expect(skeleton(String.raw`\cos v \cdot \ln(u \sin v)`, true)).toBe("cosvlnusinv");
+  });
+
+  it("still refuses a reading that leaves out a passage", () => {
+    const rep = repeatedLines(pages);
+    expect(matchesTextLayer(pages[4], "Recall: The Cartesian product of sets consists of all ordered pairs.", rep)).toBe(false);
   });
 });

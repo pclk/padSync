@@ -25,6 +25,8 @@ export function needsPageImage(text: string) {
 const LATEX_SYMBOLS: [RegExp, string][] = [
   [/\\(?:leq|le)\b/g, "≤"], [/\\(?:geq|ge)\b/g, "≥"], [/\\(?:neq|ne)\b/g, "≠"], [/\\times\b/g, "×"], [/\\cdot\b/g, "·"],
   [/\\pm\b/g, "±"], [/\\infty\b/g, "∞"], [/\\to\b|\\rightarrow\b/g, "→"], [/\\in\b/g, "∈"], [/\\subseteq\b/g, "⊆"],
+  // Named functions are words on the page ("cos v"): their letters stay.
+  [/\\(a?r?c?(?:sin|cos|tan|cot|sec|csc)h?|log|ln|exp|lim|max|min|sup|inf|det|gcd|deg|dim|ker|arg)\b/g, " $1 "],
 ];
 
 /**
@@ -43,13 +45,29 @@ export function skeleton(s: string, latex = false) {
 }
 
 
+const lineKey = (l: string) => l.normalize("NFKC").toLowerCase().replace(/[^a-z]/g, "");
+
 /**
- * Whether a transcription says what the text layer says: at least 90% of the layer's words
- * (three letters or more, where a text layer is reliable) appear in it in order, and it isn't far
- * longer than the page. The running header and footer are left out of both.
+ * Lines that repeat on many pages of a file: running headers and footers, and a slide deck's
+ * navigation bar ("Relations on Sets Reflexivity, Symmetry and Transitivity …"). A transcription
+ * rightly leaves them out, so the text-layer check does too.
  */
-export function matchesTextLayer(text: string, transcription: string) {
-  const lines = text.trim().split("\n");
+export function repeatedLines(pages: string[]): Set<string> {
+  const seen = new Map<string, number>();
+  for (const p of pages) for (const k of new Set(p.split("\n").map(lineKey).filter((k) => k.length >= 6))) seen.set(k, (seen.get(k) ?? 0) + 1);
+  const min = Math.max(3, Math.ceil(pages.length * 0.3));
+  return new Set([...seen].filter(([, n]) => n >= min).map(([k]) => k));
+}
+
+/**
+ * Whether a transcription says what the text layer says: at least 90% of the layer's words (three
+ * letters or more, where a text layer is reliable) appear in it, in any order (a slide's text layer
+ * often runs its boxes in another order than they read), and it isn't wildly longer than the page.
+ * The running header and footer, and lines repeated across the file (`repeated`), are left out.
+ * Two readings must also agree (agree, below), which is what holds the words and maths exact.
+ */
+export function matchesTextLayer(text: string, transcription: string, repeated: Set<string> = new Set()) {
+  const lines = text.trim().split("\n").filter((l) => !repeated.has(lineKey(l)));
   if (lines.length > 4) {
     if (lines[0].length <= 80) lines.shift();
     if (lines[lines.length - 1].length <= 80) lines.pop();
@@ -59,19 +77,18 @@ export function matchesTextLayer(text: string, transcription: string) {
   // a formula's letters in the layer ("xyz") can match the same letters inside the LaTeX.
   const content = skeleton(transcription, true).replace(/[^a-z]/g, "");
   const size = skeleton(transcription, true).length;
-  let at = 0;
+  const layerSize = skeleton(lines.join("\n")).length;
   let matched = 0;
   let total = 0;
   for (const w of words) {
     total += w.length;
-    const next = content.indexOf(w, at);
-    if (next < 0 || next - at > 400) continue;
-    at = next + w.length;
-    matched += w.length;
+    if (content.includes(w)) matched += w.length;
   }
-  // A page that is nearly all maths has too few words to hold it to: only its length is checked.
-  if (total < 20) return size > 0 && size <= skeleton(text).length * 3 + 200;
-  return matched >= total * 0.9 && size <= skeleton(text).length * 2 + 200;
+  // A page that is nearly all maths has too few words to hold it to: only its length is checked. The
+  // length bound is loose: handwritten working on a printed page (a lecturer's annotated solutions)
+  // is in the picture but not the text layer. Two readings agreeing is what rules out invented text.
+  if (total < 20) return size > 0 && size <= layerSize * 8 + 1500;
+  return matched >= total * 0.9 && size <= layerSize * 8 + 1500;
 }
 
 /** How alike two readings' words are, 0–1 (longest common subsequence of their letters). */
@@ -116,12 +133,13 @@ const PROMPT = (names: string[]) =>
  */
 export async function transcribeBatch(agent: AgentTask, images: Record<string, Uint8Array>, pages: string[]): Promise<Record<string, string>> {
   const layer = (name: string) => pages[Number(name.match(/\d+/)?.[0]) - 1] ?? "";
+  const repeated = repeatedLines(pages);
   const read = async (names: string[], label: string) => {
     const raw = (await agent({ files: Object.fromEntries(names.map((n) => [n, images[n]])), images: names, label, outFile: "pages.json", prompt: () => PROMPT(names) })) as Record<string, unknown> | null;
     const out: Record<string, string> = {};
     for (const n of names) {
       const t = raw?.[n];
-      if (typeof t === "string" && t.trim() && t.length <= 40_000 && matchesTextLayer(layer(n), t)) out[n] = t.trim();
+      if (typeof t === "string" && t.trim() && t.length <= 40_000 && matchesTextLayer(layer(n), t, repeated)) out[n] = t.trim();
     }
     return out;
   };
