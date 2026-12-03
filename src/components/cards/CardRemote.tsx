@@ -230,14 +230,6 @@ export function CardRemote({ close }: { close(): void }) {
   };
   const l = offer?.labels ?? {};
   const h = offer?.hints ?? {};
-  // Approving a removal is the one red choice.
-  const danger = (a: Action) => a === "right" && !!offer && toneOf(offer, a) === "bad";
-  const grade = (a: Action) => l[a] && (
-    <button key={a} className={`btn min-h-14 flex-1 flex-col justify-center gap-0 ${a !== "right" ? "btn-secondary" : danger(a) ? "text-on-accent" : "btn-primary"} ${a === "again" ? "text-rose-700" : ""}`} style={danger(a) ? { background: COLOR.bad } : undefined} aria-label={h[a] ? `${l[a]}, ${h[a]}` : l[a]} onClick={() => send(a)}>
-      <span className="font-semibold">{l[a]}</span>
-      {h[a] && <span className="text-xs tabular-nums opacity-75">{h[a]}</span>}
-    </button>
-  );
   return (
     <main className="flex h-dvh select-none flex-col overflow-hidden bg-slate-50 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" data-swipe-root>
       <SwipeGlow />
@@ -269,11 +261,9 @@ export function CardRemote({ close }: { close(): void }) {
           </div>
         ) : null}
       </div>
-      <div className="flex min-h-14 gap-2">
-        {offer?.stage === "answer" ? ["again", "left", "right", "easy"].map((a) => grade(a as Action))
-          : l.left || l.right ? ["left", "right"].map((a) => grade(a as Action))
-          : l.tap ? <button className="btn btn-primary min-h-14 flex-1 text-lg" onClick={() => send("tap")}>{l.tap}</button>
-          : null}
+      {/* Everything is a gesture on the card; these are for a screen reader. */}
+      <div className="sr-only">
+        {(["tap", "left", "right"] as const).map((a) => l[a] && <button key={a} onClick={() => send(a)}>{h[a] ? `${l[a]}, ${h[a]}` : l[a]}</button>)}
       </div>
     </main>
   );

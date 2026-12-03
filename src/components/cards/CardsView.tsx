@@ -329,8 +329,8 @@ function Asking({ large, title, undo, item, retention, rate }: { large: boolean;
       setBusy(false);
     }
   }, [rate, item, shownAt]);
-  // On the phone: tap to show the answer, then swipe left for Hard or right for Good (Again and Easy
-  // are buttons there), with when each brings the card back.
+  // On the phone: tap to show the answer, then swipe left for Again or right for Good, with when each
+  // brings the card back.
   const hint = (r: Rating) => (preview ? formatInterval(preview.next[r].due - preview.at) : undefined);
   const undoLabel = undo ? { undo: "Undo" } : {};
   useCardDisplay(
@@ -338,14 +338,14 @@ function Asking({ large, title, undo, item, retention, rate }: { large: boolean;
       stage: revealed ? "answer" : "question",
       title,
       snippet: promptSnippet(item.card.data, item.card.data.type === "cloze" ? item.n : null),
-      labels: revealed ? { again: "Again", left: "Hard", right: "Good", easy: "Easy", ...undoLabel } : { tap: "Show answer", ...undoLabel },
-      hints: revealed ? { again: hint(1), left: hint(2), right: hint(3), easy: hint(4) } : undefined,
+      labels: revealed ? { left: "Again", right: "Good", ...undoLabel } : { tap: "Show answer", ...undoLabel },
+      hints: revealed ? { left: hint(1), right: hint(3) } : undefined,
     },
     stateId(item.card.id, item.n),
     (action) => {
       if (action === "tap") setRevealed(true);
       else if (action === "undo") void undo?.();
-      else void pick(({ again: 1, left: 2, right: 3, easy: 4 } as const)[action]);
+      else void pick(action === "left" ? 1 : 3);
     },
   );
   useEffect(() => {
@@ -382,7 +382,7 @@ function Asking({ large, title, undo, item, retention, rate }: { large: boolean;
         )}
       </div>
       <p className="text-center text-xs text-slate-400">
-        {large ? (revealed ? "On the phone: swipe ← Hard or Good →, or tap Again or Easy" : "On the phone: tap to show the answer")
+        {large ? (revealed ? "On the phone: swipe ← Again or Good →" : "On the phone: tap to show the answer")
           : revealed ? "1 Again · 2 Hard · 3 or Space Good · 4 Easy · Z undo" : "Recall the answer first, then show it."}
       </p>
     </>

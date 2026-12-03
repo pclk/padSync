@@ -124,11 +124,12 @@ counted from the card rows in the app's own store. Tapping a reminder opens `/ca
 ### Reviewing on the phone
 
 On a phone, Cards opens straight into review, full screen and one-handed
-(`src/components/cards/PhoneCards.tsx`), for the train or a meal with no Mac around. Tap the card
-(or **Show answer**) for the answer, then swipe left for **Hard** or right for **Good**; **Again**
-and **Easy** sit with them under the thumb, each with when the card comes back. A tap only ever
-shows the answer, never grades, and **Undo** in the top bar takes back the last answer. A long card
-scrolls inside itself. The **⋯** menu holds the rest: which notebook, Review / Approve / Browse, the
+(`src/components/cards/PhoneCards.tsx`), for the train or a meal with no Mac around. Everything is
+a gesture on the card, with no buttons under it: tap for the answer, then swipe left for **Again**
+or right for **Good** (the card says when each brings it back). Hard and Easy are left to the Mac's
+keyboard. A tap only ever shows the answer, never grades, and **Undo** in the top bar takes back
+the last answer. A long card scrolls inside itself. The gestures are also hidden buttons for a
+screen reader. The **⋯** menu holds the rest: which notebook, Review / Approve / Browse, the
 session length, target recall and new cards a day, the chat, and the remote.
 
 - **Sessions you can drop**: leave at any moment; nothing counts until a card is graded, and coming
@@ -139,8 +140,8 @@ session length, target recall and new cards a day, the chat, and the remote.
 - **Offline**: answers are saved on the phone first and sync when it's back online; the page
   loads from the app's offline copy, and a line at the top says it's offline.
 - **Approve**: the cards waiting for a first look, one at a time, with why it was made and its
-  source folded away: swipe right to approve, left to exclude, or **Change…** to ask the AI for a
-  change ("I don't understand this card", "Something is broken", or your own words). Editing a
+  source folded away: swipe right to approve, left to exclude, or hold a finger on the card to ask
+  the AI for a change ("I don't understand this card", "Something is broken", or your own words). Editing a
   card's text is on the Mac.
 
 ### The phone as a remote
@@ -152,14 +153,14 @@ the Mac: while a phone remote is open it says **Phone remote connected** and sho
 The remote keeps the phone's screen on, shows which card it's on (the question only, never the
 answer) and where you are, and with no Mac to be found offers to go back to reviewing on the phone.
 
-- **Review**: tap the phone's card to show the answer on the Mac, then swipe left for **Hard** or
-  right for **Good**; **Again** and **Easy** are buttons under the card, each with when the card
-  comes back. **Undo** takes back the last answer.
+- **Review**: tap the phone's card to show the answer on the Mac, then swipe left for **Again** or
+  right for **Good**, the same gestures as reviewing on the phone, with when the card comes back.
+  **Undo** takes back the last answer.
 - **Approve** (the approval queue): swipe right to approve, left to exclude; **Undo** as above.
 - **Review proposals** (a chat's returned `cards.json`): each change in turn, large, with what it
   does in words. A new card is **Add** or **Skip**; an edit shows each side before and after and is
   **Use edit** or **Keep old**; a removal is struck through and is **Remove** (red) or **Keep
-  card**. **Back** goes to the previous one; the last step applies the approved set. On the Mac
+  card**. **Back** goes to the previous one; tapping the last card applies the approved set. On the Mac
   the same works with ← →, Z and Enter.
 
 The card follows the finger, with a stamp of the choice and that edge of the screen lighting up;

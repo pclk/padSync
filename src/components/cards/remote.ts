@@ -27,7 +27,7 @@ export type Offered = Offer & { token: string };
 
 export const COLOR: Record<Tone, string> = { good: "#16a34a", hard: "#d97706", bad: "#dc2626", info: "#4b66ee" };
 export function toneOf(o: Pick<Offer, "stage" | "tones">, action: Action): Tone {
-  return o.tones?.[action] ?? (action === "right" || action === "easy" ? "good" : action === "again" ? "bad" : action === "left" ? (o.stage === "answer" ? "hard" : "bad") : "info");
+  return o.tones?.[action] ?? (action === "right" || action === "easy" ? "good" : action === "again" ? "bad" : action === "left" ? "bad" : "info");
 }
 export const dirOf = (action: Action) => (action === "right" || action === "easy" ? 1 : action === "left" || action === "again" ? -1 : 0);
 

@@ -43,8 +43,8 @@ describe("offers from the Mac", () => {
 });
 
 describe("colours of a choice", () => {
-  it("is amber for Hard, green for Good and approving, red for Again and dropping", () => {
-    expect(toneOf({ stage: "answer" }, "left")).toBe("hard");
+  it("is green for Good and approving, red for Again (a left swipe) and dropping", () => {
+    expect(toneOf({ stage: "answer" }, "left")).toBe("bad");
     expect(toneOf({ stage: "answer" }, "right")).toBe("good");
     expect(toneOf({ stage: "answer" }, "again")).toBe("bad");
     expect(toneOf({ stage: "proposal" }, "left")).toBe("bad");

@@ -51,14 +51,28 @@ const CARD = "absolute inset-0 flex flex-col rounded-3xl border border-slate-200
 
 /**
  * A card to drag sideways: past the line (or a quick flick) calls `choose`; a tap (not on a link or
- * control inside) calls `tap`. Steeper drags aren't swipes: with `scroll`, they scroll what's inside
+ * control inside) calls `tap`, and holding a finger still on it calls `hold`. Steeper drags aren't swipes: with `scroll`, they scroll what's inside
  * (the children bring their own scrolling area).
  */
-export function SwipeCard(p: { left?: Side; right?: Side; tap?(): void; choose(side: "left" | "right", dx: number, dy: number): void; scroll?: boolean; testId?: string; children: ReactNode }) {
+export function SwipeCard(p: { left?: Side; right?: Side; tap?(): void; hold?(): void; choose(side: "left" | "right", dx: number, dy: number): void; scroll?: boolean; testId?: string; children: ReactNode }) {
   const card = useRef<HTMLDivElement>(null);
   const stampRight = useRef<HTMLSpanElement>(null);
   const stampLeft = useRef<HTMLSpanElement>(null);
   const st = useRef<{ id: number; x: number; y: number; t: number; mode: "swipe" | "none" | null; dx: number; dy: number; armed: boolean } | null>(null);
+  const holding = useRef<{ timer?: ReturnType<typeof setTimeout>; still: boolean; fired?: boolean }>({ still: false });
+  const unhold = () => {
+    clearTimeout(holding.current.timer);
+    holding.current.still = false;
+  };
+  const held = () => {
+    // Held still: that's the whole gesture, not the start of a tap or a swipe.
+    if (!holding.current.still || !p.hold) return;
+    unhold();
+    holding.current.fired = true;
+    st.current = null;
+    haptic(20);
+    p.hold();
+  };
   const swipes = !!(p.left || p.right);
   const need = () => Math.max(70, (card.current?.offsetWidth ?? 300) * 0.28);
   const paint = (dx: number) => {
@@ -91,10 +105,18 @@ export function SwipeCard(p: { left?: Side; right?: Side; tap?(): void; choose(s
     <div
       ref={card}
       data-testid={p.testId}
-      className={`card-enter ${CARD} ${p.scroll ? "touch-pan-y" : "touch-none"}`}
+      className={`card-enter ${CARD} select-none [-webkit-touch-callout:none] ${p.scroll ? "touch-pan-y" : "touch-none"}`}
+      // A browser's own long press (Android, Chrome) ends the touch early: take it as the hold.
+      onContextMenu={p.hold ? (e) => { e.preventDefault(); held(); } : undefined}
+      // Lifting the finger after a hold would click whatever the hold opened under it (a sheet's backdrop).
+      onTouchEnd={(e) => {
+        if (holding.current.fired) e.preventDefault();
+        holding.current.fired = false;
+      }}
       onPointerDown={(e) => {
         if (!e.isPrimary || st.current) return;
         st.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), mode: null, dx: 0, dy: 0, armed: false };
+        if (p.hold) holding.current = { still: true, timer: setTimeout(held, 500) };
       }}
       onPointerMove={(e) => {
         const s = st.current;
@@ -103,6 +125,7 @@ export function SwipeCard(p: { left?: Side; right?: Side; tap?(): void; choose(s
         s.dy = e.clientY - s.y;
         if (!s.mode) {
           if (Math.hypot(s.dx, s.dy) < 9) return;
+          unhold();
           // Up to 50° off horizontal is a swipe; steeper isn't (it scrolls, where the card does).
           s.mode = swipes && Math.atan2(Math.abs(s.dy), Math.abs(s.dx)) < (50 * Math.PI) / 180 ? "swipe" : "none";
           if (s.mode === "swipe") e.currentTarget.setPointerCapture(e.pointerId);
@@ -117,6 +140,7 @@ export function SwipeCard(p: { left?: Side; right?: Side; tap?(): void; choose(s
         s.armed = past;
       }}
       onPointerUp={(e) => {
+        unhold();
         const s = st.current;
         if (!s || e.pointerId !== s.id) return;
         st.current = null;
@@ -134,6 +158,8 @@ export function SwipeCard(p: { left?: Side; right?: Side; tap?(): void; choose(s
         else settle();
       }}
       onPointerCancel={() => {
+        // Not the hold: a long press shows up as contextmenu right after, and still needs it.
+        clearTimeout(holding.current.timer);
         // The page took the gesture (a vertical scroll): no swipe, no tap.
         st.current = null;
         settle();

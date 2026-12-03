@@ -83,7 +83,8 @@ try {
   await dialog.getByText(cards[2].front, { exact: true }).waitFor();
   await swipe(true);
   await screen.getByText("2 of 3 approved.").waitFor();
-  await button(pad, "Apply 2 approved").click();
+  await card.getByText("Tap: Apply 2 approved").waitFor();
+  await tapCard();
   await screen.getByText("Applied 2 card changes.").waitFor();
   console.log("✓ Phone swipes (and Back) chose two of three proposals, applied on the Mac");
 
@@ -111,17 +112,17 @@ try {
     await face.getByText("Visible answer").waitFor();
     await rate();
   }
-  const hard = await same();
-  await answer(() => swipe(false)); // Hard
+  const again = await same();
+  await answer(() => swipe(false)); // Again
   await button(pad, "Undo").click();
-  await face.locator(".card-text").first().getByText(hard).waitFor();
-  await answer(() => swipe(true)); // Good, after taking Hard back
-  await answer(() => pad.getByRole("button", { name: /^Easy/ }).click());
+  await face.locator(".card-text").first().getByText(again).waitFor();
+  await answer(() => swipe(true)); // Good, after taking Again back
+  await answer(() => swipe(true));
   await screen.getByText("All caught up").waitFor();
   await card.getByText("Nothing to review right now.").waitFor();
   const events = await reviewEvents();
-  assert.deepEqual(events, [2, "undo", 3, 4]);
-  console.log("✓ With the chat open, the phone revealed answers, graded Hard, undid it, then Good and Easy");
+  assert.deepEqual(events, [1, "undo", 3, 3]);
+  console.log("✓ With the chat open, the phone revealed answers by tapping, swiped Again, undid it, then Good twice");
 
   await screen.getByRole("tab", { name: "Approve", exact: true }).click();
   await screen.getByRole("tab", { name: /^Approved/ }).click();

@@ -36,6 +36,14 @@ async function swipe(right) {
   for (let i = 1; i <= 8; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (right ? 1 : -1) * i * 22, y: y + i }] });
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
+/** A finger held still on the card. */
+async function hold() {
+  await card.waitFor();
+  const box = await card.boundingBox();
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 3 }] });
+  await pad.waitForTimeout(800);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
 async function tap() {
   await card.waitFor();
   const box = await card.boundingBox();
@@ -76,20 +84,22 @@ try {
 
   // No Mac anywhere: the phone reviews straight away, nothing about a remote in the way.
   await review("Question 1", tap, () => swipe(true));
-  await review("Question 2", () => button(pad, "Show answer").click(), () => pad.getByRole("button", { name: /^Again/ }).click());
+  await review("Question 2", tap, () => swipe(false)); // Again
   await card.getByText("Question 3", { exact: true }).waitFor();
   await button(pad, "Undo").click();
-  await review("Question 2", tap, () => swipe(false));
+  await review("Question 2", tap, () => swipe(true));
   await card.getByText("Question 3", { exact: true }).waitFor();
   assert.equal(await pad.getByText("Use as remote").count(), 0);
+  const shown = await pad.evaluate(() => [...document.querySelectorAll("button")].filter((b) => !b.closest(".sr-only") && /^(Show answer|Again|Hard|Good|Easy)/.test(b.textContent.trim())).length);
+  assert.equal(shown, 0, "no answer buttons on screen: only gestures");
   assert.ok(await pad.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
-  console.log("✓ The phone reviewed on its own: tap, swipe Good, Again taken back, swipe Hard");
+  console.log("✓ The phone reviewed on its own by gesture: tap, swipe Good, Again taken back, Good");
 
   // On the train: no network, the page reloaded. The session carries on and answers are kept.
   await phone.ctx.setOffline(true);
   await pad.reload();
   await pad.getByText("Offline. Answers are saved on this phone").waitFor();
-  await review("Question 3", tap, () => pad.getByRole("button", { name: /^Easy/ }).click());
+  await review("Question 3", tap, () => swipe(true));
   await phone.ctx.setOffline(false);
   await review("Question 4", tap, () => swipe(true));
   await pad.getByText("All caught up").waitFor();
@@ -101,7 +111,7 @@ try {
   await card.getByText("Why this card").waitFor();
   await swipe(true);
   await card.getByText("Proposed two").waitFor();
-  await button(pad, "Change…").click();
+  await hold();
   await button(pad, "Something is broken").click();
   await pad.getByText("Nothing waiting").waitFor();
   await pad.getByText("1 change request").waitFor();

@@ -16,8 +16,8 @@ import { burst, FlyOff, SwipeCard, SwipeGlow, type Side } from "./Swipe";
 import { useReview } from "./useReview";
 
 // Cards on a phone with no Mac beside you (docs/cards.md, "On the iPhone"): on the train or over a
-// meal, one-handed. The card fills the screen with the same moves as the phone remote: tap to show
-// the answer, swipe left for Hard or right for Good, Again and Easy under the thumb. Everything else
+// meal, one-handed. The card fills the screen and everything is a gesture, the same as on the phone
+// remote: tap to show the answer, swipe left for Again or right for Good. Everything else
 // (notebook, Approve, Browse, session length, settings, chat) is in one menu. A session can be cut
 // short at any moment and picks up where it was; a Mac or iPad showing Cards is offered as the
 // screen. Answers are saved on the phone first, so review works offline and syncs later.
@@ -116,6 +116,8 @@ export function PhoneCards(p: PhoneCardsProps) {
 /** A panel from the bottom of the screen, over the page; Esc or the backdrop closes it. */
 function Sheet({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
+  // The touch that opened it may still land on the backdrop as it ends.
+  const [openedAt] = useState(() => performance.now());
   useEffect(() => {
     const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel.current?.focus();
@@ -124,7 +126,7 @@ function Sheet({ title, close, children }: { title: string; close(): void; child
     return () => { window.removeEventListener("keydown", key); prev?.focus(); };
   }, [close]);
   return (
-    <div className="fixed inset-0 z-50 flex items-end bg-backdrop" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-50 flex items-end bg-backdrop" onClick={(e) => { if (e.target === e.currentTarget && performance.now() - openedAt > 400) close(); }}>
       <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="card-enter max-h-[85dvh] w-full select-text overflow-y-auto rounded-t-3xl bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 shadow-lift outline-none">
         <div className="mb-3 flex items-center">
           <h2 className="flex-1 text-base font-semibold text-slate-900">{title}</h2>
@@ -228,7 +230,7 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
         item={item}
         retention={p.retention}
         grade={(rating, tookMs, dx, dy) => {
-          const dir = rating <= 2 ? -1 : 1;
+          const dir = rating === 1 ? -1 : 1;
           burst(dir < 0 ? "left" : "right", RATING_TONE[rating]);
           setLeaving({ item, dir, dx, dy });
           return graded(item, rating, tookMs);
@@ -238,12 +240,17 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
   );
 }
 
-/** Where a card flies off from: over the card's place (below the progress line, above the buttons). */
+/** Where a card flies off from: over the card's place (below the progress line). */
 function Flying({ top = "top-[2.25rem]", children }: { top?: string; children: ReactNode }) {
-  return <div className={`pointer-events-none absolute inset-x-0 bottom-[4.25rem] z-10 ${top}`}>{children}</div>;
+  return <div className={`pointer-events-none absolute inset-x-0 bottom-3 z-10 ${top}`}>{children}</div>;
 }
 
-/** One card: tap (or Show answer) for the answer, then a swipe or the four buttons with their intervals. */
+/** Buttons only a screen reader finds: the gestures, for someone who can't make them. */
+function Spoken({ children }: { children: ReactNode }) {
+  return <div className="sr-only">{children}</div>;
+}
+
+/** One card, all by gesture: tap for the answer, then swipe left for Again or right for Good. */
 function PhoneAsking({ item, retention, grade }: { item: QueueItem; retention: number; grade(rating: Rating, tookMs: number, dx: number, dy: number): Promise<void> }) {
   const [revealed, setRevealed] = useState(false);
   const [shownAt] = useState(() => Date.now());
@@ -268,6 +275,7 @@ function PhoneAsking({ item, retention, grade }: { item: QueueItem; retention: n
     });
   };
   const side = (r: Rating): Side => ({ label: `${RATINGS[r - 1].label} ${hint(r)}`.trim(), color: RATING_TONE[r] });
+  const reveal = () => setRevealed(true);
   return (
     <>
       <div className="relative my-3 min-h-0 flex-1">
@@ -275,18 +283,18 @@ function PhoneAsking({ item, retention, grade }: { item: QueueItem; retention: n
           <SwipeCard
             testId="phone-card"
             scroll
-            left={revealed ? side(2) : undefined}
+            left={revealed ? side(1) : undefined}
             right={revealed ? side(3) : undefined}
-            tap={revealed ? undefined : () => setRevealed(true)}
-            choose={(s, dx, dy) => pick(s === "left" ? 2 : 3, dx, dy)}
+            tap={revealed ? undefined : reveal}
+            choose={(s, dx, dy) => pick(s === "left" ? 1 : 3, dx, dy)}
           >
-            <div className="phone-card -mx-5 min-h-0 flex-1 touch-pan-y select-text overflow-y-auto overscroll-contain px-5">
+            <div className="phone-card -mx-5 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5">
               <CardFace card={item.card.data} n={item.n} revealed={revealed} />
             </div>
             <p className="mt-3 flex shrink-0 justify-between gap-2 border-t border-slate-100 pt-3 text-sm font-semibold">
               {revealed ? (
                 <>
-                  <span style={{ color: RATING_TONE[2] }}>← Hard {hint(2)}</span>
+                  <span style={{ color: RATING_TONE[1] }}>← Again {hint(1)}</span>
                   <span style={{ color: RATING_TONE[3] }}>Good {hint(3)} →</span>
                 </>
               ) : <span className="w-full text-center text-slate-500">Tap the card to show the answer</span>}
@@ -295,18 +303,14 @@ function PhoneAsking({ item, retention, grade }: { item: QueueItem; retention: n
         )}
       </div>
       {error && <p role="alert" className="mb-2 text-sm text-rose-700">{error}</p>}
-      <div className="flex min-h-14 gap-2">
-        {!revealed ? (
-          <button className="btn btn-primary min-h-14 flex-1 text-lg" disabled={gone} onClick={() => setRevealed(true)}>Show answer</button>
-        ) : (
-          RATINGS.map((r) => (
-            <button key={r.rating} disabled={gone} aria-label={`${r.label}, ${hint(r.rating)}`} className={`btn min-h-14 min-w-0 flex-1 flex-col justify-center gap-0 ${r.rating === 3 ? "btn-primary" : "btn-secondary"} ${r.rating === 1 ? "text-rose-700" : ""}`} onClick={() => pick(r.rating)}>
-              <span className="font-semibold">{r.label}</span>
-              <span className="text-xs tabular-nums opacity-75">{hint(r.rating) || "…"}</span>
-            </button>
-          ))
+      <Spoken>
+        {!revealed ? <button disabled={gone} onClick={reveal}>Show answer</button> : (
+          <>
+            <button disabled={gone} onClick={() => pick(1)}>Again, {hint(1)}</button>
+            <button disabled={gone} onClick={() => pick(3)}>Good, {hint(3)}</button>
+          </>
         )}
-      </div>
+      </Spoken>
     </>
   );
 }
@@ -436,21 +440,22 @@ function Candidate({ card, decide }: { card: CardEntity; decide(c: CardEntity, d
     <>
       <div className="relative my-3 min-h-0 flex-1">
         {!gone && (
-          <SwipeCard testId="phone-card" scroll left={EXCLUDE} right={APPROVE} choose={(s, dx, dy) => (s === "left" ? exclude(dx, dy) : approve(dx, dy))}>
+          <SwipeCard testId="phone-card" scroll left={EXCLUDE} right={APPROVE} hold={() => setAsking(true)} choose={(s, dx, dy) => (s === "left" ? exclude(dx, dy) : approve(dx, dy))}>
             <div className="-mx-5 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5"><CandidateBody data={card.data} /></div>
             <p className="mt-3 flex shrink-0 justify-between gap-2 border-t border-slate-100 pt-3 text-sm font-semibold">
               <span style={{ color: COLOR.bad }}>← Exclude</span>
+              <span className="font-normal text-slate-500">Hold to change</span>
               <span style={{ color: COLOR.good }}>Approve →</span>
             </p>
           </SwipeCard>
         )}
       </div>
       {error && <p role="alert" className="mb-2 text-sm text-rose-700">{error}</p>}
-      <div className="flex min-h-14 gap-2">
-        <button className="btn btn-secondary min-h-14 flex-1 text-rose-700" disabled={gone} onClick={() => exclude()}>Exclude</button>
-        <button className="btn btn-secondary min-h-14 flex-1" disabled={gone} onClick={() => setAsking(true)}>Change…</button>
-        <button className="btn btn-primary min-h-14 flex-1" disabled={gone} onClick={() => approve()}>Approve</button>
-      </div>
+      <Spoken>
+        <button disabled={gone} onClick={() => exclude()}>Exclude</button>
+        <button disabled={gone} onClick={() => setAsking(true)}>Change…</button>
+        <button disabled={gone} onClick={() => approve()}>Approve</button>
+      </Spoken>
       {asking && (
         <Sheet title="What should change?" close={() => setAsking(false)}>
           <div className="space-y-2">
@@ -472,7 +477,7 @@ function CandidateBody({ data }: { data: CardData }) {
   const cloze = data.type === "cloze";
   const warnings = data.warnings ?? [];
   return (
-    <div className="phone-card select-text space-y-3">
+    <div className="phone-card space-y-3">
       <div className="flex flex-wrap gap-1.5 text-xs">
         {data.concept && <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-600">{data.concept}</span>}
         {data.revisionOf && <span className="rounded bg-blue-100 px-1.5 py-0.5 font-medium text-blue-800">Revised as you asked</span>}

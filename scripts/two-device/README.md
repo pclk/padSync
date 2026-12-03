@@ -29,9 +29,9 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    sub-agent cards on both devices, a stop on the iPad reaching the Mac's bridge, background answers
    coming back as a turn; the bridge is played with a device token). The card check (`cards.mjs`) drives the Mac
    from a phone-sized touch profile: proposals skipped, gone back to and added, then applied; with the
-   chat open, answers revealed and graded Hard (undone), Good and Easy, checked in the review log; and
+   chat open, answers revealed and swiped Again (undone) and Good, checked in the review log; and
    a card excluded in the approval queue and undone. `cards-phone.mjs` is the phone on its own: full-screen review with
-   no Mac open (tap, swipes, Again taken back), a reload with no network that keeps reviewing, the session
+   no Mac open, all by gesture (tap, swipes, Again taken back, a hold for a change request), a reload with no network that keeps reviewing, the session
    summary, approving and a change request from the phone, the answers reaching the Mac, and a Mac
    showing Cards offered as the screen (or, with none, the remote leading back to the phone). Run it separately with `node scripts/two-device/cards.mjs`. Each check
    prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
