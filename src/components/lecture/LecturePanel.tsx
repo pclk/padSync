@@ -14,8 +14,8 @@ import { LecturePlayer, type PlayRequest } from "./LecturePlayer";
  * device. Home lists the lecture links printed on the page you're on, what you were watching and every module;
  * tapping one plays it here. The player stays mounted while the tab is hidden, so switching tabs doesn't stop it.
  */
-export function LecturePanel({ current, visible, request }: {
-  current: SectionEntity | null;
+export function LecturePanel({ links, visible, request }: {
+  links: LecternLink[];
   visible: boolean;
   /** A link to play, from elsewhere in the panel (the Material tab); `n` changes for each new request. */
   request?: { path: string; n: number } | null;
@@ -29,7 +29,6 @@ export function LecturePanel({ current, visible, request }: {
   const [playing, setPlaying] = useState<PlayRequest | null>(null);
   const [showPlayer, setShowPlayer] = useState(false);
   const n = useRef(0);
-  const links = usePageLinks(current);
 
   useEffect(() => {
     if (!host) return;
@@ -90,7 +89,7 @@ export function LecturePanel({ current, visible, request }: {
 }
 
 /** The lecture links on the current page: printed on an annotation pack, or in a generated page's lecture quotes. */
-function usePageLinks(current: SectionEntity | null) {
+export function usePageLinks(current: SectionEntity | null) {
   const pdf = current?.data.pdf;
   const body = current?.data.html?.body;
   const inHtml = useMemo(() => (body ? htmlLecternLinks(body) : []), [body]);

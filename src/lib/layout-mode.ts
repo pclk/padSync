@@ -34,3 +34,18 @@ export function shouldFollowNotebook(state: {
   return state.following && state.idle && !state.composing && state.targetId !== state.currentId
     && age >= 0 && age <= 60_000;
 }
+
+export function notebookTabs(context: { desktop: boolean; book: boolean; pack: boolean; lecture: boolean; study: boolean }) {
+  if (!context.desktop) return ["chat", "study", "section", "material", "lecture"];
+  const tabs = ["chat"];
+  if (!context.book) {
+    if (context.pack) tabs.push("material");
+    if (context.lecture) tabs.push("lecture");
+    if (context.study) tabs.push("study");
+  }
+  return [...tabs, "contents"];
+}
+
+export function selectedNotebookTab(wanted: string, tabs: string[]) {
+  return tabs.includes(wanted) ? wanted : "chat";
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLayoutMode, panelWidth, shouldFollowNotebook } from "@/lib/layout-mode";
+import { notebookTabs, selectedNotebookTab, isLayoutMode, panelWidth, shouldFollowNotebook } from "@/lib/layout-mode";
 describe("layout-mode", () => {
   it("panelWidth hides the panel for drawing, splits 50/50 for half and 25/75 for chat", () => {
     expect(panelWidth("drawing", 1440)).toBe(0);
@@ -24,4 +24,21 @@ describe("following between notebooks", () => {
   it.each([{ composing: true }, { idle: false }, { following: false }, { targetId: "a" }, { now: 60101 }, { now: 0 }])(
     "stays put with %o", (change) => expect(shouldFollowNotebook({ ...state, ...change })).toBe(false),
   );
+});
+
+describe("companion tabs", () => {
+  const context = { desktop: true, book: false, pack: false, lecture: false, study: false };
+  it("offers Chat and Contents for every desktop notebook", () => {
+    expect(notebookTabs(context)).toEqual(["chat", "contents"]);
+    expect(notebookTabs({ ...context, book: true, lecture: true })).toEqual(["chat", "contents"]);
+  });
+  it("adds tabs for the current material", () => {
+    expect(notebookTabs({ ...context, pack: true, lecture: true })).toEqual(["chat", "material", "lecture", "contents"]);
+    expect(notebookTabs({ ...context, study: true })).toEqual(["chat", "study", "contents"]);
+  });
+  it("shows Chat when a tab becomes unavailable", () => {
+    expect(selectedNotebookTab("lecture", notebookTabs(context))).toBe("chat");
+    expect(selectedNotebookTab("contents", notebookTabs(context))).toBe("contents");
+  });
+  it("keeps the iPad tabs", () => expect(notebookTabs({ ...context, desktop: false })).toEqual(["chat", "study", "section", "material", "lecture"]));
 });

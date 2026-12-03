@@ -12,18 +12,22 @@ import { Icon } from "./Icons";
 // the Survey, the gaps the AI noticed, whether you're satisfied, and what you understood last
 // time. The dialogues fill it in; you can tick things off, add a question, or say you're done.
 
-export function StudyPanel({ notebookId, current, visible }: { notebookId: string; current: SectionEntity | null; visible: boolean }) {
+export function useSectionStudy(notebookId: string, current: SectionEntity | null, enabled: boolean) {
+  const concept = current?.data.html?.concept;
   const info = useLiveQuery(async () => {
-    if (!visible || !current) return null;
+    if (!enabled || !current || !concept) return null;
     const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
     const phase = nb ? phaseOf(nb, current) : null;
     const course = phase ? await courseOf(notebookId) : null;
     if (!phase || !course) return null;
-    const concept = current.data.html!.concept!;
     const row = await getStudy(course.id, concept);
     const label = course.data.course?.concepts?.find((c) => c.id === concept)?.label ?? current.data.title ?? concept;
-    return { courseId: course.id, concept, label, phase, data: row?.data ?? emptyStudy(concept) };
-  }, [visible, notebookId, current?.id, current?.data.html?.concept]);
+    return { notebookId, sectionId: current.id, courseId: course.id, concept, label, phase, data: row?.data ?? emptyStudy(concept) };
+  }, [enabled, notebookId, current?.id, current?.hlc, concept]);
+  return info?.notebookId === notebookId && info.sectionId === current?.id && info.concept === concept ? info : null;
+}
+
+export function StudyPanel({ info, visible }: { info: ReturnType<typeof useSectionStudy>; visible: boolean }) {
 
   if (!visible) return null;
   if (!info)
