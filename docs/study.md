@@ -47,6 +47,12 @@ open items. The AI writes `out/study.json` with only what changed (new questions
 of ones answered or resolved, its satisfied verdict, the summary). padSync applies that in code,
 skipping repeats; a reading is never applied twice. Judgements come from what you said, not the AI.
 
+**From the iPad app.** A prompt sent from the app about a concept section carries the same
+`study.md`: the app builds it from its own store with `studyFile` (`src/lib/study-file.ts`, through
+the bundled renderer's `padsyncStudy`). The app keeps no record itself; the Mac whose chat the app
+pinged (`chatping-`, src/lib/chat-handoff.ts) keeps the app's finished turns in that chat as if it
+had sent them, so they are recorded on the Mac.
+
 ## Where it shows
 
 - **Study** tab in the side panel: the concept on screen: phase, *I'm satisfied*, your questions

@@ -1,7 +1,8 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
-import { PAGE_WIDTH, type ReadingData, type SectionEntity } from "@/lib/types";
+import { PAGE_WIDTH, type FolderEntity, type NotebookEntity, type ReadingData, type SectionEntity, type StudyData } from "@/lib/types";
+import { studyFile } from "@/lib/study-file";
 import { companionOf, readingContext } from "@/lib/reading";
 import { DEFAULT_CONTEXT, buildBundle, type BundleInput, type ContextOptions } from "@/lib/context";
 import { readView } from "@/lib/section-span";
@@ -73,3 +74,12 @@ function padsyncBundle(input: BundleInput & { reading?: ReadingData }, scope: "s
 }
 
 Object.assign(window, { padsyncBundle });
+
+/** `study.md` for a prompt about one course concept's section (src/lib/study.ts), from the app's
+ *  own rows: the notebook, the section, its course folder and the concept's study record. Null when
+ *  the section isn't a concept's or the notebook isn't in a course. */
+function padsyncStudy(input: { notebook: NotebookEntity; section: SectionEntity; course: FolderEntity; record?: StudyData | null }) {
+  return studyFile(input.notebook, input.section, input.course, input.record ?? null);
+}
+
+Object.assign(window, { padsyncStudy });

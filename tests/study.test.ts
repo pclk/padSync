@@ -7,6 +7,8 @@ import {
   applyUpdate, collectRecords, courseStudy, dialogueMastery, getStudy, markReopened, mergeUpdate, noteTurn, officeHours,
   parseUpdate, phaseOf, recordQuiet, setSatisfied, studyContext, studyForCards, emptyStudy, QUIET_MS,
 } from "@/lib/study";
+import { studyFile } from "@/lib/study-file";
+import { adoptedTurn } from "@/lib/chat-handoff";
 import { priorities } from "@/lib/priority";
 import type { FolderEntity, NotebookEntity } from "@/lib/types";
 
@@ -62,6 +64,28 @@ describe("phases and context", () => {
     expect(f?.text).toContain("Misconception: thinks symmetric means reflexive");
     expect(f?.text).toContain("Knows the three properties by name.");
     expect(await studyContext(reference, mine.id)).toBeNull();
+  });
+
+  it("builds the same study.md from rows in hand, as the iPad app does", async () => {
+    const [c51, mine] = await sections(reference);
+    await applyUpdate(course, "C5.1", "recite", { gaps: [{ text: "thinks symmetric means reflexive" }] }, [], 1);
+    const nb = (await db.entities.get(reference)) as NotebookEntity;
+    const folder = (await db.entities.get(course)) as FolderEntity;
+    const record = (await getStudy(course, "C5.1"))!.data;
+    // Only plain data crosses into the app's renderer.
+    const plain = JSON.parse(JSON.stringify({ nb: { data: nb.data }, c51: { data: c51.data }, folder: { data: folder.data }, record }));
+    expect(studyFile(plain.nb, plain.c51, plain.folder, plain.record)).toEqual(await studyContext(reference, c51.id));
+    expect(studyFile(plain.nb, plain.c51, plain.folder, null)?.text).toContain("Read & Recite");
+    expect(studyFile(plain.nb, { data: mine.data }, plain.folder, null)).toBeNull();
+  });
+
+  it("takes a turn the iPad app pinged about, not one from before the ping", () => {
+    const at = Date.parse("2026-12-03T10:00:00Z");
+    expect(adoptedTurn({ createdAt: "2026-12-03T10:00:02Z" }, [{ at }])).toBe(true);
+    // The iPad's clock may run a little ahead of the server's.
+    expect(adoptedTurn({ createdAt: "2026-12-03T09:59:30Z" }, [{ at }])).toBe(true);
+    expect(adoptedTurn({ createdAt: "2026-12-03T09:50:00Z" }, [{ at }])).toBe(false);
+    expect(adoptedTurn({ createdAt: "2026-12-03T10:00:02Z" }, [])).toBe(false);
   });
 });
 

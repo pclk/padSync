@@ -36,7 +36,7 @@ import { onRoomFrame, roomSocketOpen } from "@/lib/sync-socket";
 import { voiceFile } from "./useVoice";
 import { useLiveQuery } from "dexie-react-hooks";
 import { deviceKind } from "@/lib/db";
-import { latestChatPing, publishChatFocus } from "@/lib/chat-handoff";
+import { CHAT_PING_EVENT, adoptedTurn, latestChatPing, publishChatFocus, type ChatPingDetail } from "@/lib/chat-handoff";
 import type { ThreadListProps } from "./ThreadList";
 import type { ContextHandle } from "./ContextPicker";
 import { noteTurn } from "@/lib/study";
@@ -107,13 +107,17 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   useEffect(() => {
     selected.current = id;
   }, [id]);
-  // A finished turn this device sent about one section goes to the study record once its
-  // conversation goes quiet (lib/study.ts; only a course concept's section is recorded).
+  // The pings this panel took per thread: the iPad app asked there, and its turns are recorded here.
+  const pinged = useRef(new Map<string, { at: number }[]>());
+  // A finished turn about one section goes to the study record once its conversation goes quiet
+  // (lib/study.ts; only a course concept's section is recorded): one this device sent, or one the
+  // iPad app sent and pinged this chat about, since the app keeps no record of its own.
   useEffect(() => {
     if (!id || !p.notebookId) return;
     for (const t of turns) {
       const one = t.context?.sectionIds.length === 1 ? t.context.sectionIds[0] : null;
-      if (t.status !== "done" || !one || localMarks(t.jobId)["client.response"] === undefined) continue;
+      if (t.status !== "done" || !one) continue;
+      if (localMarks(t.jobId)["client.response"] === undefined && !adoptedTurn(t, pinged.current.get(id) ?? [])) continue;
       noteTurn({ jobId: t.jobId, threadId: id, notebookId: p.notebookId, sectionId: one, question: t.question, output: t.output, at: Date.parse(t.finishedAt ?? t.updatedAt) || Date.now() });
     }
   }, [turns, id, p.notebookId]);
@@ -164,8 +168,11 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     seenPing.current ??= Date.now() - 60_000;
     if (!ping || ping.data.at <= seenPing.current) return;
     seenPing.current = ping.data.at;
-    if (ping.data.chatThreadId !== selected.current) select(ping.data.chatThreadId);
+    const threadId = ping.data.chatThreadId;
+    pinged.current.set(threadId, [...(pinged.current.get(threadId) ?? []), { at: ping.data.at }].slice(-20));
+    if (threadId !== selected.current) select(threadId);
     else refresh();
+    window.dispatchEvent(new CustomEvent<ChatPingDetail>(CHAT_PING_EVENT, { detail: { notebookId: ping.notebookId, threadId } }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ping]);
   useEffect(() => {

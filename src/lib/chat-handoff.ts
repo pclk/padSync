@@ -11,6 +11,22 @@ import type { Entity } from "./types";
 export const FOCUS_PREFIX = "chatfocus-";
 export const PING_PREFIX = "chatping-";
 
+/** Fired on `window` when a ping arrives, so the side panel can bring the chat into view. */
+export const CHAT_PING_EVENT = "padsync:chat-ping";
+export interface ChatPingDetail {
+  notebookId: string;
+  threadId: string;
+}
+
+/** How long before a ping its turn may have been created (clocks differ between devices). */
+export const PING_SLACK_MS = 60_000;
+
+/** Whether a turn was asked by another device that pinged this chat: created no earlier than the ping allows. */
+export function adoptedTurn(turn: { createdAt: string }, pings: { at: number }[]): boolean {
+  const created = Date.parse(turn.createdAt);
+  return Number.isFinite(created) && pings.some((p) => created >= p.at - PING_SLACK_MS);
+}
+
 export interface ChatHandoffData {
   device: string;
   deviceKind: "chat";

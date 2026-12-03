@@ -109,6 +109,22 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
         return try await task.value
     }
 
+    /// `padsyncStudy` (ios/renderer/main.tsx): `study.md` for a concept section's prompt, or null.
+    func study(input: JSONValue) async throws -> JSONValue {
+        let previous = queue
+        let task = Task { () throws -> JSONValue in
+            await previous?.value
+            let web = try await self.prepare()
+            let json = String(decoding: input.serialized(), as: UTF8.self)
+            let result = try await web.callAsyncJavaScript("return JSON.stringify(padsyncStudy(JSON.parse(input)))",
+                                                            arguments: ["input": json], contentWorld: .page)
+            guard let text = result as? String else { throw CocoaError(.coderReadCorrupt) }
+            return try JSONValue.parse(Data(text.utf8))
+        }
+        queue = Task { _ = try? await task.value }
+        return try await task.value
+    }
+
     private func renderNow(_ section: Entity, index: Int) async throws -> Rendered {
         let web = try await prepare()
         let entity = String(decoding: JSONValue.object(["id": .string(section.id), "kind": .string("section"), "hlc": .string(section.hlc), "data": section.data]).serialized(), as: UTF8.self)

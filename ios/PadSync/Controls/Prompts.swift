@@ -110,6 +110,7 @@ struct PromptSender {
         let scope: ChatPrompt.Context = prompt.context == .chat ? (selection != nil ? .selection : .section) : prompt.context
         if scope == .selection && selection == nil { throw Failure.nothingSelected }
         var (files, context) = try await bundle(scope: scope, selection: selection)
+        if let study = await studyFile(context) { files.append(study) }
         if scope != .none, let note = await handwriting(scope) { files.append(note) }
         if let audio {
             let b64 = audio.base64EncodedString()
@@ -210,6 +211,42 @@ struct PromptSender {
             "bytes": .int(b["bytes"]?.int ?? 0), "tokens": .int(tokens),
         ])
         return (b["files"]?.array ?? [], context)
+    }
+
+    /// `study.md` for a prompt about one course concept's section, as the web's chat adds it
+    /// (ContextPicker.tsx, src/lib/study-file.ts): the phase's way of talking and the concept's record,
+    /// from this store's notebook, course folder and study row. Nil for any other section.
+    private func studyFile(_ context: JSONValue) async -> JSONValue? {
+        guard let scope = context["scope"]?.string, scope == "section" || scope == "selection",
+              let ids = context["sectionIds"]?.array, ids.count == 1, let sectionId = ids.first?.string,
+              let section = sections.first(where: { $0.id == sectionId }),
+              let concept = section.data["html"]?["concept"]?.string else { return nil }
+        let notebookId = notebookId
+        let rows = try? await database.writer.read { db -> (notebook: Entity, course: Entity, record: Entity?)? in
+            guard let notebook = try Entity.fetchOne(db, key: notebookId) else { return nil }
+            // The course is the nearest folder up the tree with a `course` (courseOf in src/lib/study.ts).
+            var folderId = notebook.data["folderId"]?.string
+            var seen = Set<String>()
+            while let id = folderId, !seen.contains(id) {
+                seen.insert(id)
+                guard let folder = try Entity.fetchOne(db, key: id), !folder.deleted, folder.kind == .folder else { return nil }
+                if case .object? = folder.data["course"] {
+                    let record = try Entity.fetchOne(db, key: String("study-\(folder.id)-\(concept)".prefix(100)))
+                    return (notebook, folder, record?.deleted == false ? record : nil)
+                }
+                folderId = folder.data["folderId"]?.string
+            }
+            return nil
+        }
+        guard let rows = rows ?? nil else { return nil }
+        let input: JSONValue = .object([
+            "notebook": .object(["data": rows.notebook.data]),
+            "section": .object(["data": section.data]),
+            "course": .object(["data": rows.course.data]),
+            "record": rows.record?.data ?? .null,
+        ])
+        guard let file = try? await BlockRenderer.shared.study(input: input), file["path"]?.string == "study.md" else { return nil }
+        return file
     }
 
     /// A render cut down to a part of its section, in page units.
