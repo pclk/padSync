@@ -2,7 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { db } from "./db";
-import { applyResult, applySummary, parseResult, requestPipeline, type PipelineResult, type PipelineStep } from "./pipeline";
+import { applyResult, applySummary, parseResult, requestPipeline, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseSources, downloadSummary, parseScan, requestScan, saveScan, summary } from "./sources";
 import type { FolderEntity } from "./types";
 
@@ -26,6 +26,8 @@ export interface CourseJob {
   code: string;
   kind: CourseJobKind;
   at: number;
+  /** Number of sources queued when kind === "process", so the UI shows what was actually queued. */
+  count?: number;
 }
 
 /** Where a job is, as last polled (not kept). `waiting`: queued behind this course's other job, or the Mac's other courses. */
@@ -36,12 +38,21 @@ export interface CourseJobProgress {
   error?: string;
 }
 
+export interface NoticeLink {
+  label: string;
+  href: string;
+  /** Set when the link opens a notebook (so the native iPad app can intercept it). */
+  notebookId?: string;
+}
+
 export interface CourseNotice {
   id: number;
   message: string;
   tone: "done" | "error";
   href?: string;
   action?: string;
+  /** Multiple destinations (e.g. a week's Overview and Reference notebooks). */
+  links?: NoticeLink[];
 }
 
 const JOBS_KEY = "padsync.courseJobs";
@@ -156,7 +167,15 @@ export async function startScan(courseId: string, code: string) {
 export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}) {
   const id = await requestPipeline(folder, step, extra);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
-  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, at: Date.now() });
+  let count: number | undefined;
+  if (step === "process") {
+    const sources = await courseSources(folder.id);
+    const want = extra.only ? new Set(extra.only) : null;
+    count = sources.filter(
+      (s) => (want ? want.has(s.id) : s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed") && s.data.state !== "deleted",
+    ).length;
+  }
+  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, at: Date.now(), ...(count !== undefined ? { count } : {}) });
   return id;
 }
 
@@ -187,6 +206,13 @@ export function dismissNotice(id: number) {
   notify();
 }
 export const useCourseNotices = () => useSyncExternalStore(subscribe, () => notices, () => notices);
+/** Current notices snapshot, exported for tests. */
+export const currentNotices = (): readonly CourseNotice[] => notices;
+/** Clears active notices, exported for tests. */
+export function clearNotices() {
+  notices = [];
+  notify();
+}
 
 // ── Polling and applying ─────────────────────────────────────────────────────────────────────
 
@@ -223,6 +249,45 @@ async function once(id: string, fn: () => Promise<void>) {
 }
 
 const sourcesHref = (courseId: string, panel?: string) => `/sources?course=${encodeURIComponent(courseId)}${panel ? `&panel=${panel}` : ""}`;
+const notebookHref = (notebookId: string) => `/notebook?id=${encodeURIComponent(notebookId)}`;
+const shortPageTitle = (title: string) => title.replace(/^.*? · /, "").trim() || title;
+
+/**
+ * Builds the completion notice for a finished process/pages job: links directly to the generated
+ * week's notebook(s) when any were created or updated, falling back to Study pages otherwise.
+ */
+export function pipelineCompletionNotice(
+  job: Pick<CourseJob, "courseId" | "code" | "kind">,
+  applied: Pick<ApplySummary, "pages">,
+  problems: readonly string[],
+): Omit<CourseNotice, "id"> {
+  const label = LABELS[job.kind];
+  const message = `${job.code}: ${label.done.toLowerCase()}${problems.length ? ` (${problems.length} problem${problems.length === 1 ? "" : "s"})` : ""}`;
+  const tone = problems.length ? "error" : "done";
+  const seen = new Set<string>();
+  const uniquePages = applied.pages.filter((p) => {
+    if (seen.has(p.notebookId)) return false;
+    seen.add(p.notebookId);
+    return true;
+  });
+  if (!uniquePages.length) {
+    return { tone, message, href: sourcesHref(job.courseId, "pages"), action: problems.length ? "See why" : "Open" };
+  }
+  const links: NoticeLink[] = uniquePages.slice(0, 3).map((p) => ({
+    label: shortPageTitle(p.title),
+    href: notebookHref(p.notebookId),
+    notebookId: p.notebookId,
+  }));
+  if (problems.length) links.push({ label: "See why", href: sourcesHref(job.courseId, "pages") });
+  else if (uniquePages.length > 3) links.push({ label: "Study pages", href: sourcesHref(job.courseId, "pages") });
+  return {
+    tone,
+    message,
+    href: links[0].href,
+    action: links[0].label,
+    links,
+  };
+}
 
 async function finish(job: CourseJob, done: ServerJob) {
   const keys = courseKeys(job.courseId);
@@ -264,7 +329,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   const names = new Map((await courseSources(job.courseId)).map((s) => [s.id, s.data.name]));
   const problems = [...result.failed.map((f) => `${names.get(f.id) ?? f.id}: ${f.error}`), ...result.warnings];
   if (problems.length) writeValue(keys.notes, problems.slice(0, 6).join("\n"));
-  showNotice({ tone: problems.length ? "error" : "done", message: `${job.code}: ${label.done.toLowerCase()}${problems.length ? ` (${problems.length} problem${problems.length === 1 ? "" : "s"})` : ""}`, href: sourcesHref(job.courseId, "pages"), action: "Open" });
+  showNotice(pipelineCompletionNotice(job, applied, problems));
 }
 
 /** One look at every job in flight, applying those that finished. Exported for tests; the loop calls it. */

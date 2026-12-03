@@ -56,3 +56,21 @@ export function visiblePanes({ wide, hasCourse, leftOpen, rightOpen, narrowPane 
   if (!hasCourse) return { showLeft: narrowPane === "files", showRight: false };
   return { showLeft: narrowPane === "files", showRight: narrowPane === "panel" };
 }
+
+/** Button label for the Process action: shows the exact queued count while a process job is in flight. */
+export function processButtonLabel({
+  todoCount,
+  pickedCount,
+  job,
+}: {
+  todoCount: number;
+  pickedCount: number;
+  job?: { kind: string; count?: number };
+}): string {
+  if (job?.kind === "process" && job.count !== undefined) {
+    return `Process ${job.count} source${job.count === 1 ? "" : "s"}`;
+  }
+  if (pickedCount > 0) return `Process ${pickedCount} ticked`;
+  if (todoCount > 0) return `Process ${todoCount} source${todoCount === 1 ? "" : "s"}`;
+  return "Process sources";
+}
