@@ -27,6 +27,9 @@ final class AppModel {
             if openNotebook == nil {
                 handwriting?.update()
                 publishRecent()
+            } else if let id = openNotebook?.id, !isPhone {
+                // What "resume" reopens: the notebook last open on this iPad, not on any device.
+                try? database.writer.write { try AppDatabase.setMeta($0, AppDatabase.lastOpenKey, .string(id)) }
             }
             sync.active = openNotebook != nil
             if openNotebook != nil { sync.wake(reason: "notebook opened") }
@@ -47,6 +50,9 @@ final class AppModel {
     @ObservationIgnored private var backgroundedAt: Date?
     @ObservationIgnored private let cookieWatcher = CookieWatcher()
     @ObservationIgnored private var handwriting: HandwritingIndex?
+    /// When a widget link, a notification or the Share inbox last chose what to show: resuming
+    /// started before then gives way to it.
+    @ObservationIgnored private var routedAt = Date.distantPast
 
     init() {
         do {
@@ -75,7 +81,7 @@ final class AppModel {
         // Unit tests run inside the app: keep them on the web screens.
         if openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             // The iPad goes back to the page you were writing on; the phone starts at the library.
-            if !isPhone { openLatestNotebook(since: .now) }
+            if !isPhone { resumeNotebook(since: .now) }
             Task { await SigningExpiry.schedule() }
             notifications.onOpen = { [weak self] path in self?.openWeb(path) }
             UNUserNotificationCenter.current().delegate = notifications
@@ -97,6 +103,7 @@ final class AppModel {
 
     /// Shows a page of the web app (a path such as /cards?notebook=…), closing the notebook.
     func openWeb(_ path: String) {
+        routedAt = .now
         openNotebook = nil
         webRoute = WebRoute(path: path)
     }
@@ -104,8 +111,29 @@ final class AppModel {
     /// How long the app must have been away before coming back reopens the latest notebook.
     static let reopenAfter: TimeInterval = 10 * 60
 
-    /// Opens the notebook edited last on any device. It waits briefly for the first pull, so
-    /// writing on the Mac a minute ago counts, then decides from whatever the store has.
+    /// A notebook chosen by a link (the widget's).
+    func open(notebook id: String) {
+        routedAt = .now
+        openNotebook = NotebookRoute(id: id)
+    }
+
+    /// Reopens the notebook last open on this iPad, at the place it was left (its saved position).
+    /// Before anything was opened here, the notebook edited last on any device: it waits briefly
+    /// for the first pull then, so writing on the Mac a minute ago counts.
+    private func resumeNotebook(since requested: Date) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let id = try? await self.database.writer.read({ try AppDatabase.lastOpenNotebookId($0) }) {
+                guard self.openNotebook == nil, self.routedAt < requested, !self.checkInbox() else { return }
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { self.openNotebook = NotebookRoute(id: id) }
+                return
+            }
+            self.openLatestNotebook(since: requested)
+        }
+    }
+
     private func openLatestNotebook(since requested: Date) {
         Task { @MainActor [weak self] in
             let deadline = Date.now.addingTimeInterval(1.5)
@@ -113,7 +141,7 @@ final class AppModel {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             self?.publishRecent()
-            guard let self, self.openNotebook == nil, !self.checkInbox(),
+            guard let self, self.openNotebook == nil, self.routedAt < requested, !self.checkInbox(),
                   let id = try? await self.database.writer.read({ try AppDatabase.latestNotebookId($0) }) else { return }
             var instant = Transaction()
             instant.disablesAnimations = true
@@ -163,7 +191,7 @@ final class AppModel {
             if checkInbox() {
                 // Shared PDFs: the library imports them.
             } else if !isPhone, let away = backgroundedAt, Date.now.timeIntervalSince(away) >= Self.reopenAfter, openNotebook == nil {
-                openLatestNotebook(since: .now)
+                resumeNotebook(since: .now)
             }
             backgroundedAt = nil
             handwriting?.update()
@@ -251,7 +279,7 @@ struct RootView: View {
             }
             // The widget's padsync://notebook/<id> links.
             .onOpenURL { url in
-                if let id = RecentNotebook.id(from: url) { model.openNotebook = NotebookRoute(id: id) }
+                if let id = RecentNotebook.id(from: url) { model.open(notebook: id) }
             }
     }
 }

@@ -41,6 +41,16 @@ extension AppDatabase {
         try recentNotebooks(db, limit: 1).first?.id
     }
 
+    /// The meta key holding the notebook last open on this device (AppModel.openNotebook).
+    static let lastOpenKey = "lastOpen"
+
+    /// The notebook last open on this device, if it still exists here.
+    static func lastOpenNotebookId(_ db: Database) throws -> String? {
+        guard let id = try meta(db, lastOpenKey)?.string,
+              let row = try Entity.filter(key: id).fetchOne(db), row.kind == .notebook, !row.deleted else { return nil }
+        return id
+    }
+
     /// Live notebooks by when they were last edited, newest first.
     static func recentNotebooks(_ db: Database, limit: Int) throws -> [(id: String, title: String, edited: Date)] {
         try Row.fetchAll(db, sql: """
