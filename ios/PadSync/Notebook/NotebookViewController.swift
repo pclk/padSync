@@ -1789,11 +1789,13 @@ extension NotebookViewController {
                                   handwriting: { [weak self] scope in await self?.handwritingNote(scope) },
                                   span: settings.settings.sectionSpan, view: screenView(), reading: notebookReading())
         note("Sending: \(p.label)…", seconds: 30)
+        // Where the reply will be: the Mac's panel if it has this notebook's chat open.
+        let macOpen = macChatOpen()
         Task {
             do {
-                let done = try await sender.send(p, text: text, selection: selection, audio: audio)
+                _ = try await sender.send(p, text: text, selection: selection, audio: audio)
                 context.sync.requestSync(reason: "chat")
-                note(done, seconds: 1.5)
+                note(MacChat.receipt(p.label, macOpen: macOpen), seconds: macOpen ? 2.5 : 4)
             } catch {
                 note(error.localizedDescription, seconds: 3)
             }
@@ -2160,6 +2162,15 @@ extension NotebookViewController {
         dialogue = (on, phase)
         overlay.setDialogue(on: on, phase: phase)
         subtitles.show(on: on, status: status.map { (phase: phase, caption: $0.data["caption"]?.string ?? "") })
+    }
+
+    /// Whether a computer has this notebook's chat open now (MacChat).
+    func macChatOpen() -> Bool {
+        let id = context.notebookId
+        let rows = (try? context.database.writer.read { db in
+            try Entity.filter(sql: "notebookId = ? AND kind = 'presence' AND deleted = 0 AND id LIKE 'chatfocus-%'", arguments: [id]).fetchAll(db)
+        }) ?? []
+        return MacChat.openFocus(rows, notebookId: id, device: context.database.device) != nil
     }
 
     /// The circle: turn dialogue on, cut the AI off while it speaks, or turn it off (pressDialogue).
