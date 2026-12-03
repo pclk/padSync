@@ -1,0 +1,97 @@
+// What only shows with two signed-in devices syncing: the Mac following the iPad, its side panel
+// keeping up, and settings that must stick. Run against a local Worker (README.md):
+//   node scripts/two-device/check.mjs
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { BASE, devices, importFile, sectionOnScreen, until, wait } from "./devices.mjs";
+
+const work = mkdtempSync(path.join(os.tmpdir(), "padsync-check-"));
+const shots = process.env.SHOTS ?? path.join(work, "shots");
+mkdirSync(shots, { recursive: true });
+const failures = [];
+const check = (ok, what, detail = "") => {
+  console.log(`${ok ? "✓" : "✗"} ${what}${detail ? ` (${detail})` : ""}`);
+  if (!ok) failures.push(what);
+};
+
+// A study page long enough to scroll at the Mac's zoom, with a lecture link on its second section only.
+function studyPage() {
+  const body = Array.from({ length: 12 }, (_, i) => {
+    const paras = Array.from({ length: 5 }, (_, j) => `<p>Paragraph ${j + 1}. ${"Lorem ipsum dolor sit amet. ".repeat(12)}</p>`).join("");
+    const clip = i === 1 ? `<blockquote data-watch="/watch/test/l01?t=60">Lecture 1, 1:00 · watch on the Mac</blockquote>` : "";
+    return `<section data-concept="T${i + 1}" data-title="Topic ${i + 1}"><h2>Topic ${i + 1}</h2>${paras}${clip}</section>`;
+  }).join("");
+  const file = path.join(work, "study.html");
+  writeFileSync(file, `<!doctype html><html><head><title>Two-device check</title><meta name="padsync-doc" content="check/study"></head><body>${body}</body></html>`);
+  return file;
+}
+
+// The smallest EPUB the importer takes (src/lib/epub.ts): two chapters.
+function book() {
+  const dir = path.join(work, "book");
+  const put = (p, s) => (mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }), writeFileSync(path.join(dir, p), s));
+  put("mimetype", "application/epub+zip");
+  put("META-INF/container.xml", `<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
+  put("OEBPS/content.opf", `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">check</dc:identifier><dc:title>Check Book</dc:title><dc:creator>Tester</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>`);
+  put("OEBPS/nav.xhtml", `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li><li><a href="c2.xhtml">Two</a></li></ol></nav></body></html>`);
+  for (const n of [1, 2]) put(`OEBPS/c${n}.xhtml`, `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><h1>Chapter ${n}</h1>${"<p>Some prose to read.</p>".repeat(20)}</body></html>`);
+  const file = path.join(work, "book.epub");
+  execFileSync("zip", ["-X0q", file, "mimetype"], { cwd: dir });
+  execFileSync("zip", ["-Xrq", file, "META-INF", "OEBPS"], { cwd: dir });
+  return file;
+}
+
+const { mac, ipad, close } = await devices();
+const tabs = () => mac.page.$$eval("[role=tab]", (els) => els.map((e) => e.textContent.trim().toLowerCase()));
+const ipadTo = (i) => ipad.page.evaluate((i) => document.querySelectorAll("[data-section-id]")[i].scrollIntoView(), i);
+try {
+  const id = await importFile(mac.page, studyPage());
+  await ipad.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });
+  await mac.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });
+  await until(() => ipad.page.$("[data-section-id]"), 20_000);
+  // Opening the notebook counts as using the Mac, which holds following for "Follow after" (15 s).
+  await wait(16_000);
+
+  // 1. The Mac's page follows the iPad while you use the Mac's side panel.
+  for (const target of [5, 9, 3]) {
+    await mac.page.getByRole("tab", { name: /contents/i }).click();
+    await mac.page.getByRole("tab", { name: /chat/i }).click();
+    await ipadTo(target);
+    const got = await until(async () => (await sectionOnScreen(mac.page)) === target, 6_000);
+    check(!!got, `Mac page follows the iPad to section ${target} while the side panel is used`, got ? `${got.ms} ms` : `stayed on ${await sectionOnScreen(mac.page)}`);
+  }
+
+  // 2. A click on the Mac's page pauses its page, but the side panel keeps following the iPad.
+  await mac.page.mouse.click(400, 500);
+  const paused = await sectionOnScreen(mac.page);
+  await ipadTo(1);
+  const lecture = await until(async () => (await tabs()).includes("lecture"), 6_000);
+  check(!!lecture, "side panel shows the iPad's page (Lecture tab for its lecture link) while the Mac's page is paused", lecture ? `${lecture.ms} ms` : String(await tabs()));
+  check((await sectionOnScreen(mac.page)) === paused, "a click on the Mac's page pauses its page");
+  if (lecture) await mac.page.getByRole("tab", { name: /lecture/i }).click();
+  await mac.page.screenshot({ path: path.join(shots, "lecture.png") });
+
+  // 3. The Lecture tab (and its player) stays when the iPad moves to a page without links.
+  await ipadTo(6);
+  await wait(4_000);
+  check((await tabs()).includes("lecture"), "Lecture tab stays when the iPad moves on", String(await tabs()));
+
+  // 4. The reading companion switch turns off and stays off past the reading dwell (8 s).
+  const bookId = await importFile(mac.page, book());
+  await ipad.page.goto(`${BASE}/notebook?id=${bookId}`, { waitUntil: "load" });
+  const sw = mac.page.getByRole("switch", { name: "Reading companion" });
+  await sw.waitFor({ timeout: 15_000 });
+  await sw.click();
+  await wait(10_000);
+  check(!(await sw.isChecked()), "reading companion switch turns off and stays off");
+  await mac.page.screenshot({ path: path.join(shots, "book.png") });
+} finally {
+  await close();
+}
+console.log(`\nScreenshots: ${shots}`);
+if (failures.length) {
+  console.log(`${failures.length} failed`);
+  process.exit(1);
+}

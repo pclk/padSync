@@ -8,7 +8,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json",
-    "test:pencil": "vitest run tests/pencil-fixtures.test.ts tests/pencil-regression.test.ts tests/pencil-replay.test.ts"
+    "test:pencil": "vitest run tests/pencil-fixtures.test.ts tests/pencil-regression.test.ts tests/pencil-replay.test.ts",
+    "check:devices": "node scripts/two-device/check.mjs"
   },
   "dependencies": {
     "dexie": "^4.4.7",
@@ -39,6 +40,7 @@
     "eslint-config-next": "16.4.6",
     "fake-indexeddb": "^6.2.8",
     "jsdom": "^31.0.1",
+    "playwright-core": "1.57.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.0"
