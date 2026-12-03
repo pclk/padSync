@@ -57,7 +57,10 @@ each new, changed or failed file the Mac:
    one, and its caption on that page) (whitespace, typographic quotes and
    hyphens aside). A quote that isn't there, or that names no concept from the tree, is dropped
    and counted. The page number (or a clip's time) is where the quote was found, not what the AI
-   said;
+   said. A problem's **solution** must also be its own, not just somewhere in the file: it's looked
+   for after the problem; one printed under a later question (worked solutions) is that question's;
+   two problems can't share one; and an answer key runs in the questions' order, so a swapped pair
+   loses both. The problem is kept without its solution, and the reason is listed;
 5. makes the **pictures**: each figure is cropped from its page (the bounding box of the page's
    drawings and pictures; a slide whole) at most 900 px wide, and each lecture clip gets a **key
    frame** from the recording, 640 px wide. They're small JPEGs in `.padsync/figures/`, put in the

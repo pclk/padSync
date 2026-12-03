@@ -565,6 +565,7 @@ export async function resetCursor() {
 /** One edit signal for each notebook represented in an applied pull batch, including tombstones. */
 export function emitRemoteActivity(applied: Omit<Entity, "dirty">[], ownDevice = deviceId(), at = Date.now()) {
   const notebooks = new Map<string, Set<ActivityKind>>();
+  const erased = new Map<string, string[]>();
   for (const e of applied) {
     const wall = Number(e.hlc.split("-")[0]);
     if (!Number.isFinite(wall) || wall < at - 120_000 || wall > at || hlcDevice(e.hlc) === ownDevice) continue;
@@ -572,8 +573,9 @@ export function emitRemoteActivity(applied: Omit<Entity, "dirty">[], ownDevice =
     if (!kind) continue;
     const kinds = notebooks.get(e.notebookId) ?? new Set<ActivityKind>();
     kinds.add(kind); notebooks.set(e.notebookId, kinds);
+    if (e.kind === 'stroke' && e.deleted) erased.set(e.notebookId, [...(erased.get(e.notebookId) ?? []), e.id]);
   }
-  for (const [notebookId, kinds] of notebooks) emitActivity({notebookId, source:'remote', kinds:[...kinds], at});
+  for (const [notebookId, kinds] of notebooks) emitActivity({notebookId, source:'remote', kinds:[...kinds], at, ...(erased.has(notebookId) ? { erased: erased.get(notebookId) } : {})});
 }
 
 /** The leading rows whose JSON fits in `max` bytes; always at least the first. */

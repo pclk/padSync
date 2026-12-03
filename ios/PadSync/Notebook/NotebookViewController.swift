@@ -152,7 +152,12 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         // Pencil never scrolls; fingers scroll and pinch, and their taps and holds are gestures.
         scrollView.panGestureRecognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber]
         context.tool = settings.settings.tool
-        context.sync.isInking = { [weak context] in !(context?.inking.isEmpty ?? true) }
+        // A stroke being written holds sync back (at most 3 s), so its send doesn't land mid-stroke.
+        // Erasing doesn't: each erased stroke goes at once, as the "Erase and move" delay says.
+        context.sync.isInking = { [weak context] in
+            guard let context else { return false }
+            return !context.inking.isEmpty && context.tool.kind != .eraser
+        }
         context.onSelectionDrag = { [weak self] v, d, state in self?.dragSelection(v, by: d, state: state) }
         context.onSelectionResize = { [weak self] v, h, d, state in self?.resizeSelection(v, h, by: d, state: state) }
         setUpControls()

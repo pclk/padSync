@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeToken, tokenLogin } from "../worker/src/auth";
 import { LIVE_PASS_HEADER, createLivePass, livePassDevice, resetPricesForTests } from "../worker/src/api/bridge";
-import type { CatalogAccount } from "../src/lib/chat-types";
+import type { AccountUsage, CatalogAccount } from "../src/lib/chat-types";
 import { testRoom, type TestRoom } from "./helpers/room";
 import { bridgeToken, call } from "./helpers/room-api";
 
@@ -82,6 +82,35 @@ describe("catalog", () => {
     const mac = await bridgeToken(t);
     expect((await call(t, "POST", "/api/bridge/catalog", { accounts: [{ ...accounts[0], id: "../x" }] }, { bearer: mac.token })).status).toBe(400);
     expect((await t.fetch("/api/bridge/catalog", { method: "POST", body: JSON.stringify({ accounts }) })).status).toBe(401);
+  });
+});
+
+describe("usage", () => {
+  const reading = (account: string, at: number, used: number): AccountUsage => ({
+    account, agent: account.startsWith("codex") ? "codex" : "claude", at,
+    windows: [{ id: "five_hour", label: "5 hours", usedPercent: used, windowMins: 300, resetsAt: at + 3_600_000 }],
+  });
+
+  it("keeps the newest reading of each login and serves them to signed-in users", async () => {
+    expect((await call(t, "GET", "/api/chat/usage")).body).toEqual({ accounts: [] });
+    const mac = await bridgeToken(t);
+    const now = Date.now();
+    await call(t, "POST", "/api/bridge/usage", { accounts: [reading("claude", now, 40), reading("codex_work", now, 10)] }, { bearer: mac.token });
+    // An older reading of the same login (another Mac, or one sent late) doesn't replace it.
+    await call(t, "POST", "/api/bridge/usage", { accounts: [reading("claude", now - 60_000, 90)] }, { bearer: mac.token });
+    const res = await call(t, "GET", "/api/chat/usage");
+    expect(res.body.accounts.map((u: AccountUsage) => [u.account, u.windows[0].usedPercent])).toEqual([["claude", 40], ["codex_work", 10]]);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect((await t.fetch("/api/chat/usage")).status).toBe(401);
+    await call(t, "DELETE", `/api/tokens/${mac.id}`);
+    expect((await call(t, "GET", "/api/chat/usage")).body.accounts).toEqual([]);
+  });
+
+  it("rejects bad readings and unauthenticated bridges", async () => {
+    const mac = await bridgeToken(t);
+    expect((await call(t, "POST", "/api/bridge/usage", { accounts: [{ ...reading("claude", Date.now(), 10), agent: "antigravity" }] }, { bearer: mac.token })).status).toBe(400);
+    expect((await call(t, "POST", "/api/bridge/usage", { accounts: [{ ...reading("claude", Date.now(), 10), windows: [{ id: "x", label: "x", usedPercent: 140 }] }] }, { bearer: mac.token })).status).toBe(400);
+    expect((await t.fetch("/api/bridge/usage", { method: "POST", body: JSON.stringify({ accounts: [] }) })).status).toBe(401);
   });
 });
 

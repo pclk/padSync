@@ -1,5 +1,6 @@
 import type {
   CatalogResponse,
+  UsageResponse,
   NewThread,
   NewTurn,
   ThreadPatch,
@@ -85,6 +86,8 @@ export const forkThread = (id: string, uptoTurn: number, title?: string) =>
   });
 export const getCatalog = () => call<CatalogResponse>("/api/chat/catalog");
 export const getPricing = () => call<PricingResponse>("/api/chat/pricing");
+/** How much of each Claude and Codex login's plan is used (bridge/usage.ts). */
+export const getUsage = () => call<UsageResponse>("/api/chat/usage");
 /** Preferences synced to every device of the signed-in user (worker/src/api/account.ts). */
 export const getPrefs = () => call<{ prefs: Record<string, unknown>; updatedAt: Record<string, string> }>("/api/prefs");
 export const putPref = (key: string, value: unknown) =>

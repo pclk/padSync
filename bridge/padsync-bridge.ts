@@ -61,6 +61,7 @@ import { exportRecording, probeDuration } from "./lectern-export.ts";
 import { report, runChecks } from "./doctor.ts";
 import { watchRoom, type LiveStatus } from "./room.ts";
 import { STEADY_MS, watchWake } from "./wake.ts";
+import { claudeRateLimit, probeClaude, readCodexLimits, UsageTracker } from "./usage.ts";
 
 const VERSION = "0.6.0";
 const POLL_MS = 3000;
@@ -173,6 +174,62 @@ let claudeThinking = false;
 
 /** The latest discovered catalog; handleJob maps a job's account to its local profile with it. */
 let catalog: Catalog = { accounts: [], homes: {} };
+
+/** Each Claude and Codex login's plan usage (bridge/usage.ts); set up in run(). */
+let usage: UsageTracker | null = null;
+/** When a job last started here: usage readings are refreshed often only while padSync is in use. */
+let lastActivity = 0;
+/** A Codex login's reading is renewed at most this often, a Claude probe at most every usageProbeMins. */
+const CODEX_USAGE_MS = 5 * 60_000;
+const IDLE_USAGE_MS = 30 * 60_000;
+const ACTIVE_MS = 3 * 3_600_000;
+
+/** Records a Claude login's rate limits from its run's stream. */
+const usageTap = (agent: Agent, account: string | undefined) =>
+  agent === "claude" ? (line: string) => usage?.record(claudeRateLimit(line, account ?? "claude")) : undefined;
+
+/** A Codex login's limits, read from its app server (free), unless read in the last `maxAgeMs`. */
+async function refreshCodexUsage(cfg: BridgeConfig, account: string | undefined, maxAgeMs = 0) {
+  if (!usage || !account || !Object.hasOwn(catalog.homes, account)) return;
+  const before = usage.get(account);
+  if (before && Date.now() - before.at < maxAgeMs) return;
+  usage.record(await readCodexLimits({ bin: cfg.codexBin, home: catalog.homes[account], account, env: agentEnv() as NodeJS.ProcessEnv }));
+}
+
+/** Every login's reading, renewed when old: Codex's are free; Claude's need a probe run, so only while padSync is in use. */
+let refreshingUsage: Promise<void> | null = null;
+function refreshUsage(cfg: BridgeConfig) {
+  refreshingUsage ??= renewUsage(cfg).finally(() => (refreshingUsage = null));
+  return refreshingUsage;
+}
+
+async function renewUsage(cfg: BridgeConfig) {
+  if (!usage) return;
+  const active = Date.now() - lastActivity < ACTIVE_MS;
+  for (const a of catalog.accounts) {
+    if (a.agent === "codex") await refreshCodexUsage(cfg, a.id, active ? CODEX_USAGE_MS : IDLE_USAGE_MS).catch(() => {});
+  }
+  const probeMs = Math.max(0, cfg.usageProbeMins ?? 60) * 60_000;
+  if (!probeMs || !active) return;
+  for (const a of catalog.accounts) {
+    if (a.agent !== "claude") continue;
+    const before = usage.get(a.id);
+    if (before && Date.now() - before.at < probeMs) continue;
+    const env = agentEnv() as NodeJS.ProcessEnv;
+    if (a.id === "claude_work") {
+      if (!catalog.claudeWorkHome) continue;
+      env.CLAUDE_CONFIG_DIR = catalog.claudeWorkHome;
+    }
+    const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
+    try {
+      const got = await probeClaude({ bin: cfg.claudeBin, account: a.id, env, cwd: dir });
+      if (got) usage.record(got);
+      else log(`usage: no reading from ${a.id}'s probe`);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+}
 
 /** Transcribes voice messages; null when they are turned off or uv is missing. */
 let speech: Speech | null = null;
@@ -291,6 +348,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
   shutdown.signal.addEventListener("abort", onShutdown);
   const progress = progressReporter(api, job.id, abort);
   log(`job ${job.id} (pipeline, ${job.agent}): ${job.question.slice(0, 80)}`);
+  lastActivity = Date.now();
   try {
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
@@ -306,7 +364,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), cleanText(text), { mode: 0o600 });
         await mkdir(join(dir, "out"));
         const command = agentCommand(job.agent, cfg, false, { ...o, allowEdits: true, allowCode: false, webSearch: false });
-        const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env: profile.env as NodeJS.ProcessEnv });
+        const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env: profile.env as NodeJS.ProcessEnv, onLine: usageTap(job.agent, o.account) });
         if (r.status === "cancelled") throw new Error("cancelled");
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
         const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
@@ -351,6 +409,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     await api.update(job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify(result) }] });
     log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
+    if (job.agent === "codex") void refreshCodexUsage(cfg, o.account).catch(() => {});
   } catch (e) {
     progress.stop();
     if (abort.signal.aborted) {
@@ -382,6 +441,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   const o = cleanOptions(job.agent, job.options);
   const how = [o.model, o.effort && `effort ${o.effort}`, o.webSearch && "web search", o.allowEdits && "edits", o.allowCode && "code", (job.files?.length || job.uploads?.length) && `${(job.files?.length ?? 0) + (job.uploads?.length ?? 0)} files`].filter(Boolean).join(", ");
   log(`job ${job.id} (${job.agent}${how ? `: ${how}` : ""}): ${job.question.slice(0, 80)}`);
+  lastActivity = Date.now();
   const profile = profileEnv(job.agent, o);
   if ("error" in profile) {
     await update({ status: "error", error: profile.error }).catch(() => {});
@@ -513,6 +573,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         onFirstLine: () => mark("agent_first_event"),
         signal: abort.signal,
         env: env as NodeJS.ProcessEnv,
+        onLine: usageTap(job.agent, o.account),
         });
       };
       const result = job.kind === 'chat'
@@ -553,6 +614,8 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       });
     }
     log(`job ${job.id} ${result.status}${result.error ? `: ${result.error}` : ""}`);
+    // What the turn used; Claude's came with its stream.
+    if (job.agent === "codex") void refreshCodexUsage(cfg, o.account).catch(() => {});
   } catch (e) {
     clearInterval(ticker);
     await flushing;
@@ -629,6 +692,7 @@ async function run() {
   if (agents.includes("claude")) log(claudeThinking ? "claude: thinking summaries on" : "claude: this version can't show thinking (no --thinking-display)");
   const api = new BridgeApi(cfg);
   const info = { hostname: hostname(), version: VERSION };
+  usage = new UsageTracker({ send: (all) => api.usage(all), log });
   // Load the speech model now, so the first voice message is as quick as the rest.
   const speechCfg = cfg.speech === false ? null : (cfg.speech ?? {});
   const uv = speechCfg && uvVersion(speechCfg.uvBin);
@@ -691,6 +755,9 @@ async function run() {
   const refreshCatalog = async () => {
     catalogAt = Date.now();
     catalog = await discoverCatalog({ agents, codexHomes: cfg.codexHomes, antigravityHomes: cfg.antigravityHomes, antigravityBin: cfg.antigravityBin }).catch(() => catalog);
+    usage?.keep(new Set(catalog.accounts.map((a) => a.id)));
+    // Beside the claim loop: a probe run takes a few seconds.
+    void refreshUsage(cfg).catch((e: Error) => log(`usage: ${e.message}`));
     const body = JSON.stringify(catalog.accounts);
     if (body === sentCatalog) return;
     sentCatalog = body;

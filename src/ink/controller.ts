@@ -169,6 +169,7 @@ export class InkController implements LiveInkView {
   private pending = new Map<string, Pending>();
   /** Other devices' strokes still being drawn (src/lib/live-ink.ts), by stroke id. */
   private remote = new Map<string, { sectionId: string; data: StrokeData; path: Path2D; until: number }>();
+  private erasedRemote = new Map<string, number>();
   private remoteTick: ReturnType<typeof setTimeout> | null = null;
   private frame = 0;
   // The overlay is a full-window bitmap (22-29 MB); it only has one while something is on it.
@@ -267,6 +268,24 @@ export class InkController implements LiveInkView {
   }
 
   /** Called by tiles after they paint, so the overlay copy of a just-committed stroke can go. */
+  /** Other devices' strokes drawn here as live copies, by id (the debug probe). */
+  remoteIds(): string[] {
+    return [...this.remote.keys()];
+  }
+
+  /** Strokes another device erased, so a live copy waiting for one of them goes now instead of
+   *  after REMOTE_KEPT_MS. Remembered a while: the copy may be handed over after the erase arrives. */
+  dropRemote(ids: Iterable<string>) {
+    const now = performance.now();
+    for (const [id, at] of this.erasedRemote) if (now - at > REMOTE_KEPT_MS) this.erasedRemote.delete(id);
+    let changed = false;
+    for (const id of ids) {
+      this.erasedRemote.set(id, now);
+      changed = this.remote.delete(id) || changed;
+    }
+    if (changed) this.requestFrame();
+  }
+
   ackPainted(ids: Iterable<string>) {
     let changed = false;
     for (const id of ids) changed = this.pending.delete(id) || this.remote.delete(id) || changed;
@@ -274,6 +293,8 @@ export class InkController implements LiveInkView {
   }
 
   showRemote(id: string, sectionId: string, data: StrokeData) {
+    // Erased on its device while its copy was still playing here (live-ink.ts runs a little behind).
+    if (this.erasedRemote.has(id)) return;
     this.remote.set(id, { sectionId, data, path: strokePath(data), until: Infinity });
     this.requestFrame();
   }
@@ -283,7 +304,7 @@ export class InkController implements LiveInkView {
     this.remote.delete(id);
     // Kept: the copy stays, under the saved stroke's id, until that paints, unless it already has.
     const painted = next !== undefined && !!this.sectionById(r?.sectionId ?? "")?.strokes().some((s) => s.id === next);
-    if (r && next !== undefined && !painted) this.remote.set(next, { ...r, until: performance.now() + REMOTE_KEPT_MS });
+    if (r && next !== undefined && !painted && !this.erasedRemote.has(next)) this.remote.set(next, { ...r, until: performance.now() + REMOTE_KEPT_MS });
     this.requestFrame();
   }
 
@@ -308,7 +329,9 @@ export class InkController implements LiveInkView {
 
   private setGesture(g: Gesture | null) {
     this.gesture = g;
-    setInking(g !== null);
+    // A stroke being written holds sync back (sync.ts), so its send doesn't compete with the pen.
+    // Erasing doesn't: each erased stroke is saved as the eraser passes, and goes at once.
+    setInking(g !== null && g.type !== "erase");
   }
 
   down(e: InkPointer, sec: SectionHandle) {

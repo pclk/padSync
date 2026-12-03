@@ -294,3 +294,6 @@ export function formatSyncTrace() {
 export function formatSyncDebugReport(header: string[], now = Date.now()) {
   return [...formatSyncSummary(header, now), ...formatSyncTrace()].join('\n');
 }
+
+// Read-only, for checks that drive the app from outside (scripts/two-device).
+if (typeof window !== "undefined") Object.assign(window, { padsyncProbes: readDebugProbes });

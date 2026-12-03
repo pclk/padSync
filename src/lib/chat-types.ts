@@ -44,6 +44,33 @@ export interface CatalogAccount {
   models: CatalogModel[];
 }
 
+/** One window of a login's plan (bridge/usage.ts): how much of it is used and when it starts over. */
+export interface UsageWindow {
+  /** "five_hour", "seven_day", … or for Codex the window's length ("300m"). */
+  id: string;
+  label: string;
+  /** 0–100. */
+  usedPercent: number;
+  windowMins?: number;
+  /** Unix ms. */
+  resetsAt?: number;
+}
+
+/** How much of a Claude or Codex login's plan is used. Antigravity shows none. */
+export interface AccountUsage {
+  account: string;
+  agent: "claude" | "codex";
+  /** When the Mac took the reading (Unix ms). */
+  at: number;
+  windows: UsageWindow[];
+  limited?: boolean;
+  plan?: string;
+}
+
+export interface UsageResponse {
+  accounts: AccountUsage[];
+}
+
 export interface CatalogResponse {
   /** null until a bridge has sent one (older bridges never do). */
   accounts: CatalogAccount[] | null;

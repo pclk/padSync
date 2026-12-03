@@ -36,6 +36,8 @@ it("Remote edits ignore own device and presence, group once per notebook includi
     source: "remote",
     kinds: ["stroke", "text", "section"],
     at: 42,
+    // An erased stroke is named, so a live copy waiting for it can go (InkController.dropRemote).
+    erased: ["id"],
   });
   expect(events[1].notebookId).toBe("b");
 });

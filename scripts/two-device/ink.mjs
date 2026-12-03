@@ -1,0 +1,111 @@
+// Strokes between devices: the iPad draws a stroke and erases it; the Mac must show it as a real
+// stroke (not a floating live copy) soon after it's drawn, and lose it soon after it's erased.
+// Run against the local Worker (README.md): node scripts/two-device/ink.mjs
+import { mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { BASE, devices, importFile, sessionToken, until, wait } from "./devices.mjs";
+
+const failures = [];
+const check = (ok, what, detail = "") => {
+  console.log(`${ok ? "✓" : "✗"} ${what}${detail ? ` (${detail})` : ""}`);
+  if (!ok) failures.push(what);
+};
+// Fast preset by default: live ink at 30 fps, saved at once, erasing at once.
+const res = await fetch(`${BASE}/api/sync-config`, {
+  method: "PUT",
+  headers: { "content-type": "application/json", cookie: `padsync_session=${sessionToken()}` },
+  body: JSON.stringify({ liveInkMs: Number(process.env.LIVE_INK_MS ?? 33), debounceMs: 50, editSyncMs: 0, followMs: 33 }),
+});
+if (!res.ok) throw new Error(`Couldn't set the sync config: ${res.status}`);
+
+const work = mkdtempSync(path.join(os.tmpdir(), "padsync-ink-"));
+const file = path.join(work, "ink.html");
+writeFileSync(file, `<!doctype html><html><head><title>Ink check</title><meta name="padsync-doc" content="check/ink"><meta name="padsync-width" content="0.3"></head><body><section data-concept="I1" data-title="Ink"><h2>Ink</h2><p>Write beside this.</p></section></body></html>`);
+
+const { mac, ipad, close } = await devices();
+let notebook = "";
+const strokes = (page) => page.evaluate((nb) => new Promise((ok) => {
+  const r = indexedDB.open("padsync");
+  r.onsuccess = () => { const q = r.result.transaction("entities").objectStore("entities").getAll(); q.onsuccess = () => ok(q.result.filter((e) => e.kind === "stroke" && e.notebookId === nb).map((e) => ({ id: e.id, deleted: !!e.deleted }))); };
+}), notebook);
+const live = (page) => page.evaluate(() => window.padsyncProbes?.().Editor?.liveCopies ?? "?");
+// A drag on the iPad page's pad (the right of the section), as the Pencil would.
+async function drag(page, y, steps = 30) {
+  const box = await page.locator("[data-section-id]").first().boundingBox();
+  const x0 = box.x + box.width * 0.55, x1 = box.x + box.width * 0.85;
+  await page.mouse.move(x0, box.y + y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(x0 + ((x1 - x0) * i) / steps, box.y + y + Math.sin(i / 3) * 20);
+    await wait(16);
+  }
+  await page.mouse.up();
+}
+
+try {
+  const id = await importFile(mac.page, file);
+  notebook = id;
+  await Promise.all([ipad.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" }), mac.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" })]);
+  await until(() => ipad.page.$("[data-section-id]"), 20_000);
+  await until(() => mac.page.$("[data-section-id]"), 20_000);
+  await wait(2500);
+
+  // 1. Draw on the iPad: the Mac gets the saved stroke and drops its live copy.
+  await ipad.page.keyboard.press("p");
+  const t0 = Date.now();
+  await drag(ipad.page, 200);
+  const saved = await until(async () => (await strokes(mac.page)).some((s) => !s.deleted), 10_000);
+  check(!!saved, "the Mac has the iPad's stroke saved", saved ? `${Date.now() - t0} ms after the stroke began` : "not after 10 s");
+  const copyGone = await until(async () => (await live(mac.page)) === "none", 10_000);
+  check(!!copyGone, "the Mac's live copy gives way to the real stroke", copyGone ? `${Date.now() - t0} ms` : `still ${await live(mac.page)}`);
+  await mac.page.screenshot({ path: path.join(work, "drawn.png") });
+
+  // 2. Erase it on the iPad: the Mac loses it promptly, copy included.
+  await ipad.page.keyboard.press("e");
+  const t1 = Date.now();
+  await drag(ipad.page, 200, 40);
+  const erasedHere = await until(async () => (await strokes(ipad.page)).every((s) => s.deleted), 5_000);
+  check(!!erasedHere, "the iPad erased its stroke", erasedHere ? `${Date.now() - t1} ms` : JSON.stringify(await strokes(ipad.page)));
+  const erasedThere = await until(async () => (await strokes(mac.page)).every((s) => s.deleted) && (await live(mac.page)) === "none", 10_000);
+  check(!!erasedThere, "the Mac drops the erased stroke", erasedThere ? `${Date.now() - t1} ms` : `strokes ${JSON.stringify(await strokes(mac.page))}, copies ${await live(mac.page)}`);
+
+  // 3. Draw and erase quickly, before the Mac has painted it: no copy may be left floating. A race,
+  // so a few times over.
+  let floating = 0;
+  for (let i = 0; i < 5; i++) {
+    const y = 300 + i * 30;
+    await ipad.page.keyboard.press("p");
+    await drag(ipad.page, y, 20);
+    await ipad.page.keyboard.press("e");
+    await drag(ipad.page, y, 30);
+    const clean = await until(async () => (await live(mac.page)) === "none", 3_000);
+    if (!clean) floating++;
+  }
+  check(!floating, "a stroke erased straight after drawing leaves nothing floating on the Mac", floating ? `${floating} of 5 left a copy` : "5 of 5 clean");
+  await mac.page.screenshot({ path: path.join(work, "erased.png") });
+
+  // 4. Erasing reaches the Mac while the eraser is still down, not once it lifts.
+  await ipad.page.keyboard.press("p");
+  await drag(ipad.page, 440);
+  await until(async () => (await strokes(mac.page)).some((s) => !s.deleted), 10_000);
+  await ipad.page.keyboard.press("e");
+  const box = await ipad.page.locator("[data-section-id]").first().boundingBox();
+  await ipad.page.mouse.move(box.x + box.width * 0.5, box.y + 440);
+  await ipad.page.mouse.down();
+  for (let i = 1; i <= 30; i++) {
+    await ipad.page.mouse.move(box.x + box.width * (0.5 + (0.4 * i) / 30), box.y + 440 + Math.sin(i / 3) * 20);
+    await wait(16);
+  }
+  const t3 = Date.now();
+  const whileDown = await until(async () => (await strokes(mac.page)).every((s) => s.deleted), 1_000);
+  await ipad.page.mouse.up();
+  check(!!whileDown, "the Mac drops an erased stroke while the eraser is still down", whileDown ? `${whileDown.ms} ms` : "not within 1 s");
+} finally {
+  await close();
+}
+console.log(`\nScreenshots: ${work}`);
+if (failures.length) {
+  console.log(`${failures.length} failed`);
+  process.exit(1);
+}

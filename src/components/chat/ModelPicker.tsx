@@ -5,6 +5,7 @@ import type { CatalogAccount, CatalogModel, ChatAgent, ChatOptions, DisabledMode
 import { EFFORTS, chooseModel, describeModel, filterEnabledAccounts, filterModels, modelChoice, sameModel, type ModelChoice } from "@/lib/chat-ui";
 import { Icon } from "../Icons";
 import { usePopover } from "./Popover";
+import { LiveUsageChip } from "../UsageMeter";
 
 type Settings = { agent: ChatAgent; options: ChatOptions };
 
@@ -140,6 +141,7 @@ export function ModelPicker(p: {
                   <div className="flex items-baseline gap-2 px-2.5 pb-0.5 pt-2">
                     <span className="text-xs font-semibold text-slate-700">{a.label}</span>
                     {a.detail && <span className="truncate text-[11px] text-slate-400">{a.detail}</span>}
+                    <LiveUsageChip account={a.id} />
                   </div>
                   {main.map((m) => row(a, m))}
                   {extra.length > 0 && !expanded && (

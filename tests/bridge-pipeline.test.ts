@@ -48,6 +48,40 @@ describe("checkUnits", () => {
     expect(checkUnits({ units: [{ concepts: ["C5.1"], quote: "R is an  equivalence relation" }] }, pages, ids).units[0].id).toBe(checkUnits({ units: [{ concepts: ["C5.1"], quote: "R is an equivalence relation" }] }, pages, ids).units[0].id);
   });
 
+  describe("pairs each solution with its own problem", () => {
+    const paper = ["Q1. Show that 3 divides 0.\nQ2. Show that 5 divides 10.\nQ3. Show that 7 divides 14.", "Answers\nA1. 0 = 3 x 0.\nA2. 10 = 5 x 2.\nA3. 14 = 7 x 2."];
+    const worked = ["Q1. Show that 3 divides 0.\nSolution: 0 = 3 x 0.\nQ2. Show that 5 divides 10.\nSolution: 10 = 5 x 2.\nQ3. Show that 7 divides 14.\nSolution: 14 = 7 x 2."];
+    const p = (title: string, quote: string, solution?: string) => ({ kind: "problem", concepts: ["C5.1"], title, quote, ...(solution ? { solution } : {}) });
+    const solutions = (units: { title?: string; solution?: string }[]) => Object.fromEntries(units.map((u) => [u.title, u.solution]));
+
+    it("keeps an answer key that follows the questions in order", () => {
+      const { units, dropped } = checkUnits({ units: [p("Q1", "Show that 3 divides 0", "0 = 3 x 0"), p("Q2", "Show that 5 divides 10", "10 = 5 x 2"), p("Q3", "Show that 7 divides 14", "14 = 7 x 2")] }, paper, ids);
+      expect(solutions(units)).toEqual({ Q1: "0 = 3 x 0", Q2: "10 = 5 x 2", Q3: "14 = 7 x 2" });
+      expect(dropped).toEqual([]);
+    });
+
+    it("drops both solutions of a swapped answer key", () => {
+      const { units, dropped } = checkUnits({ units: [p("Q1", "Show that 3 divides 0", "0 = 3 x 0"), p("Q2", "Show that 5 divides 10", "14 = 7 x 2"), p("Q3", "Show that 7 divides 14", "10 = 5 x 2")] }, paper, ids);
+      expect(solutions(units)).toEqual({ Q1: "0 = 3 x 0", Q2: undefined, Q3: undefined });
+      expect(dropped).toEqual(["Q2: solutions of Q2 and Q3 are in the wrong order (problem kept without it)", "Q3: solutions of Q2 and Q3 are in the wrong order (problem kept without it)"]);
+    });
+
+    it("drops a worked solution printed under a later question", () => {
+      const { units, dropped } = checkUnits({ units: [p("Q1", "Show that 3 divides 0", "10 = 5 x 2"), p("Q2", "Show that 5 divides 10"), p("Q3", "Show that 7 divides 14", "14 = 7 x 2")] }, worked, ids);
+      expect(solutions(units)).toEqual({ Q1: undefined, Q2: undefined, Q3: "14 = 7 x 2" });
+      expect(dropped).toEqual(["Q1: solution is printed under Q2 (problem kept without it)"]);
+    });
+
+    it("drops a solution two problems claim, and one printed before its problem", () => {
+      const shared = checkUnits({ units: [p("Q2", "Show that 5 divides 10", "14 = 7 x 2"), p("Q3", "Show that 7 divides 14", "14 = 7 x 2")] }, worked, ids);
+      expect(solutions(shared.units)).toEqual({ Q2: undefined, Q3: undefined });
+      expect(shared.dropped).toEqual(["Q2: same solution as Q3 (problem kept without it)", "Q3: same solution as Q2 (problem kept without it)"]);
+      const before = checkUnits({ units: [p("Q3", "Show that 7 divides 14", "0 = 3 x 0")] }, worked, ids);
+      expect(before.units[0].solution).toBeUndefined();
+      expect(before.dropped).toEqual(["Q3: solution not found after the problem (problem kept without it)"]);
+    });
+  });
+
   it("keeps figures only on pages that have one, with their caption if it's on that page", () => {
     const { units, dropped } = checkUnits({ units: [
       { kind: "figure", concepts: ["C5.2"], page: 2, title: "A partition", quote: "A partition of A" },

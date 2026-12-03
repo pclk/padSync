@@ -12,7 +12,7 @@ import { InkController, type Selection, type ToolState } from "@/ink/controller"
 import type { Box } from "@/ink/geometry";
 import type { ContextTarget } from "./chat/ContextPicker";
 import { legacyOverrides } from "@/ink/pen-feel";
-import { emitActivity } from "@/lib/activity";
+import { emitActivity, onActivity } from "@/lib/activity";
 import { db, deviceId, deviceKind } from "@/lib/db";
 import { shouldFollowNotebook } from "@/lib/layout-mode";
 import { followIdleMs } from "@/lib/follow-settings";
@@ -198,6 +198,10 @@ function Editor({ notebookId, navigate, undoMove }: {
   );
   // Other devices' strokes as they are drawn (src/lib/live-ink.ts).
   useEffect(() => watchLiveInk(controller), [controller]);
+  // A stroke erased elsewhere takes its live copy with it, even one still waiting for the saved stroke.
+  useEffect(() => onActivity((e) => {
+    if (e.notebookId === notebookId && e.erased?.length) controller.dropRemote(e.erased);
+  }), [controller, notebookId]);
   const sidebarW = variant === "sidebar" ? (sidebarOpen ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed) : 0;
   const layout = useLayoutMode(sidebarW);
   const panelWidth = isIpad ? 360 : layout.width;
@@ -238,6 +242,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         tool: controller.tool.kind,
         drawing: controller.isDrawing(),
         selected: controller.selection?.ids.size ?? 0,
+        liveCopies: controller.remoteIds().join(",") || "none",
         sections: els.current.size,
         undo: controller.undo.canUndo,
         scrollY: Math.round(window.scrollY),

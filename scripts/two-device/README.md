@@ -23,7 +23,9 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    everything falls back to HTTP polling (no live frames, slow presence). Restart it after rebuilding.
 3. `npm run check:devices`: `check.mjs` (following, the side panel, settings that stick) and
    `live.mjs` (live following: how soon it starts, stalled screen frames, "Sent to AI" while
-   scrolling; it sets the room's Scroll follow to live 30 fps, `FOLLOW_MS` to change). Each check
+   scrolling; it sets the room's Scroll follow to live 30 fps, `FOLLOW_MS` to change) and `ink.mjs`
+   (strokes drawn and erased on the iPad: saved on the Mac, no live copy left floating, erases sent
+   while the eraser is still down; Fast timings, `LIVE_INK_MS` to change). Each check
    prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
    `HEADED=1` shows the browsers.
 

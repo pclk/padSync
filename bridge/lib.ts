@@ -14,6 +14,7 @@ import type { CalendarConfig } from "./calendar.ts";
 import type { CanvasConfig } from "./canvas.ts";
 import type { PanoptoConfig } from "./panopto.ts";
 import type { RoomTicket } from "./room.ts";
+import type { AccountUsage } from "./usage.ts";
 
 export type Agent = "claude" | "codex" | "antigravity";
 export const AGENTS: Agent[] = ["claude", "codex", "antigravity"];
@@ -99,6 +100,11 @@ export interface BridgeConfig {
   canvas?: CanvasConfig;
   /** Panopto recordings downloaded before each scan (bridge/panopto.ts). */
   panopto?: PanoptoConfig;
+  /**
+   * A Claude login with no run for this long gets a tiny Haiku run for a fresh usage reading (bridge/usage.ts),
+   * while padSync is in use. Default 60; 0 turns the probe off (readings then come only from real runs).
+   */
+  usageProbeMins?: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -762,6 +768,8 @@ export interface RunOptions {
   onFirstLine?: () => void;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
+  /** Every line the CLI prints, before it is parsed (bridge/usage.ts reads Claude's rate limits from them). */
+  onLine?: (line: string) => void;
 }
 
 export interface RunResult {
@@ -884,6 +892,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
         opts.onFirstLine?.();
       }
       sessionId = parseSessionId(line) ?? sessionId;
+      opts.onLine?.(line);
       const u = command.parse(line);
       if (!u) return;
       if (u.thinkingDelta) {
@@ -1064,6 +1073,11 @@ export class BridgeApi {
   /** What this Mac can run, for padSync's model picker (bridge/catalog.ts). */
   catalog(accounts: CatalogAccount[]) {
     return this.call<{ ok: true }>("POST", "/api/bridge/catalog", { accounts });
+  }
+
+  /** How much of each Claude and Codex login's plan is used (bridge/usage.ts). */
+  usage(accounts: AccountUsage[]) {
+    return this.call<{ ok: true }>("POST", "/api/bridge/usage", { accounts });
   }
 
   /** Where padSync's Lecture tab reaches this Mac's lecture library (bridge/lectern.ts); null: it can't now. */

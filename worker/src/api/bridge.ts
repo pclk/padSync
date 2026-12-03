@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
-import type { CatalogAccount, CatalogResponse } from "../../../src/lib/chat-types";
+import type { AccountUsage, CatalogAccount, CatalogResponse, UsageResponse } from "../../../src/lib/chat-types";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { equal, makeToken, sign } from "../auth";
 import { AGENTS, BRIDGE_FEATURES, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
@@ -71,6 +71,32 @@ export const catalogSchema = z.object({
     .max(12),
 });
 
+/** Each Claude and Codex login's plan usage (bridge/usage.ts). */
+export const usageSchema = z.object({
+  accounts: z
+    .array(
+      z.object({
+        account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),
+        agent: z.enum(["claude", "codex"]),
+        at: z.number().int().positive(),
+        windows: z
+          .array(
+            z.object({
+              id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/),
+              label: text(40),
+              usedPercent: z.number().min(0).max(100),
+              windowMins: z.number().int().positive().max(1_000_000).optional(),
+              resetsAt: z.number().int().positive().optional(),
+            }),
+          )
+          .max(8),
+        limited: z.boolean().optional(),
+        plan: text(40).optional(),
+      }),
+    )
+    .max(12),
+});
+
 const claimSchema = z.object({
   agents: z.array(z.enum(AGENTS)).min(1).max(AGENTS.length),
   info: z.object({ hostname: z.string().max(100).optional(), version: z.string().max(40).optional() }).optional(),
@@ -132,6 +158,7 @@ export const bridge: Area = {
   name: "bridge",
   schema: [
     "create table if not exists lectern_hosts (device_id text primary key, url text not null, updated_at integer not null)",
+    "create table if not exists account_usage (account text primary key, device_id text not null, usage text not null, updated_at integer not null)",
   ],
   ops: {
     saveLectern(room: RoomContext, a: { deviceId: string; url: string | null }) {
@@ -152,6 +179,26 @@ export const bridge: Area = {
     saveCatalog(room: RoomContext, a: { deviceId: string; accounts: CatalogAccount[] }) {
       room.sql.exec("update device_tokens set catalog = ?, catalog_at = ? where id = ?", JSON.stringify(a.accounts), room.now(), a.deviceId);
       return null;
+    },
+    /** The newest reading of each login wins, whichever bridge sent it. */
+    saveUsage(room: RoomContext, a: { deviceId: string; accounts: AccountUsage[] }) {
+      room.transaction(() => {
+        for (const u of a.accounts) {
+          room.sql.exec(
+            `insert into account_usage (account, device_id, usage, updated_at) values (?, ?, ?, ?)
+              on conflict (account) do update set device_id = excluded.device_id, usage = excluded.usage, updated_at = excluded.updated_at
+              where excluded.updated_at >= account_usage.updated_at`,
+            u.account, a.deviceId, JSON.stringify(u), u.at,
+          );
+        }
+      });
+      return null;
+    },
+    loadUsage(room: RoomContext): UsageResponse {
+      const rows = room.sql.exec<{ usage: string }>(
+        "select u.usage from account_usage u join device_tokens t on t.id = u.device_id where t.revoked_at is null order by u.account",
+      ).toArray();
+      return { accounts: rows.map((r) => parse<AccountUsage | null>(r.usage, null)).filter((u): u is AccountUsage => !!u) };
     },
     loadCatalog(room: RoomContext): CatalogResponse {
       const r = room.sql.exec<{ catalog: string; at: number }>(
@@ -217,6 +264,15 @@ export const bridge: Area = {
       },
     },
     {
+      method: "POST", path: "/api/bridge/usage", auth: "device",
+      async handler(ctx) {
+        const parsed = usageSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.message);
+        await ctx.room("bridge", "saveUsage", { deviceId: device(ctx).deviceId, accounts: parsed.data.accounts });
+        return json({ ok: true });
+      },
+    },
+    {
       // How the bridge hears of a new job at once instead of at its next poll: a ticket for its socket
       // to this room (bridge/room.ts), which says {t: "jobs"} whenever one is queued. With a live pass
       // (from the last claim) the token isn't looked up.
@@ -259,6 +315,11 @@ export const bridge: Area = {
       // The chat's model picker: the newest catalog any active bridge sent.
       method: "GET", path: "/api/chat/catalog", auth: "session",
       handler: async (ctx) => json(await ctx.room("bridge", "loadCatalog")),
+    },
+    {
+      // Settings and the model picker: how much of each Claude and Codex login's plan is used.
+      method: "GET", path: "/api/chat/usage", auth: "session",
+      handler: async (ctx) => json(await ctx.room("bridge", "loadUsage"), 200, { "Cache-Control": "no-store" }),
     },
     {
       method: "GET", path: "/api/chat/pricing", auth: "session",

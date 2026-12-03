@@ -221,6 +221,7 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
   const units: Unit[] = [];
   const dropped: string[] = [];
   const seen = new Set<string>();
+  const problems: PlacedProblem[] = [];
   for (const [i, u] of list.entries()) {
     const r = (u ?? {}) as Record<string, unknown>;
     const quote = str(r.quote, MAX_QUOTE + 1);
@@ -271,18 +272,60 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
     seen.add(id);
     const kind: UnitKind = r.kind === "problem" || r.kind === "exercise" ? r.kind : "passage";
     const solution = kind !== "passage" ? str(r.solution, MAX_QUOTE) : undefined;
-    const solutionFound = solution && text.includes(normalizeText(solution));
-    if (solution && !solutionFound) dropped.push(`${label}: solution not found in the file (problem kept without it)`);
+    // A solution is looked for from its problem on: an answer printed before the question isn't its answer.
+    const solAt = solution ? text.indexOf(normalizeText(solution), at) : -1;
+    if (solution && solAt < 0) dropped.push(`${label}: solution not found ${text.includes(normalizeText(solution)) ? "after the problem" : "in the file"} (problem kept without it)`);
     const marks = typeof r.marks === "number" && r.marks > 0 && r.marks <= 1000 ? r.marks : undefined;
-    units.push({
+    const unit: Unit = {
       id, kind, concepts: [...new Set(concepts)], ...(times?.length ? clip : { page }), quote,
       ...(str(r.title, 120) ? { title: str(r.title, 120) } : {}),
       ...(marks ? { marks } : {}),
-      ...(solutionFound ? { solution } : {}),
+      ...(solAt >= 0 ? { solution } : {}),
       ...(r.pastYear === true ? { pastYear: true } : {}),
-    });
+    };
+    units.push(unit);
+    if (kind !== "passage") problems.push({ unit, label, at, solAt });
   }
+  pairSolutions(problems, dropped);
   return { units, dropped };
+}
+
+interface PlacedProblem { unit: Unit; label: string; at: number; solAt: number }
+
+/**
+ * Checks each solution belongs to its own problem, not just that it's somewhere in the file (a swapped
+ * answer key passes that). With the problems in file order: a solution that sits under a later problem
+ * (worked solutions printed after each question) is that problem's; two problems can't share one; and
+ * an answer key lists its answers in the problems' order, so a pair answered out of order loses both.
+ * Problems keep their quote either way; only the solution is dropped.
+ */
+function pairSolutions(problems: PlacedProblem[], dropped: string[]) {
+  const order = [...problems].sort((a, b) => a.at - b.at);
+  const bad = new Map<PlacedProblem, string>();
+  const solved = order.filter((p) => p.solAt >= 0);
+  for (const p of solved) {
+    // The last problem that starts at or before this solution: if it's a later one, and not the last
+    // (whose region runs on into any answer key at the end), the solution is printed under it.
+    let k = -1;
+    for (let j = 0; j < order.length && order[j].at <= p.solAt; j++) k = j;
+    const own = order.indexOf(p);
+    if (k > own && k < order.length - 1) bad.set(p, `solution is printed under ${order[k].label}`);
+  }
+  for (const [i, p] of solved.entries()) {
+    for (const q of solved.slice(i + 1)) {
+      if (p.solAt === q.solAt) {
+        bad.set(p, `same solution as ${q.label}`);
+        bad.set(q, `same solution as ${p.label}`);
+      } else if (q.solAt < p.solAt && q.at > p.at) {
+        bad.set(p, `solutions of ${p.label} and ${q.label} are in the wrong order`);
+        bad.set(q, `solutions of ${p.label} and ${q.label} are in the wrong order`);
+      }
+    }
+  }
+  for (const [p, why] of bad) {
+    delete p.unit.solution;
+    dropped.push(`${p.label}: ${why} (problem kept without it)`);
+  }
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2}))?$/;

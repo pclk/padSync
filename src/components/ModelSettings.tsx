@@ -15,6 +15,8 @@ import { Icon } from "./Icons";
 import { Note, SettingsSection } from "./SettingsUI";
 import { TaskModelPicker } from "./TaskModelPicker";
 import { TASKS, type Task } from "@/lib/task-models";
+import { useAccountUsage } from "@/lib/account-usage";
+import { UsageBars } from "./UsageMeter";
 
 /** Settings section for enabling or disabling chat models per provider/account. */
 export function ModelSettings() {
@@ -24,6 +26,7 @@ export function ModelSettings() {
   );
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
+  const usage = useAccountUsage();
 
   useEffect(() => {
     let live = true;
@@ -143,6 +146,15 @@ export function ModelSettings() {
                   onChange={(e) => save(setAccountModelsEnabled(disabled, a, e.target.checked))}
                 />
               </div>
+
+              {(() => {
+                const u = usage.find((x) => x.account === a.id);
+                return u?.windows.length ? (
+                  <div className="border-t border-slate-100 px-3 py-2">
+                    <UsageBars usage={u} />
+                  </div>
+                ) : null;
+              })()}
 
               {open && (
                 <div className="divide-y divide-slate-100 border-t border-slate-100 px-3 py-1">

@@ -9,6 +9,8 @@ export interface ActivityEvent {
   source: "remote" | "local";
   kinds: ActivityKind[];
   at: number;
+  /** Strokes that arrived erased: a live copy waiting for one of them must go (InkController.dropRemote). */
+  erased?: string[];
 }
 
 const listeners = new Set<(e: ActivityEvent) => void>();
