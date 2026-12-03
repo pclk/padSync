@@ -37,6 +37,7 @@ import type { ContextHandle } from "../chat/ContextPicker";
 import { Icon } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
 import { CardFace, CardText } from "./CardFace";
+import { cardsChatIntro, cardSnippet } from "./format";
 
 // Mini ACS (docs/cards.md): review due cards, or browse and edit them, with the chat beside you.
 // The chat sees the card on screen and every card in view, and its changes come back as
@@ -45,11 +46,6 @@ import { CardFace, CardText } from "./CardFace";
 type Tab = "review" | "cards";
 /** Notebook text sent with the cards is cut here: enough for a week's Reference. */
 const NOTES_CHARS = 200_000;
-
-const CHAT_INTRO = {
-  text: "Ask about the card on screen or all of them. Changes come back for you to review before they're saved.",
-  suggestions: ["Propose cards from this notebook", "Make cards from my gaps and misconceptions", "Is this card ambiguous?", "Merge cards that ask the same thing"],
-};
 
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.matches("input, textarea, select, [contenteditable=true]");
 
@@ -60,9 +56,10 @@ export default function CardsView() {
   const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "cards" ? "cards" : "review"));
   const [retention, setRetention] = useCardRetention();
   const [newPerDay, setNewPerDay] = useCardsPerDay();
-  // On a phone the chat covers the card, so it starts closed there.
-  const [chatOpen, setChatOpen] = useStoredState("padsync.cards.chat", window.innerWidth >= 820);
+  // Review opens with the chat closed so the card has the room; the chat button toggles it on demand.
+  const [chatOpen, setChatOpen] = useState(false);
   const [current, setCurrent] = useState<CardEntity | null>(null);
+  const chatIntro = useMemo(() => cardsChatIntro(!!notebookId), [notebookId]);
 
   const notebooks = useStoreQuery(cardNotebooks, [], cardsAppStore);
   const cards = useStoreQuery(() => liveCards(notebookId || undefined), [notebookId], cardsAppStore);
@@ -144,14 +141,14 @@ export default function CardsView() {
   return (
     <div className="flex h-dvh flex-col bg-slate-50">
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
-        <Link href={notebookId ? `/notebook?id=${encodeURIComponent(notebookId)}` : "/"} className="icon-btn h-9 w-9 text-lg" aria-label={notebookId ? "Back to the notebook" : "Library"} title={notebookId ? "Back to the notebook" : "Library"}>
+        <Link href={notebookId ? `/notebook?id=${encodeURIComponent(notebookId)}` : "/"} className="icon-btn h-9 w-9 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={notebookId ? "Back to the notebook" : "Library"} title={notebookId ? "Back to the notebook" : "Library"}>
           <Icon name="back" />
         </Link>
         <h1 className="mr-1 text-base font-semibold text-slate-900">Cards</h1>
         {scopeSelect}
         <div role="tablist" aria-label="Cards view" className="flex rounded-lg bg-slate-100 p-0.5">
           {(["review", "cards"] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm font-medium ${tab === t ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"}`}>
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm font-medium pointer-coarse:min-h-11 ${tab === t ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"}`}>
               {t === "review" ? "Review" : "Browse"}
             </button>
           ))}
@@ -159,7 +156,7 @@ export default function CardsView() {
         <SyncBadge align="start" />
         <div className="ml-auto flex items-center gap-1">
           <Settings retention={retention} setRetention={setRetention} newPerDay={newPerDay} setNewPerDay={setNewPerDay} />
-          <button className="icon-btn h-9 w-9 text-lg" aria-pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)} aria-label={chatOpen ? "Hide chat" : "Show chat"} title={chatOpen ? "Hide chat" : "Show chat"}>
+          <button className="icon-btn h-9 w-9 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-pressed={chatOpen} onClick={() => setChatOpen(!chatOpen)} aria-label={chatOpen ? "Hide chat" : "Show chat"} title={chatOpen ? "Hide chat" : "Show chat"}>
             <Icon name="message" />
           </button>
         </div>
@@ -191,7 +188,7 @@ export default function CardsView() {
                 selection={null}
                 sectionEl={() => undefined}
                 ipad={null}
-                source={{ chip, prepare, intro: CHAT_INTRO }}
+                source={{ chip, prepare, intro: chatIntro }}
               />
               </div>
             </div>
@@ -205,7 +202,7 @@ export default function CardsView() {
 function Settings(p: { retention: number; setRetention(v: number): void; newPerDay: number; setNewPerDay(v: number): void }) {
   return (
     <details className="relative">
-      <summary className="icon-btn h-9 w-9 list-none text-lg" aria-label="Review settings" title="Review settings">
+      <summary className="icon-btn h-9 w-9 list-none text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label="Review settings" title="Review settings">
         <Icon name="settings" />
       </summary>
       <div className="absolute right-0 top-full z-40 mt-1 w-72 space-y-3 rounded-xl border border-slate-200 bg-white p-3 text-sm shadow-lift">
@@ -456,8 +453,8 @@ function Browse(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
         <ul role="listbox" aria-label="Cards" className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
           {shown.map((c) => (
             <li key={c.id} role="option" aria-selected={c.id === selected?.id}>
-              <button onClick={() => setSelectedId(c.id)} className={`w-full rounded-lg px-2 py-1.5 text-left text-sm ${c.id === selected?.id ? "bg-brand-50 text-brand-800" : "text-slate-700 hover:bg-slate-50"}`}>
-                <span className="line-clamp-2">{c.data.front.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, "[$1]").trim() || "(empty card)"}</span>
+              <button onClick={() => setSelectedId(c.id)} className={`w-full rounded-lg px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11 pointer-coarse:py-2.5 ${c.id === selected?.id ? "bg-brand-50 text-brand-800" : "text-slate-700 hover:bg-slate-50"}`}>
+                <span className="line-clamp-2">{cardSnippet(c.data.front)}</span>
                 <span className="text-xs text-slate-400">{c.data.type} · {stateLabel(c, p.states, now)}</span>
               </button>
             </li>
