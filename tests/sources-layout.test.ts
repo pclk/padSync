@@ -1,5 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { initialNarrowPane, visiblePanes } from "@/components/sources/layout";
+import { defaultSourcesTab, initialNarrowPane, visiblePanes } from "@/components/sources/layout";
+import type { SourceState } from "@/lib/types";
+
+const src = (state: SourceState) => ({ data: { state } });
+
+describe("Sources default right-panel tab", () => {
+  it("opens Study pages when the course has no approved concepts yet", () => {
+    expect(defaultSourcesTab({ panelParam: null, conceptsCount: 0, sources: [] })).toBe("pages");
+    expect(defaultSourcesTab({ panelParam: null, conceptsCount: 0, sources: [src("processed")] })).toBe("pages");
+  });
+
+  it("opens Study pages when there are new, changed, or failed sources", () => {
+    expect(defaultSourcesTab({ panelParam: null, conceptsCount: 4, sources: [src("processed"), src("new")] })).toBe("pages");
+    expect(defaultSourcesTab({ panelParam: null, conceptsCount: 4, sources: [src("changed")] })).toBe("pages");
+    expect(defaultSourcesTab({ panelParam: null, conceptsCount: 4, sources: [src("failed")] })).toBe("pages");
+  });
+
+  it("opens Chat once concepts are approved and all live sources are processed", () => {
+    expect(defaultSourcesTab({ panelParam: null, conceptsCount: 4, sources: [src("processed"), src("deleted")] })).toBe("chat");
+    expect(defaultSourcesTab({ panelParam: null, conceptsCount: 4, sources: [] })).toBe("chat");
+  });
+
+  it("honors ?panel=pages even when everything is processed", () => {
+    expect(defaultSourcesTab({ panelParam: "pages", conceptsCount: 4, sources: [src("processed")] })).toBe("pages");
+  });
+});
 
 describe("Sources narrow-screen pane selection", () => {
   it("starts with Files when a course has no file picked, and Preview when one is picked", () => {

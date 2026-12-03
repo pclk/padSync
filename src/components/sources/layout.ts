@@ -1,4 +1,25 @@
+import type { SourceState } from "@/lib/types";
+
 export type NarrowPane = "files" | "preview" | "panel";
+export type SourcesTab = "chat" | "pages" | "orphans";
+
+export interface DefaultTabOptions {
+  panelParam: string | null;
+  conceptsCount: number;
+  sources: readonly { data: { state: SourceState } }[];
+}
+
+/**
+ * Right panel default: open on Study pages whenever setup isn't finished (no approved concepts yet)
+ * or there are unprocessed files waiting (new, changed, or failed); otherwise open on Chat.
+ */
+export function defaultSourcesTab({ panelParam, conceptsCount, sources }: DefaultTabOptions): SourcesTab {
+  if (panelParam === "pages") return "pages";
+  const hasUnprocessed = sources.some(
+    (s) => s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed",
+  );
+  return conceptsCount === 0 || hasUnprocessed ? "pages" : "chat";
+}
 
 export interface InitialPaneOptions {
   hasCourse: boolean;
