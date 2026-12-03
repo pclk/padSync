@@ -130,6 +130,8 @@ final class LiveInk {
 /// Watches the Pencil on a canvas for LiveInk without ever recognizing, so PencilKit draws as usual.
 final class LiveInkWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
     var ink: LiveInk?
+    /// Where the Pencil went, in the view's space, and nil when it lifts (SectionView's eraser).
+    var onPencil: (([CGPoint]?) -> Void)?
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -142,22 +144,34 @@ final class LiveInkWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touches.first, let view else { return }
-        MainActor.assumeIsolated { ink?.began(t, in: view) }
+        MainActor.assumeIsolated {
+            ink?.began(t, in: view)
+            onPencil?([t.location(in: view)])
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touches.first, let view else { return }
         let all = event.coalescedTouches(for: t) ?? [t]
-        MainActor.assumeIsolated { ink?.moved(all, in: view) }
+        MainActor.assumeIsolated {
+            ink?.moved(all, in: view)
+            onPencil?(all.map { $0.location(in: view) })
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-        MainActor.assumeIsolated { ink?.lifted(cancelled: false) }
+        MainActor.assumeIsolated {
+            ink?.lifted(cancelled: false)
+            onPencil?(nil)
+        }
         state = .failed
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        MainActor.assumeIsolated { ink?.lifted(cancelled: true) }
+        MainActor.assumeIsolated {
+            ink?.lifted(cancelled: true)
+            onPencil?(nil)
+        }
         state = .failed
     }
 

@@ -98,6 +98,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var colors: [String: String] = [:]
     /// Erased this session, so an undo brings the same entity back instead of a copy.
     private var erased: [StrokeCodec.Key: Entity] = [:]
+    /// The eraser's last point while the Pencil is down (eraserMoved).
+    private var eraserAt: CGPoint?
     private var entities: [String: Entity] = [:]
     private var textboxes: [Entity] = []
     /// Pictures on the page (kind "image", src/lib/page-images.ts), under the ink.
@@ -151,6 +153,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         canvas.scrollsToTop = false
         canvas.delegate = self
         liveWatcher.ink = LiveInk(context: context, sectionId: section.id)
+        liveWatcher.onPencil = { [weak self] points in self?.eraserMoved(points) }
         canvas.addGestureRecognizer(liveWatcher)
         addSubview(canvas)
         selectionView.isHidden = true
@@ -489,6 +492,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 let id = ids.removeFirst()
                 unmatched[key] = ids
                 nextKeys[key, default: []].append(id)
+                // Saved erased as the eraser passed (eraserMoved), but PencilKit kept it.
+                if entities[id] == nil, var back = erased[key], back.id == id {
+                    erased[key] = nil
+                    back.deleted = false
+                    back.data = StrokeCodec.data(for: stroke, device: device)
+                    writes.append(back)
+                    edited = true
+                }
                 // Moved with the lasso (or recoloured): same path, new transform or ink.
                 if transforms[id] != stroke.transform || colors[id] != stroke.ink.color.hex, var e = entities[id] {
                     e.data = StrokeCodec.data(for: stroke, device: device)
@@ -546,6 +557,56 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             relayout()
         } catch {
             // The canvas keeps the ink; the next change retries the whole diff from what's stored.
+        }
+    }
+
+    /// Saves the strokes the eraser passes over as erased straight away. PencilKit reports an erase
+    /// only when the Pencil lifts, and other devices should see each stroke go as the eraser
+    /// passes. The canvas's change at the lift still decides: a stroke it kept comes back, and one
+    /// missed here is erased then.
+    private func eraserMoved(_ points: [CGPoint]?) {
+        guard let points, !points.isEmpty, context.tool.kind == .eraser, !context.readOnly else {
+            eraserAt = nil
+            return
+        }
+        let r = max(CGFloat(context.tool.eraserSize) / 2, 1)
+        // The path since the last call, in steps short enough not to jump over a stroke.
+        var along: [CGPoint] = []
+        var from = eraserAt ?? points[0]
+        for p in points {
+            let steps = max(1, Int((hypot(p.x - from.x, p.y - from.y) / r).rounded(.up)))
+            for k in 1...steps {
+                let t = CGFloat(k) / CGFloat(steps)
+                along.append(CGPoint(x: from.x + (p.x - from.x) * t, y: from.y + (p.y - from.y) * t))
+            }
+            from = p
+        }
+        eraserAt = from
+        let swept = along.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -r, dy: -r)
+
+        var writes: [Entity] = []
+        for stroke in canvas.drawing.strokes where stroke.renderBounds.intersects(swept) {
+            let key = StrokeCodec.key(stroke)
+            guard let id = idsByKey[key]?.first(where: { entities[$0] != nil }), var e = entities[id] else { continue }
+            let touched = stroke.path.interpolatedPoints(by: .distance(max(r / 2, 2))).contains { pt in
+                let q = pt.location.applying(stroke.transform)
+                let reach = r + pt.size.width / 2
+                return along.contains { hypot($0.x - q.x, $0.y - q.y) <= reach }
+            }
+            guard touched else { continue }
+            e.deleted = true
+            writes.append(e)
+            erased[key] = e
+        }
+        guard !writes.isEmpty else { return }
+        do {
+            for e in try context.database.save(writes) {
+                entities[e.id] = nil
+                known[e.id] = nil
+            }
+            context.sync.requestEditSync()
+        } catch {
+            // The lift's drawing change erases them instead.
         }
     }
 
