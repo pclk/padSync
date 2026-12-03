@@ -14,17 +14,24 @@ import { promptSnippet, RemoteStatus, useCardDisplay } from "./CardRemote";
 // ← → move, E edit, Z undo. On a touch screen, swipe right to approve and left to exclude; with the
 // phone remote (CardRemote), swipe on the phone while the card shows large here.
 
-type View = "pending" | "requests" | "recheck" | "warnings" | "approved" | "excluded";
+export type View = "pending" | "requests" | "recheck" | "warnings" | "approved" | "excluded";
 const VIEWS: Record<View, string> = { pending: "To review", requests: "Change requests", recheck: "Re-check", warnings: "With warnings", approved: "Approved", excluded: "Excluded" };
 const status = (c: CardEntity) => c.data.status ?? "approved";
-const inView = (c: CardEntity, v: View) =>
+export const inView = (c: CardEntity, v: View) =>
   v === "pending" ? status(c) === "pending" && !c.data.feedback
   : v === "requests" ? status(c) === "pending" && !!c.data.feedback
   : v === "recheck" ? status(c) === "pending" && !!c.data.revisionOf && !c.data.feedback
   : v === "warnings" ? status(c) === "pending" && !!c.data.warnings?.length
   : status(c) === v;
 
-const QUICK = { f: "I don't understand this card: explain it better or split it.", s: "Something is broken in this card (formatting, maths or the source)." };
+export const QUICK = { f: "I don't understand this card: explain it better or split it.", s: "Something is broken in this card (formatting, maths or the source)." };
+
+/** Saves a decision on a card as it was shown; refuses if another device changed it meanwhile. */
+export async function decideCard(c: CardEntity, data: Partial<CardData>) {
+  const current = await cardRow(c.id);
+  if (!current || current.deleted || current.hlc !== c.hlc) throw new Error("This card changed on another device. Look at its latest version.");
+  await saveCards([{ ...c, data: { ...c.data, ...data } }]);
+}
 
 export function ApprovalQueue({ cards, large = false }: { cards: CardEntity[]; large?: boolean }) {
   const [view, setView] = useState<View>("pending");
@@ -48,9 +55,7 @@ export function ApprovalQueue({ cards, large = false }: { cards: CardEntity[]; l
 
   /** Saves a decision; the card leaves this view, so the next one takes its place. */
   const decide = async (c: CardEntity, data: Partial<CardData>, label: string) => {
-    const current = await cardRow(c.id);
-    if (!current || current.deleted || current.hlc !== c.hlc) throw new Error("This card changed on another device. Look at its latest version.");
-    await saveCards([{ ...c, data: { ...c.data, ...data } }]);
+    await decideCard(c, data);
     setUndo({ before: c, label });
   };
   const restore = async () => {

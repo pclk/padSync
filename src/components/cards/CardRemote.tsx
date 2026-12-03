@@ -1,10 +1,11 @@
 "use client";
 
 import { nanoid } from "nanoid";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { onRoomFrame, sendRoomFrame } from "@/lib/sync-socket";
 import { Icon } from "../Icons";
 import { CardText } from "./CardFace";
+import { burst, FlyOff, haptic, SwipeCard, SwipeGlow, type Side } from "./Swipe";
 import { COLOR, dirOf, readOffer, toneOf, type Action, type Offer, type Offered } from "./remote";
 
 export { promptSnippet, type Action, type Offer } from "./remote";
@@ -33,7 +34,10 @@ function watchPhone(cb: () => void) {
   watchers.add(cb);
   if (!unwatch) {
     const off = onRoomFrame((f) => {
-      if (f.t !== "cards" || f.kind !== "find" || document.hidden) return;
+      if (f.t !== "cards" || document.hidden) return;
+      // A phone reviewing on its own asks whether a screen is showing Cards (useScreenNearby).
+      if (f.kind === "probe" && displays.length) sendRoomFrame({ t: "cards", kind: "here", displayId });
+      if (f.kind !== "find") return;
       phoneSeen = Date.now();
       setHere(true);
     });
@@ -146,24 +150,6 @@ function flash(o: Offer, action: Action) {
 
 // ── The phone ────────────────────────────────────────────────────────────────────────────────
 
-/** A tick under the finger: vibrate where there is one, else Safari's switch haptic (iOS 17.4+). */
-function haptic(pattern: number | number[] = 12) {
-  try {
-    if (navigator.vibrate?.(pattern)) return;
-  } catch {}
-  try {
-    const label = document.createElement("label");
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.setAttribute("switch", "");
-    label.append(input);
-    label.style.display = "none";
-    document.body.append(label);
-    label.click();
-    label.remove();
-  } catch {}
-}
-
 /** Keeps the phone's screen on while the remote is open (it re-locks when the page comes back). */
 function useWakeLock() {
   useEffect(() => {
@@ -188,6 +174,7 @@ function useWakeLock() {
 }
 
 type Leaving = { offer: Offered; dir: number; dx: number; dy: number };
+const sideOf = (o: Offered, a: "left" | "right"): Side | undefined => (o.labels[a] ? { label: o.labels[a], color: COLOR[toneOf(o, a)] } : undefined);
 
 export function CardRemote({ close }: { close(): void }) {
   const [offer, setOffer] = useState<Offered | null>(null);
@@ -236,8 +223,8 @@ export function CardRemote({ close }: { close(): void }) {
     if (!offer || !Object.hasOwn(offer.labels, action)) return;
     sendRoomFrame({ t: "cards", kind: "act", token: offer.token, action });
     const dir = dirOf(action);
-    haptic(dir < 0 ? [10, 40, 10] : 14);
-    if (dir) burst(glowOf(dir > 0 ? "right" : "left"), COLOR[toneOf(offer, action)]);
+    if (dir) burst(dir > 0 ? "right" : "left", COLOR[toneOf(offer, action)]);
+    else haptic(12);
     if (action !== "undo") setLeaving({ offer, dir, dx, dy });
     setOffer(null);
   };
@@ -252,9 +239,8 @@ export function CardRemote({ close }: { close(): void }) {
     </button>
   );
   return (
-    <main className="flex h-dvh select-none flex-col overflow-hidden bg-slate-50 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" data-remote>
-      <i className="remote-glow" data-side="left" aria-hidden />
-      <i className="remote-glow" data-side="right" aria-hidden />
+    <main className="flex h-dvh select-none flex-col overflow-hidden bg-slate-50 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]" data-swipe-root>
+      <SwipeGlow />
       <header className="flex items-center gap-2">
         <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${found ? "bg-emerald-500" : "animate-pulse bg-slate-300"}`} aria-hidden />
         <h1 className="font-semibold text-slate-900">{found ? "Mac connected" : "Looking for the Mac…"}</h1>
@@ -265,11 +251,22 @@ export function CardRemote({ close }: { close(): void }) {
         {l.undo && <button className="btn btn-secondary btn-sm min-h-10" onClick={() => send("undo")}><Icon name="undo" /> {l.undo}</button>}
       </div>
       <div className="relative my-3 min-h-0 flex-1">
-        {leaving && <Ghost key={leaving.offer.token} leaving={leaving} done={() => setLeaving(null)} />}
+        {leaving && (
+          <FlyOff key={leaving.offer.token} dir={leaving.dir} dx={leaving.dx} dy={leaving.dy} done={() => setLeaving(null)}>
+            <CardBody offer={leaving.offer} />
+          </FlyOff>
+        )}
         {offer ? (
-          <SwipeCard key={offer.token} offer={offer} act={send} />
+          <SwipeCard key={offer.token} testId="remote-card" left={sideOf(offer, "left")} right={sideOf(offer, "right")} tap={offer.labels.tap ? () => send("tap") : undefined} choose={(side, dx, dy) => send(side, dx, dy)}>
+            <CardBody offer={offer} />
+          </SwipeCard>
         ) : idle && found && !leaving ? (
           <p className="grid h-full place-content-center px-6 text-center text-slate-500">Open <b>Review</b> or <b>Approve</b> in Cards on the Mac, or <b>Review proposals</b> under a chat&rsquo;s returned cards.</p>
+        ) : idle && !found ? (
+          <div className="grid h-full place-content-center gap-4 px-6 text-center text-slate-500">
+            <p>No Mac or iPad is showing Cards right now.</p>
+            <button className="btn btn-primary min-h-12" onClick={close}>Review on this phone</button>
+          </div>
         ) : null}
       </div>
       <div className="flex min-h-14 gap-2">
@@ -299,126 +296,28 @@ function CardBody({ offer }: { offer: Offered }) {
   );
 }
 
-/** The step as a card: drag it sideways (it follows the finger), let go past the line to choose; tap for "tap". */
-function SwipeCard({ offer, act }: { offer: Offered; act(action: Action, dx: number, dy: number): void }) {
-  const card = useRef<HTMLDivElement>(null);
-  const stampRight = useRef<HTMLSpanElement>(null);
-  const stampLeft = useRef<HTMLSpanElement>(null);
-  const st = useRef<{ id: number; x: number; y: number; t: number; mode: "swipe" | "none" | null; dx: number; dy: number; armed: boolean } | null>(null);
-  const swipes = !!(offer.labels.left || offer.labels.right);
-  const need = () => Math.max(70, (card.current?.offsetWidth ?? 300) * 0.28);
-  const paint = (dx: number) => {
-    const k = Math.min(1, Math.abs(dx) / need());
-    if (card.current) card.current.style.transform = dx ? `translateX(${dx}px) rotate(${dx / 22}deg)` : "";
-    for (const [el, on] of [[stampRight.current, dx > 0], [stampLeft.current, dx < 0]] as const) {
-      if (!el) continue;
-      el.style.opacity = on ? String(k) : "0";
-      el.style.scale = String(0.8 + k * 0.35);
-    }
-    for (const [side, on] of [["right", dx > 0], ["left", dx < 0]] as const) {
-      const g = glowOf(side);
-      if (!g || g.getAnimations().length) continue;
-      g.style.setProperty("--glow", COLOR[toneOf(offer, side)]);
-      g.style.opacity = on ? String(k * 0.9) : "0";
-    }
-  };
-  const settle = () => {
-    const el = card.current;
-    if (!el) return;
-    el.style.transition = "transform .28s cubic-bezier(.2,1.4,.4,1)";
-    paint(0);
-    setTimeout(() => { el.style.transition = ""; }, 300);
-  };
-  const stamp = (a: "left" | "right", ref: RefObject<HTMLSpanElement | null>) => offer.labels[a] && (
-    <span ref={ref} className="swipe-stamp" data-side={a} style={{ color: COLOR[toneOf(offer, a)] }} aria-hidden>{offer.labels[a]}</span>
-  );
-  return (
-    <div
-      ref={card}
-      data-testid="remote-card"
-      className="card-enter absolute inset-0 flex touch-none flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-lift"
-      onPointerDown={(e) => {
-        if (!e.isPrimary || st.current) return;
-        st.current = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), mode: null, dx: 0, dy: 0, armed: false };
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        const s = st.current;
-        if (!s || e.pointerId !== s.id) return;
-        s.dx = e.clientX - s.x;
-        s.dy = e.clientY - s.y;
-        if (!s.mode) {
-          if (Math.hypot(s.dx, s.dy) < 9) return;
-          // Up to 50° off horizontal is a swipe; steeper isn't anything.
-          s.mode = swipes && Math.atan2(Math.abs(s.dy), Math.abs(s.dx)) < (50 * Math.PI) / 180 ? "swipe" : "none";
-        }
-        if (s.mode !== "swipe") return;
-        const side = s.dx > 0 ? "right" : "left";
-        if (!offer.labels[side]) return paint(0);
-        paint(s.dx);
-        // A tick as the card crosses the line, like a switch.
-        const past = Math.abs(s.dx) > need();
-        if (past && !s.armed) haptic(6);
-        s.armed = past;
-      }}
-      onPointerUp={(e) => {
-        const s = st.current;
-        if (!s || e.pointerId !== s.id) return;
-        st.current = null;
-        const dt = performance.now() - s.t;
-        if (!s.mode) {
-          if (dt < 400 && offer.labels.tap) act("tap", 0, 0);
-          return;
-        }
-        if (s.mode !== "swipe") return;
-        const side = s.dx > 0 ? "right" : "left";
-        const far = Math.abs(s.dx) > need();
-        const fast = Math.abs(s.dx) > 40 && Math.abs(s.dx) / dt > 0.65;
-        if (offer.labels[side] && (far || fast)) act(side, s.dx, s.dy);
-        else settle();
-      }}
-      onPointerCancel={() => {
-        st.current = null;
-        settle();
-      }}
-    >
-      {stamp("right", stampRight)}
-      {stamp("left", stampLeft)}
-      <CardBody offer={offer} />
-    </div>
-  );
-}
-
-/** The card just chosen, flying off the way it went (or fading, for a tap) while the next comes in. */
-function Ghost({ leaving: { offer, dir, dx, dy }, done }: { leaving: Leaving; done(): void }) {
-  const el = useRef<HTMLDivElement>(null);
-  const finish = useRef(done);
-  useLayoutEffect(() => { finish.current = done; });
-  useLayoutEffect(() => {
-    const node = el.current;
-    if (!node) return;
-    const from = dir ? `translateX(${dx}px) rotate(${dx / 22}deg)` : "none";
-    const frames = dir
-      ? [{ transform: from, opacity: 1 }, { transform: `translate(${dir * 130}vw, ${dy * 1.5}px) rotate(${dir * 24}deg)`, opacity: 0 }]
-      : [{ transform: from, opacity: 1 }, { transform: "scale(0.94)", opacity: 0 }];
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const a = node.animate(frames, { duration: still ? 120 : dir ? 300 : 200, easing: "cubic-bezier(.4,0,.9,.6)", fill: "forwards" });
-    a.onfinish = () => finish.current();
-    return () => a.cancel();
-  }, [dir, dx, dy]);
-  return (
-    <div ref={el} aria-hidden className="pointer-events-none absolute inset-0 z-10 flex flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-lift">
-      <CardBody offer={offer} />
-    </div>
-  );
-}
-
-const glowOf = (side: "left" | "right") => document.querySelector<HTMLElement>(`[data-remote] .remote-glow[data-side="${side}"]`);
-
-/** The side the card went flares and fades. */
-function burst(el: HTMLElement | null, color: string) {
-  if (!el) return;
-  el.style.setProperty("--glow", color);
-  el.style.opacity = "0";
-  el.animate([{ opacity: 0.95 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 900, easing: "ease-out" });
+/**
+ * On a phone reviewing by itself: whether a Mac or iPad has Cards open now, so it can offer to be
+ * the remote. It asks every few seconds; asking doesn't make the screen switch to its large layout.
+ */
+export function useScreenNearby() {
+  const [nearby, setNearby] = useState(false);
+  useEffect(() => {
+    let seen = 0;
+    const off = onRoomFrame((f) => {
+      if (f.t !== "cards" || f.kind !== "here") return;
+      seen = Date.now();
+      setNearby(true);
+    });
+    const ask = () => {
+      if (document.hidden) return;
+      if (Date.now() - seen > 7000) setNearby(false);
+      sendRoomFrame({ t: "cards", kind: "probe" });
+    };
+    ask();
+    const timer = setInterval(ask, 3000);
+    document.addEventListener("visibilitychange", ask);
+    return () => { clearInterval(timer); off(); document.removeEventListener("visibilitychange", ask); };
+  }, []);
+  return nearby;
 }

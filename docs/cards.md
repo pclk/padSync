@@ -121,13 +121,36 @@ and the app schedules local reminders (`ios/PadSync/Cards/CardReminders.swift`):
 for the next week when cards will be waiting, and the icon's badge for what's waiting now, both
 counted from the card rows in the app's own store. Tapping a reminder opens `/cards`.
 
+### Reviewing on the phone
+
+On a phone, Cards opens straight into review, full screen and one-handed
+(`src/components/cards/PhoneCards.tsx`), for the train or a meal with no Mac around. Tap the card
+(or **Show answer**) for the answer, then swipe left for **Hard** or right for **Good**; **Again**
+and **Easy** sit with them under the thumb, each with when the card comes back. A tap only ever
+shows the answer, never grades, and **Undo** in the top bar takes back the last answer. A long card
+scrolls inside itself. The **⋯** menu holds the rest: which notebook, Review / Approve / Browse, the
+session length, target recall and new cards a day, the chat, and the remote.
+
+- **Sessions you can drop**: leave at any moment; nothing counts until a card is graded, and coming
+  back within half an hour carries on the same session. A session length (10 or 20 cards, or
+  5 minutes; open-ended by default) ends with a summary of how many and how they went, and
+  **Keep going** carries on. Finishing the queue shows the same summary, when the next card is due,
+  and a way to the cards waiting for approval.
+- **Offline**: answers are saved on the phone first and sync when it's back online; the page
+  loads from the app's offline copy, and a line at the top says it's offline.
+- **Approve**: the cards waiting for a first look, one at a time, with why it was made and its
+  source folded away: swipe right to approve, left to exclude, or **Change…** to ask the AI for a
+  change ("I don't understand this card", "Something is broken", or your own words). Editing a
+  card's text is on the Mac.
+
 ### The phone as a remote
 
 To review lying back, the iPhone in your hand and the card on the Mac's screen: open Cards on the
-Mac (or iPad) and tap **Phone remote** on the iPhone, both signed in to the same account. Nothing
-needs turning on at the Mac: while a phone remote is open it says **Phone remote connected** and
-shows the card large. The phone remembers the remote, keeps its screen on while it's open, and
-shows which card it's on (the question only, never the answer) and where you are.
+Mac (or iPad), both signed in to the same account. The phone, reviewing on its own, notices it and
+offers **Use as remote** (or choose **Phone as remote** in its menu). Nothing needs turning on at
+the Mac: while a phone remote is open it says **Phone remote connected** and shows the card large.
+The remote keeps the phone's screen on, shows which card it's on (the question only, never the
+answer) and where you are, and with no Mac to be found offers to go back to reviewing on the phone.
 
 - **Review**: tap the phone's card to show the answer on the Mac, then swipe left for **Hard** or
   right for **Good**; **Again** and **Easy** are buttons under the card, each with when the card
@@ -143,8 +166,10 @@ The card follows the finger, with a stamp of the choice and that edge of the scr
 past the line (or with a quick flick) it flies off, with a tick on phones that have haptics. The
 Mac answers each swipe with the same stamp, big enough to see across the room.
 
-How it works (`src/components/cards/CardRemote.tsx`, `remote.ts`): the devices talk through the
-sync room's `cards` frames, relayed like live ink and never stored. The phone asks for a display
+How it works (`src/components/cards/CardRemote.tsx`, `remote.ts`; the swipe card both use is
+`Swipe.tsx`): the devices talk through the sync room's `cards` frames, relayed like live ink and
+never stored. A phone reviewing on its own asks every few seconds whether a screen is showing Cards
+(`probe`); a page with a step answers (`here`) without switching to its large layout. The phone asks for a display
 every second (`find`); a Mac page with a step answers with an `offer` (a single-use token, the
 choices and what the phone shows) only while a phone has asked in the last few seconds, and only
 from its topmost display (the proposal dialog over Review). The phone's `act` names that token, so

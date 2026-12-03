@@ -1116,7 +1116,7 @@ pre,
 }
 .remote-glow[data-side="right"] { right: 0; background: linear-gradient(to left, color-mix(in srgb, var(--glow, #16a34a) 85%, transparent), transparent); }
 .remote-glow[data-side="left"] { left: 0; background: linear-gradient(to right, color-mix(in srgb, var(--glow, #dc2626) 85%, transparent), transparent); }
-[data-remote] > :not(.remote-glow) { position: relative; z-index: 1; }
+[data-swipe-root] > :not(.remote-glow) { position: relative; z-index: 1; }
 .remote-snippet .card-text { font-size: 19px; }
 .remote-snippet { mask-image: linear-gradient(to bottom, #000 80%, transparent); }
 @media (prefers-reduced-motion: reduce) {

@@ -40,7 +40,8 @@ try {
   await post("/api/bridge/jobs/" + job.id, { status: "done", output: "Three proposals.", files: [{ path: "cards.json", mime: "application/json", text: JSON.stringify({ cards }) }] }, token);
 
   await Promise.all([screen.goto(deck), pad.goto(BASE + "/cards")]);
-  await button(pad, "Phone remote").click();
+  await button(pad, "Menu").click();
+  await button(pad, "Phone as remote").click();
   await screen.getByText("Phone remote connected").first().waitFor();
   const touch = await phone.ctx.newCDPSession(pad);
   const card = pad.getByTestId("remote-card");
