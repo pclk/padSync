@@ -1,0 +1,140 @@
+// A signed-in phone drives decisions on the Mac. Both pages use the local Worker's room.
+import assert from "node:assert/strict";
+import { BASE, devices, sessionToken } from "./devices.mjs";
+
+const notebook = "remote-" + Date.now();
+const deck = BASE + "/cards?notebook=" + notebook;
+const { mac, ipad: phone, close } = await devices({ phone: true });
+const screen = mac.page;
+const pad = phone.page;
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+async function post(path, body, bearer) {
+  const res = await fetch(BASE + path, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(bearer ? { authorization: "Bearer " + bearer } : { cookie: "padsync_session=" + sessionToken() }) },
+    body: JSON.stringify(body),
+  });
+  assert.ok(res.ok, path + " " + res.status);
+  return res.json();
+}
+
+/** The review log on the Mac: each rating, and "undo" where one was taken back. */
+const reviewEvents = () => screen.evaluate(async (notebookId) => {
+  const db = await new Promise((resolve) => {
+    const req = indexedDB.open("padsync");
+    req.onsuccess = () => resolve(req.result);
+  });
+  const req = db.transaction("events").objectStore("events").index("notebookId").getAll(notebookId);
+  const rows = await new Promise((resolve) => { req.onsuccess = () => resolve(req.result); });
+  db.close();
+  return rows.filter((row) => row.type.startsWith("card_review")).sort((a, b) => a.t - b.t).map((row) => row.data.rating ?? "undo");
+}, notebook);
+try {
+  const { token } = await post("/api/tokens", { name: "Card remote check" });
+  const { thread } = await post("/api/chat/threads", { notebookId: "cards:" + notebook, agent: "antigravity", title: notebook });
+  const { turn } = await post("/api/chat/threads/" + thread.id + "/turns", { question: "Propose cards", files: [], uploads: [] });
+  const { job } = await post("/api/bridge/claim", { agents: ["antigravity"], features: ["chat"] }, token);
+  assert.equal(job?.id, turn.jobId);
+  const cards = ["Dismiss me", "First question", "Second question"].map(front => ({ front, back: "Visible answer" }));
+  await post("/api/bridge/jobs/" + job.id, { status: "done", output: "Three proposals.", files: [{ path: "cards.json", mime: "application/json", text: JSON.stringify({ cards }) }] }, token);
+
+  await Promise.all([screen.goto(deck), pad.goto(BASE + "/cards")]);
+  await button(pad, "Phone remote").click();
+  await screen.getByText("Phone remote connected").first().waitFor();
+  const touch = await phone.ctx.newCDPSession(pad);
+  const card = pad.getByTestId("remote-card");
+  // A finger dragged across the phone's card in steps, as a real swipe arrives.
+  async function swipe(right) {
+    await card.waitFor();
+    const box = await card.boundingBox();
+    const y = box.y + box.height / 2;
+    const x0 = box.x + box.width / 2;
+    const dx = right ? 1 : -1;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y }] });
+    for (let i = 1; i <= 8; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + dx * i * 22, y: y + i }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  async function tapCard() {
+    await card.waitFor();
+    const box = await card.boundingBox();
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  /** Waits until the phone's card offers `label` (a step the Mac has offered), then returns. */
+  const offered = (label) => card.getByText(label).first().waitFor();
+
+  await button(screen, "Show chat").click();
+  await screen.locator("[data-chat-switcher] > button").first().click();
+  await screen.getByRole("dialog", { name: "Chats" }).getByText(notebook).click();
+  await button(screen, "Show 1 returned file").click();
+  await button(screen, "Review proposals").click();
+  const dialog = screen.getByRole("dialog");
+  await dialog.getByText(cards[0].front, { exact: true }).waitFor();
+  await card.getByText(cards[0].front).waitFor();
+  await swipe(false); // Skip the first
+  await dialog.getByText(cards[1].front, { exact: true }).waitFor();
+  await swipe(false); // Skip the second by mistake…
+  await dialog.getByText(cards[2].front, { exact: true }).waitFor();
+  await button(pad, "Back").click(); // …go back to it…
+  await dialog.getByText(cards[1].front, { exact: true }).waitFor();
+  await swipe(true); // …and add it
+  await dialog.getByText(cards[2].front, { exact: true }).waitFor();
+  await swipe(true);
+  await screen.getByText("2 of 3 approved.").waitFor();
+  await button(pad, "Apply 2 approved").click();
+  await screen.getByText("Applied 2 card changes.").waitFor();
+  console.log("✓ Phone swipes (and Back) chose two of three proposals, applied on the Mac");
+
+  // The chat stays open: the remote keeps working beside it.
+  await screen.getByRole("tab", { name: "Review", exact: true }).click();
+  const face = screen.getByTestId("review-card");
+  await face.waitFor();
+  assert.match(await face.getAttribute("class"), /card-stage/, "the Mac shows the card large while the phone is here");
+  const size = await face.locator(".card-text").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  assert.ok(size >= 26, `card text is ${size}px on the Mac`);
+  const front = async () => (await face.locator(".card-text").first().innerText()).trim();
+  /** The question both devices show, once the phone has the Mac's card. */
+  async function same() {
+    for (let i = 0; i < 100; i++) {
+      const f = await front().catch(() => "");
+      if (f && (await card.innerText().catch(() => "")).includes(f) && /Tap: Show answer/.test(await card.innerText().catch(() => ""))) return f;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error("the phone never showed the Mac's question");
+  }
+  async function answer(rate) {
+    await same();
+    assert.doesNotMatch(await card.innerText(), /Visible answer/, "the phone never shows the answer");
+    await tapCard();
+    await face.getByText("Visible answer").waitFor();
+    await rate();
+  }
+  const hard = await same();
+  await answer(() => swipe(false)); // Hard
+  await button(pad, "Undo").click();
+  await face.locator(".card-text").first().getByText(hard).waitFor();
+  await answer(() => swipe(true)); // Good, after taking Hard back
+  await answer(() => pad.getByRole("button", { name: /^Easy/ }).click());
+  await screen.getByText("All caught up").waitFor();
+  await card.getByText("Nothing to review right now.").waitFor();
+  const events = await reviewEvents();
+  assert.deepEqual(events, [2, "undo", 3, 4]);
+  console.log("✓ With the chat open, the phone revealed answers, graded Hard, undid it, then Good and Easy");
+
+  await screen.getByRole("tab", { name: "Approve", exact: true }).click();
+  await screen.getByRole("tab", { name: /^Approved/ }).click();
+  await offered("Exclude");
+  await swipe(false);
+  await screen.getByRole("tab", { name: "Excluded 1" }).waitFor();
+  await button(pad, "Undo").click();
+  await screen.getByRole("tab", { name: "Excluded 0" }).waitFor();
+  console.log("✓ Phone excluded a card in the approval queue and undid it");
+} catch (err) {
+  // What each device showed when it failed.
+  console.error("review events:", await reviewEvents().catch((e) => e.message));
+  if (process.env.SHOTS) for (const [name, page] of [["mac", screen], ["phone", pad]]) await page.screenshot({ path: `${process.env.SHOTS}/cards-failed-${name}.png` }).catch(() => {});
+  throw err;
+} finally {
+  await close();
+}

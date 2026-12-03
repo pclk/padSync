@@ -17,7 +17,7 @@ export function dialogKey<T>(key: string, shift: boolean, focusables: T[], activ
  * Modal dialog as a form, so Enter in a field or on the focused confirm button submits.
  * Focus starts on `[data-autofocus]` (or the first control), stays inside, and returns on close.
  */
-export function Dialog({ title, onClose, onSubmit, children }: { title: string; onClose: () => void; onSubmit: () => void; children: ReactNode }) {
+export function Dialog({ title, onClose, onSubmit, children, size = "max-w-sm" }: { title: string; onClose: () => void; onSubmit: () => void; children: ReactNode; size?: string }) {
   const titleId = useId();
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -39,7 +39,7 @@ export function Dialog({ title, onClose, onSubmit, children }: { title: string; 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-backdrop p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <form ref={form} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={onKeyDown}
-        onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className="card w-full max-w-sm p-5 shadow-lift">
+        onSubmit={(e) => { e.preventDefault(); onSubmit(); }} className={`card w-full p-5 shadow-lift ${size}`}>
         <h2 id={titleId} className="text-base font-semibold text-slate-900">{title}</h2>
         {children}
       </form>

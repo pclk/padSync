@@ -30,9 +30,13 @@ enum CardReminders {
         var first: Date?
     }
 
-    /// Every prompt of the live cards. Suspended and deleted cards are left out.
+    /// Every prompt of the live cards. Suspended and deleted cards are left out, and so are cards
+    /// still waiting in the approval queue or excluded there (`status`, src/lib/cards.ts buildQueue).
     nonisolated static func prompts(cards: [Entity], states: [String: Entity]) -> [Prompt] {
-        cards.filter { !$0.deleted && $0.data["suspended"]?.bool != true }.flatMap { card in
+        cards.filter { card in
+            let status = card.data["status"]?.string
+            return !card.deleted && card.data["suspended"]?.bool != true && (status == nil || status == "approved")
+        }.flatMap { card in
             prompts(front: card.data["front"]?.string ?? "", cloze: card.data["type"]?.string == "cloze").map { n -> Prompt in
                 guard let s = states["\(card.id):\(n)"], !s.deleted, (s.data["reps"]?.double ?? 0) > 0,
                       let due = s.data["due"]?.double else { return Prompt() }

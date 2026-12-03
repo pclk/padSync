@@ -38,13 +38,13 @@ async function open(name, root, opts) {
   return { ctx, page };
 }
 
-export async function devices() {
+export async function devices({ phone = false } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "padsync-devices-"));
   const mac = await open("mac", root, { viewport: { width: 1512, height: 945 } });
-  const ipad = await open("ipad", root, {
-    viewport: { width: 1376, height: 1032 },
+  const ipad = await open(phone ? "iphone" : "ipad", root, {
+    viewport: phone ? { width: 390, height: 844 } : { width: 1376, height: 1032 },
     hasTouch: true,
-    userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    userAgent: phone ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" : "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
   });
   return {
     mac,

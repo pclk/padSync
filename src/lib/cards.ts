@@ -2,6 +2,7 @@ import { nanoid } from "nanoid";
 import { db, deviceId } from "./db";
 import { nativeStore, type NativeStore } from "./native-store";
 import { listNotebooks, logEvent, newEntity, putEntities } from "./store";
+import { onShelf } from "./reading";
 import type { CardData, CardEntity, CardStateData, CardStateEntity, Entity, EntityKind, NotebookEntity } from "./types";
 
 // Mini ACS (plan §7.3–7.4, docs/cards.md): flashcards that live in padSync's store, reviewed with
@@ -47,13 +48,13 @@ export function promptsOf(card: CardData): number[] {
 export const BLANK = (i: number) => `\uE000${i}\uE001`;
 
 /**
- * The cloze text for number `n` as Markdown, each of its deletions replaced by BLANK(i); the other
+ * The cloze text for number `n` (every number if null) as Markdown, each of its deletions replaced by BLANK(i); the other
  * deletions show their answer. `blanks[i]` is what goes in blank i: the answer, or the hint.
  */
-export function clozeText(text: string, n: number): { src: string; blanks: { answer: string; hint: string }[] } {
+export function clozeText(text: string, n: number | null): { src: string; blanks: { answer: string; hint: string }[] } {
   const blanks: { answer: string; hint: string }[] = [];
   const src = text.replace(/[\uE000\uE001]/g, "").replace(CLOZE_RE, (_, num: string, answer: string, hint?: string) => {
-    if (Number(num) !== n) return answer;
+    if (n !== null && Number(num) !== n) return answer;
     blanks.push({ answer, hint: hint?.trim() ?? "" });
     return BLANK(blanks.length - 1);
   });
@@ -96,10 +97,38 @@ export async function logCardEvent(notebookId: string, sectionId: string | null,
   await app.log([{ id: nanoid(), notebookId, sectionId, type, t: Date.now(), device: deviceId(), data, synced: 0 }]);
 }
 
-/** Live notebooks, for the cards screen's picker. */
+/** Live notebooks, for the cards screen's picker. Books on the shelf are kept apart from cards. */
 export async function cardNotebooks(): Promise<NotebookEntity[]> {
   const app = cardsAppStore();
-  return app ? ((await app.notebooks()).filter((n) => !n.deleted) as NotebookEntity[]) : listNotebooks();
+  const all = app ? ((await app.notebooks()).filter((n) => !n.deleted) as NotebookEntity[]) : await listNotebooks();
+  return all.filter((n) => !onShelf(n.data));
+}
+
+/**
+ * What's wrong with a card on its face, as Anki Card Studio's checker asks (docs/cards.md, "The
+ * approval queue"): one question, a working cloze, an answer, a readable length, balanced maths.
+ */
+export function cardChecks(c: Pick<CardData, "type" | "front" | "back" | "source" | "why">): string[] {
+  const out: string[] = [];
+  const front = c.front.trim();
+  if (!front) out.push("The question is empty.");
+  if (c.type === "cloze") {
+    if (!clozeNumbers(front).length) out.push("A cloze card needs a {{c1::…}} deletion.");
+    if (/\{\{c\d+::[^}]*\{\{/.test(front)) out.push("A deletion is nested in another.");
+  } else {
+    if (!c.back.trim()) out.push("The answer is empty.");
+    // Numbered sub-questions ("(a) … (b) …", "1. … 2. …") ask more than one thing.
+    if ((front.match(/\?/g) ?? []).length > 1 || /(^|\s)\(?a\)\s[\s\S]*\s\(?b\)\s/i.test(front)) out.push("It asks more than one question.");
+  }
+  if (front.replace(/\{\{c\d+::|::[^}]*\}\}|\}\}/g, "").length > 420) out.push("The question is long; one idea per card reads faster.");
+  for (const [field, text] of [["question", front], ["answer", c.back]] as const) {
+    if (((text.match(/(?<!\\)\$/g) ?? []).length % 2) || (text.match(/\\\(/g) ?? []).length !== (text.match(/\\\)/g) ?? []).length || (text.match(/\\\[/g) ?? []).length !== (text.match(/\\\]/g) ?? []).length) {
+      out.push(`The maths in the ${field} isn't closed.`);
+    }
+  }
+  if (!c.source?.quote?.trim()) out.push("No source quote: check it against the Reference.");
+  if (!c.why?.trim()) out.push("No note on what it tests.");
+  return out;
 }
 
 export const stateId = (cardId: string, n: number) => `${cardId}:${n}`;
@@ -109,6 +138,9 @@ export function newCard(notebookId: string, sectionId: string, data: Partial<Car
     type: data.type ?? (clozeNumbers(data.front ?? "").length ? "cloze" : "basic"),
     front: data.front ?? "",
     back: data.back ?? "",
+    ...(data.status ? { status: data.status } : {}),
+    ...(data.why ? { why: data.why } : {}),
+    ...(data.warnings ? { warnings: data.warnings } : {}),
     ...(data.concept ? { concept: data.concept } : {}),
     ...(data.source ? { source: data.source } : {}),
     ...(data.tags?.length ? { tags: data.tags } : {}),
@@ -170,7 +202,7 @@ export function buildQueue(cards: CardEntity[], states: Map<string, CardStateEnt
   const fresh: QueueItem[] = [];
   let later = 0, newToday = 0;
   for (const card of cards) {
-    if (card.data.suspended) continue;
+    if (card.data.suspended || (card.data.status && card.data.status !== "approved")) continue;
     for (const n of promptsOf(card.data)) {
       const state = states.get(stateId(card.id, n))?.data ?? null;
       if (!state || !state.reps) fresh.push({ card, n, state });
@@ -389,7 +421,7 @@ export function parseCardChanges(text: string, cards: Map<string, CardEntity>): 
     const o = item as Record<string, unknown>;
     const data: Partial<CardData> = {};
     if (o.type === "basic" || o.type === "cloze") data.type = o.type;
-    for (const k of ["front", "back", "concept"] as const) if (str(o[k]) !== undefined) data[k] = str(o[k]);
+    for (const k of ["front", "back", "concept", "why"] as const) if (str(o[k]) !== undefined) data[k] = str(o[k]);
     const src = o.source as Record<string, unknown> | undefined;
     if (src && typeof src === "object" && str(src.quote)) data.source = { quote: str(src.quote)!, ...(str(src.cite) ? { cite: str(src.cite) } : {}) };
     if (Array.isArray(o.tags)) data.tags = o.tags.filter((t): t is string => typeof t === "string");

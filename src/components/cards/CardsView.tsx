@@ -36,24 +36,29 @@ import { ChatPanel } from "../chat/ChatPanel";
 import type { ContextHandle } from "../chat/ContextPicker";
 import { Icon } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
+import { isGuest } from "@/lib/guest";
+import { CardRemote, promptSnippet, RemoteStatus, useCardDisplay, usePhoneRemote } from "./CardRemote";
 import { CardFace, CardText } from "./CardFace";
+import { ApprovalQueue } from "./ApprovalQueue";
 import { cardsChatIntro, cardSnippet } from "./format";
 
 // Mini ACS (docs/cards.md): review due cards, or browse and edit them, with the chat beside you.
 // The chat sees the card on screen and every card in view, and its changes come back as
 // out/cards.json to review (CardChanges). /cards shows every notebook's cards; ?notebook=<id> one.
 
-type Tab = "review" | "cards";
+type Tab = "review" | "cards" | "approve";
 /** Notebook text sent with the cards is cut here: enough for a week's Reference. */
 const NOTES_CHARS = 200_000;
 
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.matches("input, textarea, select, [contenteditable=true]");
+/** A dialog (the chat's proposal review) has the keys. */
+const modalOpen = () => !!document.querySelector('[aria-modal="true"]');
 
 export default function CardsView() {
   const params = useSearchParams();
   const router = useRouter();
   const notebookId = params.get("notebook") ?? "";
-  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "cards" ? "cards" : "review"));
+  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "approve" ? "approve" : params.get("tab") === "cards" ? "cards" : "review"));
   const [retention, setRetention] = useCardRetention();
   const [newPerDay, setNewPerDay] = useCardsPerDay();
   // Review opens with the chat closed so the card has the room; the chat button toggles it on demand.
@@ -137,6 +142,12 @@ export default function CardsView() {
     </select>
   );
 
+  // On a phone, the remote for a Mac showing Cards (CardRemote); it opens again next time if it was
+  // left open. The Mac (or iPad) needs nothing turned on: it shows cards large while a phone is here.
+  const handset = /iPhone|iPod|Android.*Mobile/i.test(navigator.userAgent) || window.matchMedia("(pointer: coarse) and (max-width: 600px)").matches;
+  const [remote, setRemote] = useStoredState("padsync.cards.remote", false);
+  const phone = usePhoneRemote();
+  if (remote && handset && !isGuest()) return <CardRemote close={() => setRemote(false)} />;
   const loading = !cards || !states;
   return (
     <div className="flex h-dvh flex-col bg-slate-50">
@@ -147,12 +158,16 @@ export default function CardsView() {
         <h1 className="mr-1 text-base font-semibold text-slate-900">Cards</h1>
         {scopeSelect}
         <div role="tablist" aria-label="Cards view" className="flex rounded-lg bg-slate-100 p-0.5">
-          {(["review", "cards"] as const).map((t) => (
+          {(["review", "cards", "approve"] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm font-medium pointer-coarse:min-h-11 ${tab === t ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"}`}>
-              {t === "review" ? "Review" : "Browse"}
+              {t === "review" ? "Review" : t === "approve" ? "Approve" : "Browse"}
             </button>
           ))}
         </div>
+        {!isGuest() && handset && (
+          <button className="btn btn-primary btn-sm pointer-coarse:min-h-11" onClick={() => setRemote(true)} title="Swipe here while the Mac shows the cards">Phone remote</button>
+        )}
+        {!handset && <RemoteStatus />}
         <SyncBadge align="start" />
         <div className="ml-auto flex items-center gap-1">
           <Settings retention={retention} setRetention={setRetention} newPerDay={newPerDay} setNewPerDay={setNewPerDay} />
@@ -164,8 +179,8 @@ export default function CardsView() {
       <div className="flex min-h-0 flex-1">
         <main className="min-w-0 flex-1 overflow-y-auto">
           {loading ? null : tab === "review" ? (
-            <Review cards={cards} states={states} retention={retention} newPerDay={newPerDay} onCurrent={setCurrent} onBrowse={() => setTab("cards")} />
-          ) : (
+            <Review large={phone} cards={cards} states={states} retention={retention} newPerDay={newPerDay} onCurrent={setCurrent} onBrowse={() => setTab("cards")} />
+          ) : tab === "approve" ? <ApprovalQueue cards={cards} large={phone} /> : (
             <Browse cards={cards} states={states} notebookId={notebookId} onCurrent={setCurrent} />
           )}
         </main>
@@ -222,7 +237,7 @@ function Settings(p: { retention: number; setRetention(v: number): void; newPerD
 
 // ── Review ───────────────────────────────────────────────────────────────────────────────────
 
-function Review(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; retention: number; newPerDay: number; onCurrent(c: CardEntity | null): void; onBrowse(): void }) {
+function Review(p: { large: boolean; cards: CardEntity[]; states: Map<string, CardStateEntity>; retention: number; newPerDay: number; onCurrent(c: CardEntity | null): void; onBrowse(): void }) {
   // The clock moves on its own so cards in a learning step (minutes away) come back while you sit here.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -252,13 +267,20 @@ function Review(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
   }, [undo]);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (typing(e) || e.altKey || e.repeat || !undo || e.key.toLowerCase() !== "z" || e.shiftKey) return;
+      if (modalOpen() || typing(e) || e.altKey || e.repeat || !undo || e.key.toLowerCase() !== "z" || e.shiftKey) return;
       e.preventDefault();
       void undoLast();
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
   }, [undo, undoLast]);
+
+  const title = `${counts.due} due · ${counts.fresh} new`;
+  useCardDisplay(
+    !item && p.cards.length > 0 ? { stage: "done", title: "All caught up", snippet: "Nothing to review right now.", labels: undo ? { undo: "Undo" } : {} } : null,
+    "",
+    (action) => { if (action === "undo") void undoLast(); },
+  );
 
   const nextDue = useMemo(() => {
     const live = new Set(p.cards.filter((c) => !c.data.suspended).map((c) => c.id));
@@ -297,15 +319,15 @@ function Review(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
       </div>
     );
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
+    <div className={`mx-auto flex flex-col gap-4 px-4 py-6 ${p.large ? "max-w-6xl" : "max-w-3xl"}`}>
       {tally}
-      <Asking key={stateId(item.card.id, item.n)} item={item} retention={p.retention} rate={rate} />
+      <Asking large={p.large} title={title} undo={undo ? undoLast : null} key={stateId(item.card.id, item.n)} item={item} retention={p.retention} rate={rate} />
     </div>
   );
 }
 
 /** One card being asked: the front, then the answer and the four buttons with their intervals. */
-function Asking({ item, retention, rate }: { item: QueueItem; retention: number; rate(item: QueueItem, rating: Rating, tookMs: number): Promise<void> }) {
+function Asking({ large, title, undo, item, retention, rate }: { large: boolean; title: string; undo: (() => Promise<void>) | null; item: QueueItem; retention: number; rate(item: QueueItem, rating: Rating, tookMs: number): Promise<void> }) {
   const [revealed, setRevealed] = useState(false);
   const [shownAt] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
@@ -316,18 +338,40 @@ function Asking({ item, retention, rate }: { item: QueueItem; retention: number;
     void previewAnswers(item.state, at, retention).then((next) => live && setPreview({ at, next }));
     return () => void (live = false);
   }, [item.state, retention]);
+  const picking = useRef(false);
   const pick = useCallback(async (rating: Rating) => {
-    if (busy) return;
+    if (picking.current) return;
+    picking.current = true;
     setBusy(true);
     try {
       await rate(item, rating, Date.now() - shownAt);
     } finally {
+      picking.current = false;
       setBusy(false);
     }
-  }, [busy, rate, item, shownAt]);
+  }, [rate, item, shownAt]);
+  // On the phone: tap to show the answer, then swipe left for Hard or right for Good (Again and Easy
+  // are buttons there), with when each brings the card back.
+  const hint = (r: Rating) => (preview ? formatInterval(preview.next[r].due - preview.at) : undefined);
+  const undoLabel = undo ? { undo: "Undo" } : {};
+  useCardDisplay(
+    busy ? null : {
+      stage: revealed ? "answer" : "question",
+      title,
+      snippet: promptSnippet(item.card.data, item.card.data.type === "cloze" ? item.n : null),
+      labels: revealed ? { again: "Again", left: "Hard", right: "Good", easy: "Easy", ...undoLabel } : { tap: "Show answer", ...undoLabel },
+      hints: revealed ? { again: hint(1), left: hint(2), right: hint(3), easy: hint(4) } : undefined,
+    },
+    stateId(item.card.id, item.n),
+    (action) => {
+      if (action === "tap") setRevealed(true);
+      else if (action === "undo") void undo?.();
+      else void pick(({ again: 1, left: 2, right: 3, easy: 4 } as const)[action]);
+    },
+  );
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (typing(e) || e.altKey || e.repeat || e.metaKey || e.ctrlKey) return;
+      if (modalOpen() || typing(e) || e.altKey || e.repeat || e.metaKey || e.ctrlKey) return;
       if (!revealed && (e.key === " " || e.key === "Enter")) {
         e.preventDefault();
         setRevealed(true);
@@ -341,7 +385,7 @@ function Asking({ item, retention, rate }: { item: QueueItem; retention: number;
   }, [revealed, pick]);
   return (
     <>
-      <article className="min-h-[18rem] rounded-2xl border border-slate-200 bg-white p-6 shadow-card sm:p-8" aria-live="polite" data-testid="review-card">
+      <article className={`rounded-2xl border border-slate-200 bg-white p-6 shadow-card ${large ? "card-stage card-enter min-h-[60dvh] sm:p-12" : "min-h-[18rem] sm:p-8"}`} aria-live="polite" data-testid="review-card">
         <CardFace card={item.card.data} n={item.n} revealed={revealed} />
       </article>
       <div className="flex items-center justify-center gap-2">
@@ -359,7 +403,8 @@ function Asking({ item, retention, rate }: { item: QueueItem; retention: number;
         )}
       </div>
       <p className="text-center text-xs text-slate-400">
-        {revealed ? "1 Again · 2 Hard · 3 or Space Good · 4 Easy · Z undo" : "Recall the answer first, then show it."}
+        {large ? (revealed ? "On the phone: swipe ← Hard or Good →, or tap Again or Easy" : "On the phone: tap to show the answer")
+          : revealed ? "1 Again · 2 Hard · 3 or Space Good · 4 Easy · Z undo" : "Recall the answer first, then show it."}
       </p>
     </>
   );
@@ -424,7 +469,7 @@ function Browse(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (modalOpen() || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "n") {
         e.preventDefault();
         void add();

@@ -12,8 +12,8 @@ export function CardText({ text, className = "" }: { text: string; className?: s
   return <div className={`prose-pad card-text ${className}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-/** A cloze card's text with number `n` blanked: `[…]` (or `[hint]`) until revealed, then the answer. */
-export function ClozeText({ text, n, revealed }: { text: string; n: number; revealed: boolean }) {
+/** A cloze card's text with number `n` (every number if null) blanked: `[…]` (or `[hint]`) until revealed, then the answer. */
+export function ClozeText({ text, n, revealed }: { text: string; n: number | null; revealed: boolean }) {
   const html = useMemo(() => {
     const { src, blanks } = clozeText(text, n);
     return sanitizeHtml(

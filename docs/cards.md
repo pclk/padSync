@@ -74,6 +74,35 @@ The reply then shows **Review card changes** (new / changed / removed, each tick
 saved until **Apply**. New cards go into the notebook in view (or, under All notebooks, the card on
 screen's notebook).
 
+## Cards from a concept, and the approval queue
+
+Cards the AI makes from a week's pages wait in an **approval queue** before they're scheduled
+(after Anki Card Studio's Review). Code: `src/lib/concept-cards.ts` (the jobs),
+`src/components/cards/ApprovalQueue.tsx` (the queue), `cardChecks` and `buildQueue` in `src/lib/cards.ts`.
+
+- **Make concept cards**: on a concept's section in the Study strip. The job (the *Course pipeline*
+  model in Settings) reads the concept's section of the Reference, the student's study record
+  (questions, gaps, misconceptions), the conversations about it, and the handwriting on its
+  sections as images. It writes 4–10 cards by Anki Card Studio's rules: one question per card, a
+  `why` note (Tests / Why it matters / Common mistake / Connects to), the source quote it rests on,
+  maths in LaTeX, and a card for each open gap or misconception.
+- **Check this week's cards**: on the Reference's Review section. It reads every card of the week's
+  concepts with the same material and gives each a verdict (error: wrong, contradicts the sources or
+  a conclusion from a conversation, or its quote isn't in the Reference; warning: ambiguous, a
+  duplicate, trivia), then adds cards for gaps no card covers.
+- **Cards → Approve**: one card at a time, with its source, `why` note, the checks it fails (one
+  question, cloze syntax, length, maths closed, a quote and a note) and the weekly verdict. Views:
+  to review, change requests, re-check (revised cards, shown against the card they replace), with
+  warnings, approved, excluded; and a filter by concept. Keys: **D** approve, **Q** exclude,
+  **W** request a change (then type it, **F** "I don't understand", **S** "something is broken"),
+  **R** reset, **E** edit, **Z** undo, ← → to move; on a touch screen, swipe right to approve and
+  left to exclude. Change requests go to the AI together; the revised cards come back to re-check.
+
+Cards have a `status`: `pending`, `approved` or `excluded`. Only approved cards are scheduled
+(the review queue and the iPhone's reminders skip the rest). Cards from before the queue have no
+status and count as approved, and so do cards you tick in a cards chat, since ticking them is
+approving them.
+
 ## Not yet
 
 - Cards proposed automatically at the end of Consolidation & Review. The cards chat has the
@@ -91,6 +120,36 @@ screens, notebooks open in a read-only reader with a **Cards** button for that n
 and the app schedules local reminders (`ios/PadSync/Cards/CardReminders.swift`): one a day at 9:00
 for the next week when cards will be waiting, and the icon's badge for what's waiting now, both
 counted from the card rows in the app's own store. Tapping a reminder opens `/cards`.
+
+### The phone as a remote
+
+To review lying back, the iPhone in your hand and the card on the Mac's screen: open Cards on the
+Mac (or iPad) and tap **Phone remote** on the iPhone, both signed in to the same account. Nothing
+needs turning on at the Mac: while a phone remote is open it says **Phone remote connected** and
+shows the card large. The phone remembers the remote, keeps its screen on while it's open, and
+shows which card it's on (the question only, never the answer) and where you are.
+
+- **Review**: tap the phone's card to show the answer on the Mac, then swipe left for **Hard** or
+  right for **Good**; **Again** and **Easy** are buttons under the card, each with when the card
+  comes back. **Undo** takes back the last answer.
+- **Approve** (the approval queue): swipe right to approve, left to exclude; **Undo** as above.
+- **Review proposals** (a chat's returned `cards.json`): each change in turn, large, with what it
+  does in words. A new card is **Add** or **Skip**; an edit shows each side before and after and is
+  **Use edit** or **Keep old**; a removal is struck through and is **Remove** (red) or **Keep
+  card**. **Back** goes to the previous one; the last step applies the approved set. On the Mac
+  the same works with ← →, Z and Enter.
+
+The card follows the finger, with a stamp of the choice and that edge of the screen lighting up;
+past the line (or with a quick flick) it flies off, with a tick on phones that have haptics. The
+Mac answers each swipe with the same stamp, big enough to see across the room.
+
+How it works (`src/components/cards/CardRemote.tsx`, `remote.ts`): the devices talk through the
+sync room's `cards` frames, relayed like live ink and never stored. The phone asks for a display
+every second (`find`); a Mac page with a step answers with an `offer` (a single-use token, the
+choices and what the phone shows) only while a phone has asked in the last few seconds, and only
+from its topmost display (the proposal dialog over Review). The phone's `act` names that token, so
+a late or repeated swipe can't grade the next card. With two displays open the phone stays with
+one, moving to another only if that one has the focus.
 
 Inside the app (bridge version 3, `padsyncNative.version`), `/cards` and the library's count read
 and write that same store through `padsyncStore` (`cardsAppStore` in `src/lib/cards.ts`), reviews

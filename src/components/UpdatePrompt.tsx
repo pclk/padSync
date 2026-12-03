@@ -29,10 +29,12 @@ export function UpdatePrompt() {
         });
       });
     });
-    // Another tab switched: this one's build is retired too, so offer the reload here as well.
+    // Another tab switched: this one's build is retired too, so offer the reload here as well. On a
+    // first visit the new worker claims the page (no controller before): that's not an update.
+    const hadController = !!sw.controller;
     const onController = () => {
       if (requested.current) location.reload();
-      else setReady({ worker: null });
+      else if (hadController) setReady({ worker: null });
     };
     sw.addEventListener("controllerchange", onController);
     // The app navigates without page loads, so ask for new deploys when it comes back and now and then.

@@ -1,5 +1,6 @@
 "use client";
 
+import { startConceptCards } from "@/lib/concept-cards";
 import { TaskModelPicker } from "./TaskModelPicker";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
@@ -52,6 +53,7 @@ export function StudyStrip({ info }: { info: NonNullable<ReturnType<typeof useSe
           <strong className="text-slate-800">{STUDY_PHASES[phase].name}</strong>
           <span className="text-slate-600">{questions} open {questions === 1 ? "question" : "questions"} · {gaps} {gaps === 1 ? "gap" : "gaps"}</span>
         </button>
+        <CardAction notebookId={info.notebookId} concept={concept} />
         {(!expanded || phase === "survey") && (
           <label className="ml-auto flex items-center gap-1.5 text-slate-700">
             <input type="checkbox" checked={!!data.satisfied?.user} onChange={(e) => void setSatisfied(courseId, concept, e.target.checked)} />
@@ -64,7 +66,7 @@ export function StudyStrip({ info }: { info: NonNullable<ReturnType<typeof useSe
   );
 }
 
-function Record({ courseId, concept, label, phase, data }: { courseId: string; concept: string; label: string; phase: ReturnType<typeof phaseOf> & string; data: StudyData }) {
+function Record({ notebookId, courseId, concept, label, phase, data }: { notebookId: string; courseId: string; concept: string; label: string; phase: ReturnType<typeof phaseOf> & string; data: StudyData }) {
   const [draft, setDraft] = useState("");
   const [showClosed, setShowClosed] = useState(false);
   const openQ = data.questions.filter((q) => !q.closedAt);
@@ -76,6 +78,7 @@ function Record({ courseId, concept, label, phase, data }: { courseId: string; c
       <div className="space-y-3 p-3 pointer-coarse:p-4">
         {/* The model that reads your dialogues into this record. */}
         <div className="flex justify-end">
+          <CardAction notebookId={notebookId} concept={concept} />
           <TaskModelPicker task="studyRecord" />
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3">
@@ -190,4 +193,20 @@ function Items({ title, empty, items, onTick, children }: { title: string; empty
       {children}
     </div>
   );
+}
+
+function CardAction({ notebookId, concept }: { notebookId: string; concept: string }) {
+  const [state,setState] = useState("");
+  const [busy,setBusy] = useState(false);
+  const week = concept.startsWith("review-");
+  return <div className="flex flex-wrap items-center gap-2">
+    <button className="btn btn-secondary btn-sm" disabled={busy} onClick={async () => {
+      setBusy(true);
+      try {
+        await startConceptCards(notebookId,concept,week ? "check" : "make");
+        setState(week ? "Weekly card check queued." : "Card generation queued.");
+      } catch(e) { setState(String(e)); } finally { setBusy(false); }
+    }}>{week ? "Check this week’s cards" : "Make concept cards"}</button>
+    {state && <span role="status" className="text-xs">{state}</span>}
+  </div>;
 }

@@ -155,7 +155,7 @@ export class SyncRoom extends DurableObject<Env> {
     if (typeof message !== "string" || this.ctx.getTags(ws).includes(BRIDGE)) return;
     let msg: { t?: unknown; id?: unknown; body?: unknown };
     try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
-    if (msg.t === "ink" || msg.t === "view" || msg.t === "dialogue") {
+    if (msg.t === "ink" || msg.t === "view" || msg.t === "dialogue" || msg.t === "cards") {
       if (message.length <= MAX_INK_FRAME) this.relay(message, ws);
       return;
     }

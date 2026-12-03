@@ -27,7 +27,10 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    (strokes drawn and erased on the iPad: saved on the Mac, no live copy left floating, erases sent
    while the eraser is still down; Fast timings, `LIVE_INK_MS` to change) and `subagents.mjs` (a lead's
    sub-agent cards on both devices, a stop on the iPad reaching the Mac's bridge, background answers
-   coming back as a turn; the bridge is played with a device token). Each check
+   coming back as a turn; the bridge is played with a device token). The card check (`cards.mjs`) drives the Mac
+   from a phone-sized touch profile: proposals skipped, gone back to and added, then applied; with the
+   chat open, answers revealed and graded Hard (undone), Good and Easy, checked in the review log; and
+   a card excluded in the approval queue and undone. Run it separately with `node scripts/two-device/cards.mjs`. Each check
    prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
    `HEADED=1` shows the browsers.
 

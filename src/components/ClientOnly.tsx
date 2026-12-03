@@ -8,6 +8,7 @@ import { startSync } from "@/lib/sync";
 import { deviceKind } from "@/lib/db";
 import { startDeviceSettings } from "@/lib/device-settings";
 import { installGuestApi, isGuest, setGuest } from "@/lib/guest";
+import { startConceptCardCollector } from "@/lib/concept-cards";
 import { startCourseJobs } from "@/lib/course-jobs";
 import { startRecordCollector } from "@/lib/study";
 import { CourseNotices } from "./CourseNotices";
@@ -36,6 +37,7 @@ export function ClientOnly({ view }: { view: keyof typeof views }) {
     // Work on the Mac that outlives the screen that asked for it: course jobs (Update sources, the
     // pipeline) and the study record's readings are applied wherever you are.
     startCourseJobs();
+    startConceptCardCollector();
     startRecordCollector();
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
