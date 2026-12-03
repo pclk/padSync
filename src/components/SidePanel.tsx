@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { notebookTabs, selectedNotebookTab } from "@/lib/layout-mode";
 import { usePopover } from "./chat/Popover";
-import { StudyPanel, useSectionStudy } from "./StudyPanel";
+import { StudyPanel, StudyStrip, useSectionStudy } from "./StudyPanel";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
 import { copySectionImage, sectionSource, sectionStats } from "@/lib/export";
@@ -252,6 +252,7 @@ export function SidePanel(p: Props) {
         ))}
       </div>
       {tab === "chat" && <ReadingBar notebookId={p.notebookId} reading={p.reading} sections={p.sections} index={idx} />}
+      {p.desktop && tab === "chat" && !p.reading && study && <StudyStrip key={study.sectionId} info={study} />}
       <div className={tab === "chat" ? "flex min-h-0 flex-1" : "hidden"}>
         <ChatPanel {...p} mode={p.mode ?? "drawing"} visible={p.shown !== false && tab === "chat"} />
       </div>
