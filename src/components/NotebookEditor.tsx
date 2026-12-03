@@ -132,7 +132,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   const [follow, setFollow] = useStoredState("padsync.follow", !isIpad);
   // The Mac's tool sidebar; the iPad keeps its floating rail.
   const variant = toolbarVariant(kind);
-  const [sidebarOpen, setSidebarOpen] = useStoredState("padsync.toolSidebar", true);
+  const [sidebarOpen, setSidebarOpen] = useStoredState("padsync.toolSidebar", isIpad);
   const [storedRail, setRail] = useStoredState<RailLayout>("padsync.rail", DEFAULT_RAIL);
   const [lasso, setLasso] = useLassoSettings(isIpad);
   const rail = useMemo(() => normalizeRail(storedRail), [storedRail]);
@@ -201,12 +201,15 @@ function Editor({ notebookId, navigate, undoMove }: {
   const layout = useLayoutMode(sidebarW);
   const panelWidth = isIpad ? 360 : layout.width;
   // The drawing layout hides the panel; opening it from there splits the window in half.
-  const panelShown = panelOpen && panelWidth > 0;
+  const panelShown = isIpad ? panelOpen : panelWidth > 0;
   const openPanel = () => {
-    setPanelOpen(true);
+    if (isIpad) setPanelOpen(true);
     if (!isIpad && layout.mode === "drawing") layout.setMode("half");
   };
-  const togglePanel = () => (panelShown ? setPanelOpen(false) : openPanel());
+  const togglePanel = () => {
+    if (isIpad) setPanelOpen(!panelOpen);
+    else layout.setMode(panelShown ? "drawing" : "half");
+  };
   // What covers the window around the page, and where the page sits so every part of it can be
   // panned clear of the header, the tools and the side panel (see notebook-viewport).
   const floating = railFloats(rail);
