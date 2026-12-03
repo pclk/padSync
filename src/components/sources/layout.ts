@@ -1,0 +1,37 @@
+export type NarrowPane = "files" | "preview" | "panel";
+
+export interface InitialPaneOptions {
+  hasCourse: boolean;
+  hasFile: boolean;
+  panelParam: string | null;
+}
+
+/**
+ * Which pane starts open below the wide breakpoint (< 1100px):
+ * - A folder that isn't a course yet opens on the setup card ("preview").
+ * - An explicit ?panel=pages link (e.g. from a job notice) opens the right panel.
+ * - Otherwise open Files when no file is picked, or the file preview when one is.
+ */
+export function initialNarrowPane({ hasCourse, hasFile, panelParam }: InitialPaneOptions): NarrowPane {
+  if (!hasCourse) return "preview";
+  if (panelParam === "pages") return "panel";
+  return hasFile ? "preview" : "files";
+}
+
+export interface VisiblePanesOptions {
+  wide: boolean;
+  hasCourse: boolean;
+  leftOpen: boolean;
+  rightOpen: boolean;
+  narrowPane: NarrowPane;
+}
+
+/**
+ * On wide screens both side panes toggle independently; on narrow screens only one side pane
+ * can be active at a time so they never cancel each other out into an unreachable dead end.
+ */
+export function visiblePanes({ wide, hasCourse, leftOpen, rightOpen, narrowPane }: VisiblePanesOptions): { showLeft: boolean; showRight: boolean } {
+  if (wide) return { showLeft: leftOpen, showRight: rightOpen && hasCourse };
+  if (!hasCourse) return { showLeft: narrowPane === "files", showRight: false };
+  return { showLeft: narrowPane === "files", showRight: narrowPane === "panel" };
+}

@@ -24,6 +24,7 @@ import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
 import { PipelinePanel } from "./PipelinePanel";
+import { initialNarrowPane, visiblePanes, type NarrowPane } from "./layout";
 import { cancelCourseJob, courseKeys, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
 import { SourcePreview, type PreviewText } from "./SourcePreview";
 import { ChatPanel } from "../chat/ChatPanel";
@@ -78,9 +79,14 @@ export default function SourcesView() {
   // The file in the middle, remembered per course.
   const [fileId, setFileId] = useStoredState<string | null>(`padsync.sources.file.${courseId}`, null);
   // Like the notebook: the files on the left, the chat and the study pages on the right.
+  // Below the wide breakpoint, one active pane is tracked so left and right never both block each other.
   const wide = useWide();
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
+  const [pickedPane, setPickedPane] = useState<{ courseId: string; pane: NarrowPane } | null>(() =>
+    params.get("panel") === "pages" ? { courseId, pane: "panel" } : null,
+  );
+  const setNarrowPane = (pane: NarrowPane) => setPickedPane({ courseId, pane });
   // A notice's Review opens the Study pages (?panel=pages).
   const [tab, setTab] = useState<"chat" | "pages" | "orphans">(() => (params.get("panel") === "pages" ? "pages" : "chat"));
   const [host] = useLecternHost(!!folder?.data.course?.code);
@@ -120,17 +126,38 @@ export default function SourcesView() {
       .map((dir) => ({ key: dir || "/", label: dir || "Top level", icon: "folder" as IconName, list: shown.filter((s) => dirOf(s.data.path) === dir) }));
   const live = sources.filter((s) => s.data.state !== "deleted");
   const pickedLive = [...picked].filter((id) => live.some((s) => s.id === id));
-  const showLeft = leftOpen && (wide || !rightOpen);
-  const showRight = rightOpen && !!code && (wide || !leftOpen);
+  const narrowPane = pickedPane?.courseId === courseId
+    ? pickedPane.pane
+    : initialNarrowPane({ hasCourse: !!code, hasFile: !!file, panelParam: params.get("panel") });
+  const { showLeft, showRight } = visiblePanes({ wide, hasCourse: !!code, leftOpen, rightOpen, narrowPane });
+  const openLeft = () => {
+    if (wide) setLeftOpen(true);
+    else setNarrowPane("files");
+  };
+  const closeLeft = () => {
+    if (wide) setLeftOpen(false);
+    else setNarrowPane("preview");
+  };
+  const openRight = () => {
+    if (wide) setRightOpen(true);
+    else setNarrowPane("panel");
+  };
+  const closeRight = () => {
+    if (wide) setRightOpen(false);
+    else setNarrowPane("preview");
+  };
+  const rememberCourse = () => {
+    try { sessionStorage.setItem("padsync.library.folder", courseId); } catch {}
+  };
   const pick = (s: SourceEntity) => {
     setFileId(s.id);
     setText(null);
-    if (!wide) setLeftOpen(false);
+    if (!wide) setNarrowPane("preview");
   };
   const openPanel = (t: typeof tab) => {
     setTab(t);
-    setRightOpen(true);
-    if (!wide) setLeftOpen(false);
+    if (wide) setRightOpen(true);
+    else setNarrowPane("panel");
   };
   const chip = (
     <div className="flex min-w-0 flex-1 items-center gap-2 px-1 text-xs text-slate-500">
@@ -144,9 +171,9 @@ export default function SourcesView() {
       <div className="relative flex min-h-0 flex-1">
         {/* The files: what Update sources found in the course's folder on the Mac. */}
         {showLeft && (
-          <aside aria-label="Files" className={`flex w-80 shrink-0 flex-col border-r border-slate-200 bg-white ${wide ? "" : "absolute inset-y-0 left-0 z-30 shadow-lift"}`}>
+          <aside aria-label="Files" className={`flex w-[min(20rem,100vw)] shrink-0 flex-col border-r border-slate-200 bg-white ${wide ? "" : "max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:shadow-lift"}`}>
             <header className="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-2.5">
-              <Link href="/" className="icon-btn h-9 w-9 shrink-0 text-lg" aria-label="Library" title="Library">
+              <Link href="/" onClick={rememberCourse} className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
                 <Icon name="back" />
               </Link>
               <div className="min-w-0 flex-1">
@@ -154,7 +181,7 @@ export default function SourcesView() {
                 <p className="truncate text-xs text-slate-500">{code ? `${code} · ${live.length} file${live.length === 1 ? "" : "s"}` : "Sources"}</p>
               </div>
               <SyncBadge align="start" />
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setLeftOpen(false)} aria-label="Hide files" title="Hide files">
+              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={closeLeft} aria-label="Hide files" title="Hide files">
                 <Icon name="sidebar" />
               </button>
             </header>
@@ -248,9 +275,15 @@ export default function SourcesView() {
         <main className="@container flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
             {!showLeft && (
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setLeftOpen(true)} aria-label="Show files" title="Show files">
-                <Icon name="sidebar" />
-              </button>
+              <>
+                <Link href="/" onClick={rememberCourse} className="icon-btn h-9 shrink-0 gap-1 px-2 text-sm font-medium text-slate-600 pointer-coarse:h-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+                  <Icon name="back" className="text-lg" />
+                  <span className="max-w-32 truncate @max-sm:sr-only">{folder.data.name}</span>
+                </Link>
+                <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={openLeft} aria-label="Show files" title="Show files">
+                  <Icon name="sidebar" />
+                </button>
+              </>
             )}
             {file ? (
               <>
@@ -278,7 +311,7 @@ export default function SourcesView() {
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700">{code ? "Preview" : folder.data.name}</span>
             )}
             {code && !showRight && (
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setRightOpen(true)} aria-label="Show chat and study pages" title="Show chat and study pages">
+              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={openRight} aria-label="Show chat and study pages" title="Show chat and study pages">
                 <Icon name="panel" />
               </button>
             )}
@@ -300,8 +333,7 @@ export default function SourcesView() {
                 onShow={(st) => {
                   setFilter(st);
                   setQuery("");
-                  setLeftOpen(true);
-                  if (!wide) setRightOpen(false);
+                  openLeft();
                 }}
               />
             ) : host.status === "ready" ? (
@@ -327,8 +359,11 @@ export default function SourcesView() {
 
         {/* The chat about the course's files, and what the pipeline makes of them. */}
         {showRight && code && (
-          <aside aria-label="Course panel" className={`flex w-[min(26rem,40vw)] shrink-0 flex-col border-l border-slate-200 bg-white ${wide ? "" : "absolute inset-y-0 right-0 z-30 w-[min(26rem,100vw)] shadow-lift"}`}>
+          <aside aria-label="Course panel" className={`flex w-[min(26rem,40vw)] shrink-0 flex-col border-l border-slate-200 bg-white ${wide ? "" : "md:w-[min(26rem,46vw)] max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-[min(26rem,100vw)] max-md:shadow-lift"}`}>
             <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-3 py-2.5">
+              <Link href="/" onClick={rememberCourse} className="icon-btn hidden h-9 w-9 shrink-0 text-lg max-md:inline-flex pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+                <Icon name="back" />
+              </Link>
               <div className="segmented min-w-0 flex-1" role="tablist" aria-label="Course panel">
                 {(["chat", "pages", "orphans"] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} className="flex-1 justify-center whitespace-nowrap pointer-coarse:py-2" onClick={() => setTab(t)}>
@@ -338,7 +373,7 @@ export default function SourcesView() {
                   </button>
                 ))}
               </div>
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg" onClick={() => setRightOpen(false)} aria-label="Hide the panel" title="Hide the panel">
+              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={closeRight} aria-label="Hide the panel" title="Hide the panel">
                 <Icon name="x" />
               </button>
             </div>
