@@ -3,7 +3,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { LibraryStore, QUICK_TUNNEL_RE, lecternHandler, makeTicket, tokenHash } from "../bridge/lectern";
+import { LibraryStore, QUICK_TUNNEL_RE, lecternHandler, makeTicket, runTunnel, tokenHash } from "../bridge/lectern";
 
 // Lectern on the bridge: its library server opens only with a ticket signed with the bridge's token hash
 // (padSync signs them: tests/worker-api-lectern.test.ts).
@@ -146,6 +146,33 @@ describe("bridge: a course's files for the Sources page", () => {
   it("refuses anything outside the course folder", async () => {
     for (const p of ["/files/MA1521/..%2Foutside.txt", "/files/MA1521/link.txt", "/files/MA1521/.secret", "/files/..%2FMA1521/notes.pdf", "/files/MA1521/Admin", "/files/NOPE/notes.pdf"]) {
       expect((await get(p)).status, p).toBe(404);
+    }
+  });
+});
+
+describe("bridge: the tunnel", () => {
+  it("reopens a tunnel whose address stopped answering though cloudflared still runs", async () => {
+    // A stand-in cloudflared: prints a new quick-tunnel address each start, then stays up.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tunnel-"));
+    const bin = path.join(dir, "cloudflared");
+    fs.writeFileSync(bin, `#!/bin/sh\necho "https://run-$$.trycloudflare.com" >&2\nexec sleep 30\n`, { mode: 0o755 });
+    const urls: (string | null)[] = [];
+    const logs: string[] = [];
+    const dead = new Set<string>();
+    const stop = runTunnel({
+      bin, port: 1, log: (m) => logs.push(String(m)), onUrl: (u) => urls.push(u),
+      check: async (u) => !dead.has(u), checkMs: 20, misses: 2,
+    });
+    try {
+      await expect.poll(() => urls.length).toBe(1);
+      dead.add(urls[0]!);
+      await expect.poll(() => urls.filter(Boolean).length, { timeout: 5000 }).toBe(2);
+      expect(urls[1]).toBeNull();
+      expect(urls[2]).not.toBe(urls[0]);
+      expect(logs.some((l) => l.includes("no longer answers"))).toBe(true);
+    } finally {
+      stop();
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

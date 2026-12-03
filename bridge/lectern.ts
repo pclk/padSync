@@ -377,15 +377,54 @@ export function cloudflaredVersion(bin = "cloudflared"): string | null {
 /** The address a quick tunnel prints once it is up. */
 export const QUICK_TUNNEL_RE = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
 
+/** How often a running tunnel's public address is checked, and how many misses in a row restart it. */
+export const TUNNEL_CHECK_MS = 2 * 60_000;
+export const TUNNEL_MISSES = 3;
+
+/** Whether the tunnel's public address still reaches this server: any answer from it, even a 401, but not
+ *  Cloudflare's own 530 (no tunnel behind the address) or a name that no longer resolves. */
+export async function tunnelAnswers(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    await res.body?.cancel();
+    return res.status !== 530;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Keeps a cloudflared tunnel to the local server running, restarting it when it exits, and says what its public
- * address is (null while down).
+ * address is (null while down). cloudflared can keep running after its address is gone (a quick tunnel's, after
+ * the Mac sleeps), so the address is checked every `checkMs`, and the tunnel restarted after `misses` misses.
  */
-export function runTunnel(o: { bin: string; port: number; tunnel?: LecternConfig["tunnel"]; onUrl: (url: string | null) => void; log: (...a: unknown[]) => void }) {
+export function runTunnel(o: {
+  bin: string; port: number; tunnel?: LecternConfig["tunnel"]; onUrl: (url: string | null) => void; log: (...a: unknown[]) => void;
+  check?: (url: string) => Promise<boolean>; checkMs?: number; misses?: number;
+}) {
+  const check = o.check ?? tunnelAnswers;
+  const checkMs = o.checkMs ?? TUNNEL_CHECK_MS;
+  const misses = o.misses ?? TUNNEL_MISSES;
   let child: ChildProcess | null = null;
   let stopped = false;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let watch: ReturnType<typeof setInterval> | undefined;
+  const watchUrl = (proc: ChildProcess, url: string) => {
+    let missed = 0;
+    let checking = false;
+    watch = setInterval(async () => {
+      if (checking) return;
+      checking = true;
+      const ok = await check(url);
+      checking = false;
+      if (stopped || child !== proc) return;
+      missed = ok ? 0 : missed + 1;
+      if (missed < misses) return;
+      o.log(`lectern: ${url} no longer answers; reopening the tunnel`);
+      proc.kill("SIGTERM");
+    }, checkMs);
+  };
   const start = () => {
     if (stopped) return;
     const local = `http://127.0.0.1:${o.port}`;
@@ -393,11 +432,12 @@ export function runTunnel(o: { bin: string; port: number; tunnel?: LecternConfig
       ? ["tunnel", "--no-autoupdate", "run", "--url", local, o.tunnel.name]
       : ["tunnel", "--no-autoupdate", "--url", local];
     const startedAt = Date.now();
-    child = spawn(o.bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const proc = spawn(o.bin, args, { stdio: ["ignore", "ignore", "pipe"] });
+    child = proc;
     let announced = false;
     let buf = "";
-    child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => {
+    proc.stderr?.setEncoding("utf8");
+    proc.stderr?.on("data", (chunk: string) => {
       buf = (buf + chunk).slice(-4000);
       if (announced) return;
       // a named tunnel is up once it registers a connection; a quick one prints its address
@@ -406,11 +446,13 @@ export function runTunnel(o: { bin: string; port: number; tunnel?: LecternConfig
         announced = true;
         failures = 0;
         o.onUrl(url);
+        watchUrl(proc, url);
       }
     });
-    child.on("error", (e) => o.log(`lectern: cloudflared failed to start: ${e.message}`));
-    child.on("exit", (code) => {
+    proc.on("error", (e) => o.log(`lectern: cloudflared failed to start: ${e.message}`));
+    proc.on("exit", (code) => {
       child = null;
+      clearInterval(watch);
       if (stopped) return;
       o.onUrl(null);
       if (Date.now() - startedAt > 60_000) failures = 0;
@@ -423,6 +465,7 @@ export function runTunnel(o: { bin: string; port: number; tunnel?: LecternConfig
   return () => {
     stopped = true;
     clearTimeout(timer);
+    clearInterval(watch);
     child?.kill("SIGTERM");
   };
 }
