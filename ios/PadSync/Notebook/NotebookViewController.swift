@@ -39,6 +39,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var layoutWidth: CGFloat = 0
     private var reading = CGPoint.zero
     private var scrollToSection: String?
+    /// Counts the section on screen as read once it has stayed there (ReadingPosition).
+    private var readTimer: Task<Void, Never>?
     private let addButton = UIButton(configuration: .plain())
     /// Which section is current (index, count), for the page menu.
     private(set) var position = (index: 0, count: 0)
@@ -231,6 +233,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     func stop() {
         observation?.cancel()
+        readTimer?.cancel()
         dialogueObservation?.cancel()
         views.values.forEach { $0.teardown() }
         context.sync.isInking = { false }
@@ -498,6 +501,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             lastSectionId = current
             if let current { try? context.database.log(event(type: "focus", sectionId: current)) }
             reportPosition()
+            countAsRead(current)
         }
         presenceTimer?.invalidate()
         // Live follow (Settings → Performance "Scroll follow"): frames while scrolling, and the saved
@@ -603,6 +607,24 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
               let sectionId = saved["sectionId"]?.string, let i = sections.firstIndex(where: { $0.id == sectionId }) else { return }
         let y = (tops[i] + CGFloat(saved["offsetY"]?.double ?? 0)) * scrollView.zoomScale
         scrollView.contentOffset.y = min(max(0, y), max(0, scrollView.contentSize.height - scrollView.bounds.height / 2))
+    }
+
+    /// A book: once `sectionId` has stayed on screen for the dwell, writes it as the furthest place
+    /// read if it is further than before (the web editor's effect on `reading`).
+    private func countAsRead(_ sectionId: String?) {
+        readTimer?.cancel()
+        guard !context.readOnly, notebookReading() != nil, let sectionId else { return }
+        readTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(ReadingPosition.dwell))
+            guard let self, !Task.isCancelled, self.currentSection()?.id == sectionId,
+                  let index = self.sections.firstIndex(where: { $0.id == sectionId }) else { return }
+            let id = self.context.notebookId, db = self.context.database
+            guard var row = try? await db.writer.read({ try Entity.filter(key: id).fetchOne($0) }), !row.deleted,
+                  let next = ReadingPosition.advanced(row.data["reading"], to: index) else { return }
+            row.data["reading"] = next
+            _ = try? db.save([row])
+            self.context.sync.requestSync(reason: "reading")
+        }
     }
 
     private func event(type: String, sectionId: String?) -> PadEvent {
