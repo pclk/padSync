@@ -31,6 +31,7 @@ import { ReadingBar } from "./ReadingBar";
 import type { PackPage } from "@/lib/pack";
 import type { PanelMode } from "@/lib/chat-types";
 import { PROMPT_EVENT } from "@/lib/prompts";
+import { CHAT_PING_EVENT, type ChatPingDetail } from "@/lib/chat-handoff";
 
 interface Props {
   desktop?: boolean;
@@ -90,12 +91,12 @@ export function SidePanel(p: Props) {
   useEffect(() => {
     if (!desktop) return;
     function showPing(event: Event) {
-      if ((event as CustomEvent).detail?.notebookId !== notebookId) return;
+      if ((event as CustomEvent<ChatPingDetail>).detail?.notebookId !== notebookId) return;
       setTab("chat");
       openPanel?.();
     }
-    window.addEventListener("padsync:chat-ping", showPing);
-    return () => window.removeEventListener("padsync:chat-ping", showPing);
+    window.addEventListener(CHAT_PING_EVENT, showPing);
+    return () => window.removeEventListener(CHAT_PING_EVENT, showPing);
   }, [desktop, notebookId, openPanel]);
 
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
