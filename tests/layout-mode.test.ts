@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLayoutMode, panelWidth } from "@/lib/layout-mode";
+import { isLayoutMode, panelWidth, shouldFollowNotebook } from "@/lib/layout-mode";
 describe("layout-mode", () => {
   it("panelWidth hides the panel for drawing, splits 50/50 for half and 25/75 for chat", () => {
     expect(panelWidth("drawing", 1440)).toBe(0);
@@ -16,4 +16,12 @@ describe("layout-mode", () => {
     expect(isLayoutMode("auto")).toBe(false);
     expect(["drawing", "half", "chat"].every(isLayoutMode)).toBe(true);
   });
+});
+
+describe("following between notebooks", () => {
+  const state = { following: true, currentId: "a", targetId: "b", reportedAt: 100, now: 101, idle: true, composing: false };
+  it("follows fresh presence in another notebook", () => expect(shouldFollowNotebook(state)).toBe(true));
+  it.each([{ composing: true }, { idle: false }, { following: false }, { targetId: "a" }, { now: 60101 }, { now: 0 }])(
+    "stays put with %o", (change) => expect(shouldFollowNotebook({ ...state, ...change })).toBe(false),
+  );
 });
