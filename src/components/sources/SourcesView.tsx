@@ -280,9 +280,9 @@ export default function SourcesView() {
           <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
             {!showLeft && (
               <>
-                <Link href="/" onClick={rememberCourse} className="icon-btn h-9 shrink-0 gap-1 px-2 text-sm font-medium text-slate-600 pointer-coarse:h-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+                <Link href="/" onClick={rememberCourse} className="btn btn-ghost btn-sm -ml-1 shrink-0 gap-1 px-2 text-slate-600 pointer-coarse:min-h-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
                   <Icon name="back" className="text-lg" />
-                  <span className="max-w-32 truncate @max-sm:sr-only">{folder.data.name}</span>
+                  <span className="max-w-36 truncate @max-sm:sr-only">{folder.data.name}</span>
                 </Link>
                 <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={openLeft} aria-label="Show files" title="Show files">
                   <Icon name="sidebar" />

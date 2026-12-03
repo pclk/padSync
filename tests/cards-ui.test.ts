@@ -20,6 +20,7 @@ describe("Browse card plain-text snippets", () => {
     expect(cardSnippet("**Theorem**: For $x > 0$, *always* true.")).toBe("Theorem: For x > 0, always true.");
     expect(cardSnippet("$$E = mc^2$$")).toBe("E = mc^2");
     expect(cardSnippet("What is `O(n log n)` for $\\frac{a}{b} \\implies c$?")).toBe("What is O(n log n) for a/b ⇒ c?");
+    expect(cardSnippet("When $f(n) = \\Theta(n^{\\log_b a})$")).toBe("When f(n) = Θ(n^log_b a)");
     expect(cardSnippet("{{c1::**Bayes' rule**::hint}} gives $P(A|B)$")).toBe("[Bayes' rule] gives P(A|B)");
     expect(cardSnippet("## Heading\n> A [link](https://example.com) with _emphasis_ and foo_bar")).toBe("Heading A link with emphasis and foo_bar");
   });

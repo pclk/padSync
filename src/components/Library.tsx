@@ -915,7 +915,7 @@ export default function Library() {
         {!!recent.length && (
           <section aria-labelledby="continue-heading" className="mb-6" data-no-marquee>
             <h3 id="continue-heading" className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700">Continue</h3>
-            <ul aria-label="Continue" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <ul aria-label="Continue" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {recent.map((nb) => {
                 const loc = folderOf(nb, byId) ? where(nb) : "";
                 const stamp = edited === undefined ? undefined : edited.get(nb.id) ?? nb.data.createdAt;
