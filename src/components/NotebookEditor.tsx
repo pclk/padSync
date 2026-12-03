@@ -2,7 +2,7 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { watchLiveInk } from "@/lib/live-ink";
@@ -14,6 +14,7 @@ import type { ContextTarget } from "./chat/ContextPicker";
 import { legacyOverrides } from "@/ink/pen-feel";
 import { emitActivity } from "@/lib/activity";
 import { db, deviceId, deviceKind } from "@/lib/db";
+import { shouldFollowNotebook } from "@/lib/layout-mode";
 import { useLayoutMode, useStoredState } from "@/lib/hooks";
 import { addTextBox, insertSectionAfter, liveSections, logEvent, putEntities, updateData } from "@/lib/store";
 import { advanceReached, READ_DWELL_MS, READING_PROMPTS } from "@/lib/reading";
@@ -68,8 +69,23 @@ const DEFAULT_TOOL: ToolState = {
 
 export default function NotebookEditor() {
   const id = useSearchParams().get("id") ?? "";
+  const router = useRouter();
+  const [move, setMove] = useState<{ from: string; title: string; to: string } | null>(null);
+  const navigate = useCallback((from: string, title: string, to: string) => {
+    setMove({ from, title, to });
+    router.replace(`/notebook?id=${encodeURIComponent(to)}`);
+  }, [router]);
+  useEffect(() => {
+    if (!move || move.to !== id) return;
+    const timer = setTimeout(() => setMove(null), 8000);
+    return () => clearTimeout(timer);
+  }, [id, move]);
   if (!id) return <Missing />;
-  return <Editor key={id} notebookId={id} />;
+  return <Editor key={id} notebookId={id} navigate={navigate}
+    undoMove={move?.to === id ? { title: move.title, undo: () => {
+      setMove(null);
+      router.replace(`/notebook?id=${encodeURIComponent(move.from)}`);
+    } } : null} />;
 }
 
 function Missing() {
@@ -80,7 +96,11 @@ function Missing() {
   );
 }
 
-function Editor({ notebookId }: { notebookId: string }) {
+function Editor({ notebookId, navigate, undoMove }: {
+  notebookId: string;
+  navigate(from: string, title: string, to: string): void;
+  undoMove: { title: string; undo(): void } | null;
+}) {
   const kind = deviceKind();
   const isIpad = kind === "ipad";
   const notebook = useLiveQuery(() => db.entities.get(notebookId), [notebookId]) as NotebookEntity | undefined;
@@ -112,7 +132,7 @@ function Editor({ notebookId }: { notebookId: string }) {
   const [follow, setFollow] = useStoredState("padsync.follow", !isIpad);
   // The Mac's tool sidebar; the iPad keeps its floating rail.
   const variant = toolbarVariant(kind);
-  const [sidebarOpen, setSidebarOpen] = useStoredState("padsync.toolSidebar", true);
+  const [sidebarOpen, setSidebarOpen] = useStoredState("padsync.toolSidebar", isIpad);
   const [storedRail, setRail] = useStoredState<RailLayout>("padsync.rail", DEFAULT_RAIL);
   const [lasso, setLasso] = useLassoSettings(isIpad);
   const rail = useMemo(() => normalizeRail(storedRail), [storedRail]);
@@ -181,12 +201,15 @@ function Editor({ notebookId }: { notebookId: string }) {
   const layout = useLayoutMode(sidebarW);
   const panelWidth = isIpad ? 360 : layout.width;
   // The drawing layout hides the panel; opening it from there splits the window in half.
-  const panelShown = panelOpen && panelWidth > 0;
+  const panelShown = isIpad ? panelOpen : panelWidth > 0;
   const openPanel = () => {
-    setPanelOpen(true);
+    if (isIpad) setPanelOpen(true);
     if (!isIpad && layout.mode === "drawing") layout.setMode("half");
   };
-  const togglePanel = () => (panelShown ? setPanelOpen(false) : openPanel());
+  const togglePanel = () => {
+    if (isIpad) setPanelOpen(!panelOpen);
+    else layout.setMode(panelShown ? "drawing" : "half");
+  };
   // What covers the window around the page, and where the page sits so every part of it can be
   // panned clear of the header, the tools and the side panel (see notebook-viewport).
   const floating = railFloats(rail);
@@ -952,9 +975,16 @@ function Editor({ notebookId }: { notebookId: string }) {
     [dialogueIsOn, dialoguePhase, notebookId],
   );
   const ipad = useMemo(() => {
-    const others = (presences ?? []).filter((p) => p.data.deviceKind === "ipad" && p.data.device !== deviceId());
+    const others = (presences ?? []).filter((p) => !p.deleted && p.data.deviceKind === "ipad" && p.data.device !== deviceId());
     return others.sort((a, b) => b.data.at - a.data.at)[0] ?? null;
   }, [presences]);
+
+  const otherId = !isIpad && ipad?.notebookId !== notebookId ? ipad?.notebookId : undefined;
+  const otherNotebook = useLiveQuery(async () => {
+    if (!otherId) return null;
+    const row = await db.entities.get(otherId) as NotebookEntity | undefined;
+    return row?.kind === "notebook" && !row.deleted ? row : null;
+  }, [otherId]);
 
   // Clicking, scrolling, typing (chat included) or opening the notebook restarts the idle clock;
   // moving the pointer alone does not, so reading with the mouse resting on the page still follows.
@@ -968,7 +998,7 @@ function Editor({ notebookId }: { notebookId: string }) {
       clearTimeout(timer);
       timer = setTimeout(() => setIdleAt(performance.now()), followIdleMs());
     };
-    const inputs = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
+    const inputs = ["pointerdown", "wheel", "keydown", "touchstart", "focusout", "input"] as const;
     inputs.forEach((t) => window.addEventListener(t, mark, { passive: true, capture: true }));
     mark();
     return () => {
@@ -998,10 +1028,19 @@ function Editor({ notebookId }: { notebookId: string }) {
     if (follow && !followWasOn.current) lastInput.current = -Infinity;
     followWasOn.current = follow;
     followTarget.current = null;
+    if (!isIpad && notebook && ipad && otherNotebook && otherNotebook.id === ipad.notebookId) {
+      const composer = document.activeElement;
+      if (shouldFollowNotebook({
+        following: follow, currentId: notebookId, targetId: ipad.notebookId,
+        now: Date.now(), reportedAt: ipad.data.at,
+        idle: performance.now() - lastInput.current >= followIdleMs(),
+        composing: composer instanceof HTMLTextAreaElement && composer.matches("[data-chat-composer]") && !!composer.value,
+      })) navigate(notebookId, notebook.data.title, ipad.notebookId);
+    }
     if (!follow || !ipad || ipad.notebookId !== notebookId) return;
     followTo(ipad.data, "smooth");
     // The iPad's page may arrive (or the column change) after its presence; look again when it does.
-  }, [follow, ipad, notebookId, followTo, idleAt, sections, items]);
+  }, [follow, ipad, notebookId, followTo, idleAt, sections, items, isIpad, notebook, otherNotebook, navigate]);
 
   // Live follow: the iPad's place while it scrolls (Settings → Performance "Scroll follow"). Each frame
   // scrolls straight there, without re-rendering the editor.
@@ -1154,6 +1193,11 @@ function Editor({ notebookId }: { notebookId: string }) {
 
   return (
     <div className="editor min-h-screen bg-canvas" style={{ paddingTop: vpad.top, minWidth: column.contentWidth }} data-variant={variant}>
+      {!isIpad && undoMove && (
+        <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-sm text-white shadow-lift">
+          <button className="font-semibold" onClick={() => { setFollow(false); undoMove.undo(); }}>Stay on {undoMove.title}</button>
+        </div>
+      )}
       <Toolbar
         notebookId={notebookId}
         layout={isIpad ? undefined : layout}
@@ -1268,8 +1312,12 @@ function Editor({ notebookId }: { notebookId: string }) {
         {gestureNote && <span key={gestureNote.n} className="rounded-full bg-slate-900/80 px-3 py-1 text-sm font-medium text-white shadow-lift">{gestureNote.text}</span>}
       </div>
 
-      {showPanel && (
+      {(showPanel || !isIpad) && (
         <SidePanel
+          shown={showPanel}
+          openPanel={openPanel}
+          desktop={!isIpad}
+          otherNotebook={otherNotebook?.id === otherId ? otherNotebook : null}
           notebookId={notebookId}
           mode={!isIpad && layout.mode === "chat" ? "chat" : "drawing"}
           width={panelWidth}

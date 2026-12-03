@@ -4,6 +4,7 @@ import type { ChatAgent, ChatOptions, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";
 import { hasNewOutput, queuedAfterPrevious } from "@/lib/chat-ui";
 import { turnCost, type Price } from "@/lib/chat-cost";
+import { READING_PROMPTS } from "@/lib/reading";
 import { Message } from "./Message";
 import { Icon } from "../Icons";
 
@@ -26,9 +27,13 @@ export function Conversation(p: {
   /** Fills the composer from an empty-state suggestion. */
   suggest(text: string): void;
   /** The empty chat's line and suggestions, when not the notebook's. */
+  readingCompanion?: boolean;
   intro?: { text: string; suggestions: string[] };
   loading: boolean;
 }) {
+  const suggestions = p.readingCompanion
+    ? READING_PROMPTS.filter((prompt) => !prompt.voice && prompt.context === "chat")
+    : (p.intro?.suggestions ?? SUGGESTIONS).map((text) => ({ label: text, text }));
   const box = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const [newText, setNewText] = useState(false);
@@ -59,18 +64,18 @@ export function Conversation(p: {
             <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-xl text-brand-600">
               <Icon name="sparkles" />
             </span>
-            <h2 className="text-lg font-semibold text-slate-900">What are we working on?</h2>
+            <h2 className="text-lg font-semibold text-slate-900">{p.readingCompanion ? "What caught your attention?" : "What are we working on?"}</h2>
             <p className="mt-1 max-w-xs text-sm text-slate-500">
-              {p.intro?.text ?? "Ask about the page you are writing on. The section the iPad is on is sent along by default."}
+              {p.readingCompanion ? "Explore the passage at your reading place." : p.intro?.text ?? "Ask about the page you are writing on. The section the iPad is on is sent along by default."}
             </p>
             <div className="mt-5 flex max-w-md flex-wrap justify-center gap-2">
-              {(p.intro?.suggestions ?? SUGGESTIONS).map((s) => (
+              {suggestions.map(({ label, text }) => (
                 <button
-                  key={s}
+                  key={label}
                   className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-card transition-colors hover:bg-slate-50 hover:text-slate-900 pointer-coarse:px-4 pointer-coarse:py-2.5 pointer-coarse:text-[15px]"
-                  onClick={() => p.suggest(s)}
+                  onClick={() => p.suggest(text)}
                 >
-                  {s}
+                  {label}
                 </button>
               ))}
             </div>

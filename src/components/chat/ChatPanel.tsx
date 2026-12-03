@@ -15,7 +15,7 @@ import { ThreadSwitcher } from "./ThreadSwitcher";
 import { MenuItem, usePopover } from "./Popover";
 import type { ContextProps } from "./ContextPicker";
 export function ChatPanel(
-  p: ContextProps & { mode: PanelMode; visible: boolean },
+  p: ContextProps & { desktop?: boolean; mode: PanelMode; visible: boolean },
 ) {
   const { open: menuOpen, setOpen: setMenuOpen, ref: menuRef } = usePopover();
   const c = useChat(p);
@@ -183,6 +183,7 @@ export function ChatPanel(
           priceOf={c.priceOf}
           loading={c.loading}
           intro={p.source?.intro}
+          readingCompanion={p.desktop && !!p.reading?.companion}
           suggest={(text) => {
             c.setDraft(text);
             writeDraft(id, text);

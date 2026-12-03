@@ -12,18 +12,22 @@ import { Icon } from "./Icons";
 // the Survey, the gaps the AI noticed, whether you're satisfied, and what you understood last
 // time. The dialogues fill it in; you can tick things off, add a question, or say you're done.
 
-export function StudyPanel({ notebookId, current, visible }: { notebookId: string; current: SectionEntity | null; visible: boolean }) {
+export function useSectionStudy(notebookId: string, current: SectionEntity | null, enabled: boolean) {
+  const concept = current?.data.html?.concept;
   const info = useLiveQuery(async () => {
-    if (!visible || !current) return null;
+    if (!enabled || !current || !concept) return null;
     const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
     const phase = nb ? phaseOf(nb, current) : null;
     const course = phase ? await courseOf(notebookId) : null;
     if (!phase || !course) return null;
-    const concept = current.data.html!.concept!;
     const row = await getStudy(course.id, concept);
     const label = course.data.course?.concepts?.find((c) => c.id === concept)?.label ?? current.data.title ?? concept;
-    return { courseId: course.id, concept, label, phase, data: row?.data ?? emptyStudy(concept) };
-  }, [visible, notebookId, current?.id, current?.data.html?.concept]);
+    return { notebookId, sectionId: current.id, courseId: course.id, concept, label, phase, data: row?.data ?? emptyStudy(concept) };
+  }, [enabled, notebookId, current?.id, current?.hlc, concept]);
+  return info?.notebookId === notebookId && info.sectionId === current?.id && info.concept === concept ? info : null;
+}
+
+export function StudyPanel({ info, visible }: { info: ReturnType<typeof useSectionStudy>; visible: boolean }) {
 
   if (!visible) return null;
   if (!info)
@@ -32,7 +36,32 @@ export function StudyPanel({ notebookId, current, visible }: { notebookId: strin
         Study records are kept for the concepts of a course&apos;s Overview and Reference pages. Talk about a section in the chat (or in dialogue mode) and what you said is recorded here.
       </div>
     );
-  return <Record {...info} />;
+  return <Record key={info.sectionId} {...info} />;
+}
+
+export function StudyStrip({ info }: { info: NonNullable<ReturnType<typeof useSectionStudy>> }) {
+  const [expanded, setExpanded] = useState(false);
+  const { courseId, concept, phase, data } = info;
+  const questions = data.questions.filter((item) => !item.closedAt).length;
+  const gaps = data.gaps.filter((item) => !item.closedAt).length;
+  return (
+    <section className="shrink-0 border-b border-slate-200 bg-slate-50">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-xs">
+        <button className="flex flex-wrap items-center gap-x-2 text-left" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <span aria-hidden="true" className="text-brand-700">{expanded ? "▾" : "▸"}</span>
+          <strong className="text-slate-800">{STUDY_PHASES[phase].name}</strong>
+          <span className="text-slate-600">{questions} open {questions === 1 ? "question" : "questions"} · {gaps} {gaps === 1 ? "gap" : "gaps"}</span>
+        </button>
+        {(!expanded || phase === "survey") && (
+          <label className="ml-auto flex items-center gap-1.5 text-slate-700">
+            <input type="checkbox" checked={!!data.satisfied?.user} onChange={(e) => void setSatisfied(courseId, concept, e.target.checked)} />
+            I&apos;m satisfied
+          </label>
+        )}
+      </div>
+      {expanded && <div className="max-h-[36vh] overflow-y-auto"><Record {...info} /></div>}
+    </section>
+  );
 }
 
 function Record({ courseId, concept, label, phase, data }: { courseId: string; concept: string; label: string; phase: ReturnType<typeof phaseOf> & string; data: StudyData }) {

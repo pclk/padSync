@@ -18,3 +18,34 @@ export function panelWidth(mode: LayoutMode, viewportWidth: number, leftInset = 
   const room = viewportWidth - leftInset - MIN_NOTEBOOK_VIEW;
   return Math.max(0, Math.min(share, Math.max(room, Math.min(share, MIN_PANEL))));
 }
+
+/** Presence is a saved reading position as well as a live signal. Only a recent
+ * report may take the Mac out of the notebook the user opened. */
+export function shouldFollowNotebook(state: {
+  following: boolean;
+  currentId: string;
+  targetId: string;
+  reportedAt: number;
+  now: number;
+  idle: boolean;
+  composing: boolean;
+}) {
+  const age = state.now - state.reportedAt;
+  return state.following && state.idle && !state.composing && state.targetId !== state.currentId
+    && age >= 0 && age <= 60_000;
+}
+
+export function notebookTabs(context: { desktop: boolean; book: boolean; pack: boolean; lecture: boolean; study: boolean }) {
+  if (!context.desktop) return ["chat", "study", "section", "material", "lecture"];
+  const tabs = ["chat"];
+  if (!context.book) {
+    if (context.pack) tabs.push("material");
+    if (context.lecture) tabs.push("lecture");
+    if (context.study) tabs.push("study");
+  }
+  return [...tabs, "contents"];
+}
+
+export function selectedNotebookTab(wanted: string, tabs: string[]) {
+  return tabs.includes(wanted) ? wanted : "chat";
+}
