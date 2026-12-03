@@ -109,13 +109,11 @@ export function SyncTimingSettings() {
 function ChoiceRow({ field, config, disabled, onPick }: { field: ChoiceField; config: SyncConfig; disabled: boolean; onPick: (value: number, label: string) => void }) {
   const c = SYNC_CHOICES[field];
   const custom = !c.options.some(([v]) => v === config[field]);
-  // how long to wait before following is about comfort, not cost
-  const costs = field !== 'followIdleMs';
   return <SettingRow title={c.label} hint={custom ? `${c.help} Now ${config[field]} ms, set under Advanced.` : c.help}>
     <div role="radiogroup" aria-label={c.label} className="segmented shrink-0">
       {c.options.map(([value, label]) => {
         const on = config[field] === value;
-        const share = costs ? forecastUsage({ ...config, [field]: value }).limit.share : null;
+        const share = forecastUsage({ ...config, [field]: value }).limit.share;
         return <button key={value} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => !on && onPick(value, label)}
           title={share == null ? undefined : `About ${pct(share)} of the plan per person with this choice`}
           className="flex-col! items-center! gap-0! px-2.5! py-1! disabled:cursor-default">

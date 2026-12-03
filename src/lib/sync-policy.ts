@@ -20,11 +20,10 @@ export const SYNC_FIELDS = {
   liveInkMs: { label: 'Live ink interval', min: 0, max: 1000, default: 0, help: 'While you write, send the stroke so far this often, so other devices show it before you lift the Pencil. Zero turns live ink off: a stroke shows once it is saved.' },
   bridgeFlushMs: { label: 'Reply streaming interval', min: 50, max: 2000, default: 250, help: 'How often the Mac bridge sends new reply text while an agent writes. Lower streams more smoothly; each send is one request.' },
   editSyncMs: { label: 'Erase and move delay', min: 0, max: 10000, default: DEFAULT_DEBOUNCE_MS, help: 'How soon erasing, lasso moves, recolouring and typed text are sent, instead of waiting for the send delay.' },
-  followMs: { label: 'Scroll follow interval', min: 0, max: 2000, default: 0, help: 'While the iPad scrolls, send where it is this often over the sync socket, so a following Mac scrolls with it. Zero sends the saved position instead, about once a second.' },
-  followIdleMs: { label: 'Follow after', min: 1000, max: 60000, default: 15000, help: 'A following Mac waits this long after its own last click, scroll or key before it follows the iPad again.' },
+  followMs: { label: 'Scroll follow interval', min: 0, max: 2000, default: 0, help: 'While the iPad scrolls, send where it is this often over the sync socket, so a following Mac scrolls with it (played back smoothly). Zero sends the saved position instead, once the iPad stops.' },
 } as const;
 export type SyncConfig = { [K in keyof typeof SYNC_FIELDS]: number };
-export const DEFAULT_SYNC_CONFIG: SyncConfig = { debounceMs: DEFAULT_DEBOUNCE_MS, visiblePollMs: VISIBLE_POLL_MS, hiddenPollMs: HIDDEN_POLL_MS, retryBaseMs: 2000, liveInkMs: 0, bridgeFlushMs: 250, editSyncMs: DEFAULT_DEBOUNCE_MS, followMs: 0, followIdleMs: 15000 };
+export const DEFAULT_SYNC_CONFIG: SyncConfig = { debounceMs: DEFAULT_DEBOUNCE_MS, visiblePollMs: VISIBLE_POLL_MS, hiddenPollMs: HIDDEN_POLL_MS, retryBaseMs: 2000, liveInkMs: 0, bridgeFlushMs: 250, editSyncMs: DEFAULT_DEBOUNCE_MS, followMs: 0 };
 
 /** The choices Settings → Performance offers for each everyday field, fastest first. A value set by
  *  hand that isn't one of them shows as "Custom". */
@@ -32,8 +31,7 @@ export const SYNC_CHOICES = {
   liveInkMs: { label: 'Stroke sync', help: 'How strokes reach your other devices while you write.', options: [[33, '30 fps'], [66, '15 fps'], [0, 'Per lift']] },
   debounceMs: { label: 'Save delay', help: 'How long after you stop before a batch is saved and sent.', options: [[50, 'Instant'], [250, '¼ s'], [1000, '1 s'], [2000, '2 s']] },
   editSyncMs: { label: 'Erase and move', help: 'Erasing, lasso moves, recolouring and typed text.', options: [[0, 'Instant'], [250, '¼ s'], [2000, 'With saves']] },
-  followMs: { label: 'Scroll follow', help: 'How a following Mac keeps up with the iPad scrolling.', options: [[33, '30 fps'], [100, '10 fps'], [250, '4 fps'], [0, 'Every second']] },
-  followIdleMs: { label: 'Follow after', help: 'How long the Mac waits after you use it before it follows the iPad again.', options: [[3000, '3 s'], [8000, '8 s'], [15000, '15 s'], [30000, '30 s']] },
+  followMs: { label: 'Scroll follow', help: 'How a following Mac keeps up with the iPad scrolling: live while it scrolls, or once it stops.', options: [[33, 'Live 30 fps'], [100, 'Live 10 fps'], [0, 'When it stops']] },
   bridgeFlushMs: { label: 'AI replies', help: 'How often reply text streams in while an agent writes.', options: [[100, '0.1 s'], [250, '¼ s'], [500, '½ s'], [1000, '1 s']] },
 } as const satisfies Partial<Record<keyof SyncConfig, { label: string; help: string; options: readonly (readonly [number, string])[] }>>;
 export type ChoiceField = keyof typeof SYNC_CHOICES;
@@ -41,9 +39,9 @@ export type ChoiceField = keyof typeof SYNC_CHOICES;
 /** Performance presets: the fields that trade requests for speed. Polling and retries stay as set;
  * with the socket open, polling is only a safety net. */
 export const SYNC_PRESETS = {
-  saver: { label: 'Saver', help: 'Fewest requests. Strokes show on other devices when you lift the Pencil and save 2 s after you stop; the Mac follows about once a second.', config: { debounceMs: 2000, liveInkMs: 0, editSyncMs: 2000, followMs: 0, bridgeFlushMs: 500 } },
-  balanced: { label: 'Balanced', help: 'Strokes show as you write at 15 fps, erasing at once, and the Mac scrolls with the iPad at 10 fps.', config: { debounceMs: 250, liveInkMs: 66, editSyncMs: 0, followMs: 100, bridgeFlushMs: 250 } },
-  fast: { label: 'Fast', help: 'Everything live at 30 fps and saved at once. Still well inside the plan for one person.', config: { debounceMs: 50, liveInkMs: 33, editSyncMs: 0, followMs: 33, bridgeFlushMs: 100 } },
+  saver: { label: 'Saver', help: 'Fewest requests. Strokes show on other devices when you lift the Pencil and save 2 s after you stop; the Mac follows once the iPad stops scrolling.', config: { debounceMs: 2000, liveInkMs: 0, editSyncMs: 2000, followMs: 0, bridgeFlushMs: 500 } },
+  balanced: { label: 'Balanced', help: 'Strokes show as you write at 15 fps, erasing at once, and the Mac scrolls with the iPad live at 10 fps.', config: { debounceMs: 250, liveInkMs: 66, editSyncMs: 0, followMs: 100, bridgeFlushMs: 250 } },
+  fast: { label: 'Fast', help: 'Strokes and scrolling live at 30 fps, played back smoothly, and saved at once. Still well inside the plan for one person.', config: { debounceMs: 50, liveInkMs: 33, editSyncMs: 0, followMs: 33, bridgeFlushMs: 100 } },
 } as const satisfies Record<string, { label: string; help: string; config: Partial<SyncConfig> }>;
 export type SyncPreset = keyof typeof SYNC_PRESETS;
 /** The preset these settings match, or null when they were set by hand. */

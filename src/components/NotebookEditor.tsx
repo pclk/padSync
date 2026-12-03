@@ -15,6 +15,9 @@ import { legacyOverrides } from "@/ink/pen-feel";
 import { emitActivity } from "@/lib/activity";
 import { db, deviceId, deviceKind } from "@/lib/db";
 import { shouldFollowNotebook } from "@/lib/layout-mode";
+import { followIdleMs } from "@/lib/follow-settings";
+import { FollowSmoother } from "@/lib/follow-smooth";
+import { clockKnown, serverNow } from "@/lib/sync-socket";
 import { useLayoutMode, useStoredState } from "@/lib/hooks";
 import { addTextBox, insertSectionAfter, liveSections, logEvent, putEntities, updateData } from "@/lib/store";
 import { advanceReached, READ_DWELL_MS, READING_PROMPTS } from "@/lib/reading";
@@ -53,8 +56,6 @@ const emitLocalText = (notebookId: string) => emitActivity({ notebookId, source:
 // How far two fingers must spread or close (as a share of their distance) before they zoom.
 const PINCH_DEAD_ZONE = 0.03;
 
-// The Mac only follows the iPad after this long without input of its own (Settings → Performance "Follow after").
-const followIdleMs = () => syncConfigNow().followIdleMs;
 
 
 const TOOL_KINDS: ToolState["kind"][] = ["pen", "highlighter", "eraser", "lasso", "text"];
@@ -978,6 +979,14 @@ function Editor({ notebookId, navigate, undoMove }: {
     const others = (presences ?? []).filter((p) => !p.deleted && p.data.deviceKind === "ipad" && p.data.device !== deviceId());
     return others.sort((a, b) => b.data.at - a.data.at)[0] ?? null;
   }, [presences]);
+  // The iPad's latest live place in this notebook (live frames, below), and its place counting it: what
+  // "Sent to AI" and the side panel show. Following itself uses the saved place and the live frames.
+  const [liveIpad, setLiveIpad] = useState<PresenceData | null>(null);
+  const ipadNow = useMemo((): PresenceEntity | null => {
+    if (!liveIpad) return ipad;
+    if (ipad && ipad.notebookId === notebookId && ipad.data.at > liveIpad.at) return ipad;
+    return { id: `presence-${liveIpad.device}`, kind: "presence", notebookId, parentId: "", data: liveIpad, hlc: ipad?.hlc ?? "", deleted: 0, dirty: 0 } as PresenceEntity;
+  }, [ipad, liveIpad, notebookId]);
 
   const otherId = !isIpad && ipad?.notebookId !== notebookId ? ipad?.notebookId : undefined;
   const otherNotebook = useLiveQuery(async () => {
@@ -986,7 +995,8 @@ function Editor({ notebookId, navigate, undoMove }: {
     return row?.kind === "notebook" && !row.deleted ? row : null;
   }, [otherId]);
 
-  // Clicking, scrolling or typing on the page, or opening the notebook, restarts the idle clock.
+  // Clicking, scrolling or typing on the page restarts the idle clock (Settings → Notebook "Follow the
+  // iPad again after"). Opening the notebook doesn't: it should go to the iPad's place at once.
   // The side panel doesn't: picking a tab, playing a clip or chatting is what the Mac is for while it
   // follows. Moving the pointer alone doesn't either, so reading with the mouse resting still follows.
   const lastInput = useRef(0);
@@ -1002,7 +1012,6 @@ function Editor({ notebookId, navigate, undoMove }: {
     };
     const inputs = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
     inputs.forEach((t) => window.addEventListener(t, mark, { passive: true, capture: true }));
-    mark();
     return () => {
       clearTimeout(timer);
       inputs.forEach((t) => window.removeEventListener(t, mark, { capture: true }));
@@ -1050,12 +1059,42 @@ function Editor({ notebookId, navigate, undoMove }: {
   useEffect(() => {
     followRef.current = follow;
   }, [follow]);
+  // Live frames are played back smoothly (follow-smooth.ts) rather than jumped to one by one. The
+  // latest one also stands in for the iPad's saved place (below), so "Sent to AI" and the side panel
+  // move with the iPad instead of waiting for it to stop.
   useEffect(() => {
     if (isIpad) return;
-    return watchLiveView(notebookId, (data) => {
-      if (followRef.current) followTo(data, "instant");
+    const smoother = new FollowSmoother({
+      now: () => (clockKnown() ? serverNow() : performance.now()),
+      intervalMs: () => syncConfigNow().followMs,
+      toY: (s) => {
+        const el = els.current.get(s.sectionId);
+        return el ? el.getBoundingClientRect().top + window.scrollY + s.offsetY * controller.zoom - TOOLBAR_H : null;
+      },
+      scrollTo: (y) => {
+        if (Math.abs(y - window.scrollY) >= 1) window.scrollTo({ left: window.scrollX, top: y, behavior: "instant" });
+      },
+      paused: () => !followRef.current || controller.isDrawing() || performance.now() - lastInput.current < followIdleMs(),
     });
-  }, [isIpad, notebookId, followTo]);
+    // The editor re-renders for the live place at most this often; the scroll itself runs every frame.
+    let pending: PresenceData | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = watchLiveView(notebookId, (data) => {
+      if (!data.sectionId) return;
+      followTarget.current = { sectionId: data.sectionId, offsetY: data.offsetY };
+      smoother.push({ sectionId: data.sectionId, offsetY: data.offsetY, at: clockKnown() && typeof data.at === "number" ? data.at : performance.now() });
+      pending = data;
+      timer ??= setTimeout(() => {
+        timer = null;
+        setLiveIpad(pending);
+      }, 100);
+    });
+    return () => {
+      off();
+      smoother.stop();
+      if (timer) clearTimeout(timer);
+    };
+  }, [isIpad, notebookId, controller]);
 
   // The Mac refits its zoom when the side panel or tool sidebar changes the visible strip, keeping
   // the line at the top of the screen in place.
@@ -1193,7 +1232,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   const current = sections.find((s) => s.id === currentId) ?? sections[0] ?? null;
   // While this Mac follows, its side panel (Material, Lecture, Study) is about the page the iPad is on,
   // even when this page hasn't scrolled there (paused by a click on the page, or not caught up yet).
-  const ipadHere = !isIpad && follow && ipad?.notebookId === notebookId ? sections.find((s) => s.id === ipad.data.sectionId) : undefined;
+  const ipadHere = !isIpad && follow && ipadNow?.notebookId === notebookId ? sections.find((s) => s.id === ipadNow.data.sectionId) : undefined;
   const panelCurrent = ipadHere ?? current;
   const showPanel = panelShown;
 
@@ -1255,7 +1294,7 @@ function Editor({ notebookId, navigate, undoMove }: {
             draggingIds={selection?.sectionId === it.section.id ? dragging : null}
             selectionBar={!lasso.circle}
             cropping={cropping?.sectionId === it.section.id ? cropping : null}
-            ipadHere={!isIpad && ipad?.notebookId === notebookId && ipad.data.sectionId === it.section.id}
+            ipadHere={!isIpad && ipadNow?.notebookId === notebookId && ipadNow.data.sectionId === it.section.id}
             {...sentPart(contextTarget, it.section.id)}
             onCropDone={cropDone}
             onLassoAction={lassoAction}
@@ -1335,7 +1374,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           sectionEl={sectionEl}
           follow={follow}
           setFollow={setFollow}
-          ipad={ipad}
+          ipad={ipadNow}
           onJump={jump}
           onTarget={setContextTarget}
           packMap={packMap}

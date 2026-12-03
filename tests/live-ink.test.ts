@@ -79,7 +79,7 @@ describe("receiving", () => {
 
   it("draws the stroke as it grows and hands it to the saved stroke's id when it ends", () => {
     const v = view();
-    const stop = ink.watchLiveInk(v);
+    const stop = ink.watchLiveInk(v, { smooth: false });
     frame({});
     frame({ from: 6, pts: pt(2), style: undefined });
     expect(v.showRemote).toHaveBeenLastCalledWith("a", "s1", expect.objectContaining({ pts: [...pt(1), ...pt(2)] }));
@@ -90,7 +90,7 @@ describe("receiving", () => {
 
   it("stops drawing after a gap, a drop, or silence, and ignores other notebooks and strokes joined midway", () => {
     const v = view();
-    const stop = ink.watchLiveInk(v);
+    const stop = ink.watchLiveInk(v, { smooth: false });
     frame({ notebookId: "other" });
     frame({ id: "b", from: 6, style: undefined });
     expect(v.showRemote).not.toHaveBeenCalled();
@@ -103,6 +103,53 @@ describe("receiving", () => {
     frame({ id: "d" });
     vi.advanceTimersByTime(5001);
     expect(v.hideRemote).toHaveBeenCalledWith("d");
+    stop();
+  });
+
+  it("plays a stroke back at the pace it was written, a little behind the frames, then hands it over", () => {
+    ink.setLiveInkInterval(33);
+    const v = view();
+    let t = 0;
+    const frames: (() => void)[] = [];
+    const stop = ink.watchLiveInk(v, { now: () => t, frame: (cb) => (frames.push(cb), frames.length) });
+    const run = (to: number) => {
+      t = to;
+      const due = frames.splice(0);
+      due.forEach((cb) => cb());
+    };
+    // Points written at 0, 10, 20 and 30 ms of the stroke; playback runs 66 ms behind (two intervals).
+    frame({ pts: [...pt(0), ...pt(10)] });
+    frame({ from: 12, pts: [...pt(20), ...pt(30)], style: undefined });
+    run(50);
+    expect(v.showRemote).not.toHaveBeenCalled();
+    run(66 + 10);
+    expect(v.showRemote).toHaveBeenLastCalledWith("a", "s1", expect.objectContaining({ pts: [...pt(0), ...pt(10)] }));
+    run(66 + 25);
+    expect(v.showRemote).toHaveBeenLastCalledWith("a", "s1", expect.objectContaining({ pts: [...pt(0), ...pt(10), ...pt(20)] }));
+    // The end waits for the last point to be drawn before the saved stroke takes over.
+    frame({ from: 24, pts: [], style: undefined, end: "kept", strokeId: "saved" });
+    run(66 + 26);
+    expect(v.hideRemote).not.toHaveBeenCalled();
+    run(66 + 31);
+    expect(v.showRemote).toHaveBeenLastCalledWith("a", "s1", expect.objectContaining({ pts: [...pt(0), ...pt(10), ...pt(20), ...pt(30)] }));
+    expect(v.hideRemote).toHaveBeenCalledWith("a", "saved");
+    stop();
+  });
+
+  it("catches up when it falls well behind what has arrived", () => {
+    ink.setLiveInkInterval(33);
+    const v = view();
+    let t = 0;
+    const frames: (() => void)[] = [];
+    const stop = ink.watchLiveInk(v, { now: () => t, frame: (cb) => (frames.push(cb), frames.length) });
+    frame({ pts: [...pt(0), ...pt(1000)] });
+    t = 10;
+    frames.splice(0).forEach((cb) => cb());
+    // A second of stroke already here: playback jumps to just behind its newest point.
+    expect(v.showRemote).toHaveBeenLastCalledWith("a", "s1", expect.objectContaining({ pts: pt(0) }));
+    t = 10 + 66;
+    frames.splice(0).forEach((cb) => cb());
+    expect(v.showRemote).toHaveBeenLastCalledWith("a", "s1", expect.objectContaining({ pts: [...pt(0), ...pt(1000)] }));
     stop();
   });
 });

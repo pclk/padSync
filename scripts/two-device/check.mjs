@@ -51,8 +51,8 @@ try {
   await ipad.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });
   await mac.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });
   await until(() => ipad.page.$("[data-section-id]"), 20_000);
-  // Opening the notebook counts as using the Mac, which holds following for "Follow after" (15 s).
-  await wait(16_000);
+  await until(() => mac.page.$("[data-section-id]"), 20_000);
+  await wait(2_000);
 
   // 1. The Mac's page follows the iPad while you use the Mac's side panel.
   for (const target of [5, 9, 3]) {

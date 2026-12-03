@@ -4,7 +4,8 @@ import { setGuest } from "@/lib/guest";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { deviceId, deviceKind } from "@/lib/db";
-import { useSyncStatus } from "@/lib/hooks";
+import { useStoredState, useSyncStatus } from "@/lib/hooks";
+import { DEFAULT_FOLLOW_IDLE_MS, FOLLOW_IDLE_CHOICES, FOLLOW_IDLE_KEY } from "@/lib/follow-settings";
 import { lecternHost, type LecternHost } from "@/lib/lectern";
 import { useGestureBindings, useGestureTuning, useShowCopyButtons, useSyncDebug, useThemePreference } from "@/lib/settings";
 import { DEFAULT_GESTURES, DEFAULT_TUNING, GESTURES, TUNING_RANGES, actionsFor, type GestureAction } from "@/lib/touch-gestures";
@@ -307,8 +308,16 @@ function AppearanceSettings() {
 
 function NotebookSettings() {
   const [showCopy, setShowCopy] = useShowCopyButtons();
+  const [followIdle, setFollowIdle] = useStoredState<number>(FOLLOW_IDLE_KEY, DEFAULT_FOLLOW_IDLE_MS);
   return (
-    <SettingsSection id="notebook" description="The side panel beside your pages.">
+    <SettingsSection id="notebook" description="The side panel beside your pages, and how this computer follows the iPad.">
+      <SettingRow title="Follow the iPad again after" hint={<>After you scroll, click or type on this computer&rsquo;s page, it leaves the iPad alone this long. Using the side panel doesn&rsquo;t count. How fast it keeps up while following is Performance &rarr; Scroll follow. Saved on this device only.</>}>
+        <div className="segmented shrink-0" role="radiogroup" aria-label="Follow the iPad again after">
+          {FOLLOW_IDLE_CHOICES.map(([ms, label]) => (
+            <button key={ms} type="button" role="radio" aria-checked={followIdle === ms} onClick={() => setFollowIdle(ms)}>{label}</button>
+          ))}
+        </div>
+      </SettingRow>
       <SettingRow label title="Show copy buttons" hint={<>&ldquo;Copy as image&rdquo; and &ldquo;Copy question text&rdquo; in the side panel, for pasting into a chat by hand. Ask AI through the Mac bridge doesn&rsquo;t need them.</>}>
         <input type="checkbox" className="switch" checked={showCopy} onChange={(e) => setShowCopy(e.target.checked)} />
       </SettingRow>

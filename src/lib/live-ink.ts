@@ -1,6 +1,7 @@
 import { recordLag } from "./lags";
 import { clockKnown, onRoomFrame, sendRoomFrame, serverNow, type RoomFrame } from "./sync-socket";
 import { STROKE_STRIDE, type StrokeData } from "./types";
+import { playbackDelay } from "./follow-smooth";
 
 // Live ink: a stroke still being drawn goes over the sync socket every few tens of milliseconds, so
 // other devices draw it before it is saved. The room passes these frames on and never stores them
@@ -82,15 +83,82 @@ export interface LiveInkView {
 /** A stroke nobody has added to for this long was abandoned (its device closed or lost the socket). */
 const STALE_MS = 5000;
 
-/** Draws other devices' live ink in `view`; returns the call that stops. */
-export function watchLiveInk(view: LiveInkView) {
-  const strokes = new Map<string, { sectionId: string; data: StrokeData; timer: ReturnType<typeof setTimeout> }>();
+export interface LiveInkPlayback {
+  /** Off: each frame is drawn as it lands (tests, or anyone who wants it raw). */
+  smooth?: boolean;
+  now?(): number;
+  frame?(cb: () => void): number;
+}
+
+interface Playing {
+  sectionId: string;
+  style: Omit<StrokeData, "pts">;
+  pts: number[];
+  /** Points drawn so far. */
+  shown: number;
+  /** Local time at which the stroke's own t = 0 is drawn: playback runs a little behind the frames. */
+  start: number;
+  /** The last frame's end, waiting until every point is drawn. */
+  end?: { how: "kept" | "dropped"; strokeId?: string };
+  timer: ReturnType<typeof setTimeout>;
+}
+
+/**
+ * Draws other devices' live ink in `view`; returns the call that stops. The points are drawn at the
+ * pace they were written (each carries its time in the stroke, STROKE_STRIDE's t), a little behind
+ * the frames (follow-smooth.ts), so a stroke grows evenly instead of a frame's worth at a time.
+ */
+export function watchLiveInk(view: LiveInkView, playback: LiveInkPlayback = {}) {
+  const smooth = playback.smooth ?? true;
+  const now = playback.now ?? (() => performance.now());
+  const frame = playback.frame ?? ((cb: () => void) => requestAnimationFrame(cb));
+  const strokes = new Map<string, Playing>();
+  let raf = 0;
+  const tOf = (s: Playing, i: number) => s.pts[i * STROKE_STRIDE + STROKE_STRIDE - 1];
+  const count = (s: Playing) => s.pts.length / STROKE_STRIDE;
   const drop = (id: string) => {
     const s = strokes.get(id);
     if (!s) return;
     clearTimeout(s.timer);
     strokes.delete(id);
     view.hideRemote(id);
+  };
+  const finish = (id: string, s: Playing) => {
+    clearTimeout(s.timer);
+    strokes.delete(id);
+    if (s.end!.how === "dropped") return view.hideRemote(id);
+    view.showRemote(id, s.sectionId, { ...s.style, pts: s.pts });
+    view.hideRemote(id, s.end!.strokeId ?? id);
+  };
+  // Draws every playing stroke up to where playback has reached; runs while any is playing.
+  const tick = () => {
+    raf = 0;
+    const delay = playbackDelay(intervalMs || 66);
+    for (const [id, s] of strokes) {
+      const n = count(s);
+      if (!n) continue;
+      let at = now() - s.start;
+      // Fallen well behind what has arrived (a slow tab, a burst after a stall): catch up.
+      if (tOf(s, n - 1) - at > delay + 250) {
+        s.start = now() - (tOf(s, n - 1) - delay);
+        at = now() - s.start;
+      }
+      let k = s.shown;
+      while (k < n && tOf(s, k) <= at) k++;
+      // A stroke whose end has arrived is drawn out to the end, then handed over.
+      if (s.end && k >= n) {
+        finish(id, s);
+        continue;
+      }
+      if (k > s.shown) {
+        s.shown = k;
+        view.showRemote(id, s.sectionId, { ...s.style, pts: s.pts.slice(0, k * STROKE_STRIDE) });
+      }
+    }
+    if (strokes.size) raf = frame(tick);
+  };
+  const play = () => {
+    if (!raf) raf = frame(tick);
   };
   const off = onRoomFrame((raw) => {
     if (raw.t !== "ink") return;
@@ -101,24 +169,24 @@ export function watchLiveInk(view: LiveInkView) {
     if (!s) {
       // Joined after the stroke began: wait for the saved one.
       if (f.from !== 0 || !f.style) return;
-      s = { sectionId: f.sectionId, data: { ...f.style, pts: [] }, timer: setTimeout(() => {}, 0) };
+      const t0 = f.pts.length >= STROKE_STRIDE ? f.pts[STROKE_STRIDE - 1] : 0;
+      s = { sectionId: f.sectionId, style: f.style, pts: [], shown: 0, start: now() + playbackDelay(intervalMs || 66) - t0, timer: setTimeout(() => {}, 0) };
       strokes.set(f.id, s);
     }
     clearTimeout(s.timer);
     // A frame went missing: the copy would be wrong, so stop drawing it.
-    if (f.from !== s.data.pts.length || f.pts.length % STROKE_STRIDE) return drop(f.id);
-    s.data = { ...s.data, pts: s.data.pts.concat(f.pts) };
-    if (f.end) {
-      strokes.delete(f.id);
-      if (f.end === "dropped") view.hideRemote(f.id);
-      else {
-        view.showRemote(f.id, s.sectionId, s.data);
-        view.hideRemote(f.id, f.strokeId ?? f.id);
-      }
-      return;
+    if (f.from !== s.pts.length || f.pts.length % STROKE_STRIDE) return drop(f.id);
+    s.pts = s.pts.concat(f.pts);
+    if (f.end) s.end = { how: f.end, strokeId: f.strokeId };
+    if (!smooth) {
+      if (s.end) return finish(f.id, s);
+      s.shown = count(s);
+      view.showRemote(f.id, s.sectionId, { ...s.style, pts: s.pts });
+    } else {
+      if (s.end?.how === "dropped") return finish(f.id, s);
+      play();
     }
-    view.showRemote(f.id, s.sectionId, s.data);
-    s.timer = setTimeout(() => drop(f.id), STALE_MS);
+    if (!s.end) s.timer = setTimeout(() => drop(f.id), STALE_MS);
   });
   return () => {
     off();

@@ -17,12 +17,15 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    ```
 
    and a Chromium: `npx playwright install chromium` (or set `CHROME` to one).
-2. `npm run build`, then in `worker/`: `npx vite dev --port 8787 --strictPort` (local Durable Object
-   and R2 under `worker/.cloudflare`, nothing remote). It serves `out/` as it is on disk, so rebuild
-   after changes; no restart needed.
-3. `npm run check:devices` (or `node scripts/two-device/check.mjs`). Each check prints ✓ or ✗, and
-   the exit code is non-zero if any fails. Screenshots go to the folder printed at the end
-   (`SHOTS=<dir>` to choose). `HEADED=1` shows the browsers.
+2. `npm run build`, then `npm run serve:devices` (`scripts/two-device/serve.mjs`): the Worker with a
+   local Durable Object and R2 under `worker/.cloudflare`, nothing remote, on http://localhost:8787.
+   Not plain `vite dev`: Vite's server drops WebSocket upgrades, so the sync socket never opens and
+   everything falls back to HTTP polling (no live frames, slow presence). Restart it after rebuilding.
+3. `npm run check:devices`: `check.mjs` (following, the side panel, settings that stick) and
+   `live.mjs` (live following: how soon it starts, stalled screen frames, "Sent to AI" while
+   scrolling; it sets the room's Scroll follow to live 30 fps, `FOLLOW_MS` to change). Each check
+   prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
+   `HEADED=1` shows the browsers.
 
 Both devices get fresh profiles each run: a kept profile keeps padSync's service worker, which
 serves the build it installed until every tab closes.
