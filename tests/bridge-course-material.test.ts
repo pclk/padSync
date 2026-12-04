@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { checkComposed, clusterUnits, evidenceFor } from "../bridge/compose";
 import { agree, likeness, mathsOf, matchesTextLayer, needsPageImage, skeleton, transcribeBatch, repeatedLines } from "../bridge/math-pages";
 import { joinAnswers, overlap, pairKey, pairSources, questionLabel } from "../bridge/pairs";
-import { conceptMap, inline, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
+import { byPriority, conceptMap, inline, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
 import { runPipeline, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // Course material v2 (docs/pipeline.md): maths read from page images, answers joined from their own
@@ -154,6 +154,41 @@ describe("the week's writing", () => {
     ]);
     expect(kept.map((u) => u.id)).toEqual(["l2", "other"]);
     expect(kept[0].alsoIn?.map((a) => a.id).sort()).toEqual(["book", "l1"]);
+  });
+
+  // PS-009: the same groups as comparing every pair from scratch, with each quote's words read once.
+  it("clusters exactly like the pairwise reference across mixed fixtures", () => {
+    const reference = (units: PageUnit[]) => {
+      const sorted = [...units].sort((a, b) => byPriority(a, b) || b.quote.length - a.quote.length);
+      const kept: PageUnit[] = [];
+      for (const u of sorted) {
+        if (u.kind === "figure" || u.kind === "problem" || u.kind === "exercise" || u.quote.length < 60) {
+          kept.push(u);
+          continue;
+        }
+        const same = kept.find((k) => k.kind === u.kind && k.t === undefined === (u.t === undefined) && k.quote.length >= 60 && overlap(k.quote, u.quote) >= 0.7);
+        if (same) (same.alsoIn ??= []).push({ id: u.id, sourceId: u.sourceId, sourceName: u.sourceName, page: u.page, t: u.t });
+        else kept.push({ ...u, alsoIn: undefined });
+      }
+      return kept;
+    };
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const words = "relation set reflexive symmetric transitive class partition element map function proof lemma theorem graph \\alpha order".split(" ");
+    const sentence = (n: number) => Array.from({ length: n }, () => words[Math.floor(rand() * words.length)]).join(" ");
+    for (let fixture = 0; fixture < 30; fixture++) {
+      const base = Array.from({ length: 6 }, () => sentence(14 + Math.floor(rand() * 10)));
+      const units: PageUnit[] = Array.from({ length: 24 }, (_, i) => {
+        const b = base[Math.floor(rand() * base.length)];
+        // Exact copies, near copies around the 0.7 line, short quotes, figures, problems, recordings.
+        const cut = Math.floor(rand() * 4);
+        const quote = rand() < 0.15 ? sentence(4) : cut ? `${b.split(" ").slice(cut * 2).join(" ")} ${sentence(cut * 2)}` : b;
+        const kind = rand() < 0.1 ? "figure" : rand() < 0.1 ? "problem" : "passage";
+        return unit({ id: `u${fixture}-${i}`, quote, kind, page: i, ...(rand() < 0.2 ? { t: i * 10 } : {}), ...(rand() < 0.3 ? { sourceId: "b", sourceName: "Epp.pdf", sourcePath: "Textbooks/Epp.pdf" } : {}) });
+      });
+      const strip = (us: PageUnit[]) => JSON.stringify(us);
+      expect(strip(clusterUnits(units.map((u) => ({ ...u }))))).toBe(strip(reference(units.map((u) => ({ ...u })))));
+    }
   });
 
   it("keeps only writing whose citations are real, and maps them to the units", () => {

@@ -46,22 +46,37 @@ export function questionLabel(title?: string) {
   return m ? `${m[1]}${(m[2] ?? "").toLowerCase()}` : null;
 }
 
-const shingles = (s: string, n = 4) => {
+/** A text's four-word shingles (lower case, LaTeX commands dropped); one shingle for a shorter text. */
+export function shingles(s: string, n = 4): Set<string> {
   const w = s.toLowerCase().replace(/\\[a-z]+/g, " ").match(/[a-z0-9]+/g) ?? [];
   const out = new Set<string>();
   for (let i = 0; i + n <= w.length; i++) out.add(w.slice(i, i + n).join(" "));
   if (!out.size && w.length) out.add(w.join(" "));
   return out;
-};
+}
+
+/** How much of the smaller shingle set the larger one contains, 0–1. */
+export function shingleOverlap(x: ReadonlySet<string>, y: ReadonlySet<string>) {
+  if (!x.size || !y.size) return 0;
+  const [small, large] = x.size <= y.size ? [x, y] : [y, x];
+  let n = 0;
+  for (const s of small) if (large.has(s)) n++;
+  return n / small.size;
+}
 
 /** How much of the smaller text the larger one contains (by four-word shingles), 0–1. */
 export function overlap(a: string, b: string) {
-  const x = shingles(a);
-  const y = shingles(b);
-  if (!x.size || !y.size) return 0;
-  let n = 0;
-  for (const s of x) if (y.has(s)) n++;
-  return n / Math.min(x.size, y.size);
+  return shingleOverlap(shingles(a), shingles(b));
+}
+
+/** Shingles worked out once per text, for comparing one text with many. */
+export function shingleCache() {
+  const seen = new Map<string, Set<string>>();
+  return (text: string) => {
+    let sh = seen.get(text);
+    if (!sh) seen.set(text, (sh = shingles(text)));
+    return sh;
+  };
 }
 
 /**
@@ -72,6 +87,8 @@ export function overlap(a: string, b: string) {
  */
 export function joinAnswers(units: PageUnit[], pairs: Map<string, string>): Set<PageUnit> {
   const folded = new Set<PageUnit>();
+  const sh = shingleCache();
+  const overlap = (a: string, b: string) => shingleOverlap(sh(a), sh(b));
   for (const [answerId, questionId] of pairs) {
     const questions = units.filter((u) => u.sourceId === questionId && u.kind === "problem");
     const answers = units.filter((u) => u.sourceId === answerId && u.kind === "problem" && u.solution);

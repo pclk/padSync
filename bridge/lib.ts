@@ -953,10 +953,17 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       killTimer = setTimeout(() => killTree("SIGKILL"), 3000);
       killTimer.unref();
     };
+    /** A cancelled or timed-out run ends that way, whatever the CLI printed after it was stopped. */
+    const finishStopped = () => {
+      if (stopReason === "cancelled") finish({ status: "cancelled", output: visible() });
+      else if (stopReason === "timeout") finish({ status: "error", output: visible(), error: `timed out after ${Math.round(opts.timeoutMs / 1000)}s` });
+      return !!stopReason;
+    };
     // The answer is complete: report it now rather than after the CLI has saved its session and
-    // exited (0.3-1 s later). The process finishes on its own, and is stopped if it lingers.
+    // exited (0.3-1 s later). The process finishes on its own, and is stopped if it lingers. Not
+    // once it was stopped: then it ends cancelled (or timed out) when it exits.
     const complete = () => {
-      if (settled) return;
+      if (settled || stopReason) return;
       finish({ status: "done", output: final ?? (lastText !== undefined ? cap(lastText) : visible()) });
       if (exited) return;
       lingerTimer = setTimeout(() => killTree("SIGTERM"), LINGER_MS);
@@ -969,6 +976,8 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
 
     let seenLine = false;
     const handle = (line: string) => {
+      // Stopped (a callback below can cancel): nothing it prints after that counts.
+      if (settled || stopReason) return;
       if (!seenLine) {
         seenLine = true;
         opts.onFirstLine?.();
@@ -1009,7 +1018,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       }
       if (u.final !== undefined) final = cap(u.final);
       if (u.error) error = u.error;
-      if (u.complete && !error) complete();
+      if (u.complete && !error && !stopReason) complete();
     };
 
     child.stdout.setEncoding("utf8");
@@ -1029,10 +1038,9 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     child.on("close", async (code) => {
       exited = true;
       clearTimeout(lingerTimer);
-      if (settled) return;
+      if (settled || finishStopped()) return;
       if (buffer) handle(buffer);
-      if (stopReason === "cancelled") return finish({ status: "cancelled", output: visible() });
-      if (stopReason === "timeout") return finish({ status: "error", output: visible(), error: `timed out after ${Math.round(opts.timeoutMs / 1000)}s` });
+      if (settled || finishStopped()) return;
       if (command.finalFile) {
         const path = safeJoin(opts.cwd, command.finalFile);
         const st = await lstat(path).catch(() => null);

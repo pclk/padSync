@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { overlap } from "./pairs.ts";
+import { shingleCache, shingleOverlap } from "./pairs.ts";
 import { byPriority, type PageUnit } from "./pages.ts";
 import type { AgentTask, Concept } from "./pipeline.ts";
 
@@ -69,12 +69,14 @@ export function sourceKind(u: PageUnit) {
 export function clusterUnits(units: PageUnit[]): PageUnit[] {
   const sorted = [...units].sort((a, b) => byPriority(a, b) || b.quote.length - a.quote.length);
   const kept: PageUnit[] = [];
+  // Each quote's shingles are worked out once, not once per pair compared.
+  const sh = shingleCache();
   for (const u of sorted) {
     if (u.kind === "figure" || u.kind === "problem" || u.kind === "exercise" || u.quote.length < 60) {
       kept.push(u);
       continue;
     }
-    const same = kept.find((k) => k.kind === u.kind && k.t === undefined === (u.t === undefined) && k.quote.length >= 60 && overlap(k.quote, u.quote) >= 0.7);
+    const same = kept.find((k) => k.kind === u.kind && k.t === undefined === (u.t === undefined) && k.quote.length >= 60 && shingleOverlap(sh(k.quote), sh(u.quote)) >= 0.7);
     if (same) (same.alsoIn ??= []).push({ id: u.id, sourceId: u.sourceId, sourceName: u.sourceName, page: u.page, t: u.t });
     else kept.push({ ...u, alsoIn: undefined });
   }

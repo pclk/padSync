@@ -257,6 +257,31 @@ describe("runAgent (with fake agent processes)", () => {
     expect(r.error).toMatch(/could not start/);
   });
 
+  // PS-036: a stop that lands while a chunk is being read wins over the completion in that chunk.
+  it("ends cancelled when cancelled while reading a chunk that also completes the answer", async () => {
+    const chunk = JSON.stringify(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Partial" }] } }) + "\n" + JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Partial answer" }) + "\n");
+    const { cwd, command } = await fake(`process.stdout.write(${chunk}); setTimeout(() => {}, 20000);`);
+    const abort = new AbortController();
+    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 30_000, signal: abort.signal, onText: () => abort.abort() });
+    expect(r.status).toBe("cancelled");
+  });
+
+  it("ends cancelled when the completion is the last, unterminated line read at exit", async () => {
+    const last = JSON.stringify(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Late answer" }));
+    const { cwd, command } = await fake(`${line({ type: "assistant", message: { content: [{ type: "text", text: "Working" }] } })} process.on("SIGTERM", () => { process.stdout.write(${last}); process.exit(0); }); setTimeout(() => {}, 20000);`);
+    const abort = new AbortController();
+    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 30_000, signal: abort.signal, onText: () => abort.abort() });
+    expect(r.status).toBe("cancelled");
+  });
+
+  it("ends timed out when the time runs out before the completion is read", async () => {
+    const last = JSON.stringify(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Too late" }));
+    const { cwd, command } = await fake(`process.on("SIGTERM", () => { process.stdout.write(${last} + "\\n"); process.exit(0); }); setTimeout(() => {}, 20000);`);
+    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 300, onText: () => {} });
+    expect(r.status).toBe("error");
+    expect(r.error).toMatch(/timed out/);
+  });
+
   it("stops the agent when cancelled", async () => {
     const { cwd, command } = await fake(`${line({ type: "assistant", message: { content: [{ type: "text", text: "partial" }] } })} setInterval(() => {}, 1000);`);
     const ac = new AbortController();

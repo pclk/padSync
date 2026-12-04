@@ -9,7 +9,7 @@ import { explain, pullPanopto } from "../bridge/panopto";
 import { exportRecording } from "../bridge/lectern-export";
 import { readable, renderReference, type PageUnit } from "../bridge/pages";
 import { VERIFY_RECIPE } from "../bridge/compose";
-import { CONCEPTS_RECIPE, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
+import { CONCEPTS_RECIPE, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runGroup, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // The source pipeline on the Mac (bridge/pipeline.ts, pages.ts, calendar.ts, canvas.ts), with a
 // fake agent: the AI picks passages, code checks they are in the file and lays out the pages.
@@ -298,6 +298,82 @@ describe("runPipeline", () => {
     expect(ov.slice(ov.indexOf('data-concept="C5.1"'))).not.toContain("High priority");
   });
 
+  // PS-033: a failed maths batch stops new batches and waits for the ones already started.
+  it("stops transcribing a file's maths at the first failure, and waits for batches in flight", async () => {
+    const MATHS_PAGES = Array.from({ length: 16 }, (_, i) => `Page ${i + 1}: ∫ f(x) dx = F(b) − F(a)`);
+    const text = MATHS_PAGES.join("\f");
+    await writeFile(join(root, "CS1231S", "Week 5", "maths.pdf"), text);
+    const src = { id: "src-maths", path: "Week 5/maths.pdf", name: "maths.pdf", fingerprint: sha(text), class: "readable" as const, state: "new" as const, modifiedAt: 1 };
+    const asked: number[][] = [];
+    const started = new Set<number>();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let bothStarted!: () => void;
+    const twoAndThree = new Promise<void>((r) => (bothStarted = r));
+    let failedAt = 0;
+    const pdfPages = async (_file: string, numbers: number[]) => {
+      asked.push(numbers);
+      return Object.fromEntries(numbers.map((n) => [`page-${n}.jpg`, new Uint8Array([n])]));
+    };
+    const mathsAgent: AgentTask = async (task) => {
+      const first = Number(task.images?.[0]?.match(/\d+/)?.[0]);
+      const batch = Math.ceil(first / 4);
+      started.add(batch);
+      if (started.has(2) && started.has(3)) bothStarted();
+      if (batch === 1) {
+        await twoAndThree;
+        failedAt = Date.now();
+        throw new Error("the model failed on batch 1");
+      }
+      if (batch === 2) await gate;
+      return {};
+    };
+    let settled = false;
+    const run = runPipeline(request({ only: ["src-maths"], sources: [src], commentary: false }), { root, agent: mathsAgent, extract: async () => MATHS_PAGES, pdfPages, progress: () => {} }).finally(() => (settled = true));
+    await twoAndThree;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(failedAt).toBeGreaterThan(0);
+    // Batch 1 has failed, but batch 2 is still running: the pipeline hasn't moved on.
+    expect(settled).toBe(false);
+    release();
+    const r = await run;
+    expect(r.failed).toEqual([{ id: "src-maths", error: "the model failed on batch 1" }]);
+    // Batch 4 was never started, and batch 2 wrote nothing after the failure.
+    expect(asked.map((b) => b[0])).not.toContain(13);
+    expect(started.has(4)).toBe(false);
+    await expect(readFile(join(root, "CS1231S", ".padsync", "transcriptions", src.fingerprint, "5.json"), "utf8")).rejects.toThrow();
+  });
+
+  // PS-034: a cached breakdown is reused only for the same file, tree, class and version.
+  it("makes a file's breakdown again for a new concept tree, an explicit reprocess or an old cache", async () => {
+    const notes = sources().filter((s) => s.id === "src-notes");
+    let extracted = 0;
+    const counting = async (file: string) => (extracted++, [await readFile(file, "utf8")]);
+    const breakdowns = () => calls.filter((c) => c.startsWith("breakdown")).length;
+    const run = (over: Partial<PipelineRequest>) => runPipeline(request({ sources: notes, commentary: false, ...over }), { root, agent, extract: counting, progress: () => {} });
+
+    await run({});
+    expect(breakdowns()).toBe(1);
+    // Same file, same tree: reused.
+    await run({});
+    expect(breakdowns()).toBe(1);
+    // A concept approved since: made again, and both old and new concepts' pages rebuilt.
+    const grown = [...TREE, { id: "C5.3", label: "Equivalence classes", parent: "C5" }];
+    const r = await run({ concepts: grown });
+    expect(breakdowns()).toBe(2);
+    expect(r.touched).toEqual(expect.arrayContaining(["C5.1", "C5.2"]));
+    // Asked to reprocess it: made again even with the same tree, from the cached text.
+    await run({ concepts: grown, only: ["src-notes"] });
+    expect(breakdowns()).toBe(3);
+    expect(extracted).toBe(1);
+    // A cache from another version is never trusted.
+    const cached = join(root, "CS1231S", ".padsync", "units", `${notes[0].fingerprint}.json`);
+    await writeFile(cached, JSON.stringify({ ...JSON.parse(await readFile(cached, "utf8")), version: -1 }));
+    await run({ concepts: grown });
+    expect(breakdowns()).toBe(4);
+    expect(JSON.parse(await readFile(cached, "utf8")).version).toBe(2);
+  });
+
   it("transcribes a recording and files what the lecturer says under the concepts, cited by time", async () => {
     const transcribe = vi.fn(async () => ({ segments: [
       [0, 4.2, "Okay, let's start."],
@@ -552,5 +628,62 @@ describe("readable lecture clips", () => {
     expect(readable("Um, so the the relation R is, uh, reflexive. Uh we we say it's symmetric.")).toBe("So the relation R is reflexive. We say it's symmetric.");
     expect(readable("He said that that was wrong, and we had had enough.")).toBe("He said that that was wrong, and we had had enough.");
     expect(readable("Umbrella terms are fine. Ahmed asked about the error term.")).toBe("Umbrella terms are fine. Ahmed asked about the error term.");
+  });
+});
+
+// PS-035: cancelling or timing out the extractor stops everything it started.
+describe("runGroup", () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /** A launcher that starts a child ignoring SIGTERM (so only SIGKILL stops it) and notes both pids. */
+  async function launcher() {
+    const dir = await mkdtemp(join(tmpdir(), "padsync-group-"));
+    const pids = join(dir, "pids");
+    return { pids, args: ["-c", `trap "" TERM; sleep 30 & echo "$$ $!" > "${pids}"; wait`] };
+  }
+  const readPids = async (file: string) => {
+    for (let i = 0; i < 100; i++) {
+      const text = await readFile(file, "utf8").catch(() => "");
+      if (text.trim().split(" ").length === 2) return text.trim().split(" ").map(Number);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error("the launcher never started");
+  };
+  const gone = async (pid: number) => {
+    // A killed process may wait a moment to be reaped by launchd.
+    for (let i = 0; i < 50 && alive(pid); i++) await new Promise((r) => setTimeout(r, 10));
+    return !alive(pid);
+  };
+
+  it("cancels the launcher and what it started before settling", async () => {
+    const { pids, args } = await launcher();
+    const abort = new AbortController();
+    const run = runGroup("sh", args, { signal: abort.signal, graceMs: 200 });
+    const [shell, child] = await readPids(pids);
+    abort.abort();
+    await expect(run).rejects.toThrow("cancelled");
+    expect(await gone(shell)).toBe(true);
+    expect(await gone(child)).toBe(true);
+  });
+
+  it("times out the launcher and what it started before settling", async () => {
+    const { pids, args } = await launcher();
+    const run = runGroup("sh", args, { timeoutMs: 300, graceMs: 200 });
+    const [shell, child] = await readPids(pids);
+    await expect(run).rejects.toThrow(/timed out/);
+    expect(await gone(shell)).toBe(true);
+    expect(await gone(child)).toBe(true);
+  });
+
+  it("starts nothing when already cancelled", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    await expect(runGroup("sh", ["-c", "exit 0"], { signal: abort.signal })).rejects.toThrow("cancelled");
   });
 });

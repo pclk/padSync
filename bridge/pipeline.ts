@@ -199,6 +199,8 @@ export interface Breakdown {
   lectern?: { module: string; id: string };
   /** Its solutions run to the next question (extendSolutions); older breakdowns are extended once. */
   solutionsWhole?: boolean;
+  /** What it was made from besides the file (breakdownInputHash): the concept tree, the file's class, the instructions. */
+  inputHash?: string;
 }
 
 export const CONCEPT_ID_RE = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
@@ -548,19 +550,62 @@ export interface Extracted {
 /** Runs bridge/extract.py with its pinned packages (pypdf for text, pdfium for figures, ocrmac for scans). */
 function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promise<string> {
   const withs = PY_PACKAGES.flatMap((p) => ["--with", p]);
+  return runGroup(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args], { signal })
+    .catch((e: Error) => {
+      throw (e as NodeJS.ErrnoException).code === "ENOENT" ? new Error("Reading PDFs needs uv on this Mac (brew install uv).") : e;
+    });
+}
+
+/**
+ * Runs a command in its own process group and resolves with its stdout. Cancelling (`signal`) or
+ * running past `timeoutMs` stops the whole group, uv's Python and anything it started too: SIGTERM,
+ * then SIGKILL after `graceMs`. It settles only once the process has exited, so nothing it started
+ * is still running when a job reports it cancelled.
+ */
+export function runGroup(command: string, args: string[], { signal, timeoutMs = EXTRACT_TIMEOUT_MS, graceMs = 2000 }: { signal?: AbortSignal; timeoutMs?: number; graceMs?: number } = {}): Promise<string> {
+  if (signal?.aborted) return Promise.reject(new Error("cancelled"));
   return new Promise((resolve, reject) => {
-    const child = spawn(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args], { stdio: ["ignore", "pipe", "pipe"], signal });
+    const group = process.platform !== "win32";
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], detached: group });
     let out = "";
     let err = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), EXTRACT_TIMEOUT_MS);
+    let stopReason: "cancelled" | "timeout" | null = null;
+    let killTimer: NodeJS.Timeout | undefined;
+    const killGroup = (sig: NodeJS.Signals) => {
+      try {
+        if (group && child.pid) process.kill(-child.pid, sig);
+        else child.kill(sig);
+      } catch {
+        // Already gone.
+      }
+    };
+    const stop = (reason: "cancelled" | "timeout") => {
+      if (stopReason) return;
+      stopReason = reason;
+      killGroup("SIGTERM");
+      killTimer = setTimeout(() => killGroup("SIGKILL"), graceMs);
+    };
+    const onAbort = () => stop("cancelled");
+    const timer = setTimeout(() => stop("timeout"), timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const done = () => {
+      clearTimeout(timer);
+      clearTimeout(killTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     child.on("error", (e) => {
-      clearTimeout(timer);
-      reject((e as NodeJS.ErrnoException).code === "ENOENT" ? new Error("Reading PDFs needs uv on this Mac (brew install uv).") : e);
+      done();
+      reject(e);
     });
     child.on("close", (code) => {
-      clearTimeout(timer);
+      done();
+      // Whatever of the group outlived the launcher goes too.
+      if (stopReason) {
+        killGroup("SIGKILL");
+        return reject(new Error(stopReason === "cancelled" ? "cancelled" : `timed out after ${Math.round(timeoutMs / 1000)}s`));
+      }
       if (code !== 0) return reject(new Error(`couldn't read the file: ${err.trim().split("\n").pop() || `exit ${code}`}`));
       resolve(out);
     });
@@ -747,8 +792,22 @@ async function writeJson(file: string, v: unknown) {
   await rename(tmp, file);
 }
 
-export const loadBreakdown = (work: string, fingerprint: string) =>
-  FP_RE.test(fingerprint) ? readJson<Breakdown>(join(work, "units", `${fingerprint}.json`)) : Promise.resolve(null);
+/** A file's cached breakdown, only if it is this version's and this file's. */
+export async function loadBreakdown(work: string, fingerprint: string): Promise<Breakdown | null> {
+  if (!FP_RE.test(fingerprint)) return null;
+  const b = await readJson<Breakdown>(join(work, "units", `${fingerprint}.json`));
+  return b && b.version === BREAKDOWN_VERSION && b.fingerprint === fingerprint && Array.isArray(b.units) ? b : null;
+}
+
+/**
+ * What a breakdown depends on besides the file's content: the approved concept tree (ids, labels,
+ * parents, weeks), the file's class (admin files also give events) and the breakdown instructions.
+ * A cached breakdown made from anything else is made again.
+ */
+export function breakdownInputHash(concepts: Pick<Concept, "id" | "label" | "parent" | "week">[], sourceClass: string) {
+  const tree = [...concepts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(({ id, label, parent, week }) => ({ id, label, parent, week }));
+  return createHash("sha256").update(JSON.stringify({ v: BREAKDOWN_VERSION, sourceClass, concepts: tree, prompt: breakdownPrompt.toString() })).digest("hex");
+}
 
 // ── The agent's instructions (the pipeline's skill) ─────────────────────────────────────────
 
@@ -1046,15 +1105,21 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (s.state === "processed" && s.processed === s.fingerprint) {
       const b = await loadBreakdown(work, s.fingerprint);
       if (b) done.set(s.id, await wholeSolutions(s, b));
+      else if (await readJson(join(work, "units", `${s.fingerprint}.json`))) result.warnings.push(`${s.name}: its breakdown is from an older padSync and was left out; Reprocess it to bring it back`);
     }
   }
 
   if (req.step === "process") {
     const want = req.only ? new Set(req.only) : null;
     const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
-    // Only those whose breakdown isn't cached need their text.
+    /** A cached breakdown to reuse: never for a file you asked to reprocess, nor one made from another tree, class or version. */
+    const reusable = async (s: PipelineSource) => {
+      const prev = await loadBreakdown(work, s.fingerprint);
+      return prev && !want?.has(s.id) && prev.inputHash === breakdownInputHash(req.concepts, s.class) ? prev : null;
+    };
+    // Only those without one need their text (which stays cached either way).
     const unread: PipelineSource[] = [];
-    for (const s of todo) if (!(await loadBreakdown(work, s.fingerprint))) unread.push(s);
+    for (const s of todo) if (!(await reusable(s))) unread.push(s);
     await prefetchOffice(unread);
     for (const [i, s] of todo.entries()) {
       aborted();
@@ -1065,7 +1130,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       deps.progress(`(${i + 1}/${todo.length}) ${s.name}`);
       try {
         const file = await fileOf(s);
-        let b = await loadBreakdown(work, s.fingerprint);
+        const prev = await loadBreakdown(work, s.fingerprint);
+        let b = await reusable(s);
         if (!b) {
           const video = s.class === "video";
           if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
@@ -1091,12 +1157,18 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             const batches: number[][] = [];
             for (let k = 0; k < pending.length; k += TRANSCRIBE_BATCH) batches.push(pending.slice(k, k + TRANSCRIBE_BATCH));
             let doneBatches = 0;
-            const readBatch = async (numbers: number[]) => {
+            // A batch checks `stopped` between its steps: once another batch has failed (or the job
+            // was cancelled) it starts nothing and changes nothing.
+            const readBatch = async (numbers: number[], stopped: AbortSignal) => {
               aborted();
+              if (stopped.aborted) return;
               deps.progress(`(${i + 1}/${todo.length}) ${s.name}: reading the maths on page${numbers.length === 1 ? "" : "s"} ${numbers.join(", ")}${batches.length > 1 ? ` (batch ${++doneBatches} of ${batches.length})` : ""}`);
               const images = await pdfPages(file, numbers);
+              if (stopped.aborted) return;
               const verified = await transcribeBatch(deps.agent, images, pages);
+              if (stopped.aborted) return;
               for (const number of numbers) {
+                if (stopped.aborted) return;
                 const text = verified[`page-${number}.jpg`];
                 if (text) {
                   pages[number - 1] = text;
@@ -1113,10 +1185,34 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
                 }
               }
             };
+            // A few workers take batches in turn. The first failure stops them taking more, and the
+            // file fails only once every batch already started has finished: nothing of this file's
+            // keeps running (or writing to its cache) after the pipeline moves on.
             let next = 0;
-            await Promise.all(Array.from({ length: Math.min(TRANSCRIBE_PARALLEL, batches.length) }, async () => {
-              while (next < batches.length) await readBatch(batches[next++]);
-            }));
+            let failed = false;
+            let firstError: unknown;
+            const stop = new AbortController();
+            const onAbort = () => stop.abort();
+            deps.signal?.addEventListener("abort", onAbort);
+            try {
+              await Promise.allSettled(Array.from({ length: Math.min(TRANSCRIBE_PARALLEL, batches.length) }, async () => {
+                while (!failed && !stop.signal.aborted && next < batches.length) {
+                  try {
+                    await readBatch(batches[next++], stop.signal);
+                  } catch (e) {
+                    if (!failed) {
+                      failed = true;
+                      firstError = e;
+                      stop.abort();
+                    }
+                  }
+                }
+              }));
+            } finally {
+              deps.signal?.removeEventListener("abort", onAbort);
+            }
+            if (failed) throw firstError;
+            aborted();
           }
           if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
@@ -1155,7 +1251,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               delete unit.solution;
             }
           }
-          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true };
+          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash: breakdownInputHash(req.concepts, s.class), ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
+          // Made again for the same file: what it had before counts as touched, so pages drop what moved.
+          if (prev) touch(prev.units);
           await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
         } else b = await wholeSolutions(s, b);
         // Pictures: each figure's crop, each lecture clip's key frame (made once, kept in .padsync/figures).
