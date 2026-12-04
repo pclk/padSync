@@ -176,7 +176,7 @@ If **FT-046** is approved: run `npx vitest run tests/clipping-tray.test.ts`, `np
 
 ## Handoff
 
-- [ ] FT-045 — record decision (approved / pending / declined), outcome, changed paths, test commands/results, and any pending device/human checks.
-- [ ] FT-046 — record decision (approved / pending / declined), outcome, changed paths, test commands/results, and any pending device/human checks.
+- [ ] FT-045 — **Decision: pending** (2026-12-05) — `features.csv` still lists it as "Candidate — needs confirmation" and no approval was given, so nothing was built. Approve it (in `features.csv` or by asking) to have it implemented.
+- [ ] FT-046 — **Decision: pending** (2026-12-05) — `features.csv` still lists it as "Candidate — needs confirmation" and no approval was given, so nothing was built. Approve it (in `features.csv` or by asking) to have it implemented.
 
 [Previous step](45-optional-recall-and-dialogue.md) · [Return to the queue](README.md)
