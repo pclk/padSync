@@ -18,7 +18,8 @@ nobody polls. A device without a socket uses `POST /api/sync`, which reaches the
 device, or one more than 20,000 changes behind, catches up from `GET /api/sync/snapshot` instead:
 a few gzipped replies of up to 16 MB, without deleted ink when it starts empty, then syncs as usual.
 
-1. Create the R2 bucket: `cf r2 buckets create padsync-files --location-hint apac`.
+1. Install the Worker's tools (the `cf` CLI among them) and create the R2 bucket:
+   `cd worker && npm ci && npx cf r2 buckets create padsync-files --location-hint apac`.
 2. Create a GitHub OAuth app (GitHub → Settings → Developer settings → OAuth Apps → New):
    homepage `https://<your-domain>`, callback `https://<your-domain>/api/auth/github/callback`.
    Put its client id in `GITHUB_CLIENT_ID` in `worker/cloudflare.config.ts`, with your domains in
@@ -35,8 +36,8 @@ a few gzipped replies of up to 16 MB, without deleted ink when it starts empty, 
    NUS caps tokens at 30 days). To use it, declare them as secrets in `cloudflare.config.ts` and add
    them to the file.
 
-4. Build and deploy: `npm install && npm run build`, then
-   `cd worker && npm install && cf deploy --secrets-file <file>`.
+4. Build and deploy: `npm ci && npm run build`, then
+   `cd worker && npm ci && npm run deploy -- --secrets-file <file>`.
 5. On the iPad: open the site in Safari → Share → *Add to Home Screen*, open it from there, and
    tap *Sign in with GitHub* on *Settings*. Do the same in the Mac browser.
 
@@ -174,7 +175,7 @@ iPad PWA ─┐                         ┌─ Mac browser (side panel, follow i
 npm install
 npm run dev        # http://localhost:3000, the frontend alone ("Local only"); from the iPad via your Mac's LAN IP
 npm run build      # static export to out/
-cd worker && cf dev   # the whole app on the Worker, locally, serving the last build
+cd worker && npm ci && npm run dev   # the whole app on the Worker, locally, serving the last build
 npm test           # vitest: the app, the bridge (end to end), and the Worker's API in-process
 npm run typecheck  # app + bridge + worker
 npm run lint

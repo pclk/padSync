@@ -254,6 +254,8 @@ node scripts/two-device/ink.mjs
 npm run check:devices
 ```
 
+> **Carried from Step 02:** `.github/workflows/ci.yml` runs `live.mjs` and `ink.mjs` in a non-gating "Timing checks" step. Once PS-002 passes, move them into the gating "Two-device checks" step (or run `npm run check:devices`).
+
 ## Handoff
 
 - [ ] PS-024 — record outcome, changed paths, test commands/results, and any pending checks.
