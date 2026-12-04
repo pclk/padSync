@@ -1,9 +1,9 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { importance, mastery, priorities, urgency } from "@/lib/priority";
-import { newCard, stateId } from "@/lib/cards";
+import { newCard, promptsOf, scheduler, stateId } from "@/lib/cards";
 import { newEntity } from "@/lib/store";
-import type { CardStateData, CardStateEntity, CourseData } from "@/lib/types";
+import type { CardEntity, CardStateData, CardStateEntity, CourseData } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn() }));
 
@@ -73,5 +73,74 @@ describe("mastery and priority", () => {
 
     const list = await priorities(course, [known, fresh], states, NOW);
     expect(list.map((p) => [p.id, p.level])).toEqual([["C5", "high"], ["C5.1", "medium"], ["C9", "medium"], ["C4", "low"]]);
+  });
+});
+
+// PS-102: states grouped by card once; the same numbers as scanning them all for each card.
+describe("mastery at scale", () => {
+  /** The previous mastery(): every state scanned for every card. */
+  async function reference(c: CourseData, cards: CardEntity[], states: Map<string, CardStateEntity>, now: number) {
+    const sched = await scheduler();
+    const curve = (sched as unknown as { model: { forgettingCurve(m: unknown, days: number): number } }).model.forgettingCurve;
+    const recall = new Map<string, number[]>();
+    const count = new Map<string, number>();
+    for (const card of cards) {
+      const id = card.data.concept;
+      if (!id || card.data.suspended) continue;
+      count.set(id, (count.get(id) ?? 0) + 1);
+      const rs = [...states.values()].filter((st) => st.parentId === card.id && !st.deleted).map((st) => {
+        const r = curve(st.data.fsrs, Math.max(0, (now - st.data.lastAt) / DAY));
+        return Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
+      });
+      while (rs.length < promptsOf(card.data).length) rs.push(0);
+      recall.set(id, [...(recall.get(id) ?? []), ...rs]);
+    }
+    return { recall, count };
+  }
+  const concepts = ["C4", "C5", "C5.1", "C9", "Other"];
+  function fixture(n: number) {
+    let seed = 11;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    const cards: CardEntity[] = [];
+    const states = new Map<string, CardStateEntity>();
+    for (let i = 0; i < n; i++) {
+      const cloze = rand() < 0.3;
+      const card = newCard("nb", "", { type: cloze ? "cloze" : "basic", front: cloze ? "{{c1::a}} {{c2::b}} {{c3::c}}" : "Q", back: "A", concept: concepts[Math.floor(rand() * concepts.length)], ...(rand() < 0.05 ? { suspended: true } : {}) });
+      cards.push(card);
+      for (const k of cloze ? [1, 2, 3] : [0]) {
+        if (rand() < 0.1) continue; // never answered
+        const st = newEntity<"cardstate", CardStateData>("cardstate", "nb", card.id, { due: NOW, lastAt: NOW - Math.floor(rand() * 40) * DAY, firstAt: NOW - 90 * DAY, reps: 3, lapses: 0, fsrs: { stability: 1 + rand() * 60, stabilityFast: 1, difficulty: 1 + rand() * 9, state: 2 } }, stateId(card.id, k));
+        if (rand() < 0.05) st.deleted = 1;
+        states.set(st.id, st);
+      }
+    }
+    return { cards, states };
+  }
+
+  it("gives the same mastery and priorities as scanning every state per card", async () => {
+    const { cards, states } = fixture(600);
+    const m = await mastery(course, cards, states, NOW);
+    const { recall, count } = await reference(course, cards, states, NOW);
+    const parent = { C4: ["C4"], C5: ["C5", "C5.1"], "C5.1": ["C5.1"], C9: ["C9"] } as Record<string, string[]>;
+    for (const [id, kids] of Object.entries(parent)) {
+      const rs = kids.flatMap((k) => recall.get(k) ?? []);
+      expect(m.get(id)).toEqual({ mastery: rs.reduce((a, b) => a + b, 0) / rs.length, cards: kids.reduce((k, c) => k + (count.get(c) ?? 0), 0) });
+    }
+    expect(m.has("Other")).toBe(false);
+  });
+
+  it("ranks 10,000 cards and 9,000 states in milliseconds", async () => {
+    const { cards, states } = fixture(10_000);
+    const trimmed = new Map([...states].slice(0, 9_000));
+    await priorities(course, cards, trimmed, NOW);
+    const runs: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      const t = performance.now();
+      await priorities(course, cards, trimmed, NOW);
+      runs.push(performance.now() - t);
+    }
+    const median = runs.sort((a, b) => a - b)[4];
+    console.log(`priorities over 10,000 cards and 9,000 states: median ${median.toFixed(1)} ms`);
+    expect(median).toBeLessThan(50);
   });
 });

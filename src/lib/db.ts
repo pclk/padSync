@@ -32,6 +32,11 @@ class PadDB extends Dexie {
     this.version(3).stores({
       entities: "id, kind, dirty, [notebookId+kind], [parentId+kind], [parentId+kind+deleted], [notebookId+hlc]",
     });
+    // [kind+deleted+notebookId]: which notebooks have live rows of a kind (cards: the deck picker),
+    // and how many each, from index keys alone, without reading a row.
+    this.version(4).stores({
+      entities: "id, kind, dirty, [notebookId+kind], [parentId+kind], [parentId+kind+deleted], [notebookId+hlc], [kind+deleted+notebookId]",
+    });
   }
 }
 

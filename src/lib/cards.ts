@@ -1,3 +1,4 @@
+import Dexie from "dexie";
 import { nanoid } from "nanoid";
 import { db, deviceId, getMeta, setMeta } from "./db";
 import { nativeStore, type NativeStore } from "./native-store";
@@ -156,6 +157,14 @@ export async function saveCards(cards: CardEntity[]) {
 export async function liveCards(notebookId?: string): Promise<CardEntity[]> {
   const rows = await rowsOfKind("card", notebookId);
   return (rows.filter((r) => !r.deleted) as CardEntity[]).sort((a, b) => a.data.createdAt - b.data.createdAt || a.id.localeCompare(b.id));
+}
+
+/** The notebooks with at least one live card: index keys only in the web store (no card is read). */
+export async function notebookIdsWithCards(): Promise<Set<string>> {
+  const app = cardsAppStore();
+  if (app) return new Set((await app.list(undefined, { kind: "card" })).filter((r) => !r.deleted).map((r) => r.notebookId));
+  const keys = await db.entities.where("[kind+deleted+notebookId]").between(["card", 0, Dexie.minKey], ["card", 0, Dexie.maxKey]).uniqueKeys();
+  return new Set((keys as unknown as [string, number, string][]).map((k) => k[2]).filter(Boolean));
 }
 
 export async function cardStates(notebookId?: string): Promise<Map<string, CardStateEntity>> {

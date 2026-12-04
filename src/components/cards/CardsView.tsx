@@ -3,17 +3,17 @@
 import { courseOf, courseStudy, studyForCards } from "@/lib/study";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   cardBundle,
   cardNotebooks,
   cardRow,
   cardsAppStore,
-  cardStates,
   clozeNumbers,
   formatInterval,
   liveCards,
   newCard,
+  notebookIdsWithCards,
   previewAnswers,
   putCardRows,
   RATINGS,
@@ -25,6 +25,7 @@ import {
 } from "@/lib/cards";
 import { useStoredState } from "@/lib/hooks";
 import { useStoreQuery } from "@/lib/store-query";
+import { useCardStates } from "./useCardStates";
 import { useCardRetention, useCardsPerDay } from "@/lib/settings";
 import { liveSections } from "@/lib/store";
 import type { CardData, CardEntity, CardStateData, CardStateEntity } from "@/lib/types";
@@ -67,10 +68,12 @@ export default function CardsView() {
 
   const notebooks = useStoreQuery(cardNotebooks, [], cardsAppStore);
   const cards = useStoreQuery(() => liveCards(notebookId || undefined), [notebookId], cardsAppStore);
-  const states = useStoreQuery(() => cardStates(notebookId || undefined), [notebookId], cardsAppStore);
+  // Patched by the rows a grade, an undo or a sync changes, not reloaded whole on each grade.
+  const states = useCardStates(notebookId);
   const notebook = notebooks?.find((n) => n.id === notebookId);
   const deckTitle = notebookId ? (notebook?.data.title ?? "Notebook") : "All cards";
-  const withCards = useStoreQuery(async () => new Set((await liveCards()).map((c) => c.notebookId)), [], cardsAppStore);
+  // Which notebooks have cards, from the index alone (not every card read and sorted).
+  const withCards = useStoreQuery(notebookIdsWithCards, [], cardsAppStore);
 
   // Where new cards (and cards the chat adds) go: this notebook, or the card on screen's.
   useEffect(() => {
@@ -474,21 +477,78 @@ function Browse(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
             <Icon name="plus" /> New
           </button>
         </div>
-        <ul role="listbox" aria-label="Cards" className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-          {shown.map((c) => (
-            <li key={c.id} role="option" aria-selected={c.id === selected?.id}>
-              <button onClick={() => setSelectedId(c.id)} className={`w-full rounded-lg px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11 pointer-coarse:py-2.5 ${c.id === selected?.id ? "bg-brand-50 text-brand-800" : "text-slate-700 hover:bg-slate-50"}`}>
-                <span className="line-clamp-2">{cardSnippet(c.data.front)}</span>
-                <span className="text-xs text-slate-400">{c.data.type} · {stateLabel(c, p.states, now)}</span>
-              </button>
-            </li>
-          ))}
-          {!shown.length && <li className="px-2 py-4 text-center text-sm text-slate-400">{query ? "No cards match." : "No cards yet. Press N for a new one."}</li>}
-        </ul>
+        <CardList shown={shown} selectedId={selected?.id ?? null} onSelect={setSelectedId} states={p.states} now={now}
+          empty={query ? "No cards match." : "No cards yet. Press N for a new one."} />
       </div>
       <div className="min-w-0 flex-1 overflow-y-auto">
         {selected ? <Editor key={selected.id} card={selected} onDelete={() => void remove(selected)} /> : <Empty title="No card selected">Pick a card on the left, or make a new one.</Empty>}
       </div>
+    </div>
+  );
+}
+
+/** A row's height in the card list: two lines of the question and one of its state, fixed so the
+ *  list can be windowed (a touch screen's rows are taller). */
+export const CARD_ROW_PX = 64;
+export const CARD_ROW_COARSE_PX = 76;
+const OVERSCAN = 8;
+
+/**
+ * The browse list, windowed: only the rows in view (and a few either side) are in the DOM, however
+ * large the deck, each saying where it is in the whole (aria-setsize, aria-posinset). The selected
+ * card is scrolled into view when it changes (arrow keys, a new card).
+ */
+export function CardList(p: { shown: CardEntity[]; selectedId: string | null; onSelect(id: string): void; states: Map<string, CardStateEntity>; now: number; empty: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [row] = useState(() => (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? CARD_ROW_COARSE_PX : CARD_ROW_PX));
+  const [view, setView] = useState({ top: 0, height: 0 });
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => setView({ top: el.scrollTop, height: el.clientHeight });
+    measure();
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, []);
+  const index = p.shown.findIndex((c) => c.id === p.selectedId);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || index < 0) return;
+    const top = index * row;
+    const height = el.clientHeight || view.height;
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (height && top + row > el.scrollTop + height) el.scrollTop = top + row - height;
+    else return;
+    setView((v) => ({ ...v, top: el.scrollTop }));
+  }, [index, row, view.height]);
+  const total = p.shown.length * row;
+  // No layout yet (or a test): a screenful.
+  const height = view.height || 600;
+  // A list that got shorter (a search) can't be scrolled past its end.
+  const top = Math.min(view.top, Math.max(0, total - height));
+  const start = Math.max(0, Math.floor(top / row) - OVERSCAN);
+  const end = Math.min(p.shown.length, Math.ceil((top + height) / row) + OVERSCAN);
+  return (
+    <div ref={box} role="listbox" aria-label="Cards" className="min-h-0 flex-1 overflow-y-auto px-1 pb-2" onScroll={(e) => {
+      // Read now: the event's target is gone by the time the update runs.
+      const top = e.currentTarget.scrollTop;
+      setView((v) => ({ ...v, top }));
+    }}>
+      <div className="relative" style={{ height: total }}>
+        {p.shown.slice(start, end).map((c, k) => {
+          const i = start + k;
+          return (
+            <div key={c.id} role="option" aria-selected={c.id === p.selectedId} aria-setsize={p.shown.length} aria-posinset={i + 1} className="absolute inset-x-0" style={{ top: i * row, height: row }}>
+              <button onClick={() => p.onSelect(c.id)} className={`flex h-full w-full flex-col overflow-hidden rounded-lg px-2 py-1.5 text-left text-sm pointer-coarse:py-2.5 ${c.id === p.selectedId ? "bg-brand-50 text-brand-800" : "text-slate-700 hover:bg-slate-50"}`}>
+                <span className="line-clamp-2">{cardSnippet(c.data.front)}</span>
+                <span className="text-xs text-slate-400">{c.data.type} · {stateLabel(c, p.states, p.now)}</span>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {!p.shown.length && <p className="px-2 py-4 text-center text-sm text-slate-400">{p.empty}</p>}
     </div>
   );
 }

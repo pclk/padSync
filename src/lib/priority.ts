@@ -111,11 +111,19 @@ export async function mastery(course: CourseData, cards: CardEntity[], states: M
   const curve = (s as unknown as { model: { forgettingCurve(m: unknown, days: number): number } }).model.forgettingCurve;
   const recall = new Map<string, number[]>();
   const count = new Map<string, number>();
+  // Each card's live states, found once (in the states' order), not by scanning them all per card.
+  const byCard = new Map<string, CardStateEntity[]>();
+  for (const st of states.values()) {
+    if (st.deleted) continue;
+    let list = byCard.get(st.parentId);
+    if (!list) byCard.set(st.parentId, (list = []));
+    list.push(st);
+  }
   for (const card of cards) {
     const c = card.data.concept;
     if (!c || card.data.suspended) continue;
     count.set(c, (count.get(c) ?? 0) + 1);
-    const prompts = [...states.values()].filter((st) => st.parentId === card.id && !st.deleted);
+    const prompts = byCard.get(card.id) ?? [];
     const n = promptsOf(card.data).length;
     const rs = prompts.map((st) => {
       const days = Math.max(0, (now - st.data.lastAt) / DAY);
@@ -123,7 +131,9 @@ export async function mastery(course: CourseData, cards: CardEntity[], states: M
       return Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
     });
     while (rs.length < n) rs.push(0);
-    recall.set(c, [...(recall.get(c) ?? []), ...rs]);
+    let bucket = recall.get(c);
+    if (!bucket) recall.set(c, (bucket = []));
+    for (const r of rs) bucket.push(r);
   }
   const under = subtree(course.concepts ?? []);
   const out = new Map<string, { mastery: number; cards: number }>();
