@@ -8,7 +8,10 @@ import net from "node:net";
  * Starts a proxy on `port` (0 for any) in front of the Worker on `target` for the client `name`.
  * Returns `{ port, setOffline(on), dropSocket(), log, clearLog(), retarget(port), close() }`.
  */
-export async function faultProxy({ name, target, port = 0 }) {
+export async function faultProxy({ name, target, port = 0, cookie = null }) {
+  // `cookie` ("name=value"): added to requests that carry none, signing in a client that can't be
+  // given one (the native app's web view against a local Worker); the app's own requests send theirs.
+  const withCookie = (headers) => (cookie && !headers.cookie ? { ...headers, cookie } : headers);
   let offline = false;
   let upstream = target;
   const log = [];
@@ -35,7 +38,7 @@ export async function faultProxy({ name, target, port = 0 }) {
     req.on("data", (c) => chunks.push(c));
     req.on("end", () => {
       const body = Buffer.concat(chunks);
-      const out = http.request({ host: "localhost", port: upstream, path: req.url, method: req.method, headers: req.headers }, (r) => {
+      const out = http.request({ host: "localhost", port: upstream, path: req.url, method: req.method, headers: withCookie(req.headers) }, (r) => {
         note({ method: req.method, path: req.url, status: r.statusCode, bytes: body.length, ...syncSummary(req.url, body) });
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);
@@ -57,7 +60,7 @@ export async function faultProxy({ name, target, port = 0 }) {
       return;
     }
     const up = net.connect(upstream, "localhost", () => {
-      const lines = [`${req.method} ${req.url} HTTP/1.1`, ...Object.entries(req.headers).map(([k, v]) => `${k}: ${v}`), "", ""];
+      const lines = [`${req.method} ${req.url} HTTP/1.1`, ...Object.entries(withCookie(req.headers)).map(([k, v]) => `${k}: ${v}`), "", ""];
       up.write(lines.join("\r\n"));
       if (head?.length) up.write(head);
       note({ method: "GET", path: req.url, ws: "open" });

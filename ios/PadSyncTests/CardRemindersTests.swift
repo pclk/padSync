@@ -119,6 +119,15 @@ struct CardReminderSchedulingTests {
         #expect(fresh.asked == 0)
     }
 
+    @Test func deniedNotificationsScheduleNothingAndLeaveNothingOfOursPending() async throws {
+        // Cards waiting, but notifications denied (or turned off after reminders were queued).
+        let center = FakeCenter(pending: ["padsync.cards.0", "padsync.cards.1", "padsync.signing"], badge: 0, authorized: false)
+        await CardReminders.schedule(database: try store(cards: 6), center: center, newPerDay: 5)
+        #expect(center.asked == 1)
+        #expect(center.added.isEmpty)
+        #expect(center.pending == ["padsync.signing"])
+    }
+
     @Test func aStoreThatCantBeReadChangesNothing() async throws {
         let db = try AppDatabase.inMemory()
         try await db.writer.write { try $0.execute(sql: "DROP TABLE entity") }

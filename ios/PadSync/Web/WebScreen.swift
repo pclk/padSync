@@ -25,7 +25,9 @@ struct WebScreen: UIViewRepresentable {
     func makeUIView(context: Context) -> WebContainer {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
-        config.limitsNavigationsToAppBoundDomains = true
+        // App-bound domains only (WKAppBoundDomains), except against a local Worker for the harness
+        // (Debug builds only): 127.0.0.1 isn't one, and WebKit would refuse it the store bridge.
+        config.limitsNavigationsToAppBoundDomains = Server.testBase == nil
         config.applicationNameForUserAgent = "padSync-iOS"
         let scripts = config.userContentController
         scripts.add(WeakMessageHandler(context.coordinator), name: "padsync")

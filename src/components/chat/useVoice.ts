@@ -48,8 +48,9 @@ export function useVoice(p: {
   /** Waiting for the browser to grant the microphone. */
   const opening = useRef(false);
   const releasedAt = useRef(0);
-  /** Set by a release or cancel; read when recording stops (or the mic is granted late). */
-  const outcome = useRef<"send" | "cancel" | null>(null);
+  /** Set by a release or cancel, or the microphone going away; read when recording stops (or the
+   *  mic is granted late). */
+  const outcome = useRef<"send" | "cancel" | "interrupted" | null>(null);
   const callbacks = useRef(p);
   useEffect(() => {
     callbacks.current = p;
@@ -119,11 +120,24 @@ export function useVoice(p: {
       recorder.current = null;
       release();
       setState("idle");
+      if (outcome.current === "interrupted") {
+        callbacks.current.onError("The microphone stopped (another app took it, or it was unplugged). Nothing was sent: try again.");
+        return;
+      }
       if (outcome.current !== "send") return;
       const audio = new Blob(chunks, { type: r.mimeType || mimeType || "audio/webm" });
       if (audio.size) callbacks.current.onAudio(audio, { releasedAt: releasedAt.current, durationMs: releasedAt.current - startedAt.current });
       else callbacks.current.onError("Nothing was recorded. Check the microphone and try again.");
     };
+    // The microphone taken away mid-recording (another app, a call, unplugged): stop cleanly and
+    // say so, rather than leave a recording that silently captures nothing.
+    for (const t of media.getAudioTracks()) {
+      t.addEventListener("ended", () => {
+        if (recorder.current !== r || outcome.current) return;
+        outcome.current = "interrupted";
+        if (r.state === "recording") r.stop();
+      });
+    }
     recorder.current = r;
     r.start();
     startedAt.current = Date.now();

@@ -327,6 +327,26 @@ final class VoiceRecorder: NSObject {
     private var recorder: AVAudioRecorder?
     private let url = FileManager.default.temporaryDirectory.appendingPathComponent("voice-message.m4a")
     var duration: TimeInterval { recorder?.currentTime ?? 0 }
+    var isRecording: Bool { recorder != nil }
+    /// A call, Siri or another app took the microphone mid-recording: the recording is dropped
+    /// (the microphone released), and this says so (FT-009).
+    var onInterrupted: () -> Void = {}
+    private var observer: NSObjectProtocol?
+
+    override init() {
+        super.init()
+        observer = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            MainActor.assumeIsolated { self?.interrupted(raw.flatMap(AVAudioSession.InterruptionType.init(rawValue:))) }
+        }
+    }
+
+    /// An interruption's start ends a recording in progress; its end changes nothing.
+    func interrupted(_ type: AVAudioSession.InterruptionType?) {
+        guard type == .began, recorder != nil else { return }
+        cancel()
+        onInterrupted()
+    }
 
     func start() async throws {
         guard await AVAudioApplication.requestRecordPermission() else {

@@ -1880,6 +1880,10 @@ extension NotebookViewController {
             }
             let bar = RecorderBar(title: p.label)
             bar.center = CGPoint(x: overlay.bounds.midX, y: overlay.bounds.height - overlay.safeAreaInsets.bottom - 56)
+            recorder.onInterrupted = { [weak self, weak bar] in
+                bar?.removeFromSuperview()
+                self?.note("Recording stopped: a call or another app took the microphone. Nothing was sent.", seconds: 4)
+            }
             bar.onCancel = { [weak self, weak bar] in
                 self?.recorder.cancel()
                 bar?.removeFromSuperview()

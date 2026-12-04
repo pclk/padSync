@@ -5,6 +5,8 @@ import Network
 import PencilKit
 import SwiftUI
 import UIKit
+import UserNotifications
+import WebKit
 
 /// Debug builds only: a JSON control surface for the three-store harness
 /// (scripts/two-device/native-harness.mjs, FT-001–FT-004). It starts only when the app is launched
@@ -116,6 +118,8 @@ final class TestControlServer {
                 return (200, ["ok": true, "durable": model.isStorageDurable, "storageError": model.storageError.map { $0 as Any } ?? NSNull()])
             case ("GET", "/state"):
                 return (200, try state(model, notebookId: r.query["notebookId"]))
+            case ("GET", "/apple-state"):
+                return (200, await appleState(model))
             case ("GET", "/rendered"):
                 return (200, try rendered(sectionId: r.query["sectionId"] ?? ""))
             case ("POST", "/action"):
@@ -165,6 +169,32 @@ final class TestControlServer {
         return ["mounted": true, "strokes": strokes]
     }
 
+    /// FT-008: the share inbox, the widget's recent notebooks, where the app is, and its reminders.
+    private func appleState(_ model: AppModel) async -> [String: Any] {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        let pending = await center.pendingNotificationRequests()
+        let auth: String = switch settings.authorizationStatus {
+        case .authorized: "authorized"
+        case .denied: "denied"
+        case .notDetermined: "notDetermined"
+        case .provisional: "provisional"
+        case .ephemeral: "ephemeral"
+        @unknown default: "unknown"
+        }
+        let notebooks = (try? await model.database.writer.read { try Entity.filter(Column("kind") == "notebook" && Column("deleted") == false).fetchAll($0) }) ?? []
+        return [
+            "inboxFiles": Inbox.entries().map { ["id": $0.id, "name": $0.name, "size": $0.size] },
+            "recentNotebooks": RecentNotebook.load().map { ["id": $0.id, "title": $0.title] },
+            "activeRoute": model.openNotebook.map { "notebook:\($0.id)" } ?? model.webRoute.map { "web:\($0.path)" } ?? "web",
+            "notificationAuthStatus": auth,
+            "pendingReminders": pending.map(\.identifier).filter { $0.hasPrefix("padsync.cards.") }.sorted(),
+            "badgeCount": UIApplication.shared.applicationIconBadgeNumber,
+            "notebooks": notebooks.map { ["id": $0.id, "title": $0.data["title"]?.string ?? ""] },
+            "webCookies": await WKWebsiteDataStore.default().httpCookieStore.allCookies().map { "\($0.name)@\($0.domain)\($0.path)" },
+        ]
+    }
+
     // MARK: Actions
 
     private func act(_ model: AppModel, _ body: [String: Any]) async throws -> [String: Any] {
@@ -193,6 +223,30 @@ final class TestControlServer {
             model.sync.requestEditSync(reason: "harness notebook")
             let ids = saved.dropFirst().map(\.id)
             return ["id": id, "sectionId": ids[0], "sectionIds": ids]
+        case "openWeb":
+            model.openWeb(body["path"] as? String ?? "/")
+            return [:]
+        case "openURL":
+            // As a tap on the widget or a notification link would (padsync://notebook/<id>).
+            guard let raw = body["url"] as? String, let url = URL(string: raw) else { throw Failure("url") }
+            await UIApplication.shared.open(url)
+            return [:]
+        case "seedInbox":
+            // As the Share extension leaves files: each { name, base64 } into the app group's inbox.
+            guard let files = body["files"] as? [[String: String]], let inbox = AppGroup.inbox else { throw Failure("files / no app group") }
+            var names: [String] = []
+            for f in files {
+                guard let data = Data(base64Encoded: f["base64"] ?? "") else { throw Failure("base64") }
+                let name = InboxNames.make(suggestedName: f["name"], fallback: "Shared.pdf", timestampMs: Int64(Date.now.timeIntervalSince1970 * 1000))
+                try data.write(to: inbox.appendingPathComponent(name))
+                names.append(name)
+            }
+            return ["names": names]
+        case "checkInbox":
+            return ["waiting": model.checkInbox()]
+        case "scheduleReminders":
+            await CardReminders.schedule(database: model.database)
+            return [:]
         case "closeNotebook":
             model.openNotebook = nil
             return [:]

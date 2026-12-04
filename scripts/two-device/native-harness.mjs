@@ -87,17 +87,18 @@ export function simulator() {
   throw new Error("No iPad simulator: install one in Xcode, or set SIMULATOR_ID.");
 }
 
-/** Builds the Debug app for the simulator (once per run) and returns the .app's path. */
+/** Builds the Debug app for the simulator (once per run) and returns the .app's path. Signed ad hoc,
+ *  not unsigned: the simulator then honours its entitlements (the app group the Share inbox uses). */
 export function buildApp(udid, derived = path.join(os.tmpdir(), "padsync-harness-dd")) {
   if (!existsSync(path.join(ios, "PadSync.xcodeproj")) || process.env.XCODEGEN) execFileSync("xcodegen", { cwd: ios, stdio: "ignore" });
   const log = path.join(derived, "build.log");
   mkdirSync(derived, { recursive: true });
   try {
-    execFileSync("sh", ["-c", `xcodebuild build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGNING_ALLOWED=NO -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: ios, stdio: "ignore" });
+    execFileSync("sh", ["-c", `xcodebuild build -project PadSync.xcodeproj -scheme PadSync -configuration Debug -destination "platform=iOS Simulator,id=${udid}" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= -derivedDataPath "${derived}" > "${log}" 2>&1`], { cwd: ios, stdio: "ignore" });
   } catch {
     throw new Error(`xcodebuild failed; see ${log}`);
   }
-  return path.join(derived, "Build/Products/Debug-iphonesimulator/PadSync.app");
+  return path.join(derived, "Build/Products/Debug-iphonesimulator/padSync.app");
 }
 
 const simctl = (...args) => execFileSync("xcrun", ["simctl", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -140,6 +141,8 @@ export async function launchNative({ udid, app, base, session, fresh = true, arg
   };
   return {
     bundle,
+    /** The control server's port (changes on each launch). */
+    get port() { return port; },
     health: () => call("GET", "/health"),
     state: (notebookId) => call("GET", `/state${notebookId ? `?notebookId=${encodeURIComponent(notebookId)}` : ""}`),
     rows: async (notebookId) => (await call("GET", `/state?notebookId=${encodeURIComponent(notebookId)}`)).rows,
@@ -235,7 +238,9 @@ export async function harness({ nativeArgs = [] } = {}) {
   const session = sessionToken();
   const workerPort = await freePort();
   let worker = await startWorker({ port: workerPort, stateDir });
-  const ipadProxy = await faultProxy({ name: "ipad", target: worker.port });
+  // The native app's web half can't be handed a cookie (WebKit drops one set for 127.0.0.1): the
+  // proxy signs its requests in, as the deployment's GitHub sign-in would.
+  const ipadProxy = await faultProxy({ name: "ipad", target: worker.port, cookie: `padsync_session=${session}` });
   const macProxy = await faultProxy({ name: "mac", target: worker.port });
   const ipadBase = `http://127.0.0.1:${ipadProxy.port}`;
   const macBase = `http://127.0.0.1:${macProxy.port}`;

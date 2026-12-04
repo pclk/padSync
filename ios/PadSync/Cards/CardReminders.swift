@@ -102,7 +102,12 @@ enum CardReminders {
             return
         }
         let list = prompts(cards: cards, states: states)
-        guard (try? await center.requestAuthorization()) == true else { return }
+        guard (try? await center.requestAuthorization()) == true else {
+            // Notifications off (denied, or turned off since): ones queued while they were on can
+            // never arrive; leave nothing of ours pending.
+            center.removePending(ours)
+            return
+        }
         center.removePending(ours)
         for r in plan(list, now: now, newPerDay: limit) {
             let content = UNMutableNotificationContent()
