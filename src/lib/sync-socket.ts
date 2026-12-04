@@ -11,8 +11,9 @@ export type RealtimeStatus = "connecting" | "live" | "fallback" | "disabled" | "
 // web view under a native notebook catches up when it comes back.
 
 type Wire = Omit<Entity, "dirty">;
-export interface RowsMessage { from: number; to: number; changes: Wire[] }
-export interface SyncReply { changes: Wire[]; cursor: number; more: boolean }
+export interface RowsMessage { from: number; to: number; changes: Wire[]; generation?: string }
+/** The room's answer, as POST /api/sync gives it (worker/src/core.ts SyncResult). */
+export interface SyncReply { changes: Wire[]; cursor: number; more: boolean; head?: number; generation?: string; reset?: boolean }
 /** A failed request, with the HTTP-like status the room or ticket gave. */
 export class SocketSyncError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -160,7 +161,13 @@ export function startSyncSocket(handlers: {
         pending.delete(msg.id); clearTimeout(p.timer);
         observeClock(p.sent, Date.now(), msg.now);
         if (msg.status && msg.status >= 400) p.reject(new SocketSyncError(msg.status, JSON.stringify(msg.error)));
-        else p.resolve({ changes: msg.changes ?? [], cursor: msg.cursor ?? 0, more: !!msg.more });
+        else p.resolve({
+          changes: msg.changes ?? [], cursor: msg.cursor ?? 0, more: !!msg.more,
+          // The head decides a snapshot catch-up; the generation and reset, a restored room.
+          ...(typeof msg.head === "number" && Number.isFinite(msg.head) ? { head: msg.head } : {}),
+          ...(typeof msg.generation === "string" ? { generation: msg.generation } : {}),
+          ...(typeof msg.reset === "boolean" ? { reset: msg.reset } : {}),
+        });
       }
     };
     socket.onerror = () => { if (ws === socket) lost("socket error"); };

@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { PULL_LIMIT, SNAPSHOT_BYTES, SYNC_SCHEMA, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
+import { parseImport, parseSync, PULL_LIMIT, ROOM_META_SCHEMA, SNAPSHOT_BYTES, SYNC_SCHEMA, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
 import { makeToken, offeredTicket, sessionHeader, tokenLogin } from "../worker/src/auth";
 import { createHmac } from "node:crypto";
 
@@ -18,12 +18,14 @@ function store() {
     db.exec("begin");
     try { const out = fn(); db.exec("commit"); return out; } catch (e) { db.exec("rollback"); throw e; }
   };
-  for (const s of SYNC_SCHEMA) sql.exec(s);
-  return new SyncStore(sql, transaction);
+  for (const s of [...SYNC_SCHEMA, ROOM_META_SCHEMA]) sql.exec(s);
+  return Object.assign(new SyncStore(sql, transaction), { raw: sql });
 }
 
+/** A real clock stamp for a short fixture one ("005" → 5 ms later), keeping their order. */
+const stamp = (h: string) => (/^\d{1,6}$/.test(h) ? `${1_700_000_000_000 + Number(h)}-0000-dev` : h);
 const row = (id: string, hlc: string, extra: Partial<WireEntity> = {}): WireEntity => ({
-  id, kind: "stroke", notebookId: "nb", parentId: "sec", data: { points: [1, 2] }, hlc, deleted: 0, ...extra,
+  id, kind: "stroke", notebookId: "nb", parentId: "sec", data: { points: [1, 2] }, hlc: stamp(hlc), deleted: 0, ...extra,
 });
 const push = (s: SyncStore, since: number, changes: WireEntity[]) => s.sync({ since, changes, events: [] });
 
@@ -31,7 +33,7 @@ describe("sync store", () => {
   it("gives each accepted write the next seq and pulls everything after a cursor", () => {
     const s = store();
     const a = push(s, 0, [row("a", "001"), row("b", "002")]);
-    expect(a.result).toEqual({ changes: [], cursor: 2, more: false, head: 2 });
+    expect(a.result).toEqual({ changes: [], cursor: 2, more: false, head: 2, generation: expect.any(String) });
     expect(a.broadcast).toMatchObject({ from: 0, to: 2 });
     const other = push(s, 0, []);
     expect(other.result.changes.map(c => c.id)).toEqual(["a", "b"]);
@@ -44,7 +46,7 @@ describe("sync store", () => {
     push(s, 0, [row("a", "005", { data: { v: "new" } })]);
     const stale = push(s, 1, [row("a", "003", { data: { v: "old" } })]);
     expect(stale.broadcast).toBeNull();
-    expect(stale.result.changes).toEqual([expect.objectContaining({ id: "a", hlc: "005", data: { v: "new" } })]);
+    expect(stale.result.changes).toEqual([expect.objectContaining({ id: "a", hlc: stamp("005"), data: { v: "new" } })]);
     expect(stale.result.cursor).toBe(1);
   });
 
@@ -53,14 +55,14 @@ describe("sync store", () => {
     push(s, 0, [row("a", "001")]);
     const retry = push(s, 0, [row("a", "001")]);
     expect(retry.broadcast).toBeNull();
-    expect(retry.result).toEqual({ changes: [], cursor: 1, more: false, head: 1 });
+    expect(retry.result).toEqual({ changes: [], cursor: 1, more: false, head: 1, generation: expect.any(String) });
     expect(s.head()).toBe(1);
   });
 
   it("sends only the newest of duplicate ids in one push", () => {
     const s = store();
     const r = push(s, 0, [row("a", "002"), row("a", "001")]);
-    expect(r.broadcast?.changes.map(c => c.hlc)).toEqual(["002"]);
+    expect(r.broadcast?.changes.map(c => c.hlc)).toEqual([stamp("002")]);
     expect(s.head()).toBe(1);
   });
 
@@ -119,7 +121,7 @@ describe("sync store", () => {
     const s = store();
     push(s, 0, [row("a", "009")]);
     expect(s.importRows({ rows: [{ ...row("a", "001"), seq: 1 }], events: [] }).written).toBe(0);
-    expect(push(s, 0, []).result.changes[0].hlc).toBe("009");
+    expect(push(s, 0, []).result.changes[0].hlc).toBe(stamp("009"));
   });
 
 });
@@ -161,7 +163,7 @@ describe("snapshots", () => {
   });
 
   it("is done at once for an empty room", () => {
-    expect(snap(store())).toEqual({ upto: 0, after: 0, done: true, changes: [] });
+    expect(snap(store())).toEqual({ upto: 0, after: 0, done: true, generation: expect.any(String), changes: [] });
   });
 });
 
@@ -204,5 +206,78 @@ describe("sync tokens", () => {
     expect(offeredTicket("padsync.v1")).toBeNull();
     expect(sessionHeader("Session abc.def")).toBe("abc.def");
     expect(sessionHeader("Bearer abc")).toBeNull();
+  });
+});
+
+describe("clocks (PS-011, PS-042)", () => {
+  const malformed = ["z-bad", "123-0-dev", "", "1700000000000-0000-", "1700000000000-0000-dev/x", "1700000000000-00000-dev", "1".repeat(13) + "-0000-" + "d".repeat(88)];
+
+  it("refuses malformed clocks on every way in", () => {
+    for (const hlc of malformed) {
+      expect(parseSync({ since: 0, changes: [{ ...row("a", "001"), hlc }], events: [] }).success, hlc).toBe(false);
+      expect(parseImport({ rows: [{ ...row("a", "001"), hlc, seq: 1 }] }).success, hlc).toBe(false);
+    }
+    expect(parseSync({ since: 0, changes: [{ ...row("a", "001"), hlc: "1700000000000-0000-dev.ab12" }], events: [] }).success).toBe(true);
+  });
+
+  it("lets a valid edit replace a stored malformed clock that sorts above every real one", () => {
+    const s = store();
+    s.raw.exec("insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted, seq) values ('a', 'stroke', 'nb', 'sec', '{\"v\":\"stuck\"}', 'zzzz-corrupt', 0, 1)");
+    s.raw.exec("insert into meta (key, value) values ('head', 1)");
+    const edit = push(s, 1, [row("a", "001", { data: { v: "fixed" } })]);
+    expect(edit.broadcast).toMatchObject({ from: 1, to: 2, changes: [{ id: "a", data: { v: "fixed" } }] });
+    expect(edit.result.changes).toEqual([]);
+    expect(push(s, 0, []).result.changes).toEqual([expect.objectContaining({ id: "a", hlc: stamp("001"), data: { v: "fixed" } })]);
+    // An import can't put the malformed one back either, and a valid import replaces one.
+    s.raw.exec("update entities set hlc = 'zzzz-corrupt' where id = 'a'");
+    expect(s.importRows({ rows: [{ ...row("a", "002"), seq: 3 }], events: [] }).written).toBe(1);
+  });
+
+  it("sends back the stored row when another write took the same clock, and treats a true retry as done", () => {
+    const s = store();
+    push(s, 0, [row("a", "001", { data: { v: "tab one" } })]);
+    const clash = push(s, 1, [row("a", "001", { data: { v: "tab two" } })]);
+    expect(clash.broadcast).toBeNull();
+    expect(clash.result.changes).toEqual([expect.objectContaining({ id: "a", hlc: stamp("001"), data: { v: "tab one" } })]);
+    const retry = push(s, 1, [row("a", "001", { data: { v: "tab one" } })]);
+    expect(retry.broadcast).toBeNull();
+    expect(retry.result.changes).toEqual([]);
+    expect(s.head()).toBe(1);
+  });
+});
+
+describe("restored rooms (PS-040)", () => {
+  it("resets a cursor past the head, still storing the device's own edits", () => {
+    const s = store();
+    push(s, 0, [row("a", "001"), row("b", "002"), row("c", "003")]);
+    const generation = s.generation();
+    const r = s.sync({ since: 100, generation, changes: [row("mine", "004")], events: [] });
+    expect(r.result).toMatchObject({ reset: true, generation, head: 4, cursor: 4, more: false });
+    expect(r.result.changes.map(c => c.id)).toEqual(["a", "b", "c"]);
+    expect(r.broadcast).toMatchObject({ from: 3, to: 4, generation });
+    // From there on, ordinary pulls.
+    push(s, 4, [row("later", "005")]);
+    const next = s.sync({ since: 4, generation, changes: [], events: [] });
+    expect(next.result.reset).toBeUndefined();
+    expect(next.result.changes.map(c => c.id)).toEqual(["later"]);
+  });
+
+  it("resets a cursor from another generation even when it is behind the head", () => {
+    const s = store();
+    push(s, 0, ["a", "b", "c", "d", "e"].map((id, i) => row(id, String(i + 1))));
+    const r = s.sync({ since: 2, generation: "gen-old", changes: [], events: [] });
+    expect(r.result).toMatchObject({ reset: true, generation: s.generation(), cursor: 5 });
+    expect(r.result.changes).toHaveLength(5);
+    expect(s.sync({ since: 2, generation: s.generation(), changes: [], events: [] }).result.reset).toBeUndefined();
+  });
+
+  it("keeps one generation until it is rotated", () => {
+    const s = store();
+    const first = s.generation();
+    expect(s.generation()).toBe(first);
+    const next = s.rotateGeneration();
+    expect(next).not.toBe(first);
+    expect(s.generation()).toBe(next);
+    expect(JSON.parse(s.snapshot({ after: 0, fresh: false })).generation).toBe(next);
   });
 });

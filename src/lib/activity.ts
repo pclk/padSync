@@ -24,8 +24,9 @@ export function onActivity(listener: (e: ActivityEvent) => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The device that wrote an entity, from its hlc (`<wall>-<counter>-<device>`). */
-export const hlcDevice = (hlc: string) => hlc.split("-").slice(2).join("-");
+/** The device that wrote an entity, from its hlc (`<wall>-<counter>-<device>[.<tab>]`): a browser's
+ *  tabs stamp `<device>.<tab>` (writerId in db.ts), and all count as that device. */
+export const hlcDevice = (hlc: string) => hlc.split("-").slice(2).join("-").split(".")[0];
 
 // True while a pen/mouse gesture is on the page, so background work (sync) can wait for the
 // stroke to end instead of competing with pointer events for the main thread.

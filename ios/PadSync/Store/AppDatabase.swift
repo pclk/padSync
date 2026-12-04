@@ -19,9 +19,11 @@ final class AppDatabase: Sendable {
         }
         hlc = HLC(device: device)
         // The clock must not run behind anything already stored, or a new write could lose to it.
-        if let newest = try writer.read({ db in try String.fetchOne(db, sql: "SELECT max(hlc) FROM entity") }) {
-            hlc.observe(newest)
-        }
+        // Valid stamps only: a malformed historic one can sort above every real clock.
+        let newest = try writer.read { db in
+            try String.fetchAll(db, sql: "SELECT hlc FROM entity WHERE hlc GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-?*' ORDER BY hlc DESC LIMIT 16")
+        }.first(where: HLC.isValid)
+        if let newest { hlc.observe(newest) }
     }
 
     var device: String { hlc.device }
@@ -162,7 +164,10 @@ final class AppDatabase: Sendable {
     /// Applies one /api/sync response in a single transaction: acknowledges what was sent
     /// (unless it was rewritten while the request was in flight), stores remote rows newer than
     /// ours and moves the cursor. Returns the remote rows that were applied.
-    func applySync(sent: Batch, changes: [Entity], cursor: Int64) throws -> [Entity] {
+    ///
+    /// `reset`: the room was restored or recreated since our cursor (worker/src/core.ts SyncResult),
+    /// so its cursor replaces ours. `generation`: the room's, kept to send with the next sync.
+    func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil) throws -> [Entity] {
         try writer.write { db in
             for e in sent.entities {
                 try db.execute(sql: "UPDATE entity SET dirty = 0 WHERE id = ? AND hlc = ?", arguments: [e.id, e.hlc])
@@ -170,22 +175,38 @@ final class AppDatabase: Sendable {
             for e in sent.events {
                 try db.execute(sql: "UPDATE event SET synced = 1 WHERE id = ?", arguments: [e.id])
             }
-            let applied = try putNewer(db, changes)
-            // Rows the room sent while this request was out may have moved the cursor past this
-            // reply's. Both only ever cover everything up to themselves, so keep the larger.
-            let stored = try Self.meta(db, "cursor")?.int ?? 0
-            try Self.setMeta(db, "cursor", .int(max(stored, cursor)))
+            let applied = try putNewer(db, changes, sent: Dictionary(sent.entities.map { ($0.id, $0.hlc) }, uniquingKeysWith: { $1 }))
+            let known = try Self.meta(db, "generation")?.string
+            if reset || (known != nil && generation != nil && known != generation) {
+                // The old room's numbers mean nothing in this one.
+                try Self.setMeta(db, "cursor", .int(cursor))
+                try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
+            } else {
+                // Rows the room sent while this request was out may have moved the cursor past this
+                // reply's. Both only ever cover everything up to themselves, so keep the larger.
+                let stored = try Self.meta(db, "cursor")?.int ?? 0
+                try Self.setMeta(db, "cursor", .int(max(stored, cursor)))
+            }
+            if let generation { try Self.setMeta(db, "generation", .string(generation)) }
             return applied
         }
     }
 
+    /// The room generation this store's cursor belongs to.
+    func roomGeneration() throws -> String? {
+        try writer.read { db in try Self.meta(db, "generation")?.string }
+    }
+
     /// Stores the rows newer than ours, clean; returns them. Inside the caller's write.
-    private func putNewer(_ db: Database, _ changes: [Entity]) throws -> [Entity] {
+    /// `sent`: what this round pushed (id → hlc). A row coming back with the very stamp we sent is
+    /// the room keeping another write that had the same stamp, and its copy wins.
+    private func putNewer(_ db: Database, _ changes: [Entity], sent: [String: String] = [:]) throws -> [Entity] {
         var applied: [Entity] = []
         for var remote in changes {
             hlc.observe(remote.hlc)
             let local = try String.fetchOne(db, sql: "SELECT hlc FROM entity WHERE id = ?", arguments: [remote.id])
-            guard local.map({ HLC.isNewer(remote.hlc, than: $0) }) ?? true else { continue }
+            let wins = local.map { HLC.supersedes(remote.hlc, $0) || ($0 == remote.hlc && sent[remote.id] == remote.hlc) } ?? true
+            guard wins else { continue }
             remote.dirty = false
             try remote.save(db)
             applied.append(remote)
@@ -247,9 +268,18 @@ final class AppDatabase: Sendable {
 
     /// One snapshot reply: its rows where newer, then where to ask next, or, once done, the cursor
     /// at the snapshot's head.
+    /// A reply from another room generation (restored mid-snapshot) starts it again from 0 instead.
     @discardableResult
-    func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool) throws -> [Entity] {
+    func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool, generation: String? = nil) throws -> [Entity] {
         try writer.write { db in
+            let known = try Self.meta(db, "generation")?.string
+            if let generation, let known, generation != known {
+                try Self.setMeta(db, "generation", .string(generation))
+                try Self.setMeta(db, "cursor", .int(0))
+                try Self.setMeta(db, "snapshot", SnapshotProgress(after: 0, upto: nil, fresh: false).json)
+                return []
+            }
+            if let generation { try Self.setMeta(db, "generation", .string(generation)) }
             let applied = try putNewer(db, changes)
             if done {
                 try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
@@ -274,8 +304,10 @@ final class AppDatabase: Sendable {
 
     /// Rows another device pushed, everything in (from, to]: stored where newer than ours, and the
     /// cursor moved to `to`, only when they continue straight on from the cursor.
-    func applyRows(from: Int64, to: Int64, changes: [Entity]) throws -> RowsResult {
+    func applyRows(from: Int64, to: Int64, changes: [Entity], generation: String? = nil) throws -> RowsResult {
         try writer.write { db in
+            // Rows from another generation of the room: our cursor can't place them; a sync reconciles.
+            if let generation, let known = try Self.meta(db, "generation")?.string, generation != known { return .gap }
             let cursor = try Self.meta(db, "cursor")?.int ?? 0
             if to <= cursor { return .stale }
             if from > cursor { return .gap }
@@ -283,7 +315,7 @@ final class AppDatabase: Sendable {
             for var remote in changes {
                 hlc.observe(remote.hlc)
                 let local = try String.fetchOne(db, sql: "SELECT hlc FROM entity WHERE id = ?", arguments: [remote.id])
-                guard local.map({ HLC.isNewer(remote.hlc, than: $0) }) ?? true else { continue }
+                guard local.map({ HLC.supersedes(remote.hlc, $0) }) ?? true else { continue }
                 remote.dirty = false
                 try remote.save(db)
                 applied.append(remote)

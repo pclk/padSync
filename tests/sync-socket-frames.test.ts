@@ -14,7 +14,8 @@ class FakeSocket {
   constructor(readonly url: string, readonly protocols: string[]) {
     FakeSocket.last = this;
   }
-  send() {}
+  sent: string[] = [];
+  send(text: string) { this.sent.push(text); }
   close() {}
   open() {
     this.readyState = 1;
@@ -53,4 +54,19 @@ it("hands chat hints to listeners while open, and rows to sync", async () => {
   expect(frames).toHaveLength(1);
   socket.stop();
   expect(roomSocketOpen()).toBe(false);
+});
+
+it("keeps the room's head, generation and reset on a socket reply (PS-045)", async () => {
+  const { startSyncSocket } = await import("@/lib/sync-socket");
+  const before = FakeSocket.last;
+  const socket = startSyncSocket({ onRows: () => {}, onStatus: () => {}, onNeedsLogin: () => {} });
+  await vi.waitFor(() => expect(FakeSocket.last).not.toBe(before));
+  const sent = FakeSocket.last.sent;
+  FakeSocket.last.open();
+  const reply = socket.request({ since: 2, changes: [], events: [] })!;
+  await vi.waitFor(() => expect(sent.length).toBe(1));
+  const { id } = JSON.parse(sent[0]);
+  FakeSocket.last.onmessage!({ data: JSON.stringify({ t: "sync", id, changes: [], cursor: 2, more: true, head: 25002, generation: "g1", reset: true }) });
+  expect(await reply).toEqual({ changes: [], cursor: 2, more: true, head: 25002, generation: "g1", reset: true });
+  socket.stop();
 });

@@ -274,11 +274,13 @@ final class SyncEngine {
             return used <= Self.pushBytes || e.id == batch.entities.first?.id
         })
         if status != .synced || !batch.isEmpty { status = .syncing }
-        let request: [String: Any] = [
+        var request: [String: Any] = [
             "since": batch.since,
             "changes": batch.entities.map(\.wire),
             "events": batch.events.map(\.wire),
         ]
+        // The room checks our cursor belongs to it (a restored room starts its numbers again).
+        if let generation = try db.roomGeneration() { request["generation"] = generation }
 
         var data = Data(), code = 0
         // On start or wake the socket is usually a moment from open; a sync over it costs no function call.
@@ -317,12 +319,16 @@ final class SyncEngine {
         let remote = changes.compactMap(Entity.init(wire:))
         let db = db
         let sent = batch
-        _ = try await Task.detached { try db.applySync(sent: sent, changes: remote, cursor: cursor) }.value
+        let reset = json["reset"] as? Bool ?? false
+        let generation = json["generation"] as? String
+        _ = try await Task.detached { try db.applySync(sent: sent, changes: remote, cursor: cursor, reset: reset, generation: generation) }.value
         if !remote.isEmpty { activeAt = .now }
         status = .synced
         lastSyncedAt = .now
         // Far behind (a long time away): the rest comes from a snapshot, not page by page.
         if let head = (json["head"] as? NSNumber)?.int64Value, try db.startSnapshot(ifBehind: head, by: Self.snapshotGap) { return true }
+        // A restored room: keep pulling it from the start.
+        if reset { return true }
         return (json["more"] as? Bool ?? false) || read == Self.entityBatch || batch.entities.count < read || batch.events.count == Self.eventBatch
     }
 
@@ -361,7 +367,8 @@ final class SyncEngine {
             return false
         }
         let remote = changes.compactMap(Entity.init(wire:))
-        let applied = try await Task.detached { try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: progress.fresh) }.value
+        let generation = json["generation"] as? String
+        let applied = try await Task.detached { try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: progress.fresh, generation: generation) }.value
         if !applied.isEmpty { activeAt = .now }
         return true
     }
@@ -371,7 +378,7 @@ final class SyncEngine {
     func applyRows(_ rows: RoomRows) async {
         let db = db
         do {
-            let result = try await Task.detached { try db.applyRows(from: rows.from, to: rows.to, changes: rows.changes) }.value
+            let result = try await Task.detached { try db.applyRows(from: rows.from, to: rows.to, changes: rows.changes, generation: rows.generation) }.value
             switch result {
             case .gap: requestSync(after: 0, reason: "socket gap")
             case .applied(let applied):

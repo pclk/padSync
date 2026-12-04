@@ -62,6 +62,16 @@ export function deviceId(): string {
   return cachedDevice;
 }
 
+/** This tab, among others in the same browser (they share deviceId): a few characters made once per page load. */
+const TAB = Math.random().toString(36).slice(2, 6).padEnd(4, "0");
+
+/** Who stamps this tab's clocks: `<deviceId>.<tab>`. Two tabs writing in the same millisecond get
+ *  different stamps, so the room never takes one tab's write for a retry of the other's.
+ *  hlcDevice (activity.ts) reads the device back without the tab. */
+export function writerId(): string {
+  return `${deviceId()}.${TAB}`;
+}
+
 export function deviceKind(): DeviceKind {
   if (typeof navigator === "undefined") return "desktop";
   // iPadOS reports itself as a Mac; touch points give it away.

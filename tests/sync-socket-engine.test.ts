@@ -132,3 +132,11 @@ it("sends nothing from a round whose engine was stopped meanwhile", async () => 
   expect(fetchMock.mock.calls.filter(c => c[0] === "/api/sync")).toHaveLength(0);
   expect((await db.db.entities.get("mine"))?.dirty).toBe(1);
 });
+
+it("starts a snapshot when a socket reply shows the room far ahead (PS-045)", async () => {
+  await db.setMeta("cursor", 2);
+  sock.reply.mockResolvedValue({ changes: [], cursor: 2, more: false, head: 25002 });
+  await startQuiet();
+  expect(await sync.syncOnce()).toBe(true);
+  expect(await db.getMeta("snapshot")).toEqual({ after: 2, fresh: false });
+});

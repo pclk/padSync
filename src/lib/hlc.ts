@@ -3,6 +3,13 @@
 
 const MAX_COUNTER = 9999; // the counter field is four digits; a fifth would break string order
 
+/** A stamp as every client writes it (worker/src/core.ts HLC_RE, which refuses anything else). */
+export const HLC_RE = /^\d{13}-\d{4}-[A-Za-z0-9._:-]{1,80}$/;
+export const isValidHlc = (hlc: string) => HLC_RE.test(hlc);
+/** Whether `incoming` replaces `stored`: newer, or valid over a malformed historic stamp that would
+ *  otherwise sort above every real clock and strand the entity. */
+export const hlcSupersedes = (incoming: string, stored: string) => isValidHlc(incoming) && (!isValidHlc(stored) || incoming > stored);
+
 let lastWall = 0;
 let counter = 0;
 
@@ -23,7 +30,7 @@ export function hlcNow(device: string): string {
 
 /** Advance the local clock past a remote stamp so our next write sorts after it. */
 export function hlcObserve(remote: string) {
-  if (!/^\d{13}-\d{4}-.+$/.test(remote)) return;
+  if (!isValidHlc(remote)) return;
   const [wallStr, countStr] = remote.split("-");
   const wall = Number(wallStr);
   const count = Number(countStr);

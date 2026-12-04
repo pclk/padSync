@@ -1,6 +1,6 @@
 import { AREAS } from "./api/areas";
 import type { RoomContext } from "./api/types";
-import { SYNC_SCHEMA, type Sql } from "./core";
+import { ROOM_META_SCHEMA, SYNC_SCHEMA, type Sql } from "./core";
 
 // The room's SQLite schema, by version. A room records the versions it has applied in
 // schema_migrations, so waking an up-to-date room is one read, and a change to a table that live
@@ -22,6 +22,15 @@ export const MIGRATIONS: readonly Migration[] = [
     up(sql) {
       for (const s of SYNC_SCHEMA) sql.exec(s);
       for (const area of AREAS) for (const s of area.schema ?? []) sql.exec(s);
+    },
+  },
+  {
+    // The room's generation (SyncStore.generation), so devices notice a restored or recreated room.
+    version: 2,
+    name: "room generation",
+    up(sql) {
+      sql.exec(ROOM_META_SCHEMA);
+      sql.exec("insert into room_meta (key, value) values ('generation', ?) on conflict (key) do nothing", crypto.randomUUID());
     },
   },
 ];

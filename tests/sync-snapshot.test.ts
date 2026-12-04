@@ -27,8 +27,10 @@ beforeEach(async () => {
   await Promise.all([db.entities.clear(), db.events.clear(), db.meta.clear()]);
 });
 
+/** A real clock stamp for a short fixture one ("005" → 5 ms later), keeping their order. */
+const stamp = (h: string) => (/^\d{1,6}$/.test(h) ? `${1_700_000_000_000 + Number(h)}-0000-dev` : h);
 const row = (id: string, hlc: string, over: Partial<Entity> = {}) =>
-  ({ id, kind: "stroke", notebookId: "nb", parentId: "s1", data: { pts: [1, 2] }, hlc, deleted: 0, ...over }) as Omit<Entity, "dirty">;
+  ({ id, kind: "stroke", notebookId: "nb", parentId: "s1", data: { pts: [1, 2] }, hlc: stamp(hlc), deleted: 0, ...over }) as Omit<Entity, "dirty">;
 
 /** Another device's push. */
 const pushFromMac = (changes: Omit<Entity, "dirty">[]) => api.call("POST", "/api/sync", { since: 0, changes, events: [] });

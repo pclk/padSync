@@ -60,6 +60,22 @@ final class HLC: Sendable {
         hlc.split(separator: "-", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
     }
 
+    /// A stamp as every client writes it (worker/src/core.ts HLC_RE): 13 digits, 4 digits, and a
+    /// writer id of letters, digits and `._:-`, at most 80 long.
+    static func isValid(_ hlc: String) -> Bool {
+        guard decode(hlc) != nil else { return false }
+        let writer = hlc.utf8.dropFirst(19)
+        return (1...80).contains(writer.count) && writer.allSatisfy { b in
+            (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 46 || b == 95 || b == 58 || b == 45
+        }
+    }
+
+    /// Whether `incoming` replaces `stored`: newer, or valid over a malformed historic stamp, which
+    /// would otherwise sort above every real clock and strand the entity.
+    static func supersedes(_ incoming: String, _ stored: String) -> Bool {
+        isValid(incoming) && (!isValid(stored) || isNewer(incoming, than: stored))
+    }
+
     /// Byte order, like the server's `collate "C"` (and JS string comparison for these ASCII stamps).
     static func isNewer(_ a: String, than b: String) -> Bool {
         b.utf8.lexicographicallyPrecedes(a.utf8)

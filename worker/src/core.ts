@@ -20,13 +20,20 @@ export const SNAPSHOT_BYTES = 16_000_000;
  *  notebooks and folders still go, for Recently deleted. */
 const DROPPED_WHEN_DELETED = new Set(["stroke", "textbox", "image"]);
 
+/** A clock stamp as every client writes it: 13-digit wall ms, 4-digit counter, writer id (src/lib/hlc.ts). */
+export const HLC_RE = /^\d{13}-\d{4}-[A-Za-z0-9._:-]{1,80}$/;
+export const isValidHlc = (hlc: string) => HLC_RE.test(hlc);
+/** Whether `incoming` replaces `stored`: a newer valid stamp, or any valid stamp over a malformed one
+ *  (a historic row whose stamp sorts above every real clock must not strand the entity). */
+export const hlcSupersedes = (incoming: string, stored: string) => isValidHlc(incoming) && (!isValidHlc(stored) || incoming > stored);
+
 const entity = z.object({
   id: z.string().min(1).max(100),
   kind: z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate", "source", "study"]),
   notebookId: z.string().max(100),
   parentId: z.string().max(100),
   data: z.record(z.string(), z.unknown()),
-  hlc: z.string().min(1).max(100),
+  hlc: z.string().max(100).regex(HLC_RE, "hlc must be <13-digit ms>-<4-digit counter>-<writer>"),
   deleted: z.union([z.literal(0), z.literal(1)]),
 });
 
@@ -42,6 +49,9 @@ const event = z.object({
 
 export const syncBody = z.object({
   since: z.number().int().nonnegative(),
+  /** The room generation the device's cursor belongs to (SyncResult.generation); a different one, or
+   *  a cursor past the head, means the room was restored or recreated and the device pulls from 0. */
+  generation: z.string().min(1).max(100).optional(),
   changes: z.array(entity).max(1000),
   events: z.array(event).max(2000),
 });
@@ -64,6 +74,11 @@ export interface SyncResult {
   more: boolean;
   /** The newest seq: a device far behind it catches up from a snapshot instead (SNAPSHOT_GAP). */
   head: number;
+  /** This room's generation: cursors only mean something within one. */
+  generation: string;
+  /** The device's cursor didn't belong to this room (restored, rolled back, recreated): this page
+   *  starts from 0, and `cursor` replaces the device's rather than adding to it. */
+  reset?: true;
 }
 
 export const snapshotQuery = z.object({
@@ -82,6 +97,7 @@ export interface Broadcast {
   from: number;
   to: number;
   changes: WireEntity[];
+  generation: string;
 }
 
 /** The slice of a Durable Object's `ctx.storage.sql` this uses; tests pass node:sqlite. */
@@ -112,6 +128,9 @@ export const SYNC_SCHEMA = [
   `create table if not exists meta (key text primary key, value integer not null)`,
 ];
 
+/** Text facts about the room (its generation); worker/src/schema.ts v2 creates it. */
+export const ROOM_META_SCHEMA = `create table if not exists room_meta (key text primary key, value text not null)`;
+
 // Strings that came from PDF text extraction can hold \u0000 and unpaired surrogates. SQLite keeps
 // them, but Postgres jsonb (a mirror, an export) rejects the whole row, so strip them on the way in.
 export function cleanText(v: unknown): unknown {
@@ -120,6 +139,11 @@ export function cleanText(v: unknown): unknown {
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [cleanText(k) as string, cleanText(x)]));
   return v;
 }
+
+/** Whether a stored row holds exactly what `c` would write (a retried push). */
+const sameContent = (r: Row, c: WireEntity) =>
+  r.kind === c.kind && r.notebook_id === c.notebookId && r.parent_id === c.parentId && (r.deleted ? 1 : 0) === c.deleted
+  && r.data === JSON.stringify(cleanText(c.data));
 
 const toWire = (r: Row): WireEntity => ({
   id: r.id, kind: r.kind as WireEntity["kind"], notebookId: r.notebook_id, parentId: r.parent_id,
@@ -148,12 +172,32 @@ export class SyncStore {
     );
   }
 
+  /** This room's generation, made on first use. */
+  generation(): string {
+    const stored = this.sql.exec<{ value: string }>("select value from room_meta where key = 'generation'").toArray()[0]?.value;
+    if (stored) return stored;
+    const made = crypto.randomUUID();
+    this.sql.exec("insert into room_meta (key, value) values ('generation', ?)", made);
+    return made;
+  }
+
+  /** A new generation, after a destructive restore: every device's cursor stops counting. */
+  rotateGeneration(): string {
+    const made = crypto.randomUUID();
+    this.sql.exec("insert into room_meta (key, value) values ('generation', ?) on conflict (key) do update set value = excluded.value", made);
+    return made;
+  }
+
+  private storedRow(id: string): Row | undefined {
+    return this.sql.exec<Row>("select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where id = ?", id).toArray()[0];
+  }
+
   private storedHlc(id: string): string | undefined {
     return this.sql.exec<{ hlc: string }>("select hlc from entities where id = ?", id).toArray()[0]?.hlc;
   }
 
   /** One push and pull, as POST /api/sync always did. `broadcast` is null when nothing changed. */
-  sync({ since, changes, events }: SyncBody): { result: SyncResult; broadcast: Broadcast | null } {
+  sync({ since, changes, events, generation: theirs }: SyncBody): { result: SyncResult; broadcast: Broadcast | null } {
     // One row per id, the newest. hlc strings are ASCII, so JS ordering matches the bytewise
     // ordering every client uses.
     const latest = new Map<string, WireEntity>();
@@ -165,15 +209,22 @@ export class SyncStore {
 
     return this.transaction(() => {
       const from = this.head();
+      const generation = this.generation();
+      // A cursor from another generation, or past the head, belongs to a room that is gone: pull
+      // everything (the device's own pending edits below still land).
+      const reset = since > from || (theirs !== undefined && theirs !== generation);
+      const pullFrom = reset ? 0 : since;
       let seq = from;
       const accepted: WireEntity[] = [];
       const lostIds: string[] = [];
       for (const c of latest.values()) {
-        const stored = this.storedHlc(c.id);
-        if (stored !== undefined && stored >= c.hlc) {
+        const stored = this.storedRow(c.id);
+        if (stored !== undefined && !hlcSupersedes(c.hlc, stored.hlc)) {
           // A newer version is already here: send it back, even when its seq is behind the
-          // caller's cursor, so the caller stops showing what lost.
-          if (stored > c.hlc) lostIds.push(c.id);
+          // caller's cursor, so the caller stops showing what lost. The same stamp with other
+          // content (two writers that shouldn't share one) loses to the stored row the same way;
+          // the same stamp and content is a retry, and nothing comes back.
+          if (stored.hlc !== c.hlc || !sameContent(stored, c)) lostIds.push(c.id);
           continue;
         }
         this.upsert(c, ++seq);
@@ -192,7 +243,7 @@ export class SyncStore {
       // caller's own rows count towards the cursor but are not sent back: it already has them.
       const rows = this.sql.exec<Row>(
         "select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq > ? order by seq limit ?",
-        since, PULL_LIMIT + 1,
+        pullFrom, PULL_LIMIT + 1,
       ).toArray();
       const page: Row[] = [];
       let bytes = 0;
@@ -202,16 +253,20 @@ export class SyncStore {
         if (page.length && bytes > PULL_BYTES) break;
         page.push(r);
       }
-      const out = page.filter(r => sentHlc.get(r.id) !== r.hlc).map(toWire);
+      const lost = new Set(lostIds);
+      const out = page.filter(r => sentHlc.get(r.id) !== r.hlc || lost.has(r.id)).map(toWire);
       const inPage = new Set(out.map(r => r.id));
       for (const id of lostIds) {
         if (inPage.has(id)) continue;
-        const r = this.sql.exec<Row>("select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where id = ?", id).toArray()[0];
+        const r = this.storedRow(id);
         if (r) out.push(toWire(r));
       }
       return {
-        result: { changes: out, cursor: page.length ? page[page.length - 1].seq : since, more: page.length < rows.length, head: this.head() },
-        broadcast: accepted.length ? { from, to: seq, changes: accepted.map(c => ({ ...c, data: cleanText(c.data) as Record<string, unknown> })) } : null,
+        result: {
+          changes: out, cursor: page.length ? page[page.length - 1].seq : pullFrom, more: page.length < rows.length, head: this.head(),
+          generation, ...(reset ? { reset: true as const } : {}),
+        },
+        broadcast: accepted.length ? { from, to: seq, generation, changes: accepted.map(c => ({ ...c, data: cleanText(c.data) as Record<string, unknown> })) } : null,
       };
     });
   }
@@ -243,7 +298,7 @@ export class SyncStore {
         }
       }
     }
-    return `{"upto":${top},"after":${done ? top : last},"done":${done},"changes":[${parts.join(",")}]}`;
+    return `{"upto":${top},"after":${done ? top : last},"done":${done},"generation":${JSON.stringify(this.generation())},"changes":[${parts.join(",")}]}`;
   }
 
   /** The one-time copy from Postgres. Keeps each row's seq; a row already here with a newer hlc
@@ -253,7 +308,7 @@ export class SyncStore {
       let top = this.head(), written = 0;
       for (const r of rows) {
         const stored = this.storedHlc(r.id);
-        if (stored === undefined || stored < r.hlc) { this.upsert(r, r.seq); written++; }
+        if (stored === undefined || hlcSupersedes(r.hlc, stored)) { this.upsert(r, r.seq); written++; }
         top = Math.max(top, r.seq);
       }
       for (const e of events) {

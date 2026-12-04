@@ -2,11 +2,11 @@ import { emitActivity, hlcDevice, isInking, onInkEnd, type ActivityKind } from "
 import { deviceId } from "./db";
 import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming, recordRemoteApplied, recordSyncDebug, syncDebugEnabled, updateSyncDebugRequest } from "./sync-debug";
 import { setLiveInkInterval } from "./live-ink";
-import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncSocket } from "./sync-socket";
+import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncReply, type SyncSocket } from "./sync-socket";
 import { NATIVE_COVER_EVENT, pageShown } from "./native";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, SNAPSHOT_GAP, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
-import { hlcObserve, hlcWall } from "./hlc";
+import { hlcObserve, hlcSupersedes, hlcWall } from "./hlc";
 import { recordLag } from "./lags";
 import type { Entity } from "./types";
 
@@ -158,7 +158,7 @@ function recordEditLags(applied: Omit<Entity, "dirty">[]) {
   const now = Date.now();
   const mine = deviceId();
   for (const e of applied) {
-    if (e.kind === "presence" || e.hlc.endsWith(`-${mine}`)) continue;
+    if (e.kind === "presence" || hlcDevice(e.hlc) === mine) continue;
     const wall = hlcWall(e.hlc);
     if (wall) recordLag("edit", now - wall, now);
   }
@@ -308,24 +308,26 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
       setStatus("offline");
       return false;
     }
-    const [unsized, events, since] = await Promise.all([
+    const [unsized, events, since, roomGeneration] = await Promise.all([
       db.entities.where("dirty").equals(1).limit(ENTITY_BATCH).toArray(),
       db.events.where("synced").equals(0).limit(EVENT_BATCH).toArray(),
       getMeta<number>("cursor").then((c) => c ?? 0),
+      getMeta<string>("generation"),
     ]);
     const dirty = withinBytes(unsized, PUSH_BYTES);
     updateSyncDebugRequest(trace, { readMs: debugNow() - phaseStart, pushed: dirty.length, events: events.length, since, phase: 'Encode request' });
     if (status !== "synced" || dirty.length || events.length) setStatus("syncing");
     phaseStart = debugNow();
     const request = {
-      since, changes: dirty.map(e => ({ ...e, dirty: undefined })),
+      since, ...(roomGeneration ? { generation: roomGeneration } : {}),
+      changes: dirty.map(e => ({ ...e, dirty: undefined })),
       events: events.map(e => ({ ...e, synced: undefined })),
     };
     const payload = JSON.stringify(request);
     updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: payload.length, phase: 'Round trip' });
 
     record(requestTimes);
-    let body: { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean; head?: number } | undefined;
+    let body: SyncReply | undefined;
     // On start or wake the socket is usually a moment from open; a sync over it costs no function call.
     await socket?.ready(SOCKET_WAIT_MS);
     if (stoppedSince(gen)) return false;
@@ -371,7 +373,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
         return false;
       }
       const fetchStart = phaseStart;
-      body = (await res.json()) as { changes: Omit<Entity, "dirty">[]; cursor: number; more: boolean; head?: number };
+      body = (await res.json()) as SyncReply;
       recordNetworkTiming(trace, fetchStart);
     }
     const reply = body;
@@ -380,17 +382,27 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     let applied: typeof reply.changes = [];
     let cursor = reply.cursor;
     let farBehind = false;
+    // The room was restored, rolled back or recreated since our cursor: its numbers start again.
+    const reset = !!reply.reset || (!!roomGeneration && !!reply.generation && reply.generation !== roomGeneration);
     await db.transaction("rw", db.entities, db.events, db.meta, async () => {
       // Clear dirty only if the row was not rewritten while the request was in flight.
       const current = await db.entities.bulkGet(dirty.map((e) => e.id));
       const acked = dirty.filter((sent, i) => current[i]?.hlc === sent.hlc);
       if (acked.length) await db.entities.bulkUpdate(acked.map((e) => ({ key: e.id, changes: { dirty: 0 as const } })));
       if (events.length) await db.events.bulkUpdate(events.map((e) => ({ key: e.id, changes: { synced: 1 as const } })));
-      applied = await putNewer(reply.changes);
-      // Rows the room sent while this request was out may have moved the cursor past this reply's.
-      // Both only ever cover everything up to themselves, so the larger is the one to keep.
-      cursor = Math.max((await getMeta<number>("cursor")) ?? 0, reply.cursor);
+      applied = await putNewer(reply.changes, new Map(dirty.map((e) => [e.id, e.hlc])));
+      if (reset) {
+        // A cursor from the old room means nothing in this one: take the reply's, and drop any
+        // snapshot that was counting in the old numbers.
+        cursor = reply.cursor;
+        await db.meta.delete("snapshot");
+      } else {
+        // Rows the room sent while this request was out may have moved the cursor past this reply's.
+        // Both only ever cover everything up to themselves, so the larger is the one to keep.
+        cursor = Math.max((await getMeta<number>("cursor")) ?? 0, reply.cursor);
+      }
       await db.meta.put({ key: "cursor", value: cursor });
+      if (reply.generation) await db.meta.put({ key: "generation", value: reply.generation });
       // Far behind (a long time away): the rest comes from a snapshot, not page by page.
       farBehind = (reply.head ?? 0) - cursor > SNAPSHOT_GAP && !(await db.meta.get("snapshot"));
       if (farBehind) await db.meta.put({ key: "snapshot", value: { after: cursor, fresh: false } satisfies SnapshotProgress });
@@ -401,13 +413,14 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     updateSyncDebugRequest(trace, { applyMs: debugNow() - phaseStart, applied: applied.length, pushedContent: sentContent.length, sendAgeMs: sentWalls.length ? Date.now() - Math.min(...sentWalls) : undefined, phase: 'Done' });
     recordRemoteApplied(trace, applied);
     // This device's oldest edit in the push until the room had it.
-    if (sentWalls.length && sentContent.some(e => e.hlc.endsWith(`-${deviceId()}`))) recordLag("save", Date.now() - Math.min(...sentWalls));
+    if (sentWalls.length && sentContent.some(e => hlcDevice(e.hlc) === deviceId())) recordLag("save", Date.now() - Math.min(...sentWalls));
     recordEditLags(applied);
     if (applied.length) activeAt = Date.now();
     if (applied.some(e => e.kind === "stroke" || e.kind === "textbox" || e.kind === "section")) emitRemoteActivity(applied);
     completed = true;
     setStatus("synced");
-    return farBehind || reply.more || unsized.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
+    if (reset) recordSyncDebug("trigger", "Room restored or recreated: pulling it again from the start", { cursor });
+    return reset || farBehind || reply.more || unsized.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
   } catch (error) {
     updateSyncDebugRequest(trace, { phase: `Error during ${trace?.phase ?? 'sync'} (${error instanceof Error ? error.name : 'unknown'})` });
     throw error;
@@ -417,14 +430,16 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
   }
 }
 
-/** Stores the rows newer than this device's copies; returns them. Inside the caller's transaction. */
-async function putNewer(changes: Omit<Entity, "dirty">[]) {
+/** Stores the rows newer than this device's copies; returns them. Inside the caller's transaction.
+ *  `sent`: what this round pushed (id → hlc). A row coming back with the very stamp we sent is the
+ *  room keeping another write that had the same stamp, and its copy wins. */
+async function putNewer(changes: Omit<Entity, "dirty">[], sent?: Map<string, string>) {
   if (!changes.length) return [];
   const locals = await db.entities.bulkGet(changes.map((r) => r.id));
   const newer = changes.filter((remote, i) => {
     hlcObserve(remote.hlc);
     const local = locals[i];
-    return !local || remote.hlc > local.hlc;
+    return !local || hlcSupersedes(remote.hlc, local.hlc) || (local.hlc === remote.hlc && sent?.get(remote.id) === remote.hlc);
   });
   if (newer.length) await db.entities.bulkPut(newer.map((r) => ({ ...r, dirty: 0 as const })));
   return newer;
@@ -488,7 +503,7 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
     return true;
   }
   if (!res.ok) { setStatus("error"); return false; }
-  let reply: { upto: number; after: number; done: boolean; changes: Omit<Entity, "dirty">[] };
+  let reply: { upto: number; after: number; done: boolean; generation?: string; changes: Omit<Entity, "dirty">[] };
   try {
     reply = await res.json();
   } catch {
@@ -497,7 +512,19 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
     return false;
   }
   let applied: Omit<Entity, "dirty">[] = [];
+  let restarted = false;
   await db.transaction("rw", db.entities, db.meta, async () => {
+    // The room changed generation mid-snapshot: its positions mean nothing now. Start again from 0,
+    // keeping deleted ink (this device has rows that may since have gone).
+    const known = await getMeta<string>("generation");
+    if (reply.generation && known && reply.generation !== known) {
+      await db.meta.put({ key: "generation", value: reply.generation });
+      await db.meta.put({ key: "cursor", value: 0 });
+      await db.meta.put({ key: "snapshot", value: { after: 0, fresh: false } satisfies SnapshotProgress });
+      restarted = true;
+      return;
+    }
+    if (reply.generation) await db.meta.put({ key: "generation", value: reply.generation });
     applied = await putNewer(reply.changes);
     if (reply.done) {
       await db.meta.delete("snapshot");
@@ -506,6 +533,7 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
       await db.meta.put({ key: "snapshot", value: { after: reply.after, upto: reply.upto, fresh: progress.fresh } satisfies SnapshotProgress });
     }
   });
+  if (restarted) { recordSyncDebug("trigger", "Room restored mid-snapshot: starting it again", {}); return true; }
   recordSyncDebug("request", "Snapshot reply applied", { after: reply.after, upto: reply.upto, done: reply.done, rows: reply.changes.length, applied: applied.length, durationMs: debugNow() - began });
   if (applied.length) activeAt = Date.now();
   return true;
@@ -519,6 +547,9 @@ export async function applyRows(msg: RowsMessage) {
   let gap = false;
   try {
     await db.transaction("rw", db.entities, db.meta, async () => {
+      // Rows from another generation of the room: our cursor can't place them, so a sync reconciles.
+      const known = await getMeta<string>("generation");
+      if (msg.generation && known && msg.generation !== known) { gap = true; return; }
       const cursor = (await getMeta<number>("cursor")) ?? 0;
       if (msg.to <= cursor) return;
       if (msg.from > cursor) { gap = true; return; }
@@ -526,7 +557,7 @@ export async function applyRows(msg: RowsMessage) {
       applied = msg.changes.filter((remote, i) => {
         hlcObserve(remote.hlc);
         const local = locals[i];
-        return !local || remote.hlc > local.hlc;
+        return !local || hlcSupersedes(remote.hlc, local.hlc);
       });
       if (applied.length) await db.entities.bulkPut(applied.map(r => ({ ...r, dirty: 0 as const })));
       await db.meta.put({ key: "cursor", value: msg.to });

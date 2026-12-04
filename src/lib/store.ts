@@ -1,6 +1,6 @@
 import Dexie from "dexie";
 import { nanoid } from "nanoid";
-import { db, deviceId } from "./db";
+import { db, deviceId, writerId } from "./db";
 import { hlcNow, hlcObserve, hlcWall } from "./hlc";
 import type { SectionChange } from "./roundtrip";
 import { requestEditSync, requestSync } from "./sync";
@@ -29,7 +29,7 @@ export const PRESENCE_SYNC_MS = 250;
 
 export async function putEntities<E extends Entity>(entities: E[]): Promise<E[]> {
   if (!entities.length) return [];
-  const device = deviceId();
+  const device = writerId();
   // A rewrite must sort after the version it replaces, even if this device's clock went back
   // since that version was stamped (the server ignores writes with an older hlc).
   for (const e of entities) if (e.hlc) hlcObserve(e.hlc);

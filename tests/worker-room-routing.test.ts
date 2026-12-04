@@ -9,7 +9,7 @@ import { testRoom, type TestRoom } from "./helpers/room";
 // The production room and front door (worker/src/room.ts) as tests/helpers/room.ts runs them (PS-078):
 // the PDF sweep after a notebook is deleted, the socket protocol, and the Worker's own routes.
 
-const notebook = (id: string, deleted: 0 | 1, hlc: string): WireEntity => ({ id, kind: "notebook", notebookId: id, parentId: "", data: {}, hlc, deleted });
+const notebook = (id: string, deleted: 0 | 1, hlc: string): WireEntity => ({ id, kind: "notebook", notebookId: id, parentId: "", data: {}, hlc: `1700000000000-${hlc.padStart(4, "0")}-dev`, deleted });
 
 /** A finished PDF for `notebookId`, uploaded through the real routes. */
 async function storedPdf(t: TestRoom, notebookId: string) {

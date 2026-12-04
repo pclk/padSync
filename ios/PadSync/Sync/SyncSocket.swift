@@ -5,6 +5,8 @@ struct RoomRows: Sendable {
     var from: Int64
     var to: Int64
     var changes: [Entity]
+    /// The room's generation these seqs belong to (worker/src/core.ts Broadcast).
+    var generation: String? = nil
 }
 
 /// The socket under the sync socket: URLSession's, a fake in tests.
@@ -159,7 +161,7 @@ final class SyncSocket {
         if kind == "rows" {
             guard let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
                   let changes = msg["changes"] as? [[String: Any]] else { return }
-            onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:))))
+            onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:)), generation: msg["generation"] as? String))
         } else if kind == "config", let config = msg["config"], let body = try? JSONSerialization.data(withJSONObject: config) {
             onConfig(body)
         } else if kind == "dialogue" {
