@@ -173,21 +173,50 @@ function renderMathIn(root: ParentNode) {
 // ---------------------------------------------------------------------------------------------
 // Rendering
 
+/** Pages kept rendered: a long course notebook's pages, and its neighbours', fit. */
+export const MAX_HTML_CACHE_ENTRIES = 350;
+/** And at most this many characters of input and output together, however big the pages. */
+export const MAX_HTML_CACHE_CHARS = 12_000_000;
 const rendered = new Map<string, string>();
+let renderedChars = 0;
+export const htmlCacheStats = { hits: 0, misses: 0 };
 
-/** The section's page HTML ready for innerHTML: sanitised again, maths rendered. Cached by content. */
+/**
+ * The section's page HTML ready for innerHTML: sanitised again, maths rendered. Cached by content,
+ * forgetting the least recently used page when full (never all of them at once, which made the
+ * 201st page of a long notebook re-render every page scrolled back to).
+ */
 export function renderHtmlBody(body: string): string {
   const hit = rendered.get(body);
-  if (hit !== undefined) return hit;
+  if (hit !== undefined) {
+    htmlCacheStats.hits++;
+    // Most recently used last.
+    rendered.delete(body);
+    rendered.set(body, hit);
+    return hit;
+  }
+  htmlCacheStats.misses++;
   const tpl = document.createElement("template");
   tpl.innerHTML = sanitizeHtml(body);
   renderMathIn(tpl.content);
   const div = document.createElement("div");
   div.append(tpl.content);
   const out = div.innerHTML;
-  if (rendered.size > 200) rendered.clear();
   rendered.set(body, out);
+  renderedChars += body.length + out.length;
+  while (rendered.size > MAX_HTML_CACHE_ENTRIES || (renderedChars > MAX_HTML_CACHE_CHARS && rendered.size > 1)) {
+    const [oldest, html] = rendered.entries().next().value!;
+    rendered.delete(oldest);
+    renderedChars -= oldest.length + html.length;
+  }
   return out;
+}
+
+/** Forgets every rendered page (tests). */
+export function clearHtmlCache() {
+  rendered.clear();
+  renderedChars = 0;
+  htmlCacheStats.hits = htmlCacheStats.misses = 0;
 }
 
 /** Plain text of a section's page, for the AI (maths keeps its LaTeX). */

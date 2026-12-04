@@ -57,8 +57,9 @@ export async function addRenders(inputs: SectionInput[], sections: SectionEntity
   let used = 0;
   for (const input of inputs) {
     const el = sectionEl(input.id);
-    const sec = sections.find((s) => s.id === input.id);
-    if (!picked.has(input.id) || !el || !sec) {
+    const index = sections.findIndex((s) => s.id === input.id);
+    const sec = sections[index];
+    if (!picked.has(input.id) || !sec) {
       out.push(input);
       continue;
     }
@@ -71,10 +72,11 @@ export async function addRenders(inputs: SectionInput[], sections: SectionEntity
     // The render honours the toggles too: excluded notes or images must not leak through pixels.
     const slice = o.view?.slices.find((v) => v.sectionId === input.id);
     const omit = { notes: !o.notes, images: !o.images };
-    const render = await (slice
+    const draw = (el: HTMLElement) => (slice
       ? cropSection(sec, el, { minX: o.view!.x0, maxX: o.view!.x1, minY: slice.y0, maxY: slice.y1 }, 2, omit, 0)
-      : sectionPng(sec, el, scale, omit).then(toRaster)
-    ).catch(() => null);
+      : sectionPng(sec, el, scale, omit).then(toRaster));
+    // A page the editor hasn't mounted (it mounts only those near the screen) is drawn off screen.
+    const render = await (el ? draw(el) : import("@/components/PrintNotebook").then((m) => m.withOffscreenSection(sec, index, draw))).catch(() => null);
     used += render?.base64.length ?? 0;
     out.push({ ...input, render, renderNote: render ? undefined : "could not render" });
   }

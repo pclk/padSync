@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
-import type { DragEvent, ReactNode } from "react";
+import { useSyncExternalStore, type DragEvent, type ReactNode } from "react";
+import { isGuest } from "@/lib/guest";
 import { folderOf, sortFolders } from "@/lib/library";
 import { courseSources } from "@/lib/sources";
 import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
@@ -9,6 +10,8 @@ import type { FolderEntity, NotebookEntity, SourceEntity } from "@/lib/types";
 import { Icon, Logo } from "./Icons";
 import { SyncBadge } from "./SyncBadge";
 import { CardsLink } from "./cards/CardsLink";
+
+const noSubscribe = () => () => {};
 
 // The library's sidebar and course banner (Library.tsx). The sidebar is where you go: all
 // notebooks, the cards, each course and folder (each also a drop target), the Books shelf with the
@@ -53,6 +56,7 @@ export function LibrarySidebar({ folders, path, notebookCount, books, shelf, onI
   onNewCourse: () => void;
   onNewFolder: () => void;
 }) {
+  const guest = useSyncExternalStore(noSubscribe, isGuest, () => false);
   const byId = new Map(folders.map((f) => [f.id, f]));
   const current = shelf ? BOOKS : path.at(-1)?.id ?? "";
   // The books being read, last opened first, so the one you're in is a tap away.
@@ -141,7 +145,8 @@ export function LibrarySidebar({ folders, path, notebookCount, books, shelf, onI
         </SidebarGroup>
       )}
 
-      <div className="mt-auto border-t border-slate-100 pt-3">
+      {/* In guest mode its banner sits in the bottom-left corner: Settings stays clear above it. */}
+      <div className={`mt-auto border-t border-slate-100 pt-3${guest ? " pb-12" : ""}`}>
         <Link href="/settings" className={rowClass(false, false)}><Icon name="settings" className="shrink-0" />Settings</Link>
       </div>
     </nav>

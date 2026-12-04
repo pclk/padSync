@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cssRules, htmlText, isHtmlFile, MAX_HTML_SECTION_BYTES, parseHtmlPage, renderHtmlBody, sanitizeHtml, scopeCss } from "@/lib/html-page";
+import { clearHtmlCache, cssRules, htmlCacheStats, htmlText, isHtmlFile, MAX_HTML_CACHE_CHARS, MAX_HTML_CACHE_ENTRIES, MAX_HTML_SECTION_BYTES, parseHtmlPage, renderHtmlBody, sanitizeHtml, scopeCss } from "@/lib/html-page";
 import { besidePage } from "@/lib/page-images";
 
 // padSync HTML pages (src/lib/html-page.ts): splitting a page into concept sections, sanitising,
@@ -155,5 +155,55 @@ describe("pages too large to sync as one section (PS-038)", () => {
 
   it("refuses a single block too large to sync, before anything is stored", () => {
     expect(() => parseHtmlPage(`<body><p>${"漢".repeat(1_000_000)}</p></body>`)).toThrow(/too large to sync/);
+  });
+});
+
+describe("the rendered-page cache (PS-101)", () => {
+  const body = (i: number, pad = "") => `<section data-concept="c${i}"><h2>Page ${i}</h2><p>Let <span data-math>x_{${i}} \\in A</span>.</p>${pad}</section>`;
+
+  it("keeps the last pages of a 250-page notebook when scrolling back", () => {
+    clearHtmlCache();
+    for (let i = 0; i < 250; i++) renderHtmlBody(body(i));
+    expect(htmlCacheStats.misses).toBe(250);
+    for (let i = 249; i >= 200; i--) renderHtmlBody(body(i));
+    expect(htmlCacheStats).toEqual({ hits: 50, misses: 250 });
+  });
+
+  it("forgets the least recently used page one at a time, keeping pages in use", () => {
+    clearHtmlCache();
+    for (let i = 0; i < MAX_HTML_CACHE_ENTRIES; i++) {
+      renderHtmlBody(body(i));
+      renderHtmlBody(body(0)); // page 0 stays in use
+    }
+    renderHtmlBody(body(MAX_HTML_CACHE_ENTRIES)); // full: one page goes
+    const misses = htmlCacheStats.misses;
+    renderHtmlBody(body(0));
+    renderHtmlBody(body(2));
+    expect(htmlCacheStats.misses).toBe(misses); // the hot page and a recent one are kept
+    renderHtmlBody(body(1)); // the oldest, gone
+    expect(htmlCacheStats.misses).toBe(misses + 1);
+  });
+
+  it("bounds the characters kept however big the pages", () => {
+    clearHtmlCache();
+    const big = "<p>" + "a".repeat(1_000_000) + "</p>";
+    for (let i = 0; i < 20; i++) renderHtmlBody(body(i, big));
+    const misses = htmlCacheStats.misses;
+    // About 2 MB per page (input and output): only the newest few fit under the cap.
+    const kept = Math.floor(MAX_HTML_CACHE_CHARS / 2_000_100);
+    for (let i = 19; i > 19 - kept; i--) renderHtmlBody(body(i, big));
+    expect(htmlCacheStats.misses).toBe(misses);
+    renderHtmlBody(body(0, big));
+    expect(htmlCacheStats.misses).toBe(misses + 1);
+  });
+
+  it("returns the same HTML from the cache as a first render", () => {
+    clearHtmlCache();
+    const first = Array.from({ length: 5 }, (_, i) => renderHtmlBody(body(i)));
+    clearHtmlCache();
+    for (let i = 4; i >= 0; i--) expect(renderHtmlBody(body(i))).toBe(first[i]);
+    for (let i = 0; i < 5; i++) expect(renderHtmlBody(body(i))).toBe(first[i]);
+    expect(first[0]).toContain('data-concept="c0"');
+    expect(first[0]).toContain('class="katex"');
   });
 });

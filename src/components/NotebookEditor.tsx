@@ -25,9 +25,11 @@ import { packPages, questionColumn, runOf, type ColumnItem, type PackPage } from
 import { readPosition, writePosition } from "@/lib/position";
 import { registerDebugProbe } from "@/lib/sync-debug";
 import { renderFlag } from "@/lib/render-flags";
+import { initialNear, mountedSections, WINDOW_MARGIN_PX } from "@/lib/section-window";
 import { RAIL_INSET, SIDEBAR_W, TOOLBAR_H, columnLayout, fitZoom, gutterFor, overlayInsets, pinchPlacement, toolbarVariant, verticalPadding, type PinchPlacement, type PinchStart } from "@/lib/notebook-viewport";
 import { PAGE_WIDTH, type NotebookData, type NotebookEntity, type PresenceData, type PresenceEntity, type SectionEntity } from "@/lib/types";
 import { SectionView } from "./SectionView";
+import { SectionSlot } from "./SectionSlot";
 import { SidePanel } from "./SidePanel";
 import { Toolbar } from "./Toolbar";
 import { GestureRecognizer, actionLabel, type GestureAction, type GestureAt, type GestureKind, type TouchPoint } from "@/lib/touch-gestures";
@@ -205,6 +207,48 @@ function Editor({ notebookId, navigate, undoMove }: {
   useEffect(() => onActivity((e) => {
     if (e.notebookId === notebookId && e.erased?.length) controller.dropRemote(e.erased);
   }), [controller, notebookId]);
+  // Long notebooks mount only the sections near the screen (PS-107, src/lib/section-window.ts):
+  // `els` holds every section's slot, for where it is; `sectionEls` the mounted sections, for
+  // what's on them (copying an image, the lasso circle).
+  const sectionEls = useRef(new Map<string, HTMLElement>());
+  // Each slot's last measured height, in notebook units (written by SectionSlot, never rendered from).
+  const [slotHeights] = useState(() => new Map<string, number>());
+  const [near, setNear] = useState<ReadonlySet<string> | null>(null);
+  const nearRef = useRef(new Set<string>());
+  const editingTextRef = useRef(editingText);
+  useLayoutEffect(() => { editingTextRef.current = editingText; }, [editingText]);
+  const windowObserver = useRef<IntersectionObserver | null>(null);
+  const observeSlots = useCallback((): IntersectionObserver | null => {
+    if (windowObserver.current || typeof IntersectionObserver === "undefined") return windowObserver.current;
+    windowObserver.current = new IntersectionObserver((entries) => {
+      const next = nearRef.current;
+      // Never unmount a page mid-stroke or mid-typing: it would drop the stroke or the text box.
+      const hold = controller.isDrawing() || editingTextRef.current !== null;
+      let changed = false;
+      for (const e of entries) {
+        const sid = (e.target as HTMLElement).dataset.sectionSlot;
+        if (!sid) continue;
+        if (e.isIntersecting && !next.has(sid)) { next.add(sid); changed = true; }
+        else if (!e.isIntersecting && next.has(sid) && !hold) { next.delete(sid); changed = true; }
+      }
+      if (changed) setNear(new Set(next));
+      else setNear((was) => was ?? new Set(next));
+    }, { rootMargin: `${WINDOW_MARGIN_PX}px 0px` });
+    return windowObserver.current;
+  }, [controller]);
+  useEffect(() => () => { windowObserver.current?.disconnect(); windowObserver.current = null; }, []);
+  const registerSlot = useCallback((sid: string, el: HTMLElement | null) => {
+    const prev = els.current.get(sid);
+    if (prev && prev !== el) observeSlots()?.unobserve(prev);
+    if (el) {
+      els.current.set(sid, el);
+      observeSlots()?.observe(el);
+    } else {
+      els.current.delete(sid);
+      nearRef.current.delete(sid);
+    }
+  }, [observeSlots]);
+
   const sidebarW = variant === "sidebar" ? (sidebarOpen ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed) : 0;
   const layout = useLayoutMode(sidebarW);
   const panelWidth = isIpad ? 360 : layout.width;
@@ -247,6 +291,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         selected: controller.selection?.ids.size ?? 0,
         liveCopies: controller.remoteIds().join(",") || "none",
         sections: els.current.size,
+        mounted: sectionEls.current.size,
         undo: controller.undo.canUndo,
         scrollY: Math.round(window.scrollY),
         scrollX: Math.round(window.scrollX),
@@ -804,7 +849,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       else if (a === "copyImage") {
         const box = sel.area ?? sel.bounds;
         const section = sections?.find((x) => x.id === sel.sectionId);
-        const el = els.current.get(sel.sectionId);
+        const el = sectionEls.current.get(sel.sectionId);
         if (!box || !section || !el) return;
         const png = cropPng(section, el, box);
         // Safari wants the clipboard item made inside the click, holding a promise.
@@ -889,6 +934,8 @@ function Editor({ notebookId, navigate, undoMove }: {
   // scroll-to-top of a fresh mount never overwrites the saved place.
   const [savedPosition] = useState(() => readPosition(notebookId));
   const restored = useRef(false);
+  /** Ends pinning the saved place on open: following the iPad moves the page on purpose. */
+  const stopRestore = useRef<(() => void) | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savePosition = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -1041,6 +1088,7 @@ function Editor({ notebookId, navigate, undoMove }: {
     if (!el) return;
     const delta = el.getBoundingClientRect().top + data.offsetY * controller.zoom - TOOLBAR_H;
     if (Math.abs(delta) < 4) return;
+    stopRestore.current?.();
     window.scrollBy({ top: delta, behavior });
   }, [controller]);
   useEffect(() => {
@@ -1081,7 +1129,9 @@ function Editor({ notebookId, navigate, undoMove }: {
         return el ? el.getBoundingClientRect().top + window.scrollY + s.offsetY * controller.zoom - TOOLBAR_H : null;
       },
       scrollTo: (y) => {
-        if (Math.abs(y - window.scrollY) >= 1) window.scrollTo({ left: window.scrollX, top: y, behavior: "instant" });
+        if (Math.abs(y - window.scrollY) < 1) return;
+        stopRestore.current?.();
+        window.scrollTo({ left: window.scrollX, top: y, behavior: "instant" });
       },
       paused: () => !followRef.current || controller.isDrawing() || performance.now() - lastInput.current < followIdleMs(),
     });
@@ -1156,10 +1206,14 @@ function Editor({ notebookId, navigate, undoMove }: {
       restored.current = true;
       cleanup();
     };
+    // Sections mounting as the page moves (long notebooks mount only those near the screen) resize
+    // the column too: a follow must not be pulled back to the saved place.
+    stopRestore.current = stop;
     const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
     const timer = setTimeout(stop, 1500);
     inputs.forEach((t) => window.addEventListener(t, stop, { passive: true, capture: true }));
     function cleanup() {
+      stopRestore.current = null;
       ro.disconnect();
       clearTimeout(timer);
       inputs.forEach((t) => window.removeEventListener(t, stop, { capture: true }));
@@ -1217,10 +1271,10 @@ function Editor({ notebookId, navigate, undoMove }: {
     setExpanded(next);
   };
 
-  const sectionEl = useCallback((sid: string) => els.current.get(sid), []);
+  const sectionEl = useCallback((sid: string) => sectionEls.current.get(sid), []);
   const registerEl = useCallback((sid: string, el: HTMLElement | null) => {
-    if (el) els.current.set(sid, el);
-    else els.current.delete(sid);
+    if (el) sectionEls.current.set(sid, el);
+    else sectionEls.current.delete(sid);
   }, []);
 
   const jump = (sid: string) => {
@@ -1244,6 +1298,14 @@ function Editor({ notebookId, navigate, undoMove }: {
   const ipadHere = !isIpad && follow && ipadNow?.notebookId === notebookId ? sections.find((s) => s.id === ipadNow.data.sectionId) : undefined;
   const panelCurrent = ipadHere ?? current;
   const showPanel = panelShown;
+  const order = sections.map((s) => s.id);
+  // A page never measured yet is guessed at the median of those that were (a course's pages are
+  // much alike), not its minimum: a guess too short makes the column grow under a follow.
+  const typicalHeight = median(slotHeights.values());
+  const mounted = mountedSections(order, near ?? initialNear(order, savedPosition?.sectionId), [
+    currentId, selection?.sectionId, cropping?.sectionId, panelCurrent?.id,
+    !isIpad && ipadNow?.notebookId === notebookId ? ipadNow.data.sectionId : null,
+  ]);
 
   return (
     <div className="editor min-h-screen bg-canvas" style={{ paddingTop: vpad.top, minWidth: column.contentWidth }} data-variant={variant}>
@@ -1299,8 +1361,17 @@ function Editor({ notebookId, navigate, undoMove }: {
             registerEl={it.type === "collapsed" ? (el) => void (el ? runEls.current.set(it.key, el) : runEls.current.delete(it.key)) : undefined}
           />
         ) : (
-          <SectionView
+          <SectionSlot
             key={it.section.id}
+            id={it.section.id}
+            mounted={mounted.has(it.section.id)}
+            scale={perSection ? zoom : 1}
+            estimate={Math.max(it.section.data.minHeight, typicalHeight)}
+            heights={slotHeights}
+            register={registerSlot}
+            topInset={TOOLBAR_H}
+          >
+          <SectionView
             section={it.section}
             index={it.index}
             controller={controller}
@@ -1319,6 +1390,7 @@ function Editor({ notebookId, navigate, undoMove }: {
             registerEl={registerEl}
             textMode={tool.kind === "text"}
           />
+          </SectionSlot>
         ))}
         <button
           className="mx-auto flex items-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 px-8 py-4 text-base font-medium text-slate-500 transition-colors hover:border-brand-300 hover:bg-white hover:text-brand-700"
@@ -1483,4 +1555,9 @@ function RunBar({ item, width, onToggle, registerEl }: { item: Exclude<ColumnIte
       </span>
     </button>
   );
+}
+
+function median(values: Iterable<number>): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? sorted[sorted.length >> 1] : 0;
 }

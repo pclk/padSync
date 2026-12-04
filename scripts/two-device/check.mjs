@@ -45,7 +45,8 @@ function book() {
 
 const { mac, ipad, close } = await devices();
 const tabs = () => mac.page.$$eval("[role=tab]", (els) => els.map((e) => e.textContent.trim().toLowerCase()));
-const ipadTo = (i) => ipad.page.evaluate((i) => document.querySelectorAll("[data-section-id]")[i].scrollIntoView(), i);
+// By slot: the editor mounts only the sections near the screen, but every section has a slot.
+const ipadTo = (i) => ipad.page.evaluate((i) => document.querySelectorAll("[data-section-slot]")[i].scrollIntoView(), i);
 try {
   const id = await importFile(mac.page, studyPage());
   await ipad.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });

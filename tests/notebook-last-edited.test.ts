@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
 import { hlcWall } from "@/lib/hlc";
 import { formatEdited, selectNotebooks } from "@/lib/library";
-import { addTextBox, createNotebook, lastEditedTimes, liveSections, newEntity, putEntities, setDeleted } from "@/lib/store";
+import { addTextBox, createNotebook, insertSectionAfter, lastEditedTimes, liveSections, newEntity, putEntities, sectionCountsByNotebook, setDeleted } from "@/lib/store";
 import type { Entity, NotebookEntity, PresenceData, StrokeData } from "@/lib/types";
 
 const live = vi.hoisted(() => ({ values: [] as unknown[], call: 0 }));
@@ -80,6 +80,45 @@ describe("notebook last-edited time", () => {
     const times = await lastEditedTimes();
     expect(times.has(id)).toBe(false);
     expect(times.get("legacy")).toBe(42);
+  });
+
+  it("skips a thousand newer card reviews and presence rows to find the last edit (PS-105)", async () => {
+    const id = await createNotebook("Reviewed");
+    const [section] = await liveSections(id);
+    vi.setSystemTime(T + 60_000);
+    await putEntities([stroke(id, section.id)]);
+    // Reviews and presence written later, as sync stores them: each with its own later stamp.
+    const later = Array.from({ length: 1000 }, (_, i) => ({
+      ...newEntity("cardstate", id, "", { card: `c${i}` } as never, `state-${i}`),
+      hlc: stamp(T + 120_000 + i), dirty: 0 as const,
+    }));
+    const presence = { ...newEntity<"presence", PresenceData>("presence", id, "", { device: "here", deviceKind: "desktop", sectionId: null, offsetY: 0, at: T }, "presence-x"), hlc: stamp(T + 999_999), dirty: 0 as const };
+    await db.entities.bulkPut([...later, presence]);
+    expect((await lastEditedTimes()).get(id)).toBe(T + 60_000);
+    // A newer write of any edit kind still wins over them.
+    const card = { ...newEntity("card", id, section.id, {} as never, "card-1"), hlc: stamp(T + 2_000_000), dirty: 0 as const };
+    await db.entities.bulkPut([card]);
+    expect((await lastEditedTimes()).get(id)).toBe(T + 2_000_000);
+  });
+
+  it("counts live pages per notebook from the index (PS-094)", async () => {
+    const a = await createNotebook("A");
+    const b = await createNotebook("B");
+    const [first] = await liveSections(a);
+    await insertSectionAfter(a, first, [first]);
+    await insertSectionAfter(a, first, await liveSections(a));
+    await setDeleted([first.id], true);
+    const fromRows = async () => {
+      const m = new Map<string, number>();
+      for (const s of await db.entities.where("kind").equals("section").filter((e) => !e.deleted).toArray()) m.set(s.notebookId, (m.get(s.notebookId) ?? 0) + 1);
+      return m;
+    };
+    const counts = await sectionCountsByNotebook();
+    expect(counts).toEqual(await fromRows());
+    expect(counts.get(a)).toBe(2);
+    expect(counts.get(b)).toBe(1);
+    await setDeleted([first.id], false);
+    expect((await sectionCountsByNotebook()).get(a)).toBe(3);
   });
 
   it("parses wall time from stamps", () => {

@@ -67,9 +67,9 @@ async function offscreen<T>(run: (root: Root, host: HTMLElement) => Promise<T>):
   }
 }
 
-/** Mounts one section, lets its pictures and fonts load, grows it to fit its notes, captures it,
- *  and unmounts it: only one section's DOM and pictures are alive at a time. */
-async function printOne(root: Root, host: HTMLElement, s: SectionEntity, index: number): Promise<PdfPage> {
+/** Mounts one section, lets its pictures and fonts load, grows it to fit its notes, hands it to
+ *  `withEl`, and unmounts it: only one section's DOM and pictures are alive at a time. */
+async function withPrinted<T>(root: Root, host: HTMLElement, s: SectionEntity, index: number, withEl: (el: HTMLElement) => Promise<T>): Promise<T> {
   const [strokes, texts, images] = await Promise.all([
     liveChildren<StrokeEntity>(s.id, "stroke"),
     liveChildren<TextBoxEntity>(s.id, "textbox"),
@@ -88,10 +88,18 @@ async function printOne(root: Root, host: HTMLElement, s: SectionEntity, index: 
     // A long note can run past the estimate: the paper covers it.
     const notes = textBoxBottom(el);
     if (notes + 48 > el.offsetHeight) el.style.minHeight = `${Math.ceil(notes + 48)}px`;
-    return await sectionPage(s, el);
+    return await withEl(el);
   } finally {
     flushSync(() => root.render(null));
   }
+}
+
+const printOne = (root: Root, host: HTMLElement, s: SectionEntity, index: number) => withPrinted(root, host, s, index, (el) => sectionPage(s, el));
+
+/** One section's page element, mounted off screen while `withEl` runs: for a section the editor
+ *  hasn't mounted (it windows long notebooks), such as a render for the chat's context. */
+export function withOffscreenSection<T>(s: SectionEntity, index: number, withEl: (el: HTMLElement) => Promise<T>): Promise<T> {
+  return offscreen((root, host) => withPrinted(root, host, s, index, withEl));
 }
 
 /** These sections as pages, rendered off screen one at a time, in order. */

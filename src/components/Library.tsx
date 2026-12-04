@@ -13,7 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { db, deviceId } from "@/lib/db";
 import {
-  createFolder, createNotebook, deleteFolders, lastEditedTimes, listFolders, listNotebooks, moveItems, putEntities, restoreFolders,
+  createFolder, createNotebook, deleteFolders, lastEditedTimes, listFolders, listNotebooks, moveItems, putEntities, restoreFolders, sectionCountsByNotebook,
   setDeleted as setEntitiesDeleted,
 } from "@/lib/store";
 import type { FolderEntity, NotebookEntity, PresenceEntity, SectionData } from "@/lib/types";
@@ -40,6 +40,10 @@ export const UNDO_MS = 6000;
 /** The open folder is kept for the tab, so coming back from a notebook lands in the same folder. */
 const FOLDER_KEY = "padsync.library.folder";
 const VIEW_KEY = "padsync.library.view";
+/** The sort is a lasting preference, like the view; the search lasts the tab, like the open folder. */
+const SORT_KEY = "padsync.library.sort";
+const QUERY_KEY = "padsync.library.query";
+const SORTS: readonly LibrarySort[] = ["recent", "newest", "oldest", "title"];
 const OPENED_KEY = "padsync.library.recentOpened";
 const DRAG_TYPE = "application/x-padsync-items";
 const LONG_PRESS_MS = 480;
@@ -91,8 +95,17 @@ export function continueNotebooks(
 
 export default function Library() {
   const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<LibrarySort>("recent");
+  // Kept across Settings and back (PS-109): the Library remounts on every return.
+  const [query, setQueryState] = useState(() => readStore(QUERY_KEY) ?? "");
+  const setQuery = (q: string) => {
+    setQueryState(q);
+    try { if (q) sessionStorage.setItem(QUERY_KEY, q); else sessionStorage.removeItem(QUERY_KEY); } catch {}
+  };
+  const [sort, setSortState] = useState<LibrarySort>(() => {
+    const saved = readLocal(SORT_KEY) as LibrarySort | null;
+    return saved && SORTS.includes(saved) ? saved : "recent";
+  });
+  const setSort = (s: LibrarySort) => { setSortState(s); try { localStorage.setItem(SORT_KEY, s); } catch {} };
   const [view, setViewState] = useState<View>(() => (readLocal(VIEW_KEY) === "list" ? "list" : "grid"));
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch {} };
   const [busy, setBusy] = useState(false);
@@ -202,12 +215,8 @@ export default function Library() {
   // Clears stored PDFs of notebooks deleted on any device, including before this fix shipped.
   useEffect(() => { void sweepStoredPdfs(); }, []);
   const notebooks = useLiveQuery(listNotebooks, []);
-  const counts = useLiveQuery(async () => {
-    const secs = await db.entities.where("kind").equals("section").filter((s) => !s.deleted).toArray();
-    const m = new Map<string, number>();
-    secs.forEach((s) => m.set(s.notebookId, (m.get(s.notebookId) ?? 0) + 1));
-    return m;
-  }, []);
+  // Page counts from the index alone, not every section's body.
+  const counts = useLiveQuery(sectionCountsByNotebook, []);
   const ipad = useLiveQuery(async () => {
     if (inNativeApp()) return undefined;
     const ps = (await db.entities.where("kind").equals("presence").toArray()) as PresenceEntity[];

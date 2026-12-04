@@ -251,27 +251,42 @@ export async function deleteFolder(folder: FolderEntity) {
   return deleteFolders([folder]);
 }
 
+/** The kinds whose changes count as editing a notebook: not presence, nor review states. */
+const EDIT_KIND_SET: Record<Exclude<EntityKind, "presence" | "cardstate">, true> = {
+  notebook: true, section: true, stroke: true, textbox: true, image: true, folder: true, card: true, source: true, study: true,
+};
+const EDIT_KINDS = Object.keys(EDIT_KIND_SET) as EntityKind[];
+
 /**
  * When each live notebook was last edited: the newest clock stamp among the notebook and every
  * section, stroke and text box in it (deletes and erases restamp the row, so they count too).
  * Remote rows keep the stamp of the device that wrote them, so a pull moves the time to when the
  * edit happened, not when it arrived. Presence and card reviews are skipped: scrolling or answering
- * a card is not editing. Reads one or two rows per notebook through [notebookId+hlc]; nothing
- * extra is written per stroke.
+ * a card is not editing. Reads only index keys, the newest per kind through [notebookId+kind+hlc];
+ * nothing extra is written per stroke.
  */
 export async function lastEditedTimes(): Promise<Map<string, number>> {
   const notebooks = await listNotebooks();
   const times = new Map<string, number>();
   await Promise.all(notebooks.map(async (nb) => {
-    const newest = await db.entities
-      .where("[notebookId+hlc]")
-      .between([nb.id, Dexie.minKey], [nb.id, Dexie.maxKey])
-      .reverse()
-      .filter((e) => e.kind !== "presence" && e.kind !== "cardstate")
-      .first();
-    times.set(nb.id, (newest && hlcWall(newest.hlc)) ?? nb.data.createdAt);
+    // The newest stamp of each kind, from index keys alone: a notebook reviewed a thousand times
+    // since it was last written in doesn't walk past those reviews.
+    const newest = await Promise.all(EDIT_KINDS.map(async (kind) => {
+      const keys = await db.entities.where("[notebookId+kind+hlc]").between([nb.id, kind, Dexie.minKey], [nb.id, kind, Dexie.maxKey]).reverse().limit(1).keys();
+      return (keys[0] as unknown as [string, string, string] | undefined)?.[2];
+    }));
+    const hlc = newest.filter((h): h is string => !!h).sort().at(-1);
+    times.set(nb.id, (hlc ? hlcWall(hlc) : undefined) ?? nb.data.createdAt);
   }));
   return times;
+}
+
+/** Live sections per notebook (the library's page counts), from index keys alone. */
+export async function sectionCountsByNotebook(): Promise<Map<string, number>> {
+  const keys = await db.entities.where("[kind+deleted+notebookId]").between(["section", 0, Dexie.minKey], ["section", 0, Dexie.maxKey]).keys();
+  const counts = new Map<string, number>();
+  for (const k of keys as unknown as [string, number, string][]) counts.set(k[2], (counts.get(k[2]) ?? 0) + 1);
+  return counts;
 }
 
 export function liveSections(notebookId: string) {

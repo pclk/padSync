@@ -109,7 +109,7 @@ export async function importFile(page, file) {
 
 /** The index of the first section showing below the top bar. */
 export const sectionOnScreen = (page) =>
-  page.evaluate(() => [...document.querySelectorAll("[data-section-id]")].findIndex((e) => e.getBoundingClientRect().bottom > 80));
+  page.evaluate(() => [...document.querySelectorAll("[data-section-slot]")].findIndex((e) => e.getBoundingClientRect().bottom > 80));
 
 async function syncConfigCall(method, body) {
   const res = await fetch(`${BASE}/api/sync-config`, {
