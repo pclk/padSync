@@ -101,7 +101,8 @@ interface Row extends Record<string, SqlValue> {
   seq: number;
 }
 
-const SCHEMA = [
+/** The sync tables; worker/src/schema.ts creates them (the v1 baseline). */
+export const SYNC_SCHEMA = [
   `create table if not exists entities (id text primary key, kind text not null, notebook_id text not null,
      parent_id text not null default '', data text not null, hlc text not null,
      deleted integer not null default 0, seq integer not null)`,
@@ -126,9 +127,8 @@ const toWire = (r: Row): WireEntity => ({
 });
 
 export class SyncStore {
-  constructor(private sql: Sql, private transaction: <T>(fn: () => T) => T) {
-    for (const s of SCHEMA) sql.exec(s);
-  }
+  /** The tables must exist: ensureRoomSchema (worker/src/schema.ts) creates them. */
+  constructor(private sql: Sql, private transaction: <T>(fn: () => T) => T) {}
 
   /** The newest seq handed out. */
   head(): number {

@@ -245,15 +245,17 @@ export const chat: Area = {
        agent_session text, forked_from text, created_at integer not null, updated_at integer not null,
        last_message_at integer, deleted_at integer, next_turn integer not null default 0)`,
     `create index if not exists chat_threads_list_idx on chat_threads(deleted_at, archived, last_message_at desc)`,
-    // Housekeeping, as Postgres ran it on cold starts: replay bytes only for the latest turn of a live thread.
-    `update jobs set chat_files = null where thread_id is not null and chat_files is not null and status not in ${ACTIVE_SQL} and
+  ],
+  // Replay bytes only for the latest turn of a live thread.
+  housekeeping(room: RoomContext) {
+    room.sql.exec(`update jobs set chat_files = null where thread_id is not null and chat_files is not null and status not in ${ACTIVE_SQL} and
        (not exists (select 1 from chat_threads t where t.id = jobs.thread_id and deleted_at is null)
-        or turn < (select max(turn) from jobs j where j.thread_id = jobs.thread_id))`,
-    `delete from chat_input_parts where not exists (
+        or turn < (select max(turn) from jobs j where j.thread_id = jobs.thread_id))`);
+    room.sql.exec(`delete from chat_input_parts where not exists (
        select 1 from jobs j join chat_threads t on t.id = j.thread_id
        where j.id = chat_input_parts.job_id and t.deleted_at is null
-         and j.turn = (select max(turn) from jobs where thread_id = j.thread_id))`,
-  ],
+         and j.turn = (select max(turn) from jobs where thread_id = j.thread_id))`);
+  },
   ops: {
     list(room: RoomContext, f: { notebookId?: string; q?: string; archived?: boolean }) {
       const q = f.q ?? "";

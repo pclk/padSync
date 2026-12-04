@@ -362,13 +362,17 @@ export const jobs: Area = {
     `create table if not exists chat_input_parts (job_id text not null, path text not null, part integer not null, data text not null, primary key (job_id, path, part))`,
     // A lead's sub-agents (bridge/harness.ts): one card each, sent by the bridge as it changes.
     `create table if not exists job_subtasks (job_id text not null, id text not null, data text not null, cancel integer not null default 0, updated_at integer not null, primary key (job_id, id))`,
-    `delete from job_subtasks where job_id not in (select id from jobs)`,
-    // Housekeeping, as Postgres ran it on cold starts: imports abandoned mid-upload (tab closed) for a
-    // day, and parts left by jobs that already finished.
-    `update jobs set status = 'cancelled', finished_at = unixepoch('now') * 1000, updated_at = unixepoch('now') * 1000, files = null
-     where status = 'uploading' and updated_at < (unixepoch('now') - 86400) * 1000`,
-    `delete from job_inputs where job_id not in (select id from jobs where status in ('uploading', 'queued', 'running'))`,
   ],
+  // Imports abandoned mid-upload (tab closed) for a day, and what finished or deleted jobs leave behind.
+  housekeeping(room: RoomContext) {
+    const now = room.now();
+    room.sql.exec("delete from job_subtasks where job_id not in (select id from jobs)");
+    room.sql.exec(
+      "update jobs set status = 'cancelled', finished_at = ?, updated_at = ?, files = null where status = 'uploading' and updated_at < ?",
+      now, now, now - 86_400_000,
+    );
+    room.sql.exec("delete from job_inputs where job_id not in (select id from jobs where status in ('uploading', 'queued', 'running'))");
+  },
   ops: {
     create(room: RoomContext, input: NewJob) {
       const id = randomId("job_", 9);

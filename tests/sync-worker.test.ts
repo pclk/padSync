@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { PULL_LIMIT, SNAPSHOT_BYTES, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
+import { PULL_LIMIT, SNAPSHOT_BYTES, SYNC_SCHEMA, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
 import { makeToken, offeredTicket, sessionHeader, tokenLogin } from "../worker/src/auth";
 import { createHmac } from "node:crypto";
 
@@ -18,6 +18,7 @@ function store() {
     db.exec("begin");
     try { const out = fn(); db.exec("commit"); return out; } catch (e) { db.exec("rollback"); throw e; }
   };
+  for (const s of SYNC_SCHEMA) sql.exec(s);
   return new SyncStore(sql, transaction);
 }
 

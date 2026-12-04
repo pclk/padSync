@@ -7,7 +7,8 @@ import { migrate } from "./migrate";
 import { tokens } from "./tokens";
 import type { Area } from "./types";
 
-// Every API area. Add yours here (one import, one entry); its schema runs when the room starts, its
+// Every API area. Add yours here (one import, one entry); its schema is part of the room's v1 baseline
+// (worker/src/schema.ts: later table changes are migrations there), its housekeeping runs every few hours, its
 // ops become callable with ctx.room(area, op, args), and its routes join the router.
 //
 // Conventions, so areas read alike:

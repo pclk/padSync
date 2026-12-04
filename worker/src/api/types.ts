@@ -72,8 +72,13 @@ export interface Route {
 
 export interface Area {
   name: string;
-  /** `create table if not exists …` and friends, run each time the room starts. Keep them idempotent. */
+  /**
+   * The area's tables and indexes as of schema v1 (`create … if not exists`, DDL only). Live rooms
+   * already have them: change a table with a new step in worker/src/schema.ts MIGRATIONS.
+   */
   schema?: string[];
+  /** Retention work (deletes, expiries), run every few hours by worker/src/schema.ts runHousekeeping. */
+  housekeeping?(room: RoomContext): void;
   ops?: Record<string, RoomOp>;
   routes?: Route[];
 }

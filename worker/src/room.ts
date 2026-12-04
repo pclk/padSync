@@ -1,0 +1,188 @@
+import { AREAS } from "./api/areas";
+import { sweepPdfs } from "./api/files";
+import { handleApi } from "./api/router";
+import type { Env, RoomContext } from "./api/types";
+import { offeredTicket, sessionHeader, tokenLogin } from "./auth";
+import { parseImport, parseSnapshot, parseSync, SyncStore, type Broadcast, type Sql, type SyncBody } from "./core";
+import { ensureRoomSchema, HOUSEKEEPING_INTERVAL_MS, lastHousekeeping, runHousekeeping } from "./schema";
+
+// The sync room and the Worker's front door without the Cloudflare runtime: worker/src/index.ts
+// wraps them in a Durable Object and a fetch handler, and tests/helpers/room.ts runs the very same
+// code on node:sqlite. See index.ts for the wire messages.
+
+const PRODUCTION_ORIGIN = "https://p.siew.dev";
+/** Hibernation tags: a device that syncs, or the Mac bridge waiting for jobs. */
+export const DEVICE = "device", BRIDGE = "bridge";
+/** A live ink frame carries a few dozen points; anything bigger is not one. */
+export const MAX_INK_FRAME = 64 * 1024;
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+/** A socket as the room sees it: it can be sent text. */
+export interface RoomSocket { send(text: string): void }
+
+export interface RoomDeps<S extends RoomSocket = RoomSocket> {
+  sql: Sql;
+  transaction<T>(fn: () => T): T;
+  env: Env;
+  now(): number;
+  waitUntil(p: Promise<unknown>): void;
+  /** Sends text to every socket with this tag except `except`; returns how many were sent to. */
+  send(tag: string, text: string, except?: S): number;
+  /** A socket's hibernation tags. */
+  tags(ws: S): string[];
+}
+
+export class RoomCore<S extends RoomSocket = RoomSocket> {
+  readonly store: SyncStore;
+  readonly api: RoomContext;
+  /** When housekeeping is next due (loaded from the room once, on the first request). */
+  private housekeepingDue: number | null = null;
+
+  constructor(private deps: RoomDeps<S>) {
+    // A woken room that is up to date reads one row here; nothing else runs at startup.
+    ensureRoomSchema(deps.sql, deps.transaction, undefined, deps.now());
+    this.store = new SyncStore(deps.sql, deps.transaction);
+    this.api = {
+      sql: deps.sql, transaction: deps.transaction, env: deps.env, now: deps.now,
+      sendDevices: f => deps.send(DEVICE, JSON.stringify(f)),
+      sendBridges: f => deps.send(BRIDGE, JSON.stringify(f)),
+    };
+  }
+
+  /** One API op (worker/src/api/areas.ts), called over RPC by the Worker's routes. */
+  async op(area: string, name: string, args?: unknown): Promise<unknown> {
+    const op = AREAS.find(a => a.name === area)?.ops?.[name];
+    if (!op) throw new Error(`no op ${area}.${name}`);
+    try { return await op(this.api, args); } finally { this.maybeHousekeep(); }
+  }
+
+  /** The room's HTTP paths (WebSocket upgrades are the runtime's, in index.ts). */
+  async fetch(req: Request): Promise<Response> {
+    try { return await this.route(req); } finally { this.maybeHousekeep(); }
+  }
+
+  private async route(req: Request): Promise<Response> {
+    const url = new URL(req.url);
+    const body = await req.json().catch(() => null);
+    switch (url.pathname) {
+      case "/sync": {
+        const parsed = parseSync(body);
+        if (!parsed.success) return json({ error: parsed.error.issues.slice(0, 5) }, 400);
+        const { result, broadcast } = this.store.sync(parsed.data);
+        this.broadcast(broadcast);
+        this.afterSync(parsed.data);
+        return json(result);
+      }
+      // A device starting empty, or far behind, catches up from this (worker/src/api/account.ts).
+      case "/snapshot": {
+        const parsed = parseSnapshot(body);
+        if (!parsed.success) return json({ error: parsed.error.issues.slice(0, 5) }, 400);
+        return new Response(this.store.snapshot(parsed.data), { headers: { "content-type": "application/json", "Cache-Control": "no-store" } });
+      }
+      case "/admin/import": {
+        const parsed = parseImport(body);
+        if (!parsed.success) return json({ error: parsed.error.issues.slice(0, 5) }, 400);
+        return json(this.store.importRows(parsed.data));
+      }
+      case "/admin/verify":
+        return json(await this.store.verify());
+      // Any area op, for scripts holding a server token (worker/scripts/migrate-from-neon.mjs).
+      case "/admin/op": {
+        const { area, op, args } = (body ?? {}) as { area?: string; op?: string; args?: unknown };
+        if (!area || !op) return json({ error: "area and op are required" }, 400);
+        try { return json(await this.op(area, op, args)); } catch (e) { return json({ error: (e as Error).message }, 400); }
+      }
+    }
+    return json({ error: "not found" }, 404);
+  }
+
+  webSocketMessage(ws: S, message: string | ArrayBuffer) {
+    if (typeof message !== "string" || this.deps.tags(ws).includes(BRIDGE)) return;
+    let msg: { t?: unknown; id?: unknown; body?: unknown };
+    try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
+    if (msg.t === "ink" || msg.t === "view" || msg.t === "dialogue" || msg.t === "cards") {
+      // A frame for every other device, as it came: live ink is only drawn, never stored.
+      if (message.length <= MAX_INK_FRAME) this.deps.send(DEVICE, message, ws);
+      return;
+    }
+    if (msg.t !== "sync") return;
+    const parsed = parseSync(msg.body);
+    if (!parsed.success) return ws.send(JSON.stringify({ t: "sync", id: msg.id, status: 400, error: parsed.error.issues.slice(0, 5) }));
+    const { result, broadcast } = this.store.sync(parsed.data);
+    // The reply goes first: the pusher must see its own cursor move before anything after it.
+    // `now` lets each device line its clock up with the room's, to time live frames between devices.
+    ws.send(JSON.stringify({ t: "sync", id: msg.id, ...result, now: this.deps.now() }));
+    this.broadcast(broadcast, ws);
+    this.afterSync(parsed.data);
+    this.maybeHousekeep();
+  }
+
+  /** A notebook tombstone frees its stored PDF; the sweep removes it after the reply. */
+  private afterSync(body: SyncBody) {
+    const bucket = this.deps.env.FILES;
+    if (!bucket || !body.changes.some(c => c.kind === "notebook" && c.deleted === 1)) return;
+    this.deps.waitUntil(sweepPdfs(bucket, (op, args) => this.op("files", op, args) as never).catch(e => console.warn("PDF sweep failed", e)));
+  }
+
+  private broadcast(b: Broadcast | null, except?: S) {
+    if (b) this.deps.send(DEVICE, JSON.stringify({ t: "rows", ...b }), except);
+  }
+
+  /** Retention work after a request when it's due, never at startup (worker/src/schema.ts). */
+  private maybeHousekeep() {
+    const now = this.deps.now();
+    this.housekeepingDue ??= lastHousekeeping(this.deps.sql) + HOUSEKEEPING_INTERVAL_MS;
+    if (now < this.housekeepingDue) return;
+    this.housekeepingDue = now + HOUSEKEEPING_INTERVAL_MS;
+    this.deps.waitUntil(Promise.resolve().then(() => runHousekeeping(this.api)).catch(e => console.warn("housekeeping failed", e)));
+  }
+}
+
+function allowedOrigin(env: Env, origin: string | null) {
+  // Native clients send no Origin. A page on any other site must not ride the user's ticket.
+  if (!origin) return true;
+  return [PRODUCTION_ORIGIN, ...(env.ALLOWED_ORIGINS ?? "").split(",").map(s => s.trim()).filter(Boolean)].includes(origin);
+}
+
+/** The Worker's fetch handler: health, the API, the static frontend, and the sync room's own paths. */
+export async function handleWorkerRequest(req: Request, env: Env, exec: ExecutionContext): Promise<Response> {
+  const url = new URL(req.url);
+  if (url.pathname === "/health") return json({ ok: true });
+  // The app's API (worker/src/api), and the static frontend for everything else that isn't sync.
+  if (url.pathname.startsWith("/api/")) return handleApi(req, env, exec);
+  // AI import (and the prompt page before it) was removed; old links land in the library.
+  if (url.pathname === "/import" || url.pathname === "/prompt") return Response.redirect(new URL("/", url).href, 307);
+  const syncPaths = ["/ws", "/bridge", "/admin/import", "/admin/verify", "/admin/op", "/admin/object"];
+  if (env.ASSETS && !syncPaths.includes(url.pathname)) return env.ASSETS.fetch(req);
+  if (!allowedOrigin(env, req.headers.get("origin"))) return json({ error: "origin not allowed" }, 403);
+
+  const allowed = env.ALLOWED_GITHUB_LOGIN ?? "pclk";
+  const upgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
+  const ticket = offeredTicket(req.headers.get("sec-websocket-protocol"));
+  const login = upgrade
+    ? await tokenLogin(ticket, url.pathname === "/bridge" ? "bridge" : "ticket", env.SYNC_SECRET, allowed)
+    : await tokenLogin(sessionHeader(req.headers.get("authorization")), "session", env.SYNC_SECRET, allowed);
+  if (!login) return json({ error: "unauthorized" }, 401);
+
+  const route = `${req.method} ${url.pathname}`;
+  // One R2 object, for migration scripts holding a server token (worker/scripts/migrate-pdfs.mjs).
+  if (url.pathname === "/admin/object" && env.FILES && !upgrade) {
+    const key = url.searchParams.get("key");
+    if (!key?.startsWith("pdfs/")) return json({ error: "key must be under pdfs/" }, 400);
+    if (req.method === "PUT") {
+      const put = await env.FILES.put(key, req.body, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { sha256: req.headers.get("x-sha256") ?? "" } });
+      return json({ size: put?.size ?? 0 });
+    }
+    if (req.method === "GET" || req.method === "HEAD") {
+      const obj = req.method === "GET" ? await env.FILES.get(key) : await env.FILES.head(key);
+      if (!obj) return json({ error: "not found" }, 404);
+      const headers = { "content-length": String(obj.size), "x-sha256": obj.customMetadata?.sha256 ?? "" };
+      return new Response(req.method === "GET" ? (obj as R2ObjectBody).body : null, { headers });
+    }
+  }
+  const known = upgrade ? url.pathname === "/ws" || url.pathname === "/bridge" : ["POST /admin/import", "GET /admin/verify", "POST /admin/op"].includes(route);
+  if (!known) return json({ error: "not found" }, 404);
+  // One room per user, placed in Asia-Pacific when it is first created (the devices are in Singapore).
+  const room = env.SYNC.get(env.SYNC.idFromName(login), { locationHint: "apac" });
+  return room.fetch(req);
+}
