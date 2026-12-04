@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { CatalogAccount, ChatAgent, ChatOptions, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";
 import { hasNewOutput, queuedAfterPrevious } from "@/lib/chat-ui";
@@ -15,7 +15,10 @@ const SUGGESTIONS = [
   "Summarise the key ideas",
 ];
 
-export function Conversation(p: {
+/** Re-renders when its turns or handlers change, not when the composer below it does. */
+export const Conversation = memo(ConversationView);
+
+function ConversationView(p: {
   turns: Turn[];
   notebookId: string;
   sections: SectionEntity[];

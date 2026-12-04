@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { act, createElement, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Turn } from "@/lib/chat-types";
+
+// Rendering the chat (PS-110, PS-086, PS-087): reselecting the open chat, typing a draft, and
+// folded thinking, with the network mocked.
+
+const { getThread, renders } = vi.hoisted(() => ({ getThread: vi.fn(), renders: { markdown: 0, message: 0 } }));
+
+vi.mock("@/lib/chat-api", async (original) => ({
+  ...(await original<typeof import("@/lib/chat-api")>()),
+  getThread,
+  listThreads: vi.fn(async () => ({ threads: [], bridgeSeenAt: null })),
+  getCatalog: vi.fn(async () => ({ accounts: [] })),
+  getPricing: vi.fn(async () => ({ prices: {} })),
+  getUsage: vi.fn(async () => ({ accounts: [] })),
+  getPrefs: vi.fn(async () => ({ prefs: {}, updatedAt: {} })),
+  addTrace: vi.fn(async () => ({})),
+}));
+vi.mock("@/lib/sync-socket", () => ({ onRoomFrame: () => () => {}, roomSocketOpen: () => false }));
+vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => undefined }));
+vi.mock("@/lib/db", () => ({ deviceKind: () => "desktop" }));
+vi.mock("@/lib/study", () => ({ noteTurn: vi.fn(), startStudyRecorder: () => () => {} }));
+vi.mock("@/lib/chat-handoff", async (original) => ({ ...(await original<typeof import("@/lib/chat-handoff")>()), publishChatFocus: vi.fn(async () => {}), latestChatPing: vi.fn() }));
+vi.mock("@/lib/markdown", async (original) => {
+  const real = await original<typeof import("@/lib/markdown")>();
+  return { ...real, renderMarkdown: (src: string, o?: { streaming?: boolean }) => (renders.markdown++, real.renderMarkdown(src, o)) };
+});
+
+const turn = (over: Partial<Turn> = {}): Turn => ({
+  jobId: "j1", turn: 1, question: "Why?", output: "Because.", outputOffset: 0, context: null, attachments: [], agent: "claude", options: {},
+  status: "done", error: null, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:01.000Z", finishedAt: "2026-12-01T00:00:01.000Z",
+  resultFiles: [], rev: 3, ...over,
+});
+
+let host: HTMLDivElement;
+let root: Root;
+const render = async (node: ReactNode) => act(async () => root.render(node));
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+beforeEach(() => {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  getThread.mockReset();
+  localStorage.clear();
+  renders.markdown = 0;
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("reselecting the open chat (PS-110)", () => {
+  it("keeps its replies and draft on screen and refreshes in place", async () => {
+    const { useChat } = await import("@/components/chat/useChat");
+    getThread.mockImplementation(async () => ({ thread: { id: "t1", title: "T", updatedAt: "x" }, turns: [turn()], bridgeSeenAt: null, now: "2026-12-01T00:00:02.000Z", rev: 3 }));
+    const seen: ReturnType<typeof useChat>[] = [];
+    function Harness() {
+      seen.push(useChat({ notebookId: "nb", visible: true }));
+      return null;
+    }
+    await render(createElement(Harness));
+    await act(async () => seen.at(-1)!.select("t1"));
+    await flush();
+    expect(seen.at(-1)!.turns.map((t) => t.output)).toEqual(["Because."]);
+    await act(async () => seen.at(-1)!.setDraft("half a question"));
+    const before = getThread.mock.calls.length;
+    const rendersBefore = seen.length;
+    await act(async () => seen.at(-1)!.select("t1"));
+    // Not one render without the replies, and the draft as typed.
+    expect(seen.slice(rendersBefore).every((c) => c.turns.length === 1)).toBe(true);
+    expect(seen.at(-1)!.draft).toBe("half a question");
+    await flush();
+    expect(getThread.mock.calls.length).toBeGreaterThan(before);
+    // An in-place refresh asks for what changed since, not the whole thread again.
+    expect(getThread.mock.calls.at(-1)![1]).toMatchObject({ sinceRev: 3 });
+  });
+
+  it("still switches to another chat, saving one draft and restoring the other", async () => {
+    const { useChat } = await import("@/components/chat/useChat");
+    getThread.mockImplementation(async (id: string) => ({ thread: { id, title: id, updatedAt: "x" }, turns: [turn({ jobId: `${id}-1`, output: `answer in ${id}` })], bridgeSeenAt: null, now: "n", rev: 1 }));
+    localStorage.setItem("padsync.chat.draft.t2", JSON.stringify("draft of t2"));
+    const seen: ReturnType<typeof useChat>[] = [];
+    function Harness() {
+      seen.push(useChat({ notebookId: "nb", visible: true }));
+      return null;
+    }
+    await render(createElement(Harness));
+    await act(async () => seen.at(-1)!.select("t1"));
+    await flush();
+    await act(async () => seen.at(-1)!.setDraft("draft of t1"));
+    await act(async () => seen.at(-1)!.select("t2"));
+    expect(seen.at(-1)!.draft).toBe("draft of t2");
+    expect(JSON.parse(localStorage.getItem("padsync.chat.draft.t1")!)).toBe("draft of t1");
+    await flush();
+    expect(seen.at(-1)!.turns.map((t) => t.output)).toEqual(["answer in t2"]);
+    // "" again is nothing.
+    await act(async () => seen.at(-1)!.select("t2"));
+    expect(seen.at(-1)!.turns).toHaveLength(1);
+  });
+});
+
+describe("typing a draft (PS-086)", () => {
+  it("saves once typing pauses, and at once on blur or leaving", async () => {
+    vi.useFakeTimers();
+    try {
+      const { saveDraftSoon, flushDrafts, DRAFT_SAVE_MS } = await import("@/lib/chat-ui");
+      const setItem = vi.spyOn(Storage.prototype, "setItem");
+      for (const ch of "twenty characters!!!") saveDraftSoon("t1", `x${ch}`);
+      expect(setItem).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(DRAFT_SAVE_MS);
+      expect(setItem).toHaveBeenCalledTimes(1);
+      saveDraftSoon("t1", "tail");
+      flushDrafts();
+      expect(JSON.parse(localStorage.getItem("padsync.chat.draft.t1")!)).toBe("tail");
+      setItem.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-renders no turn while a draft is typed", async () => {
+    const { Conversation } = await import("@/components/chat/Conversation");
+    const { useCallback, useState } = await import("react");
+    const { Message } = await import("@/components/chat/Message");
+    const counted = vi.spyOn(Message as unknown as { type: (...a: unknown[]) => unknown }, "type");
+    let type!: (s: string) => void;
+    const turns = Array.from({ length: 20 }, (_, i) => turn({ jobId: `j${i}`, turn: i + 1, output: `answer ${i}` }));
+    // As ChatPanel passes them: the notebook's sections and the memoized logins keep their identity.
+    const sections: never[] = [];
+    const accounts: never[] = [];
+    function Panel() {
+      const [draft, setDraft] = useState("");
+      type = setDraft;
+      const action = useCallback(() => {}, []);
+      const label = useCallback(() => "Claude", []);
+      const price = useCallback(() => null, []);
+      const noop = useCallback(async () => {}, []);
+      return createElement("div", null,
+        createElement(Conversation, { turns, notebookId: "nb", sections, action, edit: noop, fork: noop, modelLabel: label, priceOf: price, accounts, suggest: action, loading: false }),
+        createElement("textarea", { value: draft, readOnly: true }));
+    }
+    await render(createElement(Panel));
+    const first = counted.mock.calls.length;
+    for (const ch of "ten chars!") await act(async () => type(ch));
+    expect(counted.mock.calls.length).toBe(first);
+    counted.mockRestore();
+  });
+});
+
+describe("folded thinking (PS-087)", () => {
+  it("formats thinking only when it shows", async () => {
+    const { Message } = await import("@/components/chat/Message");
+    const props = { notebookId: "nb", sections: [], last: true, action: () => {}, edit: async () => {}, fork: async () => {}, queued: false, modelLabel: "Claude", accounts: [], cost: null };
+    await render(createElement(Message, { ...props, turn: turn({ thinking: "Some *careful* reasoning about $x^2$." }) }));
+    expect(renders.markdown).toBe(0);
+    const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded=false]")!;
+    expect(toggle.textContent).toMatch(/Thinking|Thought for/);
+    await act(async () => toggle.click());
+    expect(renders.markdown).toBe(1);
+    expect(host.querySelector(".chat-thinking-text")?.innerHTML).toContain("<em>careful</em>");
+    // Live thinking shows (and formats) at once.
+    renders.markdown = 0;
+    await render(createElement(Message, { ...props, turn: turn({ jobId: "j2", status: "running", output: "", thinking: "Working it out" }) }));
+    expect(renders.markdown).toBe(1);
+    expect(host.querySelector(".chat-thinking-text")?.textContent).toContain("Working it out");
+  });
+});

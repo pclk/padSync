@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { composerAction, toolsOf, validateAttachments, type ModelChoice } from "@/lib/chat-ui";
+import { composerAction, flushDrafts, toolsOf, validateAttachments, type ModelChoice } from "@/lib/chat-ui";
 import type { uploadTurnInputs } from "@/lib/chat-api";
 import type { CatalogAccount, ChatAgent, ChatOptions, DisabledModels, Turn } from "@/lib/chat-types";
 import {
@@ -370,6 +370,7 @@ export function Composer(
             }
           }}
           onChange={(e) => p.setDraft(e.target.value)}
+          onBlur={() => flushDrafts()}
           onKeyDown={(e) => {
             const action = composerAction(
               { ...e, isComposing: e.nativeEvent.isComposing },

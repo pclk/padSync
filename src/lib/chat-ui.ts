@@ -62,6 +62,33 @@ export const readDraft = (id: string, storage?: StorageLike) =>
   readStored(`padsync.chat.draft.${id}`, "", storage);
 export const writeDraft = (id: string, value: string, storage?: StorageLike) =>
   writeStored(`padsync.chat.draft.${id}`, value, storage);
+
+/** How long typing may pause before the draft is saved. */
+export const DRAFT_SAVE_MS = 300;
+const pendingDrafts = new Map<string, string>();
+let draftTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Saves a draft once typing pauses (not on every keystroke). flushDrafts saves it at once: on a
+ * thread switch, a send, a blur, the page going away. A later write of the same thread replaces
+ * an earlier pending one.
+ */
+export function saveDraftSoon(id: string, value: string, storage?: StorageLike) {
+  pendingDrafts.set(id, value);
+  if (draftTimer) clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => flushDrafts(storage), DRAFT_SAVE_MS);
+}
+export function flushDrafts(storage?: StorageLike) {
+  if (draftTimer) clearTimeout(draftTimer);
+  draftTimer = null;
+  for (const [id, value] of pendingDrafts) writeDraft(id, value, storage);
+  pendingDrafts.clear();
+}
+/** Saves a draft now, dropping any older pending save of it. */
+export function writeDraftNow(id: string, value: string, storage?: StorageLike) {
+  pendingDrafts.delete(id);
+  writeDraft(id, value, storage);
+}
 export function composerAction(
   e: {
     key: string;

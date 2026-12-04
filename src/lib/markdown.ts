@@ -135,42 +135,100 @@ const chatMarked = new Marked({ gfm: true, breaks: false }, BASE, {
   },
 });
 
-const chatCache = new Map<string, string>();
+/** A cache that forgets its least recently used entry, never everything at once. */
+class Lru {
+  private map = new Map<string, string>();
+  constructor(private max: number) {}
+  get(key: string) {
+    const v = this.map.get(key);
+    if (v !== undefined) {
+      // Most recent last.
+      this.map.delete(key);
+      this.map.set(key, v);
+    }
+    return v;
+  }
+  set(key: string, v: string) {
+    this.map.delete(key);
+    this.map.set(key, v);
+    if (this.map.size > this.max) this.map.delete(this.map.keys().next().value!);
+  }
+  get size() {
+    return this.map.size;
+  }
+  has(key: string) {
+    return this.map.has(key);
+  }
+}
 
-export function renderChatMarkdown(src: string): string {
+/** Whole documents: finished chat turns, sections, cards. Streaming text never goes in. */
+const chatCache = new Lru(500);
+const cache = new Lru(500);
+/** The finished blocks of text still streaming, by block. */
+const chatBlocks = new Lru(400);
+const blocks = new Lru(400);
+
+/** Reference-style link definitions: a later one changes how an earlier block renders. */
+const REF_DEF = /^ {0,3}\[[^\]]+\]:/m;
+
+/**
+ * Text still being written: every top-level block but the last is finished, so each is rendered
+ * once and kept; only the last is rendered again as text arrives. The result is what a one-shot
+ * render gives (the whole text is still lexed every time, so lists, fences, maths and callouts
+ * split exactly as they would). Documents with reference links render whole, uncached.
+ */
+function renderStreaming(m: Marked, done: Lru, src: string): string {
+  if (REF_DEF.test(src)) return m.parse(src, { async: false }) as string;
+  const tokens = m.lexer(src);
+  let html = "";
+  for (const [i, token] of tokens.entries()) {
+    const last = i === tokens.length - 1;
+    const key = `${token.type}\u0000${token.raw}`;
+    let part = last ? undefined : done.get(key);
+    if (part === undefined) {
+      part = m.parser([token]);
+      if (!last) done.set(key, part);
+    }
+    html += part;
+  }
+  return html;
+}
+
+/** `streaming`: the text is still arriving (a running turn): see renderStreaming. */
+export function renderChatMarkdown(src: string, opts: { streaming?: boolean } = {}): string {
+  if (opts.streaming) return renderStreaming(chatMarked, chatBlocks, src);
   let html = chatCache.get(src);
   if (html === undefined) {
     html = chatMarked.parse(src, { async: false }) as string;
-    if (chatCache.size > 500) chatCache.clear();
     chatCache.set(src, html);
   }
   return html;
 }
 
-const cache = new Map<string, string>();
-
-export function renderMarkdown(src: string): string {
+export function renderMarkdown(src: string, opts: { streaming?: boolean } = {}): string {
+  if (opts.streaming) return renderStreaming(marked, blocks, src);
   let html = cache.get(src);
   if (html === undefined) {
     html = marked.parse(src, { async: false }) as string;
-    if (cache.size > 500) cache.clear();
     cache.set(src, html);
   }
   return html;
 }
 
-const inlineCache = new Map<string, string>();
+const inlineCache = new Lru(500);
 
 /** Markdown + LaTeX without the surrounding paragraph, for text inside a line (cloze answers). */
 export function renderInline(src: string): string {
   let html = inlineCache.get(src);
   if (html === undefined) {
     html = marked.parseInline(src, { async: false }) as string;
-    if (inlineCache.size > 500) inlineCache.clear();
     inlineCache.set(src, html);
   }
   return html;
 }
+
+/** For tests: whether a finished document is cached. */
+export const chatCached = (src: string) => chatCache.has(src);
 
 // ---------------------------------------------------------------------------------------------
 // Markdown files read as documents (the Sources page's MarkdownPreview).

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "@/lib/chat-api";
 import { downloadFile } from "@/lib/download";
 import type {
@@ -17,6 +17,7 @@ import {
   describeModel,
   exportMarkdown,
   fallbackCatalog,
+  flushDrafts,
   groupThreads,
   newChatSettings,
   pollDelay,
@@ -25,6 +26,7 @@ import {
   reusableThread,
   toolsOf,
   writeDraft,
+  writeDraftNow,
   writeStored,
   type ModelChoice,
   type ThreadFilter,
@@ -149,7 +151,14 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   const idle = () => Date.now() - activeAt.current > CHAT_IDLE_AFTER_MS;
   const select = (next: string) => {
     activeAt.current = Date.now();
-    writeDraft(id, draft);
+    // The chat already open: its replies stay and are refreshed in place (nothing is cleared, so
+    // nothing goes blank until the next poll), and its draft stays as typed.
+    if (next === selected.current) {
+      if (next) detailPoll.current?.refresh();
+      return;
+    }
+    flushDrafts();
+    writeDraftNow(id, draft);
     setDraft(readDraft(next));
     selected.current = next;
     turnsRef.current = [];
@@ -424,12 +433,14 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       setError(`Could not save the default model: ${e.message}`);
     });
   };
-  const accounts = catalog?.length ? catalog : fallbackCatalog();
-  const modelLabel = (s: { agent: ChatAgent; options: ChatOptions }) =>
-    describeModel(accounts, s).label;
+  // Stable between renders (the composer re-renders this on every keystroke), so turns don't.
+  const accounts = useMemo(() => (catalog?.length ? catalog : fallbackCatalog()), [catalog]);
+  const modelLabel = useCallback((s: { agent: ChatAgent; options: ChatOptions }) => describeModel(accounts, s).label, [accounts]);
   /** API list price of the model a turn ran on; null until loaded or when unknown. */
-  const priceOf = (s: { agent: ChatAgent; options: ChatOptions }) =>
-    prices ? priceFor(prices, s, describeModel(accounts, s).account?.defaultModel) : null;
+  const priceOf = useCallback(
+    (s: { agent: ChatAgent; options: ChatOptions }) => (prices ? priceFor(prices, s, describeModel(accounts, s).account?.defaultModel) : null),
+    [prices, accounts],
+  );
   const download = (t: ThreadSummary, messages: Turn[]) =>
     downloadFile("conversation.md", exportMarkdown(t, messages), "text/markdown");
   const rowAction = (kind: string, t: ThreadSummary, title?: string) =>
@@ -542,13 +553,14 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       // upload, nor one a toolbar prompt (which sends its own text) found there.
       const sentText = text.trim();
       if (selected.current === target.id && draftNow.current.trim() === sentText) setDraft("");
+      flushDrafts();
       if (readDraft(target.id).trim() === sentText) writeDraft(target.id, "");
       refresh();
     } finally {
       setBusy(false);
     }
   };
-  const action = (kind: string, t: Turn) =>
+  const actionNow = (kind: string, t: Turn) =>
     run(async () => {
       if (kind === "copy") return navigator.clipboard.writeText(t.output);
       if (kind === "stop") return api.cancelTurn(t.jobId);
@@ -619,6 +631,12 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     if (p.visible) window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });
+  // One identity for the turns' buttons, always running the latest code.
+  const latestAction = useRef(actionNow);
+  useLayoutEffect(() => {
+    latestAction.current = actionNow;
+  });
+  const action = useCallback((kind: string, t: Turn) => latestAction.current(kind, t), []);
 
   return {
     list,

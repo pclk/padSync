@@ -1,8 +1,8 @@
 "use client";
-import { useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import * as api from "@/lib/chat-api";
 import type { PanelMode } from "@/lib/chat-types";
-import { exportMarkdown, pollDelay, writeDraft } from "@/lib/chat-ui";
+import { exportMarkdown, flushDrafts, pollDelay, saveDraftSoon, writeDraftNow } from "@/lib/chat-ui";
 import { latencyReport } from "@/lib/chat-trace";
 import { useIsMac } from "./LatencyTrace";
 import { useChat } from "./useChat";
@@ -22,6 +22,45 @@ export function ChatPanel(
   const { thread, turns, id } = c;
   // Turns about a course concept's section go to its study record (lib/study.ts).
   useEffect(() => startStudyRecorder(), []);
+  // A draft saved while typing pauses is saved at once when the page goes away, or the panel does.
+  useEffect(() => {
+    const flush = () => flushDrafts();
+    const hidden = () => document.visibilityState === "hidden" && flushDrafts();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden);
+      flushDrafts();
+    };
+  }, []);
+  // The conversation's handlers keep one identity, so typing a draft never re-renders its turns.
+  const latest = useRef({ c, id });
+  useLayoutEffect(() => {
+    latest.current = { c, id };
+  });
+  const suggest = useCallback((text: string) => {
+    const { c, id } = latest.current;
+    c.setDraft(text);
+    writeDraftNow(id, text);
+    c.focusComposer();
+  }, []);
+  const edit = useCallback(async (turn: { turn: number }, question: string) => {
+    const { c, id } = latest.current;
+    const data = await api.editTurn(id, turn.turn, question);
+    c.select(data.thread.id);
+    c.setThread(data.thread);
+    c.refresh();
+  }, []);
+  const fork = useCallback(async (turn: { turn: number }, question: string) => {
+    const { c, id } = latest.current;
+    const data = await api.forkThread(id, turn.turn - 1);
+    c.select(data.thread.id);
+    c.setThread(data.thread);
+    c.setDraft(question);
+    writeDraftNow(data.thread.id, question);
+    c.refresh();
+  }, []);
   const isMac = useIsMac();
   const wide = p.mode === "chat";
   const running = turns.some((t) =>
@@ -185,25 +224,9 @@ export function ChatPanel(
           loading={c.loading}
           intro={p.source?.intro}
           readingCompanion={p.desktop && !!p.reading?.companion}
-          suggest={(text) => {
-            c.setDraft(text);
-            writeDraft(id, text);
-            c.focusComposer();
-          }}
-          edit={async (turn, question) => {
-            const data = await api.editTurn(id, turn.turn, question);
-            c.select(data.thread.id);
-            c.setThread(data.thread);
-            c.refresh();
-          }}
-          fork={async (turn, question) => {
-            const data = await api.forkThread(id, turn.turn - 1);
-            c.select(data.thread.id);
-            c.setThread(data.thread);
-            c.setDraft(question);
-            writeDraft(data.thread.id, question);
-            c.refresh();
-          }}
+          suggest={suggest}
+          edit={edit}
+          fork={fork}
         />
         {bridgeAway && (
           <p className="mx-auto mb-1 flex max-w-[48rem] items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-800">
@@ -229,7 +252,8 @@ export function ChatPanel(
           draft={c.draft}
           setDraft={(s) => {
             c.setDraft(s);
-            writeDraft(id, s);
+            // Saved once typing pauses, not on every keystroke (flushed on blur, switch, send, leaving).
+            saveDraftSoon(id, s);
           }}
           busy={c.busy}
           visible={p.visible}

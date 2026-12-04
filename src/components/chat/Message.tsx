@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CatalogAccount, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";
 import { editNeedsFork } from "@/lib/chat-ui";
@@ -58,8 +58,11 @@ function Thinking({ turn: t, live }: { turn: Turn; live: boolean }) {
   useEffect(() => {
     if (live && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [live, t.thinking]);
+  // Formatted only when shown: a folded thinking block costs nothing (and streams block by block).
+  const shown = live || open;
+  const html = useMemo(() => (shown && t.thinking ? renderMarkdown(t.thinking, { streaming: live }) : ""), [shown, live, t.thinking]);
   if (!t.thinking) return null;
-  const text = <div className="prose-pad chat-prose chat-thinking-text break-words" dangerouslySetInnerHTML={{ __html: renderMarkdown(t.thinking) }} />;
+  const text = <div className="prose-pad chat-prose chat-thinking-text break-words" dangerouslySetInnerHTML={{ __html: html }} />;
   if (live)
     return (
       <div ref={box} className="max-h-56 overflow-y-auto border-l-2 border-slate-200 pl-3">
@@ -78,7 +81,13 @@ function Thinking({ turn: t, live }: { turn: Turn; live: boolean }) {
   );
 }
 
-export function Message({
+/** A turn re-renders only when something it shows changed: not on each keystroke in the composer. */
+export const Message = memo(MessageView, (a, b) =>
+  a.turn === b.turn && a.notebookId === b.notebookId && a.sections === b.sections && a.last === b.last && a.action === b.action &&
+  a.edit === b.edit && a.fork === b.fork && a.queued === b.queued && a.modelLabel === b.modelLabel && a.accounts === b.accounts &&
+  JSON.stringify(a.cost) === JSON.stringify(b.cost));
+
+function MessageView({
   turn: t,
   notebookId,
   sections,
@@ -384,7 +393,7 @@ export function Message({
             <div
               ref={body}
               className="prose-pad chat-prose break-words"
-              dangerouslySetInnerHTML={{ __html: renderChatMarkdown(reply) }}
+              dangerouslySetInnerHTML={{ __html: renderChatMarkdown(reply, { streaming: t.status === "running" }) }}
             />
           )}
           {t.status === "running" && t.output && <span className="chat-caret" aria-hidden="true" />}
