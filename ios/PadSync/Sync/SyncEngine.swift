@@ -125,13 +125,13 @@ final class SyncEngine {
     static let idlePoll: TimeInterval = 10 * 60
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
 
-    static let entityBatch = 100 // strokes are a few KB; keep a push well under 4.5 MB
+    nonisolated static let entityBatch = 100 // strokes are a few KB; keep a push well under 4.5 MB
     /// Pasted images ride in their rows: a push also stops once its rows pass this size.
-    static let pushBytes = 2_500_000
-    static let eventBatch = 500
+    nonisolated static let pushBytes = 2_500_000
+    nonisolated static let eventBatch = 500
     static let inkHoldMax: TimeInterval = 3
     /// A store this many rows behind the room catches up from a snapshot (SNAPSHOT_GAP in src/lib/sync-policy.ts).
-    static let snapshotGap: Int64 = 20_000
+    nonisolated static let snapshotGap: Int64 = 20_000
     /// A snapshot reply is up to 16 MB before gzip.
     static let snapshotTimeout: TimeInterval = 120
 
@@ -151,6 +151,42 @@ final class SyncEngine {
         monitor.start(queue: .global(qos: .utility))
         pathMonitor = monitor
         requestSync(after: 0, reason: "start")
+    }
+
+    /// The session was removed: show it, and don't keep retrying until a sign-in wakes sync.
+    func signedOut() {
+        status = .needsLogin
+        timer?.cancel()
+        timer = nil
+        dueAt = .distantFuture
+    }
+
+    /// Pushes everything waiting before iOS suspends the app: rounds until nothing is left, the
+    /// network or session fails, or the task is cancelled (the background time ran out). Never
+    /// alongside another round: it waits for one under way, then takes its place.
+    func flushForBackground() async {
+        while running {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        running = true
+        defer {
+            running = false
+            if again {
+                again = false
+                schedule(after: 0, reason: "follow-up")
+            }
+        }
+        while !Task.isCancelled {
+            let more: Bool
+            do {
+                if let step = try await snapshotOnce() { more = step } else { more = try await syncOnce() }
+            } catch {
+                status = .error
+                return
+            }
+            if [.offline, .needsLogin, .localOnly, .error].contains(status) || !more { return }
+        }
     }
 
     func stop() {
@@ -273,9 +309,24 @@ final class SyncEngine {
             + e.parentId.utf8.count + e.hlc.utf8.count + 80
     }
 
-    /// One push+pull round trip; true when there's more to do.
-    func syncOnce() async throws -> Bool {
-        var batch = try db.pendingBatch(entityLimit: Self.entityBatch, eventLimit: Self.eventBatch)
+    /// A push read and encoded off the main actor.
+    struct PreparedPush: Sendable {
+        var batch: AppDatabase.Batch
+        /// Dirty rows read (before the byte budget), to tell whether more wait.
+        var read: Int
+        /// The request body, JSON: `{since, generation?, changes, events}`.
+        var body: Data
+        var held: Int
+    }
+
+    /// Tests: called with `Thread.isMainThread` from the work that must stay off the main thread.
+    nonisolated(unsafe) static var workProbe: ((Bool) -> Void)?
+
+    /// Reads the next batch, sets aside rows too large to sync, keeps it within `pushBytes` (UTF-8,
+    /// envelope included) and encodes it. Off the main actor: a full batch is megabytes of JSON.
+    nonisolated static func preparePush(_ db: AppDatabase) throws -> PreparedPush {
+        workProbe?(Thread.isMainThread)
+        var batch = try db.pendingBatch(entityLimit: entityBatch, eventLimit: eventBatch)
         let read = batch.entities.count
         // A row too large for the room would fail the whole push, every time: set it aside.
         let tooLarge = batch.entities.filter { $0.data.serialized().count > AppDatabase.maxRowBytes }
@@ -284,27 +335,66 @@ final class SyncEngine {
             let ids = Set(tooLarge.map(\.id))
             batch.entities.removeAll { ids.contains($0.id) }
         }
-        heldRows = try db.quarantinedCount()
         // The push's UTF-8 bytes as sent: each row with its envelope and comma, after the request's own.
         var used = 128 + ((try? JSONSerialization.data(withJSONObject: batch.events.map(\.wire)))?.count ?? 0)
+        let first = batch.entities.first?.id
         batch.entities = Array(batch.entities.prefix { e in
-            used += Self.wireBytes(e)
-            return used <= Self.pushBytes || e.id == batch.entities.first?.id
+            used += wireBytes(e)
+            return used <= pushBytes || e.id == first
         })
-        if status != .synced || !batch.isEmpty { status = .syncing }
-        var request: [String: Any] = [
-            "since": batch.since,
-            "changes": batch.entities.map(\.wire),
-            "events": batch.events.map(\.wire),
-        ]
+        var request: [String: Any] = ["since": batch.since, "changes": batch.entities.map(\.wire), "events": batch.events.map(\.wire)]
         // The room checks our cursor belongs to it (a restored room starts its numbers again).
         if let generation = try db.roomGeneration() { request["generation"] = generation }
+        return PreparedPush(batch: batch, read: read, body: try JSONSerialization.data(withJSONObject: request), held: try db.quarantinedCount())
+    }
+
+    /// A reply applied: whether more is to do, and what the main actor shows.
+    struct AppliedReply: Sendable {
+        var more: Bool
+        var applied: Int
+        var held: Int?
+    }
+
+    /// Decodes a sync reply and applies it (acknowledgements, rows, cursor, generation, set-aside
+    /// rows, a snapshot start), all off the main actor. Nil for a reply that isn't one.
+    nonisolated static func applyReply(_ db: AppDatabase, _ data: Data, sent: PreparedPush) throws -> AppliedReply? {
+        workProbe?(Thread.isMainThread)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let changes = json["changes"] as? [[String: Any]],
+              let cursor = (json["cursor"] as? NSNumber)?.int64Value else { return nil }
+        let remote = changes.compactMap(Entity.init(wire:))
+        let reset = json["reset"] as? Bool ?? false
+        let deferred = Set(json["deferred"] as? [String] ?? [])
+        let rejected = Set(json["rejected"] as? [String] ?? [])
+        _ = try db.applySync(sent: sent.batch, changes: remote, cursor: cursor, reset: reset, generation: json["generation"] as? String,
+                             unacked: deferred.union(rejected))
+        var held: Int?
+        if !rejected.isEmpty {
+            try db.quarantine(sent.batch.entities.filter { rejected.contains($0.id) })
+            held = try db.quarantinedCount()
+        }
+        // Far behind (a long time away): the rest comes from a snapshot, not page by page.
+        if let head = (json["head"] as? NSNumber)?.int64Value, try db.startSnapshot(ifBehind: head, by: snapshotGap) {
+            return AppliedReply(more: true, applied: remote.count, held: held)
+        }
+        let batch = sent.batch
+        // A restored room keeps pulling from the start.
+        let more = reset || (json["more"] as? Bool ?? false) || sent.read == entityBatch || batch.entities.count < sent.read || batch.events.count == eventBatch
+        return AppliedReply(more: more, applied: remote.count, held: held)
+    }
+
+    /// One push+pull round trip; true when there's more to do.
+    func syncOnce() async throws -> Bool {
+        let db = db
+        let push = try await Task.detached(priority: .utility) { try Self.preparePush(db) }.value
+        heldRows = push.held
+        if status != .synced || !push.batch.isEmpty { status = .syncing }
 
         var data = Data(), code = 0
         // On start or wake the socket is usually a moment from open; a sync over it costs no function call.
         await socket?.ready(within: Self.socketWait)
         do {
-            if let reply = try await socket?.request(request) { (data, code) = (reply, 200) }
+            if let reply = try await socket?.request(encoded: push.body) { (data, code) = (reply, 200) }
         } catch is SyncSocket.Refused {
             // The room refused the batch itself: sending it again over HTTP would be refused too.
             status = .error
@@ -314,8 +404,7 @@ final class SyncEngine {
         }
         if code == 0 {
             do {
-                let body = try JSONSerialization.data(withJSONObject: request)
-                (data, code) = try await transport.send("POST", "/api/sync", body: body)
+                (data, code) = try await transport.send("POST", "/api/sync", body: push.body)
             } catch {
                 status = .offline
                 return false
@@ -327,33 +416,28 @@ final class SyncEngine {
         case 503: status = .localOnly; return false
         default: status = .error; return false
         }
-
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let changes = json["changes"] as? [[String: Any]],
-              let cursor = (json["cursor"] as? NSNumber)?.int64Value else {
+        let reply = data
+        guard let applied = try await Task.detached(priority: .utility, operation: { try Self.applyReply(db, reply, sent: push) }).value else {
             status = .error
             return false
         }
-        let remote = changes.compactMap(Entity.init(wire:))
-        let db = db
-        let sent = batch
-        let reset = json["reset"] as? Bool ?? false
-        let generation = json["generation"] as? String
-        let deferred = Set(json["deferred"] as? [String] ?? [])
-        let rejected = Set(json["rejected"] as? [String] ?? [])
-        _ = try await Task.detached { try db.applySync(sent: sent, changes: remote, cursor: cursor, reset: reset, generation: generation, unacked: deferred.union(rejected)) }.value
-        if !rejected.isEmpty {
-            try db.quarantine(sent.entities.filter { rejected.contains($0.id) })
-            heldRows = try db.quarantinedCount()
-        }
-        if !remote.isEmpty { activeAt = .now }
+        if let held = applied.held { heldRows = held }
+        if applied.applied > 0 { activeAt = .now }
         status = .synced
         lastSyncedAt = .now
-        // Far behind (a long time away): the rest comes from a snapshot, not page by page.
-        if let head = (json["head"] as? NSNumber)?.int64Value, try db.startSnapshot(ifBehind: head, by: Self.snapshotGap) { return true }
-        // A restored room: keep pulling it from the start.
-        if reset { return true }
-        return (json["more"] as? Bool ?? false) || read == Self.entityBatch || batch.entities.count < read || batch.events.count == Self.eventBatch
+        return applied.more
+    }
+
+    /// Decodes a snapshot reply (up to 16 MB) and applies it off the main actor; nil if it was cut off.
+    nonisolated static func applySnapshotReply(_ db: AppDatabase, _ data: Data, fresh: Bool) throws -> Int? {
+        workProbe?(Thread.isMainThread)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let changes = json["changes"] as? [[String: Any]],
+              let upto = (json["upto"] as? NSNumber)?.int64Value,
+              let after = (json["after"] as? NSNumber)?.int64Value,
+              let done = json["done"] as? Bool else { return nil }
+        let remote = changes.compactMap(Entity.init(wire:))
+        return try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: fresh, generation: json["generation"] as? String).count
     }
 
     /// One snapshot reply, applied (AppDatabase.SnapshotProgress); true when there's more to do.
@@ -381,20 +465,61 @@ final class SyncEngine {
             return true
         default: status = .error; return false
         }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let changes = json["changes"] as? [[String: Any]],
-              let upto = (json["upto"] as? NSNumber)?.int64Value,
-              let after = (json["after"] as? NSNumber)?.int64Value,
-              let done = json["done"] as? Bool else {
+        let fresh = progress.fresh
+        guard let applied = try await Task.detached(priority: .utility, operation: { try Self.applySnapshotReply(db, data, fresh: fresh) }).value else {
             // Cut off mid-reply: ask again from the same place.
             status = .offline
             return false
         }
-        let remote = changes.compactMap(Entity.init(wire:))
-        let generation = json["generation"] as? String
-        let applied = try await Task.detached { try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: progress.fresh, generation: generation) }.value
-        if !applied.isEmpty { activeAt = .now }
+        if applied > 0 { activeAt = .now }
         return true
+    }
+
+    /// Socket `rows` frames, as text, applied one after another in the order they came.
+    @ObservationIgnored private var rowFrames: AsyncStream<String>.Continuation?
+
+    /// A `rows` frame from the socket, still text: decoded and applied off the main actor, strictly
+    /// after the frames before it (SyncSocket.onRowsText).
+    func enqueueRows(_ text: String) {
+        if rowFrames == nil {
+            let (stream, continuation) = AsyncStream<String>.makeStream()
+            rowFrames = continuation
+            Task { [weak self] in
+                for await frame in stream {
+                    guard let self else { return }
+                    await self.applyRows(text: frame)
+                }
+            }
+        }
+        rowFrames?.yield(text)
+    }
+
+    /// Decodes a `rows` frame and applies it to the store; nil if it isn't one.
+    nonisolated static func applyRowsFrame(_ db: AppDatabase, _ text: String) throws -> AppDatabase.RowsResult? {
+        workProbe?(Thread.isMainThread)
+        guard let msg = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
+              let changes = msg["changes"] as? [[String: Any]] else { return nil }
+        return try db.applyRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:)), generation: msg["generation"] as? String)
+    }
+
+    private func applyRows(text: String) async {
+        let db = db
+        do {
+            guard let result = try await Task.detached(priority: .utility, operation: { try Self.applyRowsFrame(db, text) }).value else { return }
+            rowsApplied(result)
+        } catch {
+            requestSync(after: 0, reason: "socket rows failed to apply")
+        }
+    }
+
+    private func rowsApplied(_ result: AppDatabase.RowsResult) {
+        switch result {
+        case .gap: requestSync(after: 0, reason: "socket gap")
+        case .applied(let applied):
+            if !applied.isEmpty { activeAt = .now; lastSyncedAt = .now }
+        case .stale: break
+        }
     }
 
     /// Another device's push, sent down the socket. Applied only when it continues straight on

@@ -59,6 +59,8 @@ final class AppModel {
     /// When a widget link, a notification or the Share inbox last chose what to show: resuming
     /// started before then gives way to it.
     @ObservationIgnored private var routedAt = Date.distantPast
+    /// The push before suspension, cancelled if iOS's background time runs out.
+    @ObservationIgnored private var backgroundFlush: Task<Void, Never>?
 
     init(openDatabase: @escaping () throws -> AppDatabase = AppDatabase.openShared) {
         self.openDatabase = openDatabase
@@ -73,10 +75,17 @@ final class AppModel {
         database = opened
         sync = SyncEngine(db: opened)
         attach(sync)
-        cookieWatcher.onSessionChange = { [weak self] in
+        cookieWatcher.onSessionChange = { [weak self] session in
             guard let self else { return }
-            self.sync.wake(reason: "signed in")
-            self.socket.wake()
+            if session == nil {
+                // Signed out: the socket opened for that session must not carry the account's rows.
+                self.socket.signOut()
+                self.sync.signedOut()
+            } else {
+                // Signed in, or another session: a fresh socket for it.
+                self.socket.reauthenticate()
+                self.sync.wake(reason: "signed in")
+            }
         }
         // The native-to-web check drives its own store against the local Worker: the test host app stays out of that room.
         if isStorageDurable, Server.testBase == nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { sync.start() }
@@ -113,6 +122,7 @@ final class AppModel {
     private func attach(_ sync: SyncEngine) {
         sync.socket = socket
         socket.onRows = { [sync] rows in Task { await sync.applyRows(rows) } }
+        socket.onRowsText = { [sync] text in sync.enqueueRows(text) }
         socket.onStatus = { [sync] status in sync.socketLive = status == .live }
         socket.onConfig = { [sync] data in sync.apply(config: data) }
         sync.onWake = { [socket] reason in if reason == "online" { socket.wake() } }
@@ -254,13 +264,22 @@ final class AppModel {
             // Push what's left before iOS suspends the app, over the socket while it's still open
             // (HTTP if it isn't), then close it. The request times out after 15 s, inside the ~30 s
             // iOS allows.
-            let app = UIApplication.shared
-            let task = app.beginBackgroundTask(expirationHandler: nil)
-            Task {
-                if isStorageDurable { _ = try? await sync.syncOnce() }
-                if isPhone { await CardReminders.schedule(database: database) }
-                if !foreground { updateSocket() }
-                app.endBackgroundTask(task)
+            backgroundFlush?.cancel()
+            let task = BackgroundTask(name: "padsync.flush")
+            let flush = Task { [weak self] in
+                guard let self else { return task.end() }
+                // Everything waiting goes, batch after batch, while iOS allows.
+                if self.isStorageDurable { await self.sync.flushForBackground() }
+                if !Task.isCancelled, self.isPhone { await CardReminders.schedule(database: self.database) }
+                if !self.foreground { self.updateSocket() }
+                task.end()
+            }
+            backgroundFlush = flush
+            task.onExpire = { [weak self] in
+                // Out of time: stop between batches (unsent rows stay dirty for next time), close up.
+                flush.cancel()
+                if let self, !self.foreground { self.updateSocket() }
+                task.end()
             }
         default:
             break
@@ -268,23 +287,51 @@ final class AppModel {
     }
 }
 
-/// Wakes sync when the web view's sign-in cookie changes.
+/// A UIKit background task that ends exactly once, whether its work finishes or iOS's time runs out.
+@MainActor
+final class BackgroundTask {
+    var onExpire: () -> Void = {}
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.onExpire() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
+/// Tells the app when the web view's sign-in cookie changes: signed in, signed out (nil) or replaced.
 @MainActor
 final class CookieWatcher: NSObject, WKHTTPCookieStoreObserver {
-    var onSessionChange: () -> Void = {}
+    var onSessionChange: (String?) -> Void = { _ in }
     private var lastSession: String?
+    /// The session at launch is known (or a change has been seen), so a sign-out is a change from it.
+    private var seeded = false
 
     override init() {
         super.init()
         WKWebsiteDataStore.default().httpCookieStore.add(self)
+        Task { @MainActor in
+            let session = await Server.sessionCookie()?.value
+            guard !seeded else { return }
+            seeded = true
+            lastSession = session
+        }
     }
 
     nonisolated func cookiesDidChange(in store: WKHTTPCookieStore) {
         Task { @MainActor in
             let session = await Server.sessionCookie()?.value
+            seeded = true
             guard session != lastSession else { return }
             lastSession = session
-            if session != nil { onSessionChange() }
+            onSessionChange(session)
         }
     }
 }

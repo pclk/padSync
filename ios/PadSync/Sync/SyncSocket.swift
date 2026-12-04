@@ -32,6 +32,9 @@ final class SyncSocket {
     private(set) var status: Status = .suspended
     var onStatus: (Status) -> Void = { _ in }
     var onRows: (RoomRows) -> Void = { _ in }
+    /// When set, `rows` frames go here as text instead, undecoded: SyncEngine decodes them off the
+    /// main actor, in order (enqueueRows).
+    var onRowsText: ((String) -> Void)?
     /// A new sync config from the room ({t: "config"}), as JSON.
     var onConfig: (Data) -> Void = { _ in }
     /// Dialogue mode's status from the device running it ({t: "dialogue"}, src/lib/dialogue.ts): the
@@ -110,6 +113,26 @@ final class SyncSocket {
         if connection == nil { connect() }
     }
 
+    /// False after a sign-out: no socket, and no ticket requests, until `reauthenticate()`.
+    private(set) var signedIn = true
+
+    /// Signed out: the socket authenticated for that session closes now, pending requests fail
+    /// (their rows stay dirty), and nothing reconnects until a sign-in.
+    func signOut() {
+        signedIn = false
+        failures = 0
+        teardown(.suspended)
+    }
+
+    /// Signed in, or a different session: never keep a socket opened for the old one. Closes it and,
+    /// while active, opens a new one with a fresh ticket.
+    func reauthenticate() {
+        signedIn = true
+        failures = 0
+        teardown(.suspended)
+        if active { connect() }
+    }
+
     /// The wait after `failures` failures: 1 s doubling to 30 s (before jitter).
     nonisolated static func backoff(failures: Int) -> TimeInterval {
         min(30, pow(2, Double(min(failures, 5))))
@@ -121,7 +144,7 @@ final class SyncSocket {
     }
 
     private func connect() {
-        guard active, connection == nil else { return }
+        guard active, signedIn, connection == nil else { return }
         retry?.cancel()
         generation += 1
         let current = generation
@@ -155,6 +178,13 @@ final class SyncSocket {
         // ping sent on open) proves it.
         if status != .live { opened() }
         if text == "pong" { pongDue?.cancel(); return }
+        // Rows and sync replies can be megabytes: hand them on without parsing them here, on the main actor.
+        if let onRowsText, text.hasPrefix(#"{"t":"rows","#) { return onRowsText(text) }
+        if let reply = Self.peekSync(text), let waiter = pending.removeValue(forKey: reply.id) {
+            observeClock(id: reply.id, now: reply.now.map { NSNumber(value: $0) })
+            if let code = reply.status, code >= 400 { waiter.resume(throwing: Refused(status: code)) } else { waiter.resume(returning: Data(text.utf8)) }
+            return
+        }
         guard let data = text.data(using: .utf8),
               let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let kind = msg["t"] as? String else { return }
@@ -239,14 +269,41 @@ final class SyncSocket {
         }
     }
 
+    /// A sync reply's id, status and room time, read from the front and back of the frame the room
+    /// writes (`{"t":"sync","id":…,…,"now":…}`, worker/src/room.ts) without parsing its rows. Nil
+    /// for anything else, which is then parsed whole.
+    nonisolated static func peekSync(_ text: String) -> (id: String, status: Int?, now: Double?)? {
+        let head = #"{"t":"sync","id":""#
+        guard text.hasPrefix(head) else { return nil }
+        let rest = text.utf8.dropFirst(head.utf8.count)
+        guard let quote = rest.firstIndex(of: UInt8(ascii: "\"")), let id = String(rest[rest.startIndex..<quote]) else { return nil }
+        let after = text.utf8[text.utf8.index(after: quote)...]
+        var status: Int?
+        let statusKey = #","status":"#
+        if String(decoding: after.prefix(statusKey.utf8.count), as: UTF8.self) == statusKey {
+            status = Int(String(decoding: after.dropFirst(statusKey.utf8.count).prefix { $0 >= 48 && $0 <= 57 }, as: UTF8.self))
+        }
+        var now: Double?
+        if let r = text.range(of: #","now":"#, options: .backwards) {
+            now = Double(text[r.upperBound...].prefix { $0.isNumber || $0 == "." })
+        }
+        return (id, status, now)
+    }
+
     /// One sync over the socket: the reply's JSON, or nil when the socket isn't live (use HTTP).
     /// Throws `Refused` when the room rejected the batch, `Dropped` when the socket went away.
     func request(_ body: [String: Any]) async throws -> Data? {
+        guard let encoded = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+        return try await request(encoded: encoded)
+    }
+
+    /// The same, with the body already encoded (off the main actor, SyncEngine.preparePush).
+    func request(encoded body: Data) async throws -> Data? {
         guard isLive, let connection else { return nil }
         nextId += 1
         let id = "r\(nextId)"
-        guard let frame = try? JSONSerialization.data(withJSONObject: ["t": "sync", "id": id, "body": body]),
-              let text = String(data: frame, encoding: .utf8) else { return nil }
+        guard let bodyText = String(data: body, encoding: .utf8) else { return nil }
+        let text = #"{"t":"sync","id":"# + "\"\(id)\"" + #","body":"# + bodyText + "}"
         let current = generation
         let timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.requestTimeout))
