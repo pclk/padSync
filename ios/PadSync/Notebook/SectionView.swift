@@ -146,7 +146,23 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var pendingRemote = false
     private var observation: Task<Void, Never>?
     private var pdfTask: Task<Void, Never>?
-    private var renderedScale: CGFloat = 0
+    /// The page the PDF view shows, and the one being rendered: a render is skipped only for the
+    /// very page, size and scale already shown or under way.
+    struct PDFRenderKey: Equatable {
+        let documentId: String
+        let page: Int
+        let width: CGFloat
+        let height: CGFloat
+        let scale: CGFloat
+        func samePage(as other: PDFRenderKey?) -> Bool {
+            other.map { $0.documentId == documentId && $0.page == page && $0.width == width && $0.height == height } ?? false
+        }
+    }
+    private(set) var displayedPDF: PDFRenderKey?
+    private var requestedPDF: PDFRenderKey?
+    /// The PDF view's image and the status line (tests).
+    var pdfImage: UIImage? { pdfView.image }
+    var pdfStatusText: String? { pdfStatus.text }
 
     private(set) var height: CGFloat
 
@@ -227,10 +243,26 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if let pdf = data["pdf"] {
             titleLabel.isHidden = true
             pdfView.isHidden = false
-            pdfStatus.text = "PDF page \(pdf["page"]?.int ?? 0) · loading"
+            let shows = PDFRenderKey(documentId: pdf["documentId"]?.string ?? "", page: Int(pdf["page"]?.int ?? 0),
+                                     width: CGFloat(pdf["width"]?.double ?? Self.pageWidth), height: CGFloat(pdf["height"]?.double ?? 0), scale: 0)
+            // Another page (or document) than the one shown: clear it and say it's loading. The same
+            // page (a reorder, a title edit) keeps its image and needs no new render.
+            if !shows.samePage(as: displayedPDF) || pdfView.image == nil {
+                pdfTask?.cancel()
+                displayedPDF = nil
+                requestedPDF = nil
+                pdfView.image = nil
+                pdfSettled = false
+                pdfStatus.text = "PDF page \(shows.page) · loading"
+            }
         } else {
+            pdfTask?.cancel()
+            displayedPDF = nil
+            requestedPDF = nil
+            pdfView.image = nil
             pdfView.isHidden = true
             pdfStatus.text = nil
+            pdfSettled = true
             titleLabel.isHidden = false
             titleLabel.text = data["title"]?.string
         }
@@ -359,29 +391,46 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         }
         // Quarter steps between half and full screen density per page point, like pdfDensity.
         let scale = min(displayScale * 2, max(displayScale / 2, (displayScale * zoom * 4).rounded(.up) / 4))
-        guard scale != renderedScale else { return }
-        renderedScale = scale
-        pdfTask?.cancel()
         let size = CGSize(width: CGFloat(pdf["width"]?.double ?? Self.pageWidth), height: pageHeight)
+        let key = PDFRenderKey(documentId: documentId, page: Int(page), width: size.width, height: size.height, scale: scale)
+        if key == displayedPDF {
+            pdfStatus.text = nil
+            pdfSettled = true
+            return
+        }
+        if key == requestedPDF { return }
+        requestedPDF = key
+        pdfTask?.cancel()
+        // A sharper render of the page shown keeps it in view meanwhile; another page says loading.
+        if !key.samePage(as: displayedPDF) {
+            pdfView.image = nil
+            pdfSettled = false
+            pdfStatus.text = "PDF page \(page) · loading"
+        }
         pdfTask = Task { [weak self] in
             let store = PDFStore.shared
-            if self?.pdfView.image == nil, let quick = await store.cachedImage(documentId: documentId, page: Int(page), scales: [0.5, 1, 1.5, 2, 2.5, 3, 4]) {
-                self?.showPDF(quick)
+            if self?.pdfView.image == nil, let quick = await store.cachedImage(documentId: documentId, page: Int(page), size: size, scales: [0.5, 1, 1.5, 2, 2.5, 3, 4]) {
+                guard !Task.isCancelled, self?.requestedPDF == key else { return }
+                self?.pdfView.image = quick
             }
             do {
                 let image = try await store.image(documentId: documentId, page: Int(page), size: size, scale: scale)
                 guard !Task.isCancelled else { return }
-                self?.showPDF(image)
+                self?.showPDF(image, key: key)
             } catch {
-                guard !Task.isCancelled else { return }
-                self?.renderedScale = 0
-                self?.pdfSettled = true
-                self?.pdfStatus.text = "PDF page \(page) · \(error.localizedDescription)"
+                guard !Task.isCancelled, let self, self.requestedPDF == key else { return }
+                // Not shown, and not in flight: the next renderPDF tries again.
+                self.requestedPDF = nil
+                self.pdfSettled = true
+                self.pdfStatus.text = "PDF page \(page) · \(error.localizedDescription)"
             }
         }
     }
 
-    private func showPDF(_ image: UIImage) {
+    private func showPDF(_ image: UIImage, key: PDFRenderKey) {
+        // A render for a page that has since been replaced never covers the new one.
+        guard requestedPDF == key else { return }
+        displayedPDF = key
         pdfView.image = image
         pdfStatus.text = nil
         pdfSettled = true
@@ -412,7 +461,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                         self.layoutImages()
                     }
                     self.imagesLoaded = true
-                    guard strokes != self.known else { continue }
+                    // Nothing new: on the first look at a page without ink that means there's nothing
+                    // to load, so it counts as loaded (an Ask AI snapshot needn't wait it out).
+                    if strokes == self.known {
+                        self.strokesLoaded = true
+                        continue
+                    }
                     // Held back while the Pencil is down, and while an erase is still provisional
                     // (its reconcile reloads after): a reload then would drop a stroke PencilKit kept.
                     if !self.context.inking.contains(ObjectIdentifier(self.canvas)), self.provisionalErased.isEmpty {

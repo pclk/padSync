@@ -31,9 +31,29 @@ actor PDFStore {
         return dir
     }()
 
-    /// A rendered page `width` points wide at `scale` pixels per point, cached by scale.
-    func image(documentId: String, page: Int, size: CGSize, scale: CGFloat) async throws -> UIImage {
-        let key = "\(documentId):\(page):\(scale)" as NSString
+    /// The most pixels one rendered page may have (about 64 MB of RGBA), and its longest side.
+    static let maxRasterPixels: CGFloat = 16_000_000
+    static let maxRasterDimension: CGFloat = 8192
+
+    /// `requestedScale`, lowered as far as a page of `size` points needs to stay within the pixel
+    /// and side budgets (a tall page at 4× would be ~925 MB). Ordinary pages keep the full scale.
+    static func boundedScale(size: CGSize, requestedScale: CGFloat, maxPixels: CGFloat = maxRasterPixels, maxDimension: CGFloat = maxRasterDimension) -> CGFloat {
+        guard size.width > 0, size.height > 0, requestedScale > 0 else { return max(requestedScale, 0.25) }
+        let byPixels = (maxPixels / (size.width * size.height)).squareRoot()
+        let bySide = maxDimension / max(size.width, size.height)
+        return max(0.25, min(requestedScale, byPixels, bySide))
+    }
+
+    private static func imageKey(_ documentId: String, _ page: Int, _ size: CGSize, _ scale: CGFloat) -> NSString {
+        "\(documentId):\(page):\(Int(size.width.rounded()))x\(Int(size.height.rounded())):\(scale)" as NSString
+    }
+
+    /// A rendered page `size` points at `scale` pixels per point (lowered for a huge page,
+    /// boundedScale), cached by page, size and the scale it was drawn at.
+    func image(documentId: String, page: Int, size: CGSize, scale requested: CGFloat) async throws -> UIImage {
+        guard size.width > 0, size.height > 0 else { throw Failure.unavailable("Page \(page) has no size") }
+        let scale = Self.boundedScale(size: size, requestedScale: requested)
+        let key = Self.imageKey(documentId, page, size, scale)
         if let hit = images.object(forKey: key) { return hit }
         let doc = try await document(documentId)
         guard let pdfPage = doc.page(at: page - 1) else { throw Failure.unavailable("Page \(page) is missing from the PDF") }
@@ -52,14 +72,14 @@ actor PDFStore {
             cg.scaleBy(x: size.width / pageWidth, y: -size.width / pageWidth)
             pdfPage.draw(with: .cropBox, to: cg)
         }
-        images.setObject(image, forKey: key, cost: Int(size.width * size.height * scale * scale * 4))
+        images.setObject(image, forKey: key, cost: Int(ceil(size.width * scale) * ceil(size.height * scale) * 4))
         return image
     }
 
     /// A cached image at any scale, sharpest first, to show while the wanted one renders.
-    func cachedImage(documentId: String, page: Int, scales: [CGFloat]) -> UIImage? {
-        for s in scales.sorted(by: >) {
-            if let hit = images.object(forKey: "\(documentId):\(page):\(s)" as NSString) { return hit }
+    func cachedImage(documentId: String, page: Int, size: CGSize, scales: [CGFloat]) -> UIImage? {
+        for s in Set(scales.map { Self.boundedScale(size: size, requestedScale: $0) }).sorted(by: >) {
+            if let hit = images.object(forKey: Self.imageKey(documentId, page, size, s)) { return hit }
         }
         return nil
     }

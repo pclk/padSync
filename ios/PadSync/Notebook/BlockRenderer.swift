@@ -19,6 +19,8 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
     private struct Meta: Codable { let contentHeight: Double }
 
     private var webView: WKWebView?
+    /// The web view in use (tests).
+    var currentWebView: WKWebView? { webView }
     private var loaded: CheckedContinuation<Void, Error>?
     private var ready = false
     /// One render at a time: the web view holds one section.
@@ -31,12 +33,31 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
         return dir
     }()
 
-    /// Bumps when the bundled renderer changes, so old snapshots aren't reused.
+    /// Changes whenever any file of the bundled renderer does (its script, styles, page, fonts), so
+    /// old snapshots are never reused after an update.
     private static let version: String = {
-        let url = Bundle.main.url(forResource: "renderer", withExtension: "js", subdirectory: "Renderer")
-        let size = (try? url?.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        return "1-\(size ?? 0)"
+        "2-\(Bundle.main.url(forResource: "Renderer", withExtension: nil).map(resourceDigest(in:)) ?? "missing")"
     }()
+
+    /// A digest of every file under `directory`: their paths (sorted, so the order is fixed) and
+    /// their bytes.
+    nonisolated static func resourceDigest(in directory: URL) -> String {
+        let root = directory.standardizedFileURL.path
+        var files: [(String, URL)] = []
+        let walk = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        while let url = walk?.nextObject() as? URL {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+            let path = url.standardizedFileURL.path
+            files.append((path.hasPrefix(root) ? String(path.dropFirst(root.count)) : path, url))
+        }
+        var hasher = SHA256()
+        for (relative, url) in files.sorted(by: { $0.0 < $1.0 }) {
+            hasher.update(data: Data(relative.utf8) + Data([0]))
+            if let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) { hasher.update(data: bytes) }
+            hasher.update(data: Data([0]))
+        }
+        return hasher.finalize().prefix(16).map { String(format: "%02x", $0) }.joined()
+    }
 
     /// Whether the section has anything for the renderer: a header or blocks (PDF pages have neither).
     static func hasContent(_ section: Entity) -> Bool {
@@ -150,6 +171,8 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
     /// doesn't paint (or snapshot) a view that isn't in a window.
     private func prepare() async throws -> WKWebView {
         if let webView, ready { return webView }
+        // One left half started (its start failed or was abandoned): begin again.
+        if webView != nil { resetWebView(failingWith: Failure.processTerminated) }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: CGRect(x: -SectionView.pageWidth - 400, y: 0, width: SectionView.pageWidth, height: 1000), configuration: config)
@@ -173,15 +196,32 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
         return web
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        loaded?.resume()
+    enum Failure: LocalizedError {
+        case processTerminated
+        var errorDescription: String? { "The page renderer stopped; it starts again with the next page." }
+    }
+
+    /// Drops the web view, and fails a start still waiting on it (once: the continuation is taken
+    /// first), so the queue behind it moves on and the next job starts a fresh one.
+    private func resetWebView(failingWith error: Error) {
+        ready = false
+        webView?.removeFromSuperview()
+        webView = nil
+        let waiting = loaded
         loaded = nil
+        waiting?.resume(throwing: error)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        let waiting = loaded
+        loaded = nil
+        waiting?.resume()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        loaded?.resume(throwing: error)
-        loaded = nil
-        self.webView = nil
+        guard webView === self.webView else { return }
+        resetWebView(failingWith: error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -189,8 +229,8 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        ready = false
-        self.webView?.removeFromSuperview()
-        self.webView = nil
+        // An old web view, already replaced, says nothing about the current one.
+        guard webView === self.webView else { return }
+        resetWebView(failingWith: Failure.processTerminated)
     }
 }
