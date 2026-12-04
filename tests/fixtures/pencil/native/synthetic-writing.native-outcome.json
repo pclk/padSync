@@ -1,0 +1,51 @@
+{
+ "format": "padsync.native-pencil-outcome",
+ "version": 1,
+ "source": "synthetic",
+ "captureDevice": "synthetic (no device)",
+ "inputPath": "native-pencilkit",
+ "id": "synthetic-native-writing",
+ "gestureKind": "writing",
+ "notes": "A stroke drawn on the canvas is saved and still there after a cold reopen.",
+ "initialStrokes": [],
+ "steps": [
+  {
+   "op": "tool",
+   "kind": "pen"
+  },
+  {
+   "op": "draw",
+   "label": "w1",
+   "points": [
+    [
+     120,
+     200
+    ],
+    [
+     160,
+     230
+    ],
+    [
+     220,
+     210
+    ],
+    [
+     280,
+     240
+    ]
+   ],
+   "width": 3
+  }
+ ],
+ "expected": {
+  "drawingDidChange": true,
+  "provisionallyErased": [],
+  "live": [
+   "w1"
+  ],
+  "deleted": [],
+  "liveAfterReopen": [
+   "w1"
+  ]
+ }
+}

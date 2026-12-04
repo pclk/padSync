@@ -163,3 +163,42 @@ that it added:
 When stage 2 lands, reconcile `src/ink/{controller,recording,recorder,replay}.ts` with it. The
 harness relies only on `PencilReplayer`, `diffStrokes`, `recordingDuration`, the recording types,
 and the controller callbacks and options above.
+
+## Fixtures, latency and profiling on the device (FT-005 – FT-007)
+
+**Gesture fixtures (web).** In `/pencil-lab`, pick the gesture (writing, pressure, tilt, palm-rest,
+eraser-near-miss, eraser-hit, cancelled), type the capture device ("iPad Pro 13-inch (M4), iPadOS
+26.x, Apple Pencil Pro") and who signs it off, record the gesture, stop, check the outcome card says
+what really happened, and Save file. Eraser gestures start with a grey target line; switch to the
+eraser to make the pass. The file carries `fixture` (`inputPath: "web-pointer"`, the expected outcome
+as recorded, `signedOff`); put it in `tests/fixtures/pencil/`, then
+`PENCIL_UPDATE_BASELINES=1 npm run test:pencil` and commit both. `tests/pencil-outcomes.test.ts`
+replays every fixture against its expected outcome; device fixtures must be signed off. Squeeze is
+not a page event in Safari: it is a native fixture only.
+
+**Gesture outcomes (native).** Launch the Debug app with
+`-recordPencilOutcome <gesture> -openNotebook <id>` (`xcrun devicectl device process launch`), make the
+gesture, close the notebook, relaunch and open it once more (that adds what is live after a cold
+reopen), then pull `Documents/pencil-outcomes/` with `xcrun devicectl device copy from --domain-type
+appDataContainer --domain-identifier <bundle id> --source Documents/pencil-outcomes --destination .`
+into `tests/fixtures/pencil/native/`. `PencilOutcomeReplayTests` replays the synthetic ones step by step
+and checks device ones for shape. `node scripts/two-device/ft005-near-miss.mjs` checks a near miss
+across the iPad, the Mac and the Worker.
+
+**Latency (FT-006).** Low Power Mode off, zoom 100%, a camera at ≥ 240 fps seeing the tip and the
+screen's top-left corner. Native: launch with `-latencyRun -openNotebook <id>`; web: tick "Latency
+run" in the Pencil lab. Write ≥ 20 short strokes; a black square flashes in the corner on the frame
+the app drew for. Close the notebook (native: the sidecar is in `Documents/latency/`) or Save timing
+(web). Read each stroke's contact and first-ink frames off the video
+(`node scripts/pencil-latency.mjs frames video.mov --at 1234 --fps 240` makes strips), write them to
+`marks.csv` (strokeIndex,contactFrame,firstInkFrame), and run
+`node scripts/pencil-latency.mjs analyze --conditions run.json --marks marks.csv --app sidecar.json --out docs/benchmarks/<name>`.
+`compare` refuses runs on other hardware, mode, zoom or refresh rate.
+
+**Workload profiles (FT-007).** `node scripts/profile-ipad.mjs run` profiles the five workloads in an
+iPad simulator (long notebook, tall PDF, sync catch-up, handwriting index, sustained writing; each on
+a store of its own); `--device <udid> --app <signed PadSync.app>` on an attached iPad (`--trace` adds an
+Instruments Time Profiler trace; `--seconds 1500` for an extended unplugged thermal/battery run).
+`node scripts/profile-ipad.mjs compare <baseline dir> <candidate dir>` refuses other hardware or OS,
+keeps thermal/battery apart across charging states, and fails a run that is slower, heavier or
+didn't finish its work.

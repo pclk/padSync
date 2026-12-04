@@ -1,0 +1,151 @@
+{
+ "harnessVersion": 1,
+ "recording": {
+  "id": "synthetic-gesture-writing",
+  "label": "SYNTHETIC: gesture: writing",
+  "source": "synthetic",
+  "durationMs": 768,
+  "sections": 1,
+  "events": {
+   "total": 34,
+   "byType": {
+    "pointermove": 30,
+    "pointerdown": 2,
+    "pointerup": 2
+   },
+   "byPointerType": {
+    "pen": 34
+   }
+  },
+  "samples": {
+   "dispatched": 34,
+   "coalesced": 96,
+   "predicted": 48
+  },
+  "gestures": {
+   "downs": 2,
+   "ups": 2,
+   "cancels": 0,
+   "lostCaptures": 0
+  },
+  "penIntervalMs": 4.167
+ },
+ "options": {
+  "useCoalesced": true,
+  "usePredicted": true,
+  "pen": null,
+  "toolOverride": false
+ },
+ "strokes": [
+  {
+   "index": 0,
+   "sectionId": "synthetic-section",
+   "afterSeq": 16,
+   "tool": "pen",
+   "input": "pen",
+   "color": "#1e293b",
+   "size": 3,
+   "points": 49,
+   "durationMs": 200,
+   "pressure": {
+    "min": 0.03,
+    "max": 0.48,
+    "mean": 0.394
+   },
+   "altitude": {
+    "min": 0.95,
+    "max": 1.05
+   },
+   "azimuth": {
+    "min": 2,
+    "max": 2.2
+   },
+   "box": {
+    "minX": 140.05,
+    "minY": 132.07,
+    "maxX": 154,
+    "maxY": 147.74
+   },
+   "rawLength": 37.841,
+   "processed": {
+    "points": 49,
+    "length": 36.264,
+    "startGap": 0,
+    "endGap": 0,
+    "maxDeviation": 0.487,
+    "meanDeviation": 0.073
+   },
+   "outline": {
+    "kind": "outline",
+    "points": 77
+   }
+  },
+  {
+   "index": 1,
+   "sectionId": "synthetic-section",
+   "afterSeq": 33,
+   "tool": "pen",
+   "input": "pen",
+   "color": "#1e293b",
+   "size": 3,
+   "points": 49,
+   "durationMs": 200,
+   "pressure": {
+    "min": 0.03,
+    "max": 0.48,
+    "mean": 0.394
+   },
+   "altitude": {
+    "min": 0.95,
+    "max": 1.05
+   },
+   "azimuth": {
+    "min": 2,
+    "max": 2.2
+   },
+   "box": {
+    "minX": 154,
+    "minY": 132,
+    "maxX": 154,
+    "maxY": 148
+   },
+   "rawLength": 16,
+   "processed": {
+    "points": 43,
+    "length": 16,
+    "startGap": 0,
+    "endGap": 0,
+    "maxDeviation": 0,
+    "meanDeviation": 0
+   },
+   "outline": {
+    "kind": "outline",
+    "points": 60
+   }
+  }
+ ],
+ "discarded": {
+  "count": 0,
+  "points": []
+ },
+ "totals": {
+  "strokes": 2,
+  "points": 98,
+  "processedPoints": 92,
+  "outlinePoints": 137,
+  "rawLength": 53.841,
+  "processedLength": 52.264
+ },
+ "fingerprint": "272b5fe6",
+ "outlineFingerprint": "57daf673",
+ "capture": {
+  "matches": true,
+  "differences": []
+ },
+ "outcome": {
+  "committed": 2,
+  "discarded": 0,
+  "erased": [],
+  "surviving": []
+ }
+}

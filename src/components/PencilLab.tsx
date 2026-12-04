@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { InkController, type SectionHandle, type ToolState } from "@/ink/controller";
 import { legacyOverrides } from "@/ink/pen-feel";
 import { PencilRecorder } from "@/ink/recorder";
-import { parseRecording, recordingFileName, serializeRecording, type PencilRecording } from "@/ink/recording";
+import { GESTURE_KINDS, parseRecording, recordingFileName, serializeRecording, type FixtureMeta, type GestureKind, type PencilRecording } from "@/ink/recording";
 import { strokeSvgPath } from "@/ink/render";
 import { PencilReplayer, type ReplayState } from "@/ink/replay";
 import { runReplay, type ReplayReport } from "@/ink/replay-harness";
@@ -34,6 +34,14 @@ function storedTool(): ToolState {
   }
 }
 
+/** The stroke an eraser fixture starts with (FT-005): a straight line across the page at y 200. */
+const LAB_SEED: NonNullable<FixtureMeta["seed"]>[number] = {
+  sectionId: "lab",
+  id: "seed-line",
+  data: { tool: "pen", color: "#64748b", size: 3, pts: Array.from({ length: 41 }, (_, i) => [200 + i * 20, 200, 0.5, 1.2, 2, i * 8]).flat(), t0: 0, input: "pen", device: "seed" },
+};
+const seededGesture = (g: GestureKind | "") => g === "eraser-near-miss" || g === "eraser-hit";
+
 interface Shown {
   id: string;
   data: StrokeData;
@@ -52,10 +60,57 @@ export default function PencilLab() {
   const [report, setReport] = useState<ReplayReport | null>(null);
   const [replay, setReplay] = useState<{ state: ReplayState; position: number; length: number } | null>(null);
   const [speed, setSpeed] = useState(1);
+  // FT-005: what the recording is a fixture of, and on what hardware. Saved with the file; the
+  // outcome it shows when you stop is recorded as the expected one once you sign it off.
+  const [gesture, setGesture] = useState<GestureKind | "">("");
+  const [device, setDevice] = useState("");
+  const [signedOff, setSignedOff] = useState("");
+  // FT-006 latency run: zoom fixed at 100%, the display's rate measured, and per pen stroke the
+  // event's time, when the handler ran and the frame the first ink can be on, plus a black square
+  // flashed in the corner on that frame for the camera. Saved as the --app sidecar of
+  // scripts/pencil-latency.mjs. The display's own latency is only in the video.
+  const [latency, setLatency] = useState(false);
+  const [refreshHz, setRefreshHz] = useState<number | null>(null);
+  const [flash, setFlash] = useState(false);
+  const timings = useRef<{ strokeIndex: number; eventTimeStamp: number; recvTime: number; rafPresentTime: number | null; touchToFrameMs: number | null }[]>([]);
+  const [timed, setTimed] = useState(0);
+  useEffect(() => {
+    if (!latency) return;
+    let n = 0, last = 0, raf = 0;
+    const gaps: number[] = [];
+    const step = (t: number) => {
+      if (last) gaps.push(t - last);
+      last = t;
+      if (++n < 90) raf = requestAnimationFrame(step);
+      else {
+        gaps.sort((a, b) => a - b);
+        setRefreshHz(Math.round(1000 / gaps[gaps.length >> 1]));
+      }
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [latency]);
+  const onPenDown = (e: PointerEvent) => {
+    if (!latency || e.pointerType !== "pen") return;
+    const entry = { strokeIndex: timings.current.length, eventTimeStamp: e.timeStamp, recvTime: performance.now(), rafPresentTime: null as number | null, touchToFrameMs: null as number | null };
+    timings.current.push(entry);
+    requestAnimationFrame((t) => {
+      entry.rafPresentTime = t;
+      entry.touchToFrameMs = Math.round((t - entry.eventTimeStamp) * 100) / 100;
+      setFlash(true);
+      setTimed(timings.current.length);
+      setTimeout(() => setFlash(false), 100);
+    });
+  };
+  const saveTiming = () => {
+    const body = { format: "padsync.pencil-latency-app", version: 1, appMode: "web", hardware: navigator.userAgent, maxFramesPerSecond: refreshHz, zoom: 1, strokes: timings.current };
+    downloadFile(`pencil-latency-web-${Date.now()}.json`, JSON.stringify(body, null, 1), "application/json");
+  };
 
   const surfaceRef = useRef<HTMLDivElement>(null);
   usePencilNoScroll(surfaceRef);
-  const [lab] = useState(() => new LabSession({ onEvents: setEvents, onStroke: (s) => setStrokes((all) => [...all, s]) }));
+  const [erasedSeed, setErasedSeed] = useState(false);
+  const [lab] = useState(() => new LabSession({ onEvents: setEvents, onStroke: (s) => setStrokes((all) => [...all, s]), onErase: () => setErasedSeed(true) }));
   const controller = lab.controller;
 
   const handle = useMemo<SectionHandle>(
@@ -64,18 +119,18 @@ export default function PencilLab() {
       get el() {
         return surfaceRef.current!;
       },
-      strokes: () => [],
+      strokes: () => lab.seeded(),
     }),
-    [],
+    [lab],
   );
 
   // Fit the page width to the window, as the notebook does on a narrow screen.
   useLayoutEffect(() => {
-    const fit = () => setZoom(Math.min(1, (window.innerWidth - 32) / PAGE_WIDTH));
+    const fit = () => setZoom(latency ? 1 : Math.min(1, (window.innerWidth - 32) / PAGE_WIDTH));
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, []);
+  }, [latency]);
   useLayoutEffect(() => lab.configure(tool, zoom), [lab, tool, zoom]);
   // Committed strokes are drawn as SVG below; the overlay copy can go once they are on screen.
   useEffect(() => controller.ackPainted(strokes.map((s) => s.id)), [controller, strokes]);
@@ -105,6 +160,8 @@ export default function PencilLab() {
 
   const startRecording = () => {
     stopReplay();
+    lab.setSeed(seededGesture(gesture) ? [LAB_SEED] : []);
+    setErasedSeed(false);
     setRecorder(lab.startRecording(label || "Pencil recording"));
     setEvents(0);
     setStrokes([]);
@@ -112,9 +169,16 @@ export default function PencilLab() {
   };
 
   const stopRecording = () => {
-    const rec = lab.stopRecording(notes || undefined);
+    const raw = lab.stopRecording(notes || undefined);
     setRecorder(null);
-    if (!rec) return;
+    if (!raw) return;
+    let rec = raw;
+    if (gesture) {
+      // What this gesture did becomes its expected outcome, signed off by whoever wrote it.
+      const meta: FixtureMeta = { captureDevice: device || "unspecified device", inputPath: "web-pointer", gestureKind: gesture, ...(seededGesture(gesture) ? { seed: [LAB_SEED] } : {}), expectedOutcome: {} };
+      const seen = runReplay({ ...raw, fixture: meta }).outcome!;
+      rec = { ...raw, fixture: { ...meta, expectedOutcome: { ...seen, ...(signedOff ? { signedOff } : {}) } } };
+    }
     setRecording(rec);
     setReport(runReplay(rec));
   };
@@ -134,6 +198,12 @@ export default function PencilLab() {
     }
     setErrors([]);
     setRecording(parsed.recording);
+    // A fixture replays onto its seeded page.
+    lab.setSeed(parsed.recording.fixture?.seed ?? []);
+    setErasedSeed(false);
+    setGesture(parsed.recording.fixture?.gestureKind ?? "");
+    setDevice(parsed.recording.fixture?.captureDevice ?? "");
+    setSignedOff(parsed.recording.fixture?.expectedOutcome.signedOff ?? "");
     setLabel(parsed.recording.label);
     setNotes(parsed.recording.notes ?? "");
     setStrokes([]);
@@ -184,6 +254,27 @@ export default function PencilLab() {
         <input className="input min-w-48 flex-1 rounded border border-slate-300 px-2 py-1" placeholder="Label (what you wrote, e.g. “alphabet, light pressure”)" value={label} onChange={(e) => setLabel(e.target.value)} disabled={recordingNow} />
         <input className="input min-w-48 flex-[2] rounded border border-slate-300 px-2 py-1" placeholder="Notes (device, Pencil model, what looked wrong)" value={notes} onChange={(e) => setNotes(e.target.value)} disabled={recordingNow} />
       </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Fixture">
+        <select className="btn btn-secondary" value={gesture} onChange={(e) => setGesture(e.target.value as GestureKind | "")} disabled={recordingNow} aria-label="Gesture">
+          <option value="">Not a fixture</option>
+          {GESTURE_KINDS.filter((k) => k !== "squeeze").map((k) => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <input className="input min-w-48 flex-1 rounded border border-slate-300 px-2 py-1" placeholder="Capture device (iPad model + Pencil)" value={device} onChange={(e) => setDevice(e.target.value)} disabled={recordingNow || !gesture} />
+        <input className="input min-w-40 rounded border border-slate-300 px-2 py-1" placeholder="Signed off by (name, date)" value={signedOff} onChange={(e) => setSignedOff(e.target.value)} disabled={recordingNow || !gesture} />
+        {seededGesture(gesture) && (
+          <div className="segmented" role="group" aria-label="Tool for this gesture">
+            {(["pen", "eraser"] as const).map((k) => (
+              <button key={k} type="button" aria-pressed={tool.kind === k} onClick={() => setTool({ ...tool, kind: k })}>{k === "pen" ? "Pen" : "Eraser"}</button>
+            ))}
+          </div>
+        )}
+        {gesture && <span className="text-xs text-slate-500">Squeeze isn&apos;t a page event in Safari: capture it in the native app.</span>}
+        <label className="ml-auto flex items-center gap-1 text-xs text-slate-600">
+          <input type="checkbox" checked={latency} onChange={(e) => { timings.current = []; setTimed(0); setLatency(e.target.checked); }} />
+          Latency run{latency ? ` · 100% · ${refreshHz ?? "…"} Hz · ${timed} strokes` : ""}
+        </label>
+        {latency && <button type="button" className="btn btn-secondary" onClick={saveTiming} disabled={!timed}>Save timing</button>}
+      </div>
       {errors.length > 0 && (
         <div className="card mb-3 border-red-300 p-3 text-red-700" role="alert">
           <p className="font-medium">Not a usable recording:</p>
@@ -194,6 +285,7 @@ export default function PencilLab() {
       <div className="shrink-0" style={{ width: PAGE_WIDTH * zoom, height: SURFACE_H * zoom }}>
         <section className="paper template-dots relative bg-white shadow" style={{ width: PAGE_WIDTH, height: SURFACE_H, transform: zoom === 1 ? undefined : `scale(${zoom})`, transformOrigin: "0 0" }}>
           <svg className="pointer-events-none absolute inset-0" width={PAGE_WIDTH} height={SURFACE_H} viewBox={`0 0 ${PAGE_WIDTH} ${SURFACE_H}`}>
+            {seededGesture(gesture) && !erasedSeed && <path d={strokeSvgPath(LAB_SEED.data)} fill={LAB_SEED.data.color} data-seed />}
             {strokes.map((s) => (
               <path key={s.id} d={strokeSvgPath(s.data)} fill={s.data.color} opacity={s.data.tool === "highlighter" ? 0.32 : 1} style={s.data.tool === "highlighter" ? { mixBlendMode: "multiply" } : undefined} />
             ))}
@@ -202,7 +294,7 @@ export default function PencilLab() {
             ref={surfaceRef}
             className="ink-surface absolute inset-0"
             style={{ cursor: "crosshair" }}
-            onPointerDown={(e) => controller.down(e.nativeEvent, handle)}
+            onPointerDown={(e) => { onPenDown(e.nativeEvent); controller.down(e.nativeEvent, handle); }}
             onPointerMove={(e) => controller.move(e.nativeEvent, handle)}
             onPointerUp={(e) => controller.up(e.nativeEvent, handle)}
             onPointerCancel={(e) => controller.up(e.nativeEvent, handle)}
@@ -212,6 +304,7 @@ export default function PencilLab() {
         </section>
       </div>
       <canvas ref={liveRef} className="pointer-events-none fixed left-0 top-0 z-30" />
+      {latency && flash && <div aria-hidden data-latency-fiducial className="pointer-events-none fixed left-0 top-0 z-50 h-20 w-20 bg-black" />}
 
       <p className="mt-2 text-xs text-slate-500">
         {recordingNow ? "Recording what reaches the ink controller. " : ""}
@@ -233,8 +326,10 @@ class LabSession {
   private recorder: PencilRecorder | null = null;
   private replayer: PencilReplayer | null = null;
   private tool: ToolState = DEFAULT_TOOL;
+  private seed: NonNullable<FixtureMeta["seed"]> = [];
+  private erased = new Set<string>();
 
-  constructor(ui: { onEvents: (n: number) => void; onStroke: (s: Shown) => void }) {
+  constructor(ui: { onEvents: (n: number) => void; onStroke: (s: Shown) => void; onErase: () => void }) {
     this.controller = new InkController(
       "pencil-lab",
       DEFAULT_TOOL,
@@ -252,9 +347,25 @@ class LabSession {
           if (!this.replayer) this.recorder?.commit(sectionId, data);
           ui.onStroke({ id, data });
         },
+        onErase: (_sectionId, ids) => {
+          ids.forEach((id) => this.erased.add(id));
+          ui.onErase();
+        },
       },
       { persist: false },
     );
+  }
+
+  /** The strokes a fixture starts with (an eraser's target), until the eraser takes them. */
+  setSeed(seed: NonNullable<FixtureMeta["seed"]>) {
+    this.seed = seed;
+    this.erased.clear();
+  }
+
+  seeded() {
+    return this.seed
+      .filter((s) => !this.erased.has(s.id))
+      .map((s) => ({ id: s.id, kind: "stroke" as const, notebookId: "pencil-lab", parentId: s.sectionId, data: s.data, hlc: "", deleted: 0 as const, dirty: 0 as const }));
   }
 
   configure(tool: ToolState, zoom: number) {

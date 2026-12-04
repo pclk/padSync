@@ -1,0 +1,56 @@
+{
+ "format": "padsync.native-pencil-outcome",
+ "version": 1,
+ "source": "synthetic",
+ "captureDevice": "synthetic (no device)",
+ "inputPath": "native-pencilkit",
+ "id": "synthetic-native-squeeze",
+ "gestureKind": "squeeze",
+ "notes": "Pencil Pro squeeze with Settings > Apple Pencil set to switch to the eraser, then squeezed again to switch back; no ink changes. Safari exposes no squeeze event to pages, so this is native only.",
+ "initialStrokes": [
+  {
+   "label": "target",
+   "points": [
+    [
+     200,
+     300
+    ],
+    [
+     380,
+     300
+    ]
+   ],
+   "width": 3
+  }
+ ],
+ "steps": [
+  {
+   "op": "tool",
+   "kind": "pen"
+  },
+  {
+   "op": "squeeze",
+   "action": "switchEraser"
+  },
+  {
+   "op": "expectTool",
+   "kind": "eraser"
+  },
+  {
+   "op": "squeeze",
+   "action": "switchEraser"
+  }
+ ],
+ "expected": {
+  "drawingDidChange": false,
+  "provisionallyErased": [],
+  "live": [
+   "target"
+  ],
+  "deleted": [],
+  "liveAfterReopen": [
+   "target"
+  ],
+  "toolAfter": "pen"
+ }
+}

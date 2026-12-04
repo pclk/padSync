@@ -1,0 +1,64 @@
+{
+ "format": "padsync.native-pencil-outcome",
+ "version": 1,
+ "source": "synthetic",
+ "captureDevice": "synthetic (no device)",
+ "inputPath": "native-pencilkit",
+ "id": "synthetic-native-cancelled",
+ "gestureKind": "cancelled",
+ "notes": "A system gesture cancels the eraser mid-pass (touchesCancelled): nothing PencilKit kept may stay erased.",
+ "initialStrokes": [
+  {
+   "label": "target",
+   "points": [
+    [
+     200,
+     300
+    ],
+    [
+     380,
+     300
+    ]
+   ],
+   "width": 3
+  }
+ ],
+ "steps": [
+  {
+   "op": "tool",
+   "kind": "eraser"
+  },
+  {
+   "op": "eraserBegan"
+  },
+  {
+   "op": "eraserMoved",
+   "points": [
+    [
+     220,
+     300
+    ],
+    [
+     300,
+     300
+    ]
+   ]
+  },
+  {
+   "op": "cancelled"
+  }
+ ],
+ "expected": {
+  "drawingDidChange": false,
+  "provisionallyErased": [
+   "target"
+  ],
+  "live": [
+   "target"
+  ],
+  "deleted": [],
+  "liveAfterReopen": [
+   "target"
+  ]
+ }
+}

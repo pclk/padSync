@@ -100,6 +100,8 @@ export interface ReplayReport {
   capture: { matches: boolean; differences: string[] } | null;
   /** Wall time in THIS process. Not touch-to-ink latency; varies by machine; never in baselines. */
   performance: { replayMs: number; renderMs: number; eventsPerMs: number; note: string };
+  /** What the gesture did, for a fixture with metadata (FT-005): absent on plain recordings. */
+  outcome?: { committed: number; discarded: number; erased: string[]; surviving: string[] };
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -257,16 +259,22 @@ function prepare(rec: PencilRecording, o: HarnessOptions): PencilRecording {
 const DEFAULT_TOOL: ToolState = { kind: "pen", penColor: "#000000", penSize: 3, hlColor: "#fde047", hlSize: 20, eraserSize: 20 };
 
 /** Replays through a real, headless InkController; returns the committed and discarded strokes. */
-export function replayStrokes(rec: PencilRecording, o: HarnessOptions = {}): { strokes: ReplayedStroke[]; discarded: StrokeData[] } {
+export function replayStrokes(rec: PencilRecording, o: HarnessOptions = {}): { strokes: ReplayedStroke[]; discarded: StrokeData[]; erased: string[] } {
   const prepared = prepare(rec, o);
   const strokes: ReplayedStroke[] = [];
   const discarded: StrokeData[] = [];
+  const erased = new Set<string>();
+  // A fixture's seeded strokes are on their sections from the start, for the eraser to find.
+  const seeded = (sectionId: string) => (rec.fixture?.seed ?? [])
+    .filter((s) => s.sectionId === sectionId && !erased.has(s.id))
+    .map((s) => ({ id: s.id, kind: "stroke" as const, notebookId: "replay", parentId: sectionId, data: s.data, hlc: "", deleted: 0 as const, dirty: 0 as const }));
   const handles = new Map<string, import("./controller").SectionHandle>();
   for (const e of prepared.events) {
     if (handles.has(e.section)) continue;
     const r = e.rect;
     const el = { getBoundingClientRect: () => ({ ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top }), setPointerCapture() {} } as unknown as HTMLElement;
-    handles.set(e.section, { id: e.section, el, strokes: () => [] });
+    const id = e.section;
+    handles.set(id, { id, el, strokes: () => seeded(id) });
   }
   const recorded = prepared.events.find((e) => e.tool)?.tool;
   const base = o.tool ?? recorded ?? DEFAULT_TOOL;
@@ -283,6 +291,7 @@ export function replayStrokes(rec: PencilRecording, o: HarnessOptions = {}): { s
         onTextCreate() {},
         onCommit: (sectionId, data) => strokes.push({ sectionId, data, afterSeq: replayer!.position - 1 }),
         onDiscard: (_sectionId, data) => discarded.push(data),
+        onErase: (_sectionId, ids) => ids.forEach((id) => erased.add(id)),
       },
       { persist: false, now: () => replayer!.clock(), device: "replay" },
     );
@@ -293,7 +302,7 @@ export function replayStrokes(rec: PencilRecording, o: HarnessOptions = {}): { s
   replayer.runToEnd();
   // A recording stopped mid-stroke: end it as the editor does when a section unmounts.
   controller.endGesture();
-  return { strokes, discarded };
+  return { strokes, discarded, erased: [...erased].sort() };
 }
 
 /** What identifies the ink: stable across machines and runs, independent of t0 and device. */
@@ -305,7 +314,7 @@ function inkKey(s: ReplayedStroke) {
 /** Replays a recording and measures the result. Deterministic except `performance`. */
 export function runReplay(rec: PencilRecording, o: HarnessOptions = {}): ReplayReport {
   const t0 = now();
-  const { strokes, discarded } = replayStrokes(rec, o);
+  const { strokes, discarded, erased } = replayStrokes(rec, o);
   const t1 = now();
   const metrics = strokes.map((s, i) => strokeMetrics(s, i, o.includeSvg));
   const svg = strokes.map((s) => strokeSvgPath(s.data)).join("\n");
@@ -338,7 +347,35 @@ export function runReplay(rec: PencilRecording, o: HarnessOptions = {}): ReplayR
       eventsPerMs: t1 > t0 ? r3(rec.events.length / (t1 - t0)) : 0,
       note: "CPU time of the headless pipeline in this process; not touch-to-ink latency on the device.",
     },
+    ...(rec.fixture ? {
+      outcome: {
+        committed: strokes.length,
+        discarded: discarded.length,
+        erased,
+        surviving: (rec.fixture.seed ?? []).map((s) => s.id).filter((id) => !erased.includes(id)).sort(),
+      },
+    } : {}),
   };
+}
+
+/**
+ * Where a replay's outcome differs from the fixture's expectedOutcome (FT-005), one line per field
+ * naming the fixture: empty when it matches. A recording without metadata expects nothing.
+ */
+export function checkOutcome(rec: PencilRecording, report: ReplayReport): string[] {
+  const want = rec.fixture?.expectedOutcome;
+  if (!want) return [];
+  const got = report.outcome!;
+  const out: string[] = [];
+  const name = `${rec.id} (${rec.fixture!.gestureKind})`;
+  for (const k of ["committed", "discarded"] as const) {
+    if (want[k] !== undefined && want[k] !== got[k]) out.push(`${name}: ${k} expected ${want[k]}, got ${got[k]}`);
+  }
+  for (const k of ["erased", "surviving"] as const) {
+    const w = want[k];
+    if (w && JSON.stringify([...w].sort()) !== JSON.stringify(got[k])) out.push(`${name}: ${k} expected ${JSON.stringify([...w].sort())}, got ${JSON.stringify(got[k])}`);
+  }
+  return out;
 }
 
 /** The deterministic part of a report, for checked-in baselines: performance and identity left out. */

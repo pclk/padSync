@@ -1,0 +1,5648 @@
+{
+ "format": "padsync.pencil-recording",
+ "version": 1,
+ "id": "synthetic-gesture-tilt-from-upright-to-flat",
+ "label": "SYNTHETIC: gesture: tilt from upright to flat",
+ "createdAt": "2026-01-01T00:00:00.000Z",
+ "source": "synthetic",
+ "environment": {
+  "userAgent": "synthetic (padSync test generator, no device)",
+  "platform": "synthetic",
+  "maxTouchPoints": 0,
+  "devicePixelRatio": 2,
+  "viewport": {
+   "width": 1376,
+   "height": 1032
+  }
+ },
+ "pageWidth": 1376,
+ "timeOrigin": 1000,
+ "sections": [
+  {
+   "id": "synthetic-section",
+   "width": 1376,
+   "height": 700
+  }
+ ],
+ "events": [
+  {
+   "seq": 0,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 0,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1000,
+    "clientX": 140,
+    "clientY": 350,
+    "pressure": 0,
+    "altitudeAngle": 1.45,
+    "azimuthAngle": 0.4
+   },
+   "tool": {
+    "kind": "pen",
+    "penColor": "#1e293b",
+    "penSize": 3,
+    "hlColor": "#fde047",
+    "hlSize": 20,
+    "eraserSize": 20
+   }
+  },
+  {
+   "seq": 1,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 0,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1045,
+    "clientX": 140,
+    "clientY": 360,
+    "pressure": 0,
+    "altitudeAngle": 1.45,
+    "azimuthAngle": 0.4
+   }
+  },
+  {
+   "seq": 2,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 0,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1090,
+    "clientX": 140,
+    "clientY": 370,
+    "pressure": 0,
+    "altitudeAngle": 1.45,
+    "azimuthAngle": 0.4
+   }
+  },
+  {
+   "seq": 3,
+   "kind": "down",
+   "type": "pointerdown",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": 0,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1180,
+    "clientX": 140,
+    "clientY": 380,
+    "pressure": 0.03,
+    "altitudeAngle": 1.45,
+    "azimuthAngle": 0.4
+   }
+  },
+  {
+   "seq": 4,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1196.667,
+    "clientX": 145.55555555555554,
+    "clientY": 380.74074074074076,
+    "pressure": 0.0856,
+    "altitudeAngle": 1.4296296296296296,
+    "azimuthAngle": 0.4444444444444445
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1184.167,
+     "clientX": 141.38888888888889,
+     "clientY": 380.18518518518516,
+     "pressure": 0.0439,
+     "altitudeAngle": 1.4449074074074073,
+     "azimuthAngle": 0.41111111111111115
+    },
+    {
+     "timeStamp": 1188.333,
+     "clientX": 142.77777777777777,
+     "clientY": 380.3703703703704,
+     "pressure": 0.0578,
+     "altitudeAngle": 1.4398148148148149,
+     "azimuthAngle": 0.4222222222222222
+    },
+    {
+     "timeStamp": 1192.5,
+     "clientX": 144.16666666666669,
+     "clientY": 380.55555555555554,
+     "pressure": 0.0717,
+     "altitudeAngle": 1.4347222222222222,
+     "azimuthAngle": 0.43333333333333335
+    },
+    {
+     "timeStamp": 1196.667,
+     "clientX": 145.55555555555554,
+     "clientY": 380.74074074074076,
+     "pressure": 0.0856,
+     "altitudeAngle": 1.4296296296296296,
+     "azimuthAngle": 0.4444444444444445
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1205.0003333333332,
+     "clientX": 148.33333333333331,
+     "clientY": 381.1111111111112,
+     "pressure": 0.0856,
+     "altitudeAngle": 1.4296296296296296,
+     "azimuthAngle": 0.4444444444444445
+    },
+    {
+     "timeStamp": 1213.3336666666667,
+     "clientX": 151.1111111111111,
+     "clientY": 381.48148148148164,
+     "pressure": 0.0856,
+     "altitudeAngle": 1.4296296296296296,
+     "azimuthAngle": 0.4444444444444445
+    }
+   ]
+  },
+  {
+   "seq": 5,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1213.333,
+    "clientX": 151.11111111111111,
+    "clientY": 381.48148148148147,
+    "pressure": 0.1411,
+    "altitudeAngle": 1.4092592592592592,
+    "azimuthAngle": 0.48888888888888893
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1200.833,
+     "clientX": 146.94444444444446,
+     "clientY": 380.9259259259259,
+     "pressure": 0.0994,
+     "altitudeAngle": 1.424537037037037,
+     "azimuthAngle": 0.4555555555555556
+    },
+    {
+     "timeStamp": 1205,
+     "clientX": 148.33333333333331,
+     "clientY": 381.1111111111111,
+     "pressure": 0.1133,
+     "altitudeAngle": 1.4194444444444443,
+     "azimuthAngle": 0.4666666666666667
+    },
+    {
+     "timeStamp": 1209.167,
+     "clientX": 149.72222222222223,
+     "clientY": 381.2962962962963,
+     "pressure": 0.1272,
+     "altitudeAngle": 1.4143518518518519,
+     "azimuthAngle": 0.4777777777777778
+    },
+    {
+     "timeStamp": 1213.333,
+     "clientX": 151.11111111111111,
+     "clientY": 381.48148148148147,
+     "pressure": 0.1411,
+     "altitudeAngle": 1.4092592592592592,
+     "azimuthAngle": 0.48888888888888893
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1221.6663333333333,
+     "clientX": 153.88888888888889,
+     "clientY": 381.8518518518518,
+     "pressure": 0.1411,
+     "altitudeAngle": 1.4092592592592592,
+     "azimuthAngle": 0.48888888888888893
+    },
+    {
+     "timeStamp": 1229.9996666666668,
+     "clientX": 156.66666666666666,
+     "clientY": 382.2222222222221,
+     "pressure": 0.1411,
+     "altitudeAngle": 1.4092592592592592,
+     "azimuthAngle": 0.48888888888888893
+    }
+   ]
+  },
+  {
+   "seq": 6,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1230,
+    "clientX": 156.66666666666666,
+    "clientY": 382.22222222222223,
+    "pressure": 0.1967,
+    "altitudeAngle": 1.3888888888888888,
+    "azimuthAngle": 0.5333333333333333
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1217.5,
+     "clientX": 152.5,
+     "clientY": 381.6666666666667,
+     "pressure": 0.155,
+     "altitudeAngle": 1.4041666666666666,
+     "azimuthAngle": 0.5
+    },
+    {
+     "timeStamp": 1221.667,
+     "clientX": 153.88888888888889,
+     "clientY": 381.85185185185185,
+     "pressure": 0.1689,
+     "altitudeAngle": 1.3990740740740741,
+     "azimuthAngle": 0.5111111111111111
+    },
+    {
+     "timeStamp": 1225.833,
+     "clientX": 155.27777777777777,
+     "clientY": 382.037037037037,
+     "pressure": 0.1828,
+     "altitudeAngle": 1.3939814814814815,
+     "azimuthAngle": 0.5222222222222223
+    },
+    {
+     "timeStamp": 1230,
+     "clientX": 156.66666666666666,
+     "clientY": 382.22222222222223,
+     "pressure": 0.1967,
+     "altitudeAngle": 1.3888888888888888,
+     "azimuthAngle": 0.5333333333333333
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1238.3333333333333,
+     "clientX": 159.44444444444443,
+     "clientY": 382.59259259259267,
+     "pressure": 0.1967,
+     "altitudeAngle": 1.3888888888888888,
+     "azimuthAngle": 0.5333333333333333
+    },
+    {
+     "timeStamp": 1246.6666666666667,
+     "clientX": 162.2222222222222,
+     "clientY": 382.9629629629631,
+     "pressure": 0.1967,
+     "altitudeAngle": 1.3888888888888888,
+     "azimuthAngle": 0.5333333333333333
+    }
+   ]
+  },
+  {
+   "seq": 7,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1246.667,
+    "clientX": 162.22222222222223,
+    "clientY": 382.962962962963,
+    "pressure": 0.2522,
+    "altitudeAngle": 1.3685185185185185,
+    "azimuthAngle": 0.5777777777777777
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1234.167,
+     "clientX": 158.05555555555554,
+     "clientY": 382.4074074074074,
+     "pressure": 0.2106,
+     "altitudeAngle": 1.3837962962962962,
+     "azimuthAngle": 0.5444444444444445
+    },
+    {
+     "timeStamp": 1238.333,
+     "clientX": 159.44444444444446,
+     "clientY": 382.5925925925926,
+     "pressure": 0.2244,
+     "altitudeAngle": 1.3787037037037035,
+     "azimuthAngle": 0.5555555555555556
+    },
+    {
+     "timeStamp": 1242.5,
+     "clientX": 160.83333333333334,
+     "clientY": 382.77777777777777,
+     "pressure": 0.2383,
+     "altitudeAngle": 1.3736111111111111,
+     "azimuthAngle": 0.5666666666666667
+    },
+    {
+     "timeStamp": 1246.667,
+     "clientX": 162.22222222222223,
+     "clientY": 382.962962962963,
+     "pressure": 0.2522,
+     "altitudeAngle": 1.3685185185185185,
+     "azimuthAngle": 0.5777777777777777
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1255.0003333333332,
+     "clientX": 165,
+     "clientY": 383.3333333333334,
+     "pressure": 0.2522,
+     "altitudeAngle": 1.3685185185185185,
+     "azimuthAngle": 0.5777777777777777
+    },
+    {
+     "timeStamp": 1263.3336666666667,
+     "clientX": 167.77777777777777,
+     "clientY": 383.70370370370387,
+     "pressure": 0.2522,
+     "altitudeAngle": 1.3685185185185185,
+     "azimuthAngle": 0.5777777777777777
+    }
+   ]
+  },
+  {
+   "seq": 8,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1263.333,
+    "clientX": 167.77777777777777,
+    "clientY": 383.7037037037037,
+    "pressure": 0.3078,
+    "altitudeAngle": 1.348148148148148,
+    "azimuthAngle": 0.6222222222222222
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1250.833,
+     "clientX": 163.61111111111111,
+     "clientY": 383.14814814814815,
+     "pressure": 0.2661,
+     "altitudeAngle": 1.3634259259259258,
+     "azimuthAngle": 0.5888888888888889
+    },
+    {
+     "timeStamp": 1255,
+     "clientX": 165,
+     "clientY": 383.3333333333333,
+     "pressure": 0.28,
+     "altitudeAngle": 1.3583333333333334,
+     "azimuthAngle": 0.6
+    },
+    {
+     "timeStamp": 1259.167,
+     "clientX": 166.38888888888889,
+     "clientY": 383.51851851851853,
+     "pressure": 0.2939,
+     "altitudeAngle": 1.3532407407407407,
+     "azimuthAngle": 0.6111111111111112
+    },
+    {
+     "timeStamp": 1263.333,
+     "clientX": 167.77777777777777,
+     "clientY": 383.7037037037037,
+     "pressure": 0.3078,
+     "altitudeAngle": 1.348148148148148,
+     "azimuthAngle": 0.6222222222222222
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1271.6663333333333,
+     "clientX": 170.55555555555554,
+     "clientY": 384.074074074074,
+     "pressure": 0.3078,
+     "altitudeAngle": 1.348148148148148,
+     "azimuthAngle": 0.6222222222222222
+    },
+    {
+     "timeStamp": 1279.9996666666668,
+     "clientX": 173.33333333333331,
+     "clientY": 384.44444444444434,
+     "pressure": 0.3078,
+     "altitudeAngle": 1.348148148148148,
+     "azimuthAngle": 0.6222222222222222
+    }
+   ]
+  },
+  {
+   "seq": 9,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1280,
+    "clientX": 173.33333333333331,
+    "clientY": 384.44444444444446,
+    "pressure": 0.3633,
+    "altitudeAngle": 1.3277777777777777,
+    "azimuthAngle": 0.6666666666666667
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1267.5,
+     "clientX": 169.16666666666666,
+     "clientY": 383.8888888888889,
+     "pressure": 0.3217,
+     "altitudeAngle": 1.3430555555555554,
+     "azimuthAngle": 0.6333333333333333
+    },
+    {
+     "timeStamp": 1271.667,
+     "clientX": 170.55555555555554,
+     "clientY": 384.0740740740741,
+     "pressure": 0.3356,
+     "altitudeAngle": 1.3379629629629628,
+     "azimuthAngle": 0.6444444444444444
+    },
+    {
+     "timeStamp": 1275.833,
+     "clientX": 171.94444444444446,
+     "clientY": 384.25925925925924,
+     "pressure": 0.3494,
+     "altitudeAngle": 1.3328703703703704,
+     "azimuthAngle": 0.6555555555555556
+    },
+    {
+     "timeStamp": 1280,
+     "clientX": 173.33333333333331,
+     "clientY": 384.44444444444446,
+     "pressure": 0.3633,
+     "altitudeAngle": 1.3277777777777777,
+     "azimuthAngle": 0.6666666666666667
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1288.3333333333333,
+     "clientX": 176.11111111111103,
+     "clientY": 384.8148148148149,
+     "pressure": 0.3633,
+     "altitudeAngle": 1.3277777777777777,
+     "azimuthAngle": 0.6666666666666667
+    },
+    {
+     "timeStamp": 1296.6666666666667,
+     "clientX": 178.88888888888874,
+     "clientY": 385.18518518518533,
+     "pressure": 0.3633,
+     "altitudeAngle": 1.3277777777777777,
+     "azimuthAngle": 0.6666666666666667
+    }
+   ]
+  },
+  {
+   "seq": 10,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1296.667,
+    "clientX": 178.88888888888889,
+    "clientY": 385.18518518518516,
+    "pressure": 0.4189,
+    "altitudeAngle": 1.3074074074074074,
+    "azimuthAngle": 0.711111111111111
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1284.167,
+     "clientX": 174.72222222222223,
+     "clientY": 384.6296296296296,
+     "pressure": 0.3772,
+     "altitudeAngle": 1.322685185185185,
+     "azimuthAngle": 0.6777777777777778
+    },
+    {
+     "timeStamp": 1288.333,
+     "clientX": 176.11111111111111,
+     "clientY": 384.81481481481484,
+     "pressure": 0.3911,
+     "altitudeAngle": 1.3175925925925926,
+     "azimuthAngle": 0.6888888888888889
+    },
+    {
+     "timeStamp": 1292.5,
+     "clientX": 177.5,
+     "clientY": 385,
+     "pressure": 0.405,
+     "altitudeAngle": 1.3125,
+     "azimuthAngle": 0.7
+    },
+    {
+     "timeStamp": 1296.667,
+     "clientX": 178.88888888888889,
+     "clientY": 385.18518518518516,
+     "pressure": 0.4189,
+     "altitudeAngle": 1.3074074074074074,
+     "azimuthAngle": 0.711111111111111
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1305.0003333333332,
+     "clientX": 181.66666666666666,
+     "clientY": 385.5555555555555,
+     "pressure": 0.4189,
+     "altitudeAngle": 1.3074074074074074,
+     "azimuthAngle": 0.711111111111111
+    },
+    {
+     "timeStamp": 1313.3336666666667,
+     "clientX": 184.44444444444443,
+     "clientY": 385.9259259259258,
+     "pressure": 0.4189,
+     "altitudeAngle": 1.3074074074074074,
+     "azimuthAngle": 0.711111111111111
+    }
+   ]
+  },
+  {
+   "seq": 11,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1313.333,
+    "clientX": 184.44444444444446,
+    "clientY": 385.9259259259259,
+    "pressure": 0.4744,
+    "altitudeAngle": 1.287037037037037,
+    "azimuthAngle": 0.7555555555555555
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1300.833,
+     "clientX": 180.27777777777777,
+     "clientY": 385.3703703703704,
+     "pressure": 0.4328,
+     "altitudeAngle": 1.3023148148148147,
+     "azimuthAngle": 0.7222222222222223
+    },
+    {
+     "timeStamp": 1305,
+     "clientX": 181.66666666666669,
+     "clientY": 385.55555555555554,
+     "pressure": 0.4467,
+     "altitudeAngle": 1.297222222222222,
+     "azimuthAngle": 0.7333333333333334
+    },
+    {
+     "timeStamp": 1309.167,
+     "clientX": 183.05555555555554,
+     "clientY": 385.74074074074076,
+     "pressure": 0.4606,
+     "altitudeAngle": 1.2921296296296296,
+     "azimuthAngle": 0.7444444444444445
+    },
+    {
+     "timeStamp": 1313.333,
+     "clientX": 184.44444444444446,
+     "clientY": 385.9259259259259,
+     "pressure": 0.4744,
+     "altitudeAngle": 1.287037037037037,
+     "azimuthAngle": 0.7555555555555555
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1321.6663333333333,
+     "clientX": 187.22222222222229,
+     "clientY": 386.29629629629625,
+     "pressure": 0.4744,
+     "altitudeAngle": 1.287037037037037,
+     "azimuthAngle": 0.7555555555555555
+    },
+    {
+     "timeStamp": 1329.9996666666668,
+     "clientX": 190.0000000000001,
+     "clientY": 386.6666666666666,
+     "pressure": 0.4744,
+     "altitudeAngle": 1.287037037037037,
+     "azimuthAngle": 0.7555555555555555
+    }
+   ]
+  },
+  {
+   "seq": 12,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1330,
+    "clientX": 190,
+    "clientY": 386.6666666666667,
+    "pressure": 0.48,
+    "altitudeAngle": 1.2666666666666666,
+    "azimuthAngle": 0.8
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1317.5,
+     "clientX": 185.83333333333334,
+     "clientY": 386.1111111111111,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2819444444444443,
+     "azimuthAngle": 0.7666666666666667
+    },
+    {
+     "timeStamp": 1321.667,
+     "clientX": 187.22222222222223,
+     "clientY": 386.2962962962963,
+     "pressure": 0.48,
+     "altitudeAngle": 1.276851851851852,
+     "azimuthAngle": 0.7777777777777778
+    },
+    {
+     "timeStamp": 1325.833,
+     "clientX": 188.61111111111111,
+     "clientY": 386.48148148148147,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2717592592592593,
+     "azimuthAngle": 0.788888888888889
+    },
+    {
+     "timeStamp": 1330,
+     "clientX": 190,
+     "clientY": 386.6666666666667,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2666666666666666,
+     "azimuthAngle": 0.8
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1338.3333333333333,
+     "clientX": 192.77777777777777,
+     "clientY": 387.0370370370371,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2666666666666666,
+     "azimuthAngle": 0.8
+    },
+    {
+     "timeStamp": 1346.6666666666667,
+     "clientX": 195.55555555555554,
+     "clientY": 387.40740740740756,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2666666666666666,
+     "azimuthAngle": 0.8
+    }
+   ]
+  },
+  {
+   "seq": 13,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1346.667,
+    "clientX": 195.55555555555554,
+    "clientY": 387.4074074074074,
+    "pressure": 0.48,
+    "altitudeAngle": 1.2462962962962962,
+    "azimuthAngle": 0.8444444444444444
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1334.167,
+     "clientX": 191.38888888888889,
+     "clientY": 386.85185185185185,
+     "pressure": 0.48,
+     "altitudeAngle": 1.261574074074074,
+     "azimuthAngle": 0.8111111111111111
+    },
+    {
+     "timeStamp": 1338.333,
+     "clientX": 192.77777777777777,
+     "clientY": 387.037037037037,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2564814814814813,
+     "azimuthAngle": 0.8222222222222222
+    },
+    {
+     "timeStamp": 1342.5,
+     "clientX": 194.16666666666666,
+     "clientY": 387.22222222222223,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2513888888888889,
+     "azimuthAngle": 0.8333333333333333
+    },
+    {
+     "timeStamp": 1346.667,
+     "clientX": 195.55555555555554,
+     "clientY": 387.4074074074074,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2462962962962962,
+     "azimuthAngle": 0.8444444444444444
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1355.0003333333332,
+     "clientX": 198.33333333333331,
+     "clientY": 387.7777777777777,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2462962962962962,
+     "azimuthAngle": 0.8444444444444444
+    },
+    {
+     "timeStamp": 1363.3336666666667,
+     "clientX": 201.1111111111111,
+     "clientY": 388.14814814814804,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2462962962962962,
+     "azimuthAngle": 0.8444444444444444
+    }
+   ]
+  },
+  {
+   "seq": 14,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1363.333,
+    "clientX": 201.11111111111111,
+    "clientY": 388.14814814814815,
+    "pressure": 0.48,
+    "altitudeAngle": 1.2259259259259259,
+    "azimuthAngle": 0.8888888888888888
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1350.833,
+     "clientX": 196.94444444444446,
+     "clientY": 387.5925925925926,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2412037037037036,
+     "azimuthAngle": 0.8555555555555556
+    },
+    {
+     "timeStamp": 1355,
+     "clientX": 198.33333333333334,
+     "clientY": 387.77777777777777,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2361111111111112,
+     "azimuthAngle": 0.8666666666666667
+    },
+    {
+     "timeStamp": 1359.167,
+     "clientX": 199.72222222222223,
+     "clientY": 387.962962962963,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2310185185185185,
+     "azimuthAngle": 0.8777777777777778
+    },
+    {
+     "timeStamp": 1363.333,
+     "clientX": 201.11111111111111,
+     "clientY": 388.14814814814815,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2259259259259259,
+     "azimuthAngle": 0.8888888888888888
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1371.6663333333333,
+     "clientX": 203.88888888888889,
+     "clientY": 388.5185185185185,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2259259259259259,
+     "azimuthAngle": 0.8888888888888888
+    },
+    {
+     "timeStamp": 1379.9996666666668,
+     "clientX": 206.66666666666666,
+     "clientY": 388.8888888888888,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2259259259259259,
+     "azimuthAngle": 0.8888888888888888
+    }
+   ]
+  },
+  {
+   "seq": 15,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1380,
+    "clientX": 206.66666666666666,
+    "clientY": 388.8888888888889,
+    "pressure": 0.48,
+    "altitudeAngle": 1.2055555555555555,
+    "azimuthAngle": 0.9333333333333333
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1367.5,
+     "clientX": 202.5,
+     "clientY": 388.3333333333333,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2208333333333332,
+     "azimuthAngle": 0.9
+    },
+    {
+     "timeStamp": 1371.667,
+     "clientX": 203.88888888888889,
+     "clientY": 388.51851851851853,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2157407407407406,
+     "azimuthAngle": 0.9111111111111111
+    },
+    {
+     "timeStamp": 1375.833,
+     "clientX": 205.27777777777777,
+     "clientY": 388.7037037037037,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2106481481481481,
+     "azimuthAngle": 0.9222222222222222
+    },
+    {
+     "timeStamp": 1380,
+     "clientX": 206.66666666666666,
+     "clientY": 388.8888888888889,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2055555555555555,
+     "azimuthAngle": 0.9333333333333333
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1388.3333333333333,
+     "clientX": 209.44444444444443,
+     "clientY": 389.25925925925935,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2055555555555555,
+     "azimuthAngle": 0.9333333333333333
+    },
+    {
+     "timeStamp": 1396.6666666666667,
+     "clientX": 212.2222222222222,
+     "clientY": 389.6296296296298,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2055555555555555,
+     "azimuthAngle": 0.9333333333333333
+    }
+   ]
+  },
+  {
+   "seq": 16,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1396.667,
+    "clientX": 212.22222222222223,
+    "clientY": 389.6296296296296,
+    "pressure": 0.48,
+    "altitudeAngle": 1.1851851851851851,
+    "azimuthAngle": 0.9777777777777777
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1384.167,
+     "clientX": 208.05555555555554,
+     "clientY": 389.0740740740741,
+     "pressure": 0.48,
+     "altitudeAngle": 1.2004629629629628,
+     "azimuthAngle": 0.9444444444444444
+    },
+    {
+     "timeStamp": 1388.333,
+     "clientX": 209.44444444444446,
+     "clientY": 389.25925925925924,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1953703703703704,
+     "azimuthAngle": 0.9555555555555556
+    },
+    {
+     "timeStamp": 1392.5,
+     "clientX": 210.83333333333331,
+     "clientY": 389.44444444444446,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1902777777777778,
+     "azimuthAngle": 0.9666666666666667
+    },
+    {
+     "timeStamp": 1396.667,
+     "clientX": 212.22222222222223,
+     "clientY": 389.6296296296296,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1851851851851851,
+     "azimuthAngle": 0.9777777777777777
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1405.0003333333332,
+     "clientX": 215.00000000000006,
+     "clientY": 389.99999999999994,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1851851851851851,
+     "azimuthAngle": 0.9777777777777777
+    },
+    {
+     "timeStamp": 1413.3336666666667,
+     "clientX": 217.77777777777789,
+     "clientY": 390.37037037037027,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1851851851851851,
+     "azimuthAngle": 0.9777777777777777
+    }
+   ]
+  },
+  {
+   "seq": 17,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1413.333,
+    "clientX": 217.77777777777777,
+    "clientY": 390.3703703703704,
+    "pressure": 0.48,
+    "altitudeAngle": 1.1648148148148147,
+    "azimuthAngle": 1.0222222222222221
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1400.833,
+     "clientX": 213.61111111111114,
+     "clientY": 389.81481481481484,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1800925925925925,
+     "azimuthAngle": 0.9888888888888889
+    },
+    {
+     "timeStamp": 1405,
+     "clientX": 215,
+     "clientY": 390,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1749999999999998,
+     "azimuthAngle": 1
+    },
+    {
+     "timeStamp": 1409.167,
+     "clientX": 216.3888888888889,
+     "clientY": 390.18518518518516,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1699074074074074,
+     "azimuthAngle": 1.011111111111111
+    },
+    {
+     "timeStamp": 1413.333,
+     "clientX": 217.77777777777777,
+     "clientY": 390.3703703703704,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1648148148148147,
+     "azimuthAngle": 1.0222222222222221
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1421.6663333333333,
+     "clientX": 220.5555555555555,
+     "clientY": 390.7407407407408,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1648148148148147,
+     "azimuthAngle": 1.0222222222222221
+    },
+    {
+     "timeStamp": 1429.9996666666668,
+     "clientX": 223.3333333333332,
+     "clientY": 391.11111111111126,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1648148148148147,
+     "azimuthAngle": 1.0222222222222221
+    }
+   ]
+  },
+  {
+   "seq": 18,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1430,
+    "clientX": 223.33333333333334,
+    "clientY": 391.1111111111111,
+    "pressure": 0.48,
+    "altitudeAngle": 1.1444444444444444,
+    "azimuthAngle": 1.0666666666666667
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1417.5,
+     "clientX": 219.16666666666669,
+     "clientY": 390.55555555555554,
+     "pressure": 0.48,
+     "altitudeAngle": 1.159722222222222,
+     "azimuthAngle": 1.0333333333333332
+    },
+    {
+     "timeStamp": 1421.667,
+     "clientX": 220.55555555555554,
+     "clientY": 390.74074074074076,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1546296296296295,
+     "azimuthAngle": 1.0444444444444445
+    },
+    {
+     "timeStamp": 1425.833,
+     "clientX": 221.94444444444446,
+     "clientY": 390.9259259259259,
+     "pressure": 0.48,
+     "altitudeAngle": 1.149537037037037,
+     "azimuthAngle": 1.0555555555555556
+    },
+    {
+     "timeStamp": 1430,
+     "clientX": 223.33333333333334,
+     "clientY": 391.1111111111111,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1444444444444444,
+     "azimuthAngle": 1.0666666666666667
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1438.3333333333333,
+     "clientX": 226.11111111111111,
+     "clientY": 391.4814814814814,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1444444444444444,
+     "azimuthAngle": 1.0666666666666667
+    },
+    {
+     "timeStamp": 1446.6666666666667,
+     "clientX": 228.88888888888889,
+     "clientY": 391.85185185185173,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1444444444444444,
+     "azimuthAngle": 1.0666666666666667
+    }
+   ]
+  },
+  {
+   "seq": 19,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1446.667,
+    "clientX": 228.88888888888889,
+    "clientY": 391.85185185185185,
+    "pressure": 0.48,
+    "altitudeAngle": 1.124074074074074,
+    "azimuthAngle": 1.1111111111111112
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1434.167,
+     "clientX": 224.72222222222223,
+     "clientY": 391.2962962962963,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1393518518518517,
+     "azimuthAngle": 1.0777777777777777
+    },
+    {
+     "timeStamp": 1438.333,
+     "clientX": 226.11111111111111,
+     "clientY": 391.48148148148147,
+     "pressure": 0.48,
+     "altitudeAngle": 1.134259259259259,
+     "azimuthAngle": 1.088888888888889
+    },
+    {
+     "timeStamp": 1442.5,
+     "clientX": 227.5,
+     "clientY": 391.6666666666667,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1291666666666667,
+     "azimuthAngle": 1.1
+    },
+    {
+     "timeStamp": 1446.667,
+     "clientX": 228.88888888888889,
+     "clientY": 391.85185185185185,
+     "pressure": 0.48,
+     "altitudeAngle": 1.124074074074074,
+     "azimuthAngle": 1.1111111111111112
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1455.0003333333332,
+     "clientX": 231.66666666666666,
+     "clientY": 392.2222222222222,
+     "pressure": 0.48,
+     "altitudeAngle": 1.124074074074074,
+     "azimuthAngle": 1.1111111111111112
+    },
+    {
+     "timeStamp": 1463.3336666666667,
+     "clientX": 234.44444444444443,
+     "clientY": 392.5925925925925,
+     "pressure": 0.48,
+     "altitudeAngle": 1.124074074074074,
+     "azimuthAngle": 1.1111111111111112
+    }
+   ]
+  },
+  {
+   "seq": 20,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1463.333,
+    "clientX": 234.44444444444446,
+    "clientY": 392.5925925925926,
+    "pressure": 0.48,
+    "altitudeAngle": 1.1037037037037036,
+    "azimuthAngle": 1.1555555555555554
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1450.833,
+     "clientX": 230.27777777777777,
+     "clientY": 392.03703703703707,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1189814814814814,
+     "azimuthAngle": 1.1222222222222222
+    },
+    {
+     "timeStamp": 1455,
+     "clientX": 231.66666666666669,
+     "clientY": 392.22222222222223,
+     "pressure": 0.48,
+     "altitudeAngle": 1.113888888888889,
+     "azimuthAngle": 1.1333333333333333
+    },
+    {
+     "timeStamp": 1459.167,
+     "clientX": 233.05555555555554,
+     "clientY": 392.4074074074074,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1087962962962963,
+     "azimuthAngle": 1.1444444444444444
+    },
+    {
+     "timeStamp": 1463.333,
+     "clientX": 234.44444444444446,
+     "clientY": 392.5925925925926,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1037037037037036,
+     "azimuthAngle": 1.1555555555555554
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1471.6663333333333,
+     "clientX": 237.22222222222229,
+     "clientY": 392.96296296296305,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1037037037037036,
+     "azimuthAngle": 1.1555555555555554
+    },
+    {
+     "timeStamp": 1479.9996666666668,
+     "clientX": 240.0000000000001,
+     "clientY": 393.3333333333335,
+     "pressure": 0.48,
+     "altitudeAngle": 1.1037037037037036,
+     "azimuthAngle": 1.1555555555555554
+    }
+   ]
+  },
+  {
+   "seq": 21,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1480,
+    "clientX": 240,
+    "clientY": 393.3333333333333,
+    "pressure": 0.48,
+    "altitudeAngle": 1.0833333333333333,
+    "azimuthAngle": 1.2
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1467.5,
+     "clientX": 235.83333333333331,
+     "clientY": 392.77777777777777,
+     "pressure": 0.48,
+     "altitudeAngle": 1.098611111111111,
+     "azimuthAngle": 1.1666666666666665
+    },
+    {
+     "timeStamp": 1471.667,
+     "clientX": 237.22222222222223,
+     "clientY": 392.96296296296293,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0935185185185183,
+     "azimuthAngle": 1.1777777777777778
+    },
+    {
+     "timeStamp": 1475.833,
+     "clientX": 238.61111111111111,
+     "clientY": 393.14814814814815,
+     "pressure": 0.48,
+     "altitudeAngle": 1.088425925925926,
+     "azimuthAngle": 1.1888888888888889
+    },
+    {
+     "timeStamp": 1480,
+     "clientX": 240,
+     "clientY": 393.3333333333333,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0833333333333333,
+     "azimuthAngle": 1.2
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1488.3333333333333,
+     "clientX": 242.77777777777777,
+     "clientY": 393.70370370370364,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0833333333333333,
+     "azimuthAngle": 1.2
+    },
+    {
+     "timeStamp": 1496.6666666666667,
+     "clientX": 245.55555555555554,
+     "clientY": 394.07407407407396,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0833333333333333,
+     "azimuthAngle": 1.2
+    }
+   ]
+  },
+  {
+   "seq": 22,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1496.667,
+    "clientX": 245.55555555555554,
+    "clientY": 394.0740740740741,
+    "pressure": 0.48,
+    "altitudeAngle": 1.0629629629629629,
+    "azimuthAngle": 1.2444444444444445
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1484.167,
+     "clientX": 241.38888888888889,
+     "clientY": 393.51851851851853,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0782407407407406,
+     "azimuthAngle": 1.2111111111111112
+    },
+    {
+     "timeStamp": 1488.333,
+     "clientX": 242.77777777777777,
+     "clientY": 393.7037037037037,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0731481481481482,
+     "azimuthAngle": 1.2222222222222223
+    },
+    {
+     "timeStamp": 1492.5,
+     "clientX": 244.16666666666666,
+     "clientY": 393.8888888888889,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0680555555555555,
+     "azimuthAngle": 1.2333333333333334
+    },
+    {
+     "timeStamp": 1496.667,
+     "clientX": 245.55555555555554,
+     "clientY": 394.0740740740741,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0629629629629629,
+     "azimuthAngle": 1.2444444444444445
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1505.0003333333332,
+     "clientX": 248.33333333333331,
+     "clientY": 394.4444444444444,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0629629629629629,
+     "azimuthAngle": 1.2444444444444445
+    },
+    {
+     "timeStamp": 1513.3336666666667,
+     "clientX": 251.1111111111111,
+     "clientY": 394.8148148148147,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0629629629629629,
+     "azimuthAngle": 1.2444444444444445
+    }
+   ]
+  },
+  {
+   "seq": 23,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1513.333,
+    "clientX": 251.1111111111111,
+    "clientY": 394.81481481481484,
+    "pressure": 0.48,
+    "altitudeAngle": 1.0425925925925925,
+    "azimuthAngle": 1.2888888888888888
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1500.833,
+     "clientX": 246.94444444444446,
+     "clientY": 394.25925925925924,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0578703703703702,
+     "azimuthAngle": 1.2555555555555555
+    },
+    {
+     "timeStamp": 1505,
+     "clientX": 248.33333333333331,
+     "clientY": 394.44444444444446,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0527777777777776,
+     "azimuthAngle": 1.2666666666666666
+    },
+    {
+     "timeStamp": 1509.167,
+     "clientX": 249.72222222222223,
+     "clientY": 394.6296296296296,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0476851851851852,
+     "azimuthAngle": 1.2777777777777777
+    },
+    {
+     "timeStamp": 1513.333,
+     "clientX": 251.1111111111111,
+     "clientY": 394.81481481481484,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0425925925925925,
+     "azimuthAngle": 1.2888888888888888
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1521.6663333333333,
+     "clientX": 253.8888888888888,
+     "clientY": 395.1851851851853,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0425925925925925,
+     "azimuthAngle": 1.2888888888888888
+    },
+    {
+     "timeStamp": 1529.9996666666668,
+     "clientX": 256.6666666666665,
+     "clientY": 395.5555555555557,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0425925925925925,
+     "azimuthAngle": 1.2888888888888888
+    }
+   ]
+  },
+  {
+   "seq": 24,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1530,
+    "clientX": 256.6666666666667,
+    "clientY": 395.55555555555554,
+    "pressure": 0.48,
+    "altitudeAngle": 1.0222222222222221,
+    "azimuthAngle": 1.3333333333333335
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1517.5,
+     "clientX": 252.5,
+     "clientY": 395,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0374999999999999,
+     "azimuthAngle": 1.2999999999999998
+    },
+    {
+     "timeStamp": 1521.667,
+     "clientX": 253.8888888888889,
+     "clientY": 395.18518518518516,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0324074074074074,
+     "azimuthAngle": 1.3111111111111111
+    },
+    {
+     "timeStamp": 1525.833,
+     "clientX": 255.27777777777777,
+     "clientY": 395.3703703703704,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0273148148148148,
+     "azimuthAngle": 1.3222222222222222
+    },
+    {
+     "timeStamp": 1530,
+     "clientX": 256.6666666666667,
+     "clientY": 395.55555555555554,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0222222222222221,
+     "azimuthAngle": 1.3333333333333335
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1538.3333333333333,
+     "clientX": 259.4444444444445,
+     "clientY": 395.92592592592587,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0222222222222221,
+     "azimuthAngle": 1.3333333333333335
+    },
+    {
+     "timeStamp": 1546.6666666666667,
+     "clientX": 262.22222222222234,
+     "clientY": 396.2962962962962,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0222222222222221,
+     "azimuthAngle": 1.3333333333333335
+    }
+   ]
+  },
+  {
+   "seq": 25,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1546.667,
+    "clientX": 262.22222222222223,
+    "clientY": 396.2962962962963,
+    "pressure": 0.48,
+    "altitudeAngle": 1.0018518518518518,
+    "azimuthAngle": 1.3777777777777778
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1534.167,
+     "clientX": 258.05555555555554,
+     "clientY": 395.74074074074076,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0171296296296295,
+     "azimuthAngle": 1.3444444444444446
+    },
+    {
+     "timeStamp": 1538.333,
+     "clientX": 259.44444444444446,
+     "clientY": 395.9259259259259,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0120370370370368,
+     "azimuthAngle": 1.3555555555555556
+    },
+    {
+     "timeStamp": 1542.5,
+     "clientX": 260.83333333333337,
+     "clientY": 396.1111111111111,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0069444444444444,
+     "azimuthAngle": 1.3666666666666667
+    },
+    {
+     "timeStamp": 1546.667,
+     "clientX": 262.22222222222223,
+     "clientY": 396.2962962962963,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0018518518518518,
+     "azimuthAngle": 1.3777777777777778
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1555.0003333333332,
+     "clientX": 265,
+     "clientY": 396.66666666666674,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0018518518518518,
+     "azimuthAngle": 1.3777777777777778
+    },
+    {
+     "timeStamp": 1563.3336666666667,
+     "clientX": 267.77777777777777,
+     "clientY": 397.0370370370372,
+     "pressure": 0.48,
+     "altitudeAngle": 1.0018518518518518,
+     "azimuthAngle": 1.3777777777777778
+    }
+   ]
+  },
+  {
+   "seq": 26,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1563.333,
+    "clientX": 267.77777777777777,
+    "clientY": 397.03703703703707,
+    "pressure": 0.48,
+    "altitudeAngle": 0.9814814814814814,
+    "azimuthAngle": 1.422222222222222
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1550.833,
+     "clientX": 263.6111111111111,
+     "clientY": 396.48148148148147,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9967592592592591,
+     "azimuthAngle": 1.3888888888888888
+    },
+    {
+     "timeStamp": 1555,
+     "clientX": 265,
+     "clientY": 396.6666666666667,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9916666666666666,
+     "azimuthAngle": 1.4
+    },
+    {
+     "timeStamp": 1559.167,
+     "clientX": 266.3888888888889,
+     "clientY": 396.85185185185185,
+     "pressure": 0.48,
+     "altitudeAngle": 0.986574074074074,
+     "azimuthAngle": 1.411111111111111
+    },
+    {
+     "timeStamp": 1563.333,
+     "clientX": 267.77777777777777,
+     "clientY": 397.03703703703707,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9814814814814814,
+     "azimuthAngle": 1.422222222222222
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1571.6663333333333,
+     "clientX": 270.55555555555554,
+     "clientY": 397.4074074074075,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9814814814814814,
+     "azimuthAngle": 1.422222222222222
+    },
+    {
+     "timeStamp": 1579.9996666666668,
+     "clientX": 273.3333333333333,
+     "clientY": 397.77777777777794,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9814814814814814,
+     "azimuthAngle": 1.422222222222222
+    }
+   ]
+  },
+  {
+   "seq": 27,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1580,
+    "clientX": 273.3333333333333,
+    "clientY": 397.77777777777777,
+    "pressure": 0.48,
+    "altitudeAngle": 0.961111111111111,
+    "azimuthAngle": 1.4666666666666668
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1567.5,
+     "clientX": 269.1666666666667,
+     "clientY": 397.22222222222223,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9763888888888888,
+     "azimuthAngle": 1.4333333333333336
+    },
+    {
+     "timeStamp": 1571.667,
+     "clientX": 270.55555555555554,
+     "clientY": 397.4074074074074,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9712962962962962,
+     "azimuthAngle": 1.4444444444444442
+    },
+    {
+     "timeStamp": 1575.833,
+     "clientX": 271.94444444444446,
+     "clientY": 397.5925925925926,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9662037037037037,
+     "azimuthAngle": 1.4555555555555557
+    },
+    {
+     "timeStamp": 1580,
+     "clientX": 273.3333333333333,
+     "clientY": 397.77777777777777,
+     "pressure": 0.48,
+     "altitudeAngle": 0.961111111111111,
+     "azimuthAngle": 1.4666666666666668
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1588.3333333333333,
+     "clientX": 276.11111111111103,
+     "clientY": 398.1481481481481,
+     "pressure": 0.48,
+     "altitudeAngle": 0.961111111111111,
+     "azimuthAngle": 1.4666666666666668
+    },
+    {
+     "timeStamp": 1596.6666666666667,
+     "clientX": 278.88888888888874,
+     "clientY": 398.5185185185184,
+     "pressure": 0.48,
+     "altitudeAngle": 0.961111111111111,
+     "azimuthAngle": 1.4666666666666668
+    }
+   ]
+  },
+  {
+   "seq": 28,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1596.667,
+    "clientX": 278.8888888888889,
+    "clientY": 398.51851851851853,
+    "pressure": 0.48,
+    "altitudeAngle": 0.9407407407407407,
+    "azimuthAngle": 1.511111111111111
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1584.167,
+     "clientX": 274.72222222222223,
+     "clientY": 397.96296296296293,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9560185185185184,
+     "azimuthAngle": 1.4777777777777779
+    },
+    {
+     "timeStamp": 1588.333,
+     "clientX": 276.1111111111111,
+     "clientY": 398.14814814814815,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9509259259259258,
+     "azimuthAngle": 1.488888888888889
+    },
+    {
+     "timeStamp": 1592.5,
+     "clientX": 277.5,
+     "clientY": 398.3333333333333,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9458333333333333,
+     "azimuthAngle": 1.5
+    },
+    {
+     "timeStamp": 1596.667,
+     "clientX": 278.8888888888889,
+     "clientY": 398.51851851851853,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9407407407407407,
+     "azimuthAngle": 1.511111111111111
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1605.0003333333332,
+     "clientX": 281.6666666666668,
+     "clientY": 398.88888888888897,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9407407407407407,
+     "azimuthAngle": 1.511111111111111
+    },
+    {
+     "timeStamp": 1613.3336666666667,
+     "clientX": 284.4444444444447,
+     "clientY": 399.2592592592594,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9407407407407407,
+     "azimuthAngle": 1.511111111111111
+    }
+   ]
+  },
+  {
+   "seq": 29,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1613.333,
+    "clientX": 284.44444444444446,
+    "clientY": 399.25925925925924,
+    "pressure": 0.48,
+    "altitudeAngle": 0.9203703703703703,
+    "azimuthAngle": 1.5555555555555554
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1600.833,
+     "clientX": 280.2777777777778,
+     "clientY": 398.7037037037037,
+     "pressure": 0.48,
+     "altitudeAngle": 0.935648148148148,
+     "azimuthAngle": 1.5222222222222221
+    },
+    {
+     "timeStamp": 1605,
+     "clientX": 281.66666666666663,
+     "clientY": 398.8888888888889,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9305555555555555,
+     "azimuthAngle": 1.5333333333333332
+    },
+    {
+     "timeStamp": 1609.167,
+     "clientX": 283.05555555555554,
+     "clientY": 399.0740740740741,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9254629629629628,
+     "azimuthAngle": 1.5444444444444443
+    },
+    {
+     "timeStamp": 1613.333,
+     "clientX": 284.44444444444446,
+     "clientY": 399.25925925925924,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9203703703703703,
+     "azimuthAngle": 1.5555555555555554
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1621.6663333333333,
+     "clientX": 287.2222222222222,
+     "clientY": 399.62962962962956,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9203703703703703,
+     "azimuthAngle": 1.5555555555555554
+    },
+    {
+     "timeStamp": 1629.9996666666668,
+     "clientX": 289.9999999999999,
+     "clientY": 399.9999999999999,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9203703703703703,
+     "azimuthAngle": 1.5555555555555554
+    }
+   ]
+  },
+  {
+   "seq": 30,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1630,
+    "clientX": 290,
+    "clientY": 400,
+    "pressure": 0.48,
+    "altitudeAngle": 0.8999999999999999,
+    "azimuthAngle": 1.6
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1617.5,
+     "clientX": 285.8333333333333,
+     "clientY": 399.44444444444446,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9152777777777777,
+     "azimuthAngle": 1.5666666666666664
+    },
+    {
+     "timeStamp": 1621.667,
+     "clientX": 287.2222222222223,
+     "clientY": 399.6296296296296,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9101851851851851,
+     "azimuthAngle": 1.577777777777778
+    },
+    {
+     "timeStamp": 1625.833,
+     "clientX": 288.6111111111111,
+     "clientY": 399.81481481481484,
+     "pressure": 0.48,
+     "altitudeAngle": 0.9050925925925926,
+     "azimuthAngle": 1.588888888888889
+    },
+    {
+     "timeStamp": 1630,
+     "clientX": 290,
+     "clientY": 400,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8999999999999999,
+     "azimuthAngle": 1.6
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1638.3333333333333,
+     "clientX": 292.77777777777777,
+     "clientY": 400.3703703703703,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8999999999999999,
+     "azimuthAngle": 1.6
+    },
+    {
+     "timeStamp": 1646.6666666666667,
+     "clientX": 295.55555555555554,
+     "clientY": 400.74074074074065,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8999999999999999,
+     "azimuthAngle": 1.6
+    }
+   ]
+  },
+  {
+   "seq": 31,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1646.667,
+    "clientX": 295.55555555555554,
+    "clientY": 400.74074074074076,
+    "pressure": 0.48,
+    "altitudeAngle": 0.8796296296296295,
+    "azimuthAngle": 1.6444444444444444
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1634.167,
+     "clientX": 291.3888888888889,
+     "clientY": 400.18518518518516,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8949074074074073,
+     "azimuthAngle": 1.6111111111111112
+    },
+    {
+     "timeStamp": 1638.333,
+     "clientX": 292.7777777777778,
+     "clientY": 400.3703703703704,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8898148148148147,
+     "azimuthAngle": 1.6222222222222222
+    },
+    {
+     "timeStamp": 1642.5,
+     "clientX": 294.16666666666663,
+     "clientY": 400.55555555555554,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8847222222222222,
+     "azimuthAngle": 1.6333333333333333
+    },
+    {
+     "timeStamp": 1646.667,
+     "clientX": 295.55555555555554,
+     "clientY": 400.74074074074076,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8796296296296295,
+     "azimuthAngle": 1.6444444444444444
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1655.0003333333332,
+     "clientX": 298.3333333333333,
+     "clientY": 401.1111111111112,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8796296296296295,
+     "azimuthAngle": 1.6444444444444444
+    },
+    {
+     "timeStamp": 1663.3336666666667,
+     "clientX": 301.1111111111111,
+     "clientY": 401.48148148148164,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8796296296296295,
+     "azimuthAngle": 1.6444444444444444
+    }
+   ]
+  },
+  {
+   "seq": 32,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1663.333,
+    "clientX": 301.1111111111111,
+    "clientY": 401.48148148148147,
+    "pressure": 0.48,
+    "altitudeAngle": 0.8592592592592591,
+    "azimuthAngle": 1.688888888888889
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1650.833,
+     "clientX": 296.94444444444446,
+     "clientY": 400.9259259259259,
+     "pressure": 0.48,
+     "altitudeAngle": 0.874537037037037,
+     "azimuthAngle": 1.6555555555555554
+    },
+    {
+     "timeStamp": 1655,
+     "clientX": 298.33333333333337,
+     "clientY": 401.1111111111111,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8694444444444444,
+     "azimuthAngle": 1.6666666666666665
+    },
+    {
+     "timeStamp": 1659.167,
+     "clientX": 299.72222222222223,
+     "clientY": 401.2962962962963,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8643518518518517,
+     "azimuthAngle": 1.677777777777778
+    },
+    {
+     "timeStamp": 1663.333,
+     "clientX": 301.1111111111111,
+     "clientY": 401.48148148148147,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8592592592592591,
+     "azimuthAngle": 1.688888888888889
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1671.6663333333333,
+     "clientX": 303.8888888888888,
+     "clientY": 401.8518518518518,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8592592592592591,
+     "azimuthAngle": 1.688888888888889
+    },
+    {
+     "timeStamp": 1679.9996666666668,
+     "clientX": 306.6666666666665,
+     "clientY": 402.2222222222221,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8592592592592591,
+     "azimuthAngle": 1.688888888888889
+    }
+   ]
+  },
+  {
+   "seq": 33,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1680,
+    "clientX": 306.6666666666667,
+    "clientY": 402.22222222222223,
+    "pressure": 0.48,
+    "altitudeAngle": 0.8388888888888888,
+    "azimuthAngle": 1.7333333333333334
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1667.5,
+     "clientX": 302.5,
+     "clientY": 401.6666666666667,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8541666666666666,
+     "azimuthAngle": 1.6999999999999997
+    },
+    {
+     "timeStamp": 1671.667,
+     "clientX": 303.8888888888889,
+     "clientY": 401.85185185185185,
+     "pressure": 0.48,
+     "altitudeAngle": 0.849074074074074,
+     "azimuthAngle": 1.7111111111111112
+    },
+    {
+     "timeStamp": 1675.833,
+     "clientX": 305.27777777777777,
+     "clientY": 402.03703703703707,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8439814814814813,
+     "azimuthAngle": 1.7222222222222223
+    },
+    {
+     "timeStamp": 1680,
+     "clientX": 306.6666666666667,
+     "clientY": 402.22222222222223,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8388888888888888,
+     "azimuthAngle": 1.7333333333333334
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1688.3333333333333,
+     "clientX": 309.4444444444445,
+     "clientY": 402.59259259259255,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8388888888888888,
+     "azimuthAngle": 1.7333333333333334
+    },
+    {
+     "timeStamp": 1696.6666666666667,
+     "clientX": 312.22222222222234,
+     "clientY": 402.9629629629629,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8388888888888888,
+     "azimuthAngle": 1.7333333333333334
+    }
+   ]
+  },
+  {
+   "seq": 34,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1696.667,
+    "clientX": 312.22222222222223,
+    "clientY": 402.96296296296293,
+    "pressure": 0.48,
+    "altitudeAngle": 0.8185185185185184,
+    "azimuthAngle": 1.7777777777777777
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1684.167,
+     "clientX": 308.05555555555554,
+     "clientY": 402.4074074074074,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8337962962962961,
+     "azimuthAngle": 1.7444444444444445
+    },
+    {
+     "timeStamp": 1688.333,
+     "clientX": 309.44444444444446,
+     "clientY": 402.5925925925926,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8287037037037036,
+     "azimuthAngle": 1.7555555555555555
+    },
+    {
+     "timeStamp": 1692.5,
+     "clientX": 310.8333333333333,
+     "clientY": 402.77777777777777,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8236111111111111,
+     "azimuthAngle": 1.7666666666666666
+    },
+    {
+     "timeStamp": 1696.667,
+     "clientX": 312.22222222222223,
+     "clientY": 402.96296296296293,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8185185185185184,
+     "azimuthAngle": 1.7777777777777777
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1705.0003333333332,
+     "clientX": 315.00000000000006,
+     "clientY": 403.33333333333326,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8185185185185184,
+     "azimuthAngle": 1.7777777777777777
+    },
+    {
+     "timeStamp": 1713.3336666666667,
+     "clientX": 317.7777777777779,
+     "clientY": 403.7037037037036,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8185185185185184,
+     "azimuthAngle": 1.7777777777777777
+    }
+   ]
+  },
+  {
+   "seq": 35,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1713.333,
+    "clientX": 317.77777777777777,
+    "clientY": 403.7037037037037,
+    "pressure": 0.48,
+    "altitudeAngle": 0.798148148148148,
+    "azimuthAngle": 1.822222222222222
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1700.833,
+     "clientX": 313.6111111111111,
+     "clientY": 403.14814814814815,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8134259259259258,
+     "azimuthAngle": 1.7888888888888888
+    },
+    {
+     "timeStamp": 1705,
+     "clientX": 315,
+     "clientY": 403.3333333333333,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8083333333333332,
+     "azimuthAngle": 1.8000000000000003
+    },
+    {
+     "timeStamp": 1709.167,
+     "clientX": 316.3888888888889,
+     "clientY": 403.51851851851853,
+     "pressure": 0.48,
+     "altitudeAngle": 0.8032407407407407,
+     "azimuthAngle": 1.811111111111111
+    },
+    {
+     "timeStamp": 1713.333,
+     "clientX": 317.77777777777777,
+     "clientY": 403.7037037037037,
+     "pressure": 0.48,
+     "altitudeAngle": 0.798148148148148,
+     "azimuthAngle": 1.822222222222222
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1721.6663333333333,
+     "clientX": 320.5555555555555,
+     "clientY": 404.074074074074,
+     "pressure": 0.48,
+     "altitudeAngle": 0.798148148148148,
+     "azimuthAngle": 1.822222222222222
+    },
+    {
+     "timeStamp": 1729.9996666666668,
+     "clientX": 323.3333333333332,
+     "clientY": 404.44444444444434,
+     "pressure": 0.48,
+     "altitudeAngle": 0.798148148148148,
+     "azimuthAngle": 1.822222222222222
+    }
+   ]
+  },
+  {
+   "seq": 36,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1730,
+    "clientX": 323.33333333333337,
+    "clientY": 404.44444444444446,
+    "pressure": 0.48,
+    "altitudeAngle": 0.7777777777777777,
+    "azimuthAngle": 1.8666666666666667
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1717.5,
+     "clientX": 319.16666666666663,
+     "clientY": 403.8888888888889,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7930555555555555,
+     "azimuthAngle": 1.8333333333333335
+    },
+    {
+     "timeStamp": 1721.667,
+     "clientX": 320.55555555555554,
+     "clientY": 404.0740740740741,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7879629629629629,
+     "azimuthAngle": 1.8444444444444446
+    },
+    {
+     "timeStamp": 1725.833,
+     "clientX": 321.94444444444446,
+     "clientY": 404.25925925925924,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7828703703703702,
+     "azimuthAngle": 1.8555555555555556
+    },
+    {
+     "timeStamp": 1730,
+     "clientX": 323.33333333333337,
+     "clientY": 404.44444444444446,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7777777777777777,
+     "azimuthAngle": 1.8666666666666667
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1738.3333333333333,
+     "clientX": 326.1111111111112,
+     "clientY": 404.8148148148149,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7777777777777777,
+     "azimuthAngle": 1.8666666666666667
+    },
+    {
+     "timeStamp": 1746.6666666666667,
+     "clientX": 328.888888888889,
+     "clientY": 405.18518518518533,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7777777777777777,
+     "azimuthAngle": 1.8666666666666667
+    }
+   ]
+  },
+  {
+   "seq": 37,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1746.667,
+    "clientX": 328.8888888888889,
+    "clientY": 405.18518518518516,
+    "pressure": 0.48,
+    "altitudeAngle": 0.7574074074074073,
+    "azimuthAngle": 1.911111111111111
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1734.167,
+     "clientX": 324.7222222222222,
+     "clientY": 404.6296296296296,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7726851851851851,
+     "azimuthAngle": 1.8777777777777778
+    },
+    {
+     "timeStamp": 1738.333,
+     "clientX": 326.1111111111111,
+     "clientY": 404.81481481481484,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7675925925925925,
+     "azimuthAngle": 1.8888888888888888
+    },
+    {
+     "timeStamp": 1742.5,
+     "clientX": 327.5,
+     "clientY": 405,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7625,
+     "azimuthAngle": 1.9
+    },
+    {
+     "timeStamp": 1746.667,
+     "clientX": 328.8888888888889,
+     "clientY": 405.18518518518516,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7574074074074073,
+     "azimuthAngle": 1.911111111111111
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1755.0003333333332,
+     "clientX": 331.66666666666674,
+     "clientY": 405.5555555555555,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7574074074074073,
+     "azimuthAngle": 1.911111111111111
+    },
+    {
+     "timeStamp": 1763.3336666666667,
+     "clientX": 334.44444444444457,
+     "clientY": 405.9259259259258,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7574074074074073,
+     "azimuthAngle": 1.911111111111111
+    }
+   ]
+  },
+  {
+   "seq": 38,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1763.333,
+    "clientX": 334.44444444444446,
+    "clientY": 405.9259259259259,
+    "pressure": 0.48,
+    "altitudeAngle": 0.7370370370370369,
+    "azimuthAngle": 1.9555555555555557
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1750.833,
+     "clientX": 330.2777777777778,
+     "clientY": 405.3703703703704,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7523148148148147,
+     "azimuthAngle": 1.9222222222222225
+    },
+    {
+     "timeStamp": 1755,
+     "clientX": 331.66666666666663,
+     "clientY": 405.55555555555554,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7472222222222221,
+     "azimuthAngle": 1.9333333333333331
+    },
+    {
+     "timeStamp": 1759.167,
+     "clientX": 333.05555555555554,
+     "clientY": 405.74074074074076,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7421296296296296,
+     "azimuthAngle": 1.9444444444444442
+    },
+    {
+     "timeStamp": 1763.333,
+     "clientX": 334.44444444444446,
+     "clientY": 405.9259259259259,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7370370370370369,
+     "azimuthAngle": 1.9555555555555557
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1771.6663333333333,
+     "clientX": 337.2222222222223,
+     "clientY": 406.29629629629625,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7370370370370369,
+     "azimuthAngle": 1.9555555555555557
+    },
+    {
+     "timeStamp": 1779.9996666666668,
+     "clientX": 340.0000000000001,
+     "clientY": 406.6666666666666,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7370370370370369,
+     "azimuthAngle": 1.9555555555555557
+    }
+   ]
+  },
+  {
+   "seq": 39,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1780,
+    "clientX": 340,
+    "clientY": 406.6666666666667,
+    "pressure": 0.48,
+    "altitudeAngle": 0.7166666666666666,
+    "azimuthAngle": 2
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1767.5,
+     "clientX": 335.83333333333337,
+     "clientY": 406.1111111111111,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7319444444444443,
+     "azimuthAngle": 1.9666666666666668
+    },
+    {
+     "timeStamp": 1771.667,
+     "clientX": 337.22222222222223,
+     "clientY": 406.2962962962963,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7268518518518517,
+     "azimuthAngle": 1.9777777777777779
+    },
+    {
+     "timeStamp": 1775.833,
+     "clientX": 338.6111111111111,
+     "clientY": 406.48148148148147,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7217592592592591,
+     "azimuthAngle": 1.988888888888889
+    },
+    {
+     "timeStamp": 1780,
+     "clientX": 340,
+     "clientY": 406.6666666666667,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7166666666666666,
+     "azimuthAngle": 2
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1788.3333333333333,
+     "clientX": 342.7777777777778,
+     "clientY": 407.0370370370371,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7166666666666666,
+     "azimuthAngle": 2
+    },
+    {
+     "timeStamp": 1796.6666666666667,
+     "clientX": 345.55555555555566,
+     "clientY": 407.40740740740756,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7166666666666666,
+     "azimuthAngle": 2
+    }
+   ]
+  },
+  {
+   "seq": 40,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1796.667,
+    "clientX": 345.55555555555554,
+    "clientY": 407.4074074074074,
+    "pressure": 0.48,
+    "altitudeAngle": 0.6962962962962962,
+    "azimuthAngle": 2.0444444444444447
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1784.167,
+     "clientX": 341.3888888888889,
+     "clientY": 406.85185185185185,
+     "pressure": 0.48,
+     "altitudeAngle": 0.711574074074074,
+     "azimuthAngle": 2.011111111111111
+    },
+    {
+     "timeStamp": 1788.333,
+     "clientX": 342.77777777777777,
+     "clientY": 407.03703703703707,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7064814814814814,
+     "azimuthAngle": 2.022222222222222
+    },
+    {
+     "timeStamp": 1792.5,
+     "clientX": 344.1666666666667,
+     "clientY": 407.22222222222223,
+     "pressure": 0.48,
+     "altitudeAngle": 0.7013888888888887,
+     "azimuthAngle": 2.033333333333333
+    },
+    {
+     "timeStamp": 1796.667,
+     "clientX": 345.55555555555554,
+     "clientY": 407.4074074074074,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6962962962962962,
+     "azimuthAngle": 2.0444444444444447
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1805.0003333333332,
+     "clientX": 348.33333333333326,
+     "clientY": 407.7777777777777,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6962962962962962,
+     "azimuthAngle": 2.0444444444444447
+    },
+    {
+     "timeStamp": 1813.3336666666667,
+     "clientX": 351.111111111111,
+     "clientY": 408.14814814814804,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6962962962962962,
+     "azimuthAngle": 2.0444444444444447
+    }
+   ]
+  },
+  {
+   "seq": 41,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1813.333,
+    "clientX": 351.1111111111111,
+    "clientY": 408.14814814814815,
+    "pressure": 0.48,
+    "altitudeAngle": 0.6759259259259258,
+    "azimuthAngle": 2.088888888888889
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1800.833,
+     "clientX": 346.94444444444446,
+     "clientY": 407.5925925925926,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6912037037037037,
+     "azimuthAngle": 2.0555555555555554
+    },
+    {
+     "timeStamp": 1805,
+     "clientX": 348.3333333333333,
+     "clientY": 407.77777777777777,
+     "pressure": 0.48,
+     "altitudeAngle": 0.686111111111111,
+     "azimuthAngle": 2.0666666666666664
+    },
+    {
+     "timeStamp": 1809.167,
+     "clientX": 349.72222222222223,
+     "clientY": 407.96296296296293,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6810185185185185,
+     "azimuthAngle": 2.077777777777778
+    },
+    {
+     "timeStamp": 1813.333,
+     "clientX": 351.1111111111111,
+     "clientY": 408.14814814814815,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6759259259259258,
+     "azimuthAngle": 2.088888888888889
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1821.6663333333333,
+     "clientX": 353.8888888888888,
+     "clientY": 408.5185185185186,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6759259259259258,
+     "azimuthAngle": 2.088888888888889
+    },
+    {
+     "timeStamp": 1829.9996666666668,
+     "clientX": 356.6666666666665,
+     "clientY": 408.888888888889,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6759259259259258,
+     "azimuthAngle": 2.088888888888889
+    }
+   ]
+  },
+  {
+   "seq": 42,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1830,
+    "clientX": 356.66666666666663,
+    "clientY": 408.8888888888889,
+    "pressure": 0.48,
+    "altitudeAngle": 0.6555555555555554,
+    "azimuthAngle": 2.1333333333333333
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1817.5,
+     "clientX": 352.5,
+     "clientY": 408.3333333333333,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6708333333333332,
+     "azimuthAngle": 2.1
+    },
+    {
+     "timeStamp": 1821.667,
+     "clientX": 353.8888888888889,
+     "clientY": 408.51851851851853,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6657407407407407,
+     "azimuthAngle": 2.111111111111111
+    },
+    {
+     "timeStamp": 1825.833,
+     "clientX": 355.27777777777777,
+     "clientY": 408.7037037037037,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6606481481481481,
+     "azimuthAngle": 2.1222222222222222
+    },
+    {
+     "timeStamp": 1830,
+     "clientX": 356.66666666666663,
+     "clientY": 408.8888888888889,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6555555555555554,
+     "azimuthAngle": 2.1333333333333333
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1838.3333333333333,
+     "clientX": 359.44444444444434,
+     "clientY": 409.25925925925935,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6555555555555554,
+     "azimuthAngle": 2.1333333333333333
+    },
+    {
+     "timeStamp": 1846.6666666666667,
+     "clientX": 362.22222222222206,
+     "clientY": 409.6296296296298,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6555555555555554,
+     "azimuthAngle": 2.1333333333333333
+    }
+   ]
+  },
+  {
+   "seq": 43,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1846.667,
+    "clientX": 362.2222222222222,
+    "clientY": 409.6296296296296,
+    "pressure": 0.48,
+    "altitudeAngle": 0.6351851851851851,
+    "azimuthAngle": 2.1777777777777776
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1834.167,
+     "clientX": 358.05555555555554,
+     "clientY": 409.0740740740741,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6504629629629628,
+     "azimuthAngle": 2.1444444444444444
+    },
+    {
+     "timeStamp": 1838.333,
+     "clientX": 359.44444444444446,
+     "clientY": 409.25925925925924,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6453703703703703,
+     "azimuthAngle": 2.1555555555555554
+    },
+    {
+     "timeStamp": 1842.5,
+     "clientX": 360.83333333333337,
+     "clientY": 409.44444444444446,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6402777777777776,
+     "azimuthAngle": 2.166666666666667
+    },
+    {
+     "timeStamp": 1846.667,
+     "clientX": 362.2222222222222,
+     "clientY": 409.6296296296296,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6351851851851851,
+     "azimuthAngle": 2.1777777777777776
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1855.0003333333332,
+     "clientX": 364.9999999999998,
+     "clientY": 409.99999999999994,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6351851851851851,
+     "azimuthAngle": 2.1777777777777776
+    },
+    {
+     "timeStamp": 1863.3336666666667,
+     "clientX": 367.7777777777774,
+     "clientY": 410.37037037037027,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6351851851851851,
+     "azimuthAngle": 2.1777777777777776
+    }
+   ]
+  },
+  {
+   "seq": 44,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1863.333,
+    "clientX": 367.7777777777778,
+    "clientY": 410.3703703703704,
+    "pressure": 0.48,
+    "altitudeAngle": 0.6148148148148147,
+    "azimuthAngle": 2.2222222222222223
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1850.833,
+     "clientX": 363.6111111111111,
+     "clientY": 409.81481481481484,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6300925925925925,
+     "azimuthAngle": 2.1888888888888887
+    },
+    {
+     "timeStamp": 1855,
+     "clientX": 365,
+     "clientY": 410,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6249999999999999,
+     "azimuthAngle": 2.1999999999999997
+    },
+    {
+     "timeStamp": 1859.167,
+     "clientX": 366.3888888888889,
+     "clientY": 410.18518518518516,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6199074074074072,
+     "azimuthAngle": 2.2111111111111112
+    },
+    {
+     "timeStamp": 1863.333,
+     "clientX": 367.7777777777778,
+     "clientY": 410.3703703703704,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6148148148148147,
+     "azimuthAngle": 2.2222222222222223
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1871.6663333333333,
+     "clientX": 370.55555555555566,
+     "clientY": 410.7407407407408,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6148148148148147,
+     "azimuthAngle": 2.2222222222222223
+    },
+    {
+     "timeStamp": 1879.9996666666668,
+     "clientX": 373.3333333333335,
+     "clientY": 411.11111111111126,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6148148148148147,
+     "azimuthAngle": 2.2222222222222223
+    }
+   ]
+  },
+  {
+   "seq": 45,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1880,
+    "clientX": 373.33333333333337,
+    "clientY": 411.1111111111111,
+    "pressure": 0.48,
+    "altitudeAngle": 0.5944444444444443,
+    "azimuthAngle": 2.2666666666666666
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1867.5,
+     "clientX": 369.16666666666663,
+     "clientY": 410.55555555555554,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6097222222222222,
+     "azimuthAngle": 2.233333333333333
+    },
+    {
+     "timeStamp": 1871.667,
+     "clientX": 370.55555555555554,
+     "clientY": 410.74074074074076,
+     "pressure": 0.48,
+     "altitudeAngle": 0.6046296296296295,
+     "azimuthAngle": 2.2444444444444445
+    },
+    {
+     "timeStamp": 1875.833,
+     "clientX": 371.94444444444446,
+     "clientY": 410.9259259259259,
+     "pressure": 0.48,
+     "altitudeAngle": 0.599537037037037,
+     "azimuthAngle": 2.2555555555555555
+    },
+    {
+     "timeStamp": 1880,
+     "clientX": 373.33333333333337,
+     "clientY": 411.1111111111111,
+     "pressure": 0.48,
+     "altitudeAngle": 0.5944444444444443,
+     "azimuthAngle": 2.2666666666666666
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1888.3333333333333,
+     "clientX": 376.1111111111112,
+     "clientY": 411.4814814814814,
+     "pressure": 0.48,
+     "altitudeAngle": 0.5944444444444443,
+     "azimuthAngle": 2.2666666666666666
+    },
+    {
+     "timeStamp": 1896.6666666666667,
+     "clientX": 378.888888888889,
+     "clientY": 411.85185185185173,
+     "pressure": 0.48,
+     "altitudeAngle": 0.5944444444444443,
+     "azimuthAngle": 2.2666666666666666
+    }
+   ]
+  },
+  {
+   "seq": 46,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1896.667,
+    "clientX": 378.8888888888889,
+    "clientY": 411.85185185185185,
+    "pressure": 0.48,
+    "altitudeAngle": 0.574074074074074,
+    "azimuthAngle": 2.311111111111111
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1884.167,
+     "clientX": 374.72222222222223,
+     "clientY": 411.2962962962963,
+     "pressure": 0.48,
+     "altitudeAngle": 0.5893518518518517,
+     "azimuthAngle": 2.2777777777777777
+    },
+    {
+     "timeStamp": 1888.333,
+     "clientX": 376.1111111111111,
+     "clientY": 411.48148148148147,
+     "pressure": 0.48,
+     "altitudeAngle": 0.584259259259259,
+     "azimuthAngle": 2.2888888888888888
+    },
+    {
+     "timeStamp": 1892.5,
+     "clientX": 377.5,
+     "clientY": 411.6666666666667,
+     "pressure": 0.48,
+     "altitudeAngle": 0.5791666666666666,
+     "azimuthAngle": 2.3
+    },
+    {
+     "timeStamp": 1896.667,
+     "clientX": 378.8888888888889,
+     "clientY": 411.85185185185185,
+     "pressure": 0.48,
+     "altitudeAngle": 0.574074074074074,
+     "azimuthAngle": 2.311111111111111
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1905.0003333333332,
+     "clientX": 381.66666666666674,
+     "clientY": 412.2222222222222,
+     "pressure": 0.48,
+     "altitudeAngle": 0.574074074074074,
+     "azimuthAngle": 2.311111111111111
+    },
+    {
+     "timeStamp": 1913.3336666666667,
+     "clientX": 384.44444444444457,
+     "clientY": 412.5925925925925,
+     "pressure": 0.48,
+     "altitudeAngle": 0.574074074074074,
+     "azimuthAngle": 2.311111111111111
+    }
+   ]
+  },
+  {
+   "seq": 47,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1913.333,
+    "clientX": 384.44444444444446,
+    "clientY": 412.5925925925926,
+    "pressure": 0.4467,
+    "altitudeAngle": 0.5537037037037036,
+    "azimuthAngle": 2.355555555555555
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1900.833,
+     "clientX": 380.27777777777777,
+     "clientY": 412.03703703703707,
+     "pressure": 0.4779,
+     "altitudeAngle": 0.5689814814814813,
+     "azimuthAngle": 2.322222222222222
+    },
+    {
+     "timeStamp": 1905,
+     "clientX": 381.6666666666667,
+     "clientY": 412.22222222222223,
+     "pressure": 0.4675,
+     "altitudeAngle": 0.5638888888888888,
+     "azimuthAngle": 2.3333333333333335
+    },
+    {
+     "timeStamp": 1909.167,
+     "clientX": 383.05555555555554,
+     "clientY": 412.4074074074074,
+     "pressure": 0.4571,
+     "altitudeAngle": 0.5587962962962961,
+     "azimuthAngle": 2.3444444444444446
+    },
+    {
+     "timeStamp": 1913.333,
+     "clientX": 384.44444444444446,
+     "clientY": 412.5925925925926,
+     "pressure": 0.4467,
+     "altitudeAngle": 0.5537037037037036,
+     "azimuthAngle": 2.355555555555555
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1921.6663333333333,
+     "clientX": 387.2222222222223,
+     "clientY": 412.96296296296305,
+     "pressure": 0.4467,
+     "altitudeAngle": 0.5537037037037036,
+     "azimuthAngle": 2.355555555555555
+    },
+    {
+     "timeStamp": 1929.9996666666668,
+     "clientX": 390.0000000000001,
+     "clientY": 413.3333333333335,
+     "pressure": 0.4467,
+     "altitudeAngle": 0.5537037037037036,
+     "azimuthAngle": 2.355555555555555
+    }
+   ]
+  },
+  {
+   "seq": 48,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1930,
+    "clientX": 390,
+    "clientY": 413.3333333333333,
+    "pressure": 0.405,
+    "altitudeAngle": 0.5333333333333332,
+    "azimuthAngle": 2.4
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1917.5,
+     "clientX": 385.8333333333333,
+     "clientY": 412.77777777777777,
+     "pressure": 0.4363,
+     "altitudeAngle": 0.548611111111111,
+     "azimuthAngle": 2.3666666666666667
+    },
+    {
+     "timeStamp": 1921.667,
+     "clientX": 387.22222222222223,
+     "clientY": 412.96296296296293,
+     "pressure": 0.4258,
+     "altitudeAngle": 0.5435185185185184,
+     "azimuthAngle": 2.3777777777777778
+    },
+    {
+     "timeStamp": 1925.833,
+     "clientX": 388.6111111111111,
+     "clientY": 413.14814814814815,
+     "pressure": 0.4154,
+     "altitudeAngle": 0.5384259259259258,
+     "azimuthAngle": 2.388888888888889
+    },
+    {
+     "timeStamp": 1930,
+     "clientX": 390,
+     "clientY": 413.3333333333333,
+     "pressure": 0.405,
+     "altitudeAngle": 0.5333333333333332,
+     "azimuthAngle": 2.4
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1938.3333333333333,
+     "clientX": 392.7777777777778,
+     "clientY": 413.70370370370364,
+     "pressure": 0.405,
+     "altitudeAngle": 0.5333333333333332,
+     "azimuthAngle": 2.4
+    },
+    {
+     "timeStamp": 1946.6666666666667,
+     "clientX": 395.55555555555566,
+     "clientY": 414.07407407407396,
+     "pressure": 0.405,
+     "altitudeAngle": 0.5333333333333332,
+     "azimuthAngle": 2.4
+    }
+   ]
+  },
+  {
+   "seq": 49,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1946.667,
+    "clientX": 395.55555555555554,
+    "clientY": 414.0740740740741,
+    "pressure": 0.3633,
+    "altitudeAngle": 0.5129629629629628,
+    "azimuthAngle": 2.444444444444444
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1934.167,
+     "clientX": 391.3888888888889,
+     "clientY": 413.51851851851853,
+     "pressure": 0.3946,
+     "altitudeAngle": 0.5282407407407407,
+     "azimuthAngle": 2.411111111111111
+    },
+    {
+     "timeStamp": 1938.333,
+     "clientX": 392.77777777777777,
+     "clientY": 413.7037037037037,
+     "pressure": 0.3842,
+     "altitudeAngle": 0.523148148148148,
+     "azimuthAngle": 2.422222222222222
+    },
+    {
+     "timeStamp": 1942.5,
+     "clientX": 394.16666666666663,
+     "clientY": 413.8888888888889,
+     "pressure": 0.3738,
+     "altitudeAngle": 0.5180555555555555,
+     "azimuthAngle": 2.433333333333333
+    },
+    {
+     "timeStamp": 1946.667,
+     "clientX": 395.55555555555554,
+     "clientY": 414.0740740740741,
+     "pressure": 0.3633,
+     "altitudeAngle": 0.5129629629629628,
+     "azimuthAngle": 2.444444444444444
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1955.0003333333332,
+     "clientX": 398.33333333333337,
+     "clientY": 414.4444444444444,
+     "pressure": 0.3633,
+     "altitudeAngle": 0.5129629629629628,
+     "azimuthAngle": 2.444444444444444
+    },
+    {
+     "timeStamp": 1963.3336666666667,
+     "clientX": 401.1111111111112,
+     "clientY": 414.8148148148147,
+     "pressure": 0.3633,
+     "altitudeAngle": 0.5129629629629628,
+     "azimuthAngle": 2.444444444444444
+    }
+   ]
+  },
+  {
+   "seq": 50,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1963.333,
+    "clientX": 401.1111111111111,
+    "clientY": 414.8148148148148,
+    "pressure": 0.3217,
+    "altitudeAngle": 0.49259259259259247,
+    "azimuthAngle": 2.4888888888888885
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1950.833,
+     "clientX": 396.9444444444445,
+     "clientY": 414.25925925925924,
+     "pressure": 0.3529,
+     "altitudeAngle": 0.5078703703703702,
+     "azimuthAngle": 2.4555555555555553
+    },
+    {
+     "timeStamp": 1955,
+     "clientX": 398.33333333333337,
+     "clientY": 414.44444444444446,
+     "pressure": 0.3425,
+     "altitudeAngle": 0.5027777777777777,
+     "azimuthAngle": 2.466666666666667
+    },
+    {
+     "timeStamp": 1959.167,
+     "clientX": 399.72222222222223,
+     "clientY": 414.6296296296296,
+     "pressure": 0.3321,
+     "altitudeAngle": 0.4976851851851851,
+     "azimuthAngle": 2.4777777777777774
+    },
+    {
+     "timeStamp": 1963.333,
+     "clientX": 401.1111111111111,
+     "clientY": 414.8148148148148,
+     "pressure": 0.3217,
+     "altitudeAngle": 0.49259259259259247,
+     "azimuthAngle": 2.4888888888888885
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1971.6663333333333,
+     "clientX": 403.8888888888888,
+     "clientY": 415.1851851851851,
+     "pressure": 0.3217,
+     "altitudeAngle": 0.49259259259259247,
+     "azimuthAngle": 2.4888888888888885
+    },
+    {
+     "timeStamp": 1979.9996666666668,
+     "clientX": 406.6666666666665,
+     "clientY": 415.55555555555543,
+     "pressure": 0.3217,
+     "altitudeAngle": 0.49259259259259247,
+     "azimuthAngle": 2.4888888888888885
+    }
+   ]
+  },
+  {
+   "seq": 51,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1980,
+    "clientX": 406.66666666666663,
+    "clientY": 415.55555555555554,
+    "pressure": 0.28,
+    "altitudeAngle": 0.4722222222222221,
+    "azimuthAngle": 2.533333333333333
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1967.5,
+     "clientX": 402.5,
+     "clientY": 415,
+     "pressure": 0.3113,
+     "altitudeAngle": 0.4874999999999998,
+     "azimuthAngle": 2.5
+    },
+    {
+     "timeStamp": 1971.667,
+     "clientX": 403.8888888888889,
+     "clientY": 415.1851851851852,
+     "pressure": 0.3008,
+     "altitudeAngle": 0.4824074074074073,
+     "azimuthAngle": 2.511111111111111
+    },
+    {
+     "timeStamp": 1975.833,
+     "clientX": 405.27777777777777,
+     "clientY": 415.3703703703704,
+     "pressure": 0.2904,
+     "altitudeAngle": 0.47731481481481464,
+     "azimuthAngle": 2.522222222222222
+    },
+    {
+     "timeStamp": 1980,
+     "clientX": 406.66666666666663,
+     "clientY": 415.55555555555554,
+     "pressure": 0.28,
+     "altitudeAngle": 0.4722222222222221,
+     "azimuthAngle": 2.533333333333333
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 1988.3333333333333,
+     "clientX": 409.44444444444434,
+     "clientY": 415.92592592592587,
+     "pressure": 0.28,
+     "altitudeAngle": 0.4722222222222221,
+     "azimuthAngle": 2.533333333333333
+    },
+    {
+     "timeStamp": 1996.6666666666667,
+     "clientX": 412.22222222222206,
+     "clientY": 416.2962962962962,
+     "pressure": 0.28,
+     "altitudeAngle": 0.4722222222222221,
+     "azimuthAngle": 2.533333333333333
+    }
+   ]
+  },
+  {
+   "seq": 52,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 1996.667,
+    "clientX": 412.22222222222223,
+    "clientY": 416.2962962962963,
+    "pressure": 0.2383,
+    "altitudeAngle": 0.4518518518518517,
+    "azimuthAngle": 2.5777777777777775
+   },
+   "coalesced": [
+    {
+     "timeStamp": 1984.167,
+     "clientX": 408.0555555555555,
+     "clientY": 415.74074074074076,
+     "pressure": 0.2696,
+     "altitudeAngle": 0.46712962962962956,
+     "azimuthAngle": 2.5444444444444443
+    },
+    {
+     "timeStamp": 1988.333,
+     "clientX": 409.44444444444446,
+     "clientY": 415.9259259259259,
+     "pressure": 0.2592,
+     "altitudeAngle": 0.4620370370370369,
+     "azimuthAngle": 2.5555555555555554
+    },
+    {
+     "timeStamp": 1992.5,
+     "clientX": 410.83333333333337,
+     "clientY": 416.1111111111111,
+     "pressure": 0.2487,
+     "altitudeAngle": 0.45694444444444426,
+     "azimuthAngle": 2.5666666666666664
+    },
+    {
+     "timeStamp": 1996.667,
+     "clientX": 412.22222222222223,
+     "clientY": 416.2962962962963,
+     "pressure": 0.2383,
+     "altitudeAngle": 0.4518518518518517,
+     "azimuthAngle": 2.5777777777777775
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 2005.0003333333332,
+     "clientX": 414.99999999999994,
+     "clientY": 416.66666666666674,
+     "pressure": 0.2383,
+     "altitudeAngle": 0.4518518518518517,
+     "azimuthAngle": 2.5777777777777775
+    },
+    {
+     "timeStamp": 2013.3336666666667,
+     "clientX": 417.77777777777766,
+     "clientY": 417.0370370370372,
+     "pressure": 0.2383,
+     "altitudeAngle": 0.4518518518518517,
+     "azimuthAngle": 2.5777777777777775
+    }
+   ]
+  },
+  {
+   "seq": 53,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 2013.333,
+    "clientX": 417.7777777777778,
+    "clientY": 417.03703703703707,
+    "pressure": 0.1967,
+    "altitudeAngle": 0.43148148148148135,
+    "azimuthAngle": 2.6222222222222222
+   },
+   "coalesced": [
+    {
+     "timeStamp": 2000.833,
+     "clientX": 413.61111111111114,
+     "clientY": 416.48148148148147,
+     "pressure": 0.2279,
+     "altitudeAngle": 0.4467592592592591,
+     "azimuthAngle": 2.588888888888889
+    },
+    {
+     "timeStamp": 2005,
+     "clientX": 414.99999999999994,
+     "clientY": 416.66666666666663,
+     "pressure": 0.2175,
+     "altitudeAngle": 0.44166666666666665,
+     "azimuthAngle": 2.5999999999999996
+    },
+    {
+     "timeStamp": 2009.167,
+     "clientX": 416.38888888888886,
+     "clientY": 416.85185185185185,
+     "pressure": 0.2071,
+     "altitudeAngle": 0.436574074074074,
+     "azimuthAngle": 2.6111111111111107
+    },
+    {
+     "timeStamp": 2013.333,
+     "clientX": 417.7777777777778,
+     "clientY": 417.03703703703707,
+     "pressure": 0.1967,
+     "altitudeAngle": 0.43148148148148135,
+     "azimuthAngle": 2.6222222222222222
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 2021.6663333333333,
+     "clientX": 420.55555555555577,
+     "clientY": 417.4074074074075,
+     "pressure": 0.1967,
+     "altitudeAngle": 0.43148148148148135,
+     "azimuthAngle": 2.6222222222222222
+    },
+    {
+     "timeStamp": 2029.9996666666668,
+     "clientX": 423.3333333333337,
+     "clientY": 417.77777777777794,
+     "pressure": 0.1967,
+     "altitudeAngle": 0.43148148148148135,
+     "azimuthAngle": 2.6222222222222222
+    }
+   ]
+  },
+  {
+   "seq": 54,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 2030,
+    "clientX": 423.3333333333333,
+    "clientY": 417.77777777777777,
+    "pressure": 0.155,
+    "altitudeAngle": 0.411111111111111,
+    "azimuthAngle": 2.6666666666666665
+   },
+   "coalesced": [
+    {
+     "timeStamp": 2017.5,
+     "clientX": 419.1666666666667,
+     "clientY": 417.22222222222223,
+     "pressure": 0.1862,
+     "altitudeAngle": 0.4263888888888887,
+     "azimuthAngle": 2.6333333333333333
+    },
+    {
+     "timeStamp": 2021.667,
+     "clientX": 420.5555555555556,
+     "clientY": 417.4074074074074,
+     "pressure": 0.1758,
+     "altitudeAngle": 0.42129629629629606,
+     "azimuthAngle": 2.6444444444444444
+    },
+    {
+     "timeStamp": 2025.833,
+     "clientX": 421.9444444444444,
+     "clientY": 417.5925925925926,
+     "pressure": 0.1654,
+     "altitudeAngle": 0.41620370370370363,
+     "azimuthAngle": 2.6555555555555554
+    },
+    {
+     "timeStamp": 2030,
+     "clientX": 423.3333333333333,
+     "clientY": 417.77777777777777,
+     "pressure": 0.155,
+     "altitudeAngle": 0.411111111111111,
+     "azimuthAngle": 2.6666666666666665
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 2038.3333333333333,
+     "clientX": 426.11111111111114,
+     "clientY": 418.1481481481481,
+     "pressure": 0.155,
+     "altitudeAngle": 0.411111111111111,
+     "azimuthAngle": 2.6666666666666665
+    },
+    {
+     "timeStamp": 2046.6666666666667,
+     "clientX": 428.88888888888897,
+     "clientY": 418.5185185185184,
+     "pressure": 0.155,
+     "altitudeAngle": 0.411111111111111,
+     "azimuthAngle": 2.6666666666666665
+    }
+   ]
+  },
+  {
+   "seq": 55,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 2046.667,
+    "clientX": 428.88888888888886,
+    "clientY": 418.51851851851853,
+    "pressure": 0.1133,
+    "altitudeAngle": 0.3907407407407406,
+    "azimuthAngle": 2.711111111111111
+   },
+   "coalesced": [
+    {
+     "timeStamp": 2034.167,
+     "clientX": 424.7222222222222,
+     "clientY": 417.96296296296293,
+     "pressure": 0.1446,
+     "altitudeAngle": 0.40601851851851833,
+     "azimuthAngle": 2.6777777777777776
+    },
+    {
+     "timeStamp": 2038.333,
+     "clientX": 426.11111111111114,
+     "clientY": 418.14814814814815,
+     "pressure": 0.1342,
+     "altitudeAngle": 0.4009259259259257,
+     "azimuthAngle": 2.6888888888888887
+    },
+    {
+     "timeStamp": 2042.5,
+     "clientX": 427.50000000000006,
+     "clientY": 418.33333333333337,
+     "pressure": 0.1237,
+     "altitudeAngle": 0.39583333333333326,
+     "azimuthAngle": 2.6999999999999997
+    },
+    {
+     "timeStamp": 2046.667,
+     "clientX": 428.88888888888886,
+     "clientY": 418.51851851851853,
+     "pressure": 0.1133,
+     "altitudeAngle": 0.3907407407407406,
+     "azimuthAngle": 2.711111111111111
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 2055.0003333333334,
+     "clientX": 431.66666666666646,
+     "clientY": 418.88888888888886,
+     "pressure": 0.1133,
+     "altitudeAngle": 0.3907407407407406,
+     "azimuthAngle": 2.711111111111111
+    },
+    {
+     "timeStamp": 2063.3336666666664,
+     "clientX": 434.44444444444406,
+     "clientY": 419.2592592592592,
+     "pressure": 0.1133,
+     "altitudeAngle": 0.3907407407407406,
+     "azimuthAngle": 2.711111111111111
+    }
+   ]
+  },
+  {
+   "seq": 56,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 2063.333,
+    "clientX": 434.4444444444445,
+    "clientY": 419.25925925925924,
+    "pressure": 0.0717,
+    "altitudeAngle": 0.37037037037037024,
+    "azimuthAngle": 2.7555555555555555
+   },
+   "coalesced": [
+    {
+     "timeStamp": 2050.833,
+     "clientX": 430.27777777777777,
+     "clientY": 418.7037037037037,
+     "pressure": 0.1029,
+     "altitudeAngle": 0.38564814814814796,
+     "azimuthAngle": 2.722222222222222
+    },
+    {
+     "timeStamp": 2055,
+     "clientX": 431.66666666666663,
+     "clientY": 418.8888888888889,
+     "pressure": 0.0925,
+     "altitudeAngle": 0.38055555555555554,
+     "azimuthAngle": 2.733333333333333
+    },
+    {
+     "timeStamp": 2059.167,
+     "clientX": 433.05555555555554,
+     "clientY": 419.0740740740741,
+     "pressure": 0.0821,
+     "altitudeAngle": 0.3754629629629629,
+     "azimuthAngle": 2.7444444444444445
+    },
+    {
+     "timeStamp": 2063.333,
+     "clientX": 434.4444444444445,
+     "clientY": 419.25925925925924,
+     "pressure": 0.0717,
+     "altitudeAngle": 0.37037037037037024,
+     "azimuthAngle": 2.7555555555555555
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 2071.6663333333336,
+     "clientX": 437.22222222222246,
+     "clientY": 419.62962962962956,
+     "pressure": 0.0717,
+     "altitudeAngle": 0.37037037037037024,
+     "azimuthAngle": 2.7555555555555555
+    },
+    {
+     "timeStamp": 2079.9996666666666,
+     "clientX": 440.0000000000004,
+     "clientY": 419.9999999999999,
+     "pressure": 0.0717,
+     "altitudeAngle": 0.37037037037037024,
+     "azimuthAngle": 2.7555555555555555
+    }
+   ]
+  },
+  {
+   "seq": 57,
+   "kind": "move",
+   "type": "pointermove",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": -1,
+   "buttons": 1,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 2080,
+    "clientX": 440,
+    "clientY": 420,
+    "pressure": 0.03,
+    "altitudeAngle": 0.34999999999999987,
+    "azimuthAngle": 2.8
+   },
+   "coalesced": [
+    {
+     "timeStamp": 2067.5,
+     "clientX": 435.83333333333337,
+     "clientY": 419.44444444444446,
+     "pressure": 0.0612,
+     "altitudeAngle": 0.3652777777777776,
+     "azimuthAngle": 2.7666666666666666
+    },
+    {
+     "timeStamp": 2071.667,
+     "clientX": 437.22222222222223,
+     "clientY": 419.6296296296296,
+     "pressure": 0.0508,
+     "altitudeAngle": 0.36018518518518516,
+     "azimuthAngle": 2.7777777777777777
+    },
+    {
+     "timeStamp": 2075.833,
+     "clientX": 438.6111111111111,
+     "clientY": 419.8148148148148,
+     "pressure": 0.0404,
+     "altitudeAngle": 0.3550925925925925,
+     "azimuthAngle": 2.7888888888888888
+    },
+    {
+     "timeStamp": 2080,
+     "clientX": 440,
+     "clientY": 420,
+     "pressure": 0.03,
+     "altitudeAngle": 0.34999999999999987,
+     "azimuthAngle": 2.8
+    }
+   ],
+   "predicted": [
+    {
+     "timeStamp": 2088.3333333333335,
+     "clientX": 442.7777777777778,
+     "clientY": 420.37037037037044,
+     "pressure": 0.03,
+     "altitudeAngle": 0.34999999999999987,
+     "azimuthAngle": 2.8
+    },
+    {
+     "timeStamp": 2096.6666666666665,
+     "clientX": 445.55555555555566,
+     "clientY": 420.7407407407409,
+     "pressure": 0.03,
+     "altitudeAngle": 0.34999999999999987,
+     "azimuthAngle": 2.8
+    }
+   ]
+  },
+  {
+   "seq": 58,
+   "kind": "up",
+   "type": "pointerup",
+   "section": "synthetic-section",
+   "pointerId": 2,
+   "pointerType": "pen",
+   "button": 0,
+   "buttons": 0,
+   "rect": {
+    "left": 40,
+    "top": 120,
+    "width": 1376,
+    "height": 700
+   },
+   "zoom": 1,
+   "sample": {
+    "timeStamp": 2084,
+    "clientX": 440,
+    "clientY": 420,
+    "pressure": 0,
+    "altitudeAngle": 0.34999999999999987,
+    "azimuthAngle": 2.8
+   }
+  }
+ ],
+ "committed": [
+  {
+   "afterSeq": 58,
+   "sectionId": "synthetic-section",
+   "data": {
+    "tool": "pen",
+    "color": "#1e293b",
+    "size": 3,
+    "pts": [
+     100,
+     260,
+     0.03,
+     1.45,
+     0.4,
+     0,
+     101.39,
+     260.19,
+     0.044,
+     1.445,
+     0.411,
+     4,
+     102.78,
+     260.37,
+     0.058,
+     1.44,
+     0.422,
+     8,
+     104.17,
+     260.56,
+     0.072,
+     1.435,
+     0.433,
+     13,
+     105.56,
+     260.74,
+     0.086,
+     1.43,
+     0.444,
+     17,
+     106.94,
+     260.93,
+     0.099,
+     1.425,
+     0.456,
+     21,
+     108.33,
+     261.11,
+     0.113,
+     1.419,
+     0.467,
+     25,
+     109.72,
+     261.3,
+     0.127,
+     1.414,
+     0.478,
+     29,
+     111.11,
+     261.48,
+     0.141,
+     1.409,
+     0.489,
+     33,
+     112.5,
+     261.67,
+     0.155,
+     1.404,
+     0.5,
+     38,
+     113.89,
+     261.85,
+     0.169,
+     1.399,
+     0.511,
+     42,
+     115.28,
+     262.04,
+     0.183,
+     1.394,
+     0.522,
+     46,
+     116.67,
+     262.22,
+     0.197,
+     1.389,
+     0.533,
+     50,
+     118.06,
+     262.41,
+     0.211,
+     1.384,
+     0.544,
+     54,
+     119.44,
+     262.59,
+     0.224,
+     1.379,
+     0.556,
+     58,
+     120.83,
+     262.78,
+     0.238,
+     1.374,
+     0.567,
+     63,
+     122.22,
+     262.96,
+     0.252,
+     1.369,
+     0.578,
+     67,
+     123.61,
+     263.15,
+     0.266,
+     1.363,
+     0.589,
+     71,
+     125,
+     263.33,
+     0.28,
+     1.358,
+     0.6,
+     75,
+     126.39,
+     263.52,
+     0.294,
+     1.353,
+     0.611,
+     79,
+     127.78,
+     263.7,
+     0.308,
+     1.348,
+     0.622,
+     83,
+     129.17,
+     263.89,
+     0.322,
+     1.343,
+     0.633,
+     88,
+     130.56,
+     264.07,
+     0.336,
+     1.338,
+     0.644,
+     92,
+     131.94,
+     264.26,
+     0.349,
+     1.333,
+     0.656,
+     96,
+     133.33,
+     264.44,
+     0.363,
+     1.328,
+     0.667,
+     100,
+     134.72,
+     264.63,
+     0.377,
+     1.323,
+     0.678,
+     104,
+     136.11,
+     264.81,
+     0.391,
+     1.318,
+     0.689,
+     108,
+     137.5,
+     265,
+     0.405,
+     1.313,
+     0.7,
+     113,
+     138.89,
+     265.19,
+     0.419,
+     1.307,
+     0.711,
+     117,
+     140.28,
+     265.37,
+     0.433,
+     1.302,
+     0.722,
+     121,
+     141.67,
+     265.56,
+     0.447,
+     1.297,
+     0.733,
+     125,
+     143.06,
+     265.74,
+     0.461,
+     1.292,
+     0.744,
+     129,
+     144.44,
+     265.93,
+     0.474,
+     1.287,
+     0.756,
+     133,
+     145.83,
+     266.11,
+     0.48,
+     1.282,
+     0.767,
+     138,
+     147.22,
+     266.3,
+     0.48,
+     1.277,
+     0.778,
+     142,
+     148.61,
+     266.48,
+     0.48,
+     1.272,
+     0.789,
+     146,
+     150,
+     266.67,
+     0.48,
+     1.267,
+     0.8,
+     150,
+     151.39,
+     266.85,
+     0.48,
+     1.262,
+     0.811,
+     154,
+     152.78,
+     267.04,
+     0.48,
+     1.256,
+     0.822,
+     158,
+     154.17,
+     267.22,
+     0.48,
+     1.251,
+     0.833,
+     163,
+     155.56,
+     267.41,
+     0.48,
+     1.246,
+     0.844,
+     167,
+     156.94,
+     267.59,
+     0.48,
+     1.241,
+     0.856,
+     171,
+     158.33,
+     267.78,
+     0.48,
+     1.236,
+     0.867,
+     175,
+     159.72,
+     267.96,
+     0.48,
+     1.231,
+     0.878,
+     179,
+     161.11,
+     268.15,
+     0.48,
+     1.226,
+     0.889,
+     183,
+     162.5,
+     268.33,
+     0.48,
+     1.221,
+     0.9,
+     188,
+     163.89,
+     268.52,
+     0.48,
+     1.216,
+     0.911,
+     192,
+     165.28,
+     268.7,
+     0.48,
+     1.211,
+     0.922,
+     196,
+     166.67,
+     268.89,
+     0.48,
+     1.206,
+     0.933,
+     200,
+     168.06,
+     269.07,
+     0.48,
+     1.2,
+     0.944,
+     204,
+     169.44,
+     269.26,
+     0.48,
+     1.195,
+     0.956,
+     208,
+     170.83,
+     269.44,
+     0.48,
+     1.19,
+     0.967,
+     213,
+     172.22,
+     269.63,
+     0.48,
+     1.185,
+     0.978,
+     217,
+     173.61,
+     269.81,
+     0.48,
+     1.18,
+     0.989,
+     221,
+     175,
+     270,
+     0.48,
+     1.175,
+     1,
+     225,
+     176.39,
+     270.19,
+     0.48,
+     1.17,
+     1.011,
+     229,
+     177.78,
+     270.37,
+     0.48,
+     1.165,
+     1.022,
+     233,
+     179.17,
+     270.56,
+     0.48,
+     1.16,
+     1.033,
+     238,
+     180.56,
+     270.74,
+     0.48,
+     1.155,
+     1.044,
+     242,
+     181.94,
+     270.93,
+     0.48,
+     1.15,
+     1.056,
+     246,
+     183.33,
+     271.11,
+     0.48,
+     1.144,
+     1.067,
+     250,
+     184.72,
+     271.3,
+     0.48,
+     1.139,
+     1.078,
+     254,
+     186.11,
+     271.48,
+     0.48,
+     1.134,
+     1.089,
+     258,
+     187.5,
+     271.67,
+     0.48,
+     1.129,
+     1.1,
+     263,
+     188.89,
+     271.85,
+     0.48,
+     1.124,
+     1.111,
+     267,
+     190.28,
+     272.04,
+     0.48,
+     1.119,
+     1.122,
+     271,
+     191.67,
+     272.22,
+     0.48,
+     1.114,
+     1.133,
+     275,
+     193.06,
+     272.41,
+     0.48,
+     1.109,
+     1.144,
+     279,
+     194.44,
+     272.59,
+     0.48,
+     1.104,
+     1.156,
+     283,
+     195.83,
+     272.78,
+     0.48,
+     1.099,
+     1.167,
+     288,
+     197.22,
+     272.96,
+     0.48,
+     1.094,
+     1.178,
+     292,
+     198.61,
+     273.15,
+     0.48,
+     1.088,
+     1.189,
+     296,
+     200,
+     273.33,
+     0.48,
+     1.083,
+     1.2,
+     300,
+     201.39,
+     273.52,
+     0.48,
+     1.078,
+     1.211,
+     304,
+     202.78,
+     273.7,
+     0.48,
+     1.073,
+     1.222,
+     308,
+     204.17,
+     273.89,
+     0.48,
+     1.068,
+     1.233,
+     313,
+     205.56,
+     274.07,
+     0.48,
+     1.063,
+     1.244,
+     317,
+     206.94,
+     274.26,
+     0.48,
+     1.058,
+     1.256,
+     321,
+     208.33,
+     274.44,
+     0.48,
+     1.053,
+     1.267,
+     325,
+     209.72,
+     274.63,
+     0.48,
+     1.048,
+     1.278,
+     329,
+     211.11,
+     274.81,
+     0.48,
+     1.043,
+     1.289,
+     333,
+     212.5,
+     275,
+     0.48,
+     1.037,
+     1.3,
+     338,
+     213.89,
+     275.19,
+     0.48,
+     1.032,
+     1.311,
+     342,
+     215.28,
+     275.37,
+     0.48,
+     1.027,
+     1.322,
+     346,
+     216.67,
+     275.56,
+     0.48,
+     1.022,
+     1.333,
+     350,
+     218.06,
+     275.74,
+     0.48,
+     1.017,
+     1.344,
+     354,
+     219.44,
+     275.93,
+     0.48,
+     1.012,
+     1.356,
+     358,
+     220.83,
+     276.11,
+     0.48,
+     1.007,
+     1.367,
+     363,
+     222.22,
+     276.3,
+     0.48,
+     1.002,
+     1.378,
+     367,
+     223.61,
+     276.48,
+     0.48,
+     0.997,
+     1.389,
+     371,
+     225,
+     276.67,
+     0.48,
+     0.992,
+     1.4,
+     375,
+     226.39,
+     276.85,
+     0.48,
+     0.987,
+     1.411,
+     379,
+     227.78,
+     277.04,
+     0.48,
+     0.981,
+     1.422,
+     383,
+     229.17,
+     277.22,
+     0.48,
+     0.976,
+     1.433,
+     388,
+     230.56,
+     277.41,
+     0.48,
+     0.971,
+     1.444,
+     392,
+     231.94,
+     277.59,
+     0.48,
+     0.966,
+     1.456,
+     396,
+     233.33,
+     277.78,
+     0.48,
+     0.961,
+     1.467,
+     400,
+     234.72,
+     277.96,
+     0.48,
+     0.956,
+     1.478,
+     404,
+     236.11,
+     278.15,
+     0.48,
+     0.951,
+     1.489,
+     408,
+     237.5,
+     278.33,
+     0.48,
+     0.946,
+     1.5,
+     413,
+     238.89,
+     278.52,
+     0.48,
+     0.941,
+     1.511,
+     417,
+     240.28,
+     278.7,
+     0.48,
+     0.936,
+     1.522,
+     421,
+     241.67,
+     278.89,
+     0.48,
+     0.931,
+     1.533,
+     425,
+     243.06,
+     279.07,
+     0.48,
+     0.925,
+     1.544,
+     429,
+     244.44,
+     279.26,
+     0.48,
+     0.92,
+     1.556,
+     433,
+     245.83,
+     279.44,
+     0.48,
+     0.915,
+     1.567,
+     438,
+     247.22,
+     279.63,
+     0.48,
+     0.91,
+     1.578,
+     442,
+     248.61,
+     279.81,
+     0.48,
+     0.905,
+     1.589,
+     446,
+     250,
+     280,
+     0.48,
+     0.9,
+     1.6,
+     450,
+     251.39,
+     280.19,
+     0.48,
+     0.895,
+     1.611,
+     454,
+     252.78,
+     280.37,
+     0.48,
+     0.89,
+     1.622,
+     458,
+     254.17,
+     280.56,
+     0.48,
+     0.885,
+     1.633,
+     463,
+     255.56,
+     280.74,
+     0.48,
+     0.88,
+     1.644,
+     467,
+     256.94,
+     280.93,
+     0.48,
+     0.875,
+     1.656,
+     471,
+     258.33,
+     281.11,
+     0.48,
+     0.869,
+     1.667,
+     475,
+     259.72,
+     281.3,
+     0.48,
+     0.864,
+     1.678,
+     479,
+     261.11,
+     281.48,
+     0.48,
+     0.859,
+     1.689,
+     483,
+     262.5,
+     281.67,
+     0.48,
+     0.854,
+     1.7,
+     488,
+     263.89,
+     281.85,
+     0.48,
+     0.849,
+     1.711,
+     492,
+     265.28,
+     282.04,
+     0.48,
+     0.844,
+     1.722,
+     496,
+     266.67,
+     282.22,
+     0.48,
+     0.839,
+     1.733,
+     500,
+     268.06,
+     282.41,
+     0.48,
+     0.834,
+     1.744,
+     504,
+     269.44,
+     282.59,
+     0.48,
+     0.829,
+     1.756,
+     508,
+     270.83,
+     282.78,
+     0.48,
+     0.824,
+     1.767,
+     513,
+     272.22,
+     282.96,
+     0.48,
+     0.819,
+     1.778,
+     517,
+     273.61,
+     283.15,
+     0.48,
+     0.813,
+     1.789,
+     521,
+     275,
+     283.33,
+     0.48,
+     0.808,
+     1.8,
+     525,
+     276.39,
+     283.52,
+     0.48,
+     0.803,
+     1.811,
+     529,
+     277.78,
+     283.7,
+     0.48,
+     0.798,
+     1.822,
+     533,
+     279.17,
+     283.89,
+     0.48,
+     0.793,
+     1.833,
+     538,
+     280.56,
+     284.07,
+     0.48,
+     0.788,
+     1.844,
+     542,
+     281.94,
+     284.26,
+     0.48,
+     0.783,
+     1.856,
+     546,
+     283.33,
+     284.44,
+     0.48,
+     0.778,
+     1.867,
+     550,
+     284.72,
+     284.63,
+     0.48,
+     0.773,
+     1.878,
+     554,
+     286.11,
+     284.81,
+     0.48,
+     0.768,
+     1.889,
+     558,
+     287.5,
+     285,
+     0.48,
+     0.763,
+     1.9,
+     563,
+     288.89,
+     285.19,
+     0.48,
+     0.757,
+     1.911,
+     567,
+     290.28,
+     285.37,
+     0.48,
+     0.752,
+     1.922,
+     571,
+     291.67,
+     285.56,
+     0.48,
+     0.747,
+     1.933,
+     575,
+     293.06,
+     285.74,
+     0.48,
+     0.742,
+     1.944,
+     579,
+     294.44,
+     285.93,
+     0.48,
+     0.737,
+     1.956,
+     583,
+     295.83,
+     286.11,
+     0.48,
+     0.732,
+     1.967,
+     588,
+     297.22,
+     286.3,
+     0.48,
+     0.727,
+     1.978,
+     592,
+     298.61,
+     286.48,
+     0.48,
+     0.722,
+     1.989,
+     596,
+     300,
+     286.67,
+     0.48,
+     0.717,
+     2,
+     600,
+     301.39,
+     286.85,
+     0.48,
+     0.712,
+     2.011,
+     604,
+     302.78,
+     287.04,
+     0.48,
+     0.706,
+     2.022,
+     608,
+     304.17,
+     287.22,
+     0.48,
+     0.701,
+     2.033,
+     613,
+     305.56,
+     287.41,
+     0.48,
+     0.696,
+     2.044,
+     617,
+     306.94,
+     287.59,
+     0.48,
+     0.691,
+     2.056,
+     621,
+     308.33,
+     287.78,
+     0.48,
+     0.686,
+     2.067,
+     625,
+     309.72,
+     287.96,
+     0.48,
+     0.681,
+     2.078,
+     629,
+     311.11,
+     288.15,
+     0.48,
+     0.676,
+     2.089,
+     633,
+     312.5,
+     288.33,
+     0.48,
+     0.671,
+     2.1,
+     638,
+     313.89,
+     288.52,
+     0.48,
+     0.666,
+     2.111,
+     642,
+     315.28,
+     288.7,
+     0.48,
+     0.661,
+     2.122,
+     646,
+     316.67,
+     288.89,
+     0.48,
+     0.656,
+     2.133,
+     650,
+     318.06,
+     289.07,
+     0.48,
+     0.65,
+     2.144,
+     654,
+     319.44,
+     289.26,
+     0.48,
+     0.645,
+     2.156,
+     658,
+     320.83,
+     289.44,
+     0.48,
+     0.64,
+     2.167,
+     663,
+     322.22,
+     289.63,
+     0.48,
+     0.635,
+     2.178,
+     667,
+     323.61,
+     289.81,
+     0.48,
+     0.63,
+     2.189,
+     671,
+     325,
+     290,
+     0.48,
+     0.625,
+     2.2,
+     675,
+     326.39,
+     290.19,
+     0.48,
+     0.62,
+     2.211,
+     679,
+     327.78,
+     290.37,
+     0.48,
+     0.615,
+     2.222,
+     683,
+     329.17,
+     290.56,
+     0.48,
+     0.61,
+     2.233,
+     688,
+     330.56,
+     290.74,
+     0.48,
+     0.605,
+     2.244,
+     692,
+     331.94,
+     290.93,
+     0.48,
+     0.6,
+     2.256,
+     696,
+     333.33,
+     291.11,
+     0.48,
+     0.594,
+     2.267,
+     700,
+     334.72,
+     291.3,
+     0.48,
+     0.589,
+     2.278,
+     704,
+     336.11,
+     291.48,
+     0.48,
+     0.584,
+     2.289,
+     708,
+     337.5,
+     291.67,
+     0.48,
+     0.579,
+     2.3,
+     713,
+     338.89,
+     291.85,
+     0.48,
+     0.574,
+     2.311,
+     717,
+     340.28,
+     292.04,
+     0.478,
+     0.569,
+     2.322,
+     721,
+     341.67,
+     292.22,
+     0.468,
+     0.564,
+     2.333,
+     725,
+     343.06,
+     292.41,
+     0.457,
+     0.559,
+     2.344,
+     729,
+     344.44,
+     292.59,
+     0.447,
+     0.554,
+     2.356,
+     733,
+     345.83,
+     292.78,
+     0.436,
+     0.549,
+     2.367,
+     738,
+     347.22,
+     292.96,
+     0.426,
+     0.544,
+     2.378,
+     742,
+     348.61,
+     293.15,
+     0.415,
+     0.538,
+     2.389,
+     746,
+     350,
+     293.33,
+     0.405,
+     0.533,
+     2.4,
+     750,
+     351.39,
+     293.52,
+     0.395,
+     0.528,
+     2.411,
+     754,
+     352.78,
+     293.7,
+     0.384,
+     0.523,
+     2.422,
+     758,
+     354.17,
+     293.89,
+     0.374,
+     0.518,
+     2.433,
+     763,
+     355.56,
+     294.07,
+     0.363,
+     0.513,
+     2.444,
+     767,
+     356.94,
+     294.26,
+     0.353,
+     0.508,
+     2.456,
+     771,
+     358.33,
+     294.44,
+     0.343,
+     0.503,
+     2.467,
+     775,
+     359.72,
+     294.63,
+     0.332,
+     0.498,
+     2.478,
+     779,
+     361.11,
+     294.81,
+     0.322,
+     0.493,
+     2.489,
+     783,
+     362.5,
+     295,
+     0.311,
+     0.487,
+     2.5,
+     788,
+     363.89,
+     295.19,
+     0.301,
+     0.482,
+     2.511,
+     792,
+     365.28,
+     295.37,
+     0.29,
+     0.477,
+     2.522,
+     796,
+     366.67,
+     295.56,
+     0.28,
+     0.472,
+     2.533,
+     800,
+     368.06,
+     295.74,
+     0.27,
+     0.467,
+     2.544,
+     804,
+     369.44,
+     295.93,
+     0.259,
+     0.462,
+     2.556,
+     808,
+     370.83,
+     296.11,
+     0.249,
+     0.457,
+     2.567,
+     813,
+     372.22,
+     296.3,
+     0.238,
+     0.452,
+     2.578,
+     817,
+     373.61,
+     296.48,
+     0.228,
+     0.447,
+     2.589,
+     821,
+     375,
+     296.67,
+     0.218,
+     0.442,
+     2.6,
+     825,
+     376.39,
+     296.85,
+     0.207,
+     0.437,
+     2.611,
+     829,
+     377.78,
+     297.04,
+     0.197,
+     0.431,
+     2.622,
+     833,
+     379.17,
+     297.22,
+     0.186,
+     0.426,
+     2.633,
+     838,
+     380.56,
+     297.41,
+     0.176,
+     0.421,
+     2.644,
+     842,
+     381.94,
+     297.59,
+     0.165,
+     0.416,
+     2.656,
+     846,
+     383.33,
+     297.78,
+     0.155,
+     0.411,
+     2.667,
+     850,
+     384.72,
+     297.96,
+     0.145,
+     0.406,
+     2.678,
+     854,
+     386.11,
+     298.15,
+     0.134,
+     0.401,
+     2.689,
+     858,
+     387.5,
+     298.33,
+     0.124,
+     0.396,
+     2.7,
+     863,
+     388.89,
+     298.52,
+     0.113,
+     0.391,
+     2.711,
+     867,
+     390.28,
+     298.7,
+     0.103,
+     0.386,
+     2.722,
+     871,
+     391.67,
+     298.89,
+     0.093,
+     0.381,
+     2.733,
+     875,
+     393.06,
+     299.07,
+     0.082,
+     0.375,
+     2.744,
+     879,
+     394.44,
+     299.26,
+     0.072,
+     0.37,
+     2.756,
+     883,
+     395.83,
+     299.44,
+     0.061,
+     0.365,
+     2.767,
+     888,
+     397.22,
+     299.63,
+     0.051,
+     0.36,
+     2.778,
+     892,
+     398.61,
+     299.81,
+     0.04,
+     0.355,
+     2.789,
+     896,
+     400,
+     300,
+     0.03,
+     0.35,
+     2.8,
+     900
+    ],
+    "t0": 0,
+    "input": "pen",
+    "device": "synthetic"
+   }
+  }
+ ],
+ "notes": "SYNTHETIC fixture generated by tests/helpers/synthetic-pencil.ts. Not recorded on a device.",
+ "fixture": {
+  "captureDevice": "synthetic (no device)",
+  "inputPath": "web-pointer",
+  "gestureKind": "tilt",
+  "expectedOutcome": {
+   "committed": 1,
+   "discarded": 0
+  }
+ }
+}

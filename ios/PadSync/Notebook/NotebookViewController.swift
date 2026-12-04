@@ -240,6 +240,10 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     }
 
     func stop() {
+        #if DEBUG
+        PencilOutcomeRecorder.shared.editorClosed(database: context.database)
+        LatencyProbe.shared.write()
+        #endif
         observation?.cancel()
         readTimer?.cancel()
         dialogueObservation?.cancel()
@@ -390,6 +394,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         mountVisible()
         #if DEBUG
         Self.current = self
+        PencilOutcomeRecorder.shared.editorOpened(notebookId: context.notebookId, database: context.database)
+        LatencyProbe.shared.zoom = { [weak self] in self?.scrollView.zoomScale ?? 1 }
         // `-demo panel|editTools|toolFan|promptFan|lasso|contents|notebooks`: shows a control after launch, for checking it in
         // the simulator, which can't tap or draw.
         let args = ProcessInfo.processInfo.arguments
@@ -752,9 +758,12 @@ extension NotebookViewController: UIPencilInteractionDelegate {
         pencilAction(UIPencilInteraction.preferredSqueezeAction, at: squeeze.hoverPose?.location)
     }
 
-    private func pencilAction(_ action: UIPencilPreferredAction, at point: CGPoint?) {
+    func pencilAction(_ action: UIPencilPreferredAction, at point: CGPoint?) {
         // Turned off in the tool circle's panel.
         guard PencilGestures.enabled else { return }
+        #if DEBUG
+        defer { PencilOutcomeRecorder.shared.pencilAction(String(describing: action.rawValue), toolAfter: context.tool.kind.rawValue) }
+        #endif
         switch action {
         case .ignore:
             break

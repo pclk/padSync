@@ -44,3 +44,6 @@ next-env.d.ts
 
 # vercel (the old deployment's local link)
 .vercel
+
+# scripts/profile-ipad.mjs reports
+/profiles/

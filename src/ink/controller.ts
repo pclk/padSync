@@ -127,6 +127,8 @@ export interface ControllerCallbacks {
   onCommit?: (sectionId: string, data: StrokeData, id: string) => void;
   /** A pen or highlighter gesture the stray-dot filter threw away (replay reports count them). */
   onDiscard?: (sectionId: string, data: StrokeData) => void;
+  /** Strokes the eraser took, as it takes them (replay reports list them). */
+  onErase?: (sectionId: string, ids: string[]) => void;
   /** Strokes the store refused (full, unavailable) are kept on screen, not lost: how many are
    *  waiting, after each failure or retry (0: all saved). The host offers retryFailedWrites. */
   onSaveError?: (waiting: number, error?: unknown) => void;
@@ -954,6 +956,7 @@ export class InkController implements LiveInkView {
     if (!hits.length) return;
     const ids = hits.map((h) => h.id);
     ids.forEach((id) => g.erased.add(id));
+    this.cb.onErase?.(g.sec.id, ids);
     if (this.persist) void setDeleted(ids, true);
   }
 

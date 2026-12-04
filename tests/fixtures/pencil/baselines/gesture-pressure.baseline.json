@@ -1,0 +1,108 @@
+{
+ "harnessVersion": 1,
+ "recording": {
+  "id": "synthetic-gesture-pressure-ramp-light-to-hard",
+  "label": "SYNTHETIC: gesture: pressure ramp light to hard",
+  "source": "synthetic",
+  "durationMs": 1384,
+  "sections": 1,
+  "events": {
+   "total": 77,
+   "byType": {
+    "pointermove": 75,
+    "pointerdown": 1,
+    "pointerup": 1
+   },
+   "byPointerType": {
+    "pen": 77
+   }
+  },
+  "samples": {
+   "dispatched": 77,
+   "coalesced": 288,
+   "predicted": 144
+  },
+  "gestures": {
+   "downs": 1,
+   "ups": 1,
+   "cancels": 0,
+   "lostCaptures": 0
+  },
+  "penIntervalMs": 4.167
+ },
+ "options": {
+  "useCoalesced": true,
+  "usePredicted": true,
+  "pen": null,
+  "toolOverride": false
+ },
+ "strokes": [
+  {
+   "index": 0,
+   "sectionId": "synthetic-section",
+   "afterSeq": 76,
+   "tool": "pen",
+   "input": "pen",
+   "color": "#1e293b",
+   "size": 3,
+   "points": 289,
+   "durationMs": 1200,
+   "pressure": {
+    "min": 0.05,
+    "max": 0.95,
+    "mean": 0.5
+   },
+   "altitude": {
+    "min": 0.95,
+    "max": 1.05
+   },
+   "azimuth": {
+    "min": 2,
+    "max": 2.2
+   },
+   "box": {
+    "minX": 100,
+    "minY": 200,
+    "maxX": 500,
+    "maxY": 210
+   },
+   "rawLength": 400.128,
+   "processed": {
+    "points": 289,
+    "length": 400.125,
+    "startGap": 0,
+    "endGap": 0,
+    "maxDeviation": 0.003,
+    "meanDeviation": 0.002
+   },
+   "outline": {
+    "kind": "outline",
+    "points": 332
+   }
+  }
+ ],
+ "discarded": {
+  "count": 0,
+  "points": []
+ },
+ "totals": {
+  "strokes": 1,
+  "points": 289,
+  "processedPoints": 289,
+  "outlinePoints": 332,
+  "rawLength": 400.128,
+  "processedLength": 400.125
+ },
+ "fingerprint": "69d6c52e",
+ "outlineFingerprint": "098fa051",
+ "capture": {
+  "matches": true,
+  "differences": []
+ },
+ "outcome": {
+  "committed": 1,
+  "discarded": 0,
+  "erased": [],
+  "surviving": []
+ }
+}

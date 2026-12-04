@@ -153,6 +153,10 @@ targets:
     platform: iOS
     sources:
       - path: PadSyncTests
+      # Native Pencil outcome fixtures (FT-005), bundled as the folder "native".
+      - path: ../tests/fixtures/pencil/native
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: PadSync
     settings:

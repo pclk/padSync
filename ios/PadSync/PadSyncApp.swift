@@ -92,6 +92,7 @@ final class AppModel {
         if isStorageDurable, Server.testBase == nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { sync.start() }
         #if DEBUG
         TestControlServer.startIfRequested(model: self)
+        WorkloadProfiler.startIfRequested()
         // `-openNotebook <id>` opens a notebook at launch, for checking the editor in the simulator.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { openNotebook = NotebookRoute(id: args[i + 1]) }

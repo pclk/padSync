@@ -1,0 +1,64 @@
+{
+ "format": "padsync.native-pencil-outcome",
+ "version": 1,
+ "source": "synthetic",
+ "captureDevice": "synthetic (no device)",
+ "inputPath": "native-pencilkit",
+ "id": "synthetic-native-eraser-near-miss",
+ "gestureKind": "eraser-near-miss",
+ "notes": "The eraser crosses the stroke's bounds (saved erased at once), then PencilKit keeps the stroke at the lift: it comes back (PS-052).",
+ "initialStrokes": [
+  {
+   "label": "target",
+   "points": [
+    [
+     200,
+     300
+    ],
+    [
+     380,
+     300
+    ]
+   ],
+   "width": 3
+  }
+ ],
+ "steps": [
+  {
+   "op": "tool",
+   "kind": "eraser"
+  },
+  {
+   "op": "eraserBegan"
+  },
+  {
+   "op": "eraserMoved",
+   "points": [
+    [
+     250,
+     300
+    ],
+    [
+     320,
+     300
+    ]
+   ]
+  },
+  {
+   "op": "eraserLifted"
+  }
+ ],
+ "expected": {
+  "drawingDidChange": false,
+  "provisionallyErased": [
+   "target"
+  ],
+  "live": [
+   "target"
+  ],
+  "deleted": [],
+  "liveAfterReopen": [
+   "target"
+  ]
+ }
+}

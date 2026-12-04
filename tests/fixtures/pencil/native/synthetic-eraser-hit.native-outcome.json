@@ -1,0 +1,68 @@
+{
+ "format": "padsync.native-pencil-outcome",
+ "version": 1,
+ "source": "synthetic",
+ "captureDevice": "synthetic (no device)",
+ "inputPath": "native-pencilkit",
+ "id": "synthetic-native-eraser-hit",
+ "gestureKind": "eraser-hit",
+ "notes": "PencilKit erases the stroke and reports the change at the lift: it stays erased.",
+ "initialStrokes": [
+  {
+   "label": "target",
+   "points": [
+    [
+     200,
+     300
+    ],
+    [
+     380,
+     300
+    ]
+   ],
+   "width": 3
+  }
+ ],
+ "steps": [
+  {
+   "op": "tool",
+   "kind": "eraser"
+  },
+  {
+   "op": "eraserBegan"
+  },
+  {
+   "op": "eraserMoved",
+   "points": [
+    [
+     250,
+     300
+    ],
+    [
+     320,
+     300
+    ]
+   ]
+  },
+  {
+   "op": "pencilKitErased",
+   "labels": [
+    "target"
+   ]
+  },
+  {
+   "op": "eraserLifted"
+  }
+ ],
+ "expected": {
+  "drawingDidChange": true,
+  "provisionallyErased": [
+   "target"
+  ],
+  "live": [],
+  "deleted": [
+   "target"
+  ],
+  "liveAfterReopen": []
+ }
+}

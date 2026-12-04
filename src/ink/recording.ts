@@ -73,6 +73,35 @@ export interface CommittedStroke {
   data: StrokeData;
 }
 
+/** What a fixture is for (FT-005): the gesture it exercises. */
+export const GESTURE_KINDS = ["writing", "pressure", "tilt", "palm-rest", "squeeze", "eraser-near-miss", "eraser-hit", "cancelled"] as const;
+export type GestureKind = (typeof GESTURE_KINDS)[number];
+
+/**
+ * A fixture's metadata (FT-005), optional so every earlier recording stays valid. Recordings are
+ * always web pointer input: what the browser gave the page. Native PencilKit outcomes have their own
+ * format (tests/fixtures/pencil/native/*.native-outcome.json) and are never replayed here.
+ */
+export interface FixtureMeta {
+  /** The hardware it was captured on ("iPad Pro 13-inch (M4) + Apple Pencil Pro"), or "synthetic". */
+  captureDevice: string;
+  inputPath: "web-pointer";
+  gestureKind: GestureKind;
+  /** Strokes already on the page when the gesture began (an eraser test's target), with fixed ids. */
+  seed?: { sectionId: string; id: string; data: StrokeData }[];
+  /** What the gesture must do; the replay is checked against every field given. */
+  expectedOutcome: {
+    committed?: number;
+    discarded?: number;
+    /** Seeded ids the gesture erases. */
+    erased?: string[];
+    /** Seeded ids still on the page afterwards. */
+    surviving?: string[];
+    /** Who confirmed these outcomes against the physical gesture, and when (device fixtures). */
+    signedOff?: string;
+  };
+}
+
 export interface PencilRecording {
   format: typeof RECORDING_FORMAT;
   version: typeof RECORDING_VERSION;
@@ -98,6 +127,7 @@ export interface PencilRecording {
   events: RecordedEvent[];
   /** What the controller committed while recording, to compare replays against. */
   committed?: CommittedStroke[];
+  fixture?: FixtureMeta;
 }
 
 const finite = z.number().refine(Number.isFinite, "must be a finite number");
@@ -176,6 +206,19 @@ const recording = z.object({
   sections: z.array(z.object({ id: short.min(1), width: finite, height: finite })).max(MAX_SECTIONS),
   events: z.array(event).max(MAX_EVENTS),
   committed: z.array(z.object({ afterSeq: z.number().int().min(0), sectionId: short, data: strokeData })).max(MAX_COMMITTED).optional(),
+  fixture: z.object({
+    captureDevice: short,
+    inputPath: z.literal("web-pointer"),
+    gestureKind: z.enum(GESTURE_KINDS),
+    seed: z.array(z.object({ sectionId: short, id: short, data: strokeData })).max(MAX_COMMITTED).optional(),
+    expectedOutcome: z.object({
+      committed: z.number().int().min(0).optional(),
+      discarded: z.number().int().min(0).optional(),
+      erased: z.array(short).optional(),
+      surviving: z.array(short).optional(),
+      signedOff: short.optional(),
+    }),
+  }).optional(),
 });
 
 export type ParseRecordingResult = { ok: true; recording: PencilRecording } | { ok: false; errors: string[] };

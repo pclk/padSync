@@ -214,6 +214,26 @@ final class TestControlServer {
             guard keep.count < drawing.strokes.count else { throw Failure("stroke \(id) isn't on section \(sid)") }
             v.canvas.drawing = PKDrawing(strokes: keep)
             return ["saved": v.saveInk(), "unsaved": v.unsavedInk]
+        case "eraserPass":
+            // The eraser along `points` over a mounted section, as the Pencil drives it: the strokes it
+            // crosses are saved erased at once; at the lift the canvas decides. `canvasKeeps`: PencilKit
+            // erased nothing (a near miss, or a cancelled touch), so they must come back (PS-052).
+            guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String, let v = vc.views[sid],
+                  let raw = body["points"] as? [[Double]] else { throw Failure("sectionId / points / not mounted") }
+            let was = vc.context.tool.kind
+            vc.context.tool.kind = .eraser
+            v.canvasViewDidBeginUsingTool(v.canvas)
+            v.eraserMoved(raw.map { CGPoint(x: $0[0], y: $0[1]) })
+            let provisional = (try await model.database.writer.read { try Entity.filter(Column("parentId") == sid && Column("deleted") == true).fetchAll($0) }).map(\.id)
+            if body["canvasKeeps"] as? Bool == false {
+                v.canvas.drawing = PKDrawing(strokes: [])
+                v.canvasViewDrawingDidChange(v.canvas)
+            }
+            v.eraserMoved(nil)
+            v.canvasViewDidEndUsingTool(v.canvas)
+            try await Task.sleep(for: .milliseconds(400))
+            vc.context.tool.kind = was
+            return ["provisionallyErased": provisional]
         case "lassoMove":
             return try lassoMove(body)
         case "undo":

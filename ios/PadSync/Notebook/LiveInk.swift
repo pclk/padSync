@@ -145,6 +145,9 @@ final class LiveInkWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let t = touches.first, let view else { return }
         MainActor.assumeIsolated {
+            #if DEBUG
+            LatencyProbe.shared.touchBegan(t, in: view)
+            #endif
             ink?.began(t, in: view)
             onPencil?([t.location(in: view)])
         }

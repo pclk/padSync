@@ -1,0 +1,66 @@
+{
+ "harnessVersion": 1,
+ "recording": {
+  "id": "synthetic-gesture-eraser-crosses-a-stroke",
+  "label": "SYNTHETIC: gesture: eraser crosses a stroke",
+  "source": "synthetic",
+  "durationMs": 684,
+  "sections": 1,
+  "events": {
+   "total": 35,
+   "byType": {
+    "pointermove": 33,
+    "pointerdown": 1,
+    "pointerup": 1
+   },
+   "byPointerType": {
+    "pen": 35
+   }
+  },
+  "samples": {
+   "dispatched": 35,
+   "coalesced": 120,
+   "predicted": 60
+  },
+  "gestures": {
+   "downs": 1,
+   "ups": 1,
+   "cancels": 0,
+   "lostCaptures": 0
+  },
+  "penIntervalMs": 4.167
+ },
+ "options": {
+  "useCoalesced": true,
+  "usePredicted": true,
+  "pen": null,
+  "toolOverride": false
+ },
+ "strokes": [],
+ "discarded": {
+  "count": 0,
+  "points": []
+ },
+ "totals": {
+  "strokes": 0,
+  "points": 0,
+  "processedPoints": 0,
+  "outlinePoints": 0,
+  "rawLength": 0,
+  "processedLength": 0
+ },
+ "fingerprint": "811c9dc5",
+ "outlineFingerprint": "811c9dc5",
+ "capture": {
+  "matches": true,
+  "differences": []
+ },
+ "outcome": {
+  "committed": 0,
+  "discarded": 0,
+  "erased": [
+   "seed-line"
+  ],
+  "surviving": []
+ }
+}

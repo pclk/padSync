@@ -573,6 +573,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !applying else { return }
+        #if DEBUG
+        PencilOutcomeRecorder.shared.drawingDidChange()
+        LatencyProbe.shared.saved()
+        #endif
         saveInk()
     }
 
@@ -774,6 +778,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 if let key = keys[e.id] {
                     erased[key] = e
                     provisionalErased[key] = e
+                    #if DEBUG
+                    PencilOutcomeRecorder.shared.provisionallyErased(e.id)
+                    #endif
                 }
             }
             context.sync.requestEditSync()
