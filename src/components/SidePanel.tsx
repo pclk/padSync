@@ -67,6 +67,8 @@ interface Props {
   hiddenSections?: ReadonlySet<string>;
   /** The editor's undo, so a restore from page history can be undone. */
   undo?: UndoStack;
+  /** A timed paper is being sat: the chat waits until it's submitted (FT-023). */
+  aiLocked?: boolean;
 }
 
 function fmt(ms: number) {
@@ -339,7 +341,8 @@ export function SidePanel(p: Props) {
       </div>
       {tab === "chat" && <ReadingBar notebookId={p.notebookId} reading={p.reading} sections={p.sections} index={idx} />}
       {p.desktop && tab === "chat" && !p.reading && study && <StudyStrip key={study.sectionId} info={study} />}
-      <div className={tab === "chat" ? "flex min-h-0 flex-1" : "hidden"}>
+      {p.aiLocked && tab === "chat" && <p role="status" className="p-4 text-sm text-slate-600" data-ai-locked>AI help is off while the timed paper runs. Submit it to ask about it.</p>}
+      <div className={tab === "chat" && !p.aiLocked ? "flex min-h-0 flex-1" : "hidden"}>
         <ChatPanel {...p} mode={p.mode ?? "drawing"} visible={p.shown !== false && tab === "chat"} />
       </div>
       <MaterialPanel

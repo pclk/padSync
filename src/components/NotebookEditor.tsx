@@ -62,6 +62,8 @@ import { toLocal } from "@/ink/samples";
 import { flushStudySession, localChatThread, publishStudySession, RESUME_EVENT, restoreNotice, takeRestore, type ResumeDetail } from "@/lib/study-session";
 import { resume as lecternResume } from "@/lib/lectern/progress";
 import { showNotice } from "@/lib/course-jobs";
+import { ExamBar, FeedbackContext } from "./ExamBar";
+import { canRevealFeedback, isActiveTimedExam } from "@/lib/exam-clock";
 
 const emitLocalText = (notebookId: string) => emitActivity({ notebookId, source: "local", kinds: ["text"], at: Date.now() });
 
@@ -511,7 +513,8 @@ function Editor({ notebookId, navigate, undoMove }: {
   // --- the prompt menu: ready-made chat prompts in a circle, from the toolbar or a gesture ----
   const studyPrompts = usePrompts();
   // A book in reading mode has the reading prompts instead (src/lib/reading.ts).
-  const prompts = notebook?.data.reading?.companion ? READING_PROMPTS : studyPrompts;
+  // A timed paper being sat: no prompts, hints or AI help until it's submitted (FT-023).
+  const prompts = isActiveTimedExam(notebook?.data.exam) ? [] : notebook?.data.reading?.companion ? READING_PROMPTS : studyPrompts;
   const [promptFan, setPromptFanState] = useState<FanState | null>(null);
   // Touch handlers read the fan before React has re-rendered it.
   const promptFanRef = useRef<FanState | null>(null);
@@ -1464,6 +1467,8 @@ function Editor({ notebookId, navigate, undoMove }: {
       {!isIpad && <div style={{ marginLeft: column.left, width: PAGE_WIDTH * zoom }}><PlacementTray notebookId={notebookId} sections={sections} /></div>}
       {/* Not one transform over the whole notebook: on the iPad a scaled layer that tall (300k px for
           150 sections) loses tiles, which show as black blocks, and runs Safari out of memory. */}
+      {notebook.data.exam && <ExamBar notebookId={notebookId} exam={notebook.data.exam} />}
+      <FeedbackContext.Provider value={canRevealFeedback(notebook.data.exam)}>
       <LayerContext.Provider value={layerState}>
       <div ref={pinchRef} style={{ marginLeft: column.left, marginBottom: `max(${vpad.bottomShare * 100}vh, ${vpad.bottomMin}px)`, width: PAGE_WIDTH * zoom, ...(perSection ? {} : { height: pageH * zoom }) }}>
       <div ref={wrapRef} className="page-wrap flex flex-col" style={perSection ? { width: PAGE_WIDTH * zoom, gap: 24 * zoom } : { width: PAGE_WIDTH, gap: 24, transform: `scale(${zoom})`, transformOrigin: "0 0" }}>
@@ -1516,6 +1521,7 @@ function Editor({ notebookId, navigate, undoMove }: {
       </div>
       </div>
       </LayerContext.Provider>
+      </FeedbackContext.Provider>
 
       <canvas ref={liveRef} className="pointer-events-none fixed left-0 top-0 z-30" />
       {pasting && (
@@ -1572,6 +1578,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           width={panelWidth}
           notebookTitle={notebook.data.title}
           hiddenSections={hiddenSections}
+          aiLocked={isActiveTimedExam(notebook.data.exam)}
           undo={controller.undo}
           reading={notebook.data.reading}
           selection={selection}

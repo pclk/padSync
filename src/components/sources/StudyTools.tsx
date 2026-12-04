@@ -14,11 +14,11 @@ import { Dialog } from "../Dialog";
 // (FT-025), a problem in an unfamiliar setting (FT-026), and the delayed checks on corrected
 // misconceptions that are due (FT-027). Each asks the Mac and follows its job.
 
-type Pending = { kind: "diagnostic" | "transfer" | "followup"; jobId: string; concept: string; checkId?: string };
+type Pending = { kind: "diagnostic" | "transfer" | "followup" | "exam"; jobId: string; concept: string; checkId?: string; mode?: "practice" | "timed-mock" };
 const key = (courseId: string) => `padsync.studytools.${courseId}`;
 const load = (courseId: string): Pending[] => { try { return JSON.parse(localStorage.getItem(key(courseId)) ?? "[]"); } catch { return []; } };
 const store = (courseId: string, p: Pending[]) => { try { localStorage.setItem(key(courseId), JSON.stringify(p)); } catch {} };
-const FILE: Record<Pending["kind"], string> = { diagnostic: "diagnostic.json", transfer: "transfer.json", followup: "follow-up.json" };
+const FILE: Record<Pending["kind"], string> = { diagnostic: "diagnostic.json", transfer: "transfer.json", followup: "follow-up.json", exam: "exam.json" };
 
 export function StudyTools({ course }: { course: FolderEntity }) {
   const concepts = course.data.course?.concepts ?? [];
@@ -45,6 +45,11 @@ export function StudyTools({ course }: { course: FolderEntity }) {
             const plan = parseDiagnostic(r.text);
             if (!plan) setStatus("The Mac's diagnostic couldn't be read.");
             else setDiagnostic({ concept: p.concept, plan });
+          } else if (p.kind === "exam") {
+            const { parseExam, createExamNotebook } = await import("@/lib/exams");
+            const paper = parseExam(r.text);
+            if (!paper) setStatus("The Mac's exam was incomplete (each question needs a solution and a scheme adding up to its marks).");
+            else setMade({ notebookId: await createExamNotebook(course, paper, p.mode ?? "practice"), label: paper.title });
           } else if (p.kind === "transfer") {
             setMade({ notebookId: await saveTransferProblem(course, p.concept, r.text), label: `${p.concept} in a new setting` });
           } else {
@@ -71,6 +76,7 @@ export function StudyTools({ course }: { course: FolderEntity }) {
         <button type="button" className="btn btn-secondary btn-sm" onClick={run("diagnostic", () => requestDiagnostic(course.id, concept))} data-run-diagnostic>Run diagnostic</button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={run("transfer", () => requestTransferProblem(course.id, concept))} data-try-transfer>Try unfamiliar application</button>
       </div>
+      <ExamStart course={course} onAsk={(mode, ask) => run("exam", ask, { concept: "the course", mode })()} />
       {due.length > 0 && (
         <ul className="space-y-1 text-xs" aria-label="Delayed checks due">
           {due.map((d) => (
@@ -138,5 +144,37 @@ export function DiagnosticRunner({ course, concept, plan, onClose, onExercise }:
       </div>
       <div className="mt-4 flex justify-end"><button type="submit" className="btn btn-secondary" data-autofocus>Close</button></div>
     </Dialog>
+  );
+}
+
+/** A course exam: practice, or a timed paper in the course's format (set here). */
+function ExamStart({ course, onAsk }: { course: FolderEntity; onAsk(mode: "practice" | "timed-mock", ask: () => Promise<string>): void }) {
+  const f = course.data.course?.examFormat;
+  const [editing, setEditing] = useState(false);
+  const [duration, setDuration] = useState(String(f?.durationMinutes ?? 120));
+  const [count, setCount] = useState(String(f?.questionCount ?? 6));
+  const [sheet, setSheet] = useState(f?.permittedMaterials.find((m) => m.kind === "formula-sheet")?.contentMd ?? "");
+  const ask = (mode: "practice" | "timed-mock") => onAsk(mode, async () => (await import("@/lib/exams")).requestExam(course.id, mode));
+  const save = async () => {
+    const { updateData } = await import("@/lib/store");
+    await updateData<FolderEntity["data"]>(course.id, (d) => ({ ...d, course: { ...d.course!, examFormat: { durationMinutes: Math.max(5, Number(duration) || 120), questionCount: Math.max(1, Number(count) || 6), permittedMaterials: sheet.trim() ? [{ label: "Formula sheet", kind: "formula-sheet", contentMd: sheet }] : [] } } }));
+    setEditing(false);
+  };
+  return (
+    <div className="space-y-1 border-t border-slate-100 pt-2" data-exam-start>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => ask("practice")}>Start course exam</button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={!f} title={f ? `${f.questionCount} questions, ${f.durationMinutes} min` : "Set the paper format first"} onClick={() => ask("timed-mock")}>Timed mock paper</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(!editing)}>Paper format</button>
+      </div>
+      {editing && (
+        <div className="space-y-1 text-xs">
+          <label className="flex items-center gap-2">Minutes <input className="h-7 w-16 rounded border border-slate-200 px-1" value={duration} onChange={(e) => setDuration(e.target.value)} inputMode="numeric" /></label>
+          <label className="flex items-center gap-2">Questions <input className="h-7 w-16 rounded border border-slate-200 px-1" value={count} onChange={(e) => setCount(e.target.value)} inputMode="numeric" /></label>
+          <label className="block">Formula sheet (Markdown, maths in LaTeX)<textarea className="mt-1 h-20 w-full rounded border border-slate-200 p-1" value={sheet} onChange={(e) => setSheet(e.target.value)} /></label>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void save()}>Save format</button>
+        </div>
+      )}
+    </div>
   );
 }

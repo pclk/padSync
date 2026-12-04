@@ -42,6 +42,8 @@ export interface NotebookData {
   createdAt: number;
   /** Handwriting layers beyond the first (src/lib/layers.ts); missing: just the one. */
   layers?: InkLayer[];
+  /** A course exam (FT-020/FT-023, src/lib/exams.ts): its questions, clock, grades and what to revisit. */
+  exam?: ExamMeta;
   /** Set on notebooks made by AI import: the payload's hash, to warn before importing it twice. */
   source?: { importHash: string; importedAt: number; jobId?: string };
   /** The library folder it sits in; missing (or a folder that no longer exists) means the top level. */
@@ -99,6 +101,8 @@ export interface CourseWeek {
 
 export interface CourseData {
   code: string;
+  /** The real paper's format, for timed mock papers (FT-023). */
+  examFormat?: CourseExamFormat;
   /** The approved concept tree (empty until the first approval). */
   concepts?: CourseConcept[];
   weeks?: CourseWeek[];
@@ -362,6 +366,30 @@ export interface StudyData {
   /** Diagnostics run on this concept (FT-025, src/lib/diagnostics.ts), newest last, at most 20. */
   diagnostics?: DiagnosticSummary[];
   updatedAt: number;
+}
+
+export interface ExamMeta {
+  courseId: string;
+  mode: "practice" | "timed-mock";
+  createdAt: number;
+  startedAt?: number;
+  durationMinutes?: number;
+  pausedMs?: number;
+  submittedAt?: number;
+  permittedMaterials?: CourseExamFormat["permittedMaterials"];
+  questions: { sectionId: string; conceptIds: string[]; week?: number; marks: number; rubric?: import("./method-mark-types").RubricCriterion[] }[];
+  /** Per question (src/lib/method-marks.ts), once graded. */
+  grades?: import("./method-mark-types").QuestionGrade[];
+  summary?: { totalAwarded: number; totalMarks: number; revisit: { conceptId: string; label: string; week?: number; reason: string; notebookId?: string; sectionId?: string }[] };
+}
+
+/** How the course's real paper is set (FT-023): what a timed mock has to match. */
+export interface CourseExamFormat {
+  durationMinutes: number;
+  questionCount: number;
+  totalMarks?: number;
+  sections?: { title: string; count: number; marksEach?: number }[];
+  permittedMaterials: { label: string; kind: "formula-sheet" | "reference-sheet" | "notes"; notebookId?: string; contentMd?: string }[];
 }
 
 export interface MisconceptionCheck {

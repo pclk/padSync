@@ -18,6 +18,7 @@ import { PdfBackground } from "./PdfBackground";
 import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
 import { CropFrame } from "./CropFrame";
 import { LayerContext } from "./LayerContext";
+import { FeedbackContext } from "./ExamBar";
 import { splitByLayer } from "@/lib/layers";
 import { ResizeHandles } from "./ResizeHandles";
 import { useRouter } from "next/navigation";
@@ -61,6 +62,8 @@ export const SectionView = memo(function SectionView(p: Props) {
   // Handwriting layers (FT-037): only the active layer's ink is handed to the controller (so only it
   // can be erased, lassoed or moved); other shown layers are drawn under it, overlays faintly.
   const layers = useContext(LayerContext);
+  // A timed paper being sat (or not yet submitted): no Reveal until it's submitted (FT-023).
+  const feedback = useContext(FeedbackContext);
   const split = useMemo(() => splitByLayer(allStrokes, layers.view, layers.layered), [allStrokes, layers]);
   const strokes = split.active;
   const under = useMemo(() => [...split.visible, ...split.overlay], [split]);
@@ -255,7 +258,7 @@ export const SectionView = memo(function SectionView(p: Props) {
         />
       ))}
 
-      {section.data.kind === "problem" && (section.data.solution !== undefined || section.data.priorCorrection) && (
+      {feedback && section.data.kind === "problem" && (section.data.solution !== undefined || section.data.priorCorrection) && (
         <SolutionReveal solution={section.data.solution} prior={section.data.priorCorrection} gated={!!section.data.revealAfterAttempt} attempted={allStrokes.length + textboxes.length > 0} zoom={p.zoom}
           followUp={section.data.followUp} transferSectionId={section.data.transferMeta ? section.id : undefined} />
       )}
