@@ -152,3 +152,67 @@ describe("lasso undo keeps later edits", () => {
     expect(b.minX).toBeGreaterThanOrEqual(-0.01);
   });
 });
+
+describe("the lasso's inside test, edge by edge (PS-095)", async () => {
+  const { loopTester } = await import("@/ink/geometry");
+  /** The scanline table as it was built before: every edge for every row. */
+  function reference(poly: number[][], minY: number, maxY: number) {
+    const rows: Float64Array[] = [];
+    const h = Math.ceil(maxY - minY) + 1;
+    for (let r = 0; r < h; r++) {
+      const y = minY + r + 0.5;
+      const xs: number[] = [];
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if (yi > y !== yj > y) xs.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+      }
+      rows.push(Float64Array.from(xs).sort());
+    }
+    return (x: number, y: number) => {
+      const row = rows[Math.floor(y - minY)];
+      if (!row) return false;
+      let lo = 0, hi = row.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (row[mid] < x) lo = mid + 1; else hi = mid; }
+      return (lo & 1) === 1;
+    };
+  }
+  let seed = 7;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const polygons: number[][][] = [];
+  for (let n = 0; n < 120; n++) {
+    const cx = 200 + rand() * 600, cy = 100 + rand() * (n % 10 === 0 ? 3500 : 800), k = 3 + Math.floor(rand() * 60);
+    // Concave stars, self-crossing scribbles, and vertices on half-row boundaries with flat edges.
+    polygons.push(Array.from({ length: k }, (_, i) => {
+      const a = (i / k) * Math.PI * 2 * (n % 3 === 0 ? 3 : 1);
+      const r = (n % 2 ? 40 + rand() * 300 : i % 2 ? 60 : 250) * (n % 10 === 0 ? 8 : 1);
+      const y = cy + Math.sin(a) * r;
+      return [cx + Math.cos(a) * r, n % 4 === 0 ? Math.round(y) + 0.5 : n % 5 === 0 ? Math.round(y) : y];
+    }));
+  }
+
+  it("answers exactly as the every-edge table did, on 120 loops", () => {
+    let points = 0;
+    for (const poly of polygons) {
+      const ys = poly.map((p) => p[1]), xs = poly.map((p) => p[0]);
+      const minY = Math.min(...ys), maxY = Math.max(...ys), minX = Math.min(...xs), maxX = Math.max(...xs);
+      const a = loopTester(poly, minY, maxY), b = reference(poly, minY, maxY);
+      for (let i = 0; i < 400; i++) {
+        const x = minX - 5 + rand() * (maxX - minX + 10), y = minY - 5 + (i % 3 ? rand() * (maxY - minY + 10) : Math.round(rand() * (maxY - minY)) + 0.5);
+        expect(a(x, y), `${x},${y}`).toBe(b(x, y));
+        points++;
+      }
+    }
+    expect(points).toBe(48_000);
+  });
+
+  it("builds a tall page's table in a fraction of the time", () => {
+    const poly = Array.from({ length: 600 }, (_, i) => {
+      const a = (i / 600) * Math.PI * 2;
+      return [700 + Math.cos(a) * 500, 1600 + Math.sin(a) * 1500 + Math.sin(a * 17) * 30];
+    });
+    const time = (f: () => void) => { const t = performance.now(); for (let i = 0; i < 5; i++) f(); return (performance.now() - t) / 5; };
+    const before = time(() => reference(poly, 70, 3130)), after = time(() => loopTester(poly, 70, 3130));
+    console.log(`scanline table, 600-point loop over 3,060 rows: before ${before.toFixed(2)} ms, after ${after.toFixed(2)} ms`);
+    expect(after).toBeLessThan(before);
+  });
+});

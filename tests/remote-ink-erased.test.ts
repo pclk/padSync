@@ -40,3 +40,17 @@ it("doesn't keep or redraw a copy whose stroke was erased before the hand-over",
   c.showRemote("same", "s1", data);
   expect(c.remoteIds()).toEqual([]);
 });
+
+it("reports a bulk erase of 1,000 strokes in arrival order, without copying the list per stroke (PS-018)", async () => {
+  const { emitRemoteActivity } = await import("@/lib/sync");
+  const { onActivity } = await import("@/lib/activity");
+  const got: { erased?: string[] }[] = [];
+  const off = onActivity((e) => got.push(e as { erased?: string[] }));
+  const at = Date.now();
+  const rows = Array.from({ length: 1000 }, (_, i) => ({ id: `s${i}`, kind: "stroke" as const, notebookId: "nb", parentId: "sec", data: {}, hlc: `${at - 10}-0000-other`, deleted: 1 as const }));
+  const t = performance.now();
+  emitRemoteActivity(rows, "me", at);
+  console.log(`emitRemoteActivity, 1,000 tombstones: ${(performance.now() - t).toFixed(2)} ms`);
+  off();
+  expect(got.at(-1)?.erased).toEqual(rows.map((r) => r.id));
+});

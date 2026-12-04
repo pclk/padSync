@@ -370,9 +370,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             views[s.id]?.renderPDF(zoom: zoom, displayScale: traitCollection.displayScale)
         }
         for (id, v) in views where !wanted.contains(id) && !context.inking.contains(ObjectIdentifier(v.canvas)) {
-            v.teardown()
-            v.removeFromSuperview()
-            views[id] = nil
+            unmount(id)
         }
         // A mounted section can be taller than its estimate; move the ones below (and the add button).
         if resized { layoutColumn() }
@@ -1553,20 +1551,96 @@ extension NotebookViewController {
         commit([(v.section.id, before, drawing)], name: name)
     }
 
-    /// Writes changes to one or more sections as a single undo step.
+    /// Takes a section off screen (scrolled away): it reads its rows again when it mounts.
+    func unmount(_ id: String) {
+        guard let v = views[id] else { return }
+        v.teardown()
+        v.removeFromSuperview()
+        views[id] = nil
+    }
+
+    /// Writes changes to one or more sections as a single undo step. Only the strokes that changed
+    /// are written (StrokeCodec rows, by id), so the undo puts back exactly those, whether or not
+    /// their sections are still mounted then, and never touches ink added since.
     private func commit(_ changes: [(id: String, before: PKDrawing, after: PKDrawing)], name: String) {
-        let ids = changes.map(\.id)
-        let befores = changes.map(\.before)
+        var before: [Entity] = [], after: [Entity] = []
+        var shows: [(SectionView, PKDrawing, [(Entity, StrokeCodec.Key)])] = []
+        for c in changes {
+            guard let v = views[c.id] else { continue }
+            let d = v.strokeChanges(from: c.before, to: c.after)
+            before += d.before
+            after += d.after.map(\.0)
+            shows.append((v, c.after, d.after))
+        }
+        show(commitStrokes(after, undoTo: before, name: name), shows)
+    }
+
+    /// Each section shows its new drawing, with the stored rows (now stamped) as its tracking.
+    private func show(_ saved: [Entity]?, _ shows: [(SectionView, PKDrawing, [(Entity, StrokeCodec.Key)])]) {
+        guard let saved else { return }
+        let byId = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for (v, drawing, rows) in shows { v.adopt(drawing, saved: rows.map { (byId[$0.0.id] ?? $0.0, $0.1) }) }
+    }
+
+    /// Stores stroke rows as one undo step whose undo puts `before` back (StrokeUndo).
+    @discardableResult
+    func commitStrokes(_ after: [Entity], undoTo before: [Entity], name: String) -> [Entity]? {
+        guard !after.isEmpty, let saved = try? context.save(after) else { return nil }
         view.window?.undoManager?.registerUndo(withTarget: self) { vc in
             MainActor.assumeIsolated {
                 vc.clearSelection()
-                let back = zip(ids, befores).compactMap { id, before in vc.views[id].map { (id, $0.canvas.drawing, before) } }
-                guard !back.isEmpty else { return }
-                vc.commit(back, name: name)
+                vc.revertStrokes(to: before, from: saved, name: name)
             }
         }
         view.window?.undoManager?.setActionName(name)
-        for c in changes { views[c.id]?.setDrawing(c.after, save: true) }
+        context.sync.requestEditSync(reason: name.lowercased())
+        return saved
+    }
+
+    /// Undo (and redo) of a stroke step: each row goes back to `target` only while it still holds
+    /// what the step wrote (`from`); a stroke edited since, here or on another device, is left as
+    /// it is now. Mounted sections read their ink again; others will when they mount.
+    func revertStrokes(to target: [Entity], from written: [Entity], name: String) {
+        let ids = written.map(\.id)
+        guard let current = try? context.database.writer.read({ try Entity.fetchAll($0, keys: ids) }) else { return }
+        let now = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // As stored: numbers come back from SQLite as written there (100.0 reads as 100).
+        let stored = { (v: JSONValue) in (try? JSONValue.parse(v.serialized())) ?? v }
+        let still = Set(written.filter { w in
+            guard let c = now[w.id] else { return false }
+            return stored(c.data) == stored(w.data) && c.parentId == w.parentId && c.deleted == w.deleted
+        }.map(\.id))
+        let back = target.filter { still.contains($0.id) }
+        let from = current.filter { still.contains($0.id) }
+        guard let saved = commitStrokes(back, undoTo: from, name: name) else { return }
+        for id in Set(saved.map(\.parentId) + from.map(\.parentId)) {
+            guard let v = views[id] else { continue }
+            Task { await v.reloadStrokes() }
+        }
+    }
+
+    /// The selected strokes of `v` (drawn as `start`) moved by `shift` into `target`: the same rows,
+    /// with their new section and position, as one undo step.
+    func moveStrokes(_ keys: Set<StrokeCodec.Key>, from v: SectionView, start: PKDrawing, to target: SectionView, shift: CGAffineTransform) {
+        let device = context.database.device
+        let ids = v.strokeIds(start)
+        var before: [Entity] = [], after: [(Entity, StrokeCodec.Key)] = []
+        var moved: [PKStroke] = [], rest: [PKStroke] = []
+        for (id, stroke) in zip(ids, start.strokes) {
+            guard keys.contains(StrokeCodec.key(stroke)) else { rest.append(stroke); continue }
+            var st = stroke
+            st.transform = stroke.transform.concatenating(shift)
+            moved.append(st)
+            guard let id, let row = v.storedStroke(id) else { continue }
+            var next = row
+            next.parentId = target.section.id
+            next.data = StrokeCodec.data(for: st, device: device)
+            before.append(row)
+            after.append((next, StrokeCodec.key(st)))
+        }
+        let into = target.canvas.drawing
+        show(commitStrokes(after.map(\.0), undoTo: before, name: "Move"),
+             [(v, PKDrawing(strokes: rest), after), (target, PKDrawing(strokes: into.strokes + moved), after)])
     }
 
     private func refreshSelection(in v: SectionView) {
@@ -1599,11 +1673,6 @@ extension NotebookViewController {
             let centre = CGPoint(x: v.frame.minX + sel.box.midX + d.x, y: v.frame.minY + sel.box.midY + d.y)
             let target = views.values.first { $0.frame.contains(centre) } ?? v
             let shift = CGAffineTransform(translationX: d.x + v.frame.minX - target.frame.minX, y: d.y + v.frame.minY - target.frame.minY)
-            let moved = start.strokes.filter { sel.keys.contains(StrokeCodec.key($0)) }.map { stroke in
-                var st = stroke
-                st.transform = stroke.transform.concatenating(shift)
-                return st
-            }
             context.selection?.area = sel.area?.applying(shift)
             context.selection?.bounds = sel.bounds?.applying(shift)
             let pictures = v.images.filter { sel.images.contains($0.id) }
@@ -1628,9 +1697,7 @@ extension NotebookViewController {
                 })
                 commit(after, in: v, before: start, name: "Move")
             } else {
-                let rest = PKDrawing(strokes: start.strokes.filter { !sel.keys.contains(StrokeCodec.key($0)) })
-                let into = target.canvas.drawing
-                commit([(v.section.id, start, rest), (target.section.id, into, PKDrawing(strokes: into.strokes + moved))], name: "Move")
+                moveStrokes(sel.keys, from: v, start: start, to: target, shift: shift)
                 context.selection?.sectionId = target.section.id
                 v.showSelection()
             }

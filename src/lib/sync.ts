@@ -645,7 +645,12 @@ export function emitRemoteActivity(applied: Omit<Entity, "dirty">[], ownDevice =
     if (!kind) continue;
     const kinds = notebooks.get(e.notebookId) ?? new Set<ActivityKind>();
     kinds.add(kind); notebooks.set(e.notebookId, kinds);
-    if (e.kind === 'stroke' && e.deleted) erased.set(e.notebookId, [...(erased.get(e.notebookId) ?? []), e.id]);
+    if (e.kind === 'stroke' && e.deleted) {
+      // Appended in place: copying the list for each erased stroke was quadratic on a bulk erase.
+      let ids = erased.get(e.notebookId);
+      if (!ids) erased.set(e.notebookId, (ids = []));
+      ids.push(e.id);
+    }
   }
   for (const [notebookId, kinds] of notebooks) emitActivity({notebookId, source:'remote', kinds:[...kinds], at, ...(erased.has(notebookId) ? { erased: erased.get(notebookId) } : {})});
 }

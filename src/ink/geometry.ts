@@ -99,18 +99,24 @@ const SAMPLES = 24;
  * crosses each row, so a point costs a row lookup and a binary search instead of a pass over
  * every edge. Exact to within a page unit vertically, which a finger-drawn lasso can't tell apart.
  */
-function loopTester(poly: number[][], minY: number, maxY: number) {
-  const rows: Float64Array[] = [];
+export function loopTester(poly: number[][], minY: number, maxY: number) {
   const h = Math.ceil(maxY - minY) + 1;
-  for (let r = 0; r < h; r++) {
-    const y = minY + r + 0.5;
-    const xs: number[] = [];
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-      const [xi, yi] = poly[i], [xj, yj] = poly[j];
-      if (yi > y !== yj > y) xs.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+  // Edge by edge, visiting only the rows each edge spans (a thinned lasso's edges span one to three),
+  // not every edge for every row. The rows are found generously, then each crossing is decided by the
+  // very same test as before, so the result is identical to the bit.
+  const buckets: (number[] | undefined)[] = new Array(h);
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if (yi === yj) continue;
+    const from = Math.max(0, Math.floor(Math.min(yi, yj) - minY - 0.5) - 1);
+    const to = Math.min(h - 1, Math.ceil(Math.max(yi, yj) - minY - 0.5) + 1);
+    for (let r = from; r <= to; r++) {
+      const y = minY + r + 0.5;
+      if (yi > y !== yj > y) (buckets[r] ??= []).push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
     }
-    rows.push(Float64Array.from(xs).sort());
   }
+  const empty = new Float64Array(0);
+  const rows = Array.from(buckets, (b) => (b ? Float64Array.from(b).sort() : empty));
   return (x: number, y: number) => {
     const row = rows[Math.floor(y - minY)];
     if (!row) return false;

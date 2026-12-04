@@ -801,6 +801,110 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     /// Replaces the canvas's strokes. `save` writes the change (with the usual diff); without it
     /// the canvas only shows it, as during a drag.
+    // MARK: Entity-level edits (the lasso, the Painter, paste; NotebookViewController.commit)
+
+    /// The stored id of each stroke of `drawing`, matching by key the way the canvas was tracked
+    /// (nil for a stroke never stored, such as a fresh copy).
+    func strokeIds(_ drawing: PKDrawing) -> [String?] {
+        var pool = idsByKey
+        return drawing.strokes.map { stroke in
+            let key = StrokeCodec.key(stroke)
+            guard var ids = pool[key], !ids.isEmpty else { return nil }
+            let id = ids.removeFirst()
+            pool[key] = ids
+            return entities[id] != nil ? id : nil
+        }
+    }
+
+    /// The live stored row of a stroke.
+    func storedStroke(_ id: String) -> Entity? { entities[id] }
+
+    /// The rows an edit from `before` (what the canvas holds, as stored) to `after` writes: strokes
+    /// gone are deleted, strokes changed get their new data, new strokes get new rows. Only those
+    /// strokes: anything else in the section (another device's ink) is never touched.
+    func strokeChanges(from before: PKDrawing, to after: PKDrawing) -> (before: [Entity], after: [(Entity, StrokeCodec.Key)]) {
+        let device = context.database.device
+        let beforeIds = strokeIds(before)
+        var beforeById: [String: PKStroke] = [:]
+        for (id, stroke) in zip(beforeIds, before.strokes) { if let id { beforeById[id] = stroke } }
+        var pool: [StrokeCodec.Key: [String]] = [:]
+        for (id, stroke) in zip(beforeIds, before.strokes) { if let id { pool[StrokeCodec.key(stroke), default: []].append(id) } }
+        var old: [Entity] = [], new: [(Entity, StrokeCodec.Key)] = []
+        var kept = Set<String>()
+        for stroke in after.strokes {
+            let key = StrokeCodec.key(stroke)
+            if var ids = pool[key], !ids.isEmpty {
+                let id = ids.removeFirst()
+                pool[key] = ids
+                kept.insert(id)
+                guard let was = beforeById[id], let row = entities[id],
+                      was.transform != stroke.transform || was.ink.color.hex != stroke.ink.color.hex || was.ink.inkType != stroke.ink.inkType else { continue }
+                var next = row
+                next.data = StrokeCodec.data(for: stroke, device: device)
+                old.append(row)
+                new.append((next, key))
+            } else {
+                let row = Entity(id: newId(), kind: .stroke, notebookId: context.notebookId, parentId: section.id,
+                                 data: StrokeCodec.data(for: stroke, device: device), hlc: "", deleted: false, dirty: true)
+                var gone = row
+                gone.deleted = true
+                old.append(gone)
+                new.append((row, key))
+            }
+        }
+        for (id, stroke) in zip(beforeIds, before.strokes) {
+            guard let id, !kept.contains(id), let row = entities[id] else { continue }
+            var gone = row
+            gone.deleted = true
+            old.append(row)
+            new.append((gone, StrokeCodec.key(stroke)))
+        }
+        return (old, new)
+    }
+
+    /// Shows `drawing` and takes `saved` (each with its stroke's key) as what the store now holds
+    /// for this section, so the next drawing change diffs against it. Rows that left the section
+    /// (deleted, or moved to another) are forgotten here.
+    func adopt(_ drawing: PKDrawing, saved: [(Entity, StrokeCodec.Key)]) {
+        applying = true
+        canvas.drawing = drawing
+        applying = false
+        var claimed: [StrokeCodec.Key: [String]] = [:]
+        for (e, key) in saved {
+            if e.deleted || e.parentId != section.id {
+                entities[e.id] = nil
+                known[e.id] = nil
+                transforms[e.id] = nil
+                colors[e.id] = nil
+            } else {
+                entities[e.id] = e
+                known[e.id] = e.hlc
+                claimed[key, default: []].append(e.id)
+            }
+        }
+        let savedIds = Set(saved.map(\.0.id))
+        var pool = idsByKey.mapValues { $0.filter { !savedIds.contains($0) && entities[$0] != nil } }
+        var next: [StrokeCodec.Key: [String]] = [:]
+        for stroke in drawing.strokes {
+            let key = StrokeCodec.key(stroke)
+            let id: String?
+            if var ids = claimed[key], !ids.isEmpty { id = ids.removeFirst(); claimed[key] = ids }
+            else if var ids = pool[key], !ids.isEmpty { id = ids.removeFirst(); pool[key] = ids }
+            else { id = nil }
+            guard let id else { continue }
+            next[key, default: []].append(id)
+            transforms[id] = stroke.transform
+            colors[id] = stroke.ink.color.hex
+        }
+        idsByKey = next
+        relayout()
+    }
+
+    /// Reads this section's strokes from the store again (after an undo wrote them).
+    func reloadStrokes() async {
+        try? await reload()
+    }
+
     func setDrawing(_ drawing: PKDrawing, save: Bool) {
         applying = true
         canvas.drawing = drawing
