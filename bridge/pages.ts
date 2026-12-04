@@ -109,13 +109,31 @@ export function paragraphs(text: string) {
     .join("");
 }
 
-/** Inline Markdown on escaped text: **bold**, *italic*, `code`. LaTeX in \( \) and \[ \] is left for the page's KaTeX. */
-export function inline(s: string) {
-  return esc(s)
+/** Code spans, then maths (\[ \], \( \), $$ $$, and $ $ that hugs its content and isn't a price). */
+const PROTECTED = /`([^`\n]+)`|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$\$[\s\S]+?\$\$|(?<![\\$])\$(?![\s$])(?:\\\$|[^$\n])+?(?<![\s\\])\$(?!\d)/g;
+
+const emphasis = (prose: string) =>
+  esc(prose)
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>")
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>");
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?]|$)/g, "$1<em>$2</em>");
+
+/**
+ * Inline Markdown: **bold**, *italic*, `code`. Code spans and LaTeX (left for the page's KaTeX)
+ * are kept exactly as written, only escaped; emphasis applies to the prose between them.
+ */
+export function inline(s: string) {
+  let out = "";
+  let last = 0;
+  for (const m of s.matchAll(PROTECTED)) {
+    out += emphasis(s.slice(last, m.index));
+    out += m[1] !== undefined ? `<code>${esc(m[1])}</code>` : esc(m[0]);
+    last = m.index + m[0].length;
+  }
+  return out + emphasis(s.slice(last));
 }
+
+const ORDERED = /^\s*\d+[.)]\s+/;
+const UNORDERED = /^\s*[-*•]\s+/;
 
 /** A transcribed page's Markdown as HTML: headings, lists, tables, display maths and paragraphs. */
 export function markdown(text: string) {
@@ -144,10 +162,13 @@ export function markdown(text: string) {
     }
     const item = /^\s*(?:[-*•]|\d+[.)])\s+/;
     if (item.test(line)) {
-      const ordered = /^\s*\d/.test(line);
+      // A list keeps its own kind of marker: the other kind starts the next list.
+      const ordered = ORDERED.test(line);
+      const same = ordered ? ORDERED : UNORDERED;
+      const other = ordered ? UNORDERED : ORDERED;
       const items: string[] = [];
-      for (; i < lines.length && (item.test(lines[i]) || (lines[i].trim() && /^\s{2,}/.test(lines[i]))); i++) {
-        if (item.test(lines[i])) items.push(lines[i].replace(item, ""));
+      for (; i < lines.length && (same.test(lines[i]) || (lines[i].trim() && /^\s{2,}/.test(lines[i]) && !other.test(lines[i]))); i++) {
+        if (same.test(lines[i])) items.push(lines[i].replace(same, ""));
         else items[items.length - 1] += ` ${lines[i].trim()}`;
       }
       out.push(`<${ordered ? "ol" : "ul"}>${items.map((x) => `<li>${inline(x)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);

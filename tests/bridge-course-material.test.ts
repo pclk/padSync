@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { checkComposed, clusterUnits, evidenceFor } from "../bridge/compose";
 import { agree, likeness, mathsOf, matchesTextLayer, needsPageImage, skeleton, transcribeBatch, repeatedLines } from "../bridge/math-pages";
 import { joinAnswers, overlap, pairKey, pairSources, questionLabel } from "../bridge/pairs";
-import { conceptMap, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
+import { conceptMap, inline, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
 import { runPipeline, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // Course material v2 (docs/pipeline.md): maths read from page images, answers joined from their own
@@ -177,6 +177,25 @@ describe("the week's writing", () => {
     );
   });
 
+  it("keeps maths and code spans exactly as written while emphasising the prose around them", () => {
+    expect(inline("\\(a * b * c\\)")).toBe("\\(a * b * c\\)");
+    expect(inline("\\[x * y * z\\] and **bold**")).toBe("\\[x * y * z\\] and <strong>bold</strong>");
+    expect(inline("`**literal**` and `*em*` and `<tag>`")).toBe("<code>**literal**</code> and <code>*em*</code> and <code>&lt;tag&gt;</code>");
+    expect(inline("$a * b * c$ with *real italic*")).toBe("$a * b * c$ with <em>real italic</em>");
+    expect(inline("$$p * q * r$$ then *x*")).toBe("$$p * q * r$$ then <em>x</em>");
+    expect(inline("costs $5 and *saves* $10")).toBe("costs $5 and <em>saves</em> $10");
+    expect(inline("`$x$` is code, \\(a < b\\) is maths")).toBe("<code>$x$</code> is code, \\(a &lt; b\\) is maths");
+    expect(inline("an `unclosed *tick* here")).toBe("an `unclosed <em>tick</em> here");
+    expect(inline("<script>*x*</script>")).toBe("&lt;script&gt;*x*&lt;/script&gt;");
+  });
+
+  it("starts a new list when the marker kind changes", () => {
+    expect(markdown("1. A\n2. B\n- C")).toBe("<ol><li>A</li><li>B</li></ol><ul><li>C</li></ul>");
+    expect(markdown("- A\n* B\n1. C\n2) D")).toBe("<ul><li>A</li><li>B</li></ul><ol><li>C</li><li>D</li></ol>");
+    expect(markdown("1. First item\n   wraps here\n  - bullet")).toBe("<ol><li>First item wraps here</li></ol><ul><li>bullet</li></ul>");
+    expect(markdown("Text\n- a\n1. b\n\nAfter")).toBe("<p>Text</p><ul><li>a</li></ul><ol><li>b</li></ol><p>After</p>");
+  });
+
   it("puts the week at a glance on the Overview: summary, map, what to refresh and where it's heading", () => {
     const units = new Map<string, PageUnit[]>([
       ["C1", [unit({ id: "u1", quote: SLIDE, concepts: ["C1", "C0"] }), unit({ id: "p", kind: "problem", title: "2024 midterm Q3", pastYear: true, marks: 6, quote: "Prove …", sourceId: "pp", sourceName: "midterm24s1_qns.pdf", sourcePath: "Past papers/midterm24s1_qns.pdf", sourceClass: "problem" })]],
@@ -218,7 +237,8 @@ describe("the text-layer check on slides", () => {
     const printed = "Solution: S is the level surface f(x, y, z) = 4,\nwhere f(x, y, z) = cos(πx) − x2y + exz + yz = 4.\nGiven the point P(0, 1, 2) on S.";
     const read = String.raw`**Solution:** \(S\) is the level surface \(f(x,y,z)=4\), where \(f(x,y,z)=\cos(\pi x)-x^2y+e^{xz}+yz\). Given the point \(P(0,1,2)\) on \(S\).` +
       String.raw`\[
-abla f = \langle -\pi\sin(\pi x)-2xy+ze^{xz},\ -x^2+z,\ xe^{xz}+yangle\]`.repeat(6) + String.raw`\[2x+2y+z=4\]`;
+abla f = \langle -\pi\sin(\pi x)-2xy+ze^{xz},\ -x^2+z,\ xe^{xz}+y
+angle\]`.repeat(6) + String.raw`\[2x+2y+z=4\]`;
     expect(matchesTextLayer(printed, read)).toBe(true);
     expect(skeleton(String.raw`\cos v \cdot \ln(u \sin v)`, true)).toBe("cosvlnusinv");
   });

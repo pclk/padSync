@@ -72,7 +72,10 @@ async function importBook(file: File, signal: AbortSignal, say: (s: string) => v
   const book = await parseEpub(bytes, async (b, mime) => (await encodeImage(new Blob([b as BlobPart], { type: mime })))?.src ?? null);
   const cover = book.cover ? await encodeCover(new Blob([book.cover.bytes as BlobPart], { type: book.cover.mime })) : null;
   signal.throwIfAborted(); say('Saving the book…');
-  return createNotebook(book.title, bookSections(book), book.author ? `by ${book.author}` : undefined, undefined, nanoid(), undefined, { format: 'epub', companion: true, reached: 0, shelf: true, ...(book.author ? { author: book.author } : {}), ...(cover ? { cover } : {}) });
+  const id = await createNotebook(book.title, bookSections(book), book.author ? `by ${book.author}` : undefined, undefined, nanoid(), undefined, { format: 'epub', companion: true, reached: 0, shelf: true, ...(book.author ? { author: book.author } : {}), ...(cover ? { cover } : {}) });
+  // Imported, but not all of it as in the book: say so, without stopping the import.
+  if (book.warnings?.length) showNotice({ tone: 'done', message: `“${book.title}”: ${book.warnings.join(' ')}`, href: `/notebook?id=${id}`, action: 'Open' });
+  return id;
 }
 /** Imports one PDF as a notebook and returns its id. `say` prefixes progress with the file's place in the queue. */
 async function importOne(file: File, signal: AbortSignal, say: (s: string) => void, into: string, { local, asBook }: ImportOptions) {

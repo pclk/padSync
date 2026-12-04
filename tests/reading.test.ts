@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildBundlePrompt } from "../bridge/lib.ts";
 import { DEFAULT_CONTEXT, buildBundle, type ContextOptions, type SectionInput } from "@/lib/context";
-import { CHUNK_CHARS, READING_MARGIN, bookSections, escapeMd, parseEpub, resolvePath, xhtmlPieces, type Book } from "@/lib/epub";
+import { CHUNK_CHARS, READING_MARGIN, bookSections, escapeMd, parseEpub, resolvePath, sanitizeSvg, xhtmlPieces, type Book } from "@/lib/epub";
 import { renderMarkdown } from "@/lib/markdown";
 import { pdfSections } from "@/lib/pdf-meta";
 import { advanceReached, bookProgress, onShelf, readingContext, READING_PROMPTS } from "@/lib/reading";
@@ -289,5 +289,132 @@ describe("built-in prompts match the native app's (PS-074)", () => {
     expect(native).toHaveLength(web.length);
     expect(native).toEqual(web);
     expect(native.find((p) => p.id === "r-retell")?.context).toBe("section");
+  });
+});
+
+describe("EPUB maths (PS-028)", () => {
+  const md = (body: string) => xhtmlPieces(xhtml(body)).pieces.map((p) => ("md" in p ? p.md : "")).join("\n\n");
+  const renders = (text: string) => {
+    const html = renderMarkdown(text);
+    expect(html).toContain("katex");
+    expect(html).not.toContain("katex-error");
+    return html;
+  };
+
+  it("keeps inline equations in their sentence as LaTeX the notebook renders", () => {
+    const text = md(`<p>Einstein wrote <math><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math> in 1905.</p>`);
+    expect(text).toBe("Einstein wrote $E=m{c}^{2}$ in 1905.");
+    const html = renders(text);
+    expect(html).toContain("Einstein wrote");
+    expect(html).toContain("in 1905.");
+    for (const ch of ["E", "m", "c", "2"]) expect(html).toContain(`>${ch}<`);
+  });
+
+  it("puts display equations in their own block", () => {
+    const text = md(`<p>Before</p><math display="block"><mfrac><mn>1</mn><msqrt><mi>x</mi></msqrt></mfrac></math><p>After</p>`);
+    expect(text).toBe("Before\n\n$$\n\\frac{1}{\\sqrt{x}}\n$$\n\nAfter");
+    expect(renders(text)).toContain("math-block");
+  });
+
+  it("prefers the publisher's TeX annotation", () => {
+    const text = md(`<p><math><semantics><mrow><mo>∫</mo><mi>x</mi></mrow><annotation encoding="application/x-tex">\\int_0^1 x^2\\,dx</annotation></semantics></math></p>`);
+    expect(text).toBe("$\\int_0^1 x^2\\,dx$");
+    renders(text);
+    expect(md(`<p><math><semantics><mi>y</mi><annotation encoding="TeX">$y^2$</annotation></semantics></math></p>`)).toBe("$y^2$");
+  });
+
+  it("converts sums, accents, functions, Greek letters, fences and matrices", () => {
+    const cases: [string, string][] = [
+      [`<munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msub><mi>a</mi><mi>i</mi></msub>`, "\\sum_{i=1}^{n}{a}_{i}"],
+      [`<mover><mi>x</mi><mo>¯</mo></mover><mo>≤</mo><mover><mi>v</mi><mo>→</mo></mover>`, "\\overline{x}\\le\\vec{v}"],
+      [`<mi>sin</mi><mi>θ</mi><mi>x</mi>`, "\\sin\\theta x"],
+      [`<mfenced><mi>a</mi><mi>b</mi></mfenced>`, "(a,b)"],
+      [`<mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd></mtr></mtable>`, "\\begin{matrix}1 & 0 \\\\ 0 & 1\\end{matrix}"],
+      [`<mroot><mi>x</mi><mn>3</mn></mroot><mtext>if $ &amp; </mtext>`, "\\sqrt[3]{x}\\text{if \\$ \\& }"],
+    ];
+    for (const [mathml, latex] of cases) {
+      const text = md(`<p><math>${mathml}</math></p>`);
+      expect(text).toBe(`$${latex}$`);
+      renders(text);
+    }
+  });
+
+  it("falls back to readable text and a warning for MathML it can't convert", async () => {
+    expect(md(`<p>Let <math alttext="f(x)"><apply><ci>f</ci><ci>x</ci></apply></math> be smooth.</p>`)).toBe("Let f(x) be smooth.");
+    expect(md(`<math display="block"><apply><ci>g</ci><ci>y</ci></apply></math>`)).toBe("g y");
+    // Wrong arity is unsupported too, not invented.
+    expect(md(`<p><math><msup><mi>a</mi></msup></math></p>`)).toBe("a");
+    const book = await parseEpub(await zip(epubFiles({ "OEBPS/text/chapter 2.xhtml": xhtml(`<p>Let <math alttext="f(x)"><apply><ci>f</ci><ci>x</ci></apply></math> and <math><mi>y</mi></math>.</p>`) })));
+    expect(book.chapters[1].blocks).toEqual([{ type: "markdown", text: "Let f(x) and $y$." }]);
+    expect(book.warnings).toEqual(["1 equation couldn't be converted and is shown as plain text."]);
+    expect((await parseEpub(await zip(epubFiles()))).warnings).toBeUndefined();
+  });
+});
+
+describe("EPUB drawings (PS-029)", () => {
+  const FIG = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50" onload="alert(1)"><script>alert(2)</script><circle cx="5" cy="5" r="4"/></svg>`;
+  const chapter = (body: string, extra: Record<string, string | Uint8Array> = {}) => epubFiles({ "OEBPS/text/chapter 2.xhtml": xhtml(body), ...extra });
+  const resolver = (seen: { mime: string; path: string; text: string }[]) => async (b: Uint8Array, mime: string, path: string) => {
+    seen.push({ mime, path, text: new TextDecoder().decode(b) });
+    return "data:image/png;base64,AAAA";
+  };
+
+  it("converts an SVG file with its description, cleaned before conversion", async () => {
+    const seen: { mime: string; path: string; text: string }[] = [];
+    const book = await parseEpub(await zip(chapter(`<p>See:</p><img src="../images/fig.svg" alt="Phase diagram"/>`, { "OEBPS/images/fig.svg": FIG })), resolver(seen));
+    const svg = seen.find((s) => s.mime === "image/svg+xml")!;
+    expect(svg.path).toBe("OEBPS/images/fig.svg");
+    expect(svg.text).toContain("<circle");
+    expect(svg.text).not.toMatch(/script|onload|alert/);
+    expect(book.chapters[2].blocks).toEqual([{ type: "markdown", text: "See:" }, { type: "image", src: "data:image/png;base64,AAAA", alt: "Phase diagram", width: 0.7 }]);
+    expect(book.warnings).toBeUndefined();
+  });
+
+  it("keeps the description and warns when a drawing can't be converted", async () => {
+    const book = await parseEpub(await zip(chapter(`<p>See:</p><img src="../images/fig.svg" alt="Phase diagram"/>`, { "OEBPS/images/fig.svg": FIG })));
+    expect(book.chapters[1].blocks[1]).toEqual({ type: "markdown", text: "*Illustration: Phase diagram*" });
+    expect(renderMarkdown("*Illustration: Phase diagram*")).toContain("<em>Illustration: Phase diagram</em>");
+    expect(book.warnings).toEqual(["1 illustration couldn't be converted; its description is kept in place."]);
+  });
+
+  it("reads an inline drawing's title or label, and keeps a chapter that is only a drawing", async () => {
+    const inline = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10"><title>Supply and demand</title><desc>Two lines</desc><path d="M0 0L10 10"/><use xlink:href="#a"/><image xlink:href="https://evil.example/x.png"/></svg>`;
+    const { pieces } = xhtmlPieces(xhtml(`<p>Text</p>${inline}`));
+    expect(pieces[1]).toEqual({ svg: inline, alt: "Supply and demand" });
+    expect(xhtmlPieces(xhtml(`<svg aria-label="Graph"><title>T</title><rect/></svg>`)).pieces).toEqual([{ svg: `<svg aria-label="Graph"><title>T</title><rect/></svg>`, alt: "Graph" }]);
+    expect(xhtmlPieces(xhtml(`<svg><desc>Only a desc</desc><rect/></svg>`)).pieces[0]).toMatchObject({ alt: "Only a desc" });
+
+    const seen: { mime: string; path: string; text: string }[] = [];
+    const converted = await parseEpub(await zip(chapter(inline)), resolver(seen));
+    expect(converted.chapters.map((c) => c.title)).toEqual(["The Great Gatsby", "Chapter I", "Chapter II"]);
+    expect(converted.chapters[2].blocks).toEqual([{ type: "image", src: "data:image/png;base64,AAAA", alt: "Supply and demand", width: 0.7 }]);
+    const sent = seen.find((s) => s.mime === "image/svg+xml")!;
+    expect(sent.path).toBe("OEBPS/text/chapter 2.xhtml#svg-0");
+    expect(sent.text).toContain(`xlink:href="#a"`);
+    expect(sent.text).not.toContain("evil.example");
+
+    const fallback = await parseEpub(await zip(chapter(inline)));
+    expect(fallback.chapters.map((c) => c.title)).toEqual(["Chapter I", "Chapter II"]);
+    expect(fallback.chapters[1].blocks).toEqual([{ type: "markdown", text: "*Illustration: Supply and demand*" }]);
+  });
+
+  it("keeps a picture in an <svg> frame as that picture", async () => {
+    const seen: { mime: string; path: string; text: string }[] = [];
+    const wrapper = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 600 800" aria-label="Cover"><image width="600" height="800" xlink:href="../images/eyes.png"/></svg>`;
+    expect(xhtmlPieces(xhtml(wrapper)).pieces).toEqual([{ image: "../images/eyes.png", alt: "Cover" }]);
+    const book = await parseEpub(await zip(chapter(wrapper)), resolver(seen));
+    expect(book.chapters[2].blocks).toEqual([{ type: "image", src: "data:image/png;base64,AAAA", alt: "Cover", width: 0.7 }]);
+    expect(seen.every((s) => s.mime === "image/png")).toBe(true);
+  });
+
+  it("strips what could run or reach out from an SVG", () => {
+    const dirty = `<svg viewBox="0 0 1 1" xmlns:xlink="http://www.w3.org/1999/xlink"><!DOCTYPE x [<!ENTITY a "aaaa">]><style>@import url(https://x.example/a.css); .a{fill:url(#g);background:url(http://x.example/b.png)}</style><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">hi</div></foreignObject><a href="javascript:alert(1)"><rect onclick="alert(1)" fill="url(#g)"/></a><set attributeName="href" to="javascript:alert(1)"/><use href="other.svg#x"/><image href="data:image/png;base64,AAAA"/><scr<script>x</script>ipt>alert(1)</script></svg>`;
+    const clean = sanitizeSvg(dirty);
+    expect(clean).not.toMatch(/javascript|onclick|foreignObject|<set|ENTITY|@import|x\.example|other\.svg|<script/i);
+    expect(clean).toContain(`fill="url(#g)"`);
+    expect(clean).toContain("fill:url(#g)");
+    expect(clean).toContain(`href="data:image/png;base64,AAAA"`);
+    expect(clean.startsWith(`<svg xmlns="http://www.w3.org/2000/svg" viewBox`)).toBe(true);
+    expect(sanitizeSvg(`<svg xmlns="http://www.w3.org/2000/svg"><use xlink:href="#a"/></svg>`)).toBe(`<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg"><use xlink:href="#a"/></svg>`);
   });
 });

@@ -1,5 +1,6 @@
 import type { Block } from "./schema";
 import type { SectionData } from "./types";
+import { mathFallback, mathmlToLatex, type MathNode } from "./mathml";
 import { ZipReader } from "./zip";
 
 // EPUB import: the book's spine, chapter by chapter, as Markdown sections a screen or so tall, with
@@ -19,6 +20,8 @@ export interface Book {
   chapters: { title: string; blocks: Block[] }[];
   /** The cover picture the package names (EPUB 3 cover-image, else EPUB 2 meta name="cover"). */
   cover?: { bytes: Uint8Array; mime: string };
+  /** What didn't come through as in the book (equations as plain text, illustrations as their descriptions). */
+  warnings?: string[];
 }
 
 /** Turns a picture in the book into an image block's src (a data: URL), or null to leave it out. */
@@ -28,7 +31,8 @@ export const epubSignature = (bytes: Uint8Array) => bytes.length >= 4 && bytes[0
 
 // --- XML / XHTML tokens ------------------------------------------------------------------------
 
-type Token = { t: "open"; name: string; attrs: Record<string, string>; self: boolean } | { t: "close"; name: string } | { t: "text"; text: string };
+/** Tags carry where they are in the source (`at` to `end`), so a subtree can be cut out as written. */
+type Token = { t: "open"; name: string; attrs: Record<string, string>; self: boolean; at: number; end: number } | { t: "close"; name: string; at: number; end: number } | { t: "text"; text: string };
 
 const NAMED: Record<string, string> = {
   amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”",
@@ -50,11 +54,11 @@ function* tokens(src: string): Generator<Token> {
   for (let m; (m = re.exec(src)); ) {
     const s = m[0];
     if (m[1] !== undefined) yield { t: "text", text: m[1] };
-    else if (m[2]) yield { t: "close", name: local(m[2]) };
+    else if (m[2]) yield { t: "close", name: local(m[2]), at: m.index, end: m.index + s.length };
     else if (m[3]) {
       const attrs: Record<string, string> = {};
       for (const a of (m[4] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) attrs[a[1].toLowerCase()] = decodeEntities(a[2] ?? a[3] ?? a[4] ?? "");
-      yield { t: "open", name: local(m[3]), attrs, self: m[5] === "/" };
+      yield { t: "open", name: local(m[3]), attrs, self: m[5] === "/", at: m.index, end: m.index + s.length };
     } else if (s[0] !== "<") yield { t: "text", text: decodeEntities(s) };
     else if (s === "<") yield { t: "text", text: "<" };
   }
@@ -109,14 +113,63 @@ function escapeStart(s: string) {
 }
 
 const BLOCK = new Set(["p", "div", "section", "article", "header", "footer", "aside", "main", "figure", "figcaption", "li", "dd", "dt", "tr", "table", "pre", "center", "address", "body", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "dl", "nav"]);
-const SKIP = new Set(["head", "script", "style", "title", "noscript", "template", "math"]);
+const SKIP = new Set(["head", "script", "style", "title", "noscript", "template"]);
+/** Drawing elements: an inline <svg> with any of these is an illustration, not a wrapper round a picture. */
+const SVG_SHAPES = new Set(["path", "circle", "rect", "line", "polygon", "polyline", "ellipse", "text", "use"]);
 
-type Piece = { md: string } | { image: string; alt: string };
+type Piece = { md: string } | { image: string; alt: string } | { svg: string; alt: string };
+
+/** The rest of an element whose open tag was just read, as a tree (MathML). */
+function subtree(iter: Iterator<Token>, open: Extract<Token, { t: "open" }>): MathNode {
+  const root: MathNode = { name: open.name, attrs: open.attrs, children: [] };
+  const stack = [root];
+  for (let r = iter.next(); !r.done; r = iter.next()) {
+    const tok = r.value;
+    if (tok.t === "open") {
+      const node: MathNode = { name: tok.name, attrs: tok.attrs, children: [] };
+      stack[stack.length - 1].children.push(node);
+      if (!tok.self) stack.push(node);
+    } else if (tok.t === "close") {
+      const i = stack.map((n) => n.name).lastIndexOf(tok.name);
+      if (i === 0) break;
+      if (i > 0) stack.length = i;
+    } else stack[stack.length - 1].children.push(tok.text);
+  }
+  return root;
+}
+
+/** The rest of an inline <svg>: its source as written, its description, and what it draws. */
+function svgElement(src: string, iter: Iterator<Token>, open: Extract<Token, { t: "open" }>) {
+  let depth = 1, end = open.end, title = "", desc = "", inTitle = 0, inDesc = 0, shapes = false;
+  const images: string[] = [];
+  for (let r = iter.next(); !r.done; r = iter.next()) {
+    const tok = r.value;
+    if (tok.t === "open") {
+      if (tok.name === "svg" && !tok.self) depth++;
+      if (tok.name === "title" && !tok.self && !title) inTitle++;
+      if (tok.name === "desc" && !tok.self && !desc) inDesc++;
+      if (SVG_SHAPES.has(tok.name)) shapes = true;
+      if (tok.name === "image") {
+        const href = attr(tok.attrs, "href");
+        if (href) images.push(href);
+      }
+    } else if (tok.t === "close") {
+      end = tok.end;
+      if (tok.name === "title") inTitle = 0;
+      if (tok.name === "desc") inDesc = 0;
+      if (tok.name === "svg" && !--depth) break;
+    } else if (inTitle) title += tok.text;
+    else if (inDesc) desc += tok.text;
+  }
+  const clean = (s: string | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
+  return { source: src.slice(open.at, end), alt: clean(open.attrs["aria-label"]) || clean(title) || clean(desc), shapes, images };
+}
 
 /** One XHTML document as Markdown paragraphs and picture references, in reading order. */
-export function xhtmlPieces(xhtml: string): { pieces: Piece[]; heading?: string } {
+export function xhtmlPieces(xhtml: string): { pieces: Piece[]; heading?: string; mathFallbacks: number } {
   const pieces: Piece[] = [];
   let heading: string | undefined;
+  let mathFallbacks = 0;
   // Inline runs: each open em/strong starts a buffer, closed into its parent with the markers.
   const stack: { name: string; buf: string }[] = [{ name: "", buf: "" }];
   let skip = 0, quote = 0, list = 0, pre = 0, head = 0, hidden = 0;
@@ -155,7 +208,9 @@ export function xhtmlPieces(xhtml: string): { pieces: Piece[]; heading?: string 
     if (!pre && (/[ \n]$/.test(top.buf) || (!top.buf && stack.length === 1))) t = t.replace(/^ /, "");
     top.buf += escapeMd(t);
   };
-  for (const tok of tokens(xhtml)) {
+  const iter = tokens(xhtml);
+  for (let r = iter.next(); !r.done; r = iter.next()) {
+    const tok = r.value;
     if (tok.t === "open") {
       const n = tok.name;
       if (SKIP.has(n)) {
@@ -170,6 +225,37 @@ export function xhtmlPieces(xhtml: string): { pieces: Piece[]; heading?: string 
       if (hidden) continue;
       if (tok.attrs.hidden !== undefined || /display\s*:\s*none/i.test(tok.attrs.style ?? "") || /pagebreak/.test(attr(tok.attrs, "type") ?? "")) {
         if (!tok.self) hidden = 1;
+        continue;
+      }
+      if (n === "math") {
+        if (tok.self) continue;
+        const math = subtree(iter, tok);
+        const display = tok.attrs.display === "block" || tok.attrs.mode === "display";
+        const latex = mathmlToLatex(math);
+        if (latex && display) {
+          flush();
+          pieces.push({ md: `$$\n${latex}\n$$` });
+        } else if (latex) {
+          // Inline maths stays in the sentence, untouched by escapeMd, for the notebook's KaTeX.
+          stack[stack.length - 1].buf += `$${latex}$`;
+        } else {
+          mathFallbacks++;
+          const fallback = mathFallback(math);
+          if (display) {
+            flush();
+            if (fallback) pieces.push({ md: escapeMd(fallback) });
+          } else if (fallback) text(fallback);
+        }
+        continue;
+      }
+      if (n === "svg") {
+        if (tok.self) continue;
+        const svg = svgElement(xhtml, iter, tok);
+        const raster = svg.images.filter((href) => !/^(data:|https?:)/.test(href));
+        flush();
+        // A picture in an <svg> frame (often a cover or a full-page plate) stays that picture.
+        if (!svg.shapes && raster.length) for (const image of raster) pieces.push({ image, alt: svg.alt });
+        else pieces.push({ svg: svg.source, alt: svg.alt });
         continue;
       }
       if (n === "img" || n === "image") {
@@ -218,7 +304,7 @@ export function xhtmlPieces(xhtml: string): { pieces: Piece[]; heading?: string 
     } else if (!skip && !hidden) text(tok.text);
   }
   flush();
-  return { pieces, heading };
+  return { pieces, heading, mathFallbacks };
 }
 
 // --- the package -------------------------------------------------------------------------------
@@ -265,24 +351,39 @@ export async function parseEpub(bytes: Uint8Array, image: ImageResolver = async 
   const toc = await tableOfContents(zip, manifest, ncxId);
   const chapters: Book["chapters"] = [];
   const images = new Map<string, Promise<string | null>>();
+  let mathFallbacks = 0, svgFallbacks = 0;
   for (const [n, id] of spine.entries()) {
     const item = manifest.get(id);
     if (!item || !/x?html/.test(item.type) || !zip.has(item.href)) continue;
-    const { pieces, heading } = xhtmlPieces(await zip.text(item.href));
+    const { pieces, heading, mathFallbacks: fellBack } = xhtmlPieces(await zip.text(item.href));
+    mathFallbacks += fellBack;
     const blocks: Block[] = [];
-    for (const p of pieces) {
+    const picture = (src: string | null, alt: string, svg: boolean) => {
+      if (src) blocks.push({ type: "image", src, ...(alt ? { alt: alt.slice(0, 500) } : {}), width: 0.7 });
+      else if (svg) {
+        // The drawing couldn't be made a picture: its description keeps its place.
+        svgFallbacks++;
+        blocks.push({ type: "markdown", text: alt ? `*Illustration: ${escapeMd(alt.slice(0, 500))}*` : "*Illustration omitted*" });
+      }
+    };
+    for (const [k, p] of pieces.entries()) {
       if ("md" in p) {
         blocks.push({ type: "markdown", text: p.md });
         continue;
       }
+      if ("svg" in p) {
+        const path = `${item.href}#svg-${k}`;
+        picture(await image(svgBytes(p.svg), "image/svg+xml", path).catch(() => null), p.alt, true);
+        continue;
+      }
       const path = resolvePath(item.href, p.image);
       if (!zip.has(path)) continue;
+      const mime = IMAGE_MIME[path.split(".").pop()!.toLowerCase()] ?? "";
       if (!images.has(path)) {
-        const mime = IMAGE_MIME[path.split(".").pop()!.toLowerCase()] ?? "";
-        images.set(path, mime && mime !== "image/svg+xml" ? zip.bytesOf(path).then((b) => image(b, mime, path)).catch(() => null) : Promise.resolve(null));
+        const bytes = mime === "image/svg+xml" ? zip.text(path).then(svgBytes) : zip.bytesOf(path);
+        images.set(path, mime ? bytes.then((b) => image(b, mime, path)).catch(() => null) : Promise.resolve(null));
       }
-      const src = await images.get(path)!;
-      if (src) blocks.push({ type: "image", src, ...(p.alt ? { alt: p.alt.slice(0, 500) } : {}), width: 0.7 });
+      picture(await images.get(path)!, p.alt, mime === "image/svg+xml");
     }
     if (!blocks.length) continue;
     chapters.push({ title: toc.get(item.href) ?? heading ?? (n === 0 ? title : `Part ${chapters.length + 1}`), blocks });
@@ -292,8 +393,56 @@ export async function parseEpub(bytes: Uint8Array, image: ImageResolver = async 
   const coverMime = coverItem && (IMAGE_MIME[coverItem.href.split(".").pop()!.toLowerCase()] ?? coverItem.type);
   const cover = coverItem && coverMime && coverMime !== "image/svg+xml" && /^image\//.test(coverMime) && zip.has(coverItem.href)
     ? { bytes: await zip.bytesOf(coverItem.href).catch(() => null), mime: coverMime } : null;
-  return { title, ...(author ? { author } : {}), chapters, ...(cover?.bytes ? { cover: { bytes: cover.bytes, mime: cover.mime } } : {}) };
+  const warnings = [
+    ...(mathFallbacks ? [`${mathFallbacks} equation${mathFallbacks === 1 ? "" : "s"} couldn't be converted and ${mathFallbacks === 1 ? "is" : "are"} shown as plain text.`] : []),
+    ...(svgFallbacks ? [`${svgFallbacks} illustration${svgFallbacks === 1 ? "" : "s"} couldn't be converted; ${svgFallbacks === 1 ? "its description is" : "their descriptions are"} kept in place.`] : []),
+  ];
+  return { title, ...(author ? { author } : {}), chapters, ...(cover?.bytes ? { cover: { bytes: cover.bytes, mime: cover.mime } } : {}), ...(warnings.length ? { warnings } : {}) };
 }
+
+// --- SVG ---------------------------------------------------------------------------------------
+
+const SVG_NS = "http://www.w3.org/2000/svg", XLINK_NS = "http://www.w3.org/1999/xlink";
+
+/**
+ * An SVG from a book, safe to hand to the image converter: no scripts, foreign HTML, event
+ * handlers, animation, entity declarations, or links and styles that reach outside the drawing
+ * (only same-document `#ids` and embedded data: pictures remain). The converter draws it through
+ * an <img>, which runs no script and loads nothing anyway; this keeps the bytes clean as well.
+ * Standalone, so the namespaces an inline <svg> borrowed from its XHTML page are added back.
+ */
+export function sanitizeSvg(svg: string): string {
+  let out = svg, before: string;
+  do {
+    before = out;
+    out = out
+      .replace(/<!DOCTYPE[^[>]*(\[[\s\S]*?\])?\s*>/gi, "")
+      .replace(/<!ENTITY[\s\S]*?>/gi, "")
+      .replace(/<\?xml-stylesheet[\s\S]*?\?>/gi, "")
+      .replace(/<((?:[\w.-]+:)?(?:script|foreignObject|iframe|animate|animateMotion|animateTransform|animateColor|set|handler|listener))\b[^>]*?\/>/gi, "")
+      .replace(/<((?:[\w.-]+:)?(?:script|foreignObject|iframe|animate|animateMotion|animateTransform|animateColor|set|handler|listener))\b[\s\S]*?<\/\1\s*>/gi, "")
+      .replace(/<\/?(?:[\w.-]+:)?(?:script|foreignObject|iframe)\b[^>]*>/gi, "")
+      .replace(/\s(?:[\w.-]+:)?on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/\s((?:[\w.-]+:)?href)\s*=\s*("([^"]*)"|'([^']*)'|[^\s>]+)/gi, (m, _name, _v, dq?: string, sq?: string) => {
+        const value = (dq ?? sq ?? m.replace(/^[^=]*=\s*/, "")).trim();
+        return /^#|^data:image\/(png|jpe?g|gif|webp);/i.test(value) ? m : "";
+      })
+      .replace(/@import[^;]*;?/gi, "")
+      .replace(/url\(\s*(['"]?)(?!#|data:image\/(png|jpe?g|gif|webp);)[^)]*\)/gi, "none")
+      .replace(/javascript:/gi, "");
+  } while (out !== before);
+  // Namespaces for a drawing cut out of its page.
+  out = out.replace(/^\s*<((?:[\w.-]+:)?svg)\b([^>]*)>/i, (m, tag: string, attrs: string) => {
+    let extra = "";
+    const prefix = tag.includes(":") ? tag.split(":")[0] : "";
+    if (prefix ? !new RegExp(`\\sxmlns:${prefix}\\s*=`).test(attrs) : !/\sxmlns\s*=/.test(attrs)) extra += ` xmlns${prefix ? `:${prefix}` : ""}="${SVG_NS}"`;
+    if (/\bxlink:/.test(out) && !/\sxmlns:xlink\s*=/.test(attrs)) extra += ` xmlns:xlink="${XLINK_NS}"`;
+    return extra ? `<${tag}${extra}${attrs}>` : m;
+  });
+  return out;
+}
+
+const svgBytes = (svg: string) => new TextEncoder().encode(sanitizeSvg(svg));
 
 /** File path → the title the table of contents gives it (its first entry). EPUB 3 nav, else NCX. */
 async function tableOfContents(zip: ZipReader, manifest: Map<string, { href: string; type: string; props: string }>, ncxId: string) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lassoImages, placeImage } from "@/lib/page-images";
+import { lassoImages, placeImage, sizedSvg } from "@/lib/page-images";
 import { withinBytes } from "@/lib/sync";
 import { PAGE_WIDTH, type ImageEntity } from "@/lib/types";
 import { workerApi } from "./helpers/worker-api";
@@ -51,5 +51,22 @@ describe("sync with pictures in rows", () => {
     const second = await call({ since: first.cursor, changes: [], events: [] });
     expect(second.changes.map((c: { id: string }) => c.id)).toEqual(["img4"]);
     expect(second.more).toBe(false);
+  });
+});
+
+describe("sizing an SVG to draw it (PS-029)", () => {
+  it("uses its size, else its viewBox, else 800×600, scaled up to a sharp size and written on the root", () => {
+    const vb = sizedSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect/></svg>`);
+    expect([vb.width, vb.height]).toEqual([1200, 600]);
+    expect(vb.svg).toBe(`<svg width="1200" height="600" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect/></svg>`);
+    const px = sizedSvg(`<svg width="2000px" height="1000" xmlns="http://www.w3.org/2000/svg"><rect/></svg>`);
+    expect([px.width, px.height]).toEqual([2000, 1000]);
+    expect(px.svg).toContain(`viewBox="0 0 2000 1000"`);
+    const huge = sizedSvg(`<svg width="10000" height="5000"/>`);
+    expect([huge.width, huge.height]).toEqual([2400, 1200]);
+    const none = sizedSvg(`<svg><rect/></svg>`);
+    expect([none.width, none.height]).toEqual([1200, 900]);
+    const oneSide = sizedSvg(`<svg width="300" viewBox="0 0 30 10"/>`);
+    expect([oneSide.width, oneSide.height]).toEqual([1200, 400]);
   });
 });

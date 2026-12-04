@@ -41,21 +41,74 @@ export function lassoImages(images: ImageEntity[], poly: number[][], mode: Lasso
   });
 }
 
+/** Pixels on the long side an SVG is drawn at, at least (it scales, so small drawings stay sharp). */
+const SVG_MIN_PX = 1200;
+
+/**
+ * An SVG with a definite size in pixels, for drawing: its width and height (px or unitless),
+ * else its viewBox, else 800×600, scaled up to SVG_MIN_PX on the long side and capped at
+ * MAX_IMAGE_PX. The size is written on the root, with a viewBox so the drawing scales with it.
+ */
+export function sizedSvg(svg: string): { svg: string; width: number; height: number } {
+  const root = svg.match(/<(?:[\w.-]+:)?svg\b[^>]*>/i);
+  if (!root) return { svg, width: 800, height: 600 };
+  const tag = root[0];
+  const length = (name: string) => {
+    const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*["']\\s*([\\d.]+)\\s*(?:px)?\\s*["']`));
+    return m ? Number(m[1]) : NaN;
+  };
+  const box = tag.match(/\sviewBox\s*=\s*["']\s*(-?[\d.]+)[\s,]+(-?[\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*["']/);
+  const [vw, vh] = box ? [Number(box[3]), Number(box[4])] : [NaN, NaN];
+  const ratio = vw > 0 && vh > 0 ? vw / vh : 4 / 3;
+  let w = length("width"), h = length("height");
+  if (!(w > 0) && !(h > 0)) [w, h] = vw > 0 && vh > 0 ? [vw, vh] : [800, 600];
+  else if (!(w > 0)) w = h * ratio;
+  else if (!(h > 0)) h = w / ratio;
+  const viewBox = box ? "" : ` viewBox="0 0 ${w} ${h}"`;
+  const k = Math.min(MAX_IMAGE_PX, Math.max(SVG_MIN_PX, Math.max(w, h))) / Math.max(w, h);
+  const width = Math.max(1, Math.round(w * k)), height = Math.max(1, Math.round(h * k));
+  const sizedTag = tag
+    .replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/g, "")
+    .replace(/^<([\w.:-]+)/, `<$1 width="${width}" height="${height}"${viewBox}`);
+  return { svg: svg.replace(tag, () => sizedTag), width, height };
+}
+
 /** A clipboard picture as a data: URL small enough to sync (PNG for sharp text when it fits,
  *  else JPEG), with its size in pixels; null when it can't be read or made small enough. */
 export async function encodeImage(blob: Blob): Promise<{ src: string; width: number; height: number } | null> {
-  let bmp: ImageBitmap;
+  let source: CanvasImageSource, width: number, height: number, done = () => {};
   try {
-    bmp = await createImageBitmap(blob);
+    if (blob.type === "image/svg+xml") {
+      // createImageBitmap can't read SVG everywhere: an <img> draws it (no scripts, no loads).
+      const sized = sizedSvg(await blob.text());
+      const url = URL.createObjectURL(new Blob([sized.svg], { type: "image/svg+xml" }));
+      const img = new Image();
+      img.src = url;
+      try {
+        await img.decode();
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      [source, width, height] = [img, sized.width, sized.height];
+    } else {
+      const bmp = await createImageBitmap(blob);
+      [source, width, height, done] = [bmp, bmp.width, bmp.height, () => bmp.close()];
+    }
   } catch {
     return null;
   }
-  const k = Math.min(1, MAX_IMAGE_PX / Math.max(bmp.width, bmp.height));
+  const k = Math.min(1, MAX_IMAGE_PX / Math.max(width, height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bmp.width * k));
-  canvas.height = Math.max(1, Math.round(bmp.height * k));
-  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  bmp.close();
+  canvas.width = Math.max(1, Math.round(width * k));
+  canvas.height = Math.max(1, Math.round(height * k));
+  const ctx = canvas.getContext("2d")!;
+  if (blob.type === "image/svg+xml") {
+    // Drawings are usually transparent: on paper, like the page they came from.
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  done();
   const tries: [string, number?][] = [["image/png"], ["image/jpeg", 0.85], ["image/jpeg", 0.7], ["image/jpeg", 0.5]];
   for (const [type, q] of tries) {
     const src = canvas.toDataURL(type, q);
