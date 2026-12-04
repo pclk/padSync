@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, realpath, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
@@ -18,6 +18,8 @@ import { PNG_DATA_URL, bridgeToken, call, type Json } from "./helpers/room-api";
 const FAKE_CLAUDE = `#!/usr/bin/env node
 if (process.argv.includes("--version")) { console.log("9.9.9 (Fake Claude)"); process.exit(0); }
 const fs = await import("node:fs");
+// Each run noted with its pid, for the tests that count runs and look for leftover processes.
+if (__AGENT_LOG__) fs.appendFileSync(__AGENT_LOG__, process.pid + "\\n");
 let prompt = "";
 for await (const c of process.stdin) prompt += c;
 if (process.argv.includes("--input-format")) prompt = JSON.parse(prompt).message.content.filter((c) => c.type === "text").map((c) => c.text).join("");
@@ -41,6 +43,10 @@ let sockets: Duplex[] = [];
 /** Finishes (updates with a status) the bridge sent, and how the test server should lose the next ones. */
 let finals: Json[] = [];
 let loseFinals: ("before" | "after")[] = [];
+/** Where the fake agent notes each run's pid. */
+let agentLog = "";
+const agentRuns = async () => (await readFile(agentLog, "utf8").catch(() => "")).split("\n").filter(Boolean).map(Number);
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 /** One unmasked text frame, server to client (RFC 6455); our frames are short. */
 const frame = (text: string) => Buffer.concat([Buffer.from([0x81, Buffer.byteLength(text)]), Buffer.from(text)]);
@@ -49,7 +55,9 @@ async function startBridge() {
   const { token } = await bridgeToken(t, "e2e");
   const dir = await mkdtemp(join(tmpdir(), "padsync-worker-e2e-"));
   const fakeClaude = join(dir, "fake-claude.mjs");
-  await writeFile(fakeClaude, FAKE_CLAUDE);
+  agentLog = join(dir, "agent-runs.log");
+  // The bridge runs the agent with a filtered environment: the log's path goes in the script.
+  await writeFile(fakeClaude, FAKE_CLAUDE.replace(/__AGENT_LOG__/g, JSON.stringify(agentLog)));
   await chmod(fakeClaude, 0o755);
   jobTmp = join(await realpath(dir), "tmp");
   await mkdir(jobTmp);
@@ -161,6 +169,8 @@ describe("bridge end to end, against the Worker", () => {
     expect(finals[0].claimId).toMatch(/^clm_/);
     expect(finals.map((f) => f.output)).toEqual(Array(3).fill("image=true context=true"));
     expect(logs).not.toMatch(/couldn't deliver/);
+    // FT-011: the finish was sent again, the agent wasn't run again.
+    expect(await agentRuns()).toHaveLength(1);
   }, 30_000);
 
   it("stops the agent when the user cancels", async () => {
@@ -171,6 +181,24 @@ describe("bridge end to end, against the Worker", () => {
     await waitFor(async () => logs, (l) => l.includes("cancelled by user"));
     expect((await job(id)).status).toBe("cancelled");
     await waitFor(leftovers, (l) => l.length === 0, 8000);
+    // FT-011 (PS-035): no agent process outlives the cancel, and a late finish doesn't undo it.
+    const pids = await agentRuns();
+    expect(pids).toHaveLength(1);
+    await waitFor(async () => pids.filter(alive), (l) => l.length === 0, 5000);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect((await job(id)).status).toBe("cancelled");
+  });
+
+  it("keeps a question asked while the bridge is off queued, then answers it once the bridge starts (FT-011)", async () => {
+    const id = await ask("Is line 3 right?");
+    await new Promise((r) => setTimeout(r, 500));
+    const waiting = await job(id);
+    expect(waiting.status).toBe("queued");
+    expect(waiting.output ?? "").toBe("");
+    await startBridge();
+    const done = await waitFor(() => job(id), (j) => j.status === "done", 20_000);
+    expect(done.output).toBe("image=true context=true");
+    expect(await agentRuns()).toHaveLength(1);
   });
 
   it("stops a running agent and exits 2 after revocation", async () => {
