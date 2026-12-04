@@ -188,6 +188,8 @@ export interface ThreadResponse {
 }
 
 export interface NewThread {
+  /** A retry with the same key gets the chat the first one made (FT-032). */
+  clientRequestId?: string;
   notebookId: string;
   agent: ChatAgent;
   options: ChatOptions;
@@ -211,6 +213,8 @@ export interface NewTurn<F = unknown, U = unknown> {
   options?: ChatOptions;
   /** The device's own latency stamps from before the request ("client.*"). */
   trace?: Record<string, number>;
+  /** A retry with the same key gets the turn the first one made (FT-032). */
+  clientRequestId?: string;
 }
 
 /** Width class of the Mac side panel: "chat" is the wide 75% layout (src/lib/layout-mode.ts). */

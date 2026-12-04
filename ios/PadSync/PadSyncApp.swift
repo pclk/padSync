@@ -145,8 +145,12 @@ final class AppModel {
         socket.onRowsText = { [sync] text in sync.enqueueRows(text) }
         socket.onStatus = { [sync] status in sync.socketLive = status == .live }
         socket.onConfig = { [sync] data in sync.apply(config: data) }
-        sync.onWake = { [socket] reason in
+        sync.onWake = { [socket, weak self] reason in
             if reason == "online" { socket.wake() }
+            // Back online or in the foreground: questions asked offline go now (AskOutbox, FT-032).
+            if reason == "online" || reason == "foreground", let database = self?.database {
+                Task { await AskOutbox.drain(database: database) }
+            }
             // Back online or in the foreground: settings changed while away go now.
             if reason == "online" || reason == "foreground", ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
                 Task { await DeviceSettingsStore.shared.refresh() }

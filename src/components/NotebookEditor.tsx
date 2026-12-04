@@ -57,6 +57,9 @@ import type { LassoAction } from "@/lib/lasso-settings";
 /** Put on the system clipboard by Copy and ⌘C, so ⌘V knows the ink copied here is the newest thing. */
 const INK_MARK = "padsync:ink";
 import { toLocal } from "@/ink/samples";
+import { flushStudySession, localChatThread, publishStudySession, RESUME_EVENT, restoreNotice, takeRestore, type ResumeDetail } from "@/lib/study-session";
+import { resume as lecternResume } from "@/lib/lectern/progress";
+import { showNotice } from "@/lib/course-jobs";
 
 const emitLocalText = (notebookId: string) => emitActivity({ notebookId, source: "local", kinds: ["text"], at: Date.now() });
 
@@ -978,6 +981,26 @@ function Editor({ notebookId, navigate, undoMove }: {
   /** Ends pinning the saved place on open: following the iPad moves the page on purpose. */
   const stopRestore = useRef<(() => void) | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // This device's place in its study, for another device to resume (FT-021, lib/study-session.ts).
+  const publishSession = useRef((sectionId: string, offsetY: number) => { void sectionId; void offsetY; });
+  useEffect(() => {
+    publishSession.current = (sectionId, offsetY) => {
+      void (async () => {
+        const sel = controller.selection;
+        // The lecture last played here in the last half hour, at its time.
+        const recent = Object.entries(lecternResume.all()).sort((a, b) => b[1].at - a[1].at)[0];
+        const lecture = recent && Date.now() - recent[1].at < 30 * 60_000 ? (() => { const [module, id] = recent[0].split("/"); return module && id ? { module, id, t: recent[1].t } : null; })() : null;
+        publishStudySession({
+          sourceDeviceKind: isIpad ? "ipad" : "desktop", notebookId, sectionId, offsetY,
+          chatThreadId: await localChatThread(notebookId), lecture,
+          selectedPassage: sel ? { sectionId: sel.sectionId, ids: [...sel.ids], box: sel.box } : null,
+        });
+      })();
+    };
+    const flush = () => void flushStudySession();
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [controller, notebookId, isIpad]);
   const savePosition = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = null;
@@ -986,7 +1009,12 @@ function Editor({ notebookId, navigate, undoMove }: {
     if (!restored.current || !sid || !el) return;
     const offsetY = Math.round((TOOLBAR_H - el.getBoundingClientRect().top) / controller.zoom);
     writePosition(notebookId, { sectionId: sid, offsetY });
+    publishSession.current(sid, offsetY);
   }, [controller, notebookId]);
+  // A new selection is part of the session another device may resume.
+  useEffect(() => {
+    if (selection) savePosition();
+  }, [selection, savePosition]);
 
   useEffect(() => {
     const flush = () => saveTimer.current && savePosition();
@@ -1222,6 +1250,24 @@ function Editor({ notebookId, navigate, undoMove }: {
   }, [fit, isIpad, controller]);
 
   const loaded = sections !== undefined && notebook !== undefined;
+  // Opened by Resume (Library): the chat, lecture and passage of the session come back too, and
+  // what couldn't is named (FT-021). The place itself came with the saved position.
+  useEffect(() => {
+    if (!loaded) return;
+    const r = takeRestore(notebookId);
+    if (!r) return;
+    const timer = setTimeout(() => {
+      const detail: ResumeDetail = { chatThreadId: r.chatThreadId, lecture: r.lecture, passage: r.passage };
+      window.dispatchEvent(new CustomEvent(RESUME_EVENT, { detail }));
+      if (r.passage) {
+        const rows = controller.sectionById(r.passage.sectionId)?.strokes().filter((s) => r.passage!.ids.includes(s.id)) ?? [];
+        controller.setSelection({ sectionId: r.passage.sectionId, ids: new Set(rows.map((s) => s.id)), box: r.passage.box });
+      }
+      const missing = restoreNotice(r);
+      if (missing) showNotice({ tone: "error", message: missing });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [loaded, notebookId, controller]);
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el || perSection) return;

@@ -490,6 +490,7 @@ function TextBox({ tb, editing, interactive, onEdit, onDone, zoom }: { tb: TextB
   if (editing) return <TextEditor tb={tb} style={style} onDone={onDone} />;
 
   return (
+    <>
     <div
       data-textbox="1"
       className={`textbox absolute z-10 rounded p-1 leading-snug ${interactive ? "cursor-move ring-1 ring-slate-300 hover:ring-blue-400" : "pointer-events-none"}`}
@@ -522,6 +523,9 @@ function TextBox({ tb, editing, interactive, onEdit, onDone, zoom }: { tb: TextB
       }}
       dangerouslySetInnerHTML={{ __html: html }}
     />
+    {/* A voice note from the phone (FT-033): its recording plays just below its line. */}
+    {tb.data.audio && <audio controls preload="none" src={tb.data.audio} aria-label={tb.data.text} data-voice-note className="absolute z-10" style={{ left: tb.data.x, top: tb.data.y + tb.data.fontSize * 1.6 + 8, width: Math.max(240, tb.data.w) }} />}
+    </>
   );
 }
 

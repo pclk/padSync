@@ -16,6 +16,8 @@ import { MenuItem, usePopover } from "./Popover";
 import type { ContextProps } from "./ContextPicker";
 import { CITATION_EVENT, type CitationAnchor, type CitationRequest } from "@/lib/citations";
 import { CitationViewer } from "../CitationViewer";
+import { startOutbox } from "@/lib/offline-ask";
+import { QueuedAsks } from "./QueuedAsks";
 export function ChatPanel(
   p: ContextProps & { desktop?: boolean; mode: PanelMode; visible: boolean },
 ) {
@@ -32,6 +34,8 @@ export function ChatPanel(
   const { thread, turns, id } = c;
   // Turns about a course concept's section go to its study record (lib/study.ts).
   useEffect(() => startStudyRecorder(), []);
+  // Questions asked offline go when the connection comes back (lib/offline-ask.ts).
+  useEffect(() => startOutbox(), []);
   // A draft saved while typing pauses is saved at once when the page goes away, or the panel does.
   useEffect(() => {
     const flush = () => flushDrafts();
@@ -263,6 +267,7 @@ export function ChatPanel(
             </button>
           </div>
         )}
+        <QueuedAsks notebookId={p.notebookId} onDelivered={c.refresh} />
         <Composer
           {...p}
           draft={c.draft}

@@ -111,7 +111,7 @@ export interface CourseData {
   /** Dated exams, quizzes and deadlines from the admin files: urgency (src/lib/priority.ts). */
   assessments?: { key: string; title: string; kind: string; start: string }[];
   /** Notes resting on passages that changed in a revised source (src/lib/evidence-diff.ts, FT-030). */
-  evidence?: import("./evidence-diff").EvidenceReviewFlag[];
+  evidence?: import("./evidence-types").EvidenceReviewFlag[];
 }
 
 export type Template = "plain" | "dots" | "grid" | "lines";
@@ -204,6 +204,8 @@ export interface TextBoxData {
   text: string;
   fontSize: number;
   color: string;
+  /** A voice note sent from the phone (src/lib/phone-capture.ts): its recording, as a data: URL. */
+  audio?: string;
 }
 
 /** A picture placed on a page like ink, under it: section-local page units. `src` is a data: URL

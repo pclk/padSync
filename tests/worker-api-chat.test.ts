@@ -75,6 +75,26 @@ describe("threads", () => {
     expect((await send(th.id, { files: [{ path: "../x.md", mime: "text/markdown", text: "x" }] })).status).toBe(400);
   });
 
+  it("makes one thread and one turn per client request id, however often it's sent (FT-032)", async () => {
+    const a = await newThread({ clientRequestId: "thread-req-0001" });
+    const again = await newThread({ clientRequestId: "thread-req-0001" });
+    expect(again.id).toBe(a.id);
+    expect(row("select count(*) as n from chat_threads")).toEqual([{ n: 1 }]);
+    const first = await turnOf(a.id as string, { question: "offline question", clientRequestId: "ask-req-0001" });
+    // The reply was lost on reconnect, and the queue drained twice more.
+    const second = await turnOf(a.id as string, { question: "offline question", clientRequestId: "ask-req-0001" });
+    const third = await turnOf(a.id as string, { question: "offline question", clientRequestId: "ask-req-0001" });
+    expect([second.jobId, third.jobId]).toEqual([first.jobId, first.jobId]);
+    expect(second.turn).toBe(first.turn);
+    expect(row("select count(*) as n from jobs where thread_id = ?", a.id as string)).toEqual([{ n: 1 }]);
+    // A different request is a new turn; the same key in another thread is its own.
+    const other = await turnOf(a.id as string, { question: "next", clientRequestId: "ask-req-0002" });
+    expect(other.turn).toBe((first.turn as number) + 1);
+    const b = await newThread();
+    expect((await turnOf(b.id as string, { clientRequestId: "ask-req-0001" })).jobId).not.toBe(first.jobId);
+    expect((await send(a.id as string, { clientRequestId: "bad id!" })).status).toBe(400);
+  });
+
   it("allocates turns uniquely and without gaps", async () => {
     const th = await newThread();
     await Promise.all(Array.from({ length: 8 }, () => send(th.id)));

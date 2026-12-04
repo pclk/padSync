@@ -118,14 +118,39 @@ struct PromptSender {
             guard b64.utf8.count <= 1_500_000, size + b64.utf8.count <= Self.maxBytes else { throw Failure.tooLong }
             files.append(.object(["path": .string("voice-message.m4a"), "mime": .string("audio/mp4"), "base64": .string(b64)]))
         }
-        let thread = try await targetThread()
+        // One key for this turn, on the first attempt too, so a retry from the outbox can't ask twice (FT-032).
+        let clientRequestId = "ask-\(newId())"
+        let question = (text ?? prompt.text).trimmingCharacters(in: .whitespacesAndNewlines)
+        let sectionId = context["sectionIds"]?.array?.first?.string
+        // Offline: kept as asked and sent when the connection comes back (AskOutbox).
+        func queue(threadId: String?, options: [String: JSONValue]) async throws -> String {
+            let model = await client.defaultModel()
+            var made = model.options.mapValues(JSONValue.string)
+            made["webSearch"] = .bool(true)
+            made["allowCode"] = .bool(true)
+            let body: JSONValue = .object([
+                "question": .string(question), "files": .array(files), "uploads": .array([]), "context": context,
+                "options": .object(options.isEmpty ? made.merging(["allowEdits": .bool(true)]) { a, _ in a } : options),
+                "clientRequestId": .string(clientRequestId),
+            ])
+            try AskOutbox.enqueue(.init(clientRequestId: clientRequestId, notebookId: notebookId, sectionId: sectionId, threadId: threadId, body: body,
+                                        newThread: .object(["title": .string(""), "agent": .string(model.agent), "options": .object(made)])), in: database)
+            return "Offline: \(prompt.label) will be asked when you're back online"
+        }
+        let thread: JSONValue
+        do {
+            thread = try await targetThread()
+        } catch where AskOutbox.isOffline(error) {
+            return try await queue(threadId: nil, options: [:])
+        }
         var options: [String: JSONValue] = if case .object(let o)? = thread["options"] { o } else { [:] }
         // toolsOf: web search and code are on unless turned off; edits come with the bundle.
         options["webSearch"] = .bool(options["webSearch"]?.bool != false)
         options["allowCode"] = .bool(options["allowCode"]?.bool != false)
         options["allowEdits"] = .bool(true)
         let body: JSONValue = .object([
-            "question": .string((text ?? prompt.text).trimmingCharacters(in: .whitespacesAndNewlines)),
+            "clientRequestId": .string(clientRequestId),
+            "question": .string(question),
             "files": .array(files),
             "uploads": .array([]),
             "context": context,
@@ -133,7 +158,11 @@ struct PromptSender {
             "trace": .object(["client.pressed": .int(Int64(Date.now.timeIntervalSince1970 * 1000)), "client.sent": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]),
         ])
         guard let id = thread["id"]?.string else { throw ChatClient.Failure.server("No chat to send to.") }
-        _ = try await client.json("/api/chat/threads/\(id)/turns", method: "POST", body: body)
+        do {
+            _ = try await client.json("/api/chat/threads/\(id)/turns", method: "POST", body: body)
+        } catch where AskOutbox.isOffline(error) {
+            return try await queue(threadId: id, options: options)
+        }
         // Tells a computer showing this notebook's chat to open this one (src/lib/chat-handoff.ts).
         let device = database.device
         _ = try? database.save([Entity(id: "chatping-\(device)", kind: .presence, notebookId: notebookId, parentId: "",

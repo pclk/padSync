@@ -2,6 +2,7 @@
 
 import { UpdatePdfDialog } from "./UpdatePdfDialog";
 import { EvidenceFlags } from "./EvidenceFlags";
+import { RESUME_EVENT, type ResumeDetail } from "@/lib/study-session";
 import Link from "next/link";
 import { notebookTabs, selectedNotebookTab } from "@/lib/layout-mode";
 import { usePopover } from "./chat/Popover";
@@ -118,6 +119,20 @@ export function SidePanel(p: Props) {
     return () => window.removeEventListener(PROMPT_EVENT, show);
   }, []);
 
+  // A resumed session's lecture opens at its time; its chat shows (FT-021, lib/study-session.ts).
+  const openPanelForResume = p.openPanel;
+  useEffect(() => {
+    const resumed = (e: Event) => {
+      const d = (e as CustomEvent<ResumeDetail>).detail;
+      if (d.lecture) {
+        setTab("lecture");
+        setPlay((prev) => ({ path: `/watch/${encodeURIComponent(d.lecture!.module)}/${encodeURIComponent(d.lecture!.id)}?t=${d.lecture!.t}`, n: (prev?.n ?? 0) + 1 }));
+      } else if (d.chatThreadId) setTab("chat");
+      openPanelForResume?.();
+    };
+    window.addEventListener(RESUME_EVENT, resumed);
+    return () => window.removeEventListener(RESUME_EVENT, resumed);
+  }, [openPanelForResume]);
   const { desktop, notebookId, openPanel } = p;
   useEffect(() => {
     if (!desktop) return;

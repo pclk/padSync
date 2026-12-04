@@ -1,3 +1,4 @@
+import { OfflineError } from "./offline-error";
 import type {
   CatalogResponse,
   UsageResponse,
@@ -24,7 +25,7 @@ async function call<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Error("You're offline; chat needs a connection.");
+    throw new OfflineError("You're offline; chat needs a connection.");
   }
   const data = (await res.json()) as T & { error?: string };
   if (!res.ok)

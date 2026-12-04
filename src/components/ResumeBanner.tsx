@@ -1,0 +1,69 @@
+"use client";
+import { useLiveQuery } from "dexie-react-hooks";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import * as chat from "@/lib/chat-api";
+import { showNotice } from "@/lib/course-jobs";
+import { db } from "@/lib/db";
+import { lecternHost } from "@/lib/lectern";
+import { writePosition } from "@/lib/position";
+import { liveSections } from "@/lib/store";
+import { latestRemoteSession, resolveSessionRestore, stashRestore, type SessionLookups } from "@/lib/study-session";
+import type { NotebookEntity } from "@/lib/types";
+
+/** What this device can check of a session: its notebooks and pages, its chats, the Mac's lectures. */
+export const sessionLookups: SessionLookups = {
+  notebook: async (id) => ((await db.entities.get(id)) as NotebookEntity | undefined) ?? null,
+  sections: (id) => liveSections(id),
+  chatExists: async (id) => { await chat.getThread(id); return true; },
+  lectureReachable: async () => !!(await lecternHost()),
+};
+
+const DISMISSED = "padsync.resume.dismissed";
+
+/**
+ * Resume what another device was studying (FT-021): its notebook at its page, the chat beside it,
+ * the lecture at its time, the selected passage. Whatever this device can't restore is named, and
+ * the rest still comes back.
+ */
+export function ResumeBanner() {
+  const router = useRouter();
+  const [dismissed, setDismissed] = useState(() => { try { return sessionStorage.getItem(DISMISSED) ?? ""; } catch { return ""; } });
+  const found = useLiveQuery(async () => {
+    const s = await latestRemoteSession();
+    if (!s) return null;
+    const nb = (await db.entities.get(s.notebookId)) as NotebookEntity | undefined;
+    const sections = nb && !nb.deleted ? await liveSections(nb.id) : [];
+    const page = s.sectionId ? sections.findIndex((x) => x.id === s.sectionId) : -1;
+    return { s, title: nb && !nb.deleted ? nb.data.title : null, page };
+  }, []);
+  if (!found?.s?.device || `${found.s.device}:${found.s.at}` === dismissed) return null;
+  const from = found.s.sourceDeviceKind === "ipad" ? "iPad" : found.s.sourceDeviceKind === "phone" ? "iPhone" : "Mac";
+  const resume = async () => {
+    const r = await resolveSessionRestore(found.s, sessionLookups);
+    if (!r.notebookId) {
+      showNotice({ tone: "error", message: "The notebook you were studying on the other device was deleted." });
+      return;
+    }
+    if (r.sectionId) writePosition(r.notebookId, { sectionId: r.sectionId, offsetY: r.offsetY });
+    stashRestore(r);
+    router.push(`/notebook?id=${encodeURIComponent(r.notebookId)}`);
+  };
+  const dismiss = () => {
+    const key = `${found.s.device}:${found.s.at}`;
+    setDismissed(key);
+    try { sessionStorage.setItem(DISMISSED, key); } catch { /* this visit only */ }
+  };
+  return (
+    <div role="status" data-resume-session className="mb-4 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-slate-800">
+      <span className="min-w-0 flex-1">
+        Continue where you were on your {from}: <span className="font-medium">{found.title ?? "a deleted notebook"}</span>
+        {found.page >= 0 ? `, page ${found.page + 1}` : ""}
+        {[found.s.chatThreadId && "chat", found.s.lecture && "lecture", found.s.selectedPassage && "selection"].filter(Boolean).length
+          ? ` with its ${[found.s.chatThreadId && "chat", found.s.lecture && "lecture", found.s.selectedPassage && "selection"].filter(Boolean).join(", ")}` : ""}
+      </span>
+      <button type="button" className="btn btn-primary btn-sm" onClick={() => void resume()}>Resume</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={dismiss}>Not now</button>
+    </div>
+  );
+}

@@ -43,6 +43,8 @@ import type { ThreadListProps } from "./ThreadList";
 import type { ContextHandle } from "./ContextPicker";
 import { noteTurn } from "@/lib/study";
 import { courseEvidenceFile, isEvidenceRequest } from "@/lib/evidence-check";
+import { enqueueAsk, isOffline, newRequestId } from "@/lib/offline-ask";
+import { RESUME_EVENT, type ResumeDetail } from "@/lib/study-session";
 
 /**
  * Latency trace: when this device first had words, and the finished reply, of the turns it sent,
@@ -170,6 +172,14 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     since.current = undefined;
     sinceRev.current = undefined;
   };
+  // A resumed session's chat opens here (FT-021, lib/study-session.ts).
+  const selectRef = useRef(select);
+  useEffect(() => { selectRef.current = select; });
+  useEffect(() => {
+    const resumed = (e: Event) => { const t = (e as CustomEvent<ResumeDetail>).detail?.chatThreadId; if (t) selectRef.current(t); };
+    window.addEventListener(RESUME_EVENT, resumed);
+    return () => window.removeEventListener(RESUME_EVENT, resumed);
+  }, []);
   const refresh = () => {
     activeAt.current = Date.now();
     listPoll.current?.refresh();
@@ -517,15 +527,40 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       const bundleSize = (bundle?.files ?? []).reduce((n, f) => n + (f.text ?? f.base64 ?? "").length, 0);
       const inline = !!audio && audio.base64.length <= 1_500_000 && bundleSize + audio.base64.length <= MAX_BUNDLE_BYTES;
       if (audio && !inline) inputs.push(audio);
-      const target = thread ?? (await create());
+      const turnFiles = [...(bundle?.files ?? []), ...(evidence ? [evidence] : []), ...(audio && inline ? [audio] : [])];
+      // Offline (FT-032): kept as asked, with its context and the section it was asked from, and
+      // sent once when the connection comes back. Attachments that go up in parts can't wait.
+      // One key for this question, sent with the first attempt too: if that reached the server but its
+      // reply didn't come back, the queued retry finds the same turn instead of asking twice.
+      const clientRequestId = newRequestId();
+      const queue = async (threadId = thread?.id ?? null) => {
+        if (inputs.length) throw new Error("You're offline: a question with attachments needs a connection. Ask without them, or try again online.");
+        const s = thread ? { agent: thread.agent, options: thread.options } : (pendingSettings ?? newChatSettings(defaults, defaultModel));
+        await enqueueAsk({
+          clientRequestId, notebookId: p.notebookId, sectionId: bundle?.context?.sectionIds?.[0] ?? null, threadId,
+          agent: s.agent, threadOptions: { ...s.options, ...toolsOf(s.options) }, question: text, files: turnFiles, context: bundle?.context,
+          options: { ...s.options, ...toolsOf(s.options), allowEdits: (bundle?.options.allowEdits ?? true) || toolsOf(s.options).allowCode, ...extra },
+        });
+        const sentText = text.trim();
+        if (draftNow.current.trim() === sentText) setDraft("");
+      };
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return await queue();
+      let target: ThreadSummary;
+      try {
+        target = thread ?? (await create());
+      } catch (e) {
+        if (isOffline(e)) return await queue();
+        throw e;
+      }
       const tools = toolsOf(target.options);
       const clock = clientClock();
       const sentAt = Date.now();
       const trace = { ...marks, "client.sent": sentAt, ...(clock ? { "client.clock_offset": clock.offset, "client.clock_rtt": clock.rtt } : {}) };
-      const sent = await api.sendTurn(target.id, {
+      const sendNow = () => api.sendTurn(target.id, {
+        clientRequestId,
         trace,
         question: text,
-        files: [...(bundle?.files ?? []), ...(evidence ? [evidence] : []), ...(audio && inline ? [audio] : [])],
+        files: turnFiles,
         uploads: api.uploadSpecs(inputs),
         context: bundle?.context,
         // Running code needs the writable job folder, so it brings edits with it.
@@ -536,6 +571,13 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
           ...extra,
         },
       });
+      let sent: Awaited<ReturnType<typeof api.sendTurn>>;
+      try {
+        sent = await sendNow();
+      } catch (e) {
+        if (isOffline(e)) return await queue(target.id);
+        throw e;
+      }
       const responseAt = Date.now();
       if (sent.serverTime) noteServerTime(sent.serverTime, sentAt, responseAt);
       markLocal(sent.turn.jobId, "client.response", responseAt);

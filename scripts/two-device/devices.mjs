@@ -35,7 +35,8 @@ async function open(name, root, opts) {
   return { ctx, page };
 }
 
-export async function devices({ phone = false } = {}) {
+/** `phone`: the second device is an iPhone instead of the iPad. `withPhone`: an iPhone as well, as `phone`. */
+export async function devices({ phone = false, withPhone = false } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "padsync-devices-"));
   const mac = await open("mac", root, { viewport: { width: 1512, height: 945 } });
   const ipad = await open(phone ? "iphone" : "ipad", root, {
@@ -43,12 +44,18 @@ export async function devices({ phone = false } = {}) {
     hasTouch: true,
     userAgent: phone ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" : "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
   });
+  const iphone = withPhone ? await open("iphone", root, {
+    viewport: { width: 390, height: 844 }, hasTouch: true,
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+  }) : null;
   return {
     mac,
     ipad,
+    ...(iphone ? { phone: iphone } : {}),
     close: async () => {
       await mac.ctx.close();
       await ipad.ctx.close();
+      await iphone?.ctx.close();
       rmSync(root, { recursive: true, force: true });
     },
   };

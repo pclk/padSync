@@ -3,6 +3,7 @@ import { overlap, words, type ChangedPassage } from "../../bridge/evidence";
 import { db } from "./db";
 import { courseNotebooks } from "./sources";
 import { putEntities } from "./store";
+import type { EvidenceReviewFlag } from "./evidence-types";
 import type { FolderEntity, SectionEntity, StudyData, TextBoxEntity } from "./types";
 
 // When a source's passage changes (bridge/evidence.ts), the claims in your notes resting on it
@@ -11,24 +12,7 @@ import type { FolderEntity, SectionEntity, StudyData, TextBoxEntity } from "./ty
 // versions side by side. Your wording is never changed: a flag is only marked reviewed or
 // dismissed, and stays readable after you edit the note.
 
-export interface EvidenceReviewFlag {
-  id: string;
-  sourceId: string;
-  concept?: string;
-  targetKind: "textbox" | "section" | "study";
-  targetId: string;
-  /** The section the note sits on (a text box's page), to show the flag beside it. */
-  sectionId?: string;
-  /** The sentence of your note that rests on the passage, verbatim. */
-  affectedClaim: string;
-  oldPassage: string;
-  newPassage: string;
-  oldCite: string;
-  newCite: string;
-  summary: string;
-  status: "open" | "reviewed" | "dismissed";
-  createdAt: number;
-}
+export type { EvidenceReviewFlag } from "./evidence-types";
 
 export interface Note {
   kind: EvidenceReviewFlag["targetKind"];

@@ -14,7 +14,11 @@ import { error, json, type Area, type RoomContext } from "./types";
 // sends devices {t: "chat", threadId, at} (worker/src/api/jobs.ts chatHint), which replaced the Neon
 // Realtime live query the open chat used to watch.
 
+/** A client's key for one request (FT-032): sent again, it finds what the first one made. */
+const clientRequestId = z.string().regex(/^[A-Za-z0-9_-]{8,80}$/).optional();
+
 export const threadSchema = z.object({
+  clientRequestId,
   notebookId: z.string().max(100).default(""),
   title: z.string().max(200).default(""),
   agent: z.enum(AGENTS),
@@ -41,6 +45,7 @@ export const newTurnSchema = z.object({
   context: contextSchema.optional(),
   options: jobOptionsSchema.optional(),
   trace: traceSchema("client").optional(),
+  clientRequestId,
 });
 type Context = z.infer<typeof contextSchema>;
 
@@ -52,6 +57,8 @@ export interface TurnInput {
   context?: Context;
   options?: JobOptions;
   trace?: Record<string, number>;
+  /** The client's key for this request: a retry returns the turn the first one made. */
+  clientRequestId?: string;
 }
 
 /** Checks a new turn's attachments the way createTurn did; throws a ZodError or "Invalid attachments". */
@@ -65,7 +72,7 @@ export function turnInput(raw: z.infer<typeof newTurnSchema>): TurnInput {
     throw new Error("Invalid attachments");
   const voices = [...files, ...uploads].filter((f) => VOICE_PATH_RE.test(f.path)).length;
   if (voices > 1 || (!raw.question && !voices)) throw new Error("Invalid attachments");
-  return { question: raw.question, files, uploads, context: raw.context, options: raw.options, trace: raw.trace };
+  return { question: raw.question, files, uploads, context: raw.context, options: raw.options, trace: raw.trace, ...(raw.clientRequestId ? { clientRequestId: raw.clientRequestId } : {}) };
 }
 
 interface ThreadRow extends Record<string, SqlValue> {
@@ -98,6 +105,21 @@ const toThread = (r: ThreadRow): ThreadSummary => ({
 });
 
 const newId = () => "chat_" + [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
+/**
+ * The id a request with this client key makes, the same every time: a retry (a reply lost on
+ * reconnect, an offline queue drained twice) finds the thread or turn the first one made instead
+ * of making another. 96 bits from two FNV-1a passes over the scope and key.
+ */
+const FNV_PRIME = BigInt("0x100000001b3");
+export function requestId(scope: string, key: string) {
+  const fnv = (s: string, seed: number) => {
+    let h = BigInt(seed);
+    for (const c of new TextEncoder().encode(s)) h = BigInt.asUintN(64, (h ^ BigInt(c)) * FNV_PRIME);
+    return h;
+  };
+  const a = fnv(`${scope}\u0000${key}`, 0xcbf29ce4), b = fnv(`${key}\u0000${scope}`, 0x84222325);
+  return "chat_" + (a.toString(16).padStart(16, "0") + b.toString(16).padStart(16, "0")).slice(0, 24);
+}
 const firstLine = (s: string) => cpLeft(s.split("\n")[0], 60);
 /** Turns made from an earlier one drop its voice message: the transcript is already the question. */
 const withoutVoice = <T extends { path: string }>(fs: T[]) => fs.filter((f) => !VOICE_PATH_RE.test(f.path));
@@ -216,8 +238,10 @@ function createTurn(room: RoomContext, threadId: string, input: TurnInput, expec
   const now = room.now();
   const t = room.sql.exec<ThreadRow>("select * from chat_threads where id = ? and deleted_at is null", threadId).toArray()[0];
   if (!t || (expectedLastTurn !== undefined && t.next_turn !== expectedLastTurn)) return null;
+  const jobId = input.clientRequestId ? requestId(`turn:${threadId}`, input.clientRequestId) : newId();
+  // Asked before (a retry after a lost reply): the turn it made, not a second one.
+  if (input.clientRequestId && room.sql.exec("select 1 from jobs where id = ?", jobId).toArray().length) return getTurns(room, threadId, undefined, "", jobId)[0];
   const turn = t.next_turn + 1;
-  const jobId = newId();
   const meta = [...input.files.map((f) => ({ path: f.path, mime: f.mime, size: (f.text ?? f.base64 ?? "").length })), ...input.uploads];
   room.transaction(() => {
     room.sql.exec(
@@ -323,7 +347,9 @@ export const chat: Area = {
       return { threads: rows.map(toThread), bridgeSeenAt: bridgeSeenAt(room) };
     },
     create(room: RoomContext, input: z.infer<typeof threadSchema>) {
-      const id = newId();
+      const id = input.clientRequestId ? requestId("thread", input.clientRequestId) : newId();
+      // Made before (a retry): that thread, whatever became of it since.
+      if (input.clientRequestId && room.sql.exec("select 1 from chat_threads where id = ?", id).toArray().length) return getThread(room, id);
       const now = room.now();
       room.sql.exec(
         "insert into chat_threads (id, notebook_id, title, agent, options, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?)",

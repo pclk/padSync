@@ -35,6 +35,8 @@ import { BOOKS, CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { Bookshelf } from "./Bookshelf";
 import { onShelf } from "@/lib/reading";
 import { handoffNotebookToNative, updateData } from "@/lib/store";
+import { ResumeBanner } from "./ResumeBanner";
+import { PhoneCapture } from "./PhoneCapture";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
 export const UNDO_MS = 6000;
@@ -111,6 +113,7 @@ export default function Library() {
   const [view, setViewState] = useState<View>(() => (readLocal(VIEW_KEY) === "list" ? "list" : "grid"));
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch {} };
   const [busy, setBusy] = useState(false);
+  const [capturing, setCapturing] = useState(false);
   const pending = useRef(false);
   const searchInput = useRef<HTMLInputElement>(null);
   // In the iPad app, search also looks through handwriting the app has read (HandwritingIndex).
@@ -976,6 +979,13 @@ export default function Library() {
                 <Icon name="upload" />Import
               </button>
             )}
+            {/* On a phone: a whiteboard photo or voice note to a notebook page (FT-033). */}
+            {!nothingAtAll && !loading && !native && (
+              <button type="button" onClick={() => setCapturing(true)} className="btn btn-secondary sm:hidden" data-open-capture>
+                <Icon name="image" />Capture
+              </button>
+            )}
+            {capturing && <PhoneCapture onClose={() => setCapturing(false)} />}
             <button
               type="button"
               disabled={busy}
@@ -995,6 +1005,7 @@ export default function Library() {
 
         {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
         {course && <CourseBanner course={course} inside={course !== here} />}
+        {!native && !course && <ResumeBanner />}
         {/* Wide, the sidebar has this; narrow, it's a drawer, so it shows here. */}
         {!wide && follow && (
           <Link href={`/notebook?id=${follow.id}`} onClick={(e) => { if (openNative(follow.id)) e.preventDefault(); }} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
