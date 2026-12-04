@@ -113,7 +113,9 @@ npm run lint
 
 ## Handoff
 
-- [ ] PS-019 — record outcome, changed paths, test commands/results, and any pending checks.
-- [ ] PS-083 — record outcome, changed paths, test commands/results, and any pending checks.
+Verification (2026-12-04): every path and Swift file named in `ios/README.md` checked to exist under `ios/` (script over the backticked names: none missing); the symbols in the stroke trace (`canvasViewDrawingDidChange`, `saveInk`, `StrokeCodec.data`, `AppDatabase.save`, `requestEditSync`, `InkMerge.plan`) checked by grep; `npm run lint` ✓.
+
+- [x] PS-019 — Fixed (`ios/README.md`). PencilKit is still the canvas (one `PKCanvasView` per section; `LiveInk.swift` only streams points while drawing), so the intro now says so and adds the native store and sync. The `PadSync/Notebook/` row lists the editor's real files and roles; rows added for `Store/`, `Sync/`, `Web/StoreBridge.swift`, `Controls/`, `Cards/`, the share extension, widget, `Shared/` and `PadSyncTests/`; a stroke's path from canvas to SQLite to sync (and back through `InkMerge`) is traced. No "phase 1" or "scratch canvas" left.
+- [x] PS-083 — Fixed (`README.md`). Architecture now describes shipped PDF export: the side panel (`SidePanel.tsx` → `sectionsPdf`) and library (`Library.tsx` → `notebooksPdf`), both in `PrintNotebook.tsx` rendering sections off screen into `buildPdf` (`src/lib/pdf-export.ts`); raster pages, with printable study packets planned in step 44. The roadmap line is now "Timed tests." The prompt's `notebookPdf` is no longer called anywhere (the side panel moved to `sectionsPdf` in step 19), so the README names the paths actually used.
 
 [Previous step](28-library-and-notebook-navigation.md) · [Next step](30-signed-in-sync-and-recovery-simulations.md)

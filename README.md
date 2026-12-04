@@ -158,6 +158,11 @@ iPad PWA ─┐                         ┌─ Mac browser (side panel, follow i
 - **Strokes** keep every input sample: x, y, pressure, altitude, azimuth, ms offset (`src/lib/types.ts`).
 - **Events** are an append-only log (strokes, erases, undo, tool changes, section focus, zoom,
   visibility, copies) for analytics and AI review.
+- **PDF export** (shipped): a notebook from the editor's side panel (`src/components/SidePanel.tsx` →
+  `sectionsPdf`) and one or more from the library (`src/components/Library.tsx` → `notebooksPdf`),
+  both in `src/components/PrintNotebook.tsx`: each section is rendered off screen one at a time,
+  ink painted from the database, and written as a JPEG page by `buildPdf` (`src/lib/pdf-export.ts`).
+  Raster pages, not vector; printable study packets are planned (implementation sequence step 44).
 - **Ink**: `perfect-freehand` outlines, cached `Path2D`, tiled canvases per section that mount
   only near the viewport, and one overlay canvas for the in-progress stroke (coalesced and
   predicted pointer events).
@@ -167,7 +172,7 @@ iPad PWA ─┐                         ┌─ Mac browser (side panel, follow i
 - Canvas import: list courses and files, then pull lecture PDFs, slides and problem sheets.
 - PDF excerpt cropping with `pdf_crop` blocks (whole-page PDF notebooks are supported).
 - Remote MCP server (`/api/mcp`) so Claude Code / Codex can read the current section and import payloads.
-- Timed tests; PDF export.
+- Timed tests.
 
 ## Development
 
