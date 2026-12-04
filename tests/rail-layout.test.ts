@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RAIL, RAIL_ITEMS, moveItem, normalizeRail, setHidden, visibleItems } from "@/lib/rail-layout";
+import { DEFAULT_RAIL, RAIL_ITEMS, moveItem, normalizeRail, setHidden, visibleItems, visibleTools } from "@/lib/rail-layout";
 
 describe("rail layout", () => {
   it("fills in a missing or damaged stored layout", () => {
@@ -96,5 +96,24 @@ describe("circle toolbar", () => {
     expect(html).toContain('aria-label="Highlighter: hold and drag to change tool, tap for colours and sizes"');
     expect(html).not.toContain("tool-rail flex");
     expect(html).not.toContain('aria-label="Undo"');
+  });
+
+  it("keeps the iPad's Painter where it was, shown or hidden, through web edits (PS-075)", () => {
+    const stored = { ...DEFAULT_RAIL, order: ["pen", "painter", "highlighter", "eraser", "lasso", "text", "colors", "sizes", "history", "prompts", "dialogue"], hidden: ["painter"] } as never;
+    const l = normalizeRail(stored);
+    expect(l.order[1]).toBe("painter");
+    expect(l.hidden).toEqual(["painter"]);
+    expect(visibleItems(l)).not.toContain("painter");
+    expect(visibleTools(l)).not.toContain("painter");
+    // Moving the highlighter up passes the Painter rather than swapping with it.
+    const moved = moveItem(l, "highlighter", -1);
+    expect(moved.order.slice(0, 3)).toEqual(["highlighter", "painter", "pen"]);
+    const edited = normalizeRail({ ...setHidden(moved, "history", true), dock: "right", style: "circle" });
+    expect(edited.order).toContain("painter");
+    expect(edited.order.indexOf("painter")).toBe(1);
+    expect(edited.hidden).toEqual(["painter", "history"]);
+    // Still: unknown items go, and a layout without the Painter doesn't gain one.
+    expect(normalizeRail({ order: ["bogus", "pen"] as never }).order).not.toContain("bogus");
+    expect(normalizeRail(undefined)).toEqual(DEFAULT_RAIL);
   });
 });

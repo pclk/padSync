@@ -3,6 +3,12 @@
 import type { ToolKind } from "@/ink/controller";
 
 export type RailItem = ToolKind | "colors" | "sizes" | "history" | "prompts" | "dialogue";
+/** Items only the native iPad rail has (ios/PadSync/Controls/DeviceSettings.swift RailLayout): the web
+ *  never shows them, but keeps their place and visibility, since the layout is shared. */
+export const NATIVE_ONLY_ITEMS = ["painter"] as const;
+export type NativeRailItem = (typeof NATIVE_ONLY_ITEMS)[number];
+/** What a stored layout may hold. */
+export type RailSlot = RailItem | NativeRailItem;
 /** The screen edge the rail sits against; "bottom" lays it out in a row. */
 export type RailDock = "left" | "right" | "bottom";
 /** Where along that edge: top/left, middle, bottom/right. */
@@ -19,8 +25,8 @@ const circleShown = (l: Pick<RailLayout, "hidden">, k: CircleKey) => k === "tool
 export type CirclePlaces = Partial<Record<CircleKey, [number, number]>>;
 
 export interface RailLayout {
-  order: RailItem[];
-  hidden: RailItem[];
+  order: RailSlot[];
+  hidden: RailSlot[];
   dock: RailDock;
   align: RailAlign;
   style: RailStyle;
@@ -43,19 +49,21 @@ export const DEFAULT_RAIL: RailLayout = { order: [...RAIL_ITEMS], hidden: [], do
 const DOCKS: readonly RailDock[] = ["left", "right", "bottom"];
 const ALIGNS: readonly RailAlign[] = ["start", "center", "end"];
 const STYLES: readonly RailStyle[] = ["bar", "circle"];
-const isItem = (v: unknown): v is RailItem => RAIL_ITEMS.includes(v as RailItem);
+export const isItem = (v: unknown): v is RailItem => RAIL_ITEMS.includes(v as RailItem);
+const isSlot = (v: unknown): v is RailSlot => isItem(v) || NATIVE_ONLY_ITEMS.includes(v as NativeRailItem);
 
 /** The pen is the one tool the rail always shows, so there is always something to draw with. */
-export const canHide = (item: RailItem) => item !== "pen";
+export const canHide = (item: RailSlot) => item !== "pen";
 
 /**
  * A stored layout made whole: unknown or repeated items dropped, items it lacks (added in a later
  * version) appended in their default place, and a bad dock or alignment back to the default.
+ * The iPad's own items (NATIVE_ONLY_ITEMS) keep their place and visibility where present.
  */
 export function normalizeRail(raw: Partial<RailLayout> | null | undefined): RailLayout {
-  const order = [...new Set((Array.isArray(raw?.order) ? raw.order : []).filter(isItem))];
+  const order = [...new Set((Array.isArray(raw?.order) ? raw.order : []).filter(isSlot))];
   for (const item of RAIL_ITEMS) if (!order.includes(item)) order.push(item);
-  const hidden = [...new Set((Array.isArray(raw?.hidden) ? raw.hidden : []).filter(isItem))].filter(canHide);
+  const hidden = [...new Set((Array.isArray(raw?.hidden) ? raw.hidden : []).filter(isSlot))].filter(canHide);
   return {
     order,
     hidden,
@@ -75,7 +83,8 @@ export function moveItem(layout: RailLayout, item: RailItem, delta: -1 | 1, amon
   const order = [...layout.order];
   const i = order.indexOf(item);
   let j = i + delta;
-  while (j >= 0 && j < order.length && !among(order[j])) j += delta;
+  // The iPad's own items are passed over, never swapped: they keep their place.
+  while (j >= 0 && j < order.length && !(isItem(order[j]) && among(order[j] as RailItem))) j += delta;
   if (i < 0 || j < 0 || j >= order.length) return layout;
   [order[i], order[j]] = [order[j], order[i]];
   return { ...layout, order };
@@ -87,7 +96,8 @@ export function setHidden(layout: RailLayout, item: RailItem, hide: boolean): Ra
   return { ...layout, hidden: hide ? [...hidden, item] : hidden };
 }
 
-export const visibleItems = (layout: RailLayout) => layout.order.filter((i) => !layout.hidden.includes(i));
+/** What the web rail shows, in order: its own items only. */
+export const visibleItems = (layout: RailLayout): RailItem[] => layout.order.filter((i): i is RailItem => isItem(i) && !layout.hidden.includes(i));
 
 export const isTool = (i: RailItem): i is ToolKind => !["colors", "sizes", "history", "prompts", "dialogue"].includes(i);
 /** The tools the rail shows, in its order: the circle's fan. */

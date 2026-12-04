@@ -82,9 +82,10 @@ final class AppModel {
                 self.socket.signOut()
                 self.sync.signedOut()
             } else {
-                // Signed in, or another session: a fresh socket for it.
+                // Signed in, or another session: a fresh socket for it, and settings changed meanwhile go.
                 self.socket.reauthenticate()
                 self.sync.wake(reason: "signed in")
+                Task { await DeviceSettingsStore.shared.refresh() }
             }
         }
         // The native-to-web check drives its own store against the local Worker: the test host app stays out of that room.
@@ -125,7 +126,13 @@ final class AppModel {
         socket.onRowsText = { [sync] text in sync.enqueueRows(text) }
         socket.onStatus = { [sync] status in sync.socketLive = status == .live }
         socket.onConfig = { [sync] data in sync.apply(config: data) }
-        sync.onWake = { [socket] reason in if reason == "online" { socket.wake() } }
+        sync.onWake = { [socket] reason in
+            if reason == "online" { socket.wake() }
+            // Back online or in the foreground: settings changed while away go now.
+            if reason == "online" || reason == "foreground", ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                Task { await DeviceSettingsStore.shared.refresh() }
+            }
+        }
     }
 
     private static func describe(_ error: Error) -> String {

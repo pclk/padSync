@@ -54,6 +54,11 @@ const readStamps = (store: Pick<Storage, "getItem">): Stamps => {
 let kind: DeviceKind | null = null;
 /** The server copy has been compared with this browser's: only then may it be overwritten. */
 let compared = false;
+/** The first comparison, while it is under way (so two callers share one fetch). */
+let inFlight: Promise<void> | null = null;
+/** A change here hasn't reached the server yet (the upload failed, or is waiting). */
+let needsUpload = false;
+let listening = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
 /**
@@ -69,6 +74,7 @@ export function noteSettingWrite(key: string, before: string | null, after: stri
   try {
     store.setItem(CHANGED_AT_KEY, JSON.stringify({ ...readStamps(store), [key]: Date.now() }));
   } catch {}
+  needsUpload = true;
   scheduleBackup();
 }
 
@@ -77,7 +83,6 @@ function scheduleBackup(ms = 1500) {
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => void backup(), ms);
 }
-
 /** What this browser would back up: every device setting it has, with its change time (0: never changed here). */
 export function snapshotSettings(store: Pick<Storage, "getItem">): DeviceSettingsBackup {
   const stamps = readStamps(store);
@@ -120,33 +125,62 @@ async function backup() {
   timer = null;
   const store = local();
   if (!store || !kind) return;
-  await putPref(prefKeyFor(kind), snapshotSettings(store)).catch(() => {});
+  try {
+    const res = await putPref(prefKeyFor(kind), snapshotSettings(store));
+    needsUpload = false;
+    // The room merges per setting; what comes back may hold another device's newer ones.
+    const merged = (res as { prefs?: Record<string, unknown> } | undefined)?.prefs?.[prefKeyFor(kind)] as DeviceSettingsBackup | undefined;
+    if (merged && mergeBackup(store, merged).changed) notifySettings();
+  } catch {
+    // Kept: the next edit, coming back online, or the page showing again sends it.
+    needsUpload = true;
+  }
+}
+
+/** Back online or shown again: finish the first comparison, or send what didn't go. */
+function retry() {
+  if (!kind) return;
+  if (!compared) void startDeviceSettings(kind);
+  else if (needsUpload) scheduleBackup(0);
+}
+
+function listen() {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("online", retry);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") return retry();
+    // Leaving soon after a change: send it now rather than lose it with the page.
+    if (compared && (timer || needsUpload)) {
+      if (timer) clearTimeout(timer);
+      void backup();
+    }
+  });
 }
 
 /**
  * Once per page load: fetch this kind of device's copy, take what is newer there, and send back
- * what is newer here. Signed out or offline, settings simply stay in this browser.
+ * what is newer here. Signed out or offline, settings stay in this browser, and the comparison is
+ * tried again when the page comes back online or into view.
  */
-export async function startDeviceSettings(deviceKind: DeviceKind) {
-  if (kind) return;
+export function startDeviceSettings(deviceKind: DeviceKind): Promise<void> {
   kind = deviceKind;
-  const store = local();
-  if (!store) return;
-  let remote: DeviceSettingsBackup | undefined;
-  try {
-    remote = (await getPrefs()).prefs[prefKeyFor(deviceKind)] as DeviceSettingsBackup | undefined;
-  } catch {
-    return;
-  }
-  compared = true;
-  const { changed, newer } = mergeBackup(store, remote);
-  if (changed) notifySettings();
-  if (newer) scheduleBackup(0);
-  // Leaving soon after a change: send it now rather than lose it with the page.
-  document.addEventListener("visibilitychange", () => {
-    if (timer && document.visibilityState === "hidden") {
-      clearTimeout(timer);
-      void backup();
+  listen();
+  if (compared) return Promise.resolve();
+  inFlight ??= (async () => {
+    const store = local();
+    if (!store) return;
+    try {
+      const remote = (await getPrefs()).prefs[prefKeyFor(deviceKind)] as DeviceSettingsBackup | undefined;
+      compared = true;
+      const { changed, newer } = mergeBackup(store, remote);
+      if (changed) notifySettings();
+      if (newer || needsUpload) { needsUpload = true; scheduleBackup(0); }
+    } catch {
+      // Not compared: nothing is uploaded over a copy we haven't seen.
+    } finally {
+      inFlight = null;
     }
-  });
+  })();
+  return inFlight;
 }

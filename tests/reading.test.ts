@@ -275,3 +275,19 @@ describe("the Books shelf", () => {
     expect((await parseEpub(await zip(epubFiles()))).cover).toBeUndefined();
   });
 });
+
+describe("built-in prompts match the native app's (PS-074)", () => {
+  it("has the same id, label, text, send, voice, context and icon on both", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { DEFAULT_PROMPTS } = await import("@/lib/prompts");
+    const { READING_PROMPTS } = await import("@/lib/reading");
+    const swift = readFileSync(new URL("../ios/PadSync/Controls/DeviceSettings.swift", import.meta.url), "utf8");
+    const str = String.raw`"((?:[^"\\]|\\.)*)"`;
+    const re = new RegExp(String.raw`ChatPrompt\(id: ${str}, label: ${str}, text: ${str}, send: (true|false), voice: (true|false), context: \.(\w+), icon: ${str}\)`, "g");
+    const native = [...swift.matchAll(re)].map((m) => ({ id: m[1], label: m[2], text: m[3].replace(/\\"/g, '"'), send: m[4] === "true", voice: m[5] === "true", context: m[6], icon: m[7] }));
+    const web = [...DEFAULT_PROMPTS, ...READING_PROMPTS].map(({ id, label, text, send, voice, context, icon }) => ({ id, label, text, send, voice, context, icon }));
+    expect(native).toHaveLength(web.length);
+    expect(native).toEqual(web);
+    expect(native.find((p) => p.id === "r-retell")?.context).toBe("section");
+  });
+});

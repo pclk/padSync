@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { CIRCLE_KEYS, CIRCLE_SIZES, DEFAULT_RAIL, canHide, isTool, moveItem, setHidden, type RailAlign, type RailDock, type RailItem, type RailLayout } from "@/lib/rail-layout";
+import { CIRCLE_KEYS, CIRCLE_SIZES, DEFAULT_RAIL, canHide, isItem, isTool, moveItem, setHidden, type RailAlign, type RailDock, type RailItem, type RailLayout } from "@/lib/rail-layout";
 import { Icon, type IconName } from "./Icons";
 import { changePrompts, usePrompts } from "@/lib/settings";
 import { LassoSettingsPanel } from "./LassoSettingsPanel";
@@ -55,7 +55,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
   // The circle's tap panel holds colours, sizes and undo, so only its tools (and the prompt
   // circle) are listed.
   const among = circle ? (i: RailItem) => isTool(i) || i === "prompts" || i === "dialogue" : () => true;
-  const rows = layout.order.filter(among);
+  const rows = layout.order.filter(isItem).filter(among);
 
   return (
     <div ref={ref} role="dialog" aria-label="Toolbar settings" className="card fixed z-50 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden shadow-lift" style={box}>

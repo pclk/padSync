@@ -262,7 +262,7 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
         ChatPrompt(id: "r-craft", label: "Why it works", text: "Why does this writing work? Break down the craft (word choice, rhythm, contrast, setup and payoff), then give me one sentence of my own, about everyday life, built the same way.", send: true, voice: false, context: .chat, icon: "sparkles"),
         ChatPrompt(id: "r-today", label: "Say it today", text: "How would a sharp, articulate person say this in conversation today? Give me three versions, from casual to polished, and say when each fits.", send: true, voice: false, context: .chat, icon: "message"),
         ChatPrompt(id: "r-words", label: "Words", text: "Pick out the words and phrases here worth adding to my vocabulary. For each: what it means here, and a natural modern sentence using it.", send: true, voice: false, context: .chat, icon: "search"),
-        ChatPrompt(id: "r-retell", label: "Retell (voice)", text: "Voice retell drill: in this recording I explain this passage in my own words, as if telling a friend over dinner. Coach me: was it clear, vivid and well paced? Quote my filler words and flat phrasing, give me a tighter version of what I said, and one thing to try next time.", send: true, voice: true, context: .chat, icon: "mic"),
+        ChatPrompt(id: "r-retell", label: "Retell (voice)", text: "Voice retell drill: in this recording I explain this passage in my own words, as if telling a friend over dinner. Coach me: was it clear, vivid and well paced? Quote my filler words and flat phrasing, give me a tighter version of what I said, and one thing to try next time.", send: true, voice: true, context: .section, icon: "mic"),
         ChatPrompt(id: "r-discuss", label: "Discuss…", text: "About this passage: ", send: false, voice: false, context: .chat, icon: "bulb"),
         ChatPrompt(id: "r-recap", label: "Recap so far", text: "Recap the story so far, up to where I am, in a few short paragraphs, and remind me who the main people are. Nothing past my place.", send: true, voice: false, context: .notebook, icon: "list"),
     ]
@@ -502,40 +502,75 @@ struct DeviceSettings: Equatable, Sendable {
 
 /// Loads the settings (the server copy, else the last one seen, else the web's defaults) and
 /// writes back the keys the app changes, stamped so the web app takes them as newer.
+///
+/// A change waits in `pending` (kept in UserDefaults, with when it was made) until the server has
+/// it, so an edit made offline survives a relaunch and is sent when the network, the foreground or
+/// a sign-in comes back. The server merges per setting by that time (worker/src/api/account.ts), so
+/// only the changed settings are sent, without reading the copy first.
 @MainActor
 final class DeviceSettingsStore {
     static let shared = DeviceSettingsStore()
-    static let prefKey = "device.ipad"
-    private static let cacheKey = "padsync.native.deviceSettings"
+    nonisolated static let prefKey = "device.ipad"
+    nonisolated static let cacheKey = "padsync.native.deviceSettings"
+    nonisolated static let pendingKey = "padsync.native.deviceSettings.pending"
+
+    /// One setting as the server keeps it: its localStorage JSON string and when it changed (ms).
+    struct Entry: Equatable, Sendable {
+        var v: String
+        var at: Int64
+        var json: JSONValue { .object(["v": .string(v), "at": .int(at)]) }
+    }
+
+    /// Sends a request: the response's body and status. Tests pass a stub.
+    typealias Send = (URLRequest) async throws -> (Data, Int)
 
     private(set) var settings: DeviceSettings
     private var backup: JSONValue?
-    private var pending: [String: JSONValue] = [:]
+    private(set) var pending: [String: Entry] = [:]
     private var writeTask: Task<Void, Never>?
+    private let defaults: UserDefaults
+    private let send: Send
     var onChange: (DeviceSettings) -> Void = { _ in }
 
-    private init() {
-        if let data = UserDefaults.standard.data(forKey: Self.cacheKey), let json = try? JSONValue.parse(data) {
-            backup = json
-            settings = DeviceSettings(backup: json)
-        } else {
-            settings = DeviceSettings()
+    init(defaults: UserDefaults = .standard, send: @escaping Send = { req in
+        let (data, res) = try await URLSession.shared.data(for: req)
+        return (data, (res as? HTTPURLResponse)?.statusCode ?? 0)
+    }) {
+        self.defaults = defaults
+        self.send = send
+        if let data = defaults.data(forKey: Self.cacheKey), let json = try? JSONValue.parse(data) { backup = json }
+        if let data = defaults.data(forKey: Self.pendingKey), case .object(let o)? = try? JSONValue.parse(data) {
+            for (k, e) in o { if let v = e["v"]?.string, let at = e["at"]?.int { pending[k] = Entry(v: v, at: at) } }
         }
+        settings = DeviceSettings(backup: Self.overlay(backup, pending))
     }
 
-    /// Fetches the server copy; keeps the cached one when offline or signed out.
-    func refresh() async {
-        guard let json = try? await fetch() else { return }
-        backup = json
-        UserDefaults.standard.set(json.serialized(), forKey: Self.cacheKey)
-        // Changes made here that haven't reached the server yet stay.
-        var next = DeviceSettings(backup: json)
-        if let v = pending[DeviceSettings.toolKey] { next.tool = ToolState(json: v) }
-        if let v = pending[DeviceSettings.railKey] { next.rail = RailLayout(json: v) }
-        if let v = pending[DeviceSettings.sectionSpanKey]?.string.flatMap(SectionSpan.init(rawValue:)) { next.sectionSpan = v }
+    /// The server copy with the changes it doesn't have yet on top.
+    private static func overlay(_ backup: JSONValue?, _ pending: [String: Entry]) -> JSONValue {
+        var record: [String: JSONValue] = if case .object(let o)? = backup { o } else { [:] }
+        for (k, e) in pending { record[k] = e.json }
+        return .object(record)
+    }
+
+    private func savePending() {
+        defaults.set(JSONValue.object(pending.mapValues(\.json)).serialized(), forKey: Self.pendingKey)
+    }
+
+    private func show(_ next: DeviceSettings) {
         guard next != settings else { return }
         settings = next
         onChange(next)
+    }
+
+    /// Sends what's waiting, then fetches the server copy (keeping the cached one when offline or
+    /// signed out). Called on opening a notebook, coming to the foreground or online, and signing in.
+    func refresh() async {
+        if !pending.isEmpty { await flush() }
+        guard let json = try? await fetch() else { return }
+        backup = json
+        defaults.set(json.serialized(), forKey: Self.cacheKey)
+        // Changes made here that haven't reached the server yet stay.
+        show(DeviceSettings(backup: Self.overlay(json, pending)))
     }
 
     func setTool(_ tool: ToolState) {
@@ -557,9 +592,11 @@ final class DeviceSettingsStore {
         onChange(settings)
     }
 
-    /// Batches writes for a couple of seconds (a tool change often comes with a colour change).
+    /// Stamped now, kept on disk at once, sent after a couple of seconds (a tool change often comes
+    /// with a colour change).
     private func write(_ key: String, _ value: JSONValue) {
-        pending[key] = value
+        pending[key] = Entry(v: String(decoding: value.serialized(), as: UTF8.self), at: Int64(Date.now.timeIntervalSince1970 * 1000))
+        savePending()
         writeTask?.cancel()
         writeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
@@ -568,31 +605,31 @@ final class DeviceSettingsStore {
         }
     }
 
-    private func flush() async {
+    /// Sends the waiting changes with their own times; the server keeps the newer of each. What it
+    /// sends back is the merged copy. On failure everything stays waiting, on disk.
+    func flush() async {
         let changes = pending
         guard !changes.isEmpty else { return }
-        // Read, merge, write: the web may have changed other keys since.
-        guard let current = try? await fetch() else { return }
-        var record: [String: JSONValue] = if case .object(let o) = current { o } else { [:] }
-        let at = JSONValue.int(Int64(Date.now.timeIntervalSince1970 * 1000))
-        for (key, value) in changes {
-            record[key] = .object(["v": .string(String(decoding: value.serialized(), as: UTF8.self)), "at": at])
-        }
         var req = await Server.request("/api/prefs")
         req.httpMethod = "PUT"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = JSONValue.object(["key": .string(Self.prefKey), "value": .object(record)]).serialized()
-        guard let (_, res) = try? await URLSession.shared.data(for: req), (res as? HTTPURLResponse)?.statusCode == 200 else { return }
-        for (key, value) in changes where pending[key] == value { pending[key] = nil }
-        backup = .object(record)
-        UserDefaults.standard.set(JSONValue.object(record).serialized(), forKey: Self.cacheKey)
+        req.httpBody = JSONValue.object(["key": .string(Self.prefKey), "value": .object(changes.mapValues(\.json))]).serialized()
+        guard let (data, code) = try? await send(req), code == 200 else { return }
+        // A change made while this was out stays for the next send.
+        for (key, entry) in changes where pending[key] == entry { pending[key] = nil }
+        savePending()
+        if let merged = (try? JSONValue.parse(data))?["prefs"]?[Self.prefKey] {
+            backup = merged
+            defaults.set(merged.serialized(), forKey: Self.cacheKey)
+        }
+        show(DeviceSettings(backup: Self.overlay(backup, pending)))
     }
 
     private func fetch() async throws -> JSONValue? {
         var req = await Server.request("/api/prefs")
         req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        let (data, res) = try await URLSession.shared.data(for: req)
-        guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.userAuthenticationRequired) }
+        let (data, code) = try await send(req)
+        guard code == 200 else { throw URLError(.userAuthenticationRequired) }
         let json = try JSONValue.parse(data)
         return json["prefs"]?[Self.prefKey] ?? .object([:])
     }

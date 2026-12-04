@@ -60,6 +60,17 @@ const PREF_SCHEMAS = {
 type PrefKey = keyof typeof PREF_SCHEMAS;
 const isPrefKey = (k: string): k is PrefKey => Object.hasOwn(PREF_SCHEMAS, k);
 
+type DeviceEntries = Record<string, { v: string; at: number }>;
+/** Per setting, the entry changed last (a tie goes to the incoming one); settings only stored stay. */
+export function mergeDeviceSettings(stored: DeviceEntries, incoming: DeviceEntries): DeviceEntries {
+  const out: DeviceEntries = { ...(stored && typeof stored === "object" ? stored : {}) };
+  for (const [k, entry] of Object.entries(incoming)) {
+    const old = out[k];
+    if (!old || typeof old.at !== "number" || entry.at >= old.at) out[k] = entry;
+  }
+  return out;
+}
+
 function readPrefs(room: RoomContext, login: string) {
   const prefs: Record<string, unknown> = {};
   const updatedAt: Record<string, string> = {};
@@ -93,11 +104,24 @@ export const account: Area = {
     prefs: (room, a: { login: string }) => readPrefs(room, a.login),
     /** Stores one preference (already validated); null clears it. */
     setPref(room, a: { login: string; key: string; value: unknown }) {
-      if (a.value === null) room.sql.exec("delete from user_prefs where login = ? and key = ?", a.login.toLowerCase(), a.key);
-      else room.sql.exec(
-        "insert into user_prefs (login, key, value, updated_at) values (?, ?, ?, ?) on conflict (login, key) do update set value = excluded.value, updated_at = excluded.updated_at",
-        a.login.toLowerCase(), a.key, JSON.stringify(a.value), room.now(),
-      );
+      const login = a.login.toLowerCase();
+      if (a.value === null) {
+        room.sql.exec("delete from user_prefs where login = ? and key = ?", login, a.key);
+        return readPrefs(room, a.login);
+      }
+      room.transaction(() => {
+        let value = a.value;
+        // A device's settings are many settings, each with when it changed: merged one by one, so a
+        // copy sent with a stale value for one key can't undo another device's newer change to it.
+        if (a.key === "device.ipad" || a.key === "device.desktop") {
+          const stored = room.sql.exec<{ value: string }>("select value from user_prefs where login = ? and key = ?", login, a.key).toArray()[0];
+          value = mergeDeviceSettings(stored ? JSON.parse(stored.value) : {}, a.value as DeviceEntries);
+        }
+        room.sql.exec(
+          "insert into user_prefs (login, key, value, updated_at) values (?, ?, ?, ?) on conflict (login, key) do update set value = excluded.value, updated_at = excluded.updated_at",
+          login, a.key, JSON.stringify(value), room.now(),
+        );
+      });
       return readPrefs(room, a.login);
     },
     syncConfig: room => readSyncConfig(room),

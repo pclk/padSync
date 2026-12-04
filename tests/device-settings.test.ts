@@ -85,3 +85,99 @@ describe("starting up", () => {
     expect(prefs["device.ipad"]).toEqual({ "padsync.rail": { v: "{}", at: 1 } });
   });
 });
+
+describe("when the server can't be reached (PS-023)", () => {
+  function page() {
+    const store = memory();
+    const win = new EventTarget(), doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("localStorage", store);
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", doc);
+    return { store, win, doc };
+  }
+
+  it("compares again once back online, then backs up edits without a reload", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = await import("@/lib/chat-api");
+      const { store, win } = page();
+      vi.mocked(api.getPrefs).mockReset().mockRejectedValueOnce(new Error("offline"));
+      vi.mocked(api.putPref).mockReset().mockResolvedValue({ prefs: {}, updatedAt: {} });
+      const { startDeviceSettings, noteSettingWrite, subscribeSettings } = await import("@/lib/device-settings");
+      await startDeviceSettings("ipad");
+      store.setItem("padsync.rail", '{"dock":"left"}');
+      noteSettingWrite("padsync.rail", null, '{"dock":"left"}');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.putPref).not.toHaveBeenCalled(); // nothing goes over a copy not yet seen
+
+      vi.mocked(api.getPrefs).mockResolvedValue({ prefs: { "device.ipad": { "padsync.lasso": { v: '{"x":1}', at: 5 } } }, updatedAt: {} });
+      const told = vi.fn();
+      subscribeSettings(told);
+      win.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(store.getItem("padsync.lasso")).toBe('{"x":1}');
+      expect(told).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(api.putPref).toHaveBeenCalledWith("device.ipad", expect.objectContaining({ "padsync.rail": expect.objectContaining({ v: '{"dock":"left"}' }) }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries a failed backup when the page is online again", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = await import("@/lib/chat-api");
+      const { store, win } = page();
+      vi.mocked(api.getPrefs).mockReset().mockResolvedValue({ prefs: {}, updatedAt: {} });
+      vi.mocked(api.putPref).mockReset().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ prefs: {}, updatedAt: {} });
+      const { startDeviceSettings, noteSettingWrite } = await import("@/lib/device-settings");
+      await startDeviceSettings("desktop");
+      store.setItem("padsync.prompts", "[1]");
+      noteSettingWrite("padsync.prompts", null, "[1]");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(api.putPref).toHaveBeenCalledTimes(1);
+      win.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(api.putPref).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shares one fetch between callers starting at once", async () => {
+    const api = await import("@/lib/chat-api");
+    page();
+    vi.mocked(api.getPrefs).mockReset().mockResolvedValue({ prefs: {}, updatedAt: {} });
+    const { startDeviceSettings } = await import("@/lib/device-settings");
+    await Promise.all([startDeviceSettings("ipad"), startDeviceSettings("ipad")]);
+    expect(api.getPrefs).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("two devices of one kind changing different settings (PS-043)", () => {
+  const entries = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, at]) => [k, { v: `${k}@${at}`, at }]));
+  for (const order of ["A then B", "B then A"]) {
+    for (const shape of ["full copies", "patches"]) {
+      it(`keeps both changes, ${order}, sending ${shape}`, async () => {
+        const { workerApi } = await import("./helpers/worker-api");
+        const api = await workerApi();
+        const put = (value: unknown) => api.call("PUT", "/api/prefs", { key: "device.ipad", value });
+        await put(entries({ "padsync.rail": 100, "padsync.tool": 100 }));
+        const a = shape === "full copies" ? entries({ "padsync.rail": 200, "padsync.tool": 100 }) : entries({ "padsync.rail": 200 });
+        const b = shape === "full copies" ? entries({ "padsync.rail": 100, "padsync.tool": 150 }) : entries({ "padsync.tool": 150 });
+        for (const v of order === "A then B" ? [a, b] : [b, a]) expect((await put(v)).status).toBe(200);
+        const prefs = (await api.call("GET", "/api/prefs")).body.prefs;
+        expect(prefs["device.ipad"]).toEqual(entries({ "padsync.rail": 200, "padsync.tool": 150 }));
+      });
+    }
+  }
+
+  it("still clears the whole copy on null", async () => {
+    const { workerApi } = await import("./helpers/worker-api");
+    const api = await workerApi();
+    await api.call("PUT", "/api/prefs", { key: "device.ipad", value: entries({ "padsync.rail": 1 }) });
+    expect((await api.call("PUT", "/api/prefs", { key: "device.ipad", value: null })).status).toBe(200);
+    expect((await api.call("GET", "/api/prefs")).body.prefs["device.ipad"]).toBeUndefined();
+  });
+});
