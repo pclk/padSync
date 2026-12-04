@@ -92,14 +92,36 @@ it("pulls a restored room again from the start, keeping its own unsent edit", as
   expect(await sync.syncOnce()).toBe(true);
   expect(await db.getMeta("cursor")).toBe(4);
   expect(await db.getMeta("generation")).toBe(store.generation());
+  // Every row goes up again after a restore; the room's own come back as no-ops.
+  while (await sync.syncOnce()) { /* the re-push */ }
   expect((await db.db.entities.toArray()).map(e => [e.id, e.dirty]).sort()).toEqual([["a", 0], ["b", 0], ["c", 0], ["mine", 0]]);
   expect(store.sync({ since: 0, changes: [], events: [] }).result.changes.map(c => c.id)).toContain("mine");
+  expect(store.head()).toBe(4);
 
   // The next push from another device arrives over the socket and continues from there.
   const next = store.sync({ since: 4, changes: [row("d", stamp(60))], events: [] }).broadcast!;
   await sync.applyRows(next);
   expect(await db.getMeta("cursor")).toBe(5);
   expect(await db.db.entities.get("d")).toBeDefined();
+});
+
+it("sends a restored room what it lost: rows it took after its copy, already synced here (FT-003)", async () => {
+  // The room as restored from an earlier copy: it has "a" but not "later", which this device
+  // pushed (and had acknowledged) before the restore, nor "theirs", another device's it pulled.
+  store.sync({ since: 0, changes: [row("a", stamp(1))], events: [] });
+  await db.setMeta("cursor", 9);
+  await db.setMeta("generation", store.generation());
+  await db.db.entities.bulkPut([
+    { ...row("a", stamp(1)), dirty: 0 },
+    { ...row("later", stamp(5, "ipad")), dirty: 0 },
+    { ...row("theirs", stamp(6, "mac")), dirty: 0 },
+    { ...row("presence-x", stamp(7), { kind: "presence" }), dirty: 0 },
+  ]);
+  while (await sync.syncOnce()) { /* reset, then the re-push */ }
+  const inRoom = store.sync({ since: 0, changes: [], events: [] }).result.changes.map(c => c.id).sort();
+  expect(inRoom).toEqual(["a", "later", "theirs"]);
+  expect(store.head()).toBe(3); // "a" again was a no-op
+  expect((await db.db.entities.toArray()).filter(e => e.dirty && e.kind !== "presence")).toEqual([]);
 });
 
 it("doesn't apply socket rows from another generation; it syncs instead", async () => {

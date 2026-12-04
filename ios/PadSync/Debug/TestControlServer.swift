@@ -1,0 +1,340 @@
+#if DEBUG
+import Foundation
+import GRDB
+import Network
+import PencilKit
+import SwiftUI
+import UIKit
+
+/// Debug builds only: a JSON control surface for the three-store harness
+/// (scripts/two-device/native-harness.mjs, FT-001–FT-004). It starts only when the app is launched
+/// with `-testControlPort <port>`, and listens on 127.0.0.1 alone (the simulator shares the Mac's
+/// loopback). Every action goes through the app's own paths: the real store, sync engine, canvases,
+/// lasso move and undo manager.
+///
+///   GET  /health
+///   GET  /state?notebookId=…      rows (all kinds) for the notebook, or every row; meta and status
+///   GET  /rendered?sectionId=…    what the section's PencilKit canvas holds now
+///   POST /action {type, …}        see `act`
+@MainActor
+final class TestControlServer {
+    private static var shared: TestControlServer?
+
+    /// Starts the server when the launch arguments ask for it.
+    static func startIfRequested(model: AppModel) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-testControlPort"), i + 1 < args.count,
+              let raw = UInt16(args[i + 1]), let port = NWEndpoint.Port(rawValue: raw) else { return }
+        shared = TestControlServer(model: model, port: port)
+    }
+
+    private weak var model: AppModel?
+    private var listener: NWListener?
+
+    private init(model: AppModel, port: NWEndpoint.Port) {
+        self.model = model
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
+        params.allowLocalEndpointReuse = true
+        guard let listener = try? NWListener(using: params) else {
+            NSLog("TestControlServer: couldn't listen on \(port)")
+            return
+        }
+        listener.newConnectionHandler = { [weak self] conn in
+            Task { @MainActor in self?.accept(conn) }
+        }
+        listener.start(queue: .main)
+        self.listener = listener
+        NSLog("TestControlServer: listening on 127.0.0.1:\(port)")
+    }
+
+    // MARK: HTTP
+
+    private func accept(_ conn: NWConnection) {
+        conn.start(queue: .main)
+        receive(conn, buffer: Data())
+    }
+
+    private func receive(_ conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, done, error in
+            Task { @MainActor in
+                guard let self else { return conn.cancel() }
+                var buf = buffer
+                if let data { buf.append(data) }
+                if let request = Self.parse(buf) {
+                    let (status, body) = await self.handle(request)
+                    self.respond(conn, status: status, body: body)
+                } else if done || error != nil {
+                    conn.cancel()
+                } else {
+                    self.receive(conn, buffer: buf)
+                }
+            }
+        }
+    }
+
+    private struct Request {
+        var method: String
+        var path: String
+        var query: [String: String]
+        var body: [String: Any]
+    }
+
+    /// A complete request in `data`, or nil while more is to come.
+    private static func parse(_ data: Data) -> Request? {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        let head = String(decoding: data[..<end.lowerBound], as: UTF8.self)
+        var lines = head.components(separatedBy: "\r\n")
+        let start = lines.removeFirst().split(separator: " ")
+        guard start.count >= 2 else { return Request(method: "BAD", path: "", query: [:], body: [:]) }
+        var length = 0
+        for line in lines {
+            let parts = line.split(separator: ":", maxSplits: 1)
+            if parts.count == 2, parts[0].lowercased() == "content-length" { length = Int(parts[1].trimmingCharacters(in: .whitespaces)) ?? 0 }
+        }
+        let bodyStart = end.upperBound
+        guard data.count - bodyStart >= length else { return nil }
+        let bodyData = data[bodyStart..<(bodyStart + length)]
+        let body = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any] ?? [:]
+        let target = URLComponents(string: String(start[1])) ?? URLComponents()
+        var query: [String: String] = [:]
+        for item in target.queryItems ?? [] { query[item.name] = item.value ?? "" }
+        return Request(method: String(start[0]), path: target.path, query: query, body: body)
+    }
+
+    private func respond(_ conn: NWConnection, status: Int, body: Any) {
+        let data = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data("{}".utf8)
+        let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: application/json\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
+        conn.send(content: Data(head.utf8) + data, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    private func handle(_ r: Request) async -> (Int, Any) {
+        guard let model else { return (503, ["error": "no app model"]) }
+        do {
+            switch (r.method, r.path) {
+            case ("GET", "/health"):
+                return (200, ["ok": true, "durable": model.isStorageDurable, "storageError": model.storageError.map { $0 as Any } ?? NSNull()])
+            case ("GET", "/state"):
+                return (200, try state(model, notebookId: r.query["notebookId"]))
+            case ("GET", "/rendered"):
+                return (200, try rendered(sectionId: r.query["sectionId"] ?? ""))
+            case ("POST", "/action"):
+                return (200, try await act(model, r.body))
+            default:
+                return (404, ["error": "no route \(r.method) \(r.path)"])
+            }
+        } catch {
+            return (500, ["error": String(describing: error)])
+        }
+    }
+
+    // MARK: Reads
+
+    private func state(_ model: AppModel, notebookId: String?) throws -> [String: Any] {
+        let (rows, cursor, device) = try model.database.writer.read { db -> ([Entity], JSONValue?, String) in
+            let rows = try notebookId.map { try Entity.filter(Column("notebookId") == $0).fetchAll(db) } ?? Entity.fetchAll(db)
+            return (rows, try AppDatabase.meta(db, "cursor"), model.database.device)
+        }
+        return [
+            "rows": rows.map(Self.json),
+            "cursor": cursor.map(Self.any) ?? NSNull(),
+            "device": device,
+            "status": model.sync.status.rawValue,
+            "lastSyncedAt": model.sync.lastSyncedAt.map { $0.timeIntervalSince1970 * 1000 } ?? NSNull(),
+            "openNotebook": model.openNotebook?.id ?? NSNull(),
+            "mounted": NotebookViewController.current.map { Array($0.views.keys) } ?? [],
+            "durable": model.isStorageDurable,
+        ]
+    }
+
+    private func rendered(sectionId: String) throws -> [String: Any] {
+        guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
+        guard let v = vc.views[sectionId] else { return ["mounted": false, "strokes": []] }
+        let drawing = v.canvas.drawing
+        let ids = v.strokeIds(drawing)
+        let strokes: [[String: Any]] = zip(ids, drawing.strokes).map { id, stroke in
+            let b = stroke.renderBounds
+            return [
+                "id": id ?? NSNull(),
+                "color": stroke.ink.color.hex.lowercased(),
+                "inkType": stroke.ink.inkType.rawValue,
+                "bounds": [b.minX, b.minY, b.maxX, b.maxY].map { ($0 * 100).rounded() / 100 },
+                "points": stroke.path.count,
+            ]
+        }
+        return ["mounted": true, "strokes": strokes]
+    }
+
+    // MARK: Actions
+
+    private func act(_ model: AppModel, _ body: [String: Any]) async throws -> [String: Any] {
+        let type = body["type"] as? String ?? ""
+        switch type {
+        case "openNotebook":
+            guard let id = body["id"] as? String else { throw Failure("id") }
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { model.openNotebook = NotebookRoute(id: id) }
+            let vc = try await waitFor("the editor for \(id)") { NotebookViewController.current?.context.notebookId == id && !(NotebookViewController.current?.views.isEmpty ?? true) ? NotebookViewController.current : nil }
+            return ["mounted": Array(vc.views.keys)]
+        case "createNotebook":
+            // As a notebook made in the iPad's library lands in the store (StoreBridge): a notebook
+            // row and its first section, saved dirty for sync.
+            let id = body["id"] as? String ?? newId()
+            let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+            let notebook = Entity(id: id, kind: .notebook, notebookId: id, parentId: "",
+                                  data: .object(["title": .string(body["title"] as? String ?? "Harness"), "createdAt": .int(now)]),
+                                  hlc: "", deleted: false, dirty: true)
+            var sections: [Entity] = []
+            for _ in 0..<max(1, body["sections"] as? Int ?? 1) {
+                sections.append(Sections.newSection(notebookId: id, after: sections.last, sorted: sections))
+            }
+            let saved = try model.database.save([notebook] + sections)
+            model.sync.requestEditSync(reason: "harness notebook")
+            let ids = saved.dropFirst().map(\.id)
+            return ["id": id, "sectionId": ids[0], "sectionIds": ids]
+        case "closeNotebook":
+            model.openNotebook = nil
+            return [:]
+        case "mounted":
+            return ["mounted": NotebookViewController.current.map { Array($0.views.keys) } ?? []]
+        case "scrollToSection":
+            guard let id = body["sectionId"] as? String, let vc = NotebookViewController.current else { throw Failure("sectionId / no notebook open") }
+            vc.jump(toSection: id)
+            try await Task.sleep(for: .milliseconds(300))
+            return ["mounted": Array(vc.views.keys)]
+        case "drawStroke":
+            return try await drawStroke(body)
+        case "eraseStroke":
+            // As the eraser does: the stroke leaves the canvas and the section saves the erase.
+            guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String, let id = body["id"] as? String else { throw Failure("sectionId / id") }
+            guard let v = vc.views[sid] else { throw Failure("section \(sid) isn't mounted") }
+            let drawing = v.canvas.drawing
+            let keep = zip(v.strokeIds(drawing), drawing.strokes).filter { $0.0 != id }.map(\.1)
+            guard keep.count < drawing.strokes.count else { throw Failure("stroke \(id) isn't on section \(sid)") }
+            v.canvas.drawing = PKDrawing(strokes: keep)
+            return ["saved": v.saveInk(), "unsaved": v.unsavedInk]
+        case "lassoMove":
+            return try lassoMove(body)
+        case "undo":
+            guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
+            let could = vc.view.window?.undoManager?.canUndo ?? false
+            vc.undoTap()
+            return ["undid": could]
+        case "syncNow":
+            let ok = try await model.sync.syncOnce()
+            return ["more": ok, "status": model.sync.status.rawValue]
+        case "background":
+            model.scenePhaseChanged(.background)
+            return [:]
+        case "foreground":
+            model.scenePhaseChanged(.active)
+            return [:]
+        case "setSession":
+            // nil signs out; a value signs in, through the same change the web view's cookie makes.
+            model.testSetSession(body["session"] as? String)
+            return [:]
+        case "setSectionSpan":
+            guard let raw = body["value"] as? String, let span = SectionSpan(rawValue: raw) else { throw Failure("value") }
+            DeviceSettingsStore.shared.setSectionSpan(span)
+            return ["pending": Array(DeviceSettingsStore.shared.pending.keys)]
+        case "settings":
+            let s = DeviceSettingsStore.shared
+            return ["sectionSpan": s.settings.sectionSpan.rawValue, "pending": Array(s.pending.keys)]
+        case "flushSettings":
+            await DeviceSettingsStore.shared.flush()
+            return ["pending": Array(DeviceSettingsStore.shared.pending.keys)]
+        case "fault":
+            TestFaults.failSaves = body["failSaves"] as? Int ?? 0
+            return ["failSaves": TestFaults.failSaves]
+        case "retryUnsaved":
+            guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
+            var retried = 0
+            for v in vc.views.values where v.unsavedInk { v.retryUnsaved(); retried += 1 }
+            return ["retried": retried, "unsaved": vc.views.values.filter(\.unsavedInk).map(\.section.id)]
+        case "unsaved":
+            guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
+            return ["unsaved": vc.views.values.filter(\.unsavedInk).map(\.section.id)]
+        default:
+            throw Failure("unknown action \(type)")
+        }
+    }
+
+    /// A pen stroke through `points` (section units) on a mounted section, saved by the section
+    /// as a drawn one is (canvasViewDrawingDidChange → saveInk). Returns its id.
+    private func drawStroke(_ body: [String: Any]) async throws -> [String: Any] {
+        guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String else { throw Failure("no notebook open / sectionId") }
+        guard let v = vc.views[sid] else { throw Failure("section \(sid) isn't mounted") }
+        guard let raw = body["points"] as? [[Double]], raw.count >= 2 else { throw Failure("points") }
+        let width = body["width"] as? Double ?? 3
+        let color = UIColor(hex: body["color"] as? String ?? "#111827") ?? .black
+        let points = raw.enumerated().map { i, p in
+            PKStrokePoint(location: CGPoint(x: p[0], y: p[1]), timeOffset: Double(i) * 0.008, size: CGSize(width: width, height: width),
+                          opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: color), path: PKStrokePath(controlPoints: points, creationDate: .now))
+        let before = Set(v.strokeIds(v.canvas.drawing).compactMap { $0 })
+        v.canvas.drawing = PKDrawing(strokes: v.canvas.drawing.strokes + [stroke])
+        // The canvas's change already went through canvasViewDrawingDidChange → saveInk, as a
+        // drawn stroke's does; save again only if that didn't run (it would retry a failure).
+        var id = v.strokeIds(v.canvas.drawing).compactMap { $0 }.first { !before.contains($0) }
+        if id == nil, !v.unsavedInk {
+            _ = v.saveInk()
+            id = v.strokeIds(v.canvas.drawing).compactMap { $0 }.first { !before.contains($0) }
+        }
+        return ["id": id ?? NSNull(), "saved": id != nil && !v.unsavedInk, "unsaved": v.unsavedInk]
+    }
+
+    /// The lasso's move: strokes `ids` (in one mounted section) shifted by dx, dy into
+    /// `toSectionId` (mounted too), as one undo step — NotebookViewController.moveStrokes.
+    private func lassoMove(_ body: [String: Any]) throws -> [String: Any] {
+        guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
+        guard let ids = body["strokeIds"] as? [String], let from = body["sectionId"] as? String else { throw Failure("strokeIds / sectionId") }
+        let to = body["toSectionId"] as? String ?? from
+        guard let v = vc.views[from], let target = vc.views[to] else { throw Failure("both sections must be mounted") }
+        let start = v.canvas.drawing
+        let keys = Set(zip(v.strokeIds(start), start.strokes).compactMap { id, s in id.map { ids.contains($0) } == true ? StrokeCodec.key(s) : nil })
+        guard !keys.isEmpty else { throw Failure("none of \(ids) on section \(from)") }
+        let shift = CGAffineTransform(translationX: body["dx"] as? Double ?? 0, y: body["dy"] as? Double ?? 0)
+        vc.moveStrokes(keys, from: v, start: start, to: target, shift: shift)
+        return ["moved": keys.count]
+    }
+
+    private func waitFor<T>(_ what: String, seconds: Double = 10, _ check: () -> T?) async throws -> T {
+        let deadline = Date.now.addingTimeInterval(seconds)
+        while Date.now < deadline {
+            if let v = check() { return v }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw Failure("timed out waiting for \(what)")
+    }
+
+    private struct Failure: Error, CustomStringConvertible {
+        let description: String
+        init(_ d: String) { description = d }
+    }
+
+    private static func json(_ e: Entity) -> [String: Any] {
+        [
+            "id": e.id, "kind": e.kind.rawValue, "notebookId": e.notebookId, "parentId": e.parentId,
+            "data": any(e.data), "hlc": e.hlc, "deleted": e.deleted, "dirty": e.dirty,
+        ]
+    }
+
+    private static func any(_ v: JSONValue) -> Any {
+        (try? JSONSerialization.jsonObject(with: v.serialized(), options: [.fragmentsAllowed])) ?? NSNull()
+    }
+}
+
+/// Debug builds only: failures the harness injects at the store's commit boundary (FT-004).
+enum TestFaults {
+    /// The next this many `AppDatabase.save` calls throw, as a full disk would.
+    nonisolated(unsafe) static var failSaves = 0
+    /// Launched with `-testFailOpen`: opening the store on disk fails.
+    static var failOpen: Bool { ProcessInfo.processInfo.arguments.contains("-testFailOpen") }
+
+    struct Injected: Error, CustomStringConvertible {
+        var description: String { "injected test fault (disk full)" }
+    }
+}
+#endif

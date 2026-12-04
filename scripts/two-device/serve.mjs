@@ -16,7 +16,9 @@ const VITE_PORT = PORT + 1;
 const worker = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../worker");
 execFileSync("npx", ["vite", "build"], { cwd: worker, stdio: "ignore" });
 // Its own process group, so stopping it stops npx, vite and workerd together, not npx alone.
-const vite = spawn("npx", ["vite", "preview", "--port", String(VITE_PORT), "--strictPort"], { cwd: worker, stdio: ["ignore", "pipe", "inherit"], detached: true });
+// A harness run (PADSYNC_STATE_DIR: a room of its own) may run beside the usual one.
+const lock = process.env.PADSYNC_STATE_DIR ? ["--bypass-lock"] : [];
+const vite = spawn("npx", ["vite", "preview", "--port", String(VITE_PORT), "--strictPort", ...lock], { cwd: worker, stdio: ["ignore", "pipe", "inherit"], detached: true });
 vite.stdout.on("data", () => {});
 let stopping = false;
 const killGroup = () => {

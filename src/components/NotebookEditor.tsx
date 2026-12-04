@@ -9,7 +9,7 @@ import { watchLiveInk } from "@/lib/live-ink";
 import { LiveViewSender, watchLiveView } from "@/lib/live-view";
 import { syncConfigNow } from "@/lib/sync";
 import { InkController, type Selection, type ToolState } from "@/ink/controller";
-import type { Box } from "@/ink/geometry";
+import { strokeBox, unionBox, type Box } from "@/ink/geometry";
 import type { ContextTarget } from "./chat/ContextPicker";
 import { legacyOverrides } from "@/ink/pen-feel";
 import { emitActivity, onActivity } from "@/lib/activity";
@@ -203,6 +203,26 @@ function Editor({ notebookId, navigate, undoMove }: {
   );
   // Other devices' strokes as they are drawn (src/lib/live-ink.ts).
   useEffect(() => watchLiveInk(controller), [controller]);
+  // Harness hook (scripts/two-device/native-harness.mjs), on only when this browser's
+  // `padsync.testHooks` is "1": selects strokes by id so the harness can recolour, resize and move
+  // them through the controller's own lasso edits, as the lasso circle would.
+  useEffect(() => {
+    let on = false;
+    try { on = localStorage.getItem("padsync.testHooks") === "1"; } catch {}
+    if (!on) return;
+    const w = window as unknown as { __padsyncEditor?: unknown };
+    w.__padsyncEditor = {
+      controller,
+      select(sectionId: string, ids: string[]) {
+        const rows = controller.sectionById(sectionId)?.strokes().filter((s) => ids.includes(s.id)) ?? [];
+        const box = unionBox(rows.map(strokeBox));
+        if (!box) return false;
+        controller.setSelection({ sectionId, ids: new Set(rows.map((r) => r.id)), box });
+        return true;
+      },
+    };
+    return () => { delete w.__padsyncEditor; };
+  }, [controller]);
   // A stroke erased elsewhere takes its live copy with it, even one still waiting for the saved stroke.
   useEffect(() => onActivity((e) => {
     if (e.notebookId === notebookId && e.erased?.length) controller.dropRemote(e.erased);

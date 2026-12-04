@@ -389,6 +389,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         super.viewDidAppear(animated)
         mountVisible()
         #if DEBUG
+        Self.current = self
         // `-demo panel|editTools|toolFan|promptFan|lasso|contents|notebooks`: shows a control after launch, for checking it in
         // the simulator, which can't tap or draw.
         let args = ProcessInfo.processInfo.arguments
@@ -397,6 +398,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     }
 
     #if DEBUG
+    /// The editor on screen, for the harness's control server (TestControlServer).
+    static weak var current: NotebookViewController?
+
     private func demo(_ what: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self else { return }

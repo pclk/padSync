@@ -91,6 +91,7 @@ final class AppModel {
         // The native-to-web check drives its own store against the local Worker: the test host app stays out of that room.
         if isStorageDurable, Server.testBase == nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { sync.start() }
         #if DEBUG
+        TestControlServer.startIfRequested(model: self)
         // `-openNotebook <id>` opens a notebook at launch, for checking the editor in the simulator.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { openNotebook = NotebookRoute(id: args[i + 1]) }
@@ -121,6 +122,15 @@ final class AppModel {
 
     /// The web app's daily new-card limit: kept for the next launch, and on the iPhone the
     /// reminders and badge are counted again with it at once.
+    #if DEBUG
+    /// The harness signs out (nil) and in again: the session the native requests carry changes,
+    /// and the cookie watcher reacts as it does to the web view's cookie.
+    func testSetSession(_ session: String?) {
+        Server.testSession = session
+        cookieWatcher.cookiesDidChange(in: WKWebsiteDataStore.default().httpCookieStore)
+    }
+    #endif
+
     func cardsNewPerDay(_ n: Int) {
         guard n != CardReminders.storedNewPerDay || UserDefaults.standard.object(forKey: CardReminders.newPerDayKey) == nil else { return }
         CardReminders.storedNewPerDay = n

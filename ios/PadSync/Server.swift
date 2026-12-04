@@ -12,7 +12,8 @@ enum Server {
               url.scheme == "http" || url.scheme == "https", url.host != nil else { return nil }
         return url
     }()
-    static let testSession = ProcessInfo.processInfo.environment["PADSYNC_TEST_SESSION"]
+    /// Mutable so the harness can sign out and back in (TestControlServer, `setSession`).
+    nonisolated(unsafe) static var testSession = ProcessInfo.processInfo.environment["PADSYNC_TEST_SESSION"]
     #else
     static let testBase: URL? = nil
     static let testSession: String? = nil

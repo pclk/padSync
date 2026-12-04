@@ -436,6 +436,9 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
         // snapshot that was counting in the old numbers.
         cursor = reply.cursor;
         await db.meta.delete("snapshot");
+        // What the room took after the copy it was restored from is gone from it but still here:
+        // send every row again. One it still has, with the same stamp and content, is a no-op there.
+        await db.entities.filter((e) => e.kind !== "presence").modify({ dirty: 1 });
       } else {
         // Rows the room sent while this request was out may have moved the cursor past this reply's.
         // Both only ever cover everything up to themselves, so the larger is the one to keep.

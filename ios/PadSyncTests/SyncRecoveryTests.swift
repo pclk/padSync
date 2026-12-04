@@ -82,6 +82,23 @@ struct SyncRecoveryTests {
         #expect(try db.cursor() == 2)
     }
 
+    @Test func aRestoredRoomGetsEverySyncedRowAgain() throws {
+        // Rows this device had acknowledged before the room was restored from an earlier copy may be
+        // gone from the room: after the reset every row is sent again (presence, each device's own
+        // place, isn't). The room treats one it still has as a no-op.
+        let db = try AppDatabase.inMemory()
+        _ = try db.applySync(sent: none, changes: [], cursor: 9, generation: "gen")
+        try db.writer.write { d in
+            try stroke("later", hlc: "1700000000005-0000-ipad").save(d)
+            try stroke("theirs", hlc: "1700000000006-0000-mac").save(d)
+            try Entity(id: "presence-ipad", kind: .presence, notebookId: "nb", parentId: "", data: .object([:]),
+                       hlc: "1700000000007-0000-ipad", deleted: false, dirty: false).save(d)
+        }
+        _ = try db.applySync(sent: none, changes: [stroke("a", hlc: "1700000000001-0000-mac")], cursor: 1, reset: true, generation: "gen")
+        let dirty = try db.writer.read { try Entity.filter(Column("dirty") == true).fetchAll($0) }.map(\.id).sorted()
+        #expect(dirty == ["a", "later", "theirs"])
+    }
+
     @Test func socketRowsFromAnotherGenerationAreAGap() throws {
         let db = try AppDatabase.inMemory()
         _ = try db.applySync(sent: none, changes: [], cursor: 10, generation: "gen-a")

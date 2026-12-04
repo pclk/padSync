@@ -50,6 +50,53 @@ get the same entity id live, then deleted. Debug builds take the local Worker's 
 from those variables (`ios/PadSync/Server.swift`); release builds can't. `SIMULATOR_ID` picks the
 simulator.
 
+## The three-store harness (native iPad + Mac)
+
+`native-harness.mjs` runs the real native app in an iPad simulator (its SQLite store, PencilKit
+canvases, `SyncEngine` and socket) beside a signed-in Mac Chromium, against a local Worker with a
+room of its own (a fresh state directory, `PADSYNC_STATE_DIR` in `worker/vite.config.ts`, removed at
+the end; it runs beside `serve:devices` without touching that room). Each device reaches the Worker
+through its own fault proxy (`fault-proxy.mjs`: offline, drop the socket, fail the next matching
+request; every request and socket frame logged). The Debug app is driven through
+`ios/PadSync/Debug/TestControlServer.swift`, a JSON control server on 127.0.0.1 that starts only
+with `-testControlPort` (Debug builds only): store state, what a canvas draws, and actions through
+the app's own paths (draw, erase, lasso move, undo, scroll, background, sign out/in, injected save
+or open failures). The Mac's lasso edits use a hook the editor exposes only when the browser's
+`padsync.testHooks` is "1" (`NotebookEditor.tsx`). `compare.mjs` compares the three stores row by
+row and names the first mismatch (`tests/three-store-compare.test.ts`).
+
+`npm run build` first, then (each builds the Debug app, `APP=<path to PadSync.app>` skips that;
+`SIMULATOR_ID` picks the simulator; `KEEP=1` keeps the room and profiles):
+
+`npm run check:native-harness` runs all four:
+
+- `node scripts/two-device/ft001-native-mac-harness.mjs`: a notebook and stroke from the
+  iPad recoloured, resized and moved on the Mac; a Mac stroke erased on the iPad; cold reopens of
+  both; the iPad's canvas draws the Mac's colour and geometry.
+- `node scripts/two-device/ft002-concurrent-lasso-undo.mjs`: a lasso move undone on the iPad with
+  the section it came from unmounted, while the Mac draws in that section (before, and while the
+  iPad is offline).
+- `node scripts/two-device/ft003-offline-rollback-lifecycle.mjs`: 106 strokes and a setting offline
+  through background, terminate and relaunch; a dropped socket; the room restored to an earlier copy
+  behind both devices; sign-out with the socket open. Writes a trace of every request and frame.
+- `node scripts/two-device/ft004-fault-injection.mjs`: failed native and web ink saves, the native
+  store failing to open, a PDF upload's part failing, an oversized row; each retried and counted
+  exactly once in the three stores after cold reopens.
+
+### On a physical iPad (can't be simulated)
+
+With the app signed in on a real iPad and the Mac's web app open on the same notebook:
+
+1. Lock: draw three strokes, lock the iPad for 30+ seconds, unlock. Draw one more. Within a few
+   seconds all four are on the Mac; the sync badge shows synced.
+2. Lock offline: draw, turn on Airplane Mode, draw two more, lock 30+ s, unlock, turn Airplane Mode
+   off. All strokes reach the Mac without reopening the notebook.
+3. Network handoff: on Wi-Fi with the notebook open, switch the iPad to a phone's hotspot (Wi-Fi
+   off) while drawing; keep drawing through the switch. Every stroke reaches the Mac, and a stroke
+   drawn on the Mac after the switch reaches the iPad.
+
+Record the date, iPad model, iPadOS version and pass/fail for each in the step's handoff.
+
 The checks share the local room, so each keeps to its own: `live.mjs` and `ink.mjs` put the room's
 sync config back when they end (passed, failed or interrupted), and the card and sub-agent checks
 claim only their own run's job (`notebookId` on `/api/bridge/claim`), leaving older ones queued.
@@ -62,6 +109,4 @@ serves the build it installed until every tab closes.
 `devices.mjs` gives `devices()` (the two pages, signed in), `importFile`, `until`,
 `sectionOnScreen` and `setSyncConfig(patch)` (returns the `restore()` to run in `finally`). Pure
 helpers live in `lib.mjs`, tested by `tests/two-device-harness.test.ts`. Drive the iPad page as the iPad (scroll it, prompt from it) and assert on the
-Mac page, or the other way round. Not covered: the native app itself (Pencil, PencilKit, its own
-sync client) and the Mac bridge (AI replies, lecture playback); use the iOS simulator and a real
-bridge for those.
+Mac page, or the other way round. The native app is covered by the three-store harness above (not the Pencil hardware itself), and the Mac bridge (AI replies, lecture playback) needs a real bridge.

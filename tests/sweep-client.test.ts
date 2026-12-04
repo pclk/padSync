@@ -131,7 +131,8 @@ describe("sync engine", () => {
     api.sql(`update entities set hlc = ?, data = '{"theirs": true}' where id = 'a'`, theirs);
     await db.meta.put({ key: "cursor", value: 1e9 }); // as if already past it
     await db.entities.put({ ...mine, hlc: "0000000000002-0000-me", dirty: 1 });
-    await syncOnce();
+    // A cursor past the head reads as a restored room: its rows go up again (no-ops) in later rounds.
+    while (await syncOnce()) { /* until settled */ }
     const row = (await db.entities.get("a"))!;
     expect(row.hlc).toBe(theirs);
     expect(row.data).toEqual({ theirs: true });

@@ -12,6 +12,7 @@
     "check:devices": "node scripts/two-device/check.mjs && node scripts/two-device/live.mjs && node scripts/two-device/ink.mjs && node scripts/two-device/subagents.mjs && node scripts/two-device/cards.mjs && node scripts/two-device/cards-phone.mjs",
     "serve:devices": "node scripts/two-device/serve.mjs",
     "check:native-web": "node scripts/two-device/native-web.mjs",
+    "check:native-harness": "node scripts/two-device/ft001-native-mac-harness.mjs && node scripts/two-device/ft002-concurrent-lasso-undo.mjs && node scripts/two-device/ft003-offline-rollback-lifecycle.mjs && node scripts/two-device/ft004-fault-injection.mjs",
     "build:ios-renderer": "node scripts/build-ios-renderer.mjs",
     "check:ios-renderer": "node scripts/build-ios-renderer.mjs --check"
   },

@@ -29,6 +29,9 @@ final class AppDatabase: Sendable {
     var device: String { hlc.device }
 
     static func openShared() throws -> AppDatabase {
+        #if DEBUG
+        if TestFaults.failOpen { throw TestFaults.Injected() }
+        #endif
         let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         var config = Configuration()
         config.label = "padsync"
@@ -133,7 +136,13 @@ final class AppDatabase: Sendable {
     /// Stamps each entity with a fresh clock, marks it dirty and stores it. Returns what was written.
     @discardableResult
     func save(_ entities: [Entity]) throws -> [Entity] {
-        try writer.write { db in
+        #if DEBUG
+        if TestFaults.failSaves > 0 {
+            TestFaults.failSaves -= 1
+            throw TestFaults.Injected()
+        }
+        #endif
+        return try writer.write { db in
             try entities.map { e in
                 var e = e
                 e.hlc = hlc.now()
@@ -217,6 +226,10 @@ final class AppDatabase: Sendable {
                 // The old room's numbers mean nothing in this one.
                 try Self.setMeta(db, "cursor", .int(cursor))
                 try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
+                // What the room took after the copy it was restored from is gone from it but still
+                // here: send every row again (sync.ts does the same). One it still has, with the
+                // same stamp and content, is a no-op there.
+                try db.execute(sql: "UPDATE entity SET dirty = 1 WHERE kind != 'presence'")
             } else {
                 // Rows the room sent while this request was out may have moved the cursor past this
                 // reply's. Both only ever cover everything up to themselves, so keep the larger.
