@@ -148,6 +148,10 @@ export interface SectionData {
   revealAfterAttempt?: boolean;
   /** A review worksheet's earlier attempt or correction (FT-041), hidden until you compare. */
   priorCorrection?: { cropSrc?: string; sectionRef?: { notebookId: string; sectionId: string }; note?: string };
+  /** A delayed check's fresh problem (FT-027): where to record the attempt. */
+  followUp?: { courseId: string; concept: string; checkId: string };
+  /** An unfamiliar application of a practised concept (FT-026): the checkpoints of carrying it over, hidden like the solution. */
+  transferMeta?: { conceptId: string; familiarContexts: string[]; novelDomain: string; transferCriteria: string[] };
   timeLimitMinutes?: number;
   marks?: number;
   tags?: string[];
@@ -353,7 +357,37 @@ export interface StudyData {
   recorded: string[];
   /** New material arrived after you'd studied it: a short catch-up dialogue. */
   reopened?: { at: number; what: string };
+  /** Delayed checks on corrected misconceptions (FT-027, src/lib/follow-ups.ts). */
+  followUps?: MisconceptionCheck[];
+  /** Diagnostics run on this concept (FT-025, src/lib/diagnostics.ts), newest last, at most 20. */
+  diagnostics?: DiagnosticSummary[];
   updatedAt: number;
+}
+
+export interface MisconceptionCheck {
+  id: string;
+  /** The gap (StudyData.gaps) it checks. */
+  gapId: string;
+  gapText: string;
+  correctedAt: number;
+  dueAt: number;
+  intervalDays: number;
+  status: "scheduled" | "ready" | "passed" | "assisted" | "failed" | "dismissed";
+  /** The fresh problem, once made. */
+  notebookId?: string;
+  sectionId?: string;
+  /** Asked for, not made yet. */
+  jobId?: string;
+  attempts: { at: number; independent: boolean; hintsUsed: number; revealedBeforeSubmit: boolean; outcome: "passed" | "assisted" | "failed"; note?: string }[];
+}
+
+export interface DiagnosticSummary {
+  id: string;
+  at: number;
+  hypotheses: { id: string; label: string }[];
+  diagnosedHypothesisId: string | null;
+  confidence: "high" | "mixed" | "inconclusive";
+  nextExercise?: { notebookId: string; sectionId?: string };
 }
 
 /** Append-only analytics log. Never updated, only inserted. */

@@ -36,6 +36,7 @@ import { AUTHORITY_TAG, sourceAuthority } from "@/lib/evidence-check";
 import { updateData } from "@/lib/store";
 import type { SourceData } from "@/lib/types";
 import { CoursePractice } from "./CoursePractice";
+import { StudyTools } from "./StudyTools";
 
 // A course's sources (docs/sources.md), laid out like a notebook: the files Update sources found in
 // the course's folder on the Mac on the left (their state, ticks to process), the one picked in the
@@ -202,6 +203,7 @@ export default function SourcesView() {
               {!!live.length && <Progress counts={counts} total={live.length} />}
               <CourseOffline courseId={courseId} />
               <CoursePractice course={folder} />
+              <StudyTools course={folder} />
               {code && <CodeLine folder={folder} code={code} />}
             </div>
             {!!sources.length && (

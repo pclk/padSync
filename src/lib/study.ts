@@ -6,6 +6,7 @@ import type { BundleFile } from "./context";
 import { onShelf } from "./reading";
 import { STUDY_PHASES, emptyStudy, open, phaseOf, studyFile } from "./study-file";
 import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyEntity, StudyPhase } from "./types";
+import { reconcileFollowUps } from "./follow-up-schedule";
 
 // The study record (plan §7–§8, docs/study.md): what you've said about each concept of a course.
 // One `study` row per course concept: your Survey questions (open until answered in dialogue), the
@@ -47,11 +48,13 @@ export async function courseStudy(courseId: string): Promise<StudyEntity[]> {
   return ((await db.entities.where("[notebookId+kind]").equals([courseId, "study"]).toArray()) as StudyEntity[]).filter((r) => !r.deleted);
 }
 
-async function saveStudy(courseId: string, concept: string, patch: (d: StudyData) => StudyData) {
+export async function saveStudy(courseId: string, concept: string, patch: (d: StudyData) => StudyData) {
   const row = await getStudy(courseId, concept);
   const base = row ?? newEntity<"study", StudyData>("study", courseId, "", emptyStudy(concept), studyId(courseId, concept));
-  const data = patch(structuredClone(base.data));
-  await putEntities([{ ...base, data: { ...data, updatedAt: Date.now() } }]);
+  const now = Date.now();
+  // A misconception just corrected gets its delayed check; one reopened, its check dismissed (FT-027).
+  const data = reconcileFollowUps(row ? row.data : null, patch(structuredClone(base.data)), now);
+  await putEntities([{ ...base, data: { ...data, updatedAt: now } }]);
 }
 
 

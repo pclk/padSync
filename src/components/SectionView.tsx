@@ -24,6 +24,7 @@ import { useRouter } from "next/navigation";
 import { courseOf } from "@/lib/study";
 import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
 import { isTap, pageTapTarget, toggleDisclosure, type PageTap } from "@/lib/page-taps";
+import { FollowUpRecord, TransferCheck } from "./PageChecks";
 
 interface Props {
   section: SectionEntity;
@@ -255,7 +256,8 @@ export const SectionView = memo(function SectionView(p: Props) {
       ))}
 
       {section.data.kind === "problem" && (section.data.solution !== undefined || section.data.priorCorrection) && (
-        <SolutionReveal solution={section.data.solution} prior={section.data.priorCorrection} gated={!!section.data.revealAfterAttempt} attempted={allStrokes.length + textboxes.length > 0} zoom={p.zoom} />
+        <SolutionReveal solution={section.data.solution} prior={section.data.priorCorrection} gated={!!section.data.revealAfterAttempt} attempted={allStrokes.length + textboxes.length > 0} zoom={p.zoom}
+          followUp={section.data.followUp} transferSectionId={section.data.transferMeta ? section.id : undefined} />
       )}
 
       {sel && (
@@ -644,8 +646,10 @@ function TextEditor({ tb, style, onDone }: { tb: TextBoxEntity; style: React.CSS
  * or "Reveal anyway"; a worksheet's earlier correction opens on its own, so one page never spoils
  * another.
  */
-export function SolutionReveal({ solution, prior, gated, attempted, zoom }: { solution?: string; prior?: SectionData["priorCorrection"]; gated: boolean; attempted: boolean; zoom: number }) {
+export function SolutionReveal({ solution, prior, gated, attempted, zoom, followUp, transferSectionId }: { solution?: string; prior?: SectionData["priorCorrection"]; gated: boolean; attempted: boolean; zoom: number; followUp?: SectionData["followUp"]; transferSectionId?: string }) {
   const [open, setOpen] = useState<"solution" | "prior" | null>(null);
+  // Whether the solution was looked at before the attempt was recorded (a delayed check, FT-027).
+  const [peeked, setPeeked] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const html = useMemo(() => (open === "solution" && solution ? renderMarkdown(solution) : ""), [open, solution]);
   const stop = (e: ReactPointerEvent) => e.stopPropagation();
@@ -654,6 +658,7 @@ export function SolutionReveal({ solution, prior, gated, attempted, zoom }: { so
     if (gated && !attempted && !confirm) return setConfirm(true);
     setConfirm(false);
     setOpen(what);
+    if (what === "solution") setPeeked(true);
   };
   const button = "pointer-events-auto rounded-lg border border-amber-200 bg-amber-50/95 px-2.5 py-1 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100";
   return (
@@ -676,7 +681,7 @@ export function SolutionReveal({ solution, prior, gated, attempted, zoom }: { so
         <div onPointerDown={stop} role="alert" className="pointer-events-auto rounded-lg border border-slate-200 bg-white/95 p-2 text-xs text-slate-700 shadow" data-reveal-gate>
           Try it first: write your attempt on the page. <button type="button" className="ml-1 font-medium text-amber-800 underline" onClick={() => setConfirm(false)}>OK</button>
           <span className="mx-1 text-slate-400">·</span>
-          <button type="button" className="font-medium text-slate-600 underline" onClick={() => { setConfirm(false); setOpen("solution"); }}>Reveal anyway</button>
+          <button type="button" className="font-medium text-slate-600 underline" onClick={() => { setConfirm(false); setOpen("solution"); setPeeked(true); }}>Reveal anyway</button>
         </div>
       )}
       {open === "solution" && solution && (
@@ -684,6 +689,8 @@ export function SolutionReveal({ solution, prior, gated, attempted, zoom }: { so
           className="prose-pad pointer-events-auto max-h-[480px] w-[380px] max-w-full overflow-auto rounded-xl border border-slate-200 bg-white/95 p-3 text-[14px] shadow-lg"
           dangerouslySetInnerHTML={{ __html: html }} />
       )}
+      {followUp && <FollowUpRecord followUp={followUp} revealedBeforeSubmit={peeked} />}
+      {transferSectionId && <TransferCheck sectionId={transferSectionId} />}
       {open === "prior" && prior && (
         <div onPointerDown={stop} role="region" aria-label="Earlier correction" data-prior-correction
           className="pointer-events-auto w-[420px] max-w-full space-y-2 rounded-xl border border-slate-200 bg-white/95 p-3 text-[14px] shadow-lg">
