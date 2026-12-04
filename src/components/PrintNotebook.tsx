@@ -7,7 +7,8 @@ import { textBoxBottom } from "@/lib/export";
 import { renderMarkdown } from "@/lib/markdown";
 import { buildPdf, sectionPage, type PdfPage } from "@/lib/pdf-export";
 import { liveChildren, liveSections } from "@/lib/store";
-import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxEntity } from "@/lib/types";
+import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
+import { exportReport, type ConversionReport } from "@/lib/fidelity";
 import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
 
 // A read-only copy of SectionView's page markup, so sections that aren't on screen (another
@@ -120,6 +121,19 @@ export async function sectionsPdf(sections: SectionEntity[], onProgress?: (done:
   const pages = await offscreen((root, host) => printSections(root, host, sections, (done) => onProgress?.(done, sections.length)));
   if (pages.length !== sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
   return buildPdf(pages);
+}
+
+/** What exporting these notebooks would lose, before anything is rendered (FT-016): `hidden` is
+ *  what the editor folds away on screen (Questions only), which the PDF still includes. */
+export async function exportCheck(sourceName: string, notebookIds: string[], hidden?: ReadonlySet<string>): Promise<ConversionReport> {
+  const sections: SectionEntity[] = [];
+  for (const id of notebookIds) sections.push(...(await liveSections(id)));
+  const textboxes = new Map<string, TextBoxData[]>();
+  for (const s of sections) {
+    const t = await liveChildren<TextBoxEntity>(s.id, "textbox");
+    if (t.length) textboxes.set(s.id, t.map((e) => e.data));
+  }
+  return exportReport(sourceName, sections, { hidden, textboxes });
 }
 
 /** Renders the notebooks off screen, one section at a time, into a single PDF in the given order. */

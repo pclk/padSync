@@ -31,7 +31,9 @@ import type { PackPage } from "@/lib/pack";
 import type { PanelMode } from "@/lib/chat-types";
 import { PROMPT_EVENT } from "@/lib/prompts";
 import { CHAT_PING_EVENT, type ChatPingDetail } from "@/lib/chat-handoff";
-import { sectionsPdf } from "./PrintNotebook";
+import { exportCheck, sectionsPdf } from "./PrintNotebook";
+import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
+import type { ConversionReport } from "@/lib/fidelity";
 
 interface Props {
   desktop?: boolean;
@@ -56,6 +58,8 @@ interface Props {
   onTarget?: (t: ContextTarget | null) => void;
   /** A book's reading settings (ContextPicker). */
   reading?: ReadingData | null;
+  /** Sections folded away on screen (Questions only): exported all the same, and the preview says so. */
+  hiddenSections?: ReadonlySet<string>;
 }
 
 function fmt(ms: number) {
@@ -146,13 +150,28 @@ export function SidePanel(p: Props) {
   };
 
   const [exporting, setExporting] = useState<string | null>(null);
-  const exportPdf = () => {
+  const [checked, setChecked] = useState<ConversionReport | null>(null);
+  const fileName = `${(p.notebookTitle || "notebook").replace(/[\\/:*?"<>|]/g, "_")}.pdf`;
+  // Before rendering anything: what the PDF would lose or differ in from the screen (FT-016). Shown
+  // when something is flagged, or when asked for; a clean export goes straight on.
+  const exportPdf = (preview = false) => {
     if (exporting) return;
+    setExporting("Checking…");
+    exportCheck(fileName, [p.notebookId], p.hiddenSections).then(
+      (report) => {
+        if (report.issues.length || preview) { setExporting(null); setChecked(report); }
+        else renderPdf(p.sections);
+      },
+      (e) => { setExporting(null); flash(`Export failed: ${(e as Error).message}`); },
+    );
+  };
+  const renderPdf = (sections: SectionEntity[]) => {
+    setChecked(null);
     setExporting("Preparing…");
     // Off screen, every section: what Questions only folds away or the editor hasn't mounted is still exported.
-    sectionsPdf(p.sections, (done, total) => setExporting(`Rendering ${done} / ${total}…`))
+    sectionsPdf(sections, (done, total) => setExporting(`Rendering ${done} / ${total}…`))
       .then(
-        (pdf) => downloadFile(`${(p.notebookTitle || "notebook").replace(/[\\/:*?"<>|]/g, "_")}.pdf`, pdf, "application/pdf"),
+        (pdf) => downloadFile(fileName, pdf, "application/pdf"),
         (e) => flash(`Export failed: ${(e as Error).message}`),
       )
       .finally(() => setExporting(null));
@@ -233,10 +252,23 @@ export function SidePanel(p: Props) {
               </button>
             </div>
           )}
-          <button className="btn btn-secondary w-full" onClick={exportPdf} disabled={!!exporting}>
-            <Icon name="download" />
-            {exporting ?? "Export notebook as PDF"}
-          </button>
+          <div className="flex gap-2">
+            <button className="btn btn-secondary flex-1" onClick={() => exportPdf()} disabled={!!exporting}>
+              <Icon name="download" />
+              {exporting ?? "Export notebook as PDF"}
+            </button>
+            <button className="btn btn-ghost" onClick={() => exportPdf(true)} disabled={!!exporting} title="See the pages and anything that won't come through before downloading">
+              Check first
+            </button>
+          </div>
+          {checked && (
+            <FidelityPreviewDialog
+              report={checked}
+              onCancel={() => setChecked(null)}
+              onContinue={() => renderPdf(p.sections)}
+              alternative={p.hiddenSections?.size ? { label: "Export shown pages only", onChoose: () => renderPdf(p.sections.filter((s) => !p.hiddenSections!.has(s.id))) } : undefined}
+            />
+          )}
           <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
             <EarlierQuestions key={current.id} sectionId={current.id} notebookId={p.notebookId} sections={p.sections} />
           </div>

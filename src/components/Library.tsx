@@ -26,7 +26,9 @@ import { inNativeApp, openNotebookNative } from "@/lib/native";
 import { COURSE_RE, suggestCode } from "@/lib/sources";
 import { NATIVE_INBOX_EVENT, nativeStore } from "@/lib/native-store";
 import { useMarquee, type MarqueeMode } from "./useMarquee";
-import { notebooksPdf } from "./PrintNotebook";
+import { exportCheck, notebooksPdf } from "./PrintNotebook";
+import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
+import type { ConversionReport } from "@/lib/fidelity";
 import { downloadFile } from "@/lib/download";
 import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
 import { BOOKS, CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
@@ -687,14 +689,27 @@ export default function Library() {
   };
   const [exporting, setExporting] = useState<string | null>(null);
   /** The notebooks among `ids`, in library order, rendered into one PDF. */
+  const [checkedExport, setCheckedExport] = useState<{ report: ConversionReport; nbs: string[] } | null>(null);
+  // Checked first (FT-016): when the PDF would lose something, the preview shows where before anything renders.
   const exportPdf = (ids: string[]) => {
     const nbs = (shelf ? ids : order.filter((id) => ids.includes(id))).filter((id) => items.get(id)?.kind === "notebook");
     if (exporting || !nbs.length) return;
+    setExporting("Checking…");
+    exportCheck(exportName(nbs), nbs).then(
+      (report) => {
+        if (report.issues.length) { setExporting(null); setCheckedExport({ report, nbs }); }
+        else renderPdf(nbs);
+      },
+      (e) => { setExporting(null); setToast({ key: Date.now(), message: `Export failed: ${(e as Error).message}` }); },
+    );
+  };
+  const exportName = (nbs: string[]) => `${nbs.length === 1 ? (items.get(nbs[0]) as NotebookEntity).data.title.replace(/[\\/:*?"<>|]/g, "_") || "notebook" : `${nbs.length} notebooks`}.pdf`;
+  const renderPdf = (nbs: string[]) => {
+    setCheckedExport(null);
     setExporting("Preparing…");
-    const first = items.get(nbs[0]) as NotebookEntity;
     notebooksPdf(nbs, (done, total) => setExporting(`Exporting ${Math.min(total, Math.floor(done) + 1)} / ${total}…`))
       .then(
-        (pdf) => downloadFile(`${nbs.length === 1 ? first.data.title.replace(/[\\/:*?"<>|]/g, "_") || "notebook" : `${nbs.length} notebooks`}.pdf`, pdf, "application/pdf"),
+        (pdf) => downloadFile(exportName(nbs), pdf, "application/pdf"),
         (e) => setToast({ key: Date.now(), message: `Export failed: ${(e as Error).message}` }),
       )
       .finally(() => setExporting(null));
@@ -1159,6 +1174,7 @@ export default function Library() {
       {moving && <MoveDialog items={resolve(moving)} folders={folders ?? []} onCancel={() => setMoving(null)} onMove={(to) => moveTo(moving, to)}
         onCreate={async (name, under) => createFolder(name, under || undefined)} />}
       {deleting && <DeleteDialog items={resolve(deleting)} inside={inside} onCancel={() => setDeleting(null)} onDelete={() => remove(deleting)} />}
+      {checkedExport && <FidelityPreviewDialog report={checkedExport.report} onCancel={() => setCheckedExport(null)} onContinue={() => renderPdf(checkedExport.nbs)} />}
       {toast && <UndoToast key={toast.key} message={toast.message} raised={selecting || !!cutLive.length} onUndo={toast.undo && (() => { const undo = toast.undo!; setToast(null); void mutate(undo); })} onClose={() => setToast(null)} />}
     </>
   );

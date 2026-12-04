@@ -22,6 +22,15 @@ export interface Book {
   cover?: { bytes: Uint8Array; mime: string };
   /** What didn't come through as in the book (equations as plain text, illustrations as their descriptions). */
   warnings?: string[];
+  /** The same, each where it happened (FT-016's preview): the chapter's index and title. */
+  diagnostics?: BookDiagnostic[];
+}
+
+export interface BookDiagnostic {
+  kind: "unsupported-math" | "svg-fallback" | "missing-illustration";
+  chapter: number;
+  chapterTitle: string;
+  detail: string;
 }
 
 /** Turns a picture in the book into an image block's src (a data: URL), or null to leave it out. */
@@ -352,19 +361,23 @@ export async function parseEpub(bytes: Uint8Array, image: ImageResolver = async 
   const chapters: Book["chapters"] = [];
   const images = new Map<string, Promise<string | null>>();
   let mathFallbacks = 0, svgFallbacks = 0;
+  const diagnostics: BookDiagnostic[] = [];
   for (const [n, id] of spine.entries()) {
     const item = manifest.get(id);
     if (!item || !/x?html/.test(item.type) || !zip.has(item.href)) continue;
     const { pieces, heading, mathFallbacks: fellBack } = xhtmlPieces(await zip.text(item.href));
     mathFallbacks += fellBack;
     const blocks: Block[] = [];
-    const picture = (src: string | null, alt: string, svg: boolean) => {
+    const here: Omit<BookDiagnostic, "chapterTitle">[] = [];
+    if (fellBack) here.push({ kind: "unsupported-math", chapter: chapters.length, detail: `${fellBack} equation${fellBack === 1 ? "" : "s"} shown as plain text` });
+    const picture = (src: string | null, alt: string, svg: boolean, path: string) => {
       if (src) blocks.push({ type: "image", src, ...(alt ? { alt: alt.slice(0, 500) } : {}), width: 0.7 });
       else if (svg) {
         // The drawing couldn't be made a picture: its description keeps its place.
         svgFallbacks++;
+        here.push({ kind: "svg-fallback", chapter: chapters.length, detail: alt ? `illustration "${alt.slice(0, 80)}" kept as its description` : "an illustration without a description was left out" });
         blocks.push({ type: "markdown", text: alt ? `*Illustration: ${escapeMd(alt.slice(0, 500))}*` : "*Illustration omitted*" });
-      }
+      } else here.push({ kind: "missing-illustration", chapter: chapters.length, detail: `picture ${path.split("/").pop()} couldn't be read` });
     };
     for (const [k, p] of pieces.entries()) {
       if ("md" in p) {
@@ -373,20 +386,25 @@ export async function parseEpub(bytes: Uint8Array, image: ImageResolver = async 
       }
       if ("svg" in p) {
         const path = `${item.href}#svg-${k}`;
-        picture(await image(svgBytes(p.svg), "image/svg+xml", path).catch(() => null), p.alt, true);
+        picture(await image(svgBytes(p.svg), "image/svg+xml", path).catch(() => null), p.alt, true, path);
         continue;
       }
       const path = resolvePath(item.href, p.image);
-      if (!zip.has(path)) continue;
+      if (!zip.has(path)) {
+        here.push({ kind: "missing-illustration", chapter: chapters.length, detail: `picture ${p.image.split("/").pop()} isn't in the book${p.alt ? ` ("${p.alt.slice(0, 60)}")` : ""}` });
+        continue;
+      }
       const mime = IMAGE_MIME[path.split(".").pop()!.toLowerCase()] ?? "";
       if (!images.has(path)) {
         const bytes = mime === "image/svg+xml" ? zip.text(path).then(svgBytes) : zip.bytesOf(path);
         images.set(path, mime ? bytes.then((b) => image(b, mime, path)).catch(() => null) : Promise.resolve(null));
       }
-      picture(await images.get(path)!, p.alt, mime === "image/svg+xml");
+      picture(await images.get(path)!, p.alt, mime === "image/svg+xml", path);
     }
     if (!blocks.length) continue;
-    chapters.push({ title: toc.get(item.href) ?? heading ?? (n === 0 ? title : `Part ${chapters.length + 1}`), blocks });
+    const chapterTitle = toc.get(item.href) ?? heading ?? (n === 0 ? title : `Part ${chapters.length + 1}`);
+    chapters.push({ title: chapterTitle, blocks });
+    diagnostics.push(...here.map((d) => ({ ...d, chapterTitle })));
   }
   if (!chapters.length) throw new Error("This EPUB has no readable chapters.");
   const coverItem = [...manifest.values()].find((m) => m.props.split(/\s+/).includes("cover-image")) ?? manifest.get(coverId);
@@ -397,7 +415,7 @@ export async function parseEpub(bytes: Uint8Array, image: ImageResolver = async 
     ...(mathFallbacks ? [`${mathFallbacks} equation${mathFallbacks === 1 ? "" : "s"} couldn't be converted and ${mathFallbacks === 1 ? "is" : "are"} shown as plain text.`] : []),
     ...(svgFallbacks ? [`${svgFallbacks} illustration${svgFallbacks === 1 ? "" : "s"} couldn't be converted; ${svgFallbacks === 1 ? "its description is" : "their descriptions are"} kept in place.`] : []),
   ];
-  return { title, ...(author ? { author } : {}), chapters, ...(cover?.bytes ? { cover: { bytes: cover.bytes, mime: cover.mime } } : {}), ...(warnings.length ? { warnings } : {}) };
+  return { title, ...(author ? { author } : {}), chapters, ...(cover?.bytes ? { cover: { bytes: cover.bytes, mime: cover.mime } } : {}), ...(warnings.length ? { warnings } : {}), ...(diagnostics.length ? { diagnostics } : {}) };
 }
 
 // --- SVG ---------------------------------------------------------------------------------------

@@ -1,0 +1,11 @@
+{
+  "note": "Slide files made in another order than the deck shows them, plus one the deck no longer shows (PS-037). Built into a .pptx with Python's zipfile by tests/helpers/corpus.ts.",
+  "show": ["rId7", "rId3", "rId5"],
+  "rels": { "rId3": "slides/slide1.xml", "rId5": "slides/slide4.xml", "rId7": "/ppt/slides/slide2.xml", "rId9": "slides/slide3.xml" },
+  "slides": {
+    "slide1.xml": "Second: the Laplace transform of e^{-at} is 1/(s+a)",
+    "slide2.xml": "First: why transforms? Convolution becomes multiplication",
+    "slide3.xml": "Orphaned draft slide",
+    "slide4.xml": "Third: region of convergence Re(s) > -a"
+  }
+}

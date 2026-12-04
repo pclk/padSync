@@ -1,0 +1,162 @@
+{
+ "note": "Handwriting, a 20-line typed note and an answer page that Questions only folds away (PS-025, PS-026, PS-027).",
+ "sections": [
+  {
+   "id": "q1",
+   "kind": "section",
+   "notebookId": "nb-corpus",
+   "parentId": "",
+   "data": {
+    "order": 0,
+    "title": "Question 1",
+    "blocks": [
+     {
+      "type": "markdown",
+      "text": "Evaluate $\\int_0^1 x e^x\\,dx$. [Problem sheet 4, Q1]"
+     }
+    ],
+    "template": "lines",
+    "createdAt": 0,
+    "minHeight": 900
+   },
+   "hlc": "0",
+   "deleted": 0,
+   "dirty": 0
+  },
+  {
+   "id": "a1",
+   "kind": "section",
+   "notebookId": "nb-corpus",
+   "parentId": "",
+   "data": {
+    "order": 1,
+    "title": "Answer 1",
+    "blocks": [
+     {
+      "type": "markdown",
+      "text": "$\\int_0^1 x e^x\\,dx = 1$"
+     }
+    ],
+    "template": "lines",
+    "createdAt": 0,
+    "minHeight": 900
+   },
+   "hlc": "0",
+   "deleted": 0,
+   "dirty": 0
+  },
+  {
+   "id": "h1",
+   "kind": "section",
+   "notebookId": "nb-corpus",
+   "parentId": "",
+   "data": {
+    "order": 2,
+    "title": "Reference",
+    "blocks": [],
+    "template": "lines",
+    "createdAt": 0,
+    "html": {
+     "body": "<p>Integration by parts: <span data-math>\\int u\\,dv = uv - \\int v\\,du</span></p>",
+     "css": ""
+    },
+    "minHeight": 900
+   },
+   "hlc": "0",
+   "deleted": 0,
+   "dirty": 0
+  }
+ ],
+ "children": [
+  {
+   "id": "s1",
+   "kind": "stroke",
+   "notebookId": "nb-corpus",
+   "parentId": "q1",
+   "data": {
+    "tool": "pen",
+    "color": "#111",
+    "size": 2,
+    "pts": [
+     100,
+     300,
+     0.5,
+     1.2,
+     0.8,
+     0,
+     140,
+     320,
+     0.5,
+     1.2,
+     0.8,
+     8,
+     180,
+     310,
+     0.5,
+     1.2,
+     0.8,
+     16,
+     220,
+     340,
+     0.5,
+     1.2,
+     0.8,
+     24
+    ],
+    "t0": 0,
+    "input": "pen"
+   },
+   "hlc": "0",
+   "deleted": 0,
+   "dirty": 0
+  },
+  {
+   "id": "s2",
+   "kind": "stroke",
+   "notebookId": "nb-corpus",
+   "parentId": "q1",
+   "data": {
+    "tool": "pen",
+    "color": "#111",
+    "size": 2,
+    "pts": [
+     100,
+     400,
+     0.5,
+     1.2,
+     0.8,
+     0,
+     260,
+     400,
+     0.5,
+     1.2,
+     0.8,
+     8
+    ],
+    "t0": 0,
+    "input": "pen"
+   },
+   "hlc": "0",
+   "deleted": 0,
+   "dirty": 0
+  },
+  {
+   "id": "t1",
+   "kind": "textbox",
+   "notebookId": "nb-corpus",
+   "parentId": "q1",
+   "data": {
+    "x": 120,
+    "y": 500,
+    "w": 600,
+    "text": "Step 1: integrate by parts\nStep 2: differentiate the product\nStep 3: integrate by parts\nStep 4: differentiate the product\nStep 5: integrate by parts\nStep 6: differentiate the product\nStep 7: integrate by parts\nStep 8: differentiate the product\nStep 9: integrate by parts\nStep 10: differentiate the product\nStep 11: integrate by parts\nStep 12: differentiate the product\nStep 13: integrate by parts\nStep 14: differentiate the product\nStep 15: integrate by parts\nStep 16: differentiate the product\nStep 17: integrate by parts\nStep 18: differentiate the product\nStep 19: integrate by parts\nStep 20: differentiate the product",
+    "fontSize": 20,
+    "color": "#111"
+   },
+   "hlc": "0",
+   "deleted": 0,
+   "dirty": 0
+  }
+ ],
+ "hidden": []
+}

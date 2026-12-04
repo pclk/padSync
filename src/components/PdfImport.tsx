@@ -11,6 +11,8 @@ import { encodeCover, encodeImage } from '@/lib/page-images';
 import { openNotebookNative } from '@/lib/native';
 import { nativeStore } from '@/lib/native-store';
 import { showNotice } from '@/lib/course-jobs';
+import { bookReport, htmlReport, pdfReport, type ConversionReport } from '@/lib/fidelity';
+import { FidelityPreviewDialog } from './FidelityPreviewDialog';
 import { Dialog } from './Dialog';
 import { Icon } from './Icons';
 async function api(body: unknown, signal?: AbortSignal) {
@@ -45,7 +47,8 @@ export const dragHasFiles = (e: { dataTransfer: DataTransfer }) => e.dataTransfe
 // a notebook or Settings while a book is read or a PDF uploads doesn't cancel it. The box shows
 // the import in progress whenever it's on screen again.
 /** `asBook`: imported onto the Books shelf (PDFs get the notes margin); EPUBs always go there. */
-interface ImportOptions { local: boolean; asBook: boolean }
+/** `preview`: show what each file becomes before it's saved, even when nothing is lost (FT-016). */
+interface ImportOptions { local: boolean; asBook: boolean; preview?: boolean }
 interface ImportState { busy: boolean; status: string; problems: string[]; progress: number }
 let state: ImportState = { busy: false, status: '', problems: [], progress: 0 };
 const listeners = new Set<() => void>();
@@ -63,24 +66,47 @@ export function whenImportIdle(): Promise<void> {
 }
 /** How the import box on screen opens a notebook; null while it isn't (the library was left). */
 let opener: ((id: string) => void) | null = null;
+/** How the import box on screen asks about a conversion before it's saved (FT-016); null while it isn't. */
+let confirmer: ((r: ConversionReport) => Promise<boolean>) | null = null;
+/** A file the user chose not to import at its preview: nothing of it was written or uploaded. */
+class DeclinedAtPreview extends Error { constructor() { super('Not imported: cancelled at the preview.'); } }
+/**
+ * Before anything is written or uploaded: when the conversion loses something (or a preview was
+ * asked for), shows it and waits. Away from the library nobody can answer, so the import goes on as
+ * before and its notice says what was lost.
+ */
+async function checkConversion(report: ConversionReport, options: ImportOptions, signal: AbortSignal, say: (s: string) => void) {
+  if ((!report.issues.length && !options.preview) || !confirmer) return false;
+  say('Check the preview to go on…');
+  const ok = await new Promise<boolean>((resolve, reject) => {
+    const abort = () => reject(new Error('Cancelled'));
+    signal.addEventListener('abort', abort, { once: true });
+    confirmer!(report).then((v) => { signal.removeEventListener('abort', abort); resolve(v); }, reject);
+  });
+  if (!ok) throw new DeclinedAtPreview();
+  return true;
+}
 
 /** Imports one EPUB as a book on the shelf (never in a folder): its text and pictures become the sections, so nothing is uploaded. */
-async function importBook(file: File, signal: AbortSignal, say: (s: string) => void) {
+async function importBook(file: File, signal: AbortSignal, say: (s: string) => void, options: ImportOptions) {
   if (file.size > MAX_EPUB_BYTES) throw new Error('Choose an EPUB up to 100 MiB.');
   say('Reading the book…');
   const bytes = new Uint8Array(await file.arrayBuffer()); signal.throwIfAborted();
   const book = await parseEpub(bytes, async (b, mime) => (await encodeImage(new Blob([b as BlobPart], { type: mime })))?.src ?? null);
   const cover = book.cover ? await encodeCover(new Blob([book.cover.bytes as BlobPart], { type: book.cover.mime })) : null;
-  signal.throwIfAborted(); say('Saving the book…');
+  signal.throwIfAborted();
+  const seen = await checkConversion(bookReport(file.name, book), options, signal, say);
+  say('Saving the book…');
   const id = await createNotebook(book.title, bookSections(book), book.author ? `by ${book.author}` : undefined, undefined, nanoid(), undefined, { format: 'epub', companion: true, reached: 0, shelf: true, ...(book.author ? { author: book.author } : {}), ...(cover ? { cover } : {}) });
   // Imported, but not all of it as in the book: say so, without stopping the import.
-  if (book.warnings?.length) showNotice({ tone: 'done', message: `“${book.title}”: ${book.warnings.join(' ')}`, href: `/notebook?id=${id}`, action: 'Open' });
+  if (book.warnings?.length && !seen) showNotice({ tone: 'done', message: `“${book.title}”: ${book.warnings.join(' ')}`, href: `/notebook?id=${id}`, action: 'Open' });
   return id;
 }
 /** Imports one PDF as a notebook and returns its id. `say` prefixes progress with the file's place in the queue. */
-async function importOne(file: File, signal: AbortSignal, say: (s: string) => void, into: string, { local, asBook }: ImportOptions) {
-  if (isHtmlFile(file)) return importPage(file, say, into);
-  if (isEpub(file) || epubSignature(new Uint8Array(await file.slice(0,4).arrayBuffer()))) return importBook(file,signal,say);
+async function importOne(file: File, signal: AbortSignal, say: (s: string) => void, into: string, options: ImportOptions) {
+  const { local, asBook } = options;
+  if (isHtmlFile(file)) return importPage(file, signal, say, into, options);
+  if (isEpub(file) || epubSignature(new Uint8Array(await file.slice(0,4).arrayBuffer()))) return importBook(file,signal,say,options);
   let remoteId = '', committed = false;
   try {
     if (file.size > MAX_PDF_BYTES || !pdfSignature(new Uint8Array(await file.slice(0,5).arrayBuffer()))) throw new Error('Choose a PDF up to 100 MiB.');
@@ -106,6 +132,7 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     // Validate geometry before uploading any bytes.
     const margin = asBook ? READING_MARGIN : undefined;
     pdfSections(documentId,file.name,pages,margin);
+    await checkConversion(pdfReport(file.name, pages), options, signal, say);
     if (!local) {
       say('Uploading PDF…');
       // Let creation finish even after cancel so its upload id is available for cleanup.
@@ -125,9 +152,10 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
   } finally { if (remoteId && !committed) await api({ action: 'abort', id: remoteId }).catch(() => {}); }
 }
 /** A padSync HTML page (src/lib/html-page.ts): one section per concept, the page beside the pad. */
-async function importPage(file: File, say: (s: string) => void, into: string) {
+async function importPage(file: File, signal: AbortSignal, say: (s: string) => void, into: string, options: ImportOptions) {
   say('Reading page…');
   const page = parseHtmlPage(await file.text(), file.name);
+  await checkConversion(htmlReport(file.name, page), options, signal, say);
   say('Saving notebook…');
   return createNotebook(page.title, page.sections, page.warnings.join(' ') || undefined, undefined, undefined, into || undefined);
 }
@@ -191,14 +219,32 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   const { busy, status, problems, progress } = useSyncExternalStore(subscribe, () => state, () => state);
   const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [asking, setAsking] = useState<{ report: ConversionReport; answer: (ok: boolean) => void } | null>(null);
+  useEffect(() => {
+    let open: ((ok: boolean) => void) | null = null;
+    confirmer = (report) => new Promise<boolean>((resolve) => {
+      open = (ok) => { open = null; setAsking(null); resolve(ok); };
+      setAsking({ report, answer: open });
+    });
+    // Leaving the library while it asks: nothing is saved (the share inbox keeps the file).
+    return () => { confirmer = null; open?.(false); };
+  }, []);
   useEffect(() => { opener = (id) => router.push(`/notebook?id=${id}`); return () => { opener = null; }; }, [router]);
   useEffect(() => { const update = () => setOffline(!navigator.onLine); update(); window.addEventListener('online',update); window.addEventListener('offline',update); return () => { window.removeEventListener('online',update); window.removeEventListener('offline',update); }; },[]);
   // On the Books shelf every file is a book; elsewhere PDFs are notebooks and EPUBs still go to Books.
   const run = (list: FileList | ImportItem[] | null | undefined, into = folderId ?? '', asBook = books, hooks?: ImportHooks) => {
     setDialogOpen(false);
-    return runImport(list, into, { local, asBook }, hooks);
+    return runImport(list, into, { local, asBook, preview }, hooks);
   };
   useImperativeHandle(ref, () => ({ importFiles: (files, into, asBook, hooks) => run(files, into, asBook, hooks), open: () => setDialogOpen(true) }));
+  const previewDialog = asking && <FidelityPreviewDialog report={asking.report} onCancel={() => asking.answer(false)} onContinue={() => asking.answer(true)} />;
+  const previewToggle = (
+    <label className="flex min-h-8 cursor-pointer items-center gap-2.5 pointer-coarse:min-h-11" title="Show each file's pages and anything that won't come through before it's saved">
+      <input type="checkbox" checked={preview} disabled={busy} onChange={e => setPreview(e.target.checked)} />
+      <span>Preview before importing <span className="text-xs text-slate-500">(files that lose something always show it)</span></span>
+    </label>
+  );
   const failed = !busy && !!status && status !== 'Saving notebook…' && !status.startsWith('Imported');
   const about = 'Drop PDFs or padSync HTML pages here; each becomes a notebook. A PDF has one page per section; an HTML page sits beside the pad. EPUBs go to Books. Up to 100 MiB each.';
   const accept = books ? 'application/epub+zip,.epub,application/pdf,.pdf' : 'application/pdf,.pdf,application/epub+zip,.epub,text/html,.html,.htm';
@@ -227,6 +273,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   if (!inline) {
     return <>
       {statusBlock}
+      {previewDialog}
       {dialogOpen && (
         <Dialog title={`Import ${noun}`} onClose={() => setDialogOpen(false)} onSubmit={() => {}}>
           <div
@@ -249,6 +296,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
               <input type="checkbox" checked={local} disabled={busy} onChange={e => setLocal(e.target.checked)} />
               <span>Local only <span className="text-xs text-slate-500">(keep the PDF on this device)</span></span>
             </label>
+            {previewToggle}
           </div>
           {offline && <p className="mt-3 text-sm text-amber-700">Offline — local import is available.</p>}
           <div className="mt-5 flex justify-end">
@@ -270,10 +318,14 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
     <label className="ml-auto flex items-center gap-2 text-sm text-slate-600" title="The PDF stays on this device and is not uploaded">
       <input type="checkbox" checked={local} disabled={busy} onChange={e => setLocal(e.target.checked)} /> Local only
     </label>
+    <label className="flex items-center gap-2 text-sm text-slate-600" title="Show each file's pages and anything that won't come through before it's saved">
+      <input type="checkbox" checked={preview} disabled={busy} onChange={e => setPreview(e.target.checked)} /> Preview first
+    </label>
     <label className={`btn btn-secondary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
       <Icon name="upload" />Choose files
       <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
     </label>
     {statusBlock}
+    {previewDialog}
   </div>;
 }

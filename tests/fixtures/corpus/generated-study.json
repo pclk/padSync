@@ -1,0 +1,36 @@
+{
+ "note": "A snapshot of generated study material (bridge/pipeline.ts output shape: an explanation per concept and its cards). Checked structurally here; judged by a reviewer with RUBRIC.md.",
+ "generatedBy": "fixture snapshot 2026-12-04 (hand-written to the pipeline's output shape; replace with a real scripts/pipeline-eval.ts run before review)",
+ "explanations": [
+  {
+   "concept": "C5.1",
+   "text": "A relation $R$ on $A$ is an **equivalence relation** when it is reflexive ($xRx$), symmetric and transitive [lec5-slides p.12].",
+   "sources": [
+    "lec5-slides"
+   ]
+  },
+  {
+   "concept": "C5.2",
+   "text": "The classes $[x] = \\{y : yRx\\}$ partition $A$ [lec5-clip 14:05].",
+   "sources": [
+    "lec5-clip"
+   ]
+  }
+ ],
+ "cards": [
+  {
+   "front": "State the three properties of an equivalence relation.",
+   "back": "Reflexive, symmetric, transitive.",
+   "sources": [
+    "lec5-slides"
+   ]
+  },
+  {
+   "front": "What is $A/R$?",
+   "back": "The set of equivalence classes $\\{[x] : x \\in A\\}$.",
+   "sources": [
+    "lec5-clip"
+   ]
+  }
+ ]
+}

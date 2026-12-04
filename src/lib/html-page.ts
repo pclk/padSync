@@ -236,6 +236,28 @@ export interface HtmlPageParse {
   title: string;
   sections: Omit<SectionData, "order" | "createdAt">[];
   warnings: string[];
+  /** What sanitising leaves out, each at its section (FT-016's preview). */
+  diagnostics?: HtmlDiagnostic[];
+}
+
+export interface HtmlDiagnostic {
+  kind: "missing-illustration" | "omitted-html";
+  section: number;
+  detail: string;
+}
+
+/** What the sanitiser would drop from `el`: pictures padSync can't load, and embedded frames, objects and forms. */
+function sectionLosses(el: Element, section: number): HtmlDiagnostic[] {
+  const out: HtmlDiagnostic[] = [];
+  for (const img of el.querySelectorAll("img")) {
+    const src = (img.getAttribute("src") ?? "").trim();
+    if (SAFE_LINK.test(src)) continue;
+    const alt = img.getAttribute("alt")?.trim();
+    out.push({ kind: "missing-illustration", section, detail: `picture ${src.split("/").pop() || "(no source)"}${alt ? ` ("${alt.slice(0, 60)}")` : ""} won't load: only https: and inline pictures do` });
+  }
+  const embeds = el.querySelectorAll("iframe, frame, object, embed, form, portal");
+  if (embeds.length) out.push({ kind: "omitted-html", section, detail: `${embeds.length} embedded ${embeds.length === 1 ? "frame, object or form was" : "frames, objects or forms were"} removed` });
+  return out;
 }
 
 const headingText = (el: Element) => el.querySelector("h1, h2, h3")?.textContent?.replace(/\s+/g, " ").trim() || undefined;
@@ -267,7 +289,9 @@ export function parseHtmlPage(text: string, fileName = "Page"): HtmlPageParse {
   const make = (title: string | undefined, html: string, concept?: string) => ({ ...base, title, html: side(html, concept) });
 
   const sections: HtmlPageParse["sections"] = [];
+  const diagnostics: HtmlDiagnostic[] = [];
   const add = (title: string | undefined, el: Element, html: string, concept?: string) => {
+    diagnostics.push(...sectionLosses(el, sections.length));
     const whole = make(title, html, concept);
     if (bytesOf(whole) <= MAX_HTML_SECTION_BYTES) return void sections.push(whole);
     // Too large to sync as one: split at its blocks. The first part keeps the concept, so a
@@ -285,7 +309,7 @@ export function parseHtmlPage(text: string, fileName = "Page"): HtmlPageParse {
   if (sections.length > MAX_HTML_SECTIONS) throw new Error(`That page makes ${sections.length} sections; the limit is ${MAX_HTML_SECTIONS}.`);
   if (!top.length) warnings.push('No <section data-concept="…"> found; the whole page is one section.');
   const title = doc.title.trim() || fileName.replace(/\.x?html?$/i, "");
-  return { title, sections, warnings };
+  return { title, sections, warnings, ...(diagnostics.length ? { diagnostics } : {}) };
 }
 
 /**

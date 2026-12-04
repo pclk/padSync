@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "approval": {
+    "status": "pending",
+    "notes": "Fixtures and expected answers drafted 2026-12-04 from the sources in this folder; a reviewer approves them (and records rubric verdicts for generated-study.json) as RUBRIC.md describes."
+  },
+  "fixtures": [
+    {
+      "id": "epub-clean",
+      "format": "epub",
+      "input": "epub-clean",
+      "description": "A two-chapter EPUB: inline and display MathML (one through a TeX annotation), an SVG file picture and an inline SVG drawing, and citations in the prose.",
+      "issues": ["PS-028", "PS-029"],
+      "expected": {
+        "pageOrder": ["The Fourier transform", "Filters"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["Euler's identity", "links the exponential to rotation", "The transform is linear"], "requiredMath": ["{e}^{i\\pi}+1=0", "X(f) = \\int_{-\\infty}^{\\infty} x(t)\\,e^{-2\\pi i f t}\\,dt"], "requiredCitations": ["Oppenheim & Willsky, 1997, §4.3"] },
+          { "pageIndex": 1, "requiredText": ["A low-pass filter keeps frequencies below its cut-off"], "requiredMath": ["{f}_{c}"], "requiredIllustrations": ["Magnitude response of a low-pass filter", "Pole-zero plot"], "requiredCitations": ["Proakis (2007), figure 5.2"] }
+        ]
+      }
+    },
+    {
+      "id": "epub-degraded",
+      "format": "epub",
+      "input": "epub-degraded",
+      "description": "The same book with a display equation in content MathML the converter can't read, and a picture the book refers to but doesn't contain.",
+      "issues": ["PS-028", "PS-029"],
+      "degraded": true,
+      "expected": {
+        "pageOrder": ["The Fourier transform", "Filters"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["Euler's identity"], "requiredMath": ["{e}^{i\\pi}+1=0", "X(f) = \\int"], "requiredCitations": ["Oppenheim & Willsky, 1997, §4.3"] },
+          { "pageIndex": 1, "requiredText": ["A low-pass filter keeps frequencies below its cut-off"], "requiredIllustrations": ["Magnitude response of a low-pass filter"], "requiredCitations": ["Proakis (2007), figure 5.2"] }
+        ]
+      },
+      "expectedMissing": [ { "pageIndex": 0, "kind": "math" }, { "pageIndex": 1, "kind": "illustration" } ]
+    },
+    {
+      "id": "html-clean",
+      "format": "html",
+      "input": "lesson-clean.html",
+      "description": "A padSync HTML lesson: two concept sections with inline, display and \\( \\) maths ( \\( \\) included), an inline SVG picture, and source-cited sentences.",
+      "issues": ["PS-006", "PS-026"],
+      "expected": {
+        "pageOrder": ["Equivalence relations", "Partitions"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["is an equivalence relation when it is reflexive, symmetric and transitive"], "requiredMath": ["R \\subseteq A \\times A", "\\forall x \\in A,\\; xRx"], "requiredCitations": ["[source:lec5-slides]", "Lecture 5 slides, p. 12"] },
+          { "pageIndex": 1, "requiredText": ["Each equivalence class is a block of the partition"], "requiredMath": ["A/R"], "requiredIllustrations": ["Two blocks of a partition"], "requiredCitations": ["[source:lec5-clip]", "Lecture 5 at 14:05"] }
+        ]
+      }
+    },
+    {
+      "id": "html-degraded",
+      "format": "html",
+      "input": "lesson-degraded.html",
+      "description": "A lesson with a picture by a relative path (it can't load in padSync) and an embedded quiz frame (removed).",
+      "issues": ["PS-026"],
+      "degraded": true,
+      "expected": {
+        "pageOrder": ["Injective functions", "Interactive check"],
+        "perPage": [
+          { "pageIndex": 0, "requiredMath": ["f(a) = f(b) \\Rightarrow a = b"], "requiredIllustrations": ["Arrows from A to B"], "requiredCitations": ["[source:lec6-slides]", "Lecture 6 slides, p. 3"] },
+          { "pageIndex": 1, "requiredText": ["Try the quiz above."] }
+        ]
+      },
+      "expectedMissing": [ { "pageIndex": 0, "kind": "illustration" }, { "pageIndex": 1, "kind": "text" } ]
+    },
+    {
+      "id": "pptx-reordered",
+      "format": "pptx",
+      "input": "deck.json",
+      "description": "Slides whose files were made in another order than the deck shows them, and a slide it no longer shows.",
+      "issues": ["PS-037"],
+      "expected": {
+        "pageOrder": ["Slide 1", "Slide 2", "Slide 3"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["First: why transforms?"] },
+          { "pageIndex": 1, "requiredText": ["Second: the Laplace transform of e^{-at} is 1/(s+a)"] },
+          { "pageIndex": 2, "requiredText": ["Third: region of convergence"] }
+        ]
+      }
+    },
+    {
+      "id": "study-page",
+      "format": "study-page",
+      "input": "study-page.md",
+      "description": "A generated study page's Markdown with inline and display maths, a code span holding *, maths holding * and citations.",
+      "issues": ["PS-006"],
+      "expected": {
+        "pageOrder": ["Bayes' rule"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["every term is a probability", "p * q", "Multiply by the likelihood"], "requiredMath": ["P(A \\mid B) = \\frac{P(B \\mid A) P(A)}{P(B)}", "P(B) = \\sum_i P(B \\mid A_i) P(A_i)", "a*b*c"], "requiredCitations": ["[Lecture 3, slide 8]", "[Problem sheet 2, Q1]", "[Lecture 3 at 21:40]"] }
+        ]
+      }
+    },
+    {
+      "id": "notebook-clean",
+      "format": "notebook",
+      "input": "notebook-clean.json",
+      "description": "A notebook exported to PDF: a question with handwriting and a 20-line typed note, its answer page, and an imported HTML reference page.",
+      "issues": ["PS-025", "PS-026", "PS-027"],
+      "expected": {
+        "pageOrder": ["Question 1", "Answer 1", "Reference"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["Evaluate"], "requiredMath": ["\\int_0^1 x e^x\\,dx"], "requiredCitations": ["[Problem sheet 4, Q1]"], "requiredAnnotations": ["stroke:s1", "stroke:s2", "Step 1: integrate by parts"] },
+          { "pageIndex": 1, "requiredMath": ["\\int_0^1 x e^x\\,dx = 1"] },
+          { "pageIndex": 2, "requiredText": ["Integration by parts"], "requiredMath": ["\\int u\\,dv = uv - \\int v\\,du"] }
+        ]
+      }
+    },
+    {
+      "id": "notebook-degraded",
+      "format": "notebook",
+      "input": "notebook-degraded.json",
+      "description": "The same notebook folded to Questions only (the answer page hidden on screen), a typed note running past the page edge, and the imported page left empty.",
+      "issues": ["PS-025", "PS-026", "PS-027"],
+      "degraded": true,
+      "expected": {
+        "pageOrder": ["Question 1", "Answer 1", "Reference"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["Evaluate"], "requiredAnnotations": ["stroke:s1", "Step 1: integrate by parts", "Remember the boundary term"] },
+          { "pageIndex": 1, "requiredMath": ["\\int_0^1 x e^x\\,dx = 1"] },
+          { "pageIndex": 2, "requiredText": ["Integration by parts"] }
+        ]
+      },
+      "expectedMissing": [ { "pageIndex": 0, "kind": "annotation" }, { "pageIndex": 2, "kind": "text" } ]
+    },
+    {
+      "id": "generated-study",
+      "format": "generated",
+      "input": "generated-study.json",
+      "description": "Generated explanations and cards: every one cites a source, its maths renders, and a reviewer judges them with RUBRIC.md.",
+      "rubric": true,
+      "expected": {
+        "pageOrder": ["C5.1", "C5.2", "Card 1", "Card 2"],
+        "perPage": [
+          { "pageIndex": 0, "requiredText": ["equivalence relation"], "requiredMath": ["xRx"], "requiredCitations": ["[source:lec5-slides]"] },
+          { "pageIndex": 1, "requiredMath": ["[x] = \\{y : yRx\\}"], "requiredCitations": ["[source:lec5-clip]"] },
+          { "pageIndex": 2, "requiredText": ["Reflexive, symmetric, transitive"], "requiredCitations": ["[source:lec5-slides]"] },
+          { "pageIndex": 3, "requiredMath": ["A/R"], "requiredCitations": ["[source:lec5-clip]"] }
+        ]
+      }
+    }
+  ]
+}

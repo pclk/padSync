@@ -173,6 +173,8 @@ function Editor({ notebookId, navigate, undoMove }: {
     () => (questionsOnly && packMap.size && sections ? questionColumn(sections, packMap, expanded) : null),
     [questionsOnly, packMap, sections, expanded],
   );
+  // What Questions only folds away right now, for the export check to say the PDF still has it.
+  const hiddenSections = useMemo(() => new Set((items ?? []).flatMap((it) => (it.type === "collapsed" ? it.sections.map((s) => s.id) : []))), [items]);
 
   // The column of sections at screen size: each section scales itself (see SectionView), and the
   // gaps scale with them, so (client - column origin) / zoom is still a page coordinate.
@@ -1474,6 +1476,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           mode={!isIpad && layout.mode === "chat" ? "chat" : "drawing"}
           width={panelWidth}
           notebookTitle={notebook.data.title}
+          hiddenSections={hiddenSections}
           reading={notebook.data.reading}
           selection={selection}
           sections={sections}
