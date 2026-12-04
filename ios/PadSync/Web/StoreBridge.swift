@@ -18,6 +18,8 @@ import WebKit
 /// - `put { entities }` → stores them with a fresh hlc, dirty, and asks for a sync; replies with
 ///   what was written
 /// - `log { events }` → adds them to the event log, from this device, and asks for a sync
+/// - `pdfStatus { ids }` → the ids of those PDFs the app keeps (version 6)
+/// - `prefetchPdf { id }` → downloads a stored PDF into the app's folder, checked (version 6)
 ///
 /// Entities travel in the Dexie shape (`deleted` and `dirty` as 0/1). When anything in the store
 /// changes, the page gets a `padsync-native-change` event, so live queries can re-run.
@@ -82,6 +84,10 @@ enum StoreBridge {
             return (Inbox.read(id).map { ["id": $0.id, "name": $0.name, "base64": $0.base64] } ?? NSNull(), false)
         case "savePdfChunk", "commitPdf", "discardPdf":
             return (try StoreBridge.pdf(body), false)
+        case "pdfStatus":
+            // FT-015: which of these PDFs the app keeps.
+            guard let ids = body["ids"] as? [String] else { throw BridgeError(message: "pdfStatus needs ids") }
+            return (ids.filter(PDFStore.hasLocalFile), false)
         case "clearInbox":
             guard let ids = body["ids"] as? [String] else { throw BridgeError(message: "clearInbox needs ids") }
             Inbox.remove(ids)
@@ -245,6 +251,15 @@ final class StoreBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
                 do { _ = try StoreBridge.pdf(sendable.body); return nil } catch { return error.localizedDescription }
             }.value
             return outcome.map { (nil, $0) } ?? (NSNull(), nil)
+        }
+        // A course downloaded for offline study (FT-015): the PDF fetched into the app's folder, checked.
+        if let body = message.body as? [String: Any], body["op"] as? String == "prefetchPdf", let id = body["id"] as? String {
+            do {
+                try await PDFStore.shared.prefetch(id)
+                return (NSNull(), nil)
+            } catch {
+                return (nil, error.localizedDescription)
+            }
         }
         // A PDF is read and encoded off the main thread: it can be 100 MB.
         if let body = message.body as? [String: Any], body["op"] as? String == "inboxRead", let id = body["id"] as? String {

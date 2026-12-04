@@ -19,21 +19,28 @@ export async function forgetPdf(id: string) {
 export function sweepStoredPdfs() {
   return fetch('/api/pdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sweep' }) }).then(() => {}, () => {});
 }
+/** Downloads a stored PDF, checks it (size, signature, SHA-256) and keeps it on this device. */
+export async function downloadPdf(id: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await fetch(`/api/pdfs?id=${encodeURIComponent(id)}`, { cache: 'no-store', signal });
+  const data = await res.json(); if (!res.ok) throw new Error(data.error || 'PDF unavailable');
+  const download = await fetch(data.url, { signal }); if (!download.ok) throw new Error('PDF download failed');
+  const blob = await download.blob();
+  const bytes = await blob.arrayBuffer();
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), b => b.toString(16).padStart(2,'0')).join('');
+  if (blob.size !== data.size || !pdfSignature(new Uint8Array(bytes)) || hash !== data.sha256) throw new Error('PDF integrity check failed');
+  await cachePdf(id, blob);
+  return blob;
+}
+/** Whether this device keeps these PDFs' bytes. */
+export async function storedPdfs(ids: string[]): Promise<Set<string>> {
+  const keys = await db.meta.where('key').anyOf(ids.map(id => `pdf-bytes:${id}`)).primaryKeys();
+  return new Set(keys.map(k => String(k).slice('pdf-bytes:'.length)));
+}
 export async function openPdf(id: string) {
   let task = documents.get(id);
   if (!task) {
     task = (async () => {
-      let blob = await getMeta<Blob>(`pdf-bytes:${id}`);
-      if (!blob) {
-        const res = await fetch(`/api/pdfs?id=${encodeURIComponent(id)}`, { cache: 'no-store' });
-        const data = await res.json(); if (!res.ok) throw new Error(data.error || 'PDF unavailable');
-        const download = await fetch(data.url); if (!download.ok) throw new Error('PDF download failed');
-        blob = await download.blob();
-        const bytes = await blob.arrayBuffer();
-        const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), b => b.toString(16).padStart(2,'0')).join('');
-        if (blob.size !== data.size || !pdfSignature(new Uint8Array(bytes)) || hash !== data.sha256) throw new Error('PDF integrity check failed');
-        await cachePdf(id, blob);
-      }
+      const blob = (await getMeta<Blob>(`pdf-bytes:${id}`)) ?? (await downloadPdf(id));
       return (await pdfEngine()).getDocument({ data: new Uint8Array(await blob.arrayBuffer()), disableWorkerRendering: true }).promise;
     })();
     // Rendering is serialized; evict idle workers when moving between notebooks.

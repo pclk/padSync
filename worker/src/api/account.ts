@@ -250,12 +250,13 @@ export const account: Area = {
       },
     },
     // A device starting empty, or far behind, catches up from a few large gzipped replies instead
-    // of thousands of 3 MB pages (SyncStore.snapshot). ?after=&upto=&fresh=1
+    // of thousands of 3 MB pages (SyncStore.snapshot). ?after=&upto=&fresh=1&kinds=card,cardstate
     {
       method: "GET", path: "/api/sync/snapshot", auth: "session",
       async handler(ctx) {
         const q = ctx.url.searchParams, num = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined);
-        const body = { after: num("after") ?? 0, upto: num("upto"), fresh: q.get("fresh") === "1" };
+        const kinds = q.get("kinds")?.split(",").filter(Boolean);
+        const body = { after: num("after") ?? 0, upto: num("upto"), fresh: q.get("fresh") === "1", ...(kinds?.length ? { kinds } : {}) };
         const res = await roomFor(ctx.env).fetch(new Request("https://room/snapshot", { method: "POST", body: JSON.stringify(body) }));
         // The runtime gzips the body for this header; browsers and URLSession undo it.
         const headers: Record<string, string> = { "content-type": "application/json", "Cache-Control": "no-store" };

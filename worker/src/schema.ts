@@ -104,6 +104,14 @@ export const MIGRATIONS: readonly Migration[] = [
     up(sql) {
       for (const s of REVISIONS_SCHEMA) sql.exec(s);
     },
+  },  {
+    // A snapshot of some kinds only (FT-042: a fresh phone's notebooks and cards before any ink)
+    // walks those rows in seq order without reading the rest.
+    version: 7,
+    name: "entities by kind and seq",
+    up(sql) {
+      sql.exec("create index if not exists entities_kind_seq on entities (kind, seq)");
+    },
   },
 ];
 

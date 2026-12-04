@@ -413,14 +413,26 @@ function stateLabel(card: CardEntity, states: Map<string, CardStateEntity>, now:
   return due <= now ? "due" : `in ${formatInterval(due - now)}`;
 }
 
+/** Which cards Browse lists: all, those due now, those scheduled later, or never reviewed (FT-042). */
+type DueFilter = "all" | "due" | "later" | "new";
+const dueGroup = (label: string): Exclude<DueFilter, "all"> | null => (label === "due" ? "due" : label === "new" ? "new" : label.startsWith("in ") ? "later" : null);
+
 function Browse(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; notebookId: string; onCurrent(c: CardEntity | null): void }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<DueFilter>("all");
   const [now] = useState(() => Date.now());
+  const groups = useMemo(() => new Map(p.cards.map((c) => [c.id, dueGroup(stateLabel(c, p.states, now))])), [p.cards, p.states, now]);
+  const counts = useMemo(() => {
+    const n = { due: 0, later: 0, new: 0 };
+    for (const g of groups.values()) if (g) n[g]++;
+    return n;
+  }, [groups]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? p.cards.filter((c) => `${c.data.front}\n${c.data.back}\n${c.data.tags?.join(" ") ?? ""}`.toLowerCase().includes(q)) : p.cards;
-  }, [p.cards, query]);
+    const inGroup = filter === "all" ? p.cards : p.cards.filter((c) => groups.get(c.id) === filter);
+    return q ? inGroup.filter((c) => `${c.data.front}\n${c.data.back}\n${c.data.tags?.join(" ") ?? ""}`.toLowerCase().includes(q)) : inGroup;
+  }, [p.cards, query, filter, groups]);
   // A card just made isn't in the list until the live query catches up: show nothing meanwhile,
   // not the first card, or typing would go into the wrong one.
   const selected = selectedId ? (p.cards.find((c) => c.id === selectedId) ?? null) : (shown[0] ?? null);
@@ -476,6 +488,12 @@ function Browse(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; 
           <button className="btn btn-primary btn-sm" onClick={() => void add()} title="New card (N)">
             <Icon name="plus" /> New
           </button>
+        </div>
+        <div role="radiogroup" aria-label="Show cards" className="flex gap-1 px-2 pb-2 text-xs" data-due-filter>
+          {([["all", `All ${p.cards.length}`], ["due", `Due ${counts.due}`], ["later", `Coming up ${counts.later}`], ["new", `New ${counts.new}`]] as const).map(([f, label]) => (
+            <button key={f} type="button" role="radio" aria-checked={filter === f} onClick={() => setFilter(f)}
+              className={`rounded-full px-2 py-1 pointer-coarse:min-h-9 ${filter === f ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-600"}`}>{label}</button>
+          ))}
         </div>
         <CardList shown={shown} selectedId={selected?.id ?? null} onSelect={setSelectedId} states={p.states} now={now}
           empty={query ? "No cards match." : "No cards yet. Press N for a new one."} />

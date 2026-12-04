@@ -119,6 +119,16 @@ actor PDFStore {
         return doc
     }
 
+    /// Whether this iPad keeps the PDF (a course downloaded for offline study, FT-015).
+    static func hasLocalFile(_ id: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "_")).pdf").path)
+    }
+
+    /// Downloads the PDF into the app's folder, checked, unless it's already there.
+    func prefetch(_ id: String) async throws {
+        _ = try await localFile(id)
+    }
+
     private func localFile(_ id: String) async throws -> URL {
         let file = Self.folder.appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "_")).pdf")
         if FileManager.default.fileExists(atPath: file.path) { return file }

@@ -429,7 +429,7 @@ final class SyncEngine {
     }
 
     /// Decodes a snapshot reply (up to 16 MB) and applies it off the main actor; nil if it was cut off.
-    nonisolated static func applySnapshotReply(_ db: AppDatabase, _ data: Data, fresh: Bool) throws -> Int? {
+    nonisolated static func applySnapshotReply(_ db: AppDatabase, _ data: Data, fresh: Bool, kinds: [String]? = nil) throws -> Int? {
         workProbe?(Thread.isMainThread)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let changes = json["changes"] as? [[String: Any]],
@@ -437,7 +437,7 @@ final class SyncEngine {
               let after = (json["after"] as? NSNumber)?.int64Value,
               let done = json["done"] as? Bool else { return nil }
         let remote = changes.compactMap(Entity.init(wire:))
-        return try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: fresh, generation: json["generation"] as? String).count
+        return try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: fresh, kinds: kinds, generation: json["generation"] as? String).count
     }
 
     /// One snapshot reply, applied (AppDatabase.SnapshotProgress); true when there's more to do.
@@ -448,6 +448,7 @@ final class SyncEngine {
         var path = "/api/sync/snapshot?after=\(progress.after)"
         if let upto = progress.upto { path += "&upto=\(upto)" }
         if progress.fresh { path += "&fresh=1" }
+        if let kinds = progress.kinds { path += "&kinds=\(kinds.joined(separator: ","))" }
         let data: Data, code: Int
         do {
             (data, code) = try await transport.get(path, timeout: Self.snapshotTimeout)
@@ -466,7 +467,8 @@ final class SyncEngine {
         default: status = .error; return false
         }
         let fresh = progress.fresh
-        guard let applied = try await Task.detached(priority: .utility, operation: { try Self.applySnapshotReply(db, data, fresh: fresh) }).value else {
+        let kinds = progress.kinds
+        guard let applied = try await Task.detached(priority: .utility, operation: { try Self.applySnapshotReply(db, data, fresh: fresh, kinds: kinds) }).value else {
             // Cut off mid-reply: ask again from the same place.
             status = .offline
             return false

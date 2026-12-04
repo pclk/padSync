@@ -46,7 +46,7 @@ export interface InkHit {
 
 export interface NativeStore {
   /** The bridge's version: 3 added `list` by kind alone (no notebook) and `log`; 4, inboxList and
-   *  inboxRead; 5, savePdf. */
+   *  inboxRead; 5, savePdf; 6, pdfStatus and prefetchPdf. */
   version: number;
   get(id: string): Promise<Entity | undefined>;
   /** Without a notebook (version 3), every notebook's rows of `options.kind`. */
@@ -67,6 +67,10 @@ export interface NativeStore {
   /** Keeps a PDF in the app (version 5), for the native reader: sent in 4 MiB chunks, checked and
    *  moved into place at the end; a failure or abort discards what was sent. */
   savePdf(id: string, blob: Blob, signal?: AbortSignal): Promise<void>;
+  /** Which of these PDFs the app keeps (version 6). */
+  pdfStatus?(ids: string[]): Promise<string[]>;
+  /** Downloads a stored PDF into the app's folder, checked, if it isn't there yet (version 6). */
+  prefetchPdf?(id: string, signal?: AbortSignal): Promise<void>;
   /** Forgets shared PDFs once their import has started. */
   clearInbox(ids: string[]): Promise<void>;
   /** Calls back whenever the native store changes (local writes or sync). Returns an unsubscribe. */
@@ -132,6 +136,14 @@ export function nativeStore(win: unknown = typeof window === "undefined" ? undef
         await call({ op: "discardPdf", id }).catch(() => {});
         throw e;
       }
+    },
+    async pdfStatus(ids) {
+      return ids.length ? ((await call({ op: "pdfStatus", ids })) as string[]) : [];
+    },
+    async prefetchPdf(id, signal) {
+      signal?.throwIfAborted();
+      await call({ op: "prefetchPdf", id });
+      signal?.throwIfAborted();
     },
     async clearInbox(ids) {
       if (ids.length) await call({ op: "clearInbox", ids });

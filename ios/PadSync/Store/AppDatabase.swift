@@ -290,6 +290,12 @@ final class AppDatabase: Sendable {
     /// of page by page, kept in meta "snapshot" so a relaunch resumes where it stopped. A port of
     /// snapshotOnce in src/lib/sync.ts.
     struct SnapshotProgress: Sendable, Equatable {
+        /// What a fresh store takes before anything else (FT-042, PRIORITY_KINDS in src/lib/sync.ts):
+        /// its library and cards, so a deck can be studied in seconds while the ink still arrives.
+        static let priorityKinds = ["folder", "notebook", "card", "cardstate"]
+
+        /// The first pass, of these kinds only; then the whole snapshot from 0 to the same head.
+        var kinds: [String]?
         var after: Int64
         /// The room's head when the snapshot began; set by the first reply.
         var upto: Int64?
@@ -297,18 +303,23 @@ final class AppDatabase: Sendable {
         var fresh: Bool
 
         var json: JSONValue {
-            .object(["after": .int(after), "upto": upto.map(JSONValue.int) ?? .null, "fresh": .bool(fresh)])
+            var o: [String: JSONValue] = ["after": .int(after), "upto": upto.map(JSONValue.int) ?? .null, "fresh": .bool(fresh)]
+            if let kinds { o["kinds"] = .array(kinds.map(JSONValue.string)) }
+            return .object(o)
         }
 
-        init(after: Int64, upto: Int64?, fresh: Bool) {
+        init(after: Int64, upto: Int64?, fresh: Bool, kinds: [String]? = nil) {
             self.after = after
             self.upto = upto
             self.fresh = fresh
+            self.kinds = kinds
         }
 
         init?(json: JSONValue) {
             guard case .object(let o) = json, let after = o["after"]?.int else { return nil }
-            self.init(after: after, upto: o["upto"]?.int, fresh: o["fresh"]?.bool ?? false)
+            var kinds: [String]?
+            if case .array(let xs)? = o["kinds"] { kinds = xs.compactMap(\.string) }
+            self.init(after: after, upto: o["upto"]?.int, fresh: o["fresh"]?.bool ?? false, kinds: kinds)
         }
     }
 
@@ -320,7 +331,7 @@ final class AppDatabase: Sendable {
             // Only a store with no rows from the server can skip deleted ink: one that had them
             // must hear that they were deleted.
             let hasServerRows = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM entity WHERE dirty = 0)") ?? false
-            let progress = SnapshotProgress(after: 0, upto: nil, fresh: !hasServerRows)
+            let progress = SnapshotProgress(after: 0, upto: nil, fresh: !hasServerRows, kinds: hasServerRows ? nil : SnapshotProgress.priorityKinds)
             try Self.setMeta(db, "snapshot", progress.json)
             return progress
         }
@@ -340,7 +351,7 @@ final class AppDatabase: Sendable {
     /// at the snapshot's head.
     /// A reply from another room generation (restored mid-snapshot) starts it again from 0 instead.
     @discardableResult
-    func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool, generation: String? = nil) throws -> [Entity] {
+    func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool, kinds: [String]? = nil, generation: String? = nil) throws -> [Entity] {
         try writer.write { db in
             let known = try Self.meta(db, "generation")?.string
             if let generation, let known, generation != known {
@@ -351,12 +362,15 @@ final class AppDatabase: Sendable {
             }
             if let generation { try Self.setMeta(db, "generation", .string(generation)) }
             let applied = try putNewer(db, changes)
-            if done {
+            if done, kinds != nil {
+                // Cards and notebooks are here: now everything, to the same head (the cursor waits for it).
+                try Self.setMeta(db, "snapshot", SnapshotProgress(after: 0, upto: upto, fresh: fresh).json)
+            } else if done {
                 try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
                 let stored = try Self.meta(db, "cursor")?.int ?? 0
                 try Self.setMeta(db, "cursor", .int(max(stored, upto)))
             } else {
-                try Self.setMeta(db, "snapshot", SnapshotProgress(after: after, upto: upto, fresh: fresh).json)
+                try Self.setMeta(db, "snapshot", SnapshotProgress(after: after, upto: upto, fresh: fresh, kinds: kinds).json)
             }
             return applied
         }

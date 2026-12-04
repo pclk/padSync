@@ -493,7 +493,13 @@ async function putNewer(changes: Omit<Entity, "dirty">[], sent?: Map<string, str
 // a few gzipped replies of up to 16 MB instead of thousands of pull pages (SyncStore.snapshot in
 // worker/src/core.ts). Progress is kept in meta "snapshot", so a reload or a failed reply resumes
 // where it stopped. Local edits wait for it, then go with the first ordinary sync.
+/** What a fresh device takes before anything else (FT-042): its library and cards, so a deck can be
+ *  studied in seconds while years of ink still arrive. */
+export const PRIORITY_KINDS = ["folder", "notebook", "card", "cardstate"] as const;
+
 interface SnapshotProgress {
+  /** The first pass, of these kinds only; then the whole snapshot from 0 to the same head. */
+  kinds?: readonly string[];
   after: number;
   /** The room's head when the snapshot began; set by the first reply. */
   upto?: number;
@@ -509,7 +515,8 @@ async function snapshotProgress(): Promise<SnapshotProgress | null> {
   if ((await getMeta<number>("cursor")) !== undefined) return null;
   // Never synced. Only a device with no rows from the server can skip deleted ink: one that had
   // them (a reset cursor) must hear that they were deleted.
-  const progress: SnapshotProgress = { after: 0, fresh: (await db.entities.where("dirty").equals(0).count()) === 0 };
+  const fresh = (await db.entities.where("dirty").equals(0).count()) === 0;
+  const progress: SnapshotProgress = { after: 0, fresh, ...(fresh ? { kinds: PRIORITY_KINDS } : {}) };
   await setMeta("snapshot", progress);
   return progress;
 }
@@ -528,6 +535,7 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
   const query = new URLSearchParams({ after: String(progress.after) });
   if (progress.upto !== undefined) query.set("upto", String(progress.upto));
   if (progress.fresh) query.set("fresh", "1");
+  if (progress.kinds) query.set("kinds", progress.kinds.join(","));
   const began = debugNow();
   let res: Response;
   try {
@@ -570,11 +578,14 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
     }
     if (reply.generation) await db.meta.put({ key: "generation", value: reply.generation });
     applied = await putNewer(reply.changes);
-    if (reply.done) {
+    if (reply.done && progress.kinds) {
+      // Cards and notebooks are here: now everything, to the same head (the cursor waits for it).
+      await db.meta.put({ key: "snapshot", value: { after: 0, upto: reply.upto, fresh: progress.fresh } satisfies SnapshotProgress });
+    } else if (reply.done) {
       await db.meta.delete("snapshot");
       await db.meta.put({ key: "cursor", value: Math.max((await getMeta<number>("cursor")) ?? 0, reply.upto) });
     } else {
-      await db.meta.put({ key: "snapshot", value: { after: reply.after, upto: reply.upto, fresh: progress.fresh } satisfies SnapshotProgress });
+      await db.meta.put({ key: "snapshot", value: { after: reply.after, upto: reply.upto, fresh: progress.fresh, ...(progress.kinds ? { kinds: progress.kinds } : {}) } satisfies SnapshotProgress });
     }
   });
   if (restarted) { recordSyncDebug("trigger", "Room restored mid-snapshot: starting it again", {}); return true; }

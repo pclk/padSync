@@ -93,6 +93,9 @@ export const snapshotQuery = z.object({
   upto: z.number().int().nonnegative().optional(),
   /** The device had nothing from the server when it began: leave out deleted ink. */
   fresh: z.boolean().default(false),
+  /** Only rows of these kinds (FT-042: a fresh phone takes its notebooks and cards before any ink,
+   *  then the whole snapshot); the reply's positions are within those kinds. */
+  kinds: z.array(z.enum(["notebook", "section", "stroke", "textbox", "image", "presence", "folder", "card", "cardstate", "source", "study"])).min(1).max(11).optional(),
 });
 export type SnapshotQuery = z.infer<typeof snapshotQuery>;
 /** What other devices are sent after a push: every row in (from, to], so a device whose cursor is
@@ -382,12 +385,14 @@ export class SyncStore {
    * Rows are copied out as stored, without parsing their data. A reply stops after SNAPSHOT_BYTES
    * with `done: false`; `after` is where to ask next. Once done, the device's cursor is `upto`.
    */
-  snapshot({ after, upto, fresh }: SnapshotQuery): string {
+  snapshot({ after, upto, fresh, kinds }: SnapshotQuery): string {
     const top = Math.min(upto ?? this.head(), this.head());
     const parts: string[] = [];
     let last = after, bytes = 0, done = true;
-    // Deleted ink a fresh device never needs is skipped in SQLite, never read.
-    const skip = fresh ? ` and not (deleted = 1 and kind in (${[...DROPPED_WHEN_DELETED].map(k => `'${k}'`).join(", ")}))` : "";
+    // Deleted ink a fresh device never needs is skipped in SQLite, never read. Kinds are checked
+    // against the schema's list (snapshotQuery) before they get here.
+    const skip = (fresh ? ` and not (deleted = 1 and kind in (${[...DROPPED_WHEN_DELETED].map(k => `'${k}'`).join(", ")}))` : "")
+      + (kinds ? ` and kind in (${kinds.map(k => `'${k}'`).join(", ")})` : "");
     scan: for (;;) {
       const seqs = this.sql.exec<{ seq: number }>(
         `select seq from entities where seq > ? and seq <= ?${skip} order by seq limit ?`, last, top, FETCH_CHUNK,

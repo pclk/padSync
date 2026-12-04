@@ -18,6 +18,19 @@ struct StoreBridgeTests {
         return db
     }
 
+    /// FT-015: which PDFs the app keeps, for a course downloaded for offline study.
+    @Test func reportsWhichPdfsTheAppKeeps() throws {
+        let db = try seeded()
+        let kept = "ft015kept\(Int.random(in: 0..<1_000_000))", absent = "ft015absent\(Int.random(in: 0..<1_000_000))"
+        let file = try #require(PDFStore.fileURL(for: kept))
+        try Data("%PDF-1.4".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let (result, wrote) = try StoreBridge.handle(["op": "pdfStatus", "ids": [kept, absent]], db: db)
+        #expect(result as? [String] == [kept])
+        #expect(!wrote)
+        #expect(PDFStore.hasLocalFile(kept) && !PDFStore.hasLocalFile(absent))
+    }
+
     @Test func getsOneEntityInTheDexieShape() throws {
         let db = try seeded()
         let row = try #require(StoreBridge.handle(["op": "get", "id": "k1"], db: db).result as? [String: Any])

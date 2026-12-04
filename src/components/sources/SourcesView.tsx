@@ -31,6 +31,7 @@ import { ChatPanel } from "../chat/ChatPanel";
 import type { ContextHandle } from "../chat/ContextPicker";
 import { useLecternHost } from "@/lib/lectern";
 import { sourcesBundle } from "@/lib/source-files";
+import { CourseOffline } from "./CourseOffline";
 
 // A course's sources (docs/sources.md), laid out like a notebook: the files Update sources found in
 // the course's folder on the Mac on the left (their state, ticks to process), the one picked in the
@@ -195,6 +196,7 @@ export default function SourcesView() {
             <div className="space-y-3 border-b border-slate-100 p-3">
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
               {!!live.length && <Progress counts={counts} total={live.length} />}
+              <CourseOffline courseId={courseId} />
               {code && <CodeLine folder={folder} code={code} />}
             </div>
             {!!sources.length && (

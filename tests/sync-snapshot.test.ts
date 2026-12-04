@@ -50,7 +50,8 @@ describe("snapshots", () => {
       row("old", "0004", { kind: "notebook", notebookId: "old", parentId: "", deleted: 1 }),
     ]);
     expect(await drain()).toBeNull();
-    expect(snapshots).toEqual(["/api/sync/snapshot?after=0&fresh=1"]);
+    // Its notebooks and cards first (FT-042), then everything to the same head.
+    expect(snapshots).toEqual(["/api/sync/snapshot?after=0&fresh=1&kinds=folder%2Cnotebook%2Ccard%2Ccardstate", "/api/sync/snapshot?after=0&upto=4&fresh=1"]);
     expect((await db.entities.toArray()).map((e) => [e.id, e.dirty]).sort()).toEqual([["live", 0], ["nb", 0], ["old", 0]]);
     expect(await getMeta("cursor")).toBe(4);
     expect(await getMeta("snapshot")).toBeUndefined();
@@ -93,5 +94,43 @@ describe("snapshots", () => {
     expect(snapshots).toEqual([`/api/sync/snapshot?after=${afterPage}`]);
     expect(await getMeta("cursor")).toBe(total);
     expect(await db.entities.count()).toBe(total);
+  });
+});
+
+describe("cards first on a fresh device (FT-042)", () => {
+  const card = (id: string, hlc: string, notebookId = "deck") => row(id, hlc, { kind: "card", notebookId, parentId: "", data: { front: id, back: "b", createdAt: 1 } });
+  const state = (id: string, hlc: string, cardId: string) => row(id, hlc, { kind: "cardstate", notebookId: "deck", parentId: cardId, data: { due: 1, reps: 1 } });
+
+  it("has the deck after the first reply, before any ink, and ends with every row once", async () => {
+    // A long ink history first, the deck last (as a Mac that's had years of notes before making cards).
+    const ink = Array.from({ length: 300 }, (_, i) => row(`ink${i}`, String(i + 1).padStart(6, "0"), { data: { pts: Array(200).fill(1) } }));
+    await pushFromMac([row("nb", "000000", { kind: "notebook", notebookId: "nb", parentId: "", data: { title: "Maths" } }), ...ink]);
+    await pushFromMac([row("deck", "000400", { kind: "notebook", notebookId: "deck", parentId: "", data: { title: "Deck" } }), card("due", "000401"), card("later", "000402"), state("st-due", "000403", "due")]);
+    expect(await snapshotOnce()).toBe(true);
+    const kinds = new Set((await db.entities.toArray()).map((e) => e.kind));
+    expect([...kinds].sort()).toEqual(["card", "cardstate", "notebook"]);
+    expect((await db.entities.where("kind").equals("card").count())).toBe(2);
+    expect(await getMeta("cursor")).toBeUndefined(); // not caught up yet
+    expect(await drain()).toBeNull();
+    expect(await db.entities.count()).toBe(1 + 300 + 4);
+    expect(await getMeta("cursor")).toBe(305);
+  });
+
+  it("a card changed between the two passes ends up at its newest", async () => {
+    await pushFromMac([card("c", "000001"), row("ink", "000002")]);
+    expect(await snapshotOnce()).toBe(true);
+    await pushFromMac([card("c", "000003")]);
+    expect(await drain()).toBeNull();
+    await syncOnce();
+    expect((await db.entities.get("c"))?.hlc).toBe(stamp("000003"));
+  });
+
+  it("asks the room for the deck's kinds only", async () => {
+    await pushFromMac([card("c", "000001"), row("ink", "000002")]);
+    const reply = (await api.call("GET", "/api/sync/snapshot?after=0&kinds=card,cardstate")).body as unknown as { changes: Entity[]; done: boolean };
+    expect(reply.changes.map((c) => c.id)).toEqual(["c"]);
+    expect(reply.done).toBe(true);
+    const bad = await api.fetch("/api/sync/snapshot?after=0&kinds=card,evil'--", { method: "GET", as: "session" });
+    expect(bad.status).toBe(400);
   });
 });

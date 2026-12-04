@@ -74,7 +74,7 @@ describe("the room keeps earlier versions", () => {
     const tx = <T>(fn: () => T) => fn();
     ensureRoomSchema(sql, tx, MIGRATIONS.filter((m) => m.version <= 5), T0);
     sql.exec("insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted, seq) values ('a', 'stroke', 'nb', 's1', '{}', ?, 0, 1)", hlc(T0));
-    expect(ensureRoomSchema(sql, tx, MIGRATIONS, T0)).toEqual({ from: 5, to: 6, applied: 1 });
+    expect(ensureRoomSchema(sql, tx, MIGRATIONS.filter((m) => m.version <= 6), T0)).toEqual({ from: 5, to: 6, applied: 1 });
     expect(sql.exec<{ n: number }>("select count(*) as n from entities").toArray()[0].n).toBe(1);
     expect(sql.exec<{ n: number }>("select count(*) as n from entity_revisions").toArray()[0].n).toBe(0);
   });

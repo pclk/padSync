@@ -167,19 +167,29 @@ struct SyncEngineTests {
 
     @Test func aStoreThatNeverSyncedCatchesUpFromASnapshot() async throws {
         let db = try AppDatabase.inMemory()
+        let kinds = AppDatabase.SnapshotProgress.priorityKinds
+        let card: [String: Any] = ["id": "c", "kind": "card", "notebookId": "deck", "parentId": "", "data": ["front": "Q"], "hlc": "0003", "deleted": 0]
         let transport = SnapshotStub([
+            // FT-042: the deck first, alone…
+            ["upto": 5, "after": 5, "done": true, "changes": [card]],
+            // …then everything to the same head (the card again, ignored).
             ["upto": 5, "after": 3, "done": false, "changes": [Self.wire("a", "0001")]],
-            ["upto": 5, "after": 5, "done": true, "changes": [Self.wire("b", "0002")]],
+            ["upto": 5, "after": 5, "done": true, "changes": [Self.wire("b", "0002"), card]],
         ])
         let engine = SyncEngine(db: db, transport: transport)
+        #expect(try await engine.snapshotOnce() == true)
+        // The card is here, no ink yet, and the cursor waits for the whole snapshot.
+        #expect(try await db.writer.read { try String.fetchAll($0, sql: "SELECT id FROM entity") } == ["c"])
+        #expect(try db.snapshotProgress() == .init(after: 0, upto: 5, fresh: true))
+        #expect(try db.cursor() == 0)
         #expect(try await engine.snapshotOnce() == true)
         #expect(try db.snapshotProgress() == .init(after: 3, upto: 5, fresh: true))
         #expect(try await engine.snapshotOnce() == true)
         #expect(try await engine.snapshotOnce() == nil)
-        #expect(transport.paths == ["/api/sync/snapshot?after=0&fresh=1", "/api/sync/snapshot?after=3&upto=5&fresh=1"])
+        #expect(transport.paths == ["/api/sync/snapshot?after=0&fresh=1&kinds=\(kinds.joined(separator: ","))", "/api/sync/snapshot?after=0&upto=5&fresh=1", "/api/sync/snapshot?after=3&upto=5&fresh=1"])
         #expect(try db.cursor() == 5)
         let ids = try await db.writer.read { try String.fetchAll($0, sql: "SELECT id FROM entity ORDER BY id") }
-        #expect(ids == ["a", "b"])
+        #expect(ids == ["a", "b", "c"])
     }
 
     @Test func aStoreHoldingServerRowsKeepsDeletedInk() throws {
