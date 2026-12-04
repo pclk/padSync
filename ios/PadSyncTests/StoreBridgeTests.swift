@@ -91,3 +91,25 @@ struct StoreBridgeTests {
         #expect(try StoreBridge.handle(["op": "put", "entities": []], db: db).wrote == false)
     }
 }
+
+/// The handler's `Inbox.waiting` registration lives exactly as long as the handler (PS-016).
+@MainActor
+struct StoreBridgeHandlerTests {
+    @Test func inboxRegistrationsGoWithTheirHandler() throws {
+        let center = NotificationCenter()
+        let db = try AppDatabase.inMemory()
+        var calls: [String: Int] = [:]
+        var released: [StoreBridgeHandler]? = (0..<5).map { _ in
+            StoreBridgeHandler(db: db, onWrite: {}, notificationCenter: center, onInbox: { calls["released", default: 0] += 1 })
+        }
+        weak var first = released?.first
+        released = nil
+        #expect(first == nil)
+        let torn = StoreBridgeHandler(db: db, onWrite: {}, notificationCenter: center, onInbox: { calls["torn", default: 0] += 1 })
+        torn.teardown()
+        let live = StoreBridgeHandler(db: db, onWrite: {}, notificationCenter: center, onInbox: { calls["live", default: 0] += 1 })
+        center.post(name: Inbox.waiting, object: nil)
+        #expect(calls == ["live": 1])
+        withExtendedLifetime((torn, live)) {}
+    }
+}

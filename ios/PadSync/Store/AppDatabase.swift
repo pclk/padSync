@@ -106,6 +106,11 @@ final class AppDatabase: Sendable {
         m.registerMigration("v4") { db in
             try db.create(index: "entity_kind", on: "entity", columns: ["kind"])
         }
+        // A section's newest stroke stamp, erased strokes included, in one seek
+        // (HandwritingIndex.stale on every foreground).
+        m.registerMigration("v5") { db in
+            try db.create(index: "entity_parent_kind_hlc", on: "entity", columns: ["parentId", "kind", "hlc"])
+        }
         return m
     }
 

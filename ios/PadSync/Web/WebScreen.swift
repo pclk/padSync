@@ -30,6 +30,7 @@ struct WebScreen: UIViewRepresentable {
         scripts.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let store = StoreBridgeHandler(db: database, onWrite: onStoreWrite)
         scripts.addScriptMessageHandler(store, contentWorld: .page, name: StoreBridge.handlerName)
+        context.coordinator.store = store
 
         let web = WKWebView(frame: .zero, configuration: config)
         store.web = web
@@ -43,6 +44,15 @@ struct WebScreen: UIViewRepresentable {
         let container = WebContainer(web: web)
         context.coordinator.container = container
         return container
+    }
+
+    /// The content controller holds the store handler until it's removed: release it and its
+    /// observers with the screen.
+    static func dismantleUIView(_ container: WebContainer, coordinator: Coordinator) {
+        coordinator.store?.teardown()
+        coordinator.store = nil
+        container.web.configuration.userContentController.removeScriptMessageHandler(forName: StoreBridge.handlerName, contentWorld: .page)
+        container.web.configuration.userContentController.removeScriptMessageHandler(forName: "padsync")
     }
 
     func updateUIView(_ container: WebContainer, context: Context) {
@@ -79,6 +89,7 @@ struct WebScreen: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let onOpenNotebook: (String) -> Void
         weak var container: WebContainer?
+        var store: StoreBridgeHandler?
         var loadedRoute: UUID?
         private weak var web: WKWebView?
         private var urlObservation: NSKeyValueObservation?

@@ -8,8 +8,8 @@ import Vision
 /// poorly, so the picture stays the source of truth.
 enum HandwritingReader {
     /// Lines of text in the ink, top to bottom, left to right.
-    static func read(_ drawing: PKDrawing) async -> [String] {
-        guard let image = await image(of: drawing) else { return [] }
+    nonisolated static func read(_ drawing: PKDrawing) async -> [String] {
+        guard let image = image(of: drawing) else { return [] }
         var request = RecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
@@ -24,27 +24,41 @@ enum HandwritingReader {
             .filter { !$0.isEmpty }
     }
 
-    /// Dark ink on white at 2×, light mode so dark-mode ink colours don't invert. Large pages are
-    /// capped so a long section stays a few megapixels.
-    @MainActor
-    static func image(of drawing: PKDrawing) -> CGImage? {
+    /// The most an OCR image is scaled up from page points: Vision reads handwriting reliably here.
+    static let maxOCRScale: CGFloat = 1.5
+    /// The most pixels an OCR image holds (3 MB as 8-bit grey), however long the section.
+    static let maxOCRPixels: CGFloat = 3_000_000
+
+    /// The scale an area of ink is read at: `maxScale`, or less so it fits `maxPixels`.
+    static func ocrScale(for bounds: CGRect, maxScale: CGFloat = maxOCRScale, maxPixels: CGFloat = maxOCRPixels) -> CGFloat {
+        let area = bounds.width * bounds.height
+        guard area > 0 else { return maxScale }
+        return min(maxScale, sqrt(maxPixels / area))
+    }
+
+    /// Dark ink on white as an 8-bit grey image, in light mode so dark-mode ink colours don't
+    /// invert, within `maxOCRPixels`. Runs off the main actor: PencilKit renders a drawing on any
+    /// thread, and the trait collection is per thread. The colour rendering is let go before the
+    /// grey one is returned, so only one page-sized colour bitmap ever exists.
+    nonisolated static func image(of drawing: PKDrawing) -> CGImage? {
         let bounds = drawing.bounds.insetBy(dx: -12, dy: -12)
         guard !drawing.strokes.isEmpty, bounds.width > 0, bounds.height > 0 else { return nil }
-        let scale = min(2, sqrt(8_000_000 / (bounds.width * bounds.height)))
-        var ink: UIImage?
-        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-            ink = drawing.image(from: bounds, scale: scale)
+        let scale = ocrScale(for: bounds)
+        let width = Int((bounds.width * scale).rounded(.down)), height = Int((bounds.height * scale).rounded(.down))
+        guard width > 0, height > 0 else { return nil }
+        return autoreleasepool { () -> CGImage? in
+            var ink: CGImage?
+            UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+                ink = drawing.image(from: bounds, scale: scale).cgImage
+            }
+            guard let ink, let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                                   space: CGColorSpaceCreateDeviceGray(),
+                                                   bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+            context.setFillColor(gray: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            context.draw(ink, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return context.makeImage()
         }
-        guard let ink else { return nil }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        return UIGraphicsImageRenderer(size: size, format: format).image { c in
-            UIColor.white.setFill()
-            c.fill(CGRect(origin: .zero, size: size))
-            ink.draw(in: CGRect(origin: .zero, size: size))
-        }.cgImage
     }
 
     /// A section's live ink, rebuilt from the store.
@@ -80,18 +94,25 @@ final class HandwritingIndex {
     func update() {
         guard !running else { again = true; return }
         running = true
-        Task { [weak self] in
-            await self?.pass()
+        let database = database
+        Task(priority: .utility) { [weak self] in
+            await Self.pass(database)
+            self?.finished()
         }
     }
 
-    private func pass() async {
-        defer {
-            running = false
-            if again { again = false; update() }
-        }
+    private func finished() {
+        running = false
+        if again { again = false; update() }
+    }
+
+    /// One pass, off the main actor at utility priority: words of deleted pages are dropped, then
+    /// each changed section is drawn, read and stored, yielding between sections.
+    nonisolated static func pass(_ database: AppDatabase) async {
+        try? await database.writer.write { try pruneDeleted($0) }
         guard let stale = try? await database.writer.read({ try Self.stale($0) }) else { return }
         for (sectionId, notebookId, stamp) in stale {
+            await Task.yield()
             guard let drawing = try? await database.writer.read({ try HandwritingReader.drawing($0, sectionId: sectionId) }) else { continue }
             let text = await HandwritingReader.read(drawing).joined(separator: "\n")
             try? await database.writer.write { db in
@@ -101,7 +122,19 @@ final class HandwritingIndex {
         }
     }
 
+    /// Forgets the words of sections that were deleted or are gone. A restored section has no
+    /// stamp then, so `stale` reads it again.
+    nonisolated static func pruneDeleted(_ db: Database) throws {
+        try db.execute(sql: """
+            DELETE FROM inkText WHERE NOT EXISTS (
+                SELECT 1 FROM entity s WHERE s.id = inkText.sectionId AND s.kind = 'section' AND s.deleted = 0
+            )
+            """)
+    }
+
     /// Live sections whose ink changed since they were read: (section, notebook, newest stroke stamp).
+    /// Erased strokes count (erasing restamps the row), and the newest stamp is one seek in the
+    /// covering index `entity_parent_kind_hlc` per section.
     nonisolated static func stale(_ db: Database) throws -> [(String, String, String)] {
         try Row.fetchAll(db, sql: """
             SELECT * FROM (
@@ -113,19 +146,23 @@ final class HandwritingIndex {
             """).map { ($0["id"], $0["notebookId"], $0["newest"]) }
     }
 
-    /// Notebooks whose ink contains `query` (any case), with the line it was found on.
+    /// Notebooks whose ink contains `query` (any case), with the line it was found on. Only pages
+    /// the notebook shows count: live sections of live notebooks, outside the orphan tray.
     nonisolated static func search(_ db: Database, query: String) throws -> [(notebookId: String, sectionId: String, line: String)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
         let rows = try Row.fetchAll(db, sql: """
             SELECT t.notebookId, t.sectionId, t.text FROM inkText t
             JOIN entity n ON n.id = t.notebookId AND n.kind = 'notebook' AND n.deleted = 0
+            JOIN entity s ON s.id = t.sectionId AND s.kind = 'section' AND s.deleted = 0
             WHERE instr(lower(t.text), lower(?)) > 0
             """, arguments: [term])
         var seen = Set<String>()
-        return rows.compactMap { row in
+        return try rows.compactMap { row in
             let notebookId: String = row["notebookId"]
-            guard seen.insert(notebookId).inserted else { return nil }
+            guard !seen.contains(notebookId) else { return nil }
+            guard try Entity.filter(key: row["sectionId"] as String).fetchOne(db)?.isOrphaned != true else { return nil }
+            seen.insert(notebookId)
             let text: String = row["text"]
             let line = text.split(separator: "\n").first { $0.localizedCaseInsensitiveContains(term) }.map(String.init) ?? ""
             return (notebookId, row["sectionId"], line)

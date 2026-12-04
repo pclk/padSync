@@ -17,13 +17,13 @@ struct NotebookScreen: View {
     var onOpenNotebook: (String) -> Void = { _ in }
     /// The notebook turned out deleted (here or on another device): the widget's list is stale.
     var onDeleted: () -> Void = {}
-    @State private var summary: AppDatabase.NotebookSummary?
+    @State private var meta: AppDatabase.NotebookMeta?
     @State private var editor: EditorBox?
 
     var body: some View {
         ZStack {
             Color(red: 0xf1 / 255, green: 0xf5 / 255, blue: 0xf9 / 255).ignoresSafeArea()
-            if summary?.deleted == true {
+            if meta?.deleted == true {
                 VStack(spacing: 16) {
                     Image(systemName: "trash").font(.largeTitle).foregroundStyle(.secondary)
                     Text("This notebook was deleted").font(.headline)
@@ -50,11 +50,12 @@ struct NotebookScreen: View {
             if let old = editor, old.controller.context.notebookId != notebookId {
                 old.controller.stop()
                 editor = nil
-                summary = nil
+                meta = nil
             }
             do {
-                for try await next in database.observeNotebook(id: notebookId) {
-                    summary = next
+                // The notebook's row alone: drawing and paging re-read one row and emit nothing.
+                for try await next in database.observeNotebookMeta(id: notebookId) {
+                    meta = next
                     if next.deleted {
                         // Deleted elsewhere while open (or a stale widget link): stop writing into it.
                         editor?.controller.stop()

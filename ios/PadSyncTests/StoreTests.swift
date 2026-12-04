@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import padSync
 
@@ -216,5 +217,52 @@ final class SnapshotStub: SyncTransport, @unchecked Sendable {
         guard path.hasPrefix("/api/sync/snapshot"), !replies.isEmpty else { return (Data(), 404) }
         paths.append(path)
         return (try JSONSerialization.data(withJSONObject: replies.removeFirst()), 200)
+    }
+}
+
+/// Collects the SQL a database runs.
+final class SQLLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [String] = []
+    func append(_ sql: String) { lock.withLock { lines.append(sql) } }
+    func reset() { lock.withLock { lines.removeAll() } }
+    var all: [String] { lock.withLock { lines } }
+}
+
+/// PS-088: the editor's notebook observation reads the notebook's row only.
+struct NotebookMetaTests {
+    func row(_ id: String, _ kind: Entity.Kind, parent: String = "", data: [String: JSONValue] = [:], hlc: String, deleted: Bool = false) -> Entity {
+        Entity(id: id, kind: kind, notebookId: "nb", parentId: parent, data: .object(data), hlc: hlc, deleted: deleted, dirty: false)
+    }
+
+    @Test func inkDoesNotWakeTheEditorsNotebookObservation() async throws {
+        let log = SQLLog()
+        var config = Configuration()
+        config.prepareDatabase { db in db.trace { log.append("\($0)") } }
+        let db = try AppDatabase(DatabaseQueue(configuration: config))
+        func sync(_ rows: [Entity], _ cursor: Int64) throws {
+            _ = try db.applySync(sent: .init(since: 0, entities: [], events: []), changes: rows, cursor: cursor)
+        }
+        try sync([row("nb", .notebook, data: ["title": .string("Maths")], hlc: "1000000000001-0000-mac"),
+                  row("s1", .section, hlc: "1000000000001-0001-mac")], 1)
+        var values = db.observeNotebookMeta(id: "nb").makeAsyncIterator()
+        let first = try await values.next()
+        #expect(first?.title == "Maths")
+        #expect(first?.deleted == false)
+        log.reset()
+        for i in 0..<20 {
+            try sync([row("k\(i)", .stroke, parent: "s1", hlc: String(format: "1000000000002-%04d-mac", i))], Int64(2 + i))
+        }
+        try sync([row("nb", .notebook, data: ["title": .string("Algebra"), "reading": .string("book")], hlc: "1000000000003-0000-mac")], 30)
+        // The next value is the rename: the strokes emitted nothing.
+        let renamed = try await values.next()
+        #expect(renamed?.title == "Algebra")
+        #expect(renamed?.notebook?.data["reading"] == .string("book"))
+        // None of the old summary's section or stroke-count queries ran.
+        #expect(!log.all.contains { $0.contains("GROUP BY parentId") || $0.contains("kind = 'section' AND deleted = 0") })
+        try sync([row("nb", .notebook, data: ["title": .string("Algebra")], hlc: "1000000000004-0000-mac", deleted: true)], 31)
+        let deleted = try await values.next()
+        #expect(deleted?.deleted == true)
+        #expect(deleted?.notebook == nil)
     }
 }

@@ -44,6 +44,31 @@ extension AppDatabase {
             .values(in: writer)
     }
 
+    /// What the open editor needs of its notebook: whether it's here, deleted, its title and reading.
+    struct NotebookMeta: Sendable, Equatable {
+        /// The live notebook; nil while it hasn't synced here, or once it was deleted (`deleted`).
+        var notebook: Entity?
+        /// The notebook's row is here but deleted (on this or another device), not merely missing.
+        var deleted: Bool
+        var title: String { notebook?.data["title"]?.string ?? "Untitled notebook" }
+    }
+
+    /// The notebook's own row only, by primary key: no sections or strokes are read.
+    static func notebookMeta(_ db: Database, id: String) throws -> NotebookMeta {
+        let row = try Entity.filter(key: id).fetchOne(db)
+        return NotebookMeta(notebook: row?.deleted == false ? row : nil, deleted: row?.deleted == true)
+    }
+
+    /// Emits when the notebook's row changes (a rename, reading mode, a deletion), and not when its
+    /// pages or ink do: a write to another row re-reads this one row by key at most, and an
+    /// unchanged result is dropped.
+    func observeNotebookMeta(id: String) -> AsyncValueObservation<NotebookMeta> {
+        ValueObservation
+            .tracking { db in try Self.notebookMeta(db, id: id) }
+            .removeDuplicates()
+            .values(in: writer)
+    }
+
     /// The live notebook edited most recently on any device: the newest clock stamp among its rows,
     /// presence and card reviews aside (lastEditedTimes in src/lib/store.ts, the library's "Recently edited").
     static func latestNotebookId(_ db: Database) throws -> String? {

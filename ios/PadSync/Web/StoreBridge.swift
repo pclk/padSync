@@ -200,18 +200,41 @@ final class StoreBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
     weak var web: WKWebView?
     private var observer: AnyDatabaseCancellable?
     private var pendingNotify = false
+    private let notificationCenter: NotificationCenter
+    /// The `Inbox.waiting` registration; removed by `teardown()` or, at the latest, `deinit`, so a
+    /// recreated web screen never leaves the old handler's block behind in the notification center.
+    nonisolated(unsafe) private var inboxToken: NSObjectProtocol?
 
-    init(db: AppDatabase, onWrite: @escaping () -> Void) {
+    /// `onInbox` runs on each `Inbox.waiting` while registered (tests count it).
+    init(db: AppDatabase, onWrite: @escaping () -> Void, notificationCenter: NotificationCenter = .default,
+         onInbox: (@MainActor () -> Void)? = nil) {
         self.db = db
         self.onWrite = onWrite
+        self.notificationCenter = notificationCenter
         super.init()
-        NotificationCenter.default.addObserver(forName: Inbox.waiting, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.web?.evaluateJavaScript(StoreBridge.inboxScript) }
+        inboxToken = notificationCenter.addObserver(forName: Inbox.waiting, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                onInbox?()
+                _ = self?.web?.evaluateJavaScript(StoreBridge.inboxScript)
+            }
         }
         observer = DatabaseRegionObservation(tracking: Table(Entity.databaseTableName))
             .start(in: db.writer, onError: { _ in }, onChange: { [weak self] _ in
                 Task { @MainActor in self?.storeChanged() }
             })
+    }
+
+    /// Stops telling the web view anything: the web screen is going away (WebScreen.dismantleUIView).
+    func teardown() {
+        if let inboxToken { notificationCenter.removeObserver(inboxToken) }
+        inboxToken = nil
+        observer?.cancel()
+        observer = nil
+        web = nil
+    }
+
+    deinit {
+        if let inboxToken { notificationCenter.removeObserver(inboxToken) }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
