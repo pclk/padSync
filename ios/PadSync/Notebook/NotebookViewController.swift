@@ -253,12 +253,13 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private func observeSections() {
         let id = context.notebookId, writer = context.database.writer
         observation = Task { [weak self] in
+            // The same pages the library's summary counts: orphaned ones stay in their tray.
             let values = ValueObservation.tracking { db in
-                try Entity.filter(sql: "notebookId = ? AND kind = 'section' AND deleted = 0", arguments: [id]).fetchAll(db)
+                try AppDatabase.liveSections(db, notebookId: id)
             }.removeDuplicates().values(in: writer)
             do {
                 for try await rows in values {
-                    self?.update(sections: rows.sorted { ($0.data["order"]?.double ?? 0) < ($1.data["order"]?.double ?? 0) })
+                    self?.update(sections: rows)
                 }
             } catch {}
         }

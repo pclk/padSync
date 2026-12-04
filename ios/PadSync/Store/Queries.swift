@@ -4,27 +4,36 @@ import GRDB
 /// Read-side queries over the store. Each returns live rows only (deleted = 0).
 extension AppDatabase {
     struct NotebookSummary: Sendable, Equatable {
+        /// The live notebook; nil while it hasn't synced here, or once it was deleted (`deleted`).
         var notebook: Entity?
         var sections: [Entity]
         /// Live strokes per section id.
         var strokeCounts: [String: Int]
+        /// The notebook's row is here but deleted (on this or another device), not merely missing.
+        var deleted: Bool = false
         var title: String { notebook?.data["title"]?.string ?? "Untitled notebook" }
     }
 
     static func notebookSummary(_ db: Database, id: String) throws -> NotebookSummary {
         let notebook = try Entity.filter(key: id).fetchOne(db)
-        let sections = try Entity
-            .filter(sql: "notebookId = ? AND kind = 'section' AND deleted = 0", arguments: [id])
-            .fetchAll(db)
-            // A section emptied by removing its source waits in the course's orphan tray (src/lib/sources.ts).
-            .filter { $0.data["orphaned"] == nil || $0.data["orphaned"] == .null }
-            .sorted { ($0.data["order"]?.double ?? 0) < ($1.data["order"]?.double ?? 0) }
+        let sections = try liveSections(db, notebookId: id)
         let rows = try Row.fetchAll(db, sql: """
             SELECT parentId, count(*) AS n FROM entity
             WHERE notebookId = ? AND kind = 'stroke' AND deleted = 0 GROUP BY parentId
             """, arguments: [id])
         let counts = Dictionary(uniqueKeysWithValues: rows.map { ($0["parentId"] as String, $0["n"] as Int) })
-        return NotebookSummary(notebook: notebook?.deleted == false ? notebook : nil, sections: sections, strokeCounts: counts)
+        return NotebookSummary(notebook: notebook?.deleted == false ? notebook : nil, sections: sections, strokeCounts: counts,
+                               deleted: notebook?.deleted == true)
+    }
+
+    /// A notebook's sections as the editor, Contents and Ask AI show them: live, not in the orphan
+    /// tray, in page order. Every native reader of a notebook's pages goes through this.
+    static func liveSections(_ db: Database, notebookId: String) throws -> [Entity] {
+        try Entity
+            .filter(sql: "notebookId = ? AND kind = 'section' AND deleted = 0", arguments: [notebookId])
+            .fetchAll(db)
+            .filter { !$0.isOrphaned }
+            .sorted { ($0.data["order"]?.double ?? 0) < ($1.data["order"]?.double ?? 0) }
     }
 
     /// Emits a fresh summary whenever the notebook's rows change (local edits or a sync).
@@ -64,6 +73,19 @@ extension AppDatabase {
             let stamp: String = row["newest"] ?? ""
             let ms = HLC.decode(stamp)?.0 ?? data["createdAt"]?.int ?? 0
             return (row["id"], data["title"]?.string ?? "Untitled notebook", Date(timeIntervalSince1970: Double(ms) / 1000))
+        }
+    }
+}
+
+extension Entity {
+    /// A section emptied by removing its source waits in the course's orphan tray
+    /// (src/lib/sources.ts, src/lib/pipeline.ts). Truthy as in JavaScript: a cleared mark is null,
+    /// missing, false, 0 or "".
+    var isOrphaned: Bool {
+        switch data["orphaned"] {
+        case nil, .null?, .bool(false)?, .int(0)?, .string("")?: false
+        case .double(let d)?: d != 0 && !d.isNaN
+        default: true
         }
     }
 }

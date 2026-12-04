@@ -49,7 +49,7 @@ struct WebScreen: UIViewRepresentable {
         context.coordinator.setCovered(covered)
         if let route, route.id != context.coordinator.loadedRoute, let url = URL(string: route.path, relativeTo: Server.baseURL) {
             context.coordinator.loadedRoute = route.id
-            container.web.load(URLRequest(url: url))
+            if route.needsLoad(from: container.web.url) { container.web.load(URLRequest(url: url)) }
         }
     }
 

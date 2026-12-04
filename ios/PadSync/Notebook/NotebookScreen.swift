@@ -15,14 +15,25 @@ struct NotebookScreen: View {
     var onCards: () -> Void = {}
     /// Another notebook, from Contents.
     var onOpenNotebook: (String) -> Void = { _ in }
+    /// The notebook turned out deleted (here or on another device): the widget's list is stale.
+    var onDeleted: () -> Void = {}
     @State private var summary: AppDatabase.NotebookSummary?
     @State private var editor: EditorBox?
 
     var body: some View {
         ZStack {
             Color(red: 0xf1 / 255, green: 0xf5 / 255, blue: 0xf9 / 255).ignoresSafeArea()
-            if let editor {
+            if summary?.deleted == true {
+                VStack(spacing: 16) {
+                    Image(systemName: "trash").font(.largeTitle).foregroundStyle(.secondary)
+                    Text("This notebook was deleted").font(.headline)
+                    Text("It was removed on this or another device.").foregroundStyle(.secondary)
+                    Button("Back to the library", action: onClose)
+                }
+            } else if let editor {
+                // One controller per notebook: a new id mounts a new one.
                 NotebookCanvas(controller: editor.controller)
+                    .id(editor.controller.context.notebookId)
                     .ignoresSafeArea()
             } else {
                 VStack(spacing: 16) {
@@ -34,10 +45,23 @@ struct NotebookScreen: View {
         }
         .statusBarHidden(!readOnly)
         .persistentSystemOverlays(readOnly ? .automatic : .hidden)
-        .task {
+        .task(id: notebookId) {
+            // Never keep another notebook's editor: its writes and callbacks belong to that notebook.
+            if let old = editor, old.controller.context.notebookId != notebookId {
+                old.controller.stop()
+                editor = nil
+                summary = nil
+            }
             do {
                 for try await next in database.observeNotebook(id: notebookId) {
                     summary = next
+                    if next.deleted {
+                        // Deleted elsewhere while open (or a stale widget link): stop writing into it.
+                        editor?.controller.stop()
+                        editor = nil
+                        onDeleted()
+                        continue
+                    }
                     if editor == nil, next.notebook != nil {
                         let box = EditorBox(notebookId: notebookId, database: database, sync: sync, readOnly: readOnly)
                         box.controller.onClose = onClose

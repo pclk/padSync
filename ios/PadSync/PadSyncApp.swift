@@ -111,10 +111,20 @@ final class AppModel {
     /// How long the app must have been away before coming back reopens the latest notebook.
     static let reopenAfter: TimeInterval = 10 * 60
 
-    /// A notebook chosen by a link (the widget's).
+    /// A notebook chosen by a link (the widget's) or from another notebook's Recents. The one
+    /// already open stays as it is.
     func open(notebook id: String) {
         routedAt = .now
+        guard openNotebook?.id != id else { return }
         openNotebook = NotebookRoute(id: id)
+    }
+
+    /// Back to the library from a notebook: the web screen shows `/`, whatever page (Cards, say)
+    /// it was on underneath; already on `/`, it is left as it was (its scroll and search).
+    func openLibrary() {
+        routedAt = .now
+        openNotebook = nil
+        webRoute = WebRoute(path: "/", reloadIfCurrent: false)
     }
 
     /// Reopens the notebook last open on this iPad, at the place it was left (its saved position).
@@ -237,10 +247,18 @@ final class CookieWatcher: NSObject, WKHTTPCookieStoreObserver {
     }
 }
 
-/// A page of the web app to load; a new id loads it again even if the path is the same.
+/// A page of the web app to load; a new id loads it again even if the path is the same, unless
+/// `reloadIfCurrent` is false and the web view is already there.
 struct WebRoute: Identifiable, Hashable {
     let id = UUID()
     let path: String
+    var reloadIfCurrent = true
+
+    /// Whether the web view, showing `current`, must load this route.
+    func needsLoad(from current: URL?) -> Bool {
+        guard !reloadIfCurrent, let current, let target = URL(string: path, relativeTo: Server.baseURL) else { return true }
+        return current.host != target.host || current.path != target.path || (current.query ?? "") != (target.query ?? "")
+    }
 }
 
 /// A tapped notification opens the page it names (a cards reminder: /cards).
@@ -273,9 +291,12 @@ struct RootView: View {
             .ignoresSafeArea()
             .fullScreenCover(item: $model.openNotebook) { route in
                 NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync, readOnly: model.isPhone,
-                               onClose: { model.openNotebook = nil },
+                               onClose: { model.openLibrary() },
                                onCards: { model.openWeb("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") },
-                               onOpenNotebook: { model.openNotebook = NotebookRoute(id: $0) })
+                               onOpenNotebook: { model.open(notebook: $0) },
+                               onDeleted: { model.publishRecent() })
+                    // A fresh screen (state, editor, callbacks) for each notebook.
+                    .id(route.id)
             }
             // The widget's padsync://notebook/<id> links.
             .onOpenURL { url in
