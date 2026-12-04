@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cardChecks, cardRow, saveCards } from "@/lib/cards";
 import { startConceptCards } from "@/lib/concept-cards";
 import type { CardData, CardEntity } from "@/lib/types";
-import { CardText, ClozeText } from "./CardFace";
+import { CardText, ClozeText, MistakeWork } from "./CardFace";
 import { promptSnippet, RemoteStatus, useCardDisplay } from "./CardRemote";
 
 // The approval queue (docs/cards.md), after Anki Card Studio's Review: generated cards wait here as
@@ -18,7 +18,9 @@ export type View = "pending" | "requests" | "recheck" | "warnings" | "approved" 
 const VIEWS: Record<View, string> = { pending: "To review", requests: "Change requests", recheck: "Re-check", warnings: "With warnings", approved: "Approved", excluded: "Excluded" };
 const status = (c: CardEntity) => c.data.status ?? "approved";
 export const inView = (c: CardEntity, v: View) =>
-  v === "pending" ? status(c) === "pending" && !c.data.feedback
+  // A card the AI is still drafting from a mistake (FT-018) has nothing to approve yet.
+  c.data.drafting ? false
+  : v === "pending" ? status(c) === "pending" && !c.data.feedback
   : v === "requests" ? status(c) === "pending" && !!c.data.feedback
   : v === "recheck" ? status(c) === "pending" && !!c.data.revisionOf && !c.data.feedback
   : v === "warnings" ? status(c) === "pending" && !!c.data.warnings?.length
@@ -250,6 +252,8 @@ function Candidate(p: { card: CardEntity; position: string; view: string; large:
           {(card.data.type !== "cloze" || back.trim()) && <div className="border-t border-slate-100 pt-3"><CardText text={back} /></div>}
         </div>
       )}
+
+      {card.data.mistakeRef && <MistakeWork card={card.data} />}
 
       {card.data.revisionOf && (
         <details className="rounded-lg bg-slate-50 p-3 text-sm" open>

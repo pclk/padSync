@@ -6,6 +6,7 @@ import { sanitizeHtml } from "@/lib/html-page";
 import { renderInline, renderMarkdown } from "@/lib/markdown";
 import type { CardData } from "@/lib/types";
 import { openCitation, parseAnchor } from "@/lib/citations";
+import { writePosition } from "@/lib/position";
 
 /** Card text as Markdown + LaTeX, sanitised like padSync HTML pages (SVG allowed, no scripts). */
 export function CardText({ text, className = "" }: { text: string; className?: string }) {
@@ -43,6 +44,7 @@ export function CardFace({ card, n, revealed }: { card: CardData; n: number; rev
           <CardText text={card.back || "_(no answer written)_"} />
         </>
       )}
+      {revealed && card.mistakeRef && <MistakeWork card={card} />}
       {revealed && card.source?.quote && (
         <blockquote className="border-l-2 border-slate-200 pl-3 text-sm text-slate-500">
           {card.source.quote}
@@ -54,5 +56,20 @@ export function CardFace({ card, n, revealed }: { card: CardData; n: number; rev
         </blockquote>
       )}
     </div>
+  );
+}
+
+/** The handwriting a card was made from (FT-018), and a link back to its page while it's there. */
+export function MistakeWork({ card }: { card: CardData }) {
+  const m = card.mistakeRef!;
+  return (
+    <figure className="rounded-lg border border-slate-200 bg-white p-2" data-mistake-work>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={m.cropSrc} alt="Your working" className="max-h-64 w-auto max-w-full" />
+      <figcaption className="mt-1 text-xs text-slate-500">
+        Your working ·{" "}
+        <a className="underline" href={`/notebook?id=${encodeURIComponent(m.notebookId)}`} onClick={() => writePosition(m.notebookId, { sectionId: m.sectionId, offsetY: Math.max(0, m.box.minY - 80) })}>open the page</a>
+      </figcaption>
+    </figure>
   );
 }

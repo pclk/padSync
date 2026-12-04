@@ -4,7 +4,8 @@ import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/Se
 import { PAGE_WIDTH, type FolderEntity, type NotebookEntity, type ReadingData, type SectionEntity, type StudyData } from "@/lib/types";
 import { studyFile } from "@/lib/study-file";
 import { companionOf, readingContext } from "@/lib/reading";
-import { DEFAULT_CONTEXT, buildBundle, type BundleInput, type ContextOptions } from "@/lib/context";
+import { DEFAULT_CONTEXT, buildBundle, type BundleInput, type ContextOptions, type Raster } from "@/lib/context";
+import { hintBundle, hintContext } from "@/lib/hints";
 import { readView } from "@/lib/section-span";
 
 // The iPad app's block renderer: an offscreen WKWebView loads this page from the app bundle,
@@ -59,7 +60,7 @@ Object.assign(window, { padsyncRender });
 /** The web's own Ask AI bundle builder (src/lib/context.ts), so a prompt sent from the app carries
  *  exactly the files the web would send. `scope` is a prompt's context (section, selection,
  *  notebook); renders and the selection crop come from the app. */
-function padsyncBundle(input: BundleInput & { reading?: ReadingData }, scope: "section" | "selection" | "notebook", sectionId: string, span?: { sectionIds: string[]; view: unknown }) {
+function padsyncBundle(input: BundleInput & { reading?: ReadingData }, scope: "section" | "selection" | "notebook", sectionId: string, span?: { sectionIds: string[]; view: unknown; hint?: boolean; focus?: Raster | null }) {
   // A book in reading mode (src/lib/reading.ts): the app sends the notebook's reading data.
   const companion = companionOf(input);
   const o: ContextOptions = {
@@ -70,6 +71,11 @@ function padsyncBundle(input: BundleInput & { reading?: ReadingData }, scope: "s
     sectionIds: scope === "section" ? (span?.sectionIds.length ? span.sectionIds : [sectionId]) : [],
     view: scope === "section" ? readView(span?.view) : null,
   };
+  // A hint (FT-031): the whole section uncropped, how to answer, the lasso as a focus (src/lib/hints.ts).
+  if (span?.hint) {
+    const b = buildBundle(input, hintContext(o, sectionId));
+    return b.error ? b : hintBundle(b, span.focus);
+  }
   return buildBundle(input, o);
 }
 

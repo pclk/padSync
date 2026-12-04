@@ -63,6 +63,8 @@ export interface SectionInput {
   /** Full revision of the section and its ink/text (hlc strings, counts); for signatures only. */
   revision?: string;
   render?: Raster | null;
+  /** A tall render in parts, top to bottom (a hint's, src/lib/hints.ts): sent instead of `render`. */
+  renderParts?: Raster[] | null;
   /** Why there is no render, when it was left out on purpose. */
   renderNote?: string;
   /** Has ink. A book sends renders only of the pages written on (src/lib/reading.ts). */
@@ -183,6 +185,9 @@ export function assetMap(sections: Pick<SectionInput, "id" | "data">[]): Map<str
   return map;
 }
 
+/** A render's k-th part's path: section-03-x.png → section-03-x-part1.png. */
+export const partPath = (render: string, k: number) => render.replace(/\.png$/, `-part${k + 1}.png`);
+
 export function renderPath(index: number, title: string | undefined) {
   return `renders/${String(index + 1).padStart(2, "0")}-${slug(title)}.png`;
 }
@@ -237,7 +242,9 @@ export function buildBundle(input: BundleInput, o: ContextOptions): Bundle {
         }
     if (o.renders)
       for (const s of picked)
-        if (s.render && wantsRender(s, o)) binaries.push({ file: { path: renderPath(indexOf.get(s.id)!, s.data.title), mime: "image/png", base64: s.render.base64 }, tokens: imageTokens(s.render), label: `render of section ${indexOf.get(s.id)! + 1}` });
+        if (s.renderParts?.length && wantsRender(s, o))
+          s.renderParts.forEach((r, k) => binaries.push({ file: { path: partPath(renderPath(indexOf.get(s.id)!, s.data.title), k), mime: "image/png", base64: r.base64 }, tokens: imageTokens(r), label: `render of section ${indexOf.get(s.id)! + 1}, part ${k + 1}` }));
+        else if (s.render && wantsRender(s, o)) binaries.push({ file: { path: renderPath(indexOf.get(s.id)!, s.data.title), mime: "image/png", base64: s.render.base64 }, tokens: imageTokens(s.render), label: `render of section ${indexOf.get(s.id)! + 1}` });
   }
 
   const textFiles = (kept: Set<string>) => (sel ? selectionText(input, sel, o, kept, indexOf) : notebookText(input, picked, o, kept, indexOf));
@@ -259,7 +266,7 @@ export function buildBundle(input: BundleInput, o: ContextOptions): Bundle {
   }
   // A selection that is only an image must not go out as an empty shell.
   if (sel && !sel.text?.trim() && !kept.has("selection.png")) return empty(`The selected area is too large to send (over ${kb(maxBytes)}). Lasso a smaller area.`);
-  for (const s of picked) if (o.renders && !sel && !s.render && wantsRender(s, o)) skipped.push(`render of section ${indexOf.get(s.id)! + 1} (${s.renderNote ?? "not on screen"})`);
+  for (const s of picked) if (o.renders && !sel && !s.render && !s.renderParts?.length && wantsRender(s, o)) skipped.push(`render of section ${indexOf.get(s.id)! + 1} (${s.renderNote ?? "not on screen"})`);
 
   const files = [...textFiles(kept), ...binaries.filter((b) => kept.has(b.file.path)).map((b) => b.file)];
   const textChars = files.reduce((n, f) => n + (f.text?.length ?? 0), 0);
@@ -289,6 +296,10 @@ function notebookText(input: BundleInput, picked: SectionInput[], o: ContextOpti
     md.push(`<!-- ${meta.join(" · ")} -->`);
     const render = renderPath(i, d.title);
     if (kept.has(render)) md.push(`![Render of section ${i + 1}: the printed content plus my handwriting](${render})`);
+    (s.renderParts ?? []).forEach((_, k, all) => {
+      const part = partPath(render, k);
+      if (kept.has(part)) md.push(`![Render of section ${i + 1}, part ${k + 1} of ${all.length} (top to bottom): the printed content plus my handwriting](${part})`);
+    });
     for (const b of d.blocks) {
       const p = b.type === "image" ? assetPath(s.id, b.src) : null;
       const text = blockMarkdown(b, p && kept.has(p) ? p : null, o.images, o.solutions);

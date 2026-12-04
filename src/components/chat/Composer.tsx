@@ -15,6 +15,7 @@ import { useDialogue } from "./useDialogue";
 import { DialogueGlyph, PHASE_LABEL, dialogueAction } from "../DialogueControl";
 import { Icon, type IconName } from "../Icons";
 import { PROMPT_EVENT, peekPrompt, takePrompt, type QueuedPrompt } from "@/lib/prompts";
+import { isHintPrompt } from "@/lib/hints";
 
 type Settings = { agent: ChatAgent; options: ChatOptions };
 
@@ -163,7 +164,9 @@ export function Composer(
   const sendPrompt = ({ prompt, audio }: QueuedPrompt) => {
     const scope = prompt.context === "chat" ? undefined : prompt.context;
     const picker = context();
-    const prepared = picker && { prepare: () => picker.prepare(scope) };
+    // Hint (FT-031): always the whole section, whatever the prompt's or the chat's context.
+    const hint = isHintPrompt(prompt);
+    const prepared = picker && { prepare: () => (hint ? picker.prepare("section", { hint: true }) : picker.prepare(scope)) };
     return p.send(prompt.text.trim(), prepared, [], { onProgress: () => {} }, audio).catch((error) => {
       setError((error as Error).message);
       // A recording can't be made again: keep it to retry rather than lose it with the error.

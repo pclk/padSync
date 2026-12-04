@@ -11,7 +11,7 @@ import { warmJobs, warmThenPaint } from "@/ink/tile-warm";
 import { paintDelta, planTiles, sameVersions, tileScale } from "@/ink/tiles";
 import { renderMarkdown } from "@/lib/markdown";
 import { liveChildren, logEvent, putEntities, setDeleted, updateData } from "@/lib/store";
-import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
+import { PAGE_WIDTH, type ImageEntity, type SectionData, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
 
 import type { LassoAction } from "@/lib/lasso-settings";
 import { PdfBackground } from "./PdfBackground";
@@ -254,7 +254,9 @@ export const SectionView = memo(function SectionView(p: Props) {
         />
       ))}
 
-      {section.data.kind === "problem" && section.data.solution !== undefined && <SolutionReveal solution={section.data.solution} zoom={p.zoom} />}
+      {section.data.kind === "problem" && (section.data.solution !== undefined || section.data.priorCorrection) && (
+        <SolutionReveal solution={section.data.solution} prior={section.data.priorCorrection} gated={!!section.data.revealAfterAttempt} attempted={allStrokes.length + textboxes.length > 0} zoom={p.zoom} />
+      )}
 
       {sel && (
         // The box is the drag handle: press anywhere in it (Pencil, mouse or finger) and move. It
@@ -636,24 +638,60 @@ function TextEditor({ tb, style, onDone }: { tb: TextBoxEntity; style: React.CSS
  * right of the page, above the ink. Revealing or hiding it moves nothing, so the working stays where
  * it was written. "No solution paired" when the import found none.
  */
-function SolutionReveal({ solution, zoom }: { solution: string; zoom: number }) {
-  const [open, setOpen] = useState(false);
-  const html = useMemo(() => (open && solution ? renderMarkdown(solution) : ""), [open, solution]);
+/**
+ * A problem page's answer, kept out of sight (FT-035): Reveal opens it. Practice from your
+ * questions and review worksheets (FT-019, FT-041) wait for an attempt — ink or a note on the page —
+ * or "Reveal anyway"; a worksheet's earlier correction opens on its own, so one page never spoils
+ * another.
+ */
+export function SolutionReveal({ solution, prior, gated, attempted, zoom }: { solution?: string; prior?: SectionData["priorCorrection"]; gated: boolean; attempted: boolean; zoom: number }) {
+  const [open, setOpen] = useState<"solution" | "prior" | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const html = useMemo(() => (open === "solution" && solution ? renderMarkdown(solution) : ""), [open, solution]);
   const stop = (e: ReactPointerEvent) => e.stopPropagation();
+  const ask = (what: "solution" | "prior") => {
+    if (open === what) return setOpen(null);
+    if (gated && !attempted && !confirm) return setConfirm(true);
+    setConfirm(false);
+    setOpen(what);
+  };
+  const button = "pointer-events-auto rounded-lg border border-amber-200 bg-amber-50/95 px-2.5 py-1 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100";
   return (
-    <div data-page-overlay data-solution-reveal={open ? "open" : "closed"} className="pointer-events-none absolute right-3 top-3 z-30 flex max-w-[60%] flex-col items-end gap-2" style={{ transform: `scale(${1 / Math.max(zoom, 0.5)})`, transformOrigin: "top right" }}>
-      {solution ? (
-        <button type="button" onPointerDown={stop} onClick={() => setOpen(!open)} aria-expanded={open}
-          className="pointer-events-auto rounded-lg border border-amber-200 bg-amber-50/95 px-2.5 py-1 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100">
-          {open ? "Hide solution" : "Reveal solution"}
-        </button>
-      ) : (
-        <span className="rounded-lg border border-slate-200 bg-white/90 px-2.5 py-1 text-xs text-slate-500">No solution paired</span>
+    <div data-page-overlay data-solution-reveal={open === "solution" ? "open" : "closed"} data-prior-reveal={open === "prior" ? "open" : "closed"} className="pointer-events-none absolute right-3 top-3 z-30 flex max-w-[60%] flex-col items-end gap-2" style={{ transform: `scale(${1 / Math.max(zoom, 0.5)})`, transformOrigin: "top right" }}>
+      <div className="flex gap-1.5">
+        {prior && (prior.cropSrc || prior.note) && (
+          <button type="button" onPointerDown={stop} onClick={() => ask("prior")} aria-expanded={open === "prior"} className={button} data-compare-prior>
+            {open === "prior" ? "Hide earlier correction" : "Compare with earlier correction"}
+          </button>
+        )}
+        {solution ? (
+          <button type="button" onPointerDown={stop} onClick={() => ask("solution")} aria-expanded={open === "solution"} className={button}>
+            {open === "solution" ? "Hide solution" : "Reveal solution"}
+          </button>
+        ) : solution !== undefined && (
+          <span className="rounded-lg border border-slate-200 bg-white/90 px-2.5 py-1 text-xs text-slate-500">No solution paired</span>
+        )}
+      </div>
+      {confirm && (
+        <div onPointerDown={stop} role="alert" className="pointer-events-auto rounded-lg border border-slate-200 bg-white/95 p-2 text-xs text-slate-700 shadow" data-reveal-gate>
+          Try it first: write your attempt on the page. <button type="button" className="ml-1 font-medium text-amber-800 underline" onClick={() => setConfirm(false)}>OK</button>
+          <span className="mx-1 text-slate-400">·</span>
+          <button type="button" className="font-medium text-slate-600 underline" onClick={() => { setConfirm(false); setOpen("solution"); }}>Reveal anyway</button>
+        </div>
       )}
-      {open && solution && (
+      {open === "solution" && solution && (
         <div onPointerDown={stop} role="region" aria-label="Solution"
           className="prose-pad pointer-events-auto max-h-[480px] w-[380px] max-w-full overflow-auto rounded-xl border border-slate-200 bg-white/95 p-3 text-[14px] shadow-lg"
           dangerouslySetInnerHTML={{ __html: html }} />
+      )}
+      {open === "prior" && prior && (
+        <div onPointerDown={stop} role="region" aria-label="Earlier correction" data-prior-correction
+          className="pointer-events-auto w-[420px] max-w-full space-y-2 rounded-xl border border-slate-200 bg-white/95 p-3 text-[14px] shadow-lg">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {prior.cropSrc && <img src={prior.cropSrc} alt="Your earlier working" className="w-full rounded border border-slate-200" />}
+          {prior.note && <p className="text-slate-700">{prior.note}</p>}
+          {prior.sectionRef && <a className="text-xs text-brand-700 underline" href={`/notebook?id=${encodeURIComponent(prior.sectionRef.notebookId)}#section-${encodeURIComponent(prior.sectionRef.sectionId)}`}>Open the page it came from</a>}
+        </div>
       )}
     </div>
   );

@@ -1088,6 +1088,19 @@ input, textarea, pre, .prose-pad {
   border-radius: 4px;
   padding: 0.05em 0.3em;
 }
+:where(.html-page) :where(summary) {
+  cursor: pointer;
+}
+.html-page .origin-link {
+  display: inline-block;
+  margin: 0.2em 0 0.4em;
+  padding: 0.15em 0.6em;
+  border-radius: 9999px;
+  border: 1px solid var(--prose-rule);
+  font-size: 0.8em;
+  color: var(--color-brand-700);
+  background: transparent;
+}
 :where(.html-page) :where(table) {
   border-collapse: collapse;
 }

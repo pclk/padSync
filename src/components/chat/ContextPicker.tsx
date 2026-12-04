@@ -40,13 +40,15 @@ import {
   type SectionSpan,
 } from "@/lib/section-span";
 import { studyContext } from "@/lib/study";
+import { hintBundle, hintContext } from "@/lib/hints";
 import { Icon, type IconName } from "../Icons";
 import { usePopover } from "./Popover";
 export interface ContextHandle {
   chooseScope(scope: ContextSummary["scope"]): void;
   /** `scope`: send this instead of what the picker is set to (a prompt menu prompt's own context).
-   *  `text`: the text only, without renders of the pages (dialogue mode). */
-  prepare(scope?: ContextSummary["scope"], text?: { textOnly: boolean }): Promise<{
+   *  `text`: the text only, without renders of the pages (dialogue mode).
+   *  `hint`: a hint's context — the whole section, uncropped, a lasso only as a focus (hints.ts). */
+  prepare(scope?: ContextSummary["scope"], text?: { textOnly?: boolean; hint?: boolean }): Promise<{
     files: Bundle["files"];
     context: ContextSummary;
     options: { allowEdits: boolean };
@@ -276,6 +278,20 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
       if (!sending) setPreview({ sig, bundle });
       return bundle;
     };
+    // A hint (FT-031): the lassoed section, else the one in front of you, whole and uncropped
+    // whatever this picker is set to, its render in parts when tall; the lasso only as a focus.
+    const prepareHint = async () => {
+      const lassoed = p.selection ? (p.sections.find((x) => x.id === p.selection!.sectionId) ?? null) : null;
+      const target = lassoed ?? p.current;
+      if (!target) throw new Error("Open a section to ask for a hint.");
+      const c = hintContext(ctxFor("section"), target.id);
+      const el = p.sectionEl(target.id);
+      const focus = lassoed && el ? await cropSelection(target, el, p.selection!.box, 2) : null;
+      const inputs = await gatherSections(p.sections);
+      const b = buildBundle({ title: p.notebookTitle, sections: await addRenders(inputs, p.sections, c, p.sectionEl, null, { tile: true }), selection: null }, c);
+      if (b.error) throw new Error(b.error);
+      return { bundle: hintBundle(b, focus), target };
+    };
     const choose = (next: Scope) => {
       setScope(next);
       setPreview(null);
@@ -284,6 +300,15 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
     useImperativeHandle(ref, () => ({
       chooseScope: choose,
       async prepare(override, opts) {
+        if (opts?.hint) {
+          const { bundle: h, target: hs } = await prepareHint();
+          const study = await studyContext(p.notebookId, hs.id).catch(() => null);
+          return {
+            files: study ? [...h.files, study] : h.files,
+            context: { scope: "section", sectionIds: h.sectionIds, label: `Hint · ${title(hs, p.sections)}, whole section · ~${h.tokens.toLocaleString()} tokens`, bytes: h.bytes, tokens: h.tokens },
+            options: { allowEdits: false },
+          };
+        }
         const b = await prepare(true, override, opts?.textOnly);
         const scope = override ?? scopeNow;
         // A course concept's section also sends its study record and the phase's way of talking (lib/study.ts).

@@ -15,6 +15,8 @@ import { markDifferences, splitDifferences } from "@/lib/differences";
 import { markCitations, openCitation, splitCitations } from "@/lib/citations";
 import { splitEvidenceCheck, splitSourceComparison } from "@/lib/evidence-check";
 import { EvidenceCheckCard, SourceComparisonCard } from "./EvidenceCards";
+import { HintCard } from "./HintCard";
+import { HINTS_FENCE, splitHintLadder } from "@/lib/hints";
 import { Icon, type IconName } from "../Icons";
 
 function Action({ icon, label, onClick, done }: { icon: IconName; label: string; onClick(): void; done?: boolean }) {
@@ -160,7 +162,11 @@ function MessageView({
   // A check against course evidence (FT-028) and a comparison of disagreeing sources (FT-029) too.
   const { text: checkedText, findings } = useMemo(() => splitEvidenceCheck(cited), [cited]);
   const { text: compared, comparison } = useMemo(() => splitSourceComparison(checkedText), [checkedText]);
-  const { text: reply, points } = useMemo(() => splitDifferences(compared), [compared]);
+  const { text: differed, points } = useMemo(() => splitDifferences(compared), [compared]);
+  // A hint (FT-031): its ladder is shown a rung at a time; the rest of the reply as usual.
+  const hintTurn = !!t.context?.label?.startsWith("Hint ·") || t.output.includes("```" + HINTS_FENCE);
+  const running = t.status === "running";
+  const { text: reply, ladder } = useMemo(() => (hintTurn ? splitHintLadder(differed, { streaming: running }) : { text: differed, ladder: null }), [hintTurn, differed, running]);
   useEffect(() => {
     const root = body.current;
     if (!root || !anchors.size || t.status === "running") return;
@@ -413,7 +419,7 @@ function MessageView({
           </div>
           {status}
           <Thinking turn={t} live={active && !t.output} />
-          {t.output && (
+          {t.output && (reply || !hintTurn) && (
             <div
               ref={body}
               className="prose-pad chat-prose break-words"
@@ -421,6 +427,7 @@ function MessageView({
             />
           )}
           {t.status === "running" && t.output && <span className="chat-caret" aria-hidden="true" />}
+          {ladder && !running && <HintCard key={t.jobId} ladder={ladder} />}
           {findings.length > 0 && t.status !== "running" && <EvidenceCheckCard findings={findings} notebookId={notebookId} />}
           {comparison && t.status !== "running" && <SourceComparisonCard comparison={comparison} />}
           {points.length > 0 && t.status !== "running" && (

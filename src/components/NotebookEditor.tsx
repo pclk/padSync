@@ -52,6 +52,8 @@ import { dialogueOn, freshestDialogueStatus, latestDialogueStatus, pressDialogue
 import { DialogueSubtitles, useDialogueFrame } from "./DialogueSubtitles";
 import { htmlPx } from "./SectionContent";
 import { cropPng } from "@/lib/ask-bundle";
+import { selectedInk, shrinkCrop, startMistakeCard } from "@/lib/mistake-cards";
+import { MistakeCardDraft } from "./cards/MistakeCardDraft";
 import type { LassoAction } from "@/lib/lasso-settings";
 
 /** Put on the system clipboard by Copy and ⌘C, so ⌘V knows the ink copied here is the newest thing. */
@@ -162,6 +164,8 @@ function Editor({ notebookId, navigate, undoMove }: {
   const [contextTarget, setContextTarget] = useState<ContextTarget | null>(null);
   /** The picture whose crop frame is open (SectionView), and the frame it opened at. */
   const [cropping, setCropping] = useState<{ sectionId: string; imageId: string; initial: Box } | null>(null);
+  /** A card being drafted from a lassoed mistake (FT-018): its editor opens when the draft arrives. */
+  const [mistakeDraft, setMistakeDraft] = useState<{ id: string; mine: boolean } | null>(null);
   const [dragging, setDragging] = useState<Set<string> | null>(null);
   const [editingText, setEditingText] = useState<string | null>(null);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -890,6 +894,23 @@ function Editor({ notebookId, navigate, undoMove }: {
         const c = controller.cropCandidate();
         if (c) setCropping({ sectionId: c.sectionId, imageId: c.row.id, initial: c.keep });
       }
+      else if (a === "card") {
+        // A review card on the mistake in the selected ink (FT-018).
+        const section = sections?.find((x) => x.id === sel.sectionId);
+        const el = sectionEls.current.get(sel.sectionId);
+        const strokes = selectedInk(sel, controller.sectionById(sel.sectionId)?.strokes() ?? []);
+        const box = sel.box;
+        if (!section || !el || !strokes) return note("Select some handwriting first");
+        note("Drafting a card from your working…");
+        void cropPng(section, el, box, 1.5, {}, 16)
+          .then(shrinkCrop)
+          .then((src) => {
+            if (!src) throw new Error("That selection is too large for a card. Select less.");
+            return startMistakeCard(section, strokes, box, src);
+          })
+          .then((id) => { controller.setSelection(null); setMistakeDraft({ id, mine: true }); })
+          .catch((e) => note((e as Error).message));
+      }
       else if (a === "copyImage") {
         const box = sel.area ?? sel.bounds;
         const section = sections?.find((x) => x.id === sel.sectionId);
@@ -926,7 +947,10 @@ function Editor({ notebookId, navigate, undoMove }: {
   // The frame goes with the selection it was opened from (undo, a tool change, another lasso).
   if (cropping && selection?.sectionId !== cropping.sectionId) setCropping(null);
   const canLasso = useCallback(
-    (a: LassoAction) => (a === "copyImage" ? !!(controller.selection?.area ?? controller.selection?.bounds) : a === "crop" ? !!controller.cropCandidate() : true),
+    (a: LassoAction) => (a === "copyImage" ? !!(controller.selection?.area ?? controller.selection?.bounds)
+      : a === "crop" ? !!controller.cropCandidate()
+      : a === "card" ? !!selectedInk(controller.selection, controller.selection ? controller.sectionById(controller.selection.sectionId)?.strokes() ?? [] : [])
+      : true),
     [controller],
   );
 
@@ -1520,6 +1544,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           onNote={note}
         />
       )}
+      {mistakeDraft && <MistakeCardDraft id={mistakeDraft.id} onClose={() => setMistakeDraft(null)} />}
       {recording && <PromptRecorder key={recording.id} prompt={recording} onAudio={(audio) => sendPrompt(recording, audio)} onClose={closeRecorder} />}
       {promptFan && (
         <RadialFan

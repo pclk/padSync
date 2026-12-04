@@ -2,6 +2,7 @@ import type { Box } from "@/ink/geometry";
 import { PAGE_WIDTH } from "@/lib/types";
 import { MAX_BUNDLE_BYTES, pickSections, type ContextOptions, type Raster, type SectionInput, type SelectionInput } from "./context";
 import { sectionPng, type RenderOmit } from "./export";
+import { MAX_RENDER_PART, renderParts } from "./hints";
 import { db } from "./db";
 import type { SectionEntity, StrokeEntity, TextBoxEntity } from "./types";
 
@@ -48,7 +49,7 @@ export async function gatherSections(sections: SectionEntity[]): Promise<Section
 }
 
 /** Adds renders for the sections the options pick (scale 2 for a single section, else 1). */
-export async function addRenders(inputs: SectionInput[], sections: SectionEntity[], o: ContextOptions, sectionEl: (id: string) => HTMLElement | undefined, selection?: SelectionInput | null) {
+export async function addRenders(inputs: SectionInput[], sections: SectionEntity[], o: ContextOptions, sectionEl: (id: string) => HTMLElement | undefined, selection?: SelectionInput | null, opts: { tile?: boolean } = {}) {
   if (!o.renders || o.scope === "selection") return inputs;
   // A whole book renders only the pages with ink (wantsRender in context.ts).
   const picked = new Set(pickSections(inputs, o, selection).filter((s) => !(o.reading && o.scope === "all" && s.inked === false)).map((s) => s.id));
@@ -78,7 +79,9 @@ export async function addRenders(inputs: SectionInput[], sections: SectionEntity
     // A page the editor hasn't mounted (it mounts only those near the screen) is drawn off screen.
     const render = await (el ? draw(el) : import("@/components/PrintNotebook").then((m) => m.withOffscreenSection(sec, index, draw))).catch(() => null);
     used += render?.base64.length ?? 0;
-    out.push({ ...input, render, renderNote: render ? undefined : "could not render" });
+    // A hint's tall section in parts, so the top and the bottom both stay legible (hints.ts).
+    const parts = opts.tile && render && render.height > MAX_RENDER_PART ? await splitRaster(render).catch(() => null) : null;
+    out.push({ ...input, render: parts ? null : render, renderParts: parts, renderNote: render ? undefined : "could not render" });
   }
   return out;
 }
@@ -109,4 +112,23 @@ export async function cropPng(section: SectionEntity, el: HTMLElement, box: Box,
   canvas.getContext("2d")!.drawImage(full, x0, y0, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
   full.close();
   return new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("toBlob failed"))), "image/png"));
+}
+
+/** A raster cut into overlapping parts top to bottom (renderParts in hints.ts). */
+export async function splitRaster(r: Raster): Promise<Raster[]> {
+  const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${r.base64}`)).blob());
+  try {
+    const out: Raster[] = [];
+    for (const part of renderParts(r.height)) {
+      const c = document.createElement("canvas");
+      c.width = r.width;
+      c.height = part.h;
+      c.getContext("2d")!.drawImage(bmp, 0, part.y, r.width, part.h, 0, 0, r.width, part.h);
+      const blob = await new Promise<Blob>((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("Could not split the render."))), "image/png"));
+      out.push({ base64: await blobToBase64(blob), width: r.width, height: part.h });
+    }
+    return out;
+  } finally {
+    bmp.close();
+  }
 }

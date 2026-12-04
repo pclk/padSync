@@ -9,6 +9,7 @@ import { deviceKind } from "@/lib/db";
 import { startDeviceSettings } from "@/lib/device-settings";
 import { installGuestApi, isGuest, setGuest } from "@/lib/guest";
 import { startConceptCardCollector } from "@/lib/concept-cards";
+import { startMistakeDraftCollector } from "@/lib/mistake-cards";
 import { startCourseJobs } from "@/lib/course-jobs";
 import { startRecordCollector } from "@/lib/study";
 import { startCardsPerDayBridge } from "@/lib/settings";
@@ -41,6 +42,7 @@ export function ClientOnly({ view }: { view: keyof typeof views }) {
     // pipeline) and the study record's readings are applied wherever you are.
     startCourseJobs();
     startConceptCardCollector();
+    startMistakeDraftCollector();
     startRecordCollector();
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});

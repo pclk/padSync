@@ -393,7 +393,7 @@ struct GestureTuning: Equatable, Sendable {
 // MARK: Lasso (src/lib/lasso-settings.ts)
 
 enum LassoAction: String, CaseIterable, Sendable {
-    case delete, duplicate, copy, copyImage, crop, recolor, bigger, smaller, ask
+    case delete, duplicate, copy, copyImage, crop, recolor, bigger, smaller, card, ask
 
     var label: String {
         switch self {
@@ -405,6 +405,7 @@ enum LassoAction: String, CaseIterable, Sendable {
         case .recolor: "Colour"
         case .bigger: "Bigger"
         case .smaller: "Smaller"
+        case .card: "Make card"
         case .ask: "Ask AI"
         }
     }
@@ -419,6 +420,7 @@ enum LassoAction: String, CaseIterable, Sendable {
         case .recolor: "paintpalette"
         case .bigger: "plus"
         case .smaller: "minus"
+        case .card: "rectangle.on.rectangle.angled"
         case .ask: "bubble.left"
         }
     }

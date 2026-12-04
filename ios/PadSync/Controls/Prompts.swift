@@ -107,9 +107,12 @@ struct PromptSender {
 
     /// Builds and sends the turn; returns a short note of what was sent.
     func send(_ prompt: ChatPrompt, text: String? = nil, selection: Selection? = nil, audio: Data? = nil) async throws -> String {
-        let scope: ChatPrompt.Context = prompt.context == .chat ? (selection != nil ? .selection : .section) : prompt.context
+        // Hint (FT-031): always the whole section (the lassoed one, else the one on screen), never
+        // just what the screen shows; a lasso only adds a focus picture.
+        let hint = prompt.id == "hint"
+        let scope: ChatPrompt.Context = hint ? .section : prompt.context == .chat ? (selection != nil ? .selection : .section) : prompt.context
         if scope == .selection && selection == nil { throw Failure.nothingSelected }
-        var (files, context) = try await bundle(scope: scope, selection: selection)
+        var (files, context) = try await (hint ? hintBundle(selection: selection) : bundle(scope: scope, selection: selection))
         if let study = await studyFile(context) { files.append(study) }
         if scope != .none, let note = await handwriting(scope) { files.append(note) }
         if let audio {
@@ -173,6 +176,53 @@ struct PromptSender {
     }
 
     // MARK: Bundle
+
+    /// The tallest part of a hint's render (MAX_RENDER_PART in src/lib/hints.ts), and the overlap.
+    static let maxPart = 1800, partOverlap = 80
+
+    /// A tall render in overlapping parts, top to bottom (renderParts in src/lib/hints.ts).
+    static func parts(_ r: (png: Data, width: Int, height: Int)) -> [(png: Data, width: Int, height: Int)] {
+        guard r.height > maxPart, let image = UIImage(data: r.png)?.cgImage else { return [r] }
+        var out: [(png: Data, width: Int, height: Int)] = []
+        var y = 0
+        while true {
+            let h = min(maxPart, r.height - y)
+            guard let cut = image.cropping(to: CGRect(x: 0, y: y, width: r.width, height: h)), let png = UIImage(cgImage: cut).pngData() else { return [r] }
+            out.append((png, r.width, h))
+            if y + h >= r.height { return out }
+            y += maxPart - partOverlap
+        }
+    }
+
+    /// A hint's bundle: the one section whole, its render in parts when tall, plus `hint.md` and
+    /// the lasso as `focus.png`, built by the web's own hint code (ios/renderer/main.tsx).
+    private func hintBundle(selection: Selection?) async throws -> (files: [JSONValue], context: JSONValue) {
+        let target = selection?.sectionId ?? currentSectionId ?? sections.first?.id ?? ""
+        var inputs = try await gather()
+        if let i = sections.firstIndex(where: { $0.id == target }) {
+            if let r = await render(sections[i], i, 2) {
+                let parts = Self.parts(r)
+                if parts.count > 1 { inputs[i]["renderParts"] = .array(parts.map { raster($0) }) } else { inputs[i]["render"] = raster(r) }
+            } else {
+                inputs[i]["renderNote"] = .string("could not render")
+            }
+        }
+        var input: [String: JSONValue] = ["title": .string(title), "sections": .array(inputs)]
+        if let reading { input["reading"] = reading }
+        let span: JSONValue = .object([
+            "sectionIds": .array([.string(target)]), "view": .null, "hint": .bool(true),
+            "focus": selection.map { raster(($0.png, $0.width, $0.height)) } ?? .null,
+        ])
+        let b = try await BlockRenderer.shared.bundle(input: .object(input), scope: "section", sectionId: target, span: span)
+        if let error = b["error"]?.string { throw Failure.bundle(error) }
+        let tokens = b["tokens"]?.int ?? 0
+        let label = "Hint · \(sectionTitle(target)), whole section · ~\(tokens.formatted(.number.locale(Locale(identifier: "en_US")))) tokens"
+        let context: JSONValue = .object([
+            "scope": .string("section"), "sectionIds": b["sectionIds"] ?? .array([]), "label": .string(label),
+            "bytes": .int(b["bytes"]?.int ?? 0), "tokens": .int(tokens),
+        ])
+        return (b["files"]?.array ?? [], context)
+    }
 
     private func bundle(scope: ChatPrompt.Context, selection: Selection?) async throws -> (files: [JSONValue], context: JSONValue) {
         if scope == .none {

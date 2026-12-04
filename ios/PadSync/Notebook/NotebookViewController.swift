@@ -1214,7 +1214,8 @@ extension NotebookViewController {
         guard let circle = overlay.lassoCircle else { return nil }
         let drawn = context.selection?.bounds != nil
         let crops = cropCandidate() != nil
-        let edits = settings.settings.lasso.visible.filter { $0 != .ask && ($0 != .copyImage || drawn) && ($0 != .crop || crops) }
+        let inked = !(context.selection?.keys.isEmpty ?? true)
+        let edits = settings.settings.lasso.visible.filter { $0 != .ask && ($0 != .copyImage || drawn) && ($0 != .crop || crops) && ($0 != .card || inked) }
         guard !edits.isEmpty else { return nil }
         return FanState(items: edits.map { FanItem(key: $0.rawValue, label: $0.label, symbol: $0.symbol) },
                         center: circle.editCenter(in: overlay), viewport: overlay.bounds.size, sticky: sticky)
@@ -1245,8 +1246,34 @@ extension NotebookViewController {
             let c = CGPoint(x: sel.box.midX, y: sel.box.midY)
             let scale = CGAffineTransform(translationX: -c.x, y: -c.y).concatenating(CGAffineTransform(scaleX: s, y: s)).concatenating(CGAffineTransform(translationX: c.x, y: c.y))
             transformSelection(scale, name: a.label)
+        case .card:
+            makeMistakeCard()
         case .ask:
             lassoAsk.setFan(lassoPromptFan(sticky: true))
+        }
+    }
+
+    /// A review card on the mistake in the selected handwriting (FT-018, MistakeCard.swift).
+    private func makeMistakeCard() {
+        guard let sel = context.selection, let v = views[sel.sectionId] else { return }
+        let drawing = v.canvas.drawing
+        let ids = zip(drawing.strokes, v.strokeIds(drawing)).compactMap { sel.keys.contains(StrokeCodec.key($0.0)) ? $0.1 : nil }
+        guard !ids.isEmpty else { return note("Select some handwriting first", seconds: 1.5) }
+        let scale = AskSelection.scale(for: v.bounds.size)
+        let crop = AskSelection.cropRect(box: sel.box.insetBy(dx: -16, dy: -16), section: v.bounds.size, scale: scale)
+        guard let full = v.snapshot(scale: scale).cgImage, let part = full.cropping(to: crop), let jpeg = MistakeCard.jpeg(UIImage(cgImage: part)) else {
+            return note(MistakeCard.Failure.tooLarge.localizedDescription, seconds: 1.5)
+        }
+        let section = v.section, box = sel.box, database = context.database
+        clearSelection()
+        note("Drafting a card from your working…", seconds: 1.5)
+        Task { @MainActor [weak self] in
+            do {
+                try await MistakeCard.start(database: database, section: section, strokeIds: ids, box: box, jpeg: jpeg)
+                self?.note("The AI is drafting your card: it will wait in Cards → Approve", seconds: 2.5)
+            } catch {
+                self?.note(error.localizedDescription, seconds: 2)
+            }
         }
     }
 

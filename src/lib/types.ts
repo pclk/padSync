@@ -144,6 +144,10 @@ export interface SectionData {
   blocks: Block[];
   /** Hidden from the writer, available to the AI for grading. Markdown + LaTeX. */
   solution?: string;
+  /** The solution's Reveal waits for an attempt on the page (ink or a note), or "Reveal anyway" (FT-019). */
+  revealAfterAttempt?: boolean;
+  /** A review worksheet's earlier attempt or correction (FT-041), hidden until you compare. */
+  priorCorrection?: { cropSrc?: string; sectionRef?: { notebookId: string; sectionId: string }; note?: string };
   timeLimitMinutes?: number;
   marks?: number;
   tags?: string[];
@@ -252,6 +256,21 @@ export interface CardData {
   tags?: string[];
   /** Kept, but never comes up in review. */
   suspended?: boolean;
+  /** Made from a handwritten mistake (FT-018): the ink it came from and its picture. */
+  mistakeRef?: MistakeRef;
+  /** The AI is still drafting it (src/lib/mistake-cards.ts); not shown for approval until it's done. */
+  drafting?: { jobId: string; at: number };
+  createdAt: number;
+}
+
+export interface MistakeRef {
+  notebookId: string;
+  sectionId: string;
+  strokeIds: string[];
+  /** The selection, in page units. */
+  box: { minX: number; minY: number; maxX: number; maxY: number };
+  /** The selected ink as a JPEG data URL: the card stays legible after the page is cleaned up. */
+  cropSrc: string;
   createdAt: number;
 }
 
