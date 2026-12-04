@@ -115,9 +115,9 @@ struct SyncBadge: View {
     var compact = false
 
     var body: some View {
-        Label(label, systemImage: icon)
+        Label(sync.heldRows > 0 ? "\(label) · \(sync.heldRows) too large" : label, systemImage: sync.heldRows > 0 ? "exclamationmark.icloud" : icon)
             .labelStyle(.adaptive(compact: compact))
-            .accessibilityLabel(label)
+            .accessibilityLabel(sync.heldRows > 0 ? "\(label). \(sync.heldRows) edits too large to sync stay on this iPad." : label)
             .font(.caption)
             .foregroundStyle(color)
             .padding(.horizontal, 10)

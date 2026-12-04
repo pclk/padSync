@@ -76,6 +76,10 @@ export interface SyncResult {
   head: number;
   /** This room's generation: cursors only mean something within one. */
   generation: string;
+  /** Conflict winners that didn't fit this reply: keep those rows unacknowledged, and ask again. */
+  deferred?: string[];
+  /** Rows bigger than MAX_ROW_BYTES, refused (nothing else in the push is). */
+  rejected?: string[];
   /** The device's cursor didn't belong to this room (restored, rolled back, recreated): this page
    *  starts from 0, and `cursor` replaces the device's rather than adding to it. */
   reset?: true;
@@ -133,17 +137,52 @@ export const ROOM_META_SCHEMA = `create table if not exists room_meta (key text 
 
 // Strings that came from PDF text extraction can hold \u0000 and unpaired surrogates. SQLite keeps
 // them, but Postgres jsonb (a mirror, an export) rejects the whole row, so strip them on the way in.
+// Copies only what changed: ink's point arrays (numbers) come back as the very same arrays.
 export function cleanText(v: unknown): unknown {
-  if (typeof v === "string") return v.replace(/\0/g, "").toWellFormed();
-  if (Array.isArray(v)) return v.map(cleanText);
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [cleanText(k) as string, cleanText(x)]));
+  if (typeof v === "string") return v.includes("\0") || !v.isWellFormed() ? v.replace(/\0/g, "").toWellFormed() : v;
+  if (Array.isArray(v)) {
+    let out: unknown[] | null = null;
+    for (let i = 0; i < v.length; i++) {
+      const x = v[i];
+      if (typeof x === "number" || typeof x === "boolean" || x === null) { if (out) out[i] = x; continue; }
+      const c = cleanText(x);
+      if (c !== x && !out) out = v.slice(0, i);
+      if (out) out[i] = c;
+    }
+    return out ?? v;
+  }
+  if (v && typeof v === "object") {
+    let changed = false;
+    const entries = Object.entries(v).map(([k, x]) => {
+      const ck = cleanText(k) as string, cx = cleanText(x);
+      if (ck !== k || cx !== x) changed = true;
+      return [ck, cx] as const;
+    });
+    return changed ? Object.fromEntries(entries) : v;
+  }
   return v;
 }
 
-/** Whether a stored row holds exactly what `c` would write (a retried push). */
-const sameContent = (r: Row, c: WireEntity) =>
-  r.kind === c.kind && r.notebook_id === c.notebookId && r.parent_id === c.parentId && (r.deleted ? 1 : 0) === c.deleted
-  && r.data === JSON.stringify(cleanText(c.data));
+const encoder = new TextEncoder();
+/** UTF-8 bytes of a string: what a budget is spent on, not UTF-16 units. */
+export const utf8Bytes = (s: string) => encoder.encode(s).byteLength;
+/** The largest row the room stores (a Durable Object's SQLite row holds 8 MB): bigger ones are refused, by id. */
+export const MAX_ROW_BYTES = 6_000_000;
+/** What a sync reply spends besides its rows: the envelope, cursor, head, generation and flags. */
+const REPLY_OVERHEAD = 256;
+/** Rows are read in small batches, so a page of big rows never holds more than its budget in memory. */
+const SCAN_CHUNK = 256, FETCH_CHUNK = 32;
+
+/** Whether a stored row holds exactly what `c` (already clean, serialized as `json`) would write: a retried push. */
+const sameContent = (r: Row, c: WireEntity, json: string) =>
+  r.kind === c.kind && r.notebook_id === c.notebookId && r.parent_id === c.parentId && (r.deleted ? 1 : 0) === c.deleted && r.data === json;
+
+/** A row as it goes over the wire, written straight from what's stored (its data isn't parsed). */
+const wireText = (r: Row) =>
+  `{"id":${JSON.stringify(r.id)},"kind":${JSON.stringify(r.kind)},"notebookId":${JSON.stringify(r.notebook_id)},"parentId":${JSON.stringify(r.parent_id)},"data":${r.data},"hlc":${JSON.stringify(r.hlc)},"deleted":${r.deleted ? 1 : 0}}`;
+/** wireText's keys, quotes and punctuation, plus the comma between rows: its size is this plus the values'. */
+const WIRE_FRAME = 80;
+interface Meta extends Record<string, SqlValue> { seq: number; id: string; hlc: string; n: number }
 
 const toWire = (r: Row): WireEntity => ({
   id: r.id, kind: r.kind as WireEntity["kind"], notebookId: r.notebook_id, parentId: r.parent_id,
@@ -163,13 +202,26 @@ export class SyncStore {
     this.sql.exec("insert into meta (key, value) values ('head', ?) on conflict (key) do update set value = excluded.value", seq);
   }
 
-  private upsert(c: WireEntity, seq: number) {
+  /** Stores a row whose data is already clean (cleanText), as `json` when the caller has it. */
+  private upsert(c: WireEntity, seq: number, json = JSON.stringify(c.data)) {
     this.sql.exec(
       `insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted, seq) values (?, ?, ?, ?, ?, ?, ?, ?)
        on conflict (id) do update set kind = excluded.kind, notebook_id = excluded.notebook_id, parent_id = excluded.parent_id,
          data = excluded.data, hlc = excluded.hlc, deleted = excluded.deleted, seq = excluded.seq`,
-      c.id, c.kind, c.notebookId, c.parentId, JSON.stringify(cleanText(c.data)), c.hlc, c.deleted, seq,
+      c.id, c.kind, c.notebookId, c.parentId, json, c.hlc, c.deleted, seq,
     );
+  }
+
+  /** The rows with these seqs, full, a few at a time; in seq order. */
+  private rowsAt(seqs: number[]): Row[] {
+    const out: Row[] = [];
+    for (let i = 0; i < seqs.length; i += FETCH_CHUNK) {
+      const part = seqs.slice(i, i + FETCH_CHUNK);
+      out.push(...this.sql.exec<Row>(
+        `select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq in (${part.map(() => "?").join(", ")}) order by seq`, ...part,
+      ).toArray());
+    }
+    return out;
   }
 
   /** This room's generation, made on first use. */
@@ -217,17 +269,22 @@ export class SyncStore {
       let seq = from;
       const accepted: WireEntity[] = [];
       const lostIds: string[] = [];
-      for (const c of latest.values()) {
+      const rejected: string[] = [];
+      for (const raw of latest.values()) {
+        // Cleaned once: the same copy is stored and broadcast.
+        const c: WireEntity = { ...raw, data: cleanText(raw.data) as Record<string, unknown> };
+        const json = JSON.stringify(c.data);
+        if (utf8Bytes(json) > MAX_ROW_BYTES) { rejected.push(c.id); continue; }
         const stored = this.storedRow(c.id);
         if (stored !== undefined && !hlcSupersedes(c.hlc, stored.hlc)) {
           // A newer version is already here: send it back, even when its seq is behind the
           // caller's cursor, so the caller stops showing what lost. The same stamp with other
           // content (two writers that shouldn't share one) loses to the stored row the same way;
           // the same stamp and content is a retry, and nothing comes back.
-          if (stored.hlc !== c.hlc || !sameContent(stored, c)) lostIds.push(c.id);
+          if (stored.hlc !== c.hlc || !sameContent(stored, c, json)) lostIds.push(c.id);
           continue;
         }
-        this.upsert(c, ++seq);
+        this.upsert(c, ++seq, json);
         accepted.push(c);
       }
       if (seq !== from) this.setHead(seq);
@@ -239,34 +296,55 @@ export class SyncStore {
         );
       }
 
-      // The page always holds its first row, then stops before its data passes PULL_BYTES. The
-      // caller's own rows count towards the cursor but are not sent back: it already has them.
-      const rows = this.sql.exec<Row>(
-        "select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq > ? order by seq limit ?",
-        pullFrom, PULL_LIMIT + 1,
-      ).toArray();
-      const page: Row[] = [];
-      let bytes = 0;
-      for (const r of rows.slice(0, PULL_LIMIT)) {
-        const own = sentHlc.get(r.id) === r.hlc;
-        bytes += own ? 0 : r.data.length;
-        if (page.length && bytes > PULL_BYTES) break;
-        page.push(r);
-      }
+      // The page always holds its first row, then stops before its rows' UTF-8 bytes pass
+      // PULL_BYTES. The caller's own rows count towards the cursor but are not sent back: it already
+      // has them. Sizes are read first (from SQLite, without the data), so only rows that go out are
+      // ever read whole.
       const lost = new Set(lostIds);
-      const out = page.filter(r => sentHlc.get(r.id) !== r.hlc || lost.has(r.id)).map(toWire);
+      const sends = (m: { id: string; hlc: string }) => sentHlc.get(m.id) !== m.hlc || lost.has(m.id);
+      const pageSeqs: number[] = [];
+      const sendSeqs: number[] = [];
+      let bytes = REPLY_OVERHEAD, last = pullFrom, full = false;
+      scan: while (pageSeqs.length < PULL_LIMIT) {
+        const metas = this.sql.exec<Meta>(
+          `select seq, id, hlc, length(cast(data as blob)) + length(cast(id || kind || notebook_id || parent_id || hlc as blob)) + ${WIRE_FRAME} as n
+           from entities where seq > ? order by seq limit ?`, last, Math.min(SCAN_CHUNK, PULL_LIMIT - pageSeqs.length),
+        ).toArray();
+        for (const m of metas) {
+          const cost = sends(m) ? m.n : 0;
+          if (pageSeqs.length && bytes + cost > PULL_BYTES) { full = true; break scan; }
+          bytes += cost;
+          pageSeqs.push(m.seq);
+          if (cost) sendSeqs.push(m.seq);
+          last = m.seq;
+        }
+        if (metas.length < SCAN_CHUNK) break;
+      }
+      const more = full || !!this.sql.exec("select 1 from entities where seq > ? limit 1", last).toArray().length;
+      const out = this.rowsAt(sendSeqs).map(toWire);
+      // Winners of this push's conflicts whose seq is behind the page go out too, within the same
+      // budget; any that don't fit are named in `deferred`, so the caller keeps its losing copy
+      // unacknowledged and asks again (and gets them then).
       const inPage = new Set(out.map(r => r.id));
+      const deferred: string[] = [];
       for (const id of lostIds) {
         if (inPage.has(id)) continue;
+        const m = this.sql.exec<Meta>(
+          `select seq, id, hlc, length(cast(data as blob)) + length(cast(id || kind || notebook_id || parent_id || hlc as blob)) + ${WIRE_FRAME} as n from entities where id = ?`, id,
+        ).toArray()[0];
+        if (!m) continue;
+        if (out.length && bytes + m.n > PULL_BYTES) { deferred.push(id); continue; }
+        bytes += m.n;
         const r = this.storedRow(id);
         if (r) out.push(toWire(r));
       }
       return {
         result: {
-          changes: out, cursor: page.length ? page[page.length - 1].seq : pullFrom, more: page.length < rows.length, head: this.head(),
+          changes: out, cursor: pageSeqs.length ? last : pullFrom, more: more || deferred.length > 0, head: this.head(),
           generation, ...(reset ? { reset: true as const } : {}),
+          ...(deferred.length ? { deferred } : {}), ...(rejected.length ? { rejected } : {}),
         },
-        broadcast: accepted.length ? { from, to: seq, generation, changes: accepted.map(c => ({ ...c, data: cleanText(c.data) as Record<string, unknown> })) } : null,
+        broadcast: accepted.length ? { from, to: seq, generation, changes: accepted } : null,
       };
     });
   }
@@ -280,20 +358,20 @@ export class SyncStore {
     const top = Math.min(upto ?? this.head(), this.head());
     const parts: string[] = [];
     let last = after, bytes = 0, done = true;
+    // Deleted ink a fresh device never needs is skipped in SQLite, never read.
+    const skip = fresh ? ` and not (deleted = 1 and kind in (${[...DROPPED_WHEN_DELETED].map(k => `'${k}'`).join(", ")}))` : "";
     scan: for (;;) {
-      const rows = this.sql.exec<Row>(
-        "select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq > ? and seq <= ? order by seq limit ?",
-        last, top, PULL_LIMIT,
-      ).toArray();
-      if (!rows.length) break;
-      for (const r of rows) {
+      const seqs = this.sql.exec<{ seq: number }>(
+        `select seq from entities where seq > ? and seq <= ?${skip} order by seq limit ?`, last, top, FETCH_CHUNK,
+      ).toArray().map(r => r.seq);
+      if (!seqs.length) break;
+      for (const r of this.rowsAt(seqs)) {
         last = r.seq;
-        if (fresh && r.deleted && DROPPED_WHEN_DELETED.has(r.kind)) continue;
-        const text = `{"id":${JSON.stringify(r.id)},"kind":${JSON.stringify(r.kind)},"notebookId":${JSON.stringify(r.notebook_id)},"parentId":${JSON.stringify(r.parent_id)},"data":${r.data},"hlc":${JSON.stringify(r.hlc)},"deleted":${r.deleted ? 1 : 0}}`;
+        const text = wireText(r);
         parts.push(text);
-        bytes += text.length;
+        bytes += utf8Bytes(text) + 1;
         if (bytes >= SNAPSHOT_BYTES) {
-          done = !this.sql.exec("select 1 from entities where seq > ? and seq <= ? limit 1", last, top).toArray().length;
+          done = !this.sql.exec(`select 1 from entities where seq > ? and seq <= ?${skip} limit 1`, last, top).toArray().length;
           break scan;
         }
       }
@@ -308,7 +386,7 @@ export class SyncStore {
       let top = this.head(), written = 0;
       for (const r of rows) {
         const stored = this.storedHlc(r.id);
-        if (stored === undefined || hlcSupersedes(r.hlc, stored)) { this.upsert(r, r.seq); written++; }
+        if (stored === undefined || hlcSupersedes(r.hlc, stored)) { this.upsert(r, r.seq, JSON.stringify(cleanText(r.data))); written++; }
         top = Math.max(top, r.seq);
       }
       for (const e of events) {

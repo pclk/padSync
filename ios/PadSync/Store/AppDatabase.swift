@@ -152,13 +152,41 @@ final class AppDatabase: Sendable {
         var isEmpty: Bool { entities.isEmpty && events.isEmpty }
     }
 
+    /// The largest row the room stores (worker/src/core.ts MAX_ROW_BYTES): a bigger one is refused.
+    static let maxRowBytes = 6_000_000
+
     /// Up to `entityLimit` unacknowledged entities and `eventLimit` unsent events, with the pull cursor.
+    /// Rows in the quarantine (too large to sync) are left out, so they never hold up the others.
     func pendingBatch(entityLimit: Int, eventLimit: Int) throws -> Batch {
         try writer.read { db in
-            Batch(since: try Self.meta(db, "cursor")?.int ?? 0,
-                  entities: try Entity.filter(sql: "dirty = 1").limit(entityLimit).fetchAll(db),
-                  events: try PadEvent.filter(sql: "synced = 0").limit(eventLimit).fetchAll(db))
+            let held = try Self.quarantine(db)
+            let read = try Entity.filter(sql: "dirty = 1").limit(entityLimit + held.count).fetchAll(db)
+            return Batch(since: try Self.meta(db, "cursor")?.int ?? 0,
+                         entities: Array(read.filter { held[$0.id] != $0.hlc }.prefix(entityLimit)),
+                         events: try PadEvent.filter(sql: "synced = 0").limit(eventLimit).fetchAll(db))
         }
+    }
+
+    // Rows too large to sync wait in meta "quarantine" (id → the stamp that was too large) instead of
+    // failing every push; edited again (a new stamp), a row gets another try. src/lib/sync.ts does the same.
+    static func quarantine(_ db: Database) throws -> [String: String] {
+        guard case .object(let o) = try meta(db, "quarantine") ?? .object([:]) else { return [:] }
+        return o.compactMapValues(\.string)
+    }
+
+    /// Sets rows aside as too large to sync.
+    func quarantine(_ rows: [Entity]) throws {
+        guard !rows.isEmpty else { return }
+        try writer.write { db in
+            var held = try Self.quarantine(db)
+            for e in rows { held[e.id] = e.hlc }
+            try Self.setMeta(db, "quarantine", .object(held.mapValues(JSONValue.string)))
+        }
+    }
+
+    /// How many rows are set aside as too large to sync.
+    func quarantinedCount() throws -> Int {
+        try writer.read { db in try Self.quarantine(db).count }
     }
 
     /// Applies one /api/sync response in a single transaction: acknowledges what was sent
@@ -167,9 +195,12 @@ final class AppDatabase: Sendable {
     ///
     /// `reset`: the room was restored or recreated since our cursor (worker/src/core.ts SyncResult),
     /// so its cursor replaces ours. `generation`: the room's, kept to send with the next sync.
-    func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil) throws -> [Entity] {
+    ///
+    /// `unacked`: rows the room didn't take this round (a conflict whose winner didn't fit the reply,
+    /// or a row refused as too large): they stay dirty.
+    func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil, unacked: Set<String> = []) throws -> [Entity] {
         try writer.write { db in
-            for e in sent.entities {
+            for e in sent.entities where !unacked.contains(e.id) {
                 try db.execute(sql: "UPDATE entity SET dirty = 0 WHERE id = ? AND hlc = ?", arguments: [e.id, e.hlc])
             }
             for e in sent.events {

@@ -1,16 +1,19 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { parseImport, parseSync, PULL_LIMIT, ROOM_META_SCHEMA, SNAPSHOT_BYTES, SYNC_SCHEMA, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
+import { MAX_ROW_BYTES, parseImport, parseSync, PULL_BYTES, PULL_LIMIT, ROOM_META_SCHEMA, SNAPSHOT_BYTES, SYNC_SCHEMA, SyncStore, type Sql, type SqlValue, type WireEntity } from "../worker/src/core";
 import { makeToken, offeredTicket, sessionHeader, tokenLogin } from "../worker/src/auth";
 import { createHmac } from "node:crypto";
 
 // The Durable Object's sync store, run against node's SQLite the way the room runs it against its own.
 function store() {
   const db = new DatabaseSync(":memory:");
+  const read = { rows: 0 };
   const sql: Sql = {
     exec<T>(query: string, ...binds: SqlValue[]) {
       const stmt = db.prepare(query);
       const rows = /^\s*(select|with)/i.test(query) ? (stmt.all(...binds) as T[]) : (stmt.run(...binds), [] as T[]);
+      // Whole rows (with their data) read out of SQLite, for the memory bounds below.
+      read.rows += rows.filter(r => r && typeof r === "object" && "data" in r).length;
       return { toArray: () => rows };
     },
   };
@@ -19,7 +22,7 @@ function store() {
     try { const out = fn(); db.exec("commit"); return out; } catch (e) { db.exec("rollback"); throw e; }
   };
   for (const s of [...SYNC_SCHEMA, ROOM_META_SCHEMA]) sql.exec(s);
-  return Object.assign(new SyncStore(sql, transaction), { raw: sql });
+  return Object.assign(new SyncStore(sql, transaction), { raw: sql, read });
 }
 
 /** A real clock stamp for a short fixture one ("005" → 5 ms later), keeping their order. */
@@ -28,6 +31,9 @@ const row = (id: string, hlc: string, extra: Partial<WireEntity> = {}): WireEnti
   id, kind: "stroke", notebookId: "nb", parentId: "sec", data: { points: [1, 2] }, hlc: stamp(hlc), deleted: 0, ...extra,
 });
 const push = (s: SyncStore, since: number, changes: WireEntity[]) => s.sync({ since, changes, events: [] });
+
+const snap = (s: SyncStore, q: { after?: number; upto?: number; fresh?: boolean } = {}) =>
+  JSON.parse(s.snapshot({ after: q.after ?? 0, upto: q.upto, fresh: q.fresh ?? false })) as { upto: number; after: number; done: boolean; changes: WireEntity[] };
 
 describe("sync store", () => {
   it("gives each accepted write the next seq and pulls everything after a cursor", () => {
@@ -127,8 +133,6 @@ describe("sync store", () => {
 });
 
 describe("snapshots", () => {
-  const snap = (s: SyncStore, q: { after?: number; upto?: number; fresh?: boolean } = {}) =>
-    JSON.parse(s.snapshot({ after: q.after ?? 0, upto: q.upto, fresh: q.fresh ?? false })) as { upto: number; after: number; done: boolean; changes: WireEntity[] };
 
   it("gives every row after a cursor, as the pull would, in one reply", () => {
     const s = store();
@@ -149,15 +153,16 @@ describe("snapshots", () => {
 
   it("stops at the size limit and resumes where it stopped, up to where it began", () => {
     const s = store();
-    const big = "x".repeat(SNAPSHOT_BYTES / 2);
-    push(s, 0, [row("a", "001", { data: { big } }), row("b", "002", { data: { big } }), row("c", "003")]);
+    // Three rows just under the row limit pass SNAPSHOT_BYTES together.
+    const big = "x".repeat(Math.ceil(SNAPSHOT_BYTES / 3) + 10);
+    push(s, 0, [row("a", "001", { data: { big } }), row("b", "002", { data: { big } }), row("e", "003", { data: { big } }), row("c", "004")]);
     const first = snap(s);
-    expect(first).toMatchObject({ upto: 3, after: 2, done: false });
-    expect(first.changes.map(c => c.id)).toEqual(["a", "b"]);
+    expect(first).toMatchObject({ upto: 4, after: 3, done: false });
+    expect(first.changes.map(c => c.id)).toEqual(["a", "b", "e"]);
     // Written after the snapshot began: past `upto`, so the ordinary pull brings it.
-    push(s, 3, [row("a", "004"), row("d", "005")]);
+    push(s, 4, [row("a", "005"), row("d", "006")]);
     const rest = snap(s, { after: first.after, upto: first.upto });
-    expect(rest).toMatchObject({ upto: 3, after: 3, done: true });
+    expect(rest).toMatchObject({ upto: 4, after: 4, done: true });
     expect(rest.changes.map(c => c.id)).toEqual(["c"]);
     expect(push(s, rest.upto, []).result.changes.map(c => c.id)).toEqual(["a", "d"]);
   });
@@ -279,5 +284,100 @@ describe("restored rooms (PS-040)", () => {
     expect(next).not.toBe(first);
     expect(s.generation()).toBe(next);
     expect(JSON.parse(s.snapshot({ after: 0, fresh: false })).generation).toBe(next);
+  });
+});
+
+describe("reply budgets (PS-003, PS-007, PS-046, PS-093)", () => {
+  const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).byteLength;
+
+  it("reads only the rows a page sends, however big the room's rows are", () => {
+    const s = store();
+    const image = "i".repeat(500_000);
+    for (let i = 0; i < 500; i += 50) push(s, i, Array.from({ length: 50 }, (_, j) => row(`img${i + j}`, String(i + j + 1), { kind: "image", data: { src: image } })));
+    s.read.rows = 0;
+    const first = push(s, 0, []).result;
+    expect(first.more).toBe(true);
+    expect(first.changes.length).toBeGreaterThan(1);
+    expect(first.changes.length).toBeLessThan(7);
+    expect(bytes(first)).toBeLessThanOrEqual(PULL_BYTES);
+    expect(s.read.rows).toBeLessThanOrEqual(first.changes.length);
+    // Paging through all 500: no gaps, no repeats.
+    const seen: string[] = [...first.changes.map(c => c.id)];
+    let cursor = first.cursor, more = first.more;
+    while (more) {
+      const r = push(s, cursor, []).result;
+      seen.push(...r.changes.map(c => c.id));
+      cursor = r.cursor; more = r.more;
+    }
+    expect(seen).toEqual(Array.from({ length: 500 }, (_, i) => `img${i}`));
+
+    // A snapshot reads in small batches too, fresh or not.
+    for (const fresh of [false, true]) {
+      s.read.rows = 0;
+      snap(s, { fresh });
+      expect(s.read.rows).toBeLessThan(40);
+    }
+  });
+
+  it("leaves deleted ink out of a fresh snapshot without reading it", () => {
+    const s = store();
+    push(s, 0, Array.from({ length: 300 }, (_, i) => row(`gone${i}`, String(i + 1), { deleted: 1 })));
+    push(s, 300, [row("live", "999")]);
+    s.read.rows = 0;
+    const out = snap(s, { fresh: true });
+    expect(out.changes.map(c => c.id)).toEqual(["live"]);
+    expect(out).toMatchObject({ done: true, after: 301 });
+    expect(s.read.rows).toBe(1);
+  });
+
+  it("counts UTF-8 bytes, not UTF-16 units, in pages and snapshots", () => {
+    const s = store();
+    const cjk = "漢".repeat(400_000), emoji = "🧪".repeat(300_000); // 1.2 MB each in UTF-8
+    push(s, 0, [row("a", "001", { data: { t: cjk } }), row("b", "002", { data: { t: emoji } }), row("c", "003", { data: { t: cjk } }), row("d", "004", { data: { t: "ascii" } })]);
+    const page = push(s, 0, []).result;
+    expect(page.changes.length).toBeGreaterThan(1);
+    expect(bytes(page)).toBeLessThanOrEqual(PULL_BYTES);
+    expect(page.more).toBe(true);
+    // A single row over the budget still goes out alone.
+    const huge = store();
+    push(huge, 0, [row("x", "001", { data: { t: "漢".repeat(1_100_000) } }), row("y", "002")]);
+    expect(push(huge, 0, []).result.changes.map(c => c.id)).toEqual(["x"]);
+  });
+
+  it("budgets conflict winners, deferring the ones that don't fit until the caller asks again", () => {
+    const s = store();
+    const big = (v: string) => ({ t: v.repeat(1_800_000) });
+    push(s, 0, [row("a", "010", { data: big("A") }), row("b", "011", { data: big("B") }), row("c", "012", { data: big("C") })]);
+    // A stale device at the head pushes older copies of all three.
+    let stale = [row("a", "001"), row("b", "002"), row("c", "003")];
+    const got: string[] = [];
+    for (let round = 0; round < 5 && stale.length; round++) {
+      const r = push(s, 3, stale).result;
+      expect(bytes(r) <= PULL_BYTES || r.changes.length === 1).toBe(true);
+      got.push(...r.changes.map(c => c.id));
+      // Deferred ones stay unacknowledged and go again.
+      expect(r.more).toBe(!!r.deferred?.length);
+      stale = stale.filter(x => r.deferred?.includes(x.id));
+    }
+    expect(got.sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("refuses a row too large to store, by id, and keeps the rest of the push", () => {
+    const s = store();
+    const r = push(s, 0, [row("huge", "001", { data: { t: "x".repeat(MAX_ROW_BYTES + 1) } }), row("fine", "002")]);
+    expect(r.result.rejected).toEqual(["huge"]);
+    expect(r.broadcast?.changes.map(c => c.id)).toEqual(["fine"]);
+    expect(push(s, 0, []).result.changes.map(c => c.id)).toEqual(["fine"]);
+  });
+
+  it("sanitizes once: the stored and broadcast copies match, and point arrays aren't copied", () => {
+    const s = store();
+    const pts = Array.from({ length: 1800 }, (_, i) => i / 3);
+    const dirty = { "k\u0000ey": "a\u0000b\ud800", nested: { v: ["x\u0000", 1] }, pts };
+    const r = push(s, 0, [row("a", "001", { data: dirty })]);
+    const sent = r.broadcast!.changes[0].data as { pts: number[] };
+    expect(sent).toEqual({ key: "ab\ufffd", nested: { v: ["x", 1] }, pts });
+    expect(sent.pts).toBe(pts);
+    expect(push(s, 0, []).result.changes[0].data).toEqual(sent);
   });
 });

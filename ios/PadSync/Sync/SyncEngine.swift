@@ -264,13 +264,31 @@ final class SyncEngine {
         configCheckedAt = .now
     }
 
+    /// Rows set aside as too large to sync (AppDatabase.quarantine); shown with the sync badge.
+    private(set) var heldRows = 0
+
+    /// A row's UTF-8 bytes on the wire: its data, its other fields, the JSON around them and a comma.
+    nonisolated static func wireBytes(_ e: Entity) -> Int {
+        e.data.serialized().count + e.id.utf8.count + e.kind.rawValue.utf8.count + e.notebookId.utf8.count
+            + e.parentId.utf8.count + e.hlc.utf8.count + 80
+    }
+
     /// One push+pull round trip; true when there's more to do.
     func syncOnce() async throws -> Bool {
         var batch = try db.pendingBatch(entityLimit: Self.entityBatch, eventLimit: Self.eventBatch)
         let read = batch.entities.count
-        var used = 0
+        // A row too large for the room would fail the whole push, every time: set it aside.
+        let tooLarge = batch.entities.filter { $0.data.serialized().count > AppDatabase.maxRowBytes }
+        if !tooLarge.isEmpty {
+            try db.quarantine(tooLarge)
+            let ids = Set(tooLarge.map(\.id))
+            batch.entities.removeAll { ids.contains($0.id) }
+        }
+        heldRows = try db.quarantinedCount()
+        // The push's UTF-8 bytes as sent: each row with its envelope and comma, after the request's own.
+        var used = 128 + ((try? JSONSerialization.data(withJSONObject: batch.events.map(\.wire)))?.count ?? 0)
         batch.entities = Array(batch.entities.prefix { e in
-            used += e.data.serialized().count
+            used += Self.wireBytes(e)
             return used <= Self.pushBytes || e.id == batch.entities.first?.id
         })
         if status != .synced || !batch.isEmpty { status = .syncing }
@@ -321,7 +339,13 @@ final class SyncEngine {
         let sent = batch
         let reset = json["reset"] as? Bool ?? false
         let generation = json["generation"] as? String
-        _ = try await Task.detached { try db.applySync(sent: sent, changes: remote, cursor: cursor, reset: reset, generation: generation) }.value
+        let deferred = Set(json["deferred"] as? [String] ?? [])
+        let rejected = Set(json["rejected"] as? [String] ?? [])
+        _ = try await Task.detached { try db.applySync(sent: sent, changes: remote, cursor: cursor, reset: reset, generation: generation, unacked: deferred.union(rejected)) }.value
+        if !rejected.isEmpty {
+            try db.quarantine(sent.entities.filter { rejected.contains($0.id) })
+            heldRows = try db.quarantinedCount()
+        }
         if !remote.isEmpty { activeAt = .now }
         status = .synced
         lastSyncedAt = .now

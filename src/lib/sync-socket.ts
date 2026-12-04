@@ -13,7 +13,11 @@ export type RealtimeStatus = "connecting" | "live" | "fallback" | "disabled" | "
 type Wire = Omit<Entity, "dirty">;
 export interface RowsMessage { from: number; to: number; changes: Wire[]; generation?: string }
 /** The room's answer, as POST /api/sync gives it (worker/src/core.ts SyncResult). */
-export interface SyncReply { changes: Wire[]; cursor: number; more: boolean; head?: number; generation?: string; reset?: boolean }
+export interface SyncReply {
+  changes: Wire[]; cursor: number; more: boolean; head?: number; generation?: string; reset?: boolean;
+  /** Conflicts whose winners didn't fit the reply, and rows refused as too large (worker/src/core.ts). */
+  deferred?: string[]; rejected?: string[];
+}
 /** A failed request, with the HTTP-like status the room or ticket gave. */
 export class SocketSyncError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -167,6 +171,8 @@ export function startSyncSocket(handlers: {
           ...(typeof msg.head === "number" && Number.isFinite(msg.head) ? { head: msg.head } : {}),
           ...(typeof msg.generation === "string" ? { generation: msg.generation } : {}),
           ...(typeof msg.reset === "boolean" ? { reset: msg.reset } : {}),
+          ...(Array.isArray(msg.deferred) ? { deferred: msg.deferred.filter((x): x is string => typeof x === "string") } : {}),
+          ...(Array.isArray(msg.rejected) ? { rejected: msg.rejected.filter((x): x is string => typeof x === "string") } : {}),
         });
       }
     };

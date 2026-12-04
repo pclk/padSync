@@ -45,6 +45,11 @@ let stopInkWake: (() => void) | undefined;
 const ENTITY_BATCH = 100;
 /** Pasted images ride in their rows: a push also stops once its rows pass this size. */
 const PUSH_BYTES = 2_500_000;
+/** The largest row the room stores (worker/src/core.ts MAX_ROW_BYTES): a bigger one would be refused. */
+export const MAX_ROW_BYTES = 6_000_000;
+const encoder = new TextEncoder();
+/** UTF-8 bytes, which is what the budgets are in (a CJK character is 3, an emoji 4). */
+export const utf8Bytes = (s: string) => encoder.encode(s).byteLength;
 const EVENT_BATCH = 500;
 
 let status: SyncStatus = "idle";
@@ -63,6 +68,8 @@ let started = false;
 let dueAt = Infinity;
 let scheduledReason = "none";
 let failures = 0;
+/** How many rows sit in the quarantine (too large to sync), for the badge. */
+let heldCount = 0;
 let localFailures = 0;
 let retryAt = 0;
 let configCheckedAt = -Infinity;
@@ -108,7 +115,7 @@ async function refreshConfig() {
 
 /** `at` is when this snapshot was taken, so a countdown to `retryAt` starts from the right moment. */
 export function getSyncState() {
-  return { status, lastSyncedAt, failures, retryAt, at: Date.now() };
+  return { status, lastSyncedAt, failures, retryAt, held: heldCount, at: Date.now() };
 }
 
 export function subscribeSync(fn: () => void) {
@@ -290,6 +297,26 @@ async function runSync(context = { trigger: "manual", queueMs: 0, timerLateMs: 0
   }
 }
 
+// Rows too large to sync (over MAX_ROW_BYTES, or refused by the room as such) wait in meta
+// "quarantine" (id → the stamp that was too large) instead of blocking every other edit behind
+// them. Edited again (a new stamp), a row gets another try.
+type Quarantine = Record<string, string>;
+
+/** The rows held back as too large to sync: id → stamp. */
+export async function quarantinedRows(): Promise<Quarantine> {
+  return (await getMeta<Quarantine>("quarantine")) || {};
+}
+
+async function quarantine(rows: { id: string; hlc: string }[]) {
+  if (!rows.length) return;
+  const held = await quarantinedRows();
+  for (const r of rows) held[r.id] = r.hlc;
+  await setMeta("quarantine", held);
+  heldCount = Object.keys(held).length;
+  recordSyncDebug("trigger", "Rows too large to sync were set aside", { ids: rows.map(r => r.id).join(", ") });
+  listeners.forEach(l => l());
+}
+
 /** One push+pull round trip; true when there is more to do. Exported for tests. */
 /**
  * `gen`: the engine's generation the round belongs to (runSync passes it). A round whose engine was
@@ -308,23 +335,33 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
       setStatus("offline");
       return false;
     }
-    const [unsized, events, since, roomGeneration] = await Promise.all([
-      db.entities.where("dirty").equals(1).limit(ENTITY_BATCH).toArray(),
+    const held = await quarantinedRows();
+    heldCount = Object.keys(held).length;
+    const [read, events, since, roomGeneration] = await Promise.all([
+      // Held rows are dirty too: read past them, so they never take the batch's places.
+      db.entities.where("dirty").equals(1).limit(ENTITY_BATCH + heldCount).toArray(),
       db.events.where("synced").equals(0).limit(EVENT_BATCH).toArray(),
       getMeta<number>("cursor").then((c) => c ?? 0),
       getMeta<string>("generation"),
     ]);
-    const dirty = withinBytes(unsized, PUSH_BYTES);
+    const candidates = (heldCount ? read.filter(e => held[e.id] !== e.hlc) : read).slice(0, ENTITY_BATCH);
+    // A row too large for the room would fail the whole push, every time: hold it back instead.
+    const tooLarge = candidates.filter(e => utf8Bytes(JSON.stringify(e.data)) > MAX_ROW_BYTES);
+    if (tooLarge.length) await quarantine(tooLarge);
+    const unsized = tooLarge.length ? candidates.filter(e => !tooLarge.includes(e)) : candidates;
+    const eventsJson = JSON.stringify(events.map(e => ({ ...e, synced: undefined })));
+    // The request's own bytes besides its rows: the envelope, the cursor and the events.
+    const dirty: Omit<Entity, "dirty">[] = withinBytes(unsized.map(e => ({ ...e, dirty: undefined })), PUSH_BYTES, 128 + utf8Bytes(eventsJson));
     updateSyncDebugRequest(trace, { readMs: debugNow() - phaseStart, pushed: dirty.length, events: events.length, since, phase: 'Encode request' });
     if (status !== "synced" || dirty.length || events.length) setStatus("syncing");
     phaseStart = debugNow();
     const request = {
       since, ...(roomGeneration ? { generation: roomGeneration } : {}),
-      changes: dirty.map(e => ({ ...e, dirty: undefined })),
+      changes: dirty,
       events: events.map(e => ({ ...e, synced: undefined })),
     };
     const payload = JSON.stringify(request);
-    updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: payload.length, phase: 'Round trip' });
+    updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: utf8Bytes(payload), phase: 'Round trip' });
 
     record(requestTimes);
     let body: SyncReply | undefined;
@@ -387,7 +424,10 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     await db.transaction("rw", db.entities, db.events, db.meta, async () => {
       // Clear dirty only if the row was not rewritten while the request was in flight.
       const current = await db.entities.bulkGet(dirty.map((e) => e.id));
-      const acked = dirty.filter((sent, i) => current[i]?.hlc === sent.hlc);
+      // A conflict whose winner didn't fit this reply stays unacknowledged: it goes again, and the
+      // winner comes back then. A row the room refused as too large waits in the quarantine.
+      const notYet = new Set([...(reply.deferred ?? []), ...(reply.rejected ?? [])]);
+      const acked = dirty.filter((sent, i) => current[i]?.hlc === sent.hlc && !notYet.has(sent.id));
       if (acked.length) await db.entities.bulkUpdate(acked.map((e) => ({ key: e.id, changes: { dirty: 0 as const } })));
       if (events.length) await db.events.bulkUpdate(events.map((e) => ({ key: e.id, changes: { synced: 1 as const } })));
       applied = await putNewer(reply.changes, new Map(dirty.map((e) => [e.id, e.hlc])));
@@ -420,7 +460,8 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     completed = true;
     setStatus("synced");
     if (reset) recordSyncDebug("trigger", "Room restored or recreated: pulling it again from the start", { cursor });
-    return reset || farBehind || reply.more || unsized.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
+    if (reply.rejected?.length) await quarantine(dirty.filter(e => reply.rejected!.includes(e.id)));
+    return reset || farBehind || reply.more || candidates.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
   } catch (error) {
     updateSyncDebugRequest(trace, { phase: `Error during ${trace?.phase ?? 'sync'} (${error instanceof Error ? error.name : 'unknown'})` });
     throw error;
@@ -610,11 +651,12 @@ export function emitRemoteActivity(applied: Omit<Entity, "dirty">[], ownDevice =
 }
 
 /** The leading rows whose JSON fits in `max` bytes; always at least the first. */
-export function withinBytes<T>(rows: T[], max: number): T[] {
-  let used = 0;
+export function withinBytes<T>(rows: T[], max: number, overhead = 0): T[] {
+  let used = overhead;
   const out: T[] = [];
   for (const r of rows) {
-    used += JSON.stringify(r).length;
+    // Its UTF-8 bytes as sent, and the comma before it.
+    used += utf8Bytes(JSON.stringify(r)) + (out.length ? 1 : 0);
     if (out.length && used > max) break;
     out.push(r);
   }

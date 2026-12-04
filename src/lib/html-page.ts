@@ -17,6 +17,11 @@ export type { HtmlSide };
 export const HTML_WIDTH_DEFAULT = 0.5;
 export const MAX_HTML_PAGE_CHARS = 4_000_000;
 export const MAX_HTML_SECTIONS = 300;
+/** A section's data, as synced, stays under this many UTF-8 bytes: within a push (2.5 MB) and far
+ *  inside the room's row limit (6 MB), so one page can never hold up sync. Bigger ones are split. */
+export const MAX_HTML_SECTION_BYTES = 2_000_000;
+const utf8 = new TextEncoder();
+const bytesOf = (v: unknown) => utf8.encode(JSON.stringify(v)).byteLength;
 
 export const htmlWidth = (h: HtmlSide) => Math.min(0.8, Math.max(0.3, h.width ?? HTML_WIDTH_DEFAULT));
 
@@ -206,7 +211,8 @@ export interface HtmlPageParse {
 
 const headingText = (el: Element) => el.querySelector("h1, h2, h3")?.textContent?.replace(/\s+/g, " ").trim() || undefined;
 
-/** Splits a page file into padSync sections: one per top-level <section data-concept>, else one for the whole body. */
+/** Splits a page file into padSync sections: one per top-level <section data-concept>, else one for
+ *  the whole body; any too large to sync (MAX_HTML_SECTION_BYTES) is split again at its blocks. */
 export function parseHtmlPage(text: string, fileName = "Page"): HtmlPageParse {
   if (text.length > MAX_HTML_PAGE_CHARS) throw new Error(`That page is ${(text.length / 1e6).toFixed(1)} MB; the limit is ${MAX_HTML_PAGE_CHARS / 1e6} MB.`);
   const doc = new DOMParser().parseFromString(text, "text/html");
@@ -226,10 +232,64 @@ export function parseHtmlPage(text: string, fileName = "Page"): HtmlPageParse {
     seen.add(c);
   }
   const base = { blocks: [], template: "dots" as const, minHeight: SCREEN_HEIGHT / 2 };
-  const sections = top.length
-    ? top.map((s) => ({ ...base, title: s.getAttribute("data-title") ?? headingText(s), html: side(s.outerHTML, s.getAttribute("data-concept")!) }))
-    : [{ ...base, title: headingText(doc.body), html: side(doc.body.innerHTML) }];
+  // Every section repeats the page's stylesheet, so it alone must leave room for content.
+  const cssBytes = bytesOf(css);
+  if (cssBytes > MAX_HTML_SECTION_BYTES / 2) throw new Error(`That page's styles are ${(cssBytes / 1e6).toFixed(1)} MB; they must stay under ${MAX_HTML_SECTION_BYTES / 2e6} MB to sync.`);
+  const make = (title: string | undefined, html: string, concept?: string) => ({ ...base, title, html: side(html, concept) });
+
+  const sections: HtmlPageParse["sections"] = [];
+  const add = (title: string | undefined, el: Element, html: string, concept?: string) => {
+    const whole = make(title, html, concept);
+    if (bytesOf(whole) <= MAX_HTML_SECTION_BYTES) return void sections.push(whole);
+    // Too large to sync as one: split at its blocks. The first part keeps the concept, so a
+    // regenerated page still finds its ink; the others are numbered after it.
+    const parts = splitBlocks(el, MAX_HTML_SECTION_BYTES - cssBytes - 4096);
+    parts.forEach((part, i) => {
+      const s = make(i ? `${title ?? "Part"} (${i + 1})` : title, part, concept && (i ? `${concept}~${i + 1}` : concept));
+      if (bytesOf(s) > MAX_HTML_SECTION_BYTES) throw new Error(`Part of "${title ?? fileName}" is too large to sync even on its own (an embedded picture?). Make it smaller and import again.`);
+      sections.push(s);
+    });
+    warnings.push(`"${title ?? "The page"}" was too large to sync as one section, so it became ${parts.length}.`);
+  };
+  if (top.length) for (const s of top) add(s.getAttribute("data-title") ?? headingText(s), s, s.outerHTML, s.getAttribute("data-concept")!);
+  else add(headingText(doc.body), doc.body, doc.body.innerHTML);
+  if (sections.length > MAX_HTML_SECTIONS) throw new Error(`That page makes ${sections.length} sections; the limit is ${MAX_HTML_SECTIONS}.`);
   if (!top.length) warnings.push('No <section data-concept="…"> found; the whole page is one section.');
   const title = doc.title.trim() || fileName.replace(/\.x?html?$/i, "");
   return { title, sections, warnings };
 }
+
+/**
+ * `el`'s content as HTML pieces each under `budget` (JSON-escaped UTF-8 bytes), cut between its
+ * child nodes. A child too big alone is split the same way inside a copy of itself (its tag and
+ * attributes kept); one that can't be (a single huge text run or picture) is an error.
+ */
+function splitBlocks(el: Element, budget: number): string[] {
+  // The element's own tags around each piece: `<tag attrs>` … `</tag>`, from an empty copy of it.
+  const empty = el.tagName === "BODY" ? "" : (el.cloneNode(false) as Element).outerHTML;
+  const cut = empty.lastIndexOf("</");
+  const [open, close] = cut < 0 ? ["", ""] : [empty.slice(0, cut), empty.slice(cut)];
+  const wrap = (inner: string) => open + inner + close;
+  const shell = bytesOf(open + close);
+  const out: string[] = [];
+  let chunk = "", size = shell;
+  const flush = () => { if (chunk) out.push(wrap(chunk)); chunk = ""; size = shell; };
+  for (const node of [...el.childNodes]) {
+    const html = node.nodeType === 1 ? (node as Element).outerHTML : node.nodeType === 3 ? escapeText(node.textContent ?? "") : "";
+    if (!html) continue;
+    const n = bytesOf(html);
+    if (n + shell > budget) {
+      flush();
+      if (node.nodeType !== 1 || !(node as Element).childNodes.length) throw new Error("A single block of this page is too large to sync even on its own (a huge picture or one enormous paragraph). Make it smaller and import again.");
+      out.push(...splitBlocks(node as Element, budget - shell).map(wrap));
+      continue;
+    }
+    if (size + n > budget) flush();
+    chunk += html;
+    size += n;
+  }
+  flush();
+  return out;
+}
+
+const escapeText = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

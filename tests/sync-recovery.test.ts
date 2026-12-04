@@ -111,3 +111,44 @@ it("doesn't apply socket rows from another generation; it syncs instead", async 
   await sync.applyRows({ from: 10, to: 11, generation: "gen-a", changes: [row("z", stamp(1))] });
   expect(await db.db.entities.get("z")).toBeDefined();
 });
+
+it("sets aside a row too large to sync, and the other notebook's edit still reaches the room (PS-038)", async () => {
+  await db.setMeta("cursor", 0);
+  await db.db.entities.put({ ...row("legacy", stamp(1, "dev.t1"), { kind: "section", notebookId: "big", data: { body: "漢".repeat(2_100_000) } }), dirty: 1 });
+  await db.db.entities.put({ ...row("fine", stamp(2, "dev.t1"), { notebookId: "other" }), dirty: 1 });
+  await sync.syncOnce();
+  const inRoom = store.sync({ since: 0, changes: [], events: [] }).result.changes.map(c => c.id);
+  expect(inRoom).toEqual(["fine"]);
+  expect(await sync.quarantinedRows()).toEqual({ legacy: stamp(1, "dev.t1") });
+  expect(sync.getSyncState().held).toBe(1);
+  expect((await db.db.entities.get("legacy"))?.dirty).toBe(1);
+  // Later rounds don't send it again; edited smaller (a new stamp), it goes.
+  await db.db.entities.put({ ...row("next", stamp(3, "dev.t1")), dirty: 1 });
+  await sync.syncOnce();
+  expect(store.sync({ since: 0, changes: [], events: [] }).result.changes.map(c => c.id)).toEqual(["fine", "next"]);
+  await db.db.entities.put({ ...row("legacy", stamp(4, "dev.t1"), { kind: "section", notebookId: "big", data: { body: "short now" } }), dirty: 1 });
+  await sync.syncOnce();
+  expect(store.sync({ since: 0, changes: [], events: [] }).result.changes.map(c => c.id)).toContain("legacy");
+});
+
+it("keeps a conflict deferred by the room unacknowledged until its winner arrives (PS-046)", async () => {
+  const big = (v: string) => ({ t: v.repeat(1_800_000) });
+  store.sync({ since: 0, changes: [row("a", stamp(10), { data: big("A") }), row("b", stamp(11), { data: big("B") }), row("c", stamp(12), { data: big("C") })], events: [] });
+  await db.setMeta("cursor", 3);
+  for (const [id, n] of [["a", 1], ["b", 2], ["c", 3]] as const) await db.db.entities.put({ ...row(id, stamp(n, "dev.t1")), dirty: 1 });
+  for (let i = 0; i < 6 && (await sync.syncOnce()); i++) { /* drain */ }
+  for (const id of ["a", "b", "c"]) {
+    const local = await db.db.entities.get(id);
+    expect(local?.dirty, id).toBe(0);
+    expect((local?.data as { t: string }).t.length, id).toBe(1_800_000);
+  }
+});
+
+it("batches a push by UTF-8 bytes (PS-007)", () => {
+  const rows = [{ t: "漢".repeat(500_000) }, { t: "🧪".repeat(300_000) }, { t: "a" }];
+  // 1.5 MB + 1.2 MB of UTF-8 (but 0.5 M + 0.6 M UTF-16 units): only the first fits 2.5 MB.
+  expect(sync.withinBytes(rows, 2_500_000)).toHaveLength(1);
+  expect(sync.withinBytes(rows, 3_000_000)).toHaveLength(3);
+  expect(sync.withinBytes([{ t: "x".repeat(4_000_000) }, { t: "y" }], 2_500_000)).toHaveLength(1);
+  expect(sync.withinBytes([{ t: "a" }, { t: "b" }], 10, 9)).toHaveLength(1);
+});

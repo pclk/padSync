@@ -15,7 +15,7 @@ const subscribe = (fn: () => void) =>
 
 // Pages are prerendered with no sync state; hydrate with the same, then switch to the client's
 // (which remembers lastSyncedAt in localStorage), so the badge's label/tooltip don't mismatch.
-const serverSnapshot: ReturnType<typeof getSyncState> = { status: "idle", lastSyncedAt: 0, failures: 0, retryAt: 0, at: 0 };
+const serverSnapshot: ReturnType<typeof getSyncState> = { status: "idle", lastSyncedAt: 0, failures: 0, retryAt: 0, held: 0, at: 0 };
 
 export function useSyncStatus() {
   return useSyncExternalStore(subscribe, () => snapshot, () => serverSnapshot);

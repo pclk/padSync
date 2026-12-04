@@ -103,3 +103,57 @@ struct SyncRecoveryTests {
         #expect(try db.snapshotProgress() == AppDatabase.SnapshotProgress(after: 0, upto: nil, fresh: false))
     }
 }
+
+/// PS-007, PS-038, PS-046 on the native side: push bytes, rows too large to sync, deferred winners.
+@MainActor
+struct SyncBudgetTests {
+    private func stroke(_ id: String, _ text: String = "x", dirty: Bool = true) -> Entity {
+        Entity(id: id, kind: .stroke, notebookId: "nb", parentId: "s1", data: .object(["t": .string(text)]), hlc: "", deleted: false, dirty: dirty)
+    }
+
+    /// Answers each push as the room would, here with a fixed reply.
+    final class Room: SyncTransport, @unchecked Sendable {
+        var reply: [String: Any] = ["changes": [], "cursor": 1, "more": false]
+        var pushed: [[String: Any]] = []
+        func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
+            if let body, let json = try JSONSerialization.jsonObject(with: body) as? [String: Any] { pushed.append(json) }
+            return (try JSONSerialization.data(withJSONObject: reply), 200)
+        }
+    }
+
+    @Test func countsTheEnvelopeAndUTF8() {
+        let cjk = stroke("a", String(repeating: "漢", count: 1000))
+        #expect(SyncEngine.wireBytes(cjk) >= 3000 + "a".utf8.count + "stroke".utf8.count + 80)
+    }
+
+    @Test func setsAsideARowTooLargeToSyncAndSendsTheRest() async throws {
+        let db = try AppDatabase.inMemory()
+        let room = Room()
+        let sync = SyncEngine(db: db, transport: room)
+        _ = try db.save([stroke("huge", String(repeating: "漢", count: 2_100_000)), stroke("fine")])
+        _ = try await sync.syncOnce()
+        let sent = (room.pushed.last?["changes"] as? [[String: Any]])?.compactMap { $0["id"] as? String }
+        #expect(sent == ["fine"])
+        #expect(sync.heldRows == 1)
+        #expect(try db.pendingBatch(entityLimit: 10, eventLimit: 10).entities.isEmpty)
+        // Edited smaller, it goes.
+        let stored = try await db.writer.read { try Entity.fetchOne($0, key: "huge") }
+        var huge = try #require(stored)
+        huge.data = .object(["t": .string("short")])
+        _ = try db.save([huge])
+        #expect(try db.pendingBatch(entityLimit: 10, eventLimit: 10).entities.map(\.id) == ["huge"])
+    }
+
+    @Test func keepsDeferredAndRejectedRowsUnacknowledged() async throws {
+        let db = try AppDatabase.inMemory()
+        let room = Room()
+        room.reply = ["changes": [], "cursor": 3, "more": true, "deferred": ["a"], "rejected": ["b"]]
+        let sync = SyncEngine(db: db, transport: room)
+        _ = try db.save([stroke("a"), stroke("b"), stroke("c")])
+        #expect(try await sync.syncOnce())
+        let dirty = try await db.writer.read { try Entity.filter(sql: "dirty = 1").fetchAll($0) }.map(\.id).sorted()
+        #expect(dirty == ["a", "b"])
+        // The refused one is set aside; the deferred one goes again.
+        #expect(try db.pendingBatch(entityLimit: 10, eventLimit: 10).entities.map(\.id) == ["a"])
+    }
+}

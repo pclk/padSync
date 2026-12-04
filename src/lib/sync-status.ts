@@ -10,6 +10,8 @@ export interface SyncSnapshot {
   lastSyncedAt: number;
   failures: number;
   retryAt: number;
+  /** Rows too large to sync, kept on this device only (sync.ts quarantine). */
+  held?: number;
 }
 
 /** Server errors in a row before "retrying" becomes "failed" (it still retries, at most once a minute). */

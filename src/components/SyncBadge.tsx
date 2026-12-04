@@ -78,6 +78,12 @@ export function SyncBadge({ align = "end", side = false }: { align?: "start" | "
             <span className="tabular-nums">{d.label}</span>
           </div>
           <p className="mt-1.5 text-slate-600">{d.explain}</p>
+          {!!state.held && (
+            <p className="mt-2 text-xs text-amber-700" data-sync-held={state.held}>
+              {state.held === 1 ? "1 edit is" : `${state.held} edits are`} too large to sync and stay on this device only.
+              Split the page or remove large pictures from it, then edit it again to send it.
+            </p>
+          )}
           <p className="mt-2 text-xs text-slate-500">{d.lastSynced}</p>
           {d.view === "failed" && d.countdown !== null && (
             <p className="mt-0.5 text-xs tabular-nums text-slate-500">Next automatic try in {d.countdown} s</p>

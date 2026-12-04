@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cssRules, htmlText, isHtmlFile, parseHtmlPage, renderHtmlBody, sanitizeHtml, scopeCss } from "@/lib/html-page";
+import { cssRules, htmlText, isHtmlFile, MAX_HTML_SECTION_BYTES, parseHtmlPage, renderHtmlBody, sanitizeHtml, scopeCss } from "@/lib/html-page";
 import { besidePage } from "@/lib/page-images";
 
 // padSync HTML pages (src/lib/html-page.ts): splitting a page into concept sections, sanitising,
@@ -123,5 +123,37 @@ describe("besidePage", () => {
     expect(w).toBe(1376 - 688 - 64);
     expect(at.x - w / 2).toBe(688 + 32);
     expect(at.y - at.picture.height / 4).toBe(400);
+  });
+});
+
+describe("pages too large to sync as one section (PS-038)", () => {
+  const sizeOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).byteLength;
+
+  it("splits a 3 MB-character CJK page (about 9 MB of UTF-8) into sections that each sync", () => {
+    const para = `<p>${"漢字のノート".repeat(5000)}</p>`; // 30,007 chars, ~90 KB
+    const body = para.repeat(100);
+    expect(body.length).toBeGreaterThan(3_000_000);
+    const { sections, warnings } = parseHtmlPage(`<html><head><title>Big</title></head><body>${body}</body></html>`);
+    expect(sections.length).toBeGreaterThan(4);
+    for (const s of sections) expect(sizeOf(s)).toBeLessThanOrEqual(MAX_HTML_SECTION_BYTES);
+    expect(sections.map(s => s.html!.body).join("")).toBe(body);
+    expect(warnings.join(" ")).toMatch(/too large to sync as one section/);
+  });
+
+  it("keeps a big concept section's concept on its first part, and its wrapper on every part", () => {
+    const inner = `<p>${"🧪".repeat(40000)}</p>`.repeat(20); // ~3.2 MB
+    const { sections } = parseHtmlPage(`<body><section data-concept="C1" data-title="Lab" class="lab">${inner}</section><section data-concept="C2"><p>small</p></section></body>`);
+    const parts = sections.filter(s => s.html!.concept?.startsWith("C1"));
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.map(s => s.html!.concept)).toEqual(["C1", ...parts.slice(1).map((_, i) => `C1~${i + 2}`)]);
+    for (const s of parts) {
+      expect(sizeOf(s)).toBeLessThanOrEqual(MAX_HTML_SECTION_BYTES);
+      expect(s.html!.body).toMatch(/^<section[^>]*data-concept="C1"[^>]*class="lab"|^<section[^>]*class="lab"[^>]*data-concept="C1"/);
+    }
+    expect(sections.at(-1)!.html!.concept).toBe("C2");
+  });
+
+  it("refuses a single block too large to sync, before anything is stored", () => {
+    expect(() => parseHtmlPage(`<body><p>${"漢".repeat(1_000_000)}</p></body>`)).toThrow(/too large to sync/);
   });
 });
