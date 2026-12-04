@@ -25,6 +25,7 @@ import { Icon } from "../Icons";
 import { atLimit, blockedUntil, effectiveWindows, resetsIn, useAccountUsage } from "@/lib/account-usage";
 import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
 import { taskModel } from "@/lib/task-models";
+import { RefreshPreview } from "./RefreshPreview";
 
 // The pipeline on the Sources page (docs/pipeline.md): the course's concept tree (proposed by the
 // Mac from the syllabus, approved here) and Process, which turns new and changed files into the
@@ -62,6 +63,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   const job = useCourseJobs(course.id).find((j) => j.kind !== "scan");
   const [proposal, setProposal] = useCourseValue<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
   const [last] = useCourseValue<string | null>(keys.pipelineLast, null);
+  const [refresh, setRefresh] = useCourseValue<{ jobId: string; result: PipelineResult } | null>(keys.refresh, null);
+  const [previewing, setPreviewing] = useState(false);
   const [deferred] = useCourseValue<number[]>(keys.deferred, []);
   const concepts = useMemo(() => course.data.course?.concepts ?? [], [course]);
 
@@ -134,6 +137,14 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </div>
       )}
 
+      {refresh && (
+        <div role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900" data-refresh-pending>
+          <span className="min-w-0 flex-1">New course material changes pages, ink or cards you already have.</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setPreviewing(true)}>Preview changes</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRefresh(null)} title="Don't apply these changes">Dismiss</button>
+        </div>
+      )}
+      {refresh && previewing && <RefreshPreview courseId={course.id} pending={refresh} onClose={() => setPreviewing(false)} onApplied={() => { setPreviewing(false); setRefresh(null); }} />}
       {proposal && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
 
       <div className="p-3 text-sm text-slate-600">

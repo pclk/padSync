@@ -2,7 +2,6 @@ import { db } from "./db";
 import { taskModel } from "./task-models";
 import { parseHtmlPage } from "./html-page";
 import { courseNotebooks, courseSources } from "./sources";
-import { markReopened } from "./study";
 import { createNotebook, logEvent, newEntity, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
 
@@ -36,6 +35,8 @@ export interface PipelineResult {
   pages: { doc: string; week: number; kind: "overview" | "reference"; title: string; html: string; solutions: Record<string, string> }[];
   deferredWeeks: number[];
   touched: string[];
+  /** Passages of changed sources that say something different now (bridge/evidence.ts, FT-030). */
+  changedPassages?: import("../../bridge/evidence").ChangedPassage[];
   calendar?: { created: number; updated: number; deleted: number } | { error: string } | { off: string };
   stats?: CourseData["stats"];
   assessments?: CourseData["assessments"];
@@ -113,7 +114,7 @@ export function parseResult(job: Pick<PipelineJob, "resultFiles">): PipelineResu
 
 // ── The concept tree ─────────────────────────────────────────────────────────────────────────
 
-async function patchCourse(courseId: string, patch: (c: CourseData) => CourseData) {
+export async function patchCourse(courseId: string, patch: (c: CourseData) => CourseData) {
   const row = (await db.entities.get(courseId)) as FolderEntity | undefined;
   if (!row?.data.course) return;
   await putEntities([{ ...row, data: { ...row.data, course: patch(row.data.course) } }]);
@@ -227,8 +228,23 @@ export interface PageChange {
   removed: number;
 }
 
-/** One rendered page into its notebook: made the first time, matched by concept after that. */
-export async function applyPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now()): Promise<PageChange | null> {
+/** What one page's sections become (FT-022's preview): added, updated (the pad and its ink stay),
+ *  to the orphan tray (it has ink or notes), or removed (nothing on it). */
+export interface SectionPlan { concept: string; title: string; sectionId?: string; action: "add" | "update" | "unchanged" | "orphan" | "delete"; ink: number }
+
+/** One page's planned change: the rows it writes (or the notebook it makes), computed without writing. */
+export interface PagePlan {
+  doc: string;
+  title: string;
+  change: PageChange;
+  sections: SectionPlan[];
+  writes: Entity[];
+  /** No notebook yet for this page: the sections it's made with. */
+  create?: { sections: Omit<SectionData, "order" | "createdAt">[] };
+}
+
+/** One rendered page against its notebook, read only: made the first time, matched by concept after that. */
+export async function planPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now()): Promise<PagePlan | null> {
   const parsed = page.html.includes("data-concept") ? parseHtmlPage(page.html, page.title) : { sections: [] as ReturnType<typeof parseHtmlPage>["sections"] };
   const fresh = parsed.sections
     .filter((s) => s.html?.concept)
@@ -240,16 +256,18 @@ export async function applyPage(courseId: string, page: PipelineResult["pages"][
   const nb = (await courseNotebooks(courseId)).find((n) => n.data.doc === page.doc);
   if (!nb) {
     if (!fresh.length) return null;
-    const id = await createNotebook(page.title, fresh, undefined, undefined, undefined, courseId);
-    const row = (await db.entities.get(id)) as NotebookEntity;
-    await putEntities([{ ...row, data: { ...row.data, doc: page.doc } }]);
-    return { notebookId: id, title: page.title, created: true, added: fresh.length, updated: 0, orphaned: 0, removed: 0 };
+    return {
+      doc: page.doc, title: page.title, writes: [], create: { sections: fresh },
+      change: { notebookId: "", title: page.title, created: true, added: fresh.length, updated: 0, orphaned: 0, removed: 0 },
+      sections: fresh.map((f) => ({ concept: f.html!.concept!, title: f.title ?? f.html!.concept!, action: "add" as const, ink: 0 })),
+    };
   }
 
   const all = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[])
     .filter((s) => !s.deleted)
     .sort((a, b) => a.data.order - b.data.order);
   const change: PageChange = { notebookId: nb.id, title: page.title, created: false, added: 0, updated: 0, orphaned: 0, removed: 0 };
+  const sections: SectionPlan[] = [];
   const isPage = (s: SectionEntity) => !!s.data.html?.concept;
   const byConcept = new Map<string, SectionEntity>();
   for (const s of all) if (isPage(s) && !byConcept.has(s.data.html!.concept!)) byConcept.set(s.data.html!.concept!, s);
@@ -275,25 +293,31 @@ export async function applyPage(courseId: string, page: PipelineResult["pages"][
       const s = newEntity<"section", SectionData>("section", nb.id, "", { ...f, order: 0, createdAt: now });
       order.push(s);
       change.added++;
+      sections.push({ concept, title: f.title ?? concept, sectionId: s.id, action: "add", ink: 0 });
       continue;
     }
     const { orphaned: _was, ...keep } = old.data;
     void _was;
     // The pad stays yours: only the page side, its title, sources and solution are the page's.
     const data: SectionData = { ...keep, title: f.title, html: { ...f.html!, ...(old.data.html?.width && !f.html!.width ? { width: old.data.html.width } : {}) }, sources: f.sources, solution: f.solution };
-    if (JSON.stringify({ ...old.data, order: 0 }) !== JSON.stringify({ ...data, order: 0 })) change.updated++;
+    const changed = JSON.stringify({ ...old.data, order: 0 }) !== JSON.stringify({ ...data, order: 0 });
+    if (changed) change.updated++;
+    sections.push({ concept, title: f.title ?? concept, sectionId: old.id, action: changed ? "update" : "unchanged", ink: await inkCount(old.id) });
     order.push({ ...old, data });
     order.push(...(followers.get(old.id) ?? []));
   }
   // Concepts no longer on the page.
   for (const s of all) {
     if (!isPage(s) || wanted.has(s.data.html!.concept!) || byConcept.get(s.data.html!.concept!) !== s || s.data.orphaned) continue;
-    if ((await inkCount(s.id)) || s.data.blocks.length) {
+    const ink = await inkCount(s.id);
+    if (ink || s.data.blocks.length) {
       writes.push({ ...s, data: { ...s.data, orphaned: { sourceId: "", sourceName: `${page.title} (the concept left the page)`, at: now } } });
       change.orphaned++;
+      sections.push({ concept: s.data.html!.concept!, title: s.data.title ?? s.data.html!.concept!, sectionId: s.id, action: "orphan", ink });
     } else {
       writes.push({ ...s, deleted: 1 });
       change.removed++;
+      sections.push({ concept: s.data.html!.concept!, title: s.data.title ?? s.data.html!.concept!, sectionId: s.id, action: "delete", ink: 0 });
     }
     // Its followers go to the end, in their order.
     order.push(...(followers.get(s.id) ?? []));
@@ -304,8 +328,25 @@ export async function applyPage(courseId: string, page: PipelineResult["pages"][
     if (!before || JSON.stringify(before.data) !== JSON.stringify(next.data)) writes.push(next);
   });
   if (nb.data.title !== page.title) writes.push({ ...nb, data: { ...nb.data, title: page.title } });
-  await putEntities(writes);
-  return change;
+  return { doc: page.doc, title: page.title, change, sections, writes };
+}
+
+/** Writes a page's plan: the notebook made, or exactly the planned rows. */
+export async function writePagePlan(courseId: string, plan: PagePlan): Promise<PageChange> {
+  if (plan.create) {
+    const id = await createNotebook(plan.title, plan.create.sections, undefined, undefined, undefined, courseId);
+    const row = (await db.entities.get(id)) as NotebookEntity;
+    await putEntities([{ ...row, data: { ...row.data, doc: plan.doc } }]);
+    return { ...plan.change, notebookId: id };
+  }
+  await putEntities(plan.writes);
+  return plan.change;
+}
+
+/** One rendered page into its notebook: made the first time, matched by concept after that. */
+export async function applyPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now()): Promise<PageChange | null> {
+  const plan = await planPage(courseId, page, now);
+  return plan ? writePagePlan(courseId, plan) : null;
 }
 
 export interface ApplySummary {
@@ -317,36 +358,8 @@ export interface ApplySummary {
 
 /** Applies a finished job's result: pages into notebooks, sources marked. Safe to call twice. */
 export async function applyResult(courseId: string, jobId: string, r: PipelineResult, now = Date.now()): Promise<ApplySummary> {
-  const course = (await db.entities.get(courseId)) as FolderEntity | undefined;
-  if (course?.data.course?.applied?.includes(jobId)) return { processed: 0, failed: 0, pages: [], alreadyApplied: true };
-  const pages: PageChange[] = [];
-  for (const p of r.pages) {
-    const c = await applyPage(courseId, p, now);
-    if (c) pages.push(c);
-  }
-  // Only a source still at the content the Mac processed: a scan since may have found a newer one.
-  const rows = new Map((await courseSources(courseId)).map((s) => [s.id, s]));
-  const marks: SourceEntity[] = [];
-  for (const p of r.processed) {
-    const s = rows.get(p.id);
-    if (s && s.data.fingerprint === p.fingerprint) marks.push({ ...s, data: { ...s.data, state: "processed", processed: { fingerprint: p.fingerprint, at: now }, error: undefined } });
-  }
-  for (const f of r.failed) {
-    const s = rows.get(f.id);
-    if (s) marks.push({ ...s, data: { ...s.data, state: "failed", error: f.error } });
-  }
-  await putEntities(marks);
-  // New material for a concept you'd already studied: its record asks for a short catch-up.
-  const fresh = r.processed.map((p) => rows.get(p.id)?.data.name).filter(Boolean);
-  if (r.step === "process" && fresh.length && r.touched.length) await markReopened(courseId, r.touched, fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? ", …" : ""), now);
-  await patchCourse(courseId, (c) => ({
-    ...c,
-    applied: [...(c.applied ?? []), jobId].slice(-20),
-    ...(r.stats ? { stats: r.stats } : {}),
-    ...(r.assessments ? { assessments: r.assessments.slice(0, 50).map(({ key, title, kind, start }) => ({ key, title, kind, start })) } : {}),
-  }));
-  await logEvent(courseId, null, "pipeline_apply", { job: jobId, step: r.step, processed: r.processed.length, failed: r.failed.length, pages: pages.length, touched: r.touched.length });
-  return { processed: marks.filter((m) => m.data.state === "processed").length, failed: r.failed.length, pages, alreadyApplied: false };
+  const { planCourseRefresh, applyCourseRefresh } = await import("./course-refresh");
+  return applyCourseRefresh(await planCourseRefresh(courseId, jobId, r, now), r, now);
 }
 
 /** "3 processed, 1 failed · Week 5 Reference: 2 new, 4 updated, 1 to the orphan tray". */

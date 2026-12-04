@@ -299,7 +299,8 @@ export function liveSections(notebookId: string) {
     .equals([notebookId, "section"])
     .toArray()
     // An orphaned section (its source was removed) waits in the course's orphan tray instead.
-    .then((rows) => (rows.filter((r) => !r.deleted && !(r as SectionEntity).data.orphaned) as SectionEntity[]).sort((a, b) => a.data.order - b.data.order));
+    // So is one whose PDF page was replaced and didn't match (src/lib/pdf-migration.ts): its ink waits to be placed.
+    .then((rows) => (rows.filter((r) => !r.deleted && !(r as SectionEntity).data.orphaned && !(r as SectionEntity).data.migrationPending) as SectionEntity[]).sort((a, b) => a.data.order - b.data.order));
 }
 
 export function liveChildren<T extends Entity>(sectionId: string, kind: EntityKind) {

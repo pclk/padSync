@@ -1,5 +1,7 @@
 "use client";
 
+import { UpdatePdfDialog } from "./UpdatePdfDialog";
+import { EvidenceFlags } from "./EvidenceFlags";
 import Link from "next/link";
 import { notebookTabs, selectedNotebookTab } from "@/lib/layout-mode";
 import { usePopover } from "./chat/Popover";
@@ -156,6 +158,7 @@ export function SidePanel(p: Props) {
   const [exporting, setExporting] = useState<string | null>(null);
   const [checked, setChecked] = useState<ConversionReport | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const fileName = `${(p.notebookTitle || "notebook").replace(/[\\/:*?"<>|]/g, "_")}.pdf`;
   // Before rendering anything: what the PDF would lose or differ in from the screen (FT-016). Shown
   // when something is flagged, or when asked for; a clean export goes straight on.
@@ -266,6 +269,13 @@ export function SidePanel(p: Props) {
               Check first
             </button>
           </div>
+          {p.sections.some((s) => s.data.pdf) && (
+            <button className="btn btn-secondary w-full" onClick={() => setUpdating(true)} data-update-pdf>
+              <Icon name="upload" />
+              Update the PDF…
+            </button>
+          )}
+          {updating && <UpdatePdfDialog notebookId={p.notebookId} onClose={() => setUpdating(false)} />}
           <button className="btn btn-secondary w-full" onClick={() => setHistoryOpen(true)} data-open-history>
             <Icon name="clock" />
             Page history
@@ -279,6 +289,7 @@ export function SidePanel(p: Props) {
               alternative={p.hiddenSections?.size ? { label: "Export shown pages only", onChoose: () => renderPdf(p.sections.filter((s) => !p.hiddenSections!.has(s.id))) } : undefined}
             />
           )}
+          <EvidenceFlags notebookId={p.notebookId} sectionId={current.id} />
           <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
             <EarlierQuestions key={current.id} sectionId={current.id} notebookId={p.notebookId} sections={p.sections} />
           </div>

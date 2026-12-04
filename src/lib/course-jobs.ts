@@ -8,6 +8,7 @@ import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
 import { priorities } from "./priority";
 import type { FolderEntity } from "./types";
+import { planCourseRefresh } from "./course-refresh";
 
 // Course jobs (docs/pipeline.md): Update sources and the pipeline's steps (proposing a course's
 // concepts, processing its sources, rendering its pages) run on the Mac for minutes to an hour.
@@ -77,6 +78,8 @@ export const LABELS: Record<CourseJobKind, { running: string; done: string; fail
 /** Keys a course's results live under; the same keys the panels used before this module. */
 export const courseKeys = (courseId: string) => ({
   proposal: `padsync.pipeline.proposal.${courseId}`,
+  /** A finished job that would change pages, ink or cards already there: applied once reviewed (FT-022). */
+  refresh: `padsync.pipeline.refresh.${courseId}`,
   pipelineLast: `padsync.pipeline.last.${courseId}`,
   deferred: `padsync.pipeline.deferred.${courseId}`,
   scanLast: `padsync.sources.last.${courseId}`,
@@ -339,13 +342,27 @@ async function finish(job: CourseJob, done: ServerJob) {
     showNotice({ tone: "done", message: `${job.code}: ${n ? `${n} new concept${n === 1 ? "" : "s"} proposed` : "no new concepts"}`, href: sourcesHref(job.courseId, "pages"), action: "Review" });
     return;
   }
+  // A result changing what's already there (pages with ink, pages leaving, cards resting on them)
+  // waits for the preview; one only adding things applies at once.
+  const plan = await planCourseRefresh(job.courseId, job.id, result);
+  if (plan.touchesExisting && !plan.alreadyApplied) {
+    writeValue<{ jobId: string; result: PipelineResult }>(keys.refresh, { jobId: job.id, result });
+    showNotice({ tone: "done", message: `${job.code}: changes to review before they're applied`, href: sourcesHref(job.courseId), action: "Review" });
+    return;
+  }
   const applied = await applyResult(job.courseId, job.id, result);
+  showNotice(pipelineCompletionNotice(job, applied, await recordApplied(job.courseId, applied, result)));
+}
+
+/** After a result is applied (at once, or once its preview is accepted): what the panels show. Returns the problems. */
+export async function recordApplied(courseId: string, applied: ApplySummary, result: PipelineResult): Promise<string[]> {
+  const keys = courseKeys(courseId);
   writeValue(keys.deferred, result.deferredWeeks);
   writeValue(keys.pipelineLast, `${applySummary(applied, result)} · ${new Date().toLocaleString()}`);
-  const names = new Map((await courseSources(job.courseId)).map((s) => [s.id, s.data.name]));
+  const names = new Map((await courseSources(courseId)).map((s) => [s.id, s.data.name]));
   const problems = [...result.failed.map((f) => `${names.get(f.id) ?? f.id}: ${f.error}`), ...result.warnings];
   if (problems.length) writeValue(keys.notes, problems.slice(0, 6).join("\n"));
-  showNotice(pipelineCompletionNotice(job, applied, problems));
+  return problems;
 }
 
 /** One look at every job in flight, applying those that finished. Exported for tests; the loop calls it. */

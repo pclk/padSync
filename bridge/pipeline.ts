@@ -16,6 +16,7 @@
 // <course>/.padsync/ (hidden, so scans skip it), by content fingerprint: an unchanged file is never
 // read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
 
+import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { cachedComposed, writeWeek, type WeekWriting } from "./compose.ts";
 import { joinAnswers, pairSources } from "./pairs.ts";
 import { selectBookPages } from "./book-outline.ts";
@@ -125,6 +126,8 @@ export interface PipelineResult {
   deferredWeeks: number[];
   /** Concepts whose sections changed. */
   touched: string[];
+  /** Passages of changed sources that say something different now (bridge/evidence.ts). */
+  changedPassages?: ChangedPassage[];
   calendar?: { created: number; updated: number; deleted: number } | { error: string } | { off: string };
   /** What the course's files say about each concept, for its importance (src/lib/priority.ts): every source in use. */
   stats?: Record<string, ConceptStats>;
@@ -1302,7 +1305,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         // A changed file: what it had before counts as touched too, so pages drop what's gone.
         if (s.processed && s.processed !== s.fingerprint) {
           const old = await loadBreakdown(work, s.processed);
-          if (old) touch(old.units);
+          if (old) {
+            touch(old.units);
+            // What it says differently now, for the notes that rest on it (FT-030).
+            const changed = changedPassages({ id: s.id, name: s.name }, old.units, b.units);
+            if (changed.length) result.changedPassages = [...(result.changedPassages ?? []), ...changed];
+          }
         }
         touch(b.units);
         done.set(s.id, b);

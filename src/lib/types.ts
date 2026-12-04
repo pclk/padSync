@@ -110,6 +110,8 @@ export interface CourseData {
   stats?: Record<string, { passages: number; problems: number; pastYear: number; marks: number; lecture: number; figures: number }>;
   /** Dated exams, quizzes and deadlines from the admin files: urgency (src/lib/priority.ts). */
   assessments?: { key: string; title: string; kind: string; start: string }[];
+  /** Notes resting on passages that changed in a revised source (src/lib/evidence-diff.ts, FT-030). */
+  evidence?: import("./evidence-diff").EvidenceReviewFlag[];
 }
 
 export type Template = "plain" | "dots" | "grid" | "lines";
@@ -157,6 +159,9 @@ export interface SectionData {
   /** Emptied when a source it was made from was removed (src/lib/sources.ts): hidden from the
    *  notebook, kept with its ink in the course's orphan tray until put back. */
   orphaned?: { sourceId: string; sourceName: string; at: number };
+  /** Its PDF was replaced by a revised one and its page didn't match with confidence (FT-034,
+   *  src/lib/pdf-migration.ts): hidden from the notebook, its ink waiting in the placement tray. */
+  migrationPending?: { fromPage: number; candidates: number[]; revisedDocumentId: string; at: number };
   /** Book prose (EPUB import): the chapter this section is part of, and which part of it (from 0). */
   chapter?: string;
   part?: number;

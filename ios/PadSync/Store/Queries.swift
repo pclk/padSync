@@ -107,7 +107,9 @@ extension Entity {
     /// (src/lib/sources.ts, src/lib/pipeline.ts). Truthy as in JavaScript: a cleared mark is null,
     /// missing, false, 0 or "".
     var isOrphaned: Bool {
-        switch data["orphaned"] {
+        // A section whose replaced PDF page didn't match waits in the web's placement tray too (src/lib/pdf-migration.ts).
+        if let m = data["migrationPending"], m != .null { return true }
+        return switch data["orphaned"] {
         case nil, .null?, .bool(false)?, .int(0)?, .string("")?: false
         case .double(let d)?: d != 0 && !d.isNaN
         default: true

@@ -33,6 +33,8 @@ import { RAIL_INSET, SIDEBAR_W, TOOLBAR_H, columnLayout, fitZoom, gutterFor, ove
 import { PAGE_WIDTH, type NotebookData, type NotebookEntity, type PresenceData, type PresenceEntity, type SectionEntity } from "@/lib/types";
 import { SectionView } from "./SectionView";
 import { SectionSlot } from "./SectionSlot";
+import { PlacementTray } from "./PlacementTray";
+import { EDIT_TEXTBOX_EVENT } from "./EvidenceFlags";
 import { SidePanel } from "./SidePanel";
 import { Toolbar } from "./Toolbar";
 import { GestureRecognizer, actionLabel, type GestureAction, type GestureAt, type GestureKind, type TouchPoint } from "@/lib/touch-gestures";
@@ -248,6 +250,12 @@ function Editor({ notebookId, navigate, undoMove }: {
   const [slotHeights] = useState(() => new Map<string, number>());
   const [near, setNear] = useState<ReadonlySet<string> | null>(null);
   const nearRef = useRef(new Set<string>());
+  // Edit my note, from an evidence flag beside the page (EvidenceFlags).
+  useEffect(() => {
+    const open = (e: Event) => { const id = (e as CustomEvent<{ id: string }>).detail?.id; if (id) setEditingText(id); };
+    window.addEventListener(EDIT_TEXTBOX_EVENT, open);
+    return () => window.removeEventListener(EDIT_TEXTBOX_EVENT, open);
+  }, []);
   const editingTextRef = useRef(editingText);
   useLayoutEffect(() => { editingTextRef.current = editingText; }, [editingText]);
   const windowObserver = useRef<IntersectionObserver | null>(null);
@@ -1382,6 +1390,8 @@ function Editor({ notebookId, navigate, undoMove }: {
       />
       <DialogueSubtitles on={dialogue.on} status={dialogueStatus} left={insets.left} right={insets.right} />
 
+      {/* Ink from a replaced PDF's pages that didn't match, waiting to be placed (FT-034). */}
+      {!isIpad && <div style={{ marginLeft: column.left, width: PAGE_WIDTH * zoom }}><PlacementTray notebookId={notebookId} sections={sections} /></div>}
       {/* Not one transform over the whole notebook: on the iPad a scaled layer that tall (300k px for
           150 sections) loses tiles, which show as black blocks, and runs Safari out of memory. */}
       <LayerContext.Provider value={layerState}>
