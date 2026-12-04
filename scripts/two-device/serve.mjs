@@ -7,19 +7,30 @@
 import { execFileSync, spawn } from "node:child_process";
 import http from "node:http";
 import net from "node:net";
+import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import path from "node:path";
+import { descendantPids, lsofListenPorts, procListenPorts } from "./lib.mjs";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const VITE_PORT = PORT + 1;
 const worker = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../worker");
 execFileSync("npx", ["vite", "build"], { cwd: worker, stdio: "ignore" });
-const vite = spawn("npx", ["vite", "preview", "--port", String(VITE_PORT), "--strictPort"], { cwd: worker, stdio: ["ignore", "pipe", "inherit"] });
+// Its own process group, so stopping it stops npx, vite and workerd together, not npx alone.
+const vite = spawn("npx", ["vite", "preview", "--port", String(VITE_PORT), "--strictPort"], { cwd: worker, stdio: ["ignore", "pipe", "inherit"], detached: true });
 vite.stdout.on("data", () => {});
-const stop = () => { vite.kill(); process.exit(0); };
-process.on("exit", () => vite.kill());
+let stopping = false;
+const killGroup = () => {
+  try { process.kill(-vite.pid, "SIGTERM"); } catch { /* already gone */ }
+};
+const stop = () => { stopping = true; killGroup(); process.exit(0); };
+process.on("exit", killGroup);
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
-vite.on("exit", (code) => { console.error(`vite preview exited (${code})`); process.exit(1); });
+vite.on("exit", (code) => {
+  if (stopping) return;
+  console.error(`vite preview exited (${code})`);
+  process.exit(1);
+});
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function healthy(port) {
@@ -30,15 +41,33 @@ async function healthy(port) {
     return false;
   }
 }
-/** workerd's ports (lsof), and the one serving the Worker. */
+/** Ports listened on by these processes: lsof where there is one, else /proc (Linux). */
+function listenPorts(pids) {
+  if (!pids.length) return [];
+  try {
+    return lsofListenPorts(execFileSync("lsof", ["-nP", "-a", "-p", pids.join(","), "-iTCP", "-sTCP:LISTEN"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  } catch (e) {
+    if (e.code !== "ENOENT") return []; // lsof exits 1 when nothing listens yet
+  }
+  if (!existsSync("/proc/net/tcp")) return [];
+  const inodes = new Set();
+  for (const pid of pids) {
+    let fds = [];
+    try { fds = readdirSync(`/proc/${pid}/fd`); } catch { continue; }
+    for (const fd of fds) {
+      try { const m = readlinkSync(`/proc/${pid}/fd/${fd}`).match(/^socket:\[(\d+)\]$/); if (m) inodes.add(m[1]); } catch { /* closed meanwhile */ }
+    }
+  }
+  return procListenPorts(readFileSync("/proc/net/tcp", "utf8"), inodes);
+}
+/** The port of the workerd this vite started (a descendant of it, answering /health), never another checkout's. */
 async function findWorkerd() {
   for (let i = 0; i < 120; i++) {
-    let ports = [];
-    try {
-      ports = execFileSync("lsof", ["-nP", "-a", "-c", "workerd", "-iTCP", "-sTCP:LISTEN"], { encoding: "utf8" })
-        .split("\n").map((l) => l.match(/127\.0\.0\.1:(\d+) \(LISTEN\)/)?.[1]).filter(Boolean).map(Number);
-    } catch { /* not up yet */ }
-    for (const p of ports) if (await healthy(p)) return p;
+    if (vite.exitCode !== null) throw new Error("vite preview exited before workerd came up");
+    let pids = [];
+    try { pids = descendantPids(execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }), vite.pid); } catch { /* ps failed: try again */ }
+    // vite preview answers /health too (by proxy), but drops upgrades: only workerd itself will do.
+    for (const p of listenPorts(pids)) if (p !== VITE_PORT && (await healthy(p))) return p;
     await wait(500);
   }
   throw new Error("workerd didn't come up");

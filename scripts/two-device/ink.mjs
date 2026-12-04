@@ -4,30 +4,32 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BASE, devices, importFile, sessionToken, until, wait } from "./devices.mjs";
+import { BASE, devices, importFile, setSyncConfig, until, wait } from "./devices.mjs";
 
 const failures = [];
 const check = (ok, what, detail = "") => {
   console.log(`${ok ? "✓" : "✗"} ${what}${detail ? ` (${detail})` : ""}`);
   if (!ok) failures.push(what);
 };
-// Fast preset by default: live ink at 30 fps, saved at once, erasing at once.
-const res = await fetch(`${BASE}/api/sync-config`, {
-  method: "PUT",
-  headers: { "content-type": "application/json", cookie: `padsync_session=${sessionToken()}` },
-  body: JSON.stringify({ liveInkMs: Number(process.env.LIVE_INK_MS ?? 33), debounceMs: 50, editSyncMs: 0, followMs: 33 }),
-});
-if (!res.ok) throw new Error(`Couldn't set the sync config: ${res.status}`);
-
 const work = mkdtempSync(path.join(os.tmpdir(), "padsync-ink-"));
 const file = path.join(work, "ink.html");
 writeFileSync(file, `<!doctype html><html><head><title>Ink check</title><meta name="padsync-doc" content="check/ink"><meta name="padsync-width" content="0.3"></head><body><section data-concept="I1" data-title="Ink"><h2>Ink</h2><p>Write beside this.</p></section></body></html>`);
 
-const { mac, ipad, close } = await devices();
+// Fast preset by default: live ink at 30 fps, saved at once, erasing at once. Put back afterwards.
+const restoreSync = await setSyncConfig({ liveInkMs: Number(process.env.LIVE_INK_MS ?? 33), debounceMs: 50, editSyncMs: 0, followMs: 33 });
+let mac, ipad, close = async () => {};
 let notebook = "";
-const strokes = (page) => page.evaluate((nb) => new Promise((ok) => {
+/** This notebook's strokes on a page, read by its [notebookId+kind] index; the handle is closed each time. */
+const strokes = (page) => page.evaluate((nb) => new Promise((ok, fail) => {
   const r = indexedDB.open("padsync");
-  r.onsuccess = () => { const q = r.result.transaction("entities").objectStore("entities").getAll(); q.onsuccess = () => ok(q.result.filter((e) => e.kind === "stroke" && e.notebookId === nb).map((e) => ({ id: e.id, deleted: !!e.deleted }))); };
+  r.onerror = () => fail(r.error);
+  r.onsuccess = () => {
+    const db = r.result;
+    if (!db.objectStoreNames.contains("entities")) { db.close(); return ok([]); }
+    const q = db.transaction("entities", "readonly").objectStore("entities").index("[notebookId+kind]").getAll([nb, "stroke"]);
+    q.onsuccess = () => { db.close(); ok(q.result.map((e) => ({ id: e.id, deleted: !!e.deleted }))); };
+    q.onerror = () => { db.close(); fail(q.error); };
+  };
 }), notebook);
 const live = (page) => page.evaluate(() => window.padsyncProbes?.().Editor?.liveCopies ?? "?");
 // A drag on the iPad page's pad (the right of the section), as the Pencil would.
@@ -44,6 +46,7 @@ async function drag(page, y, steps = 30) {
 }
 
 try {
+  ({ mac, ipad, close } = await devices());
   const id = await importFile(mac.page, file);
   notebook = id;
   await Promise.all([ipad.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" }), mac.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" })]);
@@ -103,6 +106,7 @@ try {
   check(!!whileDown, "the Mac drops an erased stroke while the eraser is still down", whileDown ? `${whileDown.ms} ms` : "not within 1 s");
 } finally {
   await close();
+  await restoreSync();
 }
 console.log(`\nScreenshots: ${work}`);
 if (failures.length) {

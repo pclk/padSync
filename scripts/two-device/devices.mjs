@@ -5,21 +5,18 @@ import crypto from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { findChrome, syncFields } from "./lib.mjs";
 
 export const BASE = process.env.BASE ?? "http://localhost:8787";
 // Must match SESSION_SECRET in worker/.dev.vars.
 const SECRET = process.env.SESSION_SECRET ?? "local-session-secret-for-testing-only";
 
-/** A Chromium to drive: $CHROME, else the newest one Playwright has downloaded. */
-function chrome() {
-  if (process.env.CHROME) return process.env.CHROME;
-  const cache = path.join(os.homedir(), "Library/Caches/ms-playwright");
-  const dirs = existsSync(cache) ? readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))) : [];
-  for (const d of dirs) {
-    const app = path.join(cache, d, "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing");
-    if (existsSync(app)) return app;
-  }
-  throw new Error("No Chromium found: set CHROME, or run `npx playwright install chromium` once.");
+/** A Chromium to drive: $CHROME, else Playwright's own for this platform, else the newest one it has downloaded. */
+export function chrome() {
+  return findChrome({
+    env: process.env, platform: process.platform, arch: process.arch, home: os.homedir(),
+    builtIn: () => chromium.executablePath(), exists: existsSync, list: readdirSync,
+  });
 }
 
 const b64url = (buf) => Buffer.from(buf).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -87,3 +84,45 @@ export async function importFile(page, file) {
 /** The index of the first section showing below the top bar. */
 export const sectionOnScreen = (page) =>
   page.evaluate(() => [...document.querySelectorAll("[data-section-id]")].findIndex((e) => e.getBoundingClientRect().bottom > 80));
+
+async function syncConfigCall(method, body) {
+  const res = await fetch(`${BASE}/api/sync-config`, {
+    method,
+    headers: { "content-type": "application/json", cookie: `padsync_session=${sessionToken()}` },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  if (!res.ok) throw new Error(`${method} /api/sync-config: ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+/**
+ * Sets the room's sync config to `patch` and returns `restore()`, which puts back what it was. The
+ * caller runs it in `finally`; an interrupted run (Ctrl-C) restores it too.
+ */
+export async function setSyncConfig(patch) {
+  const saved = syncFields(await syncConfigCall("GET"));
+  let restored = null;
+  const restore = () => (restored ??= syncConfigCall("PUT", saved).then(() => undefined));
+  const onSignal = (signal) => {
+    restore().catch((e) => console.error(`Couldn't restore the sync config: ${e.message}`)).finally(() => process.exit(signal === "SIGINT" ? 130 : 143));
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
+  try {
+    await syncConfigCall("PUT", patch);
+  } catch (e) {
+    await restore().catch(() => {});
+    throw e;
+  }
+  return async () => {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+    try {
+      await restore();
+    } catch (e) {
+      // Logged, not thrown, so it never hides the check's own failure.
+      console.error(`Couldn't restore the sync config: ${e.message}`);
+      process.exitCode = 1;
+    }
+  };
+}

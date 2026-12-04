@@ -137,6 +137,26 @@ describe("pricing", () => {
   });
 });
 
+it("claims only the named notebook's job when the claim is scoped, leaving older jobs queued", async () => {
+  const { token, id: deviceId } = await bridgeToken(t, "Mac");
+  const thread = async (notebookId: string) => (await call(t, "POST", "/api/chat/threads", { notebookId, agent: "antigravity", title: notebookId })).body.thread.id as string;
+  const send = async (threadId: string) => (await call(t, "POST", `/api/chat/threads/${threadId}/turns`, { question: "Propose cards", files: [], uploads: [] })).body.turn;
+  const older = await send(await thread("cards:earlier-run"));
+  const mine = await send(await thread("cards:this-run"));
+  const claim = (body: Record<string, unknown>) => call(t, "POST", "/api/bridge/claim", { agents: ["antigravity"], features: ["chat"], ...body }, { bearer: token });
+  const jobRow = (id: string) => t.room.sql.exec<{ status: string; claimed_by: string | null }>("select status, claimed_by from jobs where id = ?", id).toArray()[0];
+
+  // A notebook with nothing runnable yields nothing, and touches nothing.
+  expect((await claim({ notebookId: "cards:nobody" })).body.job).toBeNull();
+  expect((await claim({ notebookId: "cards:this-run" })).body.job.id).toBe(mine.jobId);
+  expect(jobRow(mine.jobId)).toEqual({ status: "running", claimed_by: deviceId });
+  expect(jobRow(older.jobId)).toEqual({ status: "queued", claimed_by: null });
+  // Real bridges send no notebook and still get the oldest job first.
+  expect((await claim({})).body.job.id).toBe(older.jobId);
+  // A malformed scope is refused rather than widened to the whole room.
+  for (const notebookId of ["", 5, "x".repeat(201)]) expect((await claim({ notebookId })).status).toBe(400);
+});
+
 it("tells the bridge how often to send reply text, from the performance preset", async () => {
   const { token } = await bridgeToken(t, "Mac");
   const claim = async () => (await call(t, "POST", "/api/bridge/claim", { agents: ["claude"] }, { bearer: token })).body.flushMs;

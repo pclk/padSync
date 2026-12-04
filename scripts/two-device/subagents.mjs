@@ -41,14 +41,9 @@ try {
   const id = await importFile(mac.page, file);
   const { thread } = await api("POST", "/api/chat/threads", { notebookId: id, agent: "claude", title: "Sub-agent check" });
   const { turn } = await api("POST", `/api/chat/threads/${thread.id}/turns`, { question: "Is the proof right?", files: [], uploads: [] });
-  // The local Worker keeps jobs between runs: the bridge finishes any older ones first.
-  let job = null;
-  for (let i = 0; i < 50 && job?.id !== turn.jobId; i++) {
-    job = (await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"] }, bridge)).job;
-    if (!job) break;
-    if (job.id !== turn.jobId) await api("POST", `/api/bridge/jobs/${job.id}`, { status: "error", error: "left over from an earlier check" }, bridge);
-  }
-  check(job?.kind === "chat" && "subagents" in job, "the bridge's claim of a chat turn carries the sub-agent setting");
+  // The local Worker keeps jobs between runs: claim only this run's notebook, leaving older ones be.
+  const { job } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: id }, bridge);
+  check(job?.id === turn.jobId && job.kind === "chat" && "subagents" in job, "the bridge's claim of a chat turn carries the sub-agent setting");
 
   // Both devices open the chat on that thread: the side panel (the iPad's is closed at first), its
   // Chat tab, then the thread from the switcher.

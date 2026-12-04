@@ -34,7 +34,8 @@ try {
   const { token } = await post("/api/tokens", { name: "Card remote check" });
   const { thread } = await post("/api/chat/threads", { notebookId: "cards:" + notebook, agent: "antigravity", title: notebook });
   const { turn } = await post("/api/chat/threads/" + thread.id + "/turns", { question: "Propose cards", files: [], uploads: [] });
-  const { job } = await post("/api/bridge/claim", { agents: ["antigravity"], features: ["chat"] }, token);
+  // Scoped to this run's notebook: a job left queued by an earlier run stays queued and unclaimed.
+  const { job } = await post("/api/bridge/claim", { agents: ["antigravity"], features: ["chat"], notebookId: "cards:" + notebook }, token);
   assert.equal(job?.id, turn.jobId);
   const cards = ["Dismiss me", "First question", "Second question"].map(front => ({ front, back: "Visible answer" }));
   await post("/api/bridge/jobs/" + job.id, { status: "done", output: "Three proposals.", files: [{ path: "cards.json", mime: "application/json", text: JSON.stringify({ cards }) }] }, token);

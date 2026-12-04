@@ -5,7 +5,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BASE, devices, importFile, sessionToken, until, wait } from "./devices.mjs";
+import { BASE, devices, importFile, setSyncConfig, until, wait } from "./devices.mjs";
 
 const followMs = Number(process.env.FOLLOW_MS ?? 33);
 const work = mkdtempSync(path.join(os.tmpdir(), "padsync-live-"));
@@ -15,18 +15,13 @@ const check = (ok, what, detail = "") => {
   if (!ok) failures.push(what);
 };
 
-const res = await fetch(`${BASE}/api/sync-config`, {
-  method: "PUT",
-  headers: { "content-type": "application/json", cookie: `padsync_session=${sessionToken()}` },
-  body: JSON.stringify({ followMs, liveInkMs: 33, debounceMs: 50, editSyncMs: 0 }),
-});
-if (!res.ok) throw new Error(`Couldn't set the sync config: ${res.status} ${await res.text()}`);
-
 const body = Array.from({ length: 14 }, (_, i) => `<section data-concept="T${i + 1}" data-title="Topic ${i + 1}"><h2>Topic ${i + 1}</h2>${`<p>${"Lorem ipsum dolor sit amet. ".repeat(14)}</p>`.repeat(5)}</section>`).join("");
 const file = path.join(work, "live.html");
 writeFileSync(file, `<!doctype html><html><head><title>Live follow check</title><meta name="padsync-doc" content="check/live"></head><body>${body}</body></html>`);
 
-const { mac, ipad, close } = await devices();
+// Put back afterwards, pass or fail.
+const restoreSync = await setSyncConfig({ followMs, liveInkMs: 33, debounceMs: 50, editSyncMs: 0 });
+let mac, ipad, close = async () => {};
 // Scrolls the iPad page smoothly for `ms` at `px` a frame, like a finger flick held steady.
 const ipadScroll = (ms, px) => ipad.page.evaluate(([ms, px]) => new Promise((done) => {
   const t0 = performance.now();
@@ -51,6 +46,7 @@ const sentSection = () => mac.page.evaluate(() => {
 });
 
 try {
+  ({ mac, ipad, close } = await devices());
   const id = await importFile(mac.page, file);
   // 1. Both open the notebook; the iPad starts scrolling at once. When does the Mac start to move?
   await Promise.all([
@@ -95,6 +91,7 @@ try {
   check(changes >= 3, '"Sent to AI" moves while the iPad scrolls', marks.map((s) => s?.slice(0, 4) ?? "-").join(" → "));
 } finally {
   await close();
+  await restoreSync();
 }
 if (failures.length) {
   console.log(`${failures.length} failed`);

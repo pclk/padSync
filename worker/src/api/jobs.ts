@@ -438,7 +438,7 @@ export const jobs: Area = {
       return { ok: true };
     },
     /** Hands the oldest runnable job to this device (or reclaims a stale one). A claim doubles as its heartbeat. */
-    claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown>; busy?: string[] }): ClaimedJob | null {
+    claim(room: RoomContext, a: { deviceId: string; agents: Agent[]; features: string[]; info?: Record<string, unknown>; busy?: string[]; notebookId?: string }): ClaimedJob | null {
       const now = room.now();
       if (a.info) room.sql.exec("update device_tokens set last_used_at = ?, last_seen_info = ? where id = ?", now, JSON.stringify(a.info), a.deviceId);
       if (!a.agents.length) return null;
@@ -459,8 +459,9 @@ export const jobs: Area = {
            and (j.thread_id is null or not exists (select 1 from jobs earlier where earlier.thread_id = j.thread_id and earlier.turn < j.turn and earlier.status in ('uploading', 'queued', 'running')))
            and (status = 'queued' or (status = 'running' and updated_at < ?))
            ${busy.length ? `and not (kind in ('pipeline', 'sources') and notebook_id in (${busy.map(() => "?").join(", ")}))` : ""}
+           ${a.notebookId !== undefined ? "and notebook_id = ?" : ""}
          order by created_at, rowid limit 1`,
-        ...a.agents, chat, pipeline, sources, voice, now - STALE_AFTER_MS, ...busy,
+        ...a.agents, chat, pipeline, sources, voice, now - STALE_AFTER_MS, ...busy, ...(a.notebookId !== undefined ? [a.notebookId] : []),
       ).toArray()[0];
       if (!pick) return null;
       const trace = { ...parse<Record<string, number>>(pick.trace, {}), "server.claimed": now };

@@ -124,6 +124,8 @@ const claimSchema = z.object({
   features: z.array(z.string().max(40)).max(20).optional(),
   /** Courses (their folder ids) this bridge is running a course job for: their other course jobs wait. */
   busy: z.array(z.string().max(100)).max(20).optional(),
+  /** Only this notebook's jobs (the two-device checks claim their own run's job; real bridges omit it). */
+  notebookId: z.string().min(1).max(200).optional(),
 });
 
 // LiteLLM keeps a public list of per-token API prices for Anthropic and OpenAI models.
@@ -237,7 +239,7 @@ export const bridge: Area = {
         const features = (parsed.data.features ?? []).filter((f) => (BRIDGE_FEATURES as readonly string[]).includes(f));
         const { deviceId } = device(ctx);
         const [job, config] = await Promise.all([
-          ctx.room<ClaimedJob | null>("jobs", "claim", { deviceId, agents: parsed.data.agents, features, info: parsed.data.info, busy: parsed.data.busy }),
+          ctx.room<ClaimedJob | null>("jobs", "claim", { deviceId, agents: parsed.data.agents, features, info: parsed.data.info, busy: parsed.data.busy, notebookId: parsed.data.notebookId }),
           ctx.room<SyncConfig>("account", "syncConfig"),
         ]);
         // serverTime lets the bridge line its clock up with ours for latency traces; livePass lets it
