@@ -14,6 +14,7 @@ import { showNotice } from '@/lib/course-jobs';
 import { bookReport, htmlReport, pdfReport, type ConversionReport } from '@/lib/fidelity';
 import { FidelityPreviewDialog } from './FidelityPreviewDialog';
 import { Dialog } from './Dialog';
+import { ProblemSheetImport } from './ProblemSheetImport';
 import { Icon } from './Icons';
 async function api(body: unknown, signal?: AbortSignal) {
   const r = await fetch('/api/pdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
@@ -219,6 +220,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   const { busy, status, problems, progress } = useSyncExternalStore(subscribe, () => state, () => state);
   const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [asking, setAsking] = useState<{ report: ConversionReport; answer: (ok: boolean) => void } | null>(null);
   useEffect(() => {
@@ -273,6 +275,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   if (!inline) {
     return <>
       {statusBlock}
+      {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => router.push(`/notebook?id=${id}`)} />}
       {previewDialog}
       {dialogOpen && (
         <Dialog title={`Import ${noun}`} onClose={() => setDialogOpen(false)} onSubmit={() => {}}>
@@ -298,6 +301,13 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
             </label>
             {previewToggle}
           </div>
+          {!books && (
+            <div className="mt-4 rounded-xl border border-slate-200 p-3 text-sm">
+              <p className="font-medium text-slate-800">A tutorial or problem sheet?</p>
+              <p className="text-xs text-slate-500">Each question gets a page with room to work, its solution hidden until you reveal it.</p>
+              <button type="button" className="btn btn-secondary btn-sm mt-2" disabled={busy} onClick={() => { setDialogOpen(false); setSheetOpen(true); }}>Import as problem sheet…</button>
+            </div>
+          )}
           {offline && <p className="mt-3 text-sm text-amber-700">Offline — local import is available.</p>}
           <div className="mt-5 flex justify-end">
             <button type="button" onClick={() => setDialogOpen(false)} className="btn btn-secondary">Close</button>
@@ -325,7 +335,9 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
       <Icon name="upload" />Choose files
       <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
     </label>
+    {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
     {statusBlock}
     {previewDialog}
+    {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => router.push(`/notebook?id=${id}`)} />}
   </div>;
 }

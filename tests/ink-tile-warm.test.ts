@@ -21,15 +21,25 @@ describe("warming outlines", () => {
   it("stops at the budget, and every stroke is cached once done", async () => {
     const { warmStrokePaths, hasCachedPath } = await import("@/ink/render");
     const strokes = Array.from({ length: 2000 }, () => stroke());
-    let at = 0, steps = 0;
-    while (at < strokes.length) {
-      const t = performance.now();
-      at = warmStrokePaths(strokes, at, t + 2);
-      steps++;
-      // One stroke may finish past the deadline, never more.
-      expect(performance.now() - t).toBeLessThan(2 + 5);
+    // A clock that moves 0.1 ms per reading: the budget is tested, not this machine's speed (a GC
+    // pause under a loaded test run made the wall clock overrun).
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 0.1));
+    try {
+      let at = 0, steps = 0;
+      while (at < strokes.length) {
+        const t = performance.now();
+        const from = at;
+        at = warmStrokePaths(strokes, at, t + 2);
+        steps++;
+        // It checks the clock before each stroke: none starts past the deadline.
+        expect(at - from).toBeLessThanOrEqual(20);
+        expect(clock - t).toBeLessThan(2 + 0.1 + 1e-9);
+      }
+      expect(steps).toBeGreaterThan(1);
+    } finally {
+      now.mockRestore();
     }
-    expect(steps).toBeGreaterThan(1);
     expect(strokes.every(hasCachedPath)).toBe(true);
   });
 

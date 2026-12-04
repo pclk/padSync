@@ -80,6 +80,8 @@ light-themed: the page side is white, like the paper.
 
 ## Not yet
 
-- Clickable widgets (e.g. revealing a hidden answer): the ink surface takes every pointer.
+- Clickable widgets beyond disclosures: on the web a finger or mouse tap on a `<summary>` (a solution, a
+  recall answer) or a **Work on it on its sheet** link reaches the page (`src/lib/page-taps.ts`); other
+  controls still sit under the ink surface. The iPad app's snapshots take no taps.
 - The iPad app shows the page as a still snapshot (`ios/renderer`, `BlockRenderer.swift`); its lasso
   *Copy image* → pad needs the same beside-the-page placement natively.

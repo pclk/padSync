@@ -6,6 +6,7 @@
 // removing a source finds it; headings and other scaffolding carry data-frame, so a section with
 // only scaffolding left counts as empty (src/lib/sources.ts). Erasable TypeScript only (see lib.ts).
 
+import type { PracticeItem } from "./practice.ts";
 import type { Block, Composed, Said, WeekComposed } from "./compose.ts";
 import type { SourceClass } from "./sources.ts";
 
@@ -73,6 +74,8 @@ export interface WeekExtras {
   interleave: PageUnit[];
   /** Per concept of the week: the past papers that ask about it. */
   pastPapers: { id: string; papers: string[] }[];
+  /** Per concept of the week: practice from across the course (bridge/practice.ts), in order. */
+  practice?: Record<string, PracticeItem[]>;
 }
 
 export interface PageContext {
@@ -262,12 +265,12 @@ const alsoIn = (u: PageUnit) =>
   u.alsoIn?.length ? ` · also in ${u.alsoIn.map((a) => esc(`${a.sourceName}${a.t !== undefined ? ` ${clock(a.t)}` : pageRef(a.sourceName, a.sourceName, a.page)}`)).join("; ")}` : "";
 
 /** A problem, with its solution folded under it when the files have one. */
-function problem(u: PageUnit, pictures = true, open = false) {
+function problem(u: PageUnit, pictures = true, open = false, attrs = "") {
   const from = u.solutionFrom ? esc(`${u.solutionFrom.sourceName}${pageRef(u.solutionFrom.sourceName, u.solutionFrom.sourceName, u.solutionFrom.page)}`) : cite(u);
   const sol = u.solution && !u.originalPage
     ? `<details class="solution"${open ? " open" : ""}${u.solutionFrom ? ` data-source="${esc(u.solutionFrom.sourceId)}"` : ""}><summary>${open ? "Worked solution" : "Solution"}</summary><blockquote>${u.md ? markdown(u.solution) : paragraphs(u.solution)}</blockquote><p class="cite">${from}</p></details>`
     : "";
-  return `<div class="problem" data-source="${esc(u.sourceId)}" data-unit="${u.id}">
+  return `<div class="problem" data-source="${esc(u.sourceId)}" data-unit="${u.id}"${attrs}>
 <p class="qtitle">${problemLine(u) || "Problem"}</p>
 ${sourceContent(u, pictures)}
 <p class="cite">${cite(u)}${alsoIn(u)}</p>
@@ -390,11 +393,13 @@ export function renderReference(ctx: PageContext & { review?: boolean }) {
     const units = ctx.units.get(c.id) ?? [];
     const problems = units.filter((u) => u.kind === "problem" && u.concepts[0] === c.id).sort(byPastYear);
     const sol = problems.filter((u) => u.solution).map((u) => `**${u.title ?? "Problem"}** (${plainCite(u)})\n\n${u.solution!.split(/\n\s*\n/).map((p) => `> ${p.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
+    for (const p of ctx.extras?.practice?.[c.id] ?? []) if (p.unit.solution) sol.push(`**${p.unit.title ?? "Problem"}** (${plainCite(p.unit)}, practice)\n\n${p.unit.solution.split(/\n\s*\n/).map((x) => `> ${x.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
     if (sol.length) solutions[c.id] = sol.join("\n\n");
     const w = ctx.writing?.composed.get(c.id);
     return `<section data-concept="${esc(c.id)}" data-title="${esc(`${c.id} ${c.label}`)}">
 ${crumbs(c, ctx.tree)}${heading(c)}
 ${w ? writtenSection(c, w, ctx) : plainSection(c, ctx)}
+${practiceBlock(c, ctx)}
 ${alsoNeeds(units, c.id, ctx.tree)}
 </section>`;
   });
@@ -402,6 +407,22 @@ ${alsoNeeds(units, c.id, ctx.tree)}
   const key = ctx.writing?.composed.size ? `<p class="key" data-frame>Shaded blocks are your sources, word for word. Plain text joining them is written by AI from the sources named after it, and was checked against them.</p>\n` : "";
   const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
   return { html: `${head(title, ctx.doc ?? "", 0.55)}${key}${sections.join("\n")}\n</body>\n</html>\n`, solutions };
+}
+
+const VIA: Record<PracticeItem["via"], string> = { concept: "uses this", related: "linked concept", earlier: "builds on" };
+
+/**
+ * A concept's practice from across the course (FT-036): tutorial problems, then past-paper ones,
+ * each with where it's from (its week, and why it's here) and its solution folded under it.
+ */
+function practiceBlock(c: ConceptNode, ctx: PageContext) {
+  const items = ctx.extras?.practice?.[c.id] ?? [];
+  if (!items.length) return "";
+  const one = (p: PracticeItem) => {
+    const badge = `<p class="cite practice-from" data-frame>${p.unit.pastYear ? "Past paper" : "Tutorial"}${p.week !== undefined ? ` · Week ${p.week}` : ""} · ${VIA[p.via]}</p>`;
+    return `${badge}\n${problem(p.unit, ctx.pictures !== false, false, ` data-practice="${p.via}" data-kind="${p.unit.pastYear ? "past-paper" : "tutorial"}"${p.week !== undefined ? ` data-week="${p.week}"` : ""}`)}`;
+  };
+  return `<h3 data-frame>Practice from across the course</h3>\n${items.map(one).join("\n")}`;
 }
 
 /**

@@ -19,13 +19,39 @@ export async function readRevisedPdf(file: File, signal?: AbortSignal): Promise<
     for (let i = 1; i <= doc.numPages; i++) {
       signal?.throwIfAborted();
       const p = await doc.getPage(i), v = p.getViewport({ scale: 1 }), t = await p.getTextContent();
-      pages.push({ width: v.width, height: v.height, text: t.items.map((x) => ("str" in x ? x.str + (x.hasEOL ? "\n" : " ") : "")).join("").replace(/\0/g, "") });
+      pages.push({ width: v.width, height: v.height, text: pageText(t.items) });
       p.cleanup();
     }
     return { file, pages, sha256 };
   } finally {
     await doc.loadingTask.destroy();
   }
+}
+
+type TextItem = { str: string; hasEOL?: boolean; transform?: number[]; width?: number; height?: number } | { type: string };
+
+/**
+ * A page's text from its items: a space between two only where there's a gap on the line (a
+ * ligature such as "fi" or "fl" comes as an item of its own, inside a word), a line break where
+ * the line ends.
+ */
+export function pageText(items: TextItem[]): string {
+  let out = "";
+  let prev: { x: number; y: number; h: number } | null = null;
+  for (const x of items) {
+    if (!("str" in x)) continue;
+    const [, , , , tx, ty] = x.transform ?? [];
+    if (prev && !/\s$/.test(out) && x.str && !/^\s/.test(x.str)) {
+      const sameLine = ty !== undefined && Math.abs(ty - prev.y) < Math.max(prev.h, 1) * 0.5;
+      const gap = tx !== undefined ? tx - prev.x : Infinity;
+      if (!sameLine || gap > Math.max(prev.h, 1) * 0.15) out += " ";
+    }
+    out += x.str;
+    if (x.hasEOL) { out += "\n"; prev = null; continue; }
+    prev = tx !== undefined && ty !== undefined ? { x: tx + (x.width ?? 0), y: ty, h: x.height ?? 0 } : null;
+    if (!prev) out += " ";
+  }
+  return out.replace(/\0/g, "");
 }
 
 async function api(body: unknown, signal?: AbortSignal) {

@@ -139,6 +139,34 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         addSubview(b)
         return b
     }()
+    /// A problem page's solution behind Reveal (FT-035): a button over the page's top right, above
+    /// the canvas, and the solution in a card floating below it. Neither moves the page or its ink;
+    /// the button takes finger taps only (the Pencil keeps writing), and revealing is never saved.
+    private lazy var solutionButton: UIButton = {
+        var config = UIButton.Configuration.tinted()
+        config.baseForegroundColor = .systemOrange
+        config.cornerStyle = .capsule
+        config.buttonSize = .small
+        let b = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.toggleSolution() })
+        b.accessibilityIdentifier = "section-solution-reveal"
+        b.isHidden = true
+        return b
+    }()
+    private lazy var solutionCard: UITextView = {
+        let v = UITextView()
+        v.isEditable = false
+        v.font = .preferredFont(forTextStyle: .callout)
+        v.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.96)
+        v.layer.cornerRadius = 12
+        v.layer.borderWidth = 1
+        v.layer.borderColor = UIColor.separator.cgColor
+        v.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        v.accessibilityIdentifier = "section-solution"
+        v.isHidden = true
+        return v
+    }()
+    private var solutionShown = false
+
     /// The text box draft whose save failed: kept in its editor until a retry or discard.
     private var failedDraft: UIView?
     /// The eraser's last point while the Pencil is down (eraserMoved).
@@ -231,6 +259,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             self.context.onSelectionResize(self, h, d, state)
         }
         addSubview(selectionView)
+        addSubview(solutionCard)
+        addSubview(solutionButton)
+        solutionButton.addInteraction(UIPointerInteraction())
 
         textTap.addTarget(self, action: #selector(addTextBox(_:)))
         textTap.delegate = self
@@ -286,6 +317,33 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         }
         renderBlocks()
         relayout()
+        applySolution()
+    }
+
+    /// The Reveal control on a problem page: "No solution paired" when the import found none.
+    private func applySolution() {
+        let isProblem = section.data["kind"]?.string == "problem"
+        let solution = section.data["solution"]?.string
+        solutionButton.isHidden = !isProblem || solution == nil
+        guard isProblem, let solution else { solutionCard.isHidden = true; return }
+        let has = !solution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if !has { solutionShown = false }
+        solutionButton.isEnabled = has
+        solutionButton.configuration?.title = !has ? "No solution paired" : solutionShown ? "Hide solution" : "Reveal solution"
+        solutionCard.text = solution
+        solutionCard.isHidden = !solutionShown
+        solutionButton.sizeToFit()
+        solutionButton.frame.origin = CGPoint(x: Self.pageWidth - solutionButton.bounds.width - 12, y: 12)
+        let width = min(380, Self.pageWidth * 0.6)
+        let fits = solutionCard.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        solutionCard.frame = CGRect(x: Self.pageWidth - width - 12, y: solutionButton.frame.maxY + 8, width: width, height: min(480, fits.height))
+        bringSubviewToFront(solutionCard)
+        bringSubviewToFront(solutionButton)
+    }
+
+    private func toggleSolution() {
+        solutionShown.toggle()
+        applySolution()
     }
 
     /// The section's height before ink: its minimum, or the rendered content + 80 (SectionView.tsx).

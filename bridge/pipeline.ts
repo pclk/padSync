@@ -31,6 +31,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { clock, renderOverview, renderReference, type PageUnit, type WeekExtras } from "./pages.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
+import { conceptPractice, type PracticeItem } from "./practice.ts";
 
 // ── What padSync sends ───────────────────────────────────────────────────────────────────────
 
@@ -1426,7 +1427,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const heading = weekProblems.filter((u) => u.pastYear).sort((a, b) => (b.marks ?? 0) - (a.marks ?? 0) || a.quote.length - b.quote.length)[0];
     const interleave = buildsOn.flatMap((b) => primary(b.id).filter((u) => u.kind === "problem").sort((a, c) => Number(!!c.pastYear) - Number(!!a.pastYear) || a.quote.length - c.quote.length).slice(0, 1)).slice(0, 3);
     const pastPapers = concepts.map((c) => ({ id: c.id, papers: [...new Set(primary(c.id).filter((u) => u.pastYear).map((u) => u.sourceName.replace(/\.[a-z0-9]+$/i, "")))] }));
-    const extras: WeekExtras = { buildsOn, ...(heading ? { heading } : {}), interleave, pastPapers };
+    // Each concept's practice from any week: problems that need it, on linked concepts, on what it builds on.
+    const practice: Record<string, PracticeItem[]> = {};
+    for (const c of concepts) {
+      const related = [...new Set([...(c.related ?? []), ...[...byId.values()].filter((x) => x.related?.includes(c.id)).map((x) => x.id)])].filter((x) => x !== c.id && byId.has(x));
+      const earlier = [...new Set(primary(c.id).flatMap((u) => u.concepts.slice(1)))].filter((x) => byId.has(x) && conceptWeek(x, byId) < week);
+      const items = conceptPractice(c.id, { units: (id) => byConcept.get(id) ?? [], related, earlier, weekOf: (id) => (byId.has(id) ? conceptWeek(id, byId) : undefined) });
+      if (items.length) practice[c.id] = items;
+    }
+    const extras: WeekExtras = { buildsOn, ...(heading ? { heading } : {}), interleave, pastPapers, practice };
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
     const ctx = { course: req.course, week, writing, extras, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };

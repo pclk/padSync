@@ -3,7 +3,7 @@ import { debugNow, recordSyncPaint, registerDebugProbe } from "@/lib/sync-debug"
 import { renderFlag } from "@/lib/render-flags";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { InkController, Selection, SectionHandle } from "@/ink/controller";
 import { strokeBox, unionBox, type Box } from "@/ink/geometry";
 import { hasCachedPath, paintStrokes, pathCacheSize } from "@/ink/render";
@@ -20,6 +20,10 @@ import { CropFrame } from "./CropFrame";
 import { LayerContext } from "./LayerContext";
 import { splitByLayer } from "@/lib/layers";
 import { ResizeHandles } from "./ResizeHandles";
+import { useRouter } from "next/navigation";
+import { courseOf } from "@/lib/study";
+import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
+import { isTap, pageTapTarget, toggleDisclosure, type PageTap } from "@/lib/page-taps";
 
 interface Props {
   section: SectionEntity;
@@ -70,6 +74,38 @@ export const SectionView = memo(function SectionView(p: Props) {
 
   const surfaceRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+  // A finger or mouse press on the HTML page's own controls (a solution's <summary>, a link to a
+  // problem's sheet), handed to them when it lifts as a tap; the Pencil always writes (FT-036).
+  const pageTap = useRef<{ tap: PageTap; x: number; y: number; id: number } | null>(null);
+  const isHtml = !!section.data.html;
+  // Problem pages of the course's sheets, to find the Reference's problems on them.
+  const courseSheets = useLiveQuery(async () => {
+    if (!isHtml) return [];
+    const course = await courseOf(section.notebookId);
+    return course ? (await courseSheetProblems(course.id)).filter((x) => x.notebookId !== section.notebookId) : [];
+  }, [isHtml, section.notebookId]);
+  const htmlBody = section.data.html?.body;
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root || !htmlBody || !courseSheets?.length) return;
+    const made: HTMLElement[] = [];
+    for (const [unit, ref] of matchOrigins(readReferenceProblems(root), courseSheets)) {
+      const el = root.querySelector<HTMLElement>(`.problem[data-unit="${CSS.escape(unit)}"]`);
+      if (!el) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "origin-link";
+      b.textContent = "Work on it on its sheet";
+      b.dataset.openOrigin = ref.sectionId;
+      b.dataset.originNotebook = ref.notebookId;
+      const title = el.querySelector(".qtitle");
+      if (title) title.after(b);
+      else el.prepend(b);
+      made.push(b);
+    }
+    return () => made.forEach((b) => b.remove());
+  }, [courseSheets, htmlBody]);
   const [contentH, setContentH] = useState(0);
 
   useLayoutEffect(() => {
@@ -178,12 +214,30 @@ export const SectionView = memo(function SectionView(p: Props) {
         className="ink-surface absolute inset-0"
         style={{ cursor: p.textMode ? "text" : "crosshair" }}
         onPointerDown={(e) => {
+          if (isHtml) {
+            const tap = pageTapTarget(e.pointerType, document.elementsFromPoint(e.clientX, e.clientY), contentRef.current);
+            if (tap) {
+              pageTap.current = { tap, x: e.clientX, y: e.clientY, id: e.pointerId };
+              e.preventDefault();
+              return;
+            }
+          }
           if (p.editingTextId) p.setEditingTextId(null);
           controller.down(e.nativeEvent, handle);
         }}
-        onPointerMove={(e) => controller.move(e.nativeEvent, handle)}
-        onPointerUp={(e) => controller.up(e.nativeEvent, handle)}
-        onPointerCancel={(e) => controller.up(e.nativeEvent, handle)}
+        onPointerMove={(e) => { if (pageTap.current?.id !== e.pointerId) controller.move(e.nativeEvent, handle); }}
+        onPointerUp={(e) => {
+          const t = pageTap.current;
+          if (t && t.id === e.pointerId) {
+            pageTap.current = null;
+            if (!isTap(t, { x: e.clientX, y: e.clientY })) return;
+            if (t.tap.kind === "summary") toggleDisclosure(t.tap.el);
+            else openOrigin({ notebookId: t.tap.el.dataset.originNotebook!, sectionId: t.tap.el.dataset.openOrigin! }, section.notebookId, (href) => router.push(href));
+            return;
+          }
+          controller.up(e.nativeEvent, handle);
+        }}
+        onPointerCancel={(e) => { if (pageTap.current?.id === e.pointerId) { pageTap.current = null; return; } controller.up(e.nativeEvent, handle); }}
         onLostPointerCapture={(e) => controller.lostCapture(e.nativeEvent, handle)}
         onPointerLeave={() => controller.leave()}
       />
@@ -199,6 +253,8 @@ export const SectionView = memo(function SectionView(p: Props) {
           zoom={p.zoom}
         />
       ))}
+
+      {section.data.kind === "problem" && section.data.solution !== undefined && <SolutionReveal solution={section.data.solution} zoom={p.zoom} />}
 
       {sel && (
         // The box is the drag handle: press anywhere in it (Pencil, mouse or finger) and move. It
@@ -572,5 +628,33 @@ function TextEditor({ tb, style, onDone }: { tb: TextBoxEntity; style: React.CSS
       }}
       placeholder="Type… ($LaTeX$ supported)"
     />
+  );
+}
+
+/**
+ * A problem's solution behind Reveal, on the page itself (FT-035): a floating card over the top
+ * right of the page, above the ink. Revealing or hiding it moves nothing, so the working stays where
+ * it was written. "No solution paired" when the import found none.
+ */
+function SolutionReveal({ solution, zoom }: { solution: string; zoom: number }) {
+  const [open, setOpen] = useState(false);
+  const html = useMemo(() => (open && solution ? renderMarkdown(solution) : ""), [open, solution]);
+  const stop = (e: ReactPointerEvent) => e.stopPropagation();
+  return (
+    <div data-page-overlay data-solution-reveal={open ? "open" : "closed"} className="pointer-events-none absolute right-3 top-3 z-30 flex max-w-[60%] flex-col items-end gap-2" style={{ transform: `scale(${1 / Math.max(zoom, 0.5)})`, transformOrigin: "top right" }}>
+      {solution ? (
+        <button type="button" onPointerDown={stop} onClick={() => setOpen(!open)} aria-expanded={open}
+          className="pointer-events-auto rounded-lg border border-amber-200 bg-amber-50/95 px-2.5 py-1 text-xs font-medium text-amber-800 shadow-sm hover:bg-amber-100">
+          {open ? "Hide solution" : "Reveal solution"}
+        </button>
+      ) : (
+        <span className="rounded-lg border border-slate-200 bg-white/90 px-2.5 py-1 text-xs text-slate-500">No solution paired</span>
+      )}
+      {open && solution && (
+        <div onPointerDown={stop} role="region" aria-label="Solution"
+          className="prose-pad pointer-events-auto max-h-[480px] w-[380px] max-w-full overflow-auto rounded-xl border border-slate-200 bg-white/95 p-3 text-[14px] shadow-lg"
+          dangerouslySetInnerHTML={{ __html: html }} />
+      )}
+    </div>
   );
 }
