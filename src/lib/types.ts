@@ -173,6 +173,8 @@ export interface StrokeData {
   /** Drawn in the iPad app: the PencilKit stroke (base64), kept so the app gets it back exactly.
    *  Its `pts` are samples along PencilKit's already smooth curve (isNativeStroke). */
   pk?: string;
+  /** Where `pk` was drawn (its first point), so a move on another device can be replayed onto it. */
+  pkAt?: number[];
 }
 
 export const STROKE_STRIDE = 6;

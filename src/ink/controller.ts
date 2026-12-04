@@ -102,6 +102,13 @@ type Gesture =
   | { type: "drag"; sec: SectionHandle; rect: DOMRect; start: [number, number]; dx: number; dy: number; strokes: StrokeEntity[]; images: ImageEntity[]; pointerId: number }
   | { type: "resize"; sec: SectionHandle; rect: DOMRect; handle: Handle; start: [number, number]; from: Box; to: Box; strokes: StrokeEntity[]; images: ImageEntity[]; pointerId: number };
 
+/** A stroke the store refused: shown until a retry saves it under its own id. */
+interface Failed {
+  entity: StrokeEntity;
+  path: Path2D;
+  sec: SectionHandle;
+}
+
 interface Pending {
   data: StrokeData;
   /** Outline computed once at commit; redrawn every frame until the tile has painted it. */
@@ -120,6 +127,9 @@ export interface ControllerCallbacks {
   onCommit?: (sectionId: string, data: StrokeData, id: string) => void;
   /** A pen or highlighter gesture the stray-dot filter threw away (replay reports count them). */
   onDiscard?: (sectionId: string, data: StrokeData) => void;
+  /** Strokes the store refused (full, unavailable) are kept on screen, not lost: how many are
+   *  waiting, after each failure or retry (0: all saved). The host offers retryFailedWrites. */
+  onSaveError?: (waiting: number, error?: unknown) => void;
 }
 
 export interface ControllerOptions {
@@ -167,6 +177,7 @@ export class InkController implements LiveInkView {
   private gesture: Gesture | null = null;
   private hover: { sec: SectionHandle; x: number; y: number } | null = null;
   private pending = new Map<string, Pending>();
+  private failed = new Map<string, Failed>();
   /** Other devices' strokes still being drawn (src/lib/live-ink.ts), by stroke id. */
   private remote = new Map<string, { sectionId: string; data: StrokeData; path: Path2D; until: number }>();
   private erasedRemote = new Map<string, number>();
@@ -255,7 +266,7 @@ export class InkController implements LiveInkView {
     if (!this.liveSized || this.liveRelease || !renderFlag("lazyOverlay")) return;
     this.liveRelease = setTimeout(() => {
       this.liveRelease = null;
-      if (this.gesture || this.pending.size || this.remote.size || this.hover || !this.live) return;
+      if (this.gesture || this.pending.size || this.failed.size || this.remote.size || this.hover || !this.live) return;
       this.liveSized = false;
       this.live.width = 0;
       this.live.height = 0;
@@ -800,7 +811,9 @@ export class InkController implements LiveInkView {
           pts[i] = pts[i] * m.kx + m.ox;
           pts[i + 1] = pts[i + 1] * m.ky + m.oy;
         }
-        return { pts, size: d.size * k };
+        // A stroke from the iPad keeps its PencilKit copy for a move, but a stretch changes its
+        // shape and width: the copy would show the old one there, so it goes (undo brings it back).
+        return { pts, size: d.size * k, ...(d.pk !== undefined || d.pkAt !== undefined ? { pk: undefined, pkAt: undefined } : {}) };
       },
       (d) => ({ x: d.x * m.kx + m.ox, y: d.y * m.ky + m.oy, w: d.w * m.kx, h: d.h * m.ky }),
     );
@@ -877,16 +890,60 @@ export class InkController implements LiveInkView {
     this.cb.onCommit?.(g.sec.id, g.data, stroke.id);
     const path = strokePath(g.data);
     this.pending.set(stroke.id, { data: g.data, path, sec: g.sec, until: performance.now() + 1500 });
-    const [saved] = await putEntities([stroke]);
+    let saved: StrokeEntity;
+    try {
+      [saved] = await putEntities([stroke]);
+    } catch (error) {
+      // The store refused it (full, unavailable): keep it drawn and waiting, under its own id, so a
+      // retry can't make a second copy, and say so.
+      this.pending.delete(stroke.id);
+      this.failed.set(stroke.id, { entity: stroke, path, sec: g.sec });
+      this.requestFrame();
+      this.cb.onSaveError?.(this.failed.size, error);
+      return;
+    }
+    this.stored(saved, path, g.sec.id);
+    // The store works again: strokes it refused earlier go now too.
+    if (this.failed.size) void this.retryFailedWrites();
+  }
+
+  /** What a stroke's save brings: its outline cached, activity, an undo step and the log. */
+  private stored(saved: StrokeEntity, path: Path2D, sectionId: string) {
     seedPath(saved, path);
-    const id = stroke.id;
+    const id = saved.id;
+    const data = saved.data;
     // The layout re-renders the whole editor on activity; let the next stroke start first.
     const at = Date.now();
     whenIdle(() => emitActivity({ notebookId: this.notebookId, source: "local", kinds: ["stroke"], at }));
     this.undo.push({ label: "stroke", undo: () => setDeleted([id], true), redo: () => setDeleted([id], false) });
-    const n = g.data.pts.length / STROKE_STRIDE;
-    const box = dataBox(g.data);
-    whenIdle(() => void logEvent(this.notebookId, g.sec.id, "stroke", { id, tool: g.data.tool, points: n, durationMs: g.data.pts[g.data.pts.length - 1], box }));
+    const n = data.pts.length / STROKE_STRIDE;
+    const box = dataBox(data);
+    whenIdle(() => void logEvent(this.notebookId, sectionId, "stroke", { id, tool: data.tool, points: n, durationMs: data.pts[data.pts.length - 1], box }));
+  }
+
+  /** Strokes the store refused, waiting to be saved. */
+  get unsavedStrokes() {
+    return this.failed.size;
+  }
+
+  /** Saves the refused strokes again, in the order drawn and under their own ids. True once all are stored. */
+  async retryFailedWrites(): Promise<boolean> {
+    const waiting = [...this.failed.values()];
+    if (!waiting.length) return true;
+    let saved: StrokeEntity[];
+    try {
+      saved = await putEntities(waiting.map((f) => f.entity));
+    } catch (error) {
+      this.cb.onSaveError?.(this.failed.size, error);
+      return false;
+    }
+    saved.forEach((s, i) => {
+      this.failed.delete(s.id);
+      this.stored(s, waiting[i].path, waiting[i].sec.id);
+    });
+    this.requestFrame();
+    this.cb.onSaveError?.(this.failed.size);
+    return this.failed.size === 0;
   }
 
   private eraseAlong(g: Extract<Gesture, { type: "erase" }>, x: number, y: number) {
@@ -966,14 +1023,14 @@ export class InkController implements LiveInkView {
     const ctx = this.ctx;
     const canvas = this.live;
     if (!ctx || !canvas) return;
-    if (this.gesture || this.pending.size || this.remote.size || this.hover) this.wakeLive();
+    if (this.gesture || this.pending.size || this.failed.size || this.remote.size || this.hover) this.wakeLive();
     else this.releaseLiveLater();
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     // Section rects are in client coordinates; the overlay is not always at (0, 0) on iOS (e.g.
     // while the keyboard shifts the visual viewport).
-    const origin = this.gesture || this.pending.size || this.remote.size || this.hover ? canvas.getBoundingClientRect() : null;
+    const origin = this.gesture || this.pending.size || this.failed.size || this.remote.size || this.hover ? canvas.getBoundingClientRect() : null;
 
     const toSection = (rect: DOMRect) => {
       ctx.setTransform(dpr * this.zoom, 0, 0, dpr * this.zoom, dpr * (rect.left - origin!.left), dpr * (rect.top - origin!.top));
@@ -995,6 +1052,13 @@ export class InkController implements LiveInkView {
       paintStroke(ctx, p.data, p.path);
     }
     if (this.pending.size) this.requestFrame();
+    // Unsaved strokes stay drawn, with no time limit, until a retry stores them.
+    for (const f of this.failed.values()) {
+      const el = f.sec.el as HTMLElement | null;
+      if (!el) continue;
+      toSection(el.getBoundingClientRect());
+      paintStroke(ctx, f.entity.data, f.path);
+    }
 
     for (const [id, r] of this.remote) {
       const el = this.sectionById(r.sectionId)?.el as HTMLElement | null | undefined;

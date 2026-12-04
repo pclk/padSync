@@ -69,13 +69,24 @@ enum StrokeCodec {
         return PKStroke(ink: ink, path: path, randomSeed: seed(id))
     }
 
+    /// The PencilKit stroke kept in the row, when the row still describes it: moved (translated) is
+    /// fine, recoloured takes the new colour, but resized or reshaped elsewhere (the end no longer
+    /// where the move puts it) means the copy is stale, and the stroke is rebuilt from `pts`.
     private static func original(_ data: JSONValue, pts: [Double]) -> PKStroke? {
         guard let encoded = data["pk"]?.string, let at = data["pkAt"]?.array, at.count == 2,
               let ax = at[0].double, let ay = at[1].double,
               let bytes = Data(base64Encoded: encoded), let drawing = try? PKDrawing(data: bytes),
               var stroke = drawing.strokes.first else { return nil }
         let dx = pts[0] - ax, dy = pts[1] - ay
+        if stroke.path.count > 1, pts.count >= stride {
+            let end = stroke.path.interpolatedPoint(at: CGFloat(stroke.path.count - 1)).location.applying(stroke.transform)
+            let lastX = pts[pts.count - stride], lastY = pts[pts.count - stride + 1]
+            if abs(lastX - dx - end.x) > 4 || abs(lastY - dy - end.y) > 4 { return nil }
+        }
         if dx != 0 || dy != 0 { stroke.transform = stroke.transform.concatenating(CGAffineTransform(translationX: dx, y: dy)) }
+        if let color = UIColor(hex: data["color"]?.string), color.hex.lowercased() != stroke.ink.color.hex.lowercased() {
+            stroke.ink = PKInk(stroke.ink.inkType, color: color)
+        }
         return stroke
     }
 

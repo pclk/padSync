@@ -99,3 +99,28 @@ describe("crop frame", () => {
     expect(store.putEntities).not.toHaveBeenCalled();
   });
 });
+
+describe("strokes drawn on the iPad (PS-054)", () => {
+  it("a resize drops the PencilKit copy, which would show the old size there, and undo brings it back", async () => {
+    const native = { ...stroke, id: "n", data: { ...stroke.data, pk: "BASE64", pkAt: [100, 100] } } as unknown as StrokeEntity;
+    rows.set("n", native);
+    const c = await setup();
+    c.setSelection({ sectionId: "sec", ids: new Set(["n"]), box: { minX: 100, minY: 100, maxX: 300, maxY: 200 } });
+    await c.scaleSelection(2);
+    const resized = rows.get("n") as StrokeEntity;
+    expect(resized.data.pk).toBeUndefined();
+    expect(resized.data.pkAt).toBeUndefined();
+    expect(resized.data.size).toBe(8);
+    await c.undo.undo();
+    expect((rows.get("n") as StrokeEntity).data).toMatchObject({ pk: "BASE64", pkAt: [100, 100], size: 4 });
+  });
+
+  it("a recolour keeps the PencilKit copy (the iPad applies the colour to it)", async () => {
+    const native = { ...stroke, id: "n", data: { ...stroke.data, pk: "BASE64", pkAt: [100, 100] } } as unknown as StrokeEntity;
+    rows.set("n", native);
+    const c = await setup();
+    c.setSelection({ sectionId: "sec", ids: new Set(["n"]), box: { minX: 100, minY: 100, maxX: 300, maxY: 200 } });
+    await c.recolorSelection("#dc2626");
+    expect((rows.get("n") as StrokeEntity).data).toMatchObject({ pk: "BASE64", color: "#dc2626" });
+  });
+});

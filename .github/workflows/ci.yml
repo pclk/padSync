@@ -127,16 +127,15 @@ jobs:
       - name: Two-device checks
         run: |
           node scripts/two-device/check.mjs
+          node scripts/two-device/ink.mjs
           node scripts/two-device/subagents.mjs
           node scripts/two-device/cards.mjs
           node scripts/two-device/cards-phone.mjs
-      - name: Timing checks (not gating yet)
-        # ink.mjs's eraser checks fail until PS-002 is fixed (docs/implementation-sequence step 11),
-        # which then folds these into the step above (npm run check:devices).
+      - name: Live-follow timing (not gating)
+        # Its start-following check sits at ~3030 ms against a 3000 ms bound on a dev Mac; a hosted
+        # runner's timing would make it flaky as a gate.
         continue-on-error: true
-        run: |
-          node scripts/two-device/live.mjs
-          node scripts/two-device/ink.mjs
+        run: node scripts/two-device/live.mjs
       - name: Stop the local Worker
         if: always()
         run: |

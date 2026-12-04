@@ -102,6 +102,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var colors: [String: String] = [:]
     /// Erased this session, so an undo brings the same entity back instead of a copy.
     private var erased: [StrokeCodec.Key: Entity] = [:]
+    /// Strokes saved as erased while the eraser passed (eraserMoved), until PencilKit's own change
+    /// at the lift confirms it. A gesture that ends with no change (a near miss, a cancelled touch)
+    /// leaves them on the canvas: reconcileProvisionalErases brings them back in the store.
+    private var provisionalErased: [StrokeCodec.Key: Entity] = [:]
+    private var reconcileTask: Task<Void, Never>?
     /// Ids given to new strokes whose save failed: the retry writes them under the same ids.
     private var pendingIds: [StrokeCodec.Key: [String]] = [:]
     /// The canvas holds ink the store doesn't (a save failed); a retry is scheduled and shown.
@@ -408,7 +413,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                     }
                     self.imagesLoaded = true
                     guard strokes != self.known else { continue }
-                    if !self.context.inking.contains(ObjectIdentifier(self.canvas)) {
+                    // Held back while the Pencil is down, and while an erase is still provisional
+                    // (its reconcile reloads after): a reload then would drop a stroke PencilKit kept.
+                    if !self.context.inking.contains(ObjectIdentifier(self.canvas)), self.provisionalErased.isEmpty {
                         try await self.reload(strokes: strokes)
                     } else {
                         self.pendingRemote = true
@@ -502,7 +509,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         context.inking.remove(ObjectIdentifier(canvasView))
-        if pendingRemote { Task { try? await reload() } }
+        // Provisional erases are settled before a held-back reload, which would otherwise take a
+        // stroke PencilKit kept off the canvas to match the store.
+        if !provisionalErased.isEmpty { scheduleEraseReconcile() }
+        else if pendingRemote { Task { try? await reload() } }
         // A move held back while the Pencil was down.
         placeCanvas()
     }
@@ -613,6 +623,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         }
         // The stroke the Pencil just drew, now stored: the live copy elsewhere waits for this one.
         if let drawn { liveWatcher.ink?.saved(drawn) }
+        // PencilKit has said what it erased: what the eraser wrote ahead of it is settled now.
+        provisionalErased.removeAll()
         if unsavedInk { inkSaved() }
         guard !writes.isEmpty else { return true }
         if edited { context.sync.requestEditSync() } else { context.sync.requestSync() }
@@ -663,8 +675,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// only when the Pencil lifts, and other devices should see each stroke go as the eraser
     /// passes. The canvas's change at the lift still decides: a stroke it kept comes back, and one
     /// missed here is erased then.
-    private func eraserMoved(_ points: [CGPoint]?) {
+    func eraserMoved(_ points: [CGPoint]?) {
         guard let points, !points.isEmpty, context.tool.kind == .eraser, !context.readOnly else {
+            // The Pencil lifted or the touch was cancelled.
+            if eraserAt != nil { scheduleEraseReconcile() }
             eraserAt = nil
             return
         }
@@ -684,6 +698,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let swept = along.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -r, dy: -r)
 
         var writes: [Entity] = []
+        var keys: [String: StrokeCodec.Key] = [:]
         for stroke in canvas.drawing.strokes where stroke.renderBounds.intersects(swept) {
             let key = StrokeCodec.key(stroke)
             guard let id = idsByKey[key]?.first(where: { entities[$0] != nil }), var e = entities[id] else { continue }
@@ -695,18 +710,60 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             guard touched else { continue }
             e.deleted = true
             writes.append(e)
-            erased[key] = e
+            keys[e.id] = key
         }
         guard !writes.isEmpty else { return }
         do {
             for e in try context.save(writes) {
                 entities[e.id] = nil
                 known[e.id] = nil
+                if let key = keys[e.id] {
+                    erased[key] = e
+                    provisionalErased[key] = e
+                }
             }
             context.sync.requestEditSync()
         } catch {
             // The lift's drawing change erases them instead.
         }
+    }
+
+    /// After the gesture, once PencilKit has had its turn to report a change (a normal erase), the
+    /// strokes still erased only provisionally are checked against the canvas.
+    private func scheduleEraseReconcile() {
+        guard !provisionalErased.isEmpty else { return }
+        reconcileTask?.cancel()
+        reconcileTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled, let self else { return }
+            self.reconcileProvisionalErases()
+            if self.pendingRemote, self.context.inking.isEmpty { try? await self.reload() }
+        }
+    }
+
+    /// Strokes the eraser saved as erased that PencilKit kept on the canvas come back in the store
+    /// (as they look now). Ones a remote erase or the drawing change took care of are left alone.
+    func reconcileProvisionalErases() {
+        guard !provisionalErased.isEmpty else { return }
+        let device = context.database.device
+        var writes: [Entity] = []
+        var restoredKeys: [StrokeCodec.Key] = []
+        for stroke in canvas.drawing.strokes {
+            let key = StrokeCodec.key(stroke)
+            guard var back = provisionalErased[key], entities[back.id] == nil else { continue }
+            back.deleted = false
+            back.data = StrokeCodec.data(for: stroke, device: device)
+            writes.append(back)
+            restoredKeys.append(key)
+        }
+        provisionalErased.removeAll()
+        guard !writes.isEmpty, let saved = try? context.save(writes) else { return }
+        for (e, key) in zip(saved, restoredKeys) {
+            entities[e.id] = e
+            known[e.id] = e.hlc
+            erased[key] = nil
+        }
+        context.sync.requestEditSync()
     }
 
     // MARK: Tools and selection

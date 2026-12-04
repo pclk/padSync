@@ -32,6 +32,14 @@ const strokes = (page) => page.evaluate((nb) => new Promise((ok, fail) => {
   };
 }), notebook);
 const live = (page) => page.evaluate(() => window.padsyncProbes?.().Editor?.liveCopies ?? "?");
+/** Picks a tool by its shortcut and makes sure it took: the key reached the page, not a text box. */
+async function pickTool(page, key, kind) {
+  await page.keyboard.press(key);
+  const ok = await until(() => page.evaluate((k) => {
+    try { return JSON.parse(localStorage.getItem("padsync.tool") ?? "{}").kind === k && !document.activeElement?.closest("input, textarea, [contenteditable]"); } catch { return false; }
+  }, kind), 2_000);
+  if (!ok) throw new Error(`the ${kind} isn't selected after pressing "${key}" (focus: ${await page.evaluate(() => document.activeElement?.tagName)})`);
+}
 // A drag on the iPad page's pad (the right of the section), as the Pencil would.
 async function drag(page, y, steps = 30) {
   const box = await page.locator("[data-section-id]").first().boundingBox();
@@ -55,7 +63,7 @@ try {
   await wait(2500);
 
   // 1. Draw on the iPad: the Mac gets the saved stroke and drops its live copy.
-  await ipad.page.keyboard.press("p");
+  await pickTool(ipad.page, "p", "pen");
   const t0 = Date.now();
   await drag(ipad.page, 200);
   const saved = await until(async () => (await strokes(mac.page)).some((s) => !s.deleted), 10_000);
@@ -65,10 +73,14 @@ try {
   await mac.page.screenshot({ path: path.join(work, "drawn.png") });
 
   // 2. Erase it on the iPad: the Mac loses it promptly, copy included.
-  await ipad.page.keyboard.press("e");
+  const target = (await strokes(ipad.page)).find((s) => !s.deleted)?.id;
+  await pickTool(ipad.page, "e", "eraser");
   const t1 = Date.now();
   await drag(ipad.page, 200, 40);
   const erasedHere = await until(async () => (await strokes(ipad.page)).every((s) => s.deleted), 5_000);
+  check((await strokes(ipad.page)).length === 1, "erasing drew nothing new", JSON.stringify(await strokes(ipad.page)));
+  const gone = await until(async () => (await strokes(mac.page)).find((s) => s.id === target)?.deleted, 10_000);
+  check(!!gone, "the Mac has that very stroke deleted", target);
   check(!!erasedHere, "the iPad erased its stroke", erasedHere ? `${Date.now() - t1} ms` : JSON.stringify(await strokes(ipad.page)));
   const erasedThere = await until(async () => (await strokes(mac.page)).every((s) => s.deleted) && (await live(mac.page)) === "none", 10_000);
   check(!!erasedThere, "the Mac drops the erased stroke", erasedThere ? `${Date.now() - t1} ms` : `strokes ${JSON.stringify(await strokes(mac.page))}, copies ${await live(mac.page)}`);
@@ -78,9 +90,9 @@ try {
   let floating = 0;
   for (let i = 0; i < 5; i++) {
     const y = 300 + i * 30;
-    await ipad.page.keyboard.press("p");
+    await pickTool(ipad.page, "p", "pen");
     await drag(ipad.page, y, 20);
-    await ipad.page.keyboard.press("e");
+    await pickTool(ipad.page, "e", "eraser");
     await drag(ipad.page, y, 30);
     const clean = await until(async () => (await live(mac.page)) === "none", 3_000);
     if (!clean) floating++;
@@ -89,10 +101,10 @@ try {
   await mac.page.screenshot({ path: path.join(work, "erased.png") });
 
   // 4. Erasing reaches the Mac while the eraser is still down, not once it lifts.
-  await ipad.page.keyboard.press("p");
+  await pickTool(ipad.page, "p", "pen");
   await drag(ipad.page, 440);
-  await until(async () => (await strokes(mac.page)).some((s) => !s.deleted), 10_000);
-  await ipad.page.keyboard.press("e");
+  const last = await until(async () => (await strokes(mac.page)).find((s) => !s.deleted)?.id, 10_000);
+  await pickTool(ipad.page, "e", "eraser");
   const box = await ipad.page.locator("[data-section-id]").first().boundingBox();
   await ipad.page.mouse.move(box.x + box.width * 0.5, box.y + 440);
   await ipad.page.mouse.down();
@@ -100,8 +112,7 @@ try {
     await ipad.page.mouse.move(box.x + box.width * (0.5 + (0.4 * i) / 30), box.y + 440 + Math.sin(i / 3) * 20);
     await wait(16);
   }
-  const t3 = Date.now();
-  const whileDown = await until(async () => (await strokes(mac.page)).every((s) => s.deleted), 1_000);
+  const whileDown = await until(async () => (await strokes(mac.page)).find((s) => s.id === last?.value)?.deleted, 1_000);
   await ipad.page.mouse.up();
   check(!!whileDown, "the Mac drops an erased stroke while the eraser is still down", whileDown ? `${whileDown.ms} ms` : "not within 1 s");
 } finally {

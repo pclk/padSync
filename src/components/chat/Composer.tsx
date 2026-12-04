@@ -78,20 +78,34 @@ export function Composer(
   }, [p.draft]);
   // The mouse coming onto the chat puts the cursor in the message box, ready to type, unless
   // something else is being typed in or a drag (ink, a selection) is crossing over.
+  // A drag that began outside the panel (a stroke on the page under it) and ends over it reports
+  // an enter with no button down as the pointer is released: that is not the mouse arriving, and
+  // focusing then would send the next tool shortcut ("e" for the eraser) into the message box.
   useEffect(() => {
     const panel = picker.current?.closest("[data-chat-root]");
     if (!panel || !p.visible) return;
+    let releasedAt = -Infinity;
+    const up = (event: Event) => {
+      if (!panel.contains(event.target as Node)) releasedAt = performance.now();
+    };
     const enter = (event: Event) => {
       const e = event as PointerEvent;
       const el = area.current;
-      if (e.pointerType !== "mouse" || e.buttons !== 0 || !el || el.disabled) return;
+      if (!el || el.disabled) return;
       const active = document.activeElement as HTMLElement | null;
-      if (active && active !== el && active.closest("input, textarea, select, [contenteditable]")) return;
-      if (window.getSelection()?.toString()) return;
+      if (!focusOnEnter({
+        pointerType: e.pointerType, buttons: e.buttons, sinceRelease: performance.now() - releasedAt,
+        typingElsewhere: !!active && active !== el && !!active.closest("input, textarea, select, [contenteditable]"),
+        textSelected: !!window.getSelection()?.toString(),
+      })) return;
       el.focus({ preventScroll: true });
     };
     panel.addEventListener("pointerenter", enter);
-    return () => panel.removeEventListener("pointerenter", enter);
+    window.addEventListener("pointerup", up, true);
+    return () => {
+      panel.removeEventListener("pointerenter", enter);
+      window.removeEventListener("pointerup", up, true);
+    };
   }, [p.visible]);
   useEffect(() => {
     const panel = picker.current?.closest("[data-chat-root]");
@@ -513,4 +527,13 @@ export function Composer(
       )}
     </div>
   );
+}
+
+/**
+ * Whether the mouse arriving over the chat should put the cursor in its message box: a mouse with
+ * no button down that has really moved in, not a drag from the page released over it (PS-002), and
+ * not while something else is typed in or text is selected.
+ */
+export function focusOnEnter(e: { pointerType: string; buttons: number; sinceRelease: number; typingElsewhere: boolean; textSelected: boolean }) {
+  return e.pointerType === "mouse" && e.buttons === 0 && e.sinceRelease >= 400 && !e.typingElsewhere && !e.textSelected;
 }

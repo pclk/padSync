@@ -181,11 +181,14 @@ function Editor({ notebookId, navigate, undoMove }: {
   const [pageH, setPageH] = useState(0);
   const els = useRef(new Map<string, HTMLElement>());
 
+  /** Strokes the browser's storage refused, kept on screen until a retry saves them. */
+  const [unsavedInk, setUnsavedInk] = useState(0);
   const controller = useMemo(
     () =>
       new InkController(notebookId, tool, {
         onSelection: setSelection,
         onDragging: setDragging,
+        onSaveError: (waiting) => setUnsavedInk(waiting),
         onTextCreate: async (sectionId, x, y) => {
           const tid = await addTextBox(notebookId, sectionId, x, y);
           emitLocalText(notebookId);
@@ -1244,6 +1247,12 @@ function Editor({ notebookId, navigate, undoMove }: {
 
   return (
     <div className="editor min-h-screen bg-canvas" style={{ paddingTop: vpad.top, minWidth: column.contentWidth }} data-variant={variant}>
+      {unsavedInk > 0 && (
+        <div role="alert" data-unsaved-ink={unsavedInk} className="fixed left-1/2 top-4 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-red-600 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift">
+          <span>Couldn&apos;t save {unsavedInk === 1 ? "1 stroke" : `${unsavedInk} strokes`}: this browser&apos;s storage is full or unavailable</span>
+          <button type="button" className="rounded-full bg-white px-3 py-1 text-red-700" onClick={() => void controller.retryFailedWrites()}>Retry save</button>
+        </div>
+      )}
       {!isIpad && undoMove && (
         <div role="status" className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-sm text-white shadow-lift">
           <button className="font-semibold" onClick={() => { setFollow(false); undoMove.undo(); }}>Stay on {undoMove.title}</button>
