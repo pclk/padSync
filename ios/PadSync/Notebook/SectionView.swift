@@ -26,8 +26,12 @@ final class EditorContext {
     /// The picture whose crop frame is open: its frame stands in for the selection box.
     var cropping: String?
 
+    /// Every write the editor makes (ink, text boxes) goes through here; tests make it fail.
+    var save: ([Entity]) throws -> [Entity]
+
     init(notebookId: String, database: AppDatabase, sync: SyncEngine, tool: ToolState = ToolState(), readOnly: Bool = false) {
         self.notebookId = notebookId
+        self.save = { try database.save($0) }
         self.database = database
         self.sync = sync
         self.tool = tool
@@ -98,6 +102,28 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var colors: [String: String] = [:]
     /// Erased this session, so an undo brings the same entity back instead of a copy.
     private var erased: [StrokeCodec.Key: Entity] = [:]
+    /// Ids given to new strokes whose save failed: the retry writes them under the same ids.
+    private var pendingIds: [StrokeCodec.Key: [String]] = [:]
+    /// The canvas holds ink the store doesn't (a save failed); a retry is scheduled and shown.
+    private(set) var unsavedInk = false
+    private var inkRetry: Task<Void, Never>?
+    private var inkRetryDelay: TimeInterval = 1
+    /// "Not saved · Retry", while ink or a text box couldn't be written.
+    private lazy var saveWarning: UIButton = {
+        var config = UIButton.Configuration.filled()
+        config.baseBackgroundColor = .systemRed
+        config.cornerStyle = .capsule
+        config.image = UIImage(systemName: "exclamationmark.triangle.fill")
+        config.imagePadding = 6
+        config.title = "Not saved · Retry"
+        let b = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.retryUnsaved() })
+        b.isHidden = true
+        b.accessibilityIdentifier = "section-save-warning"
+        addSubview(b)
+        return b
+    }()
+    /// The text box draft whose save failed: kept in its editor until a retry or discard.
+    private var failedDraft: UIView?
     /// The eraser's last point while the Pencil is down (eraserMoved).
     private var eraserAt: CGPoint?
     private var entities: [String: Entity] = [:]
@@ -400,6 +426,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// keeps PencilKit's undo for this canvas; a removed or changed stroke redraws it, which clears
     /// that undo (InkMerge).
     private func reload(strokes versions: [String: String]? = nil) async throws {
+        // Unsaved ink isn't in the store, so a merge against it would wipe it from the canvas.
+        if unsavedInk, !saveInk() {
+            pendingRemote = true
+            return
+        }
         let id = section.id
         let rows = try await context.database.writer.read { db in
             try Entity.filter(sql: "parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [id]).fetchAll(db)
@@ -478,53 +509,71 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         guard !applying else { return }
+        saveInk()
+    }
+
+    /// Writes the canvas's changes since the last save: new strokes, erases, undone erases, lasso
+    /// moves and recolours. The tracking state moves on only once the store has them, so a failed
+    /// save is retried whole (new strokes keeping their ids) by the next change or `retryUnsaved`.
+    @discardableResult
+    func saveInk() -> Bool {
         var unmatched = idsByKey
         var nextKeys: [StrokeCodec.Key: [String]] = [:]
+        var nextTransforms = transforms, nextColors = colors, nextErased = erased
+        var unusedPending = pendingIds
+        var nextPending: [StrokeCodec.Key: [String]] = [:]
         var writes: [Entity] = []
         var drawn: String?
         // Erased, moved, recoloured or brought back: sent after the "Erase and move" delay, not the send delay.
         var edited = false
         let device = context.database.device
 
-        for stroke in canvasView.drawing.strokes {
+        for stroke in canvas.drawing.strokes {
             let key = StrokeCodec.key(stroke)
             if var ids = unmatched[key], !ids.isEmpty {
                 let id = ids.removeFirst()
                 unmatched[key] = ids
                 nextKeys[key, default: []].append(id)
                 // Saved erased as the eraser passed (eraserMoved), but PencilKit kept it.
-                if entities[id] == nil, var back = erased[key], back.id == id {
-                    erased[key] = nil
+                if entities[id] == nil, var back = nextErased[key], back.id == id {
+                    nextErased[key] = nil
                     back.deleted = false
                     back.data = StrokeCodec.data(for: stroke, device: device)
                     writes.append(back)
                     edited = true
                 }
                 // Moved with the lasso (or recoloured): same path, new transform or ink.
-                if transforms[id] != stroke.transform || colors[id] != stroke.ink.color.hex, var e = entities[id] {
+                if nextTransforms[id] != stroke.transform || nextColors[id] != stroke.ink.color.hex, var e = entities[id] {
                     e.data = StrokeCodec.data(for: stroke, device: device)
                     writes.append(e)
                     edited = true
                 }
-                transforms[id] = stroke.transform
-                colors[id] = stroke.ink.color.hex
-            } else if var restored = erased.removeValue(forKey: key) {
+                nextTransforms[id] = stroke.transform
+                nextColors[id] = stroke.ink.color.hex
+            } else if var restored = nextErased.removeValue(forKey: key) {
                 // Undo of an erase: the same entity comes back.
                 restored.deleted = false
                 restored.data = StrokeCodec.data(for: stroke, device: device)
                 writes.append(restored)
                 edited = true
                 nextKeys[key, default: []].append(restored.id)
-                transforms[restored.id] = stroke.transform
-                colors[restored.id] = stroke.ink.color.hex
+                nextTransforms[restored.id] = stroke.transform
+                nextColors[restored.id] = stroke.ink.color.hex
             } else {
-                let e = Entity(id: newId(), kind: .stroke, notebookId: context.notebookId, parentId: section.id,
+                // A new stroke, or one whose save failed before: the same id again if so.
+                var id = newId()
+                if var ids = unusedPending[key], !ids.isEmpty {
+                    id = ids.removeFirst()
+                    unusedPending[key] = ids
+                }
+                nextPending[key, default: []].append(id)
+                let e = Entity(id: id, kind: .stroke, notebookId: context.notebookId, parentId: section.id,
                                data: StrokeCodec.data(for: stroke, device: device), hlc: "", deleted: false, dirty: true)
                 writes.append(e)
                 drawn = drawn ?? e.id
                 nextKeys[key, default: []].append(e.id)
-                transforms[e.id] = stroke.transform
-                colors[e.id] = stroke.ink.color.hex
+                nextTransforms[e.id] = stroke.transform
+                nextColors[e.id] = stroke.ink.color.hex
             }
         }
         for (key, ids) in unmatched {
@@ -533,31 +582,81 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 e.deleted = true
                 writes.append(e)
                 edited = true
-                erased[key] = e
-                transforms[id] = nil
-                colors[id] = nil
+                nextErased[key] = e
+                nextTransforms[id] = nil
+                nextColors[id] = nil
             }
         }
-        idsByKey = nextKeys
-        // The stroke the Pencil just drew: the live copy elsewhere waits for this one.
-        if let drawn { liveWatcher.ink?.saved(drawn) }
-        guard !writes.isEmpty else { return }
+        let saved: [Entity]
         do {
             // Synchronous, so `known` matches before the store's observation reports this write.
-            for e in try context.database.save(writes) {
-                if e.deleted {
-                    entities[e.id] = nil
-                    known[e.id] = nil
-                } else {
-                    entities[e.id] = e
-                    known[e.id] = e.hlc
-                }
-            }
-            if edited { context.sync.requestEditSync() } else { context.sync.requestSync() }
-            relayout()
+            saved = writes.isEmpty ? [] : try context.save(writes)
         } catch {
-            // The canvas keeps the ink; the next change retries the whole diff from what's stored.
+            // Nothing moves on: the next change, or the scheduled retry, writes all of it again.
+            pendingIds = nextPending
+            inkSaveFailed()
+            return false
         }
+        idsByKey = nextKeys
+        transforms = nextTransforms
+        colors = nextColors
+        erased = nextErased
+        pendingIds = [:]
+        for e in saved {
+            if e.deleted {
+                entities[e.id] = nil
+                known[e.id] = nil
+            } else {
+                entities[e.id] = e
+                known[e.id] = e.hlc
+            }
+        }
+        // The stroke the Pencil just drew, now stored: the live copy elsewhere waits for this one.
+        if let drawn { liveWatcher.ink?.saved(drawn) }
+        if unsavedInk { inkSaved() }
+        guard !writes.isEmpty else { return true }
+        if edited { context.sync.requestEditSync() } else { context.sync.requestSync() }
+        relayout()
+        return true
+    }
+
+    private func inkSaveFailed() {
+        unsavedInk = true
+        showSaveWarning()
+        inkRetry?.cancel()
+        let delay = inkRetryDelay
+        inkRetryDelay = min(inkRetryDelay * 2, 30)
+        inkRetry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled, self.unsavedInk, !self.applying else { return }
+            self.saveInk()
+        }
+    }
+
+    private func inkSaved() {
+        unsavedInk = false
+        inkRetry?.cancel()
+        inkRetry = nil
+        inkRetryDelay = 1
+        showSaveWarning()
+        if pendingRemote { Task { try? await reload() } }
+    }
+
+    /// The warning's Retry: unsaved ink, then a failed text box draft.
+    func retryUnsaved() {
+        if unsavedInk { saveInk() }
+        if failedDraft != nil { retryDraft() }
+        showSaveWarning()
+    }
+
+    private func showSaveWarning() {
+        let show = unsavedInk || textSaveFailed
+        guard show || !saveWarning.isHidden else { return }
+        saveWarning.isHidden = !show
+        guard show else { return }
+        saveWarning.sizeToFit()
+        saveWarning.frame.origin = CGPoint(x: bounds.width - saveWarning.bounds.width - 16, y: 16)
+        bringSubviewToFront(saveWarning)
     }
 
     /// Saves the strokes the eraser passes over as erased straight away. PencilKit reports an erase
@@ -600,7 +699,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         }
         guard !writes.isEmpty else { return }
         do {
-            for e in try context.database.save(writes) {
+            for e in try context.save(writes) {
                 entities[e.id] = nil
                 known[e.id] = nil
             }
@@ -790,7 +889,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let p = g.location(in: self)
         let box = Entity(id: newId(), kind: .textbox, notebookId: context.notebookId, parentId: section.id,
                          data: TextBoxes.newData(x: p.x.rounded(), y: p.y.rounded()), hlc: "", deleted: false, dirty: true)
-        guard let saved = try? context.database.save([box]).first else { return }
+        guard let saved = try? context.save([box]).first else {
+            // Nothing typed yet, so nothing is lost; say so, and the next tap tries again.
+            flashTextFailure()
+            return
+        }
         logText("text_create", data: ["id": .string(saved.id)])
         context.sync.requestEditSync()
         textboxes.append(saved)
@@ -798,16 +901,22 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         editText(saved.id)
     }
 
-    private func editText(_ id: String) {
+    /// The open text box editor, if any (tests).
+    var openEditor: TextBoxEditor? { editor }
+
+    func editText(_ id: String) {
         // Tapping another box while editing saves the open one first.
         editor?.resignFirstResponder()
         guard editor == nil, let box = textboxes.first(where: { $0.id == id }) else { return }
         let editor = TextBoxEditor(box: box)
         editor.onDone = { [weak self, weak editor] text in
             guard let self, let editor else { return }
-            editor.removeFromSuperview()
-            self.editor = nil
-            self.finishEdit(box.id, text: text)
+            if self.finishEdit(box.id, text: text) {
+                self.closeEditor(editor)
+            } else {
+                // The draft stays exactly as typed, with Retry and Discard, until it's stored.
+                self.draftFailed(editor)
+            }
         }
         self.editor = editor
         addSubview(editor)
@@ -815,39 +924,107 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         editor.becomeFirstResponder()
     }
 
-    /// Saves the edit against the newest copy of the box, so a move from another device survives.
-    private func finishEdit(_ id: String, text: String) {
-        guard let box = textboxes.first(where: { $0.id == id }) else { return layoutTextboxes() }
-        let next = TextBoxes.edited(box, text: text)
-        if next.deleted || next.data != box.data {
-            write(next)
-            if next.deleted { logText("text_delete", data: ["id": .string(id)]) }
-            else { logText("text_edit", data: ["id": .string(id), "length": .int(Int64(text.count))]) }
-        } else {
-            layoutTextboxes()
+    private func closeEditor(_ editor: TextBoxEditor) {
+        editor.removeFromSuperview()
+        if self.editor === editor { self.editor = nil }
+        failedDraft?.removeFromSuperview()
+        failedDraft = nil
+        showSaveWarning()
+        layoutTextboxes()
+    }
+
+    private var textSaveFailed: Bool { failedDraft != nil || textFailureShown }
+    private var textFailureShown = false
+
+    private func flashTextFailure() {
+        textFailureShown = true
+        showSaveWarning()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            self?.textFailureShown = false
+            self?.showSaveWarning()
         }
+    }
+
+    private func draftFailed(_ editor: TextBoxEditor) {
+        editor.reopen()
+        editor.layer.borderColor = UIColor.systemRed.cgColor
+        if failedDraft == nil {
+            let bar = UIStackView()
+            bar.axis = .horizontal
+            bar.spacing = 8
+            let label = UILabel()
+            label.text = "Not saved"
+            label.textColor = .systemRed
+            label.font = .preferredFont(forTextStyle: .footnote)
+            var retry = UIButton.Configuration.filled()
+            retry.title = "Retry"
+            retry.baseBackgroundColor = .systemRed
+            var discard = UIButton.Configuration.bordered()
+            discard.title = "Discard"
+            bar.addArrangedSubview(label)
+            bar.addArrangedSubview(UIButton(configuration: retry, primaryAction: UIAction { [weak self] _ in self?.retryDraft() }))
+            bar.addArrangedSubview(UIButton(configuration: discard, primaryAction: UIAction { [weak self] _ in self?.discardDraft() }))
+            bar.accessibilityIdentifier = "textbox-save-failed"
+            addSubview(bar)
+            failedDraft = bar
+        }
+        if let bar = failedDraft {
+            bar.frame.size = bar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+            bar.frame.origin = CGPoint(x: editor.frame.minX, y: editor.frame.maxY + 6)
+        }
+        showSaveWarning()
+    }
+
+    /// Saves the failed draft again, against the newest copy of its box.
+    func retryDraft() {
+        guard let editor, failedDraft != nil else { return }
+        if finishEdit(editor.box.id, text: editor.text) { closeEditor(editor) } else { draftFailed(editor) }
+    }
+
+    func discardDraft() {
+        guard let editor else { return }
+        closeEditor(editor)
+    }
+
+    /// Saves the edit against the newest copy of the box, so a move from another device survives.
+    /// False if it couldn't be stored (nothing is logged then).
+    func finishEdit(_ id: String, text: String) -> Bool {
+        guard let box = textboxes.first(where: { $0.id == id }) else { return true }
+        let next = TextBoxes.edited(box, text: text)
+        guard next.deleted || next.data != box.data else { return true }
+        guard write(next) else { return false }
+        if next.deleted { logText("text_delete", data: ["id": .string(id)]) }
+        else { logText("text_edit", data: ["id": .string(id), "length": .int(Int64(text.count))]) }
+        return true
     }
 
     private func saveText(_ id: String, _ change: (JSONValue) -> JSONValue) {
         guard var box = textboxes.first(where: { $0.id == id }) else { return }
         box.data = change(box.data)
-        write(box)
+        if !write(box) { flashTextFailure() }
     }
 
     private func deleteText(_ id: String) {
         guard var box = textboxes.first(where: { $0.id == id }) else { return }
         box.deleted = true
-        write(box)
+        guard write(box) else { return flashTextFailure() }
         logText("text_delete", data: ["id": .string(id)])
     }
 
-    /// Writes a box and shows it at once, ahead of the store's observation.
-    private func write(_ box: Entity) {
-        guard let saved = try? context.database.save([box]).first else { return layoutTextboxes() }
+    /// Writes a box and shows it at once, ahead of the store's observation. False if the store
+    /// refused it; the box shows as it was.
+    @discardableResult
+    private func write(_ box: Entity) -> Bool {
+        guard let saved = try? context.save([box]).first else {
+            layoutTextboxes()
+            return false
+        }
         if saved.deleted { textboxes.removeAll { $0.id == saved.id } }
         else if let i = textboxes.firstIndex(where: { $0.id == saved.id }) { textboxes[i] = saved }
         context.sync.requestEditSync()
         layoutTextboxes()
+        return true
     }
 
     private func logText(_ type: String, data: [String: JSONValue]) {

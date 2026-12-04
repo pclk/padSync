@@ -42,8 +42,14 @@ final class AppModel {
     /// The iPhone: notebooks open read-only, and cards reminders are scheduled (CardReminders).
     let isPhone = UIDevice.current.userInterfaceIdiom == .phone
 
-    let database: AppDatabase
-    let sync: SyncEngine
+    /// The native store. While `storageError` is set, a stand-in that refuses every write.
+    private(set) var database: AppDatabase
+    private(set) var sync: SyncEngine
+    /// Why the store on disk couldn't be opened (disk full, a corrupt file): editing and sync stay
+    /// off until `retryOpenDatabase()` opens it, so nothing is kept only in memory.
+    private(set) var storageError: String?
+    var isStorageDurable: Bool { storageError == nil }
+    @ObservationIgnored private let openDatabase: () throws -> AppDatabase
     @ObservationIgnored private let notifications = NotificationRouter()
     @ObservationIgnored private let socket = SyncSocket()
     @ObservationIgnored private var foreground = true
@@ -54,24 +60,25 @@ final class AppModel {
     /// started before then gives way to it.
     @ObservationIgnored private var routedAt = Date.distantPast
 
-    init() {
+    init(openDatabase: @escaping () throws -> AppDatabase = AppDatabase.openShared) {
+        self.openDatabase = openDatabase
+        let opened: AppDatabase
         do {
-            database = try AppDatabase.openShared()
+            opened = try openDatabase()
         } catch {
-            // A store that can't open (disk full, corrupt file) shouldn't keep the web screens from working.
-            database = try! AppDatabase.inMemory()
+            // The web screens still work; the native store stays shut rather than silently in memory.
+            storageError = Self.describe(error)
+            opened = try! AppDatabase.unavailable()
         }
-        sync = SyncEngine(db: database)
-        sync.socket = socket
-        socket.onRows = { [sync] rows in Task { await sync.applyRows(rows) } }
-        socket.onStatus = { [sync] status in sync.socketLive = status == .live }
-        socket.onConfig = { [sync] data in sync.apply(config: data) }
-        sync.onWake = { [socket] reason in if reason == "online" { socket.wake() } }
-        cookieWatcher.onSessionChange = { [sync, socket] in
-            sync.wake(reason: "signed in")
-            socket.wake()
+        database = opened
+        sync = SyncEngine(db: opened)
+        attach(sync)
+        cookieWatcher.onSessionChange = { [weak self] in
+            guard let self else { return }
+            self.sync.wake(reason: "signed in")
+            self.socket.wake()
         }
-        sync.start()
+        if isStorageDurable { sync.start() }
         #if DEBUG
         // `-openNotebook <id>` opens a notebook at launch, for checking the editor in the simulator.
         let args = ProcessInfo.processInfo.arguments
@@ -79,7 +86,7 @@ final class AppModel {
         #endif
         updateSocket()
         // Unit tests run inside the app: keep them on the web screens.
-        if openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        if isStorageDurable, openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             // The iPad goes back to the page you were writing on; the phone starts at the library.
             if !isPhone { resumeNotebook(since: .now) }
             Task { await SigningExpiry.schedule() }
@@ -98,6 +105,40 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(5))
                 index.update()
             }
+        }
+    }
+
+    /// Wires the socket to this store's sync engine.
+    private func attach(_ sync: SyncEngine) {
+        sync.socket = socket
+        socket.onRows = { [sync] rows in Task { await sync.applyRows(rows) } }
+        socket.onStatus = { [sync] status in sync.socketLive = status == .live }
+        socket.onConfig = { [sync] data in sync.apply(config: data) }
+        sync.onWake = { [socket] reason in if reason == "online" { socket.wake() } }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        "padSync couldn't open its storage on this device (\(error.localizedDescription)). Editing is off so nothing is lost; free some space or restart, then retry."
+    }
+
+    /// Tries the store on disk again; on success it replaces the stand-in, and editing and sync resume.
+    @discardableResult
+    func retryOpenDatabase() -> Bool {
+        guard !isStorageDurable else { return true }
+        do {
+            let opened = try openDatabase()
+            openNotebook = nil
+            database = opened
+            sync = SyncEngine(db: opened)
+            attach(sync)
+            storageError = nil
+            sync.start()
+            updateSocket()
+            publishRecent()
+            return true
+        } catch {
+            storageError = Self.describe(error)
+            return false
         }
     }
 
@@ -189,7 +230,7 @@ final class AppModel {
     /// The sync socket stays open in the foreground, so other devices' ink lands as it's written.
     /// Unit tests run inside the app and must not reach the real server.
     private func updateSocket() {
-        socket.active = foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
+        socket.active = isStorageDurable && foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     }
 
     func scenePhaseChanged(_ phase: ScenePhase) {
@@ -215,7 +256,7 @@ final class AppModel {
             let app = UIApplication.shared
             let task = app.beginBackgroundTask(expirationHandler: nil)
             Task {
-                _ = try? await sync.syncOnce()
+                if isStorageDurable { _ = try? await sync.syncOnce() }
                 if isPhone { await CardReminders.schedule(database: database) }
                 if !foreground { updateSocket() }
                 app.endBackgroundTask(task)
@@ -288,9 +329,14 @@ struct RootView: View {
         WebScreen(database: model.database, covered: model.openNotebook != nil, route: model.webRoute, onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
             model.openNotebook = NotebookRoute(id: id)
         }
+            // A store reopened by Retry gets a web view (and store bridge) of its own.
+            .id(ObjectIdentifier(model.database))
             .ignoresSafeArea()
+            .safeAreaInset(edge: .top) {
+                if let message = model.storageError { StorageErrorBanner(message: message) { model.retryOpenDatabase() } }
+            }
             .fullScreenCover(item: $model.openNotebook) { route in
-                NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync, readOnly: model.isPhone,
+                NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync, readOnly: model.isPhone || !model.isStorageDurable,
                                onClose: { model.openLibrary() },
                                onCards: { model.openWeb("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") },
                                onOpenNotebook: { model.open(notebook: $0) },
@@ -302,5 +348,24 @@ struct RootView: View {
             .onOpenURL { url in
                 if let id = RecentNotebook.id(from: url) { model.open(notebook: id) }
             }
+    }
+}
+
+/// Shown while the store on disk can't be opened: why, and a way to try again. Not dismissible:
+/// editing stays off until it works.
+struct StorageErrorBanner: View {
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "externaldrive.badge.exclamationmark").font(.title3)
+            Text(message).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Retry", action: retry).buttonStyle(.borderedProminent)
+        }
+        .padding(12)
+        .foregroundStyle(.white)
+        .background(Color.red.opacity(0.9))
+        .accessibilityElement(children: .combine)
     }
 }

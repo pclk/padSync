@@ -110,7 +110,7 @@ final class SyncEngine {
 
     @ObservationIgnored private let db: AppDatabase
     @ObservationIgnored private let transport: SyncTransport
-    @ObservationIgnored private var started = false
+    @ObservationIgnored private(set) var started = false
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var dueAt = Date.distantFuture
     @ObservationIgnored private var running = false

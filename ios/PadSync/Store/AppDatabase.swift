@@ -38,6 +38,16 @@ final class AppDatabase: Sendable {
         try AppDatabase(DatabaseQueue())
     }
 
+    /// Stands in when the real store can't open (AppModel.storageError): empty, and every write
+    /// fails (SQLite's query_only), so nothing — the editor, the web's store bridge, a sync — can
+    /// look saved while it lives only in memory.
+    static func unavailable() throws -> AppDatabase {
+        let queue = try DatabaseQueue()
+        let db = try AppDatabase(queue)
+        try queue.inDatabase { try $0.execute(sql: "PRAGMA query_only = 1") }
+        return db
+    }
+
     /// 8 base-36 characters, like deviceId() in src/lib/db.ts.
     static func newDeviceId() -> String {
         let alphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")

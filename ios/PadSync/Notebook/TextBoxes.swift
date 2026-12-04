@@ -210,4 +210,7 @@ final class TextBoxEditor: UITextView, UITextViewDelegate {
         finished = true
         onDone(text)
     }
+
+    /// After a failed save: editing it again (and leaving it) tries once more.
+    func reopen() { finished = false }
 }
