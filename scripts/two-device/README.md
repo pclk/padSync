@@ -41,6 +41,15 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
    `HEADED=1` shows the browsers.
 
+`npm run check:native-web` (`native-web.mjs`, macOS with Xcode and an iPad simulator) checks the
+native app's own sync against the web's: the Mac browser imports a notebook, then the iOS unit
+test `NativeWebSyncTests` (opt-in: it runs only with the `PADSYNC_TEST_*` variables this script
+passes, so `xcodebuild test` stays offline) pulls it into a SQLite store of its own, draws a real
+PencilKit stroke through `StrokeCodec`, `SyncEngine` and the sync socket, and erases it; the Mac must
+get the same entity id live, then deleted. Debug builds take the local Worker's address and a session
+from those variables (`ios/PadSync/Server.swift`); release builds can't. `SIMULATOR_ID` picks the
+simulator.
+
 The checks share the local room, so each keeps to its own: `live.mjs` and `ink.mjs` put the room's
 sync config back when they end (passed, failed or interrupted), and the card and sub-agent checks
 claim only their own run's job (`notebookId` on `/api/bridge/claim`), leaving older ones queued.

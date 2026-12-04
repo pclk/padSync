@@ -78,7 +78,8 @@ final class AppModel {
             self.sync.wake(reason: "signed in")
             self.socket.wake()
         }
-        if isStorageDurable { sync.start() }
+        // The native-to-web check drives its own store against the local Worker: the test host app stays out of that room.
+        if isStorageDurable, Server.testBase == nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { sync.start() }
         #if DEBUG
         // `-openNotebook <id>` opens a notebook at launch, for checking the editor in the simulator.
         let args = ProcessInfo.processInfo.arguments

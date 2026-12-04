@@ -54,6 +54,32 @@ export async function devices({ phone = false } = {}) {
   };
 }
 
+/** One signed-in desktop browser, the "Mac", for checks whose other device isn't a browser. */
+export async function mac() {
+  const root = mkdtempSync(path.join(os.tmpdir(), "padsync-devices-"));
+  const device = await open("mac", root, { viewport: { width: 1512, height: 945 } });
+  return {
+    ...device,
+    close: async () => {
+      await device.ctx.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+/** A notebook's rows of one kind on a page, read by the [notebookId+kind] index (the handle closed each time). */
+export const rows = (page, notebookId, kind) => page.evaluate(([nb, k]) => new Promise((ok, fail) => {
+  const r = indexedDB.open("padsync");
+  r.onerror = () => fail(r.error);
+  r.onsuccess = () => {
+    const db = r.result;
+    if (!db.objectStoreNames.contains("entities")) { db.close(); return ok([]); }
+    const q = db.transaction("entities", "readonly").objectStore("entities").index("[notebookId+kind]").getAll([nb, k]);
+    q.onsuccess = () => { db.close(); ok(q.result); };
+    q.onerror = () => { db.close(); fail(q.error); };
+  };
+}), [notebookId, kind]);
+
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Polls `check` until it returns something truthy; the value and how long it took, or null after `ms`. */

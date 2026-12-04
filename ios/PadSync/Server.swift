@@ -3,8 +3,23 @@ import WebKit
 
 /// The padSync deployment the app talks to (PADSYNC_HOST in Config/Base.xcconfig).
 enum Server {
-    static let host: String = Bundle.main.object(forInfoDictionaryKey: "PadSyncHost") as? String ?? "p.siew.dev"
-    static let baseURL = URL(string: "https://\(host)")!
+    #if DEBUG
+    /// A local Worker for the native-to-web check (scripts/two-device/native-web.mjs): its address
+    /// (`PADSYNC_TEST_BASE_URL`, http on loopback) and a session cookie value (`PADSYNC_TEST_SESSION`).
+    /// Debug builds only; release builds always talk to the deployment over https.
+    static let testBase: URL? = {
+        guard let raw = ProcessInfo.processInfo.environment["PADSYNC_TEST_BASE_URL"], let url = URL(string: raw),
+              url.scheme == "http" || url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }()
+    static let testSession = ProcessInfo.processInfo.environment["PADSYNC_TEST_SESSION"]
+    #else
+    static let testBase: URL? = nil
+    static let testSession: String? = nil
+    #endif
+
+    static let host: String = testBase?.host ?? Bundle.main.object(forInfoDictionaryKey: "PadSyncHost") as? String ?? "p.siew.dev"
+    static let baseURL = testBase ?? URL(string: "https://\(host)")!
 
     static func url(_ path: String) -> URL {
         URL(string: path, relativeTo: baseURL)!.absoluteURL
@@ -24,13 +39,25 @@ enum Server {
               (res as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               json["enabled"] as? Bool == true, let ticket = json["ticket"] as? String else { return nil }
-        var req = URLRequest(url: URL(string: "wss://\(syncHost)/ws")!)
+        var req = URLRequest(url: socketURL(offered: json["url"] as? String))
         req.setValue("padsync.v1, ticket.\(ticket)", forHTTPHeaderField: "Sec-WebSocket-Protocol")
         return req
     }
 
+    /// The deployment's sync host, or, against a local Worker, the socket the ticket names on it.
+    static func socketURL(offered: String?) -> URL {
+        if let base = testBase {
+            if let offered, let url = URL(string: offered), url.scheme == "ws" || url.scheme == "wss", url.host == base.host { return url }
+            var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)!
+            parts.scheme = base.scheme == "https" ? "wss" : "ws"
+            parts.path = "/ws"
+            return parts.url!
+        }
+        return URL(string: "wss://\(syncHost)/ws")!
+    }
+
     static func isServer(_ url: URL) -> Bool {
-        url.scheme == "https" && url.host == host
+        url.scheme == baseURL.scheme && url.host == host && url.port == baseURL.port
     }
 
     /// Same name as SESSION_COOKIE in worker/src/api/router.ts.
@@ -40,6 +67,9 @@ enum Server {
     /// header, so there's one sign-in for both halves of the app.
     @MainActor
     static func sessionCookie() async -> HTTPCookie? {
+        if testBase != nil, let value = testSession {
+            return HTTPCookie(properties: [.name: sessionCookieName, .value: value, .domain: host, .path: "/"])
+        }
         let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
         return cookies.first { $0.name == sessionCookieName && host.hasSuffix($0.domain.trimmingPrefix(".")) }
     }
