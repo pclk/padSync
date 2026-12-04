@@ -1,5 +1,6 @@
 "use client";
-import PdfImport, { dragHasFiles, type PdfImportHandle } from "./PdfImport";
+import PdfImport, { dragHasFiles, importBusy, whenImportIdle, type PdfImportHandle } from "./PdfImport";
+import { inboxDrain } from "@/lib/inbox";
 import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -121,24 +122,12 @@ export default function Library() {
   useEffect(() => {
     const store = nativeStore();
     if (!store) return;
-    let taking = false;
-    const take = async () => {
-      if (taking) return;
-      taking = true;
-      try {
-        const waiting = await store.inbox();
-        if (!waiting.length || !pdf.current) return;
-        pdf.current.importFiles(waiting.map((f) => new File([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))], f.name, { type: "application/pdf" })), "");
-        await store.clearInbox(waiting.map((f) => f.id));
-      } catch {
-        // Left in the inbox for next time.
-      } finally {
-        taking = false;
-      }
-    };
+    // A shared PDF leaves the inbox only once its notebook is saved (src/lib/inbox.ts).
+    const { take, stop } = inboxDrain(store, () => pdf.current, importBusy, whenImportIdle);
+    const onShare = () => void take();
     void take();
-    window.addEventListener(NATIVE_INBOX_EVENT, take);
-    return () => window.removeEventListener(NATIVE_INBOX_EVENT, take);
+    window.addEventListener(NATIVE_INBOX_EVENT, onShare);
+    return () => { stop(); window.removeEventListener(NATIVE_INBOX_EVENT, onShare); };
   }, []);
   const mainRef = useRef<HTMLElement>(null);
   const pdf = useRef<PdfImportHandle>(null);

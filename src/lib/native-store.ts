@@ -24,6 +24,13 @@ export interface InboxFile {
   base64: string;
 }
 
+/** A shared PDF waiting, without its bytes (version 4). */
+export interface InboxEntry {
+  id: string;
+  name: string;
+  size?: number;
+}
+
 export interface ListOptions {
   kind?: EntityKind;
   parentId?: string;
@@ -38,7 +45,7 @@ export interface InkHit {
 }
 
 export interface NativeStore {
-  /** The bridge's version: 3 added `list` by kind alone (no notebook) and `log`. */
+  /** The bridge's version: 3 added `list` by kind alone (no notebook) and `log`; 4, inboxList and inboxRead. */
   version: number;
   get(id: string): Promise<Entity | undefined>;
   /** Without a notebook (version 3), every notebook's rows of `options.kind`. */
@@ -50,8 +57,12 @@ export interface NativeStore {
   log(events: PadEvent[]): Promise<void>;
   /** Notebooks whose ink (read on the iPad by HandwritingIndex) contains the query, one hit each. */
   searchInk(query: string): Promise<InkHit[]>;
-  /** PDFs shared to the app and not yet imported. */
+  /** PDFs shared to the app and not yet imported, all with their bytes (older apps; see inboxList). */
   inbox(): Promise<InboxFile[]>;
+  /** The waiting PDFs' names only (version 4): their bytes come one at a time from inboxRead. */
+  inboxList(): Promise<InboxEntry[]>;
+  /** One waiting PDF's bytes (version 4); null once it's gone. */
+  inboxRead(id: string): Promise<InboxFile | null>;
   /** Forgets shared PDFs once their import has started. */
   clearInbox(ids: string[]): Promise<void>;
   /** Calls back whenever the native store changes (local writes or sync). Returns an unsubscribe. */
@@ -87,6 +98,12 @@ export function nativeStore(win: unknown = typeof window === "undefined" ? undef
     },
     async inbox() {
       return (await call({ op: "inbox" })) as InboxFile[];
+    },
+    async inboxList() {
+      return (await call({ op: "inboxList" })) as InboxEntry[];
+    },
+    async inboxRead(id) {
+      return ((await call({ op: "inboxRead", id })) as InboxFile | null) ?? null;
     },
     async clearInbox(ids) {
       if (ids.length) await call({ op: "clearInbox", ids });

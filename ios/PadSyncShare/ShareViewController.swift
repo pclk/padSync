@@ -26,26 +26,27 @@ final class ShareViewController: UIViewController {
 
     private func save() async {
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        var saved = 0
+        var saved = 0, attempted = 0
         if let inbox = AppGroup.inbox {
             for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
+                attempted += 1
                 if await copy(provider, into: inbox) { saved += 1 }
             }
         }
-        label.text = saved == 0
-            ? "Couldn't save that to padSync."
-            : "Saved \(saved == 1 ? "the PDF" : "\(saved) PDFs"). Open padSync and it imports \(saved == 1 ? "it" : "them") as notebooks."
+        label.text = InboxNames.status(saved: saved, attempted: max(attempted, 1))
         try? await Task.sleep(for: .seconds(saved == 0 ? 2.5 : 1.8))
         extensionContext?.completeRequest(returningItems: nil)
     }
 
-    /// Copies the file under its own name, with a prefix so two shares of "notes.pdf" don't collide.
+    /// Copies the file under its own name, with a time and a unique token so two shares of
+    /// "notes.pdf" never collide (InboxNames).
     private func copy(_ provider: NSItemProvider, into inbox: URL) async -> Bool {
         await withCheckedContinuation { done in
             _ = provider.loadFileRepresentation(for: .pdf, openInPlace: false) { url, _, _ in
                 guard let url else { return done.resume(returning: false) }
-                let name = provider.suggestedName.map { $0.hasSuffix(".pdf") ? $0 : $0 + ".pdf" } ?? url.lastPathComponent
-                let target = inbox.appendingPathComponent("\(Int(Date.now.timeIntervalSince1970 * 1000))-\(name)")
+                let name = InboxNames.make(suggestedName: provider.suggestedName, fallback: url.lastPathComponent,
+                                           timestampMs: Int64(Date.now.timeIntervalSince1970 * 1000))
+                let target = inbox.appendingPathComponent(name)
                 done.resume(returning: (try? FileManager.default.copyItem(at: url, to: target)) != nil)
             }
         }

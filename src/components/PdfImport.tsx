@@ -26,8 +26,16 @@ function put(url: string, blob: Blob, signal: AbortSignal, progress: (n: number)
     signal.addEventListener('abort',abort,{ once: true }); if (signal.aborted) { reject(new Error('Cancelled')); return; } xhr.send(blob);
   });
 }
+/** A file read only when its turn comes (a PDF shared to the iPad: one in memory at a time). Null: gone. */
+export interface LazyFile { name: string; load(): Promise<File | null> }
+type ImportItem = File | LazyFile;
+/** What became of each file of a batch; `started` false when another import was already running. */
+export interface ImportFileResult { name: string; ok: boolean; notebookId?: string; error?: string }
+export interface ImportBatchResult { started: boolean; cancelled: boolean; results: ImportFileResult[] }
+/** `onCommitted`: called once a file's notebook is saved (the share inbox forgets that file then). */
+export interface ImportHooks { onCommitted?(index: number, notebookId: string): void | Promise<void> }
 /** Lets the library start an import from a drop anywhere on the page, onto a folder, or from the header Import button. */
-export interface PdfImportHandle { importFiles(files: File[], folderId: string, asBook?: boolean): void; open(): void }
+export interface PdfImportHandle { importFiles(files: ImportItem[], folderId: string, asBook?: boolean, hooks?: ImportHooks): Promise<ImportBatchResult>; open(): void }
 /** Whether a drag carries files from outside (not a card being moved inside the library). */
 const isEpub = (file: File) => /\.epub$/i.test(file.name) || file.type === 'application/epub+zip';
 export const dragHasFiles = (e: { dataTransfer: DataTransfer }) => e.dataTransfer.types.includes('Files');
@@ -43,6 +51,15 @@ const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => void listeners.delete(fn); };
 const set = (patch: Partial<ImportState>) => { state = { ...state, ...patch }; listeners.forEach((fn) => fn()); };
 let cancel: AbortController | null = null;
+/** Whether an import is running (a new batch would not start). */
+export const importBusy = () => cancel !== null;
+/** Resolves once no import is running. */
+export function whenImportIdle(): Promise<void> {
+  if (!cancel) return Promise.resolve();
+  return new Promise((resolve) => {
+    const off = subscribe(() => { if (!state.busy && !cancel) { off(); resolve(); } });
+  });
+}
 /** How the import box on screen opens a notebook; null while it isn't (the library was left). */
 let opener: ((id: string) => void) | null = null;
 
@@ -105,22 +122,43 @@ async function importPage(file: File, say: (s: string) => void, into: string) {
   say('Saving notebook…');
   return createNotebook(page.title, page.sections, page.warnings.join(' ') || undefined, undefined, undefined, into || undefined);
 }
-/** Imports `list` into the folder `into`; a second batch while one runs is ignored, as the box says it's busy. */
-export async function runImport(list: FileList | File[] | null | undefined, into: string, options: ImportOptions) {
+/**
+ * Imports `list` into the folder `into`; a second batch while one runs is not started (the box says
+ * it's busy, and the result says so). Each file's `onCommitted` runs once its notebook is saved.
+ */
+export async function runImport(list: FileList | ImportItem[] | null | undefined, into: string, options: ImportOptions, hooks: ImportHooks = {}): Promise<ImportBatchResult> {
   const files = Array.from(list ?? []);
-  if (!files.length || cancel) return;
+  if (!files.length || cancel) return { started: false, cancelled: false, results: [] };
   const controller = new AbortController(); cancel = controller; const signal = controller.signal;
   set({ busy: true, problems: [] });
   const made: string[] = [], errors: { name: string; error: string }[] = [];
+  const results: ImportFileResult[] = [];
   try {
-    for (const [n,file] of files.entries()) {
+    for (const [n,item] of files.entries()) {
       if (signal.aborted) break;
       set({ progress: 0 });
-      const say = files.length === 1 ? (s: string) => set({ status: s }) : (s: string) => set({ status: `${file.name} (${n+1} of ${files.length}): ${s}` });
-      try { made.push(await importOne(file,signal,say,into,options)); }
-      catch(e) { if (signal.aborted) break; errors.push({ name: file.name, error: e instanceof Error ? e.message : 'Import failed.' }); }
+      const say = files.length === 1 ? (s: string) => set({ status: s }) : (s: string) => set({ status: `${item.name} (${n+1} of ${files.length}): ${s}` });
+      try {
+        const file = item instanceof File ? item : await item.load();
+        if (!file) throw new Error('It is no longer waiting to be imported.');
+        const id = await importOne(file,signal,say,into,options);
+        made.push(id);
+        results.push({ name: item.name, ok: true, notebookId: id });
+        await hooks.onCommitted?.(n, id);
+      } catch(e) {
+        if (signal.aborted) break;
+        const error = e instanceof Error ? e.message : 'Import failed.';
+        errors.push({ name: item.name, error });
+        results.push({ name: item.name, ok: false, error });
+      }
     }
   } finally { cancel = null; set({ busy: false }); }
+  const result: ImportBatchResult = { started: true, cancelled: signal.aborted, results };
+  report(files, made, errors, signal, options);
+  return result;
+}
+
+function report(files: ImportItem[], made: string[], errors: { name: string; error: string }[], signal: AbortSignal, options: ImportOptions) {
   // One PDF opens straight away; a batch stays in the library so all the new notebooks are in view.
   // Away from the library (it went on without you), a notice offers it instead of taking you there.
   if (files.length === 1 && made.length === 1) {
@@ -147,11 +185,11 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   useEffect(() => { opener = (id) => router.push(`/notebook?id=${id}`); return () => { opener = null; }; }, [router]);
   useEffect(() => { const update = () => setOffline(!navigator.onLine); update(); window.addEventListener('online',update); window.addEventListener('offline',update); return () => { window.removeEventListener('online',update); window.removeEventListener('offline',update); }; },[]);
   // On the Books shelf every file is a book; elsewhere PDFs are notebooks and EPUBs still go to Books.
-  const run = (list: FileList | File[] | null | undefined, into = folderId ?? '', asBook = books) => {
+  const run = (list: FileList | ImportItem[] | null | undefined, into = folderId ?? '', asBook = books, hooks?: ImportHooks) => {
     setDialogOpen(false);
-    return runImport(list, into, { local, asBook });
+    return runImport(list, into, { local, asBook }, hooks);
   };
-  useImperativeHandle(ref, () => ({ importFiles: (files, into, asBook) => void run(files, into, asBook), open: () => setDialogOpen(true) }));
+  useImperativeHandle(ref, () => ({ importFiles: (files, into, asBook, hooks) => run(files, into, asBook, hooks), open: () => setDialogOpen(true) }));
   const failed = !busy && !!status && status !== 'Saving notebook…' && !status.startsWith('Imported');
   const about = 'Drop PDFs or padSync HTML pages here; each becomes a notebook. A PDF has one page per section; an HTML page sits beside the pad. EPUBs go to Books. Up to 100 MiB each.';
   const accept = books ? 'application/epub+zip,.epub,application/pdf,.pdf' : 'application/pdf,.pdf,application/epub+zip,.epub,text/html,.html,.htm';

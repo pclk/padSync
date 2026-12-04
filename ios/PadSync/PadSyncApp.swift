@@ -231,9 +231,13 @@ final class AppModel {
 
     /// PDFs shared to padSync are waiting: show the library, which imports them. True if any are.
     @discardableResult
-    func checkInbox() -> Bool {
-        guard !Inbox.files().isEmpty else { return false }
+    func checkInbox(waiting: [URL] = Inbox.files()) -> Bool {
+        guard !waiting.isEmpty else { return false }
+        // The library imports them: show it, wherever the web view was (Settings, Cards); already
+        // there, it stays as it is and the event below starts the import.
+        routedAt = .now
         openNotebook = nil
+        webRoute = WebRoute(path: "/", reloadIfCurrent: false)
         // The web view may still be loading; the library also checks when it mounts.
         NotificationCenter.default.post(name: Inbox.waiting, object: nil)
         return true

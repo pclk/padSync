@@ -75,6 +75,11 @@ enum StoreBridge {
             return (NSNull(), !events.isEmpty)
         case "inbox":
             return (Inbox.list().map { ["id": $0.id, "name": $0.name, "base64": $0.base64] }, false)
+        case "inboxList":
+            return (Inbox.entries().map { ["id": $0.id, "name": $0.name, "size": $0.size] }, false)
+        case "inboxRead":
+            guard let id = body["id"] as? String else { throw BridgeError(message: "inboxRead needs an id") }
+            return (Inbox.read(id).map { ["id": $0.id, "name": $0.name, "base64": $0.base64] } ?? NSNull(), false)
         case "clearInbox":
             guard let ids = body["ids"] as? [String] else { throw BridgeError(message: "clearInbox needs ids") }
             Inbox.remove(ids)
@@ -112,22 +117,49 @@ enum Inbox {
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
+    /// Every waiting PDF with its bytes: the bridge's `inbox` op, for web apps from before `inboxList`.
     static func list(in folder: URL? = AppGroup.inbox) -> [(id: String, name: String, base64: String)] {
         files(in: folder).compactMap { url in
             guard let data = try? Data(contentsOf: url) else { return nil }
             let id = url.lastPathComponent
-            let name = id.firstIndex(of: "-").map { String(id[id.index(after: $0)...]) } ?? id
-            return (id, name, data.base64EncodedString())
+            return (id, InboxNames.displayName(for: id), data.base64EncodedString())
         }
     }
 
+    /// The waiting PDFs, names and sizes only: no file is read.
+    static func entries(in folder: URL? = AppGroup.inbox) -> [(id: String, name: String, size: Int)] {
+        guard let folder else { return [] }
+        let urls = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+            .filter { $0.pathExtension.lowercased() == "pdf" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return urls.map { url in
+            let id = url.lastPathComponent
+            return (id, InboxNames.displayName(for: id), (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
+    /// One waiting PDF's bytes, by its id from `entries`; nil if it's gone or the id isn't a plain name.
+    nonisolated static func read(_ id: String, in folder: URL? = AppGroup.inbox) -> (id: String, name: String, base64: String)? {
+        guard let folder, safe(id), let data = try? Data(contentsOf: folder.appendingPathComponent(id)) else { return nil }
+        return (id, InboxNames.displayName(for: id), data.base64EncodedString())
+    }
+
+    /// Only plain names from the inbox, never a path.
+    nonisolated static func safe(_ id: String) -> Bool { !id.isEmpty && !id.contains("/") && !id.hasPrefix(".") }
+
     static func remove(_ ids: [String], in folder: URL? = AppGroup.inbox) {
         guard let folder else { return }
-        // Only plain names from list(), never a path.
-        for id in ids where !id.contains("/") && !id.hasPrefix(".") {
+        for id in ids where safe(id) {
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(id))
         }
     }
+}
+
+/// One inbox file on its way back from a background read.
+struct InboxRead: Sendable {
+    let id: String
+    let name: String
+    let base64: String
 }
 
 /// Answers `padsyncStore` messages from one web view and tells it when the store changes.
@@ -153,6 +185,11 @@ final class StoreBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        // A PDF is read and encoded off the main thread: it can be 100 MB.
+        if let body = message.body as? [String: Any], body["op"] as? String == "inboxRead", let id = body["id"] as? String {
+            let file = await Task.detached(priority: .userInitiated) { Inbox.read(id).map { InboxRead(id: $0.id, name: $0.name, base64: $0.base64) } }.value
+            return (file.map { ["id": $0.id, "name": $0.name, "base64": $0.base64] } ?? NSNull(), nil)
+        }
         do {
             // On the main thread: SQLite answers a notebook's rows in milliseconds, and the
             // message body and reply aren't Sendable.

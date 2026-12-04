@@ -54,9 +54,9 @@ struct WebScreen: UIViewRepresentable {
     }
 
     /// Tells the web app it runs inside the native app, and that the native store answers on
-    /// `padsyncStore` (`store: true`, see StoreBridge; version 3 added `list` by kind alone and `log`). Also reports the page's background colour on load and whenever the theme changes.
+    /// `padsyncStore` (`store: true`, see StoreBridge; version 3 added `list` by kind alone and `log`, version 4 `inboxList` and `inboxRead`). Also reports the page's background colour on load and whenever the theme changes.
     static let bridgeScript = """
-    window.padsyncNative = Object.freeze({ version: 3, store: true });
+    window.padsyncNative = Object.freeze({ version: 4, store: true });
     (function () {
       var last = null;
       function report() {
