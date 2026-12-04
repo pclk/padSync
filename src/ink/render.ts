@@ -149,24 +149,53 @@ export function strokeSvgPath(d: StrokeData): string {
   return out + "Z";
 }
 
+// Outlines by stroke version, least recently used first (a Map keeps insertion order). Past the
+// cap the oldest go, down to PATH_CACHE_KEEP: emptying it all would throw away the tile being warmed.
 const pathCache = new Map<string, Path2D>();
+export const PATH_CACHE_MAX = 20000;
+const PATH_CACHE_KEEP = 18000;
+const pathKey = (s: Pick<StrokeEntity, "id" | "hlc">) => `${s.id}:${s.hlc}`;
+
+function remember(key: string, p: Path2D) {
+  pathCache.delete(key);
+  pathCache.set(key, p);
+  if (pathCache.size <= PATH_CACHE_MAX) return;
+  for (const old of pathCache.keys()) {
+    if (pathCache.size <= PATH_CACHE_KEEP) break;
+    pathCache.delete(old);
+  }
+}
 
 export function cachedPath(s: StrokeEntity): Path2D {
-  const key = `${s.id}:${s.hlc}`;
-  let p = pathCache.get(key);
-  if (!p) {
-    p = strokePath(s.data);
-    if (pathCache.size > 20000) pathCache.clear();
-    pathCache.set(key, p);
-  }
+  const key = pathKey(s);
+  const p = pathCache.get(key) ?? strokePath(s.data);
+  remember(key, p);
   return p;
+}
+
+/** Whether this version's outline is ready, so painting it costs only the fill. */
+export const hasCachedPath = (s: Pick<StrokeEntity, "id" | "hlc">) => pathCache.has(pathKey(s));
+
+/**
+ * Computes missing outlines from `start` on until `deadline` (performance.now()); returns where it
+ * stopped (strokes.length once all are cached). The one stroke under way finishes past the deadline.
+ */
+export function warmStrokePaths(strokes: StrokeEntity[], start: number, deadline: number): number {
+  let i = start;
+  for (; i < strokes.length; i++) {
+    if (performance.now() >= deadline) break;
+    if (!pathCache.has(pathKey(strokes[i]))) cachedPath(strokes[i]);
+  }
+  return i;
 }
 
 /** Hands the cache an outline already computed for this exact version (e.g. at commit). */
 export function seedPath(s: Pick<StrokeEntity, "id" | "hlc">, path: Path2D) {
-  if (pathCache.size > 20000) pathCache.clear();
-  pathCache.set(`${s.id}:${s.hlc}`, path);
+  remember(pathKey(s), path);
 }
+
+/** How many outlines are cached (tests and the debug probe). */
+export const pathCacheSize = () => pathCache.size;
 
 export function paintStroke(ctx: CanvasRenderingContext2D, d: StrokeData, path: Path2D) {
   if (d.tool === "highlighter") {

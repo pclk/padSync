@@ -5,7 +5,7 @@ import { notebookTabs, selectedNotebookTab } from "@/lib/layout-mode";
 import { usePopover } from "./chat/Popover";
 import { StudyPanel, StudyStrip, useSectionStudy } from "./StudyPanel";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { copySectionImage, sectionSource, sectionStats } from "@/lib/export";
 import { placeOf } from "@/lib/reading";
 import { notebookPdf } from "@/lib/pdf-export";
@@ -63,6 +63,27 @@ function fmt(ms: number) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+/** Whether the section card, with its statistics, can be seen: the panel shown, on the Section or
+ *  Contents tab, and on the Mac with the actions popover open (it lives there). */
+export const sectionStatsVisible = (v: { shown?: boolean; tab: string; desktop?: boolean; actionsOpen: boolean }) =>
+  v.shown !== false && (v.tab === "section" || v.tab === "contents") && (!v.desktop || v.actionsOpen);
+
+/** A section's statistics, kept live while shown (sectionStats reads erased strokes too). */
+export const SectionStatsView = memo(function SectionStatsView({ sectionId, sectionHlc, timeLimitMinutes }: { sectionId: string; sectionHlc: string; timeLimitMinutes?: number }) {
+  const stats = useLiveQuery(() => sectionStats(sectionId), [sectionId, sectionHlc]);
+  if (!stats) return null;
+  return (
+    <dl className="grid grid-cols-3 border-t border-slate-100" data-section-stats>
+      <Stat label="Strokes" value={String(stats.strokes)} />
+      <Stat label="Erased" value={String(stats.erased)} />
+      <Stat label="Pen time" value={fmt(stats.inkMs)} />
+      <Stat label="First → last" value={fmt(stats.spanMs)} />
+      <Stat label="Visits" value={String(stats.focusEvents)} />
+      <Stat label="Limit" value={timeLimitMinutes ? `${timeLimitMinutes}m` : "—"} />
+    </dl>
+  );
+});
+
 export function SidePanel(p: Props) {
   const { current } = p;
   const [wantedTab, setTab] = useState("chat");
@@ -79,10 +100,6 @@ export function SidePanel(p: Props) {
   const [showSolution, setShowSolution] = useState(false);
   const [play, setPlay] = useState<{ path: string; n: number; sectionId?: string } | null>(null);
   const [showCopy] = useShowCopyButtons();
-  const stats = useLiveQuery(
-    () => (current ? sectionStats(current.id) : undefined),
-    [current?.id, current?.hlc],
-  );
 
   // A prompt from the iPad's prompt menu goes to the chat, so show it.
   useEffect(() => {
@@ -154,6 +171,8 @@ export function SidePanel(p: Props) {
   const idx = current ? p.sections.findIndex((s) => s.id === current.id) : -1;
   const ipadHere = p.ipad && p.ipad.notebookId === p.notebookId;
 
+  const statsVisible = sectionStatsVisible({ shown: p.shown, tab, desktop: p.desktop, actionsOpen });
+
   const sectionActions = (
     <>
       <FollowCard follow={p.follow} setFollow={p.setFollow} ipad={p.ipad} ipadHere={!!ipadHere} sections={p.sections} />
@@ -174,16 +193,9 @@ export function SidePanel(p: Props) {
             />
           </div>
 
-          {stats && (
-            <dl className="grid grid-cols-3 border-t border-slate-100">
-              <Stat label="Strokes" value={String(stats.strokes)} />
-              <Stat label="Erased" value={String(stats.erased)} />
-              <Stat label="Pen time" value={fmt(stats.inkMs)} />
-              <Stat label="First → last" value={fmt(stats.spanMs)} />
-              <Stat label="Visits" value={String(stats.focusEvents)} />
-              <Stat label="Limit" value={current.data.timeLimitMinutes ? `${current.data.timeLimitMinutes}m` : "—"} />
-            </dl>
-          )}
+          {/* Mounted only while on screen: its query rereads the section's whole stroke history
+              on every pen lift, which no one should pay for while it's hidden. */}
+          {statsVisible && <SectionStatsView key={current.id} sectionId={current.id} sectionHlc={current.hlc} timeLimitMinutes={current.data.timeLimitMinutes} />}
 
           {current.data.solution && (
             <div className="border-t border-slate-100 p-3">

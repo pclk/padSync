@@ -6,7 +6,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { InkController, Selection, SectionHandle } from "@/ink/controller";
 import { strokeBox, unionBox, type Box } from "@/ink/geometry";
-import { paintStrokes } from "@/ink/render";
+import { hasCachedPath, paintStrokes, pathCacheSize } from "@/ink/render";
+import { warmJobs, warmThenPaint } from "@/ink/tile-warm";
 import { paintDelta, planTiles, sameVersions, tileScale } from "@/ink/tiles";
 import { renderMarkdown } from "@/lib/markdown";
 import { liveChildren, logEvent, putEntities, setDeleted, updateData } from "@/lib/store";
@@ -274,7 +275,9 @@ const offView = new Set<Repaint>();
 const swaps = new Map<Repaint, () => void>();
 let repaintScheduled = false;
 let swapScheduled = false;
-registerDebugProbe("Ink tiles", () => ({ queuedRepaints: inView.size + offView.size, waitingSwaps: swaps.size }));
+registerDebugProbe("Ink tiles", () => ({ queuedRepaints: inView.size + offView.size, waitingSwaps: swaps.size, warmingTiles: warmJobs(), cachedOutlines: pathCacheSize() }));
+/** Tiles with up to this many strokes paint at once, outlines or not (a few ms at most). */
+const WARM_SYNC_MAX = 32;
 
 /** Queues `paint`; pass `discard` for a tile in view, whose paint returns its swap. */
 function queueRepaint(paint: Repaint, discard?: () => void) {
@@ -389,7 +392,18 @@ const InkTile = memo(function InkTile({ top, height, strokes, zoom, hidden, cont
       draw(ctx, delta ?? shown);
       done(delta ?? shown, started);
     };
-    if (!painted.current || painted.current.scale === scale) return void paint();
+    if (!painted.current || painted.current.scale === scale) {
+      // A stroke just drawn (its outline seeded at commit), a small tile, or one whose outlines are
+      // ready paints now, in this frame. A big tile with outlines still to compute paints once
+      // they are, computed a few ms per frame (tile-warm.ts).
+      const prev = painted.current;
+      const appending = !!prev && prev.scale === scale && prev.hidden === hidden && c.width === w && c.height === h && !!paintDelta(prev.strokes, shown);
+      if (appending || shown.length <= WARM_SYNC_MAX || shown.every(hasCachedPath)) return void paint();
+      return warmThenPaint(shown, paint, () => {
+        const box = el.getBoundingClientRect();
+        return box.bottom >= 0 && box.top <= window.innerHeight;
+      });
+    }
     // After a zoom the old bitmap still shows, stretched by CSS as it was during the pinch.
     // Repainting every tile right away blocks Safari from redrawing the page itself, which
     // flashes black, so the repaints are queued. Tiles off screen repaint in place; tiles in view
