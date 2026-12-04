@@ -17,6 +17,7 @@ import {
   saveConfig,
   type AgentCommand,
 } from "../bridge/lib.ts";
+import { ApiError as LibApiError, BridgeApi as LibBridgeApi, deliverFinal } from "../bridge/lib.ts";
 import { PNG_DATA_URL } from "./helpers/worker-api";
 
 const fixture = async (name: string) => (await readFile(join(__dirname, "fixtures", name), "utf8")).trim().split("\n");
@@ -329,5 +330,60 @@ describe("answer formatting guide", () => {
     const ask = buildAgentPrompt("Q?", {});
     expect(ask).toContain(COLOR_GUIDE);
     expect(ask).not.toContain(INTERACTIVE_GUIDE);
+  });
+});
+
+// PS-070: a run's finish is sent again while the Worker can't take it, and only then.
+describe("deliverFinal", () => {
+  const ApiError = LibApiError;
+  const api = (failures: unknown[]) => {
+    const sent: unknown[] = [];
+    return { sent, update: async (_id: string, u: unknown) => {
+      sent.push(u);
+      const f = failures.shift();
+      if (f) throw f;
+      return { status: "done", cancelled: false };
+    } };
+  };
+  const network = new TypeError("fetch failed");
+
+  it("retries lost requests and 5xx answers with the same payload", async () => {
+    const a = api([new ApiError(503, "unavailable"), network, new ApiError(502, "bad gateway")]);
+    const u = { output: "answer", status: "done" as const };
+    expect(await deliverFinal(a, "job", u, { delayMs: 1 })).toEqual({ status: "done", cancelled: false });
+    expect(a.sent).toEqual([u, u, u, u]);
+  });
+
+  it("doesn't retry a refusal, and gives up after its attempts", async () => {
+    const refused = api([new ApiError(409, "not running here")]);
+    await expect(deliverFinal(refused, "job", { status: "done" }, { delayMs: 1 })).rejects.toMatchObject({ status: 409 });
+    expect(refused.sent).toHaveLength(1);
+    const down = api(Array.from({ length: 9 }, () => new ApiError(503, "down")));
+    await expect(deliverFinal(down, "job", { status: "done" }, { delayMs: 1, attempts: 3 })).rejects.toMatchObject({ status: 503 });
+    expect(down.sent).toHaveLength(3);
+  });
+});
+
+describe("BridgeApi leases (PS-069)", () => {
+  it("sends the claim's lease with every later call for that job", async () => {
+    const BridgeApi = LibBridgeApi;
+    const calls: { url: string; body: Record<string, unknown> | null }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : null });
+      const job = url.endsWith("/claim") ? { job: { id: "j1", claimId: "clm_abc" } } : {};
+      return new Response(JSON.stringify(url.includes("/inputs") ? { data: "QQ==" } : { ...job, status: "running", cancelled: false, ok: true }));
+    }) as unknown as typeof fetch;
+    const api = new BridgeApi({ server: "https://p.test", token: "t" }, fetchImpl);
+    await api.claim(["claude"], {});
+    await api.update("j1", { output: "x" });
+    await api.input("j1", "a.pdf", 0);
+    await api.subtasks("j1", []);
+    await api.followUp("j1", "results", []);
+    await api.update("other", { output: "y" });
+    expect(calls[1].body).toMatchObject({ claimId: "clm_abc", output: "x" });
+    expect(calls[2].url).toContain("&claimId=clm_abc");
+    expect(calls[3].body).toMatchObject({ claimId: "clm_abc" });
+    expect(calls[4].body).toMatchObject({ claimId: "clm_abc" });
+    expect(calls[5].body).not.toHaveProperty("claimId");
   });
 });

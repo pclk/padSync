@@ -62,6 +62,8 @@ export interface UploadSpec {
 
 export interface ClaimedJob {
   id: string;
+  /** This run's lease (worker/src/api/jobs.ts claim); absent from Workers before leases. */
+  claimId?: string;
   /** Default "ask". "sources" scans a course folder (bridge/sources.ts) and runs no agent;
    *  "pipeline" processes a course's sources (bridge/pipeline.ts). */
   kind?: "ask" | "chat" | "sources" | "pipeline";
@@ -1136,6 +1138,9 @@ export class BridgeApi {
   private fetchImpl: typeof fetch;
   /** From the last claim or live renewal: lets renewals skip the token lookup (worker/src/api/bridge.ts). */
   private livePass?: string;
+  /** Each claimed job's lease, sent with every later call for it, so a run the Worker has since handed
+   *  to another claim (it went stale) can't write over that one. The newest few hundred are kept. */
+  private claims = new Map<string, string>();
 
   constructor(cfg: Pick<BridgeConfig, "server" | "token">, fetchImpl: typeof fetch = fetch) {
     this.server = cfg.server;
@@ -1166,6 +1171,11 @@ export class BridgeApi {
     // "voice": it transcribes voice messages, so it may claim a turn whose question is still empty.
     const res = await this.call<{ job: ClaimedJob | null; serverTime?: number; livePass?: string; flushMs?: number }>("POST", "/api/bridge/claim", { agents, info, features: features ?? ["chat"], ...(busy.length ? { busy } : {}) });
     if (res.livePass) this.livePass = res.livePass;
+    if (res.job?.claimId) {
+      this.claims.delete(res.job.id);
+      this.claims.set(res.job.id, res.job.claimId);
+      if (this.claims.size > 500) this.claims.delete(this.claims.keys().next().value!);
+    }
     return res;
   }
 
@@ -1184,12 +1194,12 @@ export class BridgeApi {
 
   /** A lead's sub-agent cards, as they change (bridge/harness.ts); padSync answers with the ones the student cancelled. */
   subtasks(jobId: string, subtasks: Subtask[]) {
-    return this.call<{ ok: true; cancel?: string[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/subtasks`, { subtasks });
+    return this.call<{ ok: true; cancel?: string[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/subtasks`, { ...this.lease(jobId), subtasks });
   }
 
   /** Background sub-agents' answers, back to the lead as a new turn of its chat. */
   followUp(jobId: string, results: string, subtasks: Subtask[]) {
-    return this.call<{ ok: true; turn?: number }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/followup`, { results, subtasks: subtasks.map((s) => s.id) });
+    return this.call<{ ok: true; turn?: number }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/followup`, { ...this.lease(jobId), results, subtasks: subtasks.map((s) => s.id) });
   }
 
   /** How much of each Claude and Codex login's plan is used (bridge/usage.ts). */
@@ -1203,11 +1213,49 @@ export class BridgeApi {
   }
 
   input(jobId: string, path: string, part: number, opts?: { signal?: AbortSignal }) {
-    return this.call<{ data: string }>("GET", `/api/bridge/jobs/${encodeURIComponent(jobId)}/inputs?path=${encodeURIComponent(path)}&part=${part}`, undefined, { ...opts, timeoutMs: 120_000 });
+    const claimId = this.claims.get(jobId);
+    return this.call<{ data: string }>("GET", `/api/bridge/jobs/${encodeURIComponent(jobId)}/inputs?path=${encodeURIComponent(path)}&part=${part}${claimId ? `&claimId=${encodeURIComponent(claimId)}` : ""}`, undefined, { ...opts, timeoutMs: 120_000 });
   }
 
   update(jobId: string, u: { trace?: Record<string, number>; question?: string; sessionId?: string; output?: string; append?: string; thinking?: string; thinkingAppend?: string; status?: "done" | "error"; error?: string; files?: JobFile[] }, opts?: { signal?: AbortSignal; timeoutMs?: number }) {
-    return this.call<{ status: string; cancelled: boolean }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}`, { ...u, ...(u.output === undefined ? {} : { output: u.output.slice(0, MAX_OUTPUT).replace(/[\uD800-\uDBFF]$/, "") }) }, opts);
+    return this.call<{ status: string; cancelled: boolean }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}`, { ...this.lease(jobId), ...u, ...(u.output === undefined ? {} : { output: u.output.slice(0, MAX_OUTPUT).replace(/[\uD800-\uDBFF]$/, "") }) }, opts);
+  }
+
+  private lease(jobId: string) {
+    const claimId = this.claims.get(jobId);
+    return claimId ? { claimId } : {};
+  }
+}
+
+export type JobUpdate = Parameters<BridgeApi["update"]>[1];
+
+/** Worth sending again: the request or its answer was lost, or the Worker was briefly unable. */
+export function isTransient(e: unknown) {
+  if (e instanceof ApiError) return [408, 429, 500, 502, 503, 504].includes(e.status);
+  // fetch's network failures and our request timeout.
+  return e instanceof Error && (e.name === "TypeError" || e.name === "TimeoutError" || e.name === "AbortError");
+}
+
+/**
+ * A run's last update (done or error), sent until the Worker has it: network failures, timeouts and
+ * 408/429/5xx are retried with backoff (1 s, 2 s, 4 s, 8 s), the same payload each time; the Worker
+ * treats a repeat of a finish it already saved as done (worker/src/api/jobs.ts update). Anything else,
+ * or running out of attempts, throws: the caller must leave the job alone then (it goes stale and is
+ * picked up again), never report the finished work as an error. Stops waiting when `signal` aborts.
+ */
+export async function deliverFinal(api: Pick<BridgeApi, "update">, jobId: string, u: JobUpdate, opts: { signal?: AbortSignal; attempts?: number; delayMs?: number } = {}) {
+  const attempts = opts.attempts ?? 5;
+  for (let i = 1; ; i++) {
+    try {
+      return await api.update(jobId, u);
+    } catch (e) {
+      if (i >= attempts || !isTransient(e) || opts.signal?.aborted) throw e;
+      const wait = (opts.delayMs ?? 1000) * 2 ** (i - 1);
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, wait);
+        opts.signal?.addEventListener("abort", () => (clearTimeout(t), resolve()), { once: true });
+      });
+    }
   }
 }
 

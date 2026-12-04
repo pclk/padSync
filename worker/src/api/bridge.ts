@@ -3,7 +3,7 @@ import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../s
 import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse } from "../../../src/lib/chat-types";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { equal, makeToken, sign } from "../auth";
-import { AGENTS, BRIDGE_FEATURES, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
+import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
 import { bearerToken, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
 import { error, json, type ApiContext, type Area, type Env, type RoomContext } from "./types";
 
@@ -114,8 +114,8 @@ const subtaskSchema = z.object({
   startedAt: z.number().int().nonnegative().optional(),
   endedAt: z.number().int().nonnegative().optional(),
 });
-const subtasksSchema = z.object({ subtasks: z.array(subtaskSchema).max(12) });
-const followUpSchema = z.object({ results: z.string().min(1).max(1_000_000), subtasks: z.array(z.string().max(10)).max(12) });
+const subtasksSchema = z.object({ claimId: claimIdSchema.optional(), subtasks: z.array(subtaskSchema).max(12) });
+const followUpSchema = z.object({ claimId: claimIdSchema.optional(), results: z.string().min(1).max(1_000_000), subtasks: z.array(z.string().max(10)).max(12) });
 
 const claimSchema = z.object({
   agents: z.array(z.enum(AGENTS)).min(1).max(AGENTS.length),
@@ -272,7 +272,9 @@ export const bridge: Area = {
         const path = ctx.url.searchParams.get("path") ?? "";
         const part = Number(ctx.url.searchParams.get("part"));
         if (!path || !Number.isInteger(part) || part < 0) return error(400, "path and part required");
-        const data = await ctx.room<string | null>("jobs", "getInput", { id: ctx.params.id, deviceId: device(ctx).deviceId, path, part });
+        const claimId = ctx.url.searchParams.get("claimId") ?? undefined;
+        if (claimId !== undefined && !claimIdSchema.safeParse(claimId).success) return error(400, "bad claimId");
+        const data = await ctx.room<string | null>("jobs", "getInput", { id: ctx.params.id, deviceId: device(ctx).deviceId, claimId, path, part });
         return data === null ? error(404, "no such part, or the job is not running on this device") : json({ data });
       },
     },
@@ -291,7 +293,7 @@ export const bridge: Area = {
       async handler(ctx) {
         const parsed = subtasksSchema.safeParse(await ctx.req.json().catch(() => null));
         if (!parsed.success) return error(400, parsed.error.message);
-        const r = await ctx.room<{ ok: boolean; cancel: string[] }>("jobs", "saveSubtasks", { id: ctx.params.id, deviceId: device(ctx).deviceId, subtasks: parsed.data.subtasks });
+        const r = await ctx.room<{ ok: boolean; cancel: string[] }>("jobs", "saveSubtasks", { id: ctx.params.id, deviceId: device(ctx).deviceId, claimId: parsed.data.claimId, subtasks: parsed.data.subtasks });
         return r.ok ? json({ ok: true, cancel: r.cancel }) : error(409, "the job isn't claimed by this device");
       },
     },
@@ -301,7 +303,7 @@ export const bridge: Area = {
       async handler(ctx) {
         const parsed = followUpSchema.safeParse(await ctx.req.json().catch(() => null));
         if (!parsed.success) return error(400, parsed.error.message);
-        const turn = await ctx.room<Turn | null>("chat", "followUp", { jobId: ctx.params.id, deviceId: device(ctx).deviceId, results: parsed.data.results, count: Math.max(1, parsed.data.subtasks.length) });
+        const turn = await ctx.room<Turn | null>("chat", "followUp", { jobId: ctx.params.id, deviceId: device(ctx).deviceId, claimId: parsed.data.claimId, results: parsed.data.results, count: Math.max(1, parsed.data.subtasks.length) });
         return turn ? json({ ok: true, turn: turn.turn }) : error(409, "not a chat turn this device claimed, or its chat is gone");
       },
     },

@@ -4,7 +4,7 @@ import type { ThreadSummary, Turn } from "../../../src/lib/chat-types";
 import { MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, type UploadSpec } from "../../../src/lib/uploads";
 import type { SqlValue } from "../core";
 import {
-  ACTIVE, ACTIVE_SQL, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
+  ACTIVE, ACTIVE_SQL, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, holdsClaim, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
   subtasksOf, traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
 } from "./jobs";
 import { error, json, type Area, type RoomContext } from "./types";
@@ -176,13 +176,25 @@ function copyParts(room: RoomContext, jobId: string, parts: ReplayPart[]) {
   for (const p of parts) room.sql.exec("insert into job_inputs (job_id, path, part, data) values (?, ?, ?, ?) on conflict do nothing", jobId, p.path, p.part, p.data);
 }
 
-/** Queues a turn whose uploaded parts were copied in, once they all are. */
-function queueCopied(room: RoomContext, jobId: string) {
-  const r = room.sql.exec<{ uploads: string | null; n: number }>("select uploads, (select count(*) from job_inputs where job_id = ?) as n from jobs where id = ?", jobId, jobId).toArray()[0];
-  if (r && r.n === parse<UploadSpec[]>(r.uploads, []).reduce((sum, u) => sum + u.parts, 0)) room.sql.exec("update jobs set status = 'queued' where id = ?", jobId);
+/**
+ * What a turn's inputs lack to be sent again: an upload part that isn't kept, or inline files that
+ * were let go (only the latest turn keeps them). Every part of every upload must be there, not just
+ * as many parts: a turn stopped mid-upload has some.
+ */
+function replayGap(uploads: UploadSpec[], parts: ReplayPart[], chatFiles: JobFile[] | null, attachments: { path: string }[]): string | null {
+  const have = new Set(parts.map((p) => `${p.path}\u0000${p.part}`));
+  for (const u of uploads) for (let i = 0; i < u.parts; i++) if (!have.has(`${u.path}\u0000${i}`)) return "Some attached files from that message are incomplete or no longer available. Re-attach the files and resend.";
+  const inline = attachments.filter((a) => !uploads.some((u) => u.path === a.path));
+  if (chatFiles === null && inline.length) return "Original inputs are no longer available. Re-attach the files and rebuild the notebook context before resending.";
+  return null;
 }
 
-function createTurn(room: RoomContext, threadId: string, input: TurnInput, expectedLastTurn?: number, receivedAt = room.now()): Turn | null {
+/**
+ * A new turn. With `parts` (a regenerate or an edit sending earlier uploads again, all of them), the
+ * parts go in with it and it is queued at once, in one transaction: never a turn left "uploading"
+ * that nothing will upload to, which would hold up every later turn of its thread.
+ */
+function createTurn(room: RoomContext, threadId: string, input: TurnInput, expectedLastTurn?: number, receivedAt = room.now(), parts?: ReplayPart[]): Turn | null {
   const now = room.now();
   const t = room.sql.exec<ThreadRow>("select * from chat_threads where id = ? and deleted_at is null", threadId).toArray()[0];
   if (!t || (expectedLastTurn !== undefined && t.next_turn !== expectedLastTurn)) return null;
@@ -199,12 +211,13 @@ function createTurn(room: RoomContext, threadId: string, input: TurnInput, expec
       id: jobId, kind: "chat", threadId, turn, notebookId: t.notebook_id, sectionId: null, agent: t.agent, question: input.question,
       // One copy of the files, in chat_files: it is both what the bridge gets and the replay copy.
       options: input.options ? JSON.stringify(input.options) : t.options, files: null, chatFiles: files, uploads: JSON.stringify(input.uploads),
-      status: input.uploads.length ? "uploading" : "queued", chatContext: JSON.stringify(input.context ?? null), attachments: JSON.stringify(meta),
+      status: input.uploads.length && !parts ? "uploading" : "queued", chatContext: JSON.stringify(input.context ?? null), attachments: JSON.stringify(meta),
       trace: JSON.stringify({ ...(input.trace ?? {}), "server.received": receivedAt, "server.created": now }),
     });
+    if (parts) copyParts(room, jobId, parts);
     pruneReplay(room, threadId);
   });
-  if (!input.uploads.length) wakeBridge(room);
+  if (!input.uploads.length || parts) wakeBridge(room);
   chatHint(room, threadId);
   return getTurns(room, threadId, undefined, "", jobId)[0];
 }
@@ -235,6 +248,7 @@ function forkThread(room: RoomContext, threadId: string, upto: number, title?: s
 }
 
 export type EditResult = { thread: ThreadSummary } | { conflict: string } | null;
+export type RegenerateResult = { turn: Turn } | { conflict: string } | null;
 
 export const chat: Area = {
   name: "chat",
@@ -321,9 +335,9 @@ export const chat: Area = {
      * Background sub-agents' answers, handed back to the lead that started them as a new turn of
      * its chat (bridge/harness.ts), with the same model. Only for a chat turn the device claimed.
      */
-    followUp(room: RoomContext, a: { jobId: string; deviceId: string; results: string; count: number }): Turn | null {
+    followUp(room: RoomContext, a: { jobId: string; deviceId: string; claimId?: string; results: string; count: number }): Turn | null {
       const r = room.sql.exec<JobRow>("select * from jobs where id = ? and claimed_by = ? and kind = 'chat' and thread_id is not null", a.jobId, a.deviceId).toArray()[0];
-      if (!r) return null;
+      if (!r || !holdsClaim(r, a.claimId)) return null;
       const options = { ...parse<JobOptions>(r.options, {}), followup: true };
       delete options.dialogue;
       return createTurn(room, r.thread_id!, {
@@ -333,28 +347,29 @@ export const chat: Area = {
         options,
       });
     },
-    /** Runs the last turn again as a new turn; null unless `turn` is the last. */
-    regenerate(room: RoomContext, a: { id: string; turn: number }): Turn | null {
+    /**
+     * Runs the last turn again as a new turn; null unless `turn` is the last. Its inputs must all
+     * still be here (a turn stopped mid-upload has only some): otherwise nothing is created and the
+     * conflict says to attach the files again.
+     */
+    regenerate(room: RoomContext, a: { id: string; turn: number }): RegenerateResult {
       const r = room.sql.exec<JobRow>("select * from jobs where thread_id = ? and turn = ? and turn = (select max(turn) from jobs where thread_id = ?)", a.id, a.turn, a.id).toArray()[0];
       if (!r) return null;
       // Untranscribed (it failed, or was stopped first): send the recording again.
       const keep = r.transcribed ? withoutVoice : <T,>(fs: T[]) => fs;
       const parts = keep(replayParts(room, a.id, a.turn));
       const uploads = keep(parse<UploadSpec[]>(r.uploads, []));
+      const chatFiles = parse<JobFile[] | null>(r.chat_files, null);
+      const gap = replayGap(uploads, parts, chatFiles, keep(parse<{ path: string }[]>(r.attachments, [])));
+      if (gap) return { conflict: gap };
       const created = createTurn(room, a.id, {
         question: r.question,
-        files: keep(parse<JobFile[]>(r.chat_files, [])),
+        files: keep(chatFiles ?? []),
         uploads,
         options: parse(r.options, {}),
         context: parse<Context | null>(r.chat_context, null) ?? undefined,
-      }, a.turn);
-      if (!created) return null;
-      if (uploads.length) {
-        copyParts(room, created.jobId, parts);
-        queueCopied(room, created.jobId);
-        wakeBridge(room);
-      }
-      return getTurns(room, a.id, undefined, "", created.jobId)[0];
+      }, a.turn, room.now(), uploads.length ? parts : undefined);
+      return created ? { turn: created } : null;
     },
     fork(room: RoomContext, a: { id: string; upto: number; title?: string }) {
       return forkThread(room, a.id, a.upto, a.title);
@@ -368,24 +383,20 @@ export const chat: Area = {
       const uploads = parse<UploadSpec[] | null>(source.uploads, null);
       if (
         (chatFiles === null && parse<unknown[]>(source.attachments, []).length > 0) ||
-        parts.length !== (uploads ?? []).reduce((sum, u) => sum + u.parts, 0)
+        replayGap(uploads ?? [], parts, chatFiles ?? [], [])
       )
         return { conflict: "Original inputs are no longer available. Re-attach the files and rebuild the notebook context before resending." };
       const fork = forkThread(room, a.id, a.turn - 1);
       if (!fork) return null;
       const kept = withoutVoice(parts);
-      const next = createTurn(room, fork.id, {
+      const keptUploads = withoutVoice(uploads ?? []);
+      createTurn(room, fork.id, {
         question: a.question,
         files: withoutVoice(chatFiles ?? []),
-        uploads: withoutVoice(uploads ?? []),
+        uploads: keptUploads,
         context: parse<Context | null>(source.chat_context, null) ?? undefined,
         options: parse(source.options, {}),
-      });
-      if (next && kept.length) {
-        copyParts(room, next.jobId, kept);
-        room.sql.exec("update jobs set status = 'queued' where id = ?", next.jobId);
-        wakeBridge(room);
-      }
+      }, undefined, room.now(), keptUploads.length ? kept : undefined);
       const thread = getThread(room, fork.id);
       return thread ? { thread } : null;
     },
@@ -468,8 +479,9 @@ export const chat: Area = {
       method: "POST", path: "/api/chat/threads/:id/turns/:turn/regenerate", auth: "session",
       async handler(ctx) {
         const n = Number(ctx.params.turn);
-        const turn = Number.isInteger(n) ? await ctx.room("chat", "regenerate", { id: ctx.params.id, turn: n }) : null;
-        return turn ? json({ turn }, 201) : error(409, "Only the last turn can be regenerated");
+        const r = Number.isInteger(n) ? await ctx.room<RegenerateResult>("chat", "regenerate", { id: ctx.params.id, turn: n }) : null;
+        if (r && "conflict" in r) return error(409, r.conflict);
+        return r ? json({ turn: r.turn }, 201) : error(409, "Only the last turn can be regenerated");
       },
     },
     {

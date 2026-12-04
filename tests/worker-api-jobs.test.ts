@@ -128,6 +128,52 @@ describe("claiming", () => {
     expect((await update(bridgeA, id, { output: "late" })).status).toBe(409);
   });
 
+  // PS-069: each claim is a lease; the run it replaced, even on the same Mac, can't write.
+  it("refuses the replaced run's calls after the same Mac reclaims a stale job", async () => {
+    // Ask jobs can't declare uploads over HTTP; the op can (like the uploads tests below).
+    const id = (await t.op<Json>("jobs", "create", { ...baseJob, kind: "ask", files: [], uploads: [{ path: "a.pdf", mime: "application/pdf", size: 4, parts: 1 }], options: {} })).id as string;
+    await call(t, "PUT", `/api/jobs/${id}/inputs`, { path: "a.pdf", part: 0, data: "QQ==" });
+    const first = await claimAs(bridgeA);
+    expect(first.claimId).toMatch(/^clm_/);
+    age(t, id, STALE_AFTER_MS + 5000);
+    const second = await claimAs(bridgeA);
+    expect(second.id).toBe(id);
+    expect(second.claimId).not.toBe(first.claimId);
+    const old = first.claimId as string;
+    expect((await update(bridgeA, id, { claimId: old, output: "stale", status: "done" })).status).toBe(409);
+    expect((await call(t, "GET", `/api/bridge/jobs/${id}/inputs?path=a.pdf&part=0&claimId=${old}`, undefined, { bearer: bridgeA.token })).status).toBe(404);
+    expect((await call(t, "POST", `/api/bridge/jobs/${id}/subtasks`, { claimId: old, subtasks: [] }, { bearer: bridgeA.token })).status).toBe(409);
+    expect((await call(t, "GET", `/api/bridge/jobs/${id}/inputs?path=a.pdf&part=0&claimId=${second.claimId}`, undefined, { bearer: bridgeA.token })).body.data).toBe("QQ==");
+    expect((await update(bridgeA, id, { claimId: second.claimId, output: "fresh", status: "done" })).status).toBe(200);
+    expect(await fetchJob(id)).toMatchObject({ status: "done", output: "fresh" });
+    expect((await call(t, "GET", `/api/bridge/jobs/${id}/inputs?path=a.pdf&part=0&claimId=nope`, undefined, { bearer: bridgeA.token })).status).toBe(400);
+  });
+
+  // PS-070: a finish whose answer was lost is sent again; the Worker already has it.
+  it("treats the same run's repeated finish as done, and keeps what it saved", async () => {
+    const id = await askId();
+    const { claimId } = await claimAs(bridgeA);
+    const files = [{ path: "result.json", mime: "application/json", text: "{\"ok\":true}" }];
+    expect((await update(bridgeA, id, { claimId, output: "answer", status: "done", files })).status).toBe(200);
+    const replay = await update(bridgeA, id, { claimId, output: "answer", status: "done", files });
+    expect(replay.status).toBe(200);
+    expect(replay.body).toEqual({ status: "done", cancelled: false });
+    const job = await fetchJob(id);
+    expect(job).toMatchObject({ status: "done", output: "answer" });
+    expect(job.resultFiles[0].text).toBe("{\"ok\":true}");
+    // Not another status, not another run, not a device without the lease.
+    expect((await update(bridgeA, id, { claimId, status: "error", error: "x" })).status).toBe(409);
+    expect((await update(bridgeA, id, { claimId: "clm_other", status: "done" })).status).toBe(409);
+    expect((await update(bridgeB, id, { claimId, status: "done" })).status).toBe(409);
+  });
+
+  it("still tells a run its job was cancelled", async () => {
+    const id = await askId();
+    const { claimId } = await claimAs(bridgeA);
+    await cancel(id);
+    expect((await update(bridgeA, id, { claimId, status: "done", output: "late" })).body).toEqual({ status: "cancelled", cancelled: true });
+  });
+
   it("does not reclaim an active running job", async () => {
     await ask();
     await claimAs(bridgeA);

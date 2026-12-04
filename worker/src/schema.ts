@@ -42,6 +42,15 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("alter table notebook_pdfs add column state_at integer not null default 0");
     },
   },
+  {
+    // Each claim's lease (worker/src/api/jobs.ts claim): a replaced run, even on the same Mac, can't
+    // write to the job's new run.
+    version: 4,
+    name: "job claim lease",
+    up(sql) {
+      sql.exec("alter table jobs add column claim_id text");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

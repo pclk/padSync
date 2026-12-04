@@ -129,8 +129,13 @@ export const traceSchema = (who: "client" | "bridge") =>
     .record(z.string().regex(new RegExp(`^${who}\\.[a-z_]{1,40}$`)), z.number().finite())
     .refine((t) => Object.keys(t).length <= 40, "at most 40 trace entries");
 
+/** The lease a claim hands out (jobs.claim); every later call for that run names it. */
+export const claimIdSchema = z.string().regex(/^clm_[A-Za-z0-9_-]{1,40}$/);
+
 export const jobUpdateSchema = z
   .object({
+    /** Which claim of the job this run is; absent from bridges before leases. */
+    claimId: claimIdSchema.optional(),
     trace: traceSchema("bridge").optional(),
     /** The question with a voice message's transcript; only for a turn that has one. */
     question: z.string().trim().min(1).max(4000).optional(),
@@ -167,6 +172,8 @@ export interface Job {
 }
 
 export interface ClaimedJob extends Job {
+  /** This run's lease: a reclaim (after the job went stale) hands out a new one, and the old run's calls are refused. */
+  claimId: string;
   context: string;
   image: string | null;
   files: JobFile[];
@@ -182,7 +189,7 @@ export interface JobRow extends Record<string, SqlValue> {
   id: string; kind: JobKind; notebook_id: string; section_id: string | null; agent: Agent; question: string;
   context: string; image: string | null; options: string; files: string | null; uploads: string | null;
   result_files: string | null; status: JobStatus; output: string; thinking: string; error: string | null;
-  claimed_by: string | null; claimed_at: number | null; created_at: number; updated_at: number; finished_at: number | null;
+  claimed_by: string | null; claimed_at: number | null; claim_id: string | null; created_at: number; updated_at: number; finished_at: number | null;
   thread_id: string | null; turn: number | null; chat_context: string | null; chat_files: string | null;
   attachments: string; transcribed: number; trace: string;
 }
@@ -236,6 +243,12 @@ export const chatHint = (room: RoomContext, threadId: string | null, delta?: Tur
 export const bridgeSeenAt = (room: RoomContext) =>
   iso(room.sql.exec<{ at: number | null }>("select max(last_used_at) as at from device_tokens where revoked_at is null").toArray()[0]?.at ?? null);
 
+/**
+ * Whether a call comes from the job's current run: when it names a lease, it must be the job's
+ * latest one. A bridge from before leases names none and is matched by its device alone.
+ */
+export const holdsClaim = (r: { claim_id: string | null }, claimId: string | undefined) => claimId === undefined || r.claim_id == null || r.claim_id === claimId;
+
 const one = (room: RoomContext, id: string) => room.sql.exec<JobRow>("select * from jobs where id = ?", id).toArray()[0];
 
 function toJob(r: JobRow, withContent = false): Job {
@@ -287,6 +300,23 @@ export function keepChatInputs(room: RoomContext, r: Pick<JobRow, "id" | "thread
   );
 }
 
+/**
+ * A turn that ends after a newer one was sent (or after its chat was deleted) can never be sent
+ * again, so its inline files and upload copies go as it finishes (the newer turn's prune skipped
+ * them while it ran). The latest turn keeps its copy, for a regenerate or an edit.
+ */
+export function dropSupersededReplay(room: RoomContext, r: Pick<JobRow, "id" | "thread_id">) {
+  if (r.thread_id == null) return;
+  const superseded = room.sql.exec(
+    `select 1 as x from jobs where id = ?
+       and (not exists (select 1 from chat_threads where id = ? and deleted_at is null) or turn < (select max(turn) from jobs where thread_id = ?))`,
+    r.id, r.thread_id, r.thread_id,
+  ).toArray().length;
+  if (!superseded) return;
+  room.sql.exec("update jobs set chat_files = null where id = ? and chat_files is not null", r.id);
+  room.sql.exec("delete from chat_input_parts where job_id = ?", r.id);
+}
+
 /** A finished turn may unblock the next one in its thread: tell the bridge. */
 function wakeIfThreadWaiting(room: RoomContext, threadId: string | null) {
   if (threadId && room.sql.exec("select 1 as x from jobs where thread_id = ? and status = 'queued' limit 1", threadId).toArray().length) wakeBridge(room);
@@ -300,6 +330,7 @@ export function cancelJob(room: RoomContext, id: string): Job | null {
     room.sql.exec("update jobs set status = 'cancelled', updated_at = ?, finished_at = ?, image = null, context = '', files = null where id = ?", now, now, id);
     keepChatInputs(room, r);
     room.sql.exec("delete from job_inputs where job_id = ?", id);
+    dropSupersededReplay(room, r);
   });
   chatHint(room, r.thread_id);
   wakeIfThreadWaiting(room, r.thread_id);
@@ -409,9 +440,9 @@ export const jobs: Area = {
      * The bridge's sub-agent cards for a job it claimed (bridge/harness.ts). Background ones go on
      * after the job finished, so its status doesn't matter. Answers with the ones the student cancelled.
      */
-    saveSubtasks(room: RoomContext, a: { id: string; deviceId: string; subtasks: Subtask[] }): { ok: boolean; cancel: string[] } {
-      const r = room.sql.exec<{ thread_id: string | null }>("select thread_id from jobs where id = ? and claimed_by = ?", a.id, a.deviceId).toArray()[0];
-      if (!r) return { ok: false, cancel: [] };
+    saveSubtasks(room: RoomContext, a: { id: string; deviceId: string; claimId?: string; subtasks: Subtask[] }): { ok: boolean; cancel: string[] } {
+      const r = room.sql.exec<{ thread_id: string | null; claim_id: string | null }>("select thread_id, claim_id from jobs where id = ? and claimed_by = ?", a.id, a.deviceId).toArray()[0];
+      if (!r || !holdsClaim(r, a.claimId)) return { ok: false, cancel: [] };
       const now = room.now();
       room.transaction(() => {
         for (const sub of a.subtasks) {
@@ -469,14 +500,16 @@ export const jobs: Area = {
       ).toArray()[0];
       if (!pick) return null;
       const trace = { ...parse<Record<string, number>>(pick.trace, {}), "server.claimed": now };
+      // A new lease every claim, so a run this replaces (stale, even on the same Mac) can't write.
+      const claimId = randomId("clm_", 9);
       room.sql.exec(
-        "update jobs set status = 'running', claimed_by = ?, claimed_at = ?, updated_at = ?, output = '', thinking = '', error = null, trace = ? where id = ?",
-        a.deviceId, now, now, JSON.stringify(trace), pick.id,
+        "update jobs set status = 'running', claimed_by = ?, claimed_at = ?, claim_id = ?, updated_at = ?, output = '', thinking = '', error = null, trace = ? where id = ?",
+        a.deviceId, now, claimId, now, JSON.stringify(trace), pick.id,
       );
       const r = one(room, pick.id);
       chatHint(room, r.thread_id);
       // A chat turn's files live once, in chat_files (worker/src/api/chat.ts createTurn).
-      const job: ClaimedJob = { ...toJob(r), context: r.context ?? "", image: r.image ?? null, files: parse(r.files ?? (r.kind === "chat" ? r.chat_files : null), []) };
+      const job: ClaimedJob = { ...toJob(r), claimId, context: r.context ?? "", image: r.image ?? null, files: parse(r.files ?? (r.kind === "chat" ? r.chat_files : null), []) };
       // A course pipeline step may lead sub-agents too (bridge/pipeline.ts recipes).
       if (r.kind === "pipeline") return { ...job, subagents: subagentPrefs(room) };
       if (r.kind !== "chat" || !r.thread_id) return job;
@@ -491,10 +524,17 @@ export const jobs: Area = {
      */
     update(room: RoomContext, a: { id: string; deviceId: string; u: JobUpdate }): UpdateResult {
       const { u } = a;
-      const r = room.sql.exec<JobRow>("select * from jobs where id = ? and claimed_by = ? and status = 'running'", a.id, a.deviceId).toArray()[0];
+      const found = room.sql.exec<JobRow>("select * from jobs where id = ? and claimed_by = ? and status = 'running'", a.id, a.deviceId).toArray()[0];
+      const r = found && holdsClaim(found, u.claimId) ? found : undefined;
       if (!r) {
-        const cur = room.sql.exec<{ status: JobStatus }>("select status from jobs where id = ? and claimed_by = ?", a.id, a.deviceId).toArray()[0];
-        return { ok: false, reason: cur?.status === "cancelled" ? "cancelled" : "not_claimed" };
+        const cur = room.sql.exec<{ status: JobStatus; claim_id: string | null }>("select status, claim_id from jobs where id = ? and claimed_by = ?", a.id, a.deviceId).toArray()[0];
+        // Another run's lease (a reclaim): not this run's job any more.
+        if (!cur || !holdsClaim(cur, u.claimId)) return { ok: false, reason: "not_claimed" };
+        if (cur.status === "cancelled") return { ok: false, reason: "cancelled" };
+        // The same run sending its finish again (the answer to the first was lost after it was
+        // saved): it already happened, so say so and change nothing.
+        if (u.status !== undefined && cur.status === u.status && u.claimId !== undefined) return { ok: true, status: cur.status };
+        return { ok: false, reason: "not_claimed" };
       }
       const now = room.now();
       const finishing = u.status !== undefined;
@@ -537,6 +577,7 @@ export const jobs: Area = {
         if (finishing) {
           keepChatInputs(room, r);
           room.sql.exec("delete from job_inputs where job_id = ?", a.id);
+          dropSupersededReplay(room, r);
         }
       });
       // A heartbeat or a trace changes nothing anyone is looking at.
@@ -590,12 +631,13 @@ export const jobs: Area = {
       return { ok: true, status: "queued", received, expected };
     },
     /** One part of an upload, for the device that is running the job. */
-    getInput(room: RoomContext, a: { id: string; deviceId: string; path: string; part: number }) {
-      return room.sql.exec<{ data: string }>(
-        `select i.data from job_inputs i join jobs j on j.id = i.job_id
+    getInput(room: RoomContext, a: { id: string; deviceId: string; claimId?: string; path: string; part: number }) {
+      const row = room.sql.exec<{ data: string; claim_id: string | null }>(
+        `select i.data, j.claim_id from job_inputs i join jobs j on j.id = i.job_id
          where j.id = ? and j.claimed_by = ? and j.status = 'running' and i.path = ? and i.part = ?`,
         a.id, a.deviceId, a.path, a.part,
-      ).toArray()[0]?.data ?? null;
+      ).toArray()[0];
+      return row && holdsClaim(row, a.claimId) ? row.data : null;
     },
   },
   routes: [

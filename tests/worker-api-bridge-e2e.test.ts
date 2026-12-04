@@ -38,6 +38,9 @@ let bridge: ChildProcess | null = null;
 let logs = "";
 let jobTmp = "";
 let sockets: Duplex[] = [];
+/** Finishes (updates with a status) the bridge sent, and how the test server should lose the next ones. */
+let finals: Json[] = [];
+let loseFinals: ("before" | "after")[] = [];
 
 /** One unmasked text frame, server to client (RFC 6455); our frames are short. */
 const frame = (text: string) => Buffer.concat([Buffer.from([0x81, Buffer.byteLength(text)]), Buffer.from(text)]);
@@ -85,14 +88,28 @@ beforeEach(async () => {
     for (const s of sockets) s.write(frame(JSON.stringify(f)));
     return sockets.length;
   };
+  finals = [];
+  loseFinals = [];
   server = createServer(async (inReq, out) => {
     const chunks: Buffer[] = [];
     for await (const c of inReq) chunks.push(c as Buffer);
+    let lose: "before" | "after" | undefined;
+    if (inReq.method === "POST" && /^\/api\/bridge\/jobs\/[^/]+$/.test(inReq.url!) && chunks.length) {
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      if (body.status) {
+        finals.push(body);
+        lose = loseFinals.shift();
+      }
+    }
+    // Lost before the Worker saw it: a 503 from in front of it.
+    if (lose === "before") return out.writeHead(503, { "content-type": "application/json" }).end("{}");
     const res = await t.fetch(new URL(inReq.url!, base).href, {
       method: inReq.method,
       headers: inReq.headers as Record<string, string>,
       body: chunks.length ? Buffer.concat(chunks) : undefined,
     });
+    // Saved, but the answer never got back.
+    if (lose === "after") return out.writeHead(502, { "content-type": "application/json" }).end("{}");
     out.writeHead(res.status, Object.fromEntries(res.headers)).end(Buffer.from(await res.arrayBuffer()));
   });
   // /bridge, as worker/src/index.ts accepts it: a bridge ticket offered as a subprotocol.
@@ -130,6 +147,21 @@ describe("bridge end to end, against the Worker", () => {
     expect(await leftovers()).toEqual([]);
     expect(logs).not.toMatch(/psd_[A-Za-z0-9_-]{20,}/);
   });
+
+  // PS-070 (and PS-069's lease on every call): a finish lost on the way is sent again, never turned into an error.
+  it("sends a lost finish again until the Worker has it, keeping the answer", async () => {
+    loseFinals = ["before", "after"];
+    await startBridge();
+    const id = await ask("Is line 3 right?");
+    const done = await waitFor(() => job(id), (j) => j.status === "done", 20_000);
+    expect(done.output).toBe("image=true context=true");
+    await waitFor(async () => finals.length, (n) => n >= 3, 10_000);
+    expect(finals.map((f) => f.status)).toEqual(["done", "done", "done"]);
+    expect(new Set(finals.map((f) => f.claimId)).size).toBe(1);
+    expect(finals[0].claimId).toMatch(/^clm_/);
+    expect(finals.map((f) => f.output)).toEqual(Array(3).fill("image=true context=true"));
+    expect(logs).not.toMatch(/couldn't deliver/);
+  }, 30_000);
 
   it("stops the agent when the user cancels", async () => {
     await startBridge();

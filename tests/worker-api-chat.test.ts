@@ -255,6 +255,53 @@ describe("regenerate, fork and edit", () => {
     expect((await regenerate(th.id, 2)).body.turn.status).toBe("queued");
   });
 
+  // PS-068: a turn stopped mid-upload can't be regenerated, and nothing is left blocking the thread.
+  it("refuses to regenerate a turn whose upload never finished, and the thread goes on", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id, { question: "read", uploads: [{ path: "big.pdf", mime: "application/pdf", size: PART_CHARS + 4, parts: 2 }] });
+    await call(t, "PUT", `/api/jobs/${a.jobId}/inputs`, { path: "big.pdf", part: 0, data: "A".repeat(PART_CHARS) });
+    await call(t, "POST", `/api/jobs/${a.jobId}/cancel`);
+    const r = await regenerate(th.id, 1);
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/re-attach/i);
+    expect(row("select turn from jobs where thread_id = ? and status = 'uploading'", th.id)).toEqual([]);
+    const next = await turnOf(th.id, { question: "next" });
+    expect((await claim()).id).toBe(next.jobId);
+  });
+
+  it("queues a regenerated turn with all its parts at once", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id, { question: "read", uploads: [{ path: "big.pdf", mime: "application/pdf", size: PART_CHARS + 4, parts: 2 }] });
+    await call(t, "PUT", `/api/jobs/${a.jobId}/inputs`, { path: "big.pdf", part: 0, data: "A".repeat(PART_CHARS) });
+    await call(t, "PUT", `/api/jobs/${a.jobId}/inputs`, { path: "big.pdf", part: 1, data: "QQ==" });
+    await claim();
+    await update(a.jobId, { status: "done" });
+    const r = await regenerate(th.id, 1);
+    expect(r.status).toBe(201);
+    expect(r.body.turn.status).toBe("queued");
+    expect(row("select path, part from job_inputs where job_id = ? order by part", r.body.turn.jobId)).toEqual([{ path: "big.pdf", part: 0 }, { path: "big.pdf", part: 1 }]);
+    expect((await claim()).id).toBe(r.body.turn.jobId);
+  });
+
+  // PS-071: a turn that ends after a newer one was sent lets go of its replay copy.
+  it.each(["finish", "cancel"])("drops an older turn's replay copy when it ends (%s) after a newer turn", async (how) => {
+    const th = await newThread();
+    const one = await turnOf(th.id, { question: "first", files: [{ path: "a.md", mime: "text/markdown", text: "first" }] });
+    await claim();
+    const two = await turnOf(th.id, { question: "second", files: [{ path: "b.md", mime: "text/markdown", text: "second" }] });
+    t.room.sql.exec("insert into chat_input_parts (job_id, path, part, data) values (?, 'x.pdf', 0, 'QQ==')", one.jobId);
+    expect(row("select chat_files is not null as kept from jobs where id = ?", one.jobId)).toEqual([{ kept: 1 }]);
+    if (how === "finish") await update(one.jobId, { status: "done", output: "ok" });
+    else await call(t, "POST", `/api/jobs/${one.jobId}/cancel`);
+    expect(row("select chat_files from jobs where id = ?", one.jobId)).toEqual([{ chat_files: null }]);
+    expect(row("select * from chat_input_parts where job_id = ?", one.jobId)).toEqual([]);
+    expect(row("select chat_files is not null as kept from jobs where id = ?", two.jobId)).toEqual([{ kept: 1 }]);
+    await update((await claim()).id, { status: "done", output: "ok" });
+    const again = await regenerate(th.id, 2);
+    expect(again.status).toBe(201);
+    expect((await claim()).files[0].text).toBe("second");
+  });
+
   it("three turns keep only the latest replay data; deleting drops all of it", async () => {
     const th = await newThread();
     for (let i = 0; i < 3; i++) {
