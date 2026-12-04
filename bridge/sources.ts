@@ -38,9 +38,21 @@ export interface ScanReport {
   /** False when the course folder doesn't exist yet: nothing was found, nothing is deleted. */
   found: boolean;
   files: ScannedFile[];
-  /** Files skipped, with why (too many, unreadable). */
+  /** Files skipped, with why (too many, unreadable); at most MAX_SKIPPED lines, then a count. */
   skipped: string[];
   scannedAt: number;
+  /**
+   * Whether every file in the folder is in `files`. When it isn't, padSync only marks files
+   * deleted where the scan did look: never under `unreadableDirs`, never `unreadableFiles`, and
+   * nowhere when `truncated`. Absent from bridges before these fields: complete.
+   */
+  complete?: boolean;
+  /** MAX_FILES was reached: the files past it weren't listed, wherever they are. */
+  truncated?: boolean;
+  /** Folders that couldn't be listed, relative to the course ("" is the course folder itself). */
+  unreadableDirs?: string[];
+  /** Files found but not read (lstat or hashing failed), relative to the course. */
+  unreadableFiles?: string[];
   /** What came down from Canvas first, when the course is linked to one (bridge/canvas.ts). */
   canvas?: CanvasReport;
   /** Recordings that came down from Panopto first (bridge/panopto.ts). */
@@ -50,8 +62,10 @@ export interface ScanReport {
 export const defaultSourcesRoot = () => join(homedir(), "padSync", "Courses");
 const expand = (p: string) => p.replace(/^~(?=\/|$)/, homedir());
 
-/** At most this many files a course: a scan is one job output (200 KB in the Worker). */
+/** At most this many files a course (the scan goes back as a job's file, scan.json). */
 export const MAX_FILES = 1000;
+/** Skipped lines kept in a report; past this only how many more. */
+export const MAX_SKIPPED = 50;
 
 const VIDEO = /\.(mp4|m4v|mov|mkv|webm|avi|m4a|mp3|wav|aac)$/i;
 const INTERACTIVE = /\.(ipynb|py|java|c|cc|cpp|h|hs|js|ts|r|rmd|sql|scala|go|rs|zip)$/i;
@@ -97,8 +111,23 @@ export async function scanCourse(course: string, cfg: SourcesConfig = {}, now = 
     return report;
   }
   report.found = true;
+  const unreadableDirs: string[] = [], unreadableFiles: string[] = [];
+  let truncated = false, overflow = 0;
+  const skip = (line: string) => {
+    if (report.skipped.length < MAX_SKIPPED) report.skipped.push(line);
+    else overflow++;
+  };
   const walk = async (dir: string): Promise<void> => {
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch (err) {
+      // A folder the scan can't see into: what's in it is unknown, not gone.
+      const rel = relative(base, dir).split(sep).join("/");
+      unreadableDirs.push(rel);
+      skip(`${rel || "."}/ (${(err as Error).message})`);
+      return;
+    }
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const e of entries) {
       // Hidden files, and downloads still in progress (yt-dlp's .part files).
@@ -108,20 +137,45 @@ export async function scanCourse(course: string, cfg: SourcesConfig = {}, now = 
       else if (e.isFile()) {
         const path = relative(base, full).split(sep).join("/");
         if (report.files.length >= MAX_FILES) {
-          report.skipped.push(`${path} (over ${MAX_FILES} files)`);
+          truncated = true;
+          skip(`${path} (over ${MAX_FILES} files)`);
           continue;
         }
         try {
           const st = await lstat(full);
           report.files.push({ path, size: st.size, mtime: Math.round(st.mtimeMs), sha256: await sha256(full), class: classify(path) });
         } catch (err) {
-          report.skipped.push(`${path} (${(err as Error).message})`);
+          unreadableFiles.push(path);
+          skip(`${path} (${(err as Error).message})`);
         }
       }
     }
   };
   await walk(base);
+  if (overflow) report.skipped.push(`and ${overflow} more`);
+  report.complete = !truncated && !unreadableDirs.length && !unreadableFiles.length;
+  if (truncated) report.truncated = true;
+  if (unreadableDirs.length) report.unreadableDirs = unreadableDirs;
+  if (unreadableFiles.length) report.unreadableFiles = unreadableFiles;
   return report;
+}
+
+/** What a job may send back as files (worker/src/api/jobs.ts MAX_RESULT_BYTES). */
+export const MAX_SCAN_BYTES = 2_000_000;
+
+/**
+ * A finished sources job's update. The whole report goes as scan.json, a job file, which the
+ * Worker keeps whole; the output (cut at maxOutput by BridgeApi.update) is the JSON only when it
+ * fits, for padSync from before scan.json, and otherwise one line. A report too big even for a
+ * file fails the job: a "done" scan that can't be read would look like a broken course.
+ */
+export function scanUpdate(report: ScanReport, maxOutput: number) {
+  const json = JSON.stringify(report);
+  // Sent as a JSON string: its escaped UTF-8 length (src/lib/bundle.ts fileBytes).
+  if (Buffer.byteLength(JSON.stringify(json)) > MAX_SCAN_BYTES)
+    throw new Error(`The scan of ${report.course} is too big to send back (${report.files.length} files with long names). Split the course's folder or shorten its folder names.`);
+  const line = `${report.found ? `${report.files.length} file(s)` : `no folder at ${report.folder}`}${report.complete === false ? ", partial scan" : ""}: see scan.json`;
+  return { status: "done" as const, output: json.length <= maxOutput ? json : line, files: [{ path: "scan.json", mime: "application/json", text: json }] };
 }
 
 /** The course a sources job asks about: its question is `{ "course": "CS1231S" }`. */

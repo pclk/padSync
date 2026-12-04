@@ -25,6 +25,14 @@ export interface ScanReport {
   files: { path: string; size: number; mtime: number; sha256: string; class: SourceClass }[];
   skipped: string[];
   scannedAt: number;
+  /** False when some of the folder wasn't listed (see the fields below); absent from older bridges. */
+  complete?: boolean;
+  /** The file limit was reached: files past it, anywhere, weren't listed. */
+  truncated?: boolean;
+  /** Folders that couldn't be listed, relative to the course ("" is the course folder). */
+  unreadableDirs?: string[];
+  /** Files found but not read. */
+  unreadableFiles?: string[];
   /** What came down first (bridge/canvas.ts, bridge/panopto.ts). */
   canvas?: { files: number; downloaded: string[]; announcements: number; errors: string[] };
   panopto?: { listed: number; downloaded: string[]; errors: string[] };
@@ -56,6 +64,34 @@ export function parseScan(output: string): ScanReport | null {
   }
 }
 
+/** The scan from a finished sources job: scan.json (bridges that send it as a file), else the
+ *  output (older bridges, which put the JSON there). */
+export function parseScanJob(job: { output?: string; resultFiles?: { path: string; text?: string }[] }): ScanReport | null {
+  const file = job.resultFiles?.find((f) => f.path === "scan.json")?.text;
+  return (file !== undefined ? parseScan(file) : null) ?? parseScan(job.output ?? "");
+}
+
+/** Where a scan didn't look. Older bridges only listed skipped files: "<path> (<why>)", where
+ *  "(over N files)" meant the file limit was reached. */
+function blindSpots(scan: ScanReport) {
+  if (scan.complete !== undefined || !scan.skipped.length)
+    return { truncated: !!scan.truncated, dirs: scan.unreadableDirs ?? [], files: new Set(scan.unreadableFiles ?? []) };
+  const files = new Set<string>();
+  let truncated = false;
+  for (const line of scan.skipped) {
+    if (/\(over \d+ files\)$/.test(line)) truncated = true;
+    else files.add(line.replace(/ \([^()]*\)$/, ""));
+  }
+  return { truncated, dirs: [] as string[], files };
+}
+
+/** Whether the scan looked where this path is, so its absence means the file is gone. */
+export function isCovered(path: string, scan: ScanReport): boolean {
+  const blind = blindSpots(scan);
+  if (blind.truncated || blind.files.has(path)) return false;
+  return !blind.dirs.some((d) => d === "" || path === d || path.startsWith(`${d}/`));
+}
+
 /** A course code is a folder name on the Mac (bridge/sources.ts COURSE_RE). */
 export const COURSE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 /** A folder's course code, else a suggestion from its name ("CS1231S Discrete" → "CS1231S"). */
@@ -78,7 +114,8 @@ export interface ReconcileResult {
  * The source rows a scan changes. Matched by path; a file whose content moved to a new path (same
  * fingerprint as one now missing) is the same source, moved. A missing file is marked deleted,
  * not removed: removing a source, and what it fed, is your call (removeSource). A scan of a
- * folder that doesn't exist changes nothing.
+ * folder that doesn't exist changes nothing, and a partial scan only marks files gone where it
+ * looked (isCovered): a folder it couldn't read or the file limit never deletes anything.
  */
 export function reconcile(courseId: string, existing: SourceEntity[], scan: ScanReport, now = Date.now()): ReconcileResult {
   const out: ReconcileResult = { rows: [], added: [], changed: [], deleted: [], moved: [], unchanged: 0 };
@@ -108,7 +145,8 @@ export function reconcile(courseId: string, existing: SourceEntity[], scan: Scan
     else out.changed.push(f.path);
     out.rows.push({ ...s, data: { ...d, fingerprint: f.sha256, size: f.size, modifiedAt: f.mtime, class: f.class, state, seenAt: now, error: undefined } });
   }
-  const missing = live.filter((s) => !seen.has(s.id));
+  // Unseen where the scan couldn't look is unknown, not missing: neither gone nor a move's origin.
+  const missing = live.filter((s) => !seen.has(s.id) && isCovered(s.data.path, scan));
   for (const f of fresh) {
     const was = missing.find((s) => s.data.fingerprint === f.sha256 && !seen.has(s.id));
     if (was) {

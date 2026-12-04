@@ -3,7 +3,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { db } from "./db";
 import { applyResult, applySummary, parseResult, requestPipeline, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
-import { courseNotebooks, courseSources, downloadSummary, parseScan, requestScan, saveScan, summary } from "./sources";
+import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
 import { priorities } from "./priority";
@@ -314,7 +314,7 @@ async function finish(job: CourseJob, done: ServerJob) {
     return;
   }
   if (job.kind === "scan") {
-    const scan = parseScan(done.output);
+    const scan = parseScanJob(done);
     if (!scan) throw new Error("The Mac's scan couldn't be read.");
     if (!scan.found) {
       writeValue(keys.scanLast, `No folder at ${scan.folder} on the Mac yet. Make it and put the course's files in it.`);
@@ -324,7 +324,9 @@ async function finish(job: CourseJob, done: ServerJob) {
     const r = await saveScan(job.courseId, scan);
     const down = downloadSummary(scan);
     const line = summary(r);
-    writeValue(keys.scanLast, `${down.line ? `${down.line} · ` : ""}${line}${scan.skipped.length ? ` · skipped ${scan.skipped.length}: ${scan.skipped.slice(0, 3).join("; ")}` : ""} · ${new Date(scan.scannedAt).toLocaleString()}`);
+    // A partial scan (a folder it couldn't read, or the file limit) only marks files gone where it looked.
+    const partial = scan.complete === false ? " · partial scan: files it couldn't see weren't marked gone" : "";
+    writeValue(keys.scanLast, `${down.line ? `${down.line} · ` : ""}${line}${partial}${scan.skipped.length ? ` · skipped ${scan.skipped.length}: ${scan.skipped.slice(0, 3).join("; ")}` : ""} · ${new Date(scan.scannedAt).toLocaleString()}`);
     if (down.errors.length) writeValue(keys.notes, down.errors.slice(0, 5).join("\n"));
     showNotice({ tone: "done", message: `${job.code}: ${line}`, href: sourcesHref(job.courseId), action: "Open" });
     return;

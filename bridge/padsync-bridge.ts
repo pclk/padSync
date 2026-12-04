@@ -36,6 +36,7 @@ import {
   HARNESS_TOOL_TIMEOUT_S,
   inlineTexts,
   launchdPlist,
+  MAX_OUTPUT,
   loadConfig,
   maskToken,
   normalizeServer,
@@ -54,8 +55,8 @@ import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { nextSentences, speakable } from "./speech-text.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
-import { defaultSourcesRoot, jobCourse, scanCourse } from "./sources.ts";
-import { cleanText, extractPages, keyFrame, renderPdfPages, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
+import { defaultSourcesRoot, jobCourse, scanCourse, scanUpdate } from "./sources.ts";
+import { cleanText, extractOfficeBatch, extractPages, keyFrame, renderPdfPages, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
 import { signIn, syncCalendar } from "./calendar.ts";
 import { pullCanvas } from "./canvas.ts";
 import { authArgs, explain, pullPanopto, ytdlp } from "./panopto.ts";
@@ -295,7 +296,8 @@ async function handleSourcesJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJ
     if (abort.signal.aborted) throw new Error(shutdown.signal.aborted ? "the Mac bridge was stopped; Update sources again" : "cancelled");
     const report = { ...(await scanCourse(course, cfg.sources || {})), ...(canvas ? { canvas } : {}), ...(panopto ? { panopto } : {}) };
     log(`job ${job.id}: sources for ${course}: ${report.found ? `${report.files.length} file(s)` : `no folder at ${report.folder}`}`);
-    await api.update(job.id, { output: JSON.stringify(report), status: "done" });
+    // The report as scan.json, never as JSON cut short in the output.
+    await api.update(job.id, scanUpdate(report, MAX_OUTPUT));
   } catch (e) {
     log(`job ${job.id}: sources failed: ${(e as Error).message}`);
     if (abort.signal.aborted && !shutdown.signal.aborted) return; // cancelled in padSync
@@ -430,6 +432,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       agent,
       pdfPages: job.agent === "antigravity" ? undefined : (file, pages, side) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
+      extractBatch: (files) => extractOfficeBatch(files, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       frame: (file, t, out) => keyFrame(file, t, out, "ffmpeg", abort.signal),
       ...(lectureSpeech ? { transcribe: (file: string) => lectureSpeech!.transcribeTimed(file, abort.signal) } : {}),

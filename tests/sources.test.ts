@@ -45,6 +45,36 @@ describe("reconcile", () => {
     expect(summary(r)).toBe("1 new · 3 as before");
   });
 
+  describe("a partial scan (PS-031)", () => {
+    const src = (path: string, sha: string) => newEntity<"source", SourceEntity["data"]>("source", "c", "", { name: path, path, class: "readable", origin: "folder", fingerprint: sha, size: 10, modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1 });
+    const known = [src("a/1.pdf", "x"), src("b/2.pdf", "y"), src("a/deep/3.pdf", "z")];
+
+    it("never marks files gone under a folder it couldn't read, but does elsewhere", () => {
+      const r = reconcile("c", known, { ...scan([]), complete: false, unreadableDirs: ["a"] });
+      expect(r.deleted).toEqual(["b/2.pdf"]);
+    });
+
+    it("marks nothing gone when the course folder itself couldn't be read", () => {
+      expect(reconcile("c", known, { ...scan([]), complete: false, unreadableDirs: [""] }).deleted).toEqual([]);
+    });
+
+    it("marks nothing gone when the file limit was reached", () => {
+      expect(reconcile("c", known, { ...scan([]), complete: false, truncated: true }).deleted).toEqual([]);
+    });
+
+    it("keeps a file it found but couldn't read, and doesn't take it for a move", () => {
+      const r = reconcile("c", known, { ...scan([file("b/2.pdf", "y"), file("new/1.pdf", "x")]), complete: false, unreadableFiles: ["a/1.pdf"] });
+      expect(r.deleted).toEqual(["a/deep/3.pdf"]);
+      expect(r.moved).toEqual([]);
+      expect(r.added).toEqual(["new/1.pdf"]);
+    });
+
+    it("reads an older bridge's skipped list the same way", () => {
+      expect(reconcile("c", known, { ...scan([file("b/2.pdf", "y")]), skipped: ["a/1.pdf (EACCES: permission denied)"] }).deleted).toEqual(["a/deep/3.pdf"]);
+      expect(reconcile("c", known, { ...scan([]), skipped: ["zz.pdf (over 1000 files)"] }).deleted).toEqual([]);
+    });
+  });
+
   it("changes nothing when the course folder isn't on the Mac", () => {
     const s = newEntity<"source", SourceEntity["data"]>("source", "c", "", { name: "x", path: "x", class: "readable", origin: "folder", fingerprint: "a", size: 1, modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1 });
     expect(reconcile("c", [s], scan([], false)).rows).toEqual([]);

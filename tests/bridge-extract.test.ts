@@ -1,0 +1,154 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { OFFICE_BATCH, PY_PACKAGES, extractOfficeBatch, runPipeline, type AgentTask, type BatchExtracted, type PipelineRequest } from "../bridge/pipeline.ts";
+
+// bridge/extract.py on real Office files: slides in the order the deck shows them (PS-037), and many
+// files read by one process (PS-100). Text needs only Python's standard library; figures need Pillow
+// (through uv, when this machine has it).
+
+const EXTRACT = join(__dirname, "../bridge/extract.py");
+const hasUv = spawnSync("uv", ["--version"]).status === 0;
+
+// Builds the fixtures with Python's zipfile: a deck whose slide files were made in another order
+// than it shows them, with a slide it no longer shows, each shown slide with its own picture.
+const BUILD = String.raw`
+import struct, sys, zipfile, zlib
+def png(w, h, rgb):
+    raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 0)) + chunk(b"IEND", b"")
+P = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+REL = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"'
+slide = lambda text: f'<p:sld {P}><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
+pic = lambda target: f'<Relationships {REL}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="{target}"/></Relationships>'
+out = sys.argv[1]
+with zipfile.ZipFile(f"{out}/deck.pptx", "w") as z:
+    z.writestr("ppt/presentation.xml", f'<p:presentation {P}><p:sldIdLst><p:sldId id="256" r:id="rId7"/><p:sldId id="257" r:id="rId3"/></p:sldIdLst></p:presentation>')
+    z.writestr("ppt/_rels/presentation.xml.rels", f'<Relationships {REL}><Relationship Id="rId3" Type="slide" Target="slides/slide1.xml"/><Relationship Id="rId7" Type="slide" Target="/ppt/slides/slide2.xml"/><Relationship Id="rId9" Type="slide" Target="slides/slide3.xml"/></Relationships>')
+    z.writestr("ppt/slides/slide1.xml", slide("Made first, shown second"))
+    z.writestr("ppt/slides/slide2.xml", slide("Made second, shown first"))
+    z.writestr("ppt/slides/slide3.xml", slide("Orphaned slide"))
+    z.writestr("ppt/slides/_rels/slide1.xml.rels", pic("../media/pic1.png"))
+    z.writestr("ppt/slides/_rels/slide2.xml.rels", pic("../media/pic2.png"))
+    z.writestr("ppt/slides/_rels/slide3.xml.rels", pic("../media/pic1.png"))
+    z.writestr("ppt/media/pic1.png", png(100, 50, (200, 0, 0)))
+    z.writestr("ppt/media/pic2.png", png(60, 120, (0, 0, 200)))
+with zipfile.ZipFile(f"{out}/old.pptx", "w") as z:
+    for n in (10, 2, 1):
+        z.writestr(f"ppt/slides/slide{n}.xml", slide(f"Slide file {n}"))
+with zipfile.ZipFile(f"{out}/notes.docx", "w") as z:
+    z.writestr("word/document.xml", '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Week 5 &amp; relations</w:t></w:r></w:p><w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p></w:body></w:document>')
+open(f"{out}/broken.pptx", "wb").write(b"not a zip")
+`;
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "padsync-extract-"));
+  execFileSync("python3", ["-c", BUILD, dir]);
+});
+afterAll(() => rm(dir, { recursive: true, force: true }));
+
+const py = (...args: string[]) => JSON.parse(execFileSync("python3", [EXTRACT, ...args], { encoding: "utf8" }));
+
+describe("PowerPoint slides in the deck's order (PS-037)", () => {
+  it("reads the slides the deck shows, in its order, with each one's own pictures", () => {
+    const out = py(join(dir, "deck.pptx"));
+    expect(out.pages.map((p: string) => p.trim())).toEqual(["Made second, shown first", "Made first, shown second"]);
+    expect(out.figures).toEqual([1, 1]);
+  });
+
+  it("falls back to the slide files' numbers in a deck without presentation.xml", () => {
+    expect(py(join(dir, "old.pptx")).pages.map((p: string) => p.trim())).toEqual(["Slide file 1", "Slide file 2", "Slide file 10"]);
+  });
+
+  it.skipIf(!hasUv)("crops each slide's own picture, and refuses a slide past the end", () => {
+    const uv = (...args: string[]) => spawnSync("uv", ["run", "--no-project", "--quiet", "--python", "3.12", ...PY_PACKAGES.filter((p) => p.startsWith("pillow")).flatMap((p) => ["--with", p]), "python", EXTRACT, ...args], { encoding: "utf8" });
+    const first = uv("figure", join(dir, "deck.pptx"), "1", join(dir, "1.jpg"));
+    expect(first.status, first.stderr).toBe(0);
+    expect(JSON.parse(first.stdout)).toMatchObject({ width: 60, height: 120 });
+    expect(JSON.parse(uv("figure", join(dir, "deck.pptx"), "2", join(dir, "2.jpg")).stdout)).toMatchObject({ width: 100, height: 50 });
+    const past = uv("figure", join(dir, "deck.pptx"), "3", join(dir, "3.jpg"));
+    expect(past.status).not.toBe(0);
+    expect(past.stderr).toContain("slide 3 out of range");
+  }, 120_000);
+});
+
+describe("Office files read together (PS-100)", () => {
+  it("reads several files in one process, the same as one at a time, and isolates a broken one", () => {
+    const files = ["deck.pptx", "notes.docx", "broken.pptx", "old.pptx"].map((f) => join(dir, f));
+    const batch = py("batch-office", ...files) as { path: string; ok: boolean; pages?: string[]; figures?: number[]; error?: string }[];
+    expect(batch.map((r) => [r.path, r.ok])).toEqual(files.map((f) => [f, !f.endsWith("broken.pptx")]));
+    for (const r of batch.filter((r) => r.ok)) {
+      const { pages, figures } = py(r.path);
+      expect({ pages: r.pages, figures: r.figures }).toEqual({ pages, figures });
+    }
+    expect(batch[1].pages?.[0]).toContain("Week 5 & relations\nSecond paragraph");
+    expect(batch[2].error).toMatch(/BadZipFile/);
+  });
+
+  it("is cancelled with its signal", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    await expect(extractOfficeBatch([join(dir, "deck.pptx")], "uv", abort.signal)).rejects.toThrow("cancelled");
+  });
+
+  it("reads a course's uncached decks in one batch, and a file the batch couldn't read on its own", async () => {
+    const root = await mkdtemp(join(tmpdir(), "padsync-batch-"));
+    try {
+      const course = join(root, "CS1231S");
+      await mkdir(course, { recursive: true });
+      const files: Record<string, string> = { "Admin/schedule.txt": "CS1231S schedule", "L1.pptx": "deck one", "L2.pptx": "deck two", "Notes.docx": "notes", "Bad.pptx": "bad" };
+      const sources: PipelineRequest["sources"] = [];
+      for (const [path, text] of Object.entries(files)) {
+        await mkdir(join(course, path, ".."), { recursive: true });
+        await writeFile(join(course, path), text);
+        sources.push({ id: path, path, name: path, fingerprint: createHash("sha256").update(text).digest("hex"), class: path.startsWith("Admin") ? "admin" : "readable", state: "new", modifiedAt: 1 });
+      }
+      const batches: string[][] = [];
+      const single: string[] = [];
+      const extractBatch = async (list: string[]) => {
+        batches.push(list.map((f) => f.slice(course.length + 1)));
+        return new Map<string, BatchExtracted>(list.map((f) => [f, f.endsWith("Bad.pptx") ? { ok: false, error: "couldn't read the file: BadZipFile" } : { ok: true, data: { pages: [`batch: ${f.slice(course.length + 1)}`], figures: [0] } }]));
+      };
+      const extract = async (file: string) => {
+        single.push(file.slice(course.length + 1));
+        if (file.endsWith("Bad.pptx")) throw new Error("couldn't read the file: BadZipFile");
+        return [await readFile(file, "utf8")];
+      };
+      const seen: Record<string, string> = {};
+      const agent: AgentTask = async ({ files: given }) => {
+        Object.assign(seen, given);
+        return { concepts: [{ id: "C1", label: "Sets" }], weeks: [] };
+      };
+      const r = await runPipeline({ version: 1, course: "CS1231S", step: "concepts", concepts: [], weeks: [], sources }, { root, agent, extract, extractBatch, progress: () => {} });
+      expect(batches).toEqual([["L1.pptx", "L2.pptx", "Notes.docx", "Bad.pptx"]]);
+      expect(single).toEqual(["Admin/schedule.txt", "Bad.pptx"]);
+      expect(seen["outline.txt"]).toContain("batch: L1.pptx");
+      expect(r.warnings).toEqual(["Bad.pptx: couldn't read the file: BadZipFile"]);
+      // Cached now: a second run reads no deck again.
+      batches.length = 0;
+      await runPipeline({ version: 1, course: "CS1231S", step: "concepts", concepts: [], weeks: [], sources }, { root, agent, extract, extractBatch, progress: () => {} });
+      expect(batches).toEqual([["Bad.pptx"]]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("splits a long list into bounded batches, one process each", async () => {
+    // A stand-in for uv: logs each run and answers for the files after "batch-office".
+    const log = join(dir, "runs.log");
+    const fake = join(dir, "fake-uv.sh");
+    await writeFile(fake, `#!/bin/sh\necho run >> "${log}"\nwhile [ "$1" != "batch-office" ]; do shift; done; shift\nprintf '['; sep=''; for f in "$@"; do printf '%s{"path":"%s","ok":true,"pages":["  text  of  %s "]}' "$sep" "$f" "$f"; sep=','; done; printf ']'\n`, { mode: 0o755 });
+    const files = Array.from({ length: OFFICE_BATCH * 2 + 3 }, (_, i) => `/c/deck${i}.pptx`);
+    const got = await extractOfficeBatch([...files, "/c/notes.pdf"], fake);
+    expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(3);
+    const first = got.get("/c/deck0.pptx");
+    expect(first?.ok && first.data.pages[0]).toContain("/c/deck0.pptx");
+    expect([...got.values()].filter((r) => r.ok)).toHaveLength(files.length);
+    expect(got.get("/c/notes.pdf")).toMatchObject({ ok: false });
+  });
+});

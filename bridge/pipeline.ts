@@ -567,6 +567,42 @@ function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promis
   });
 }
 
+/** One file's result from a batch: its text, or why it couldn't be read. */
+export type BatchExtracted = { ok: true; data: Extracted } | { ok: false; error: string };
+/** Office files read by one Python process: few enough to stay well inside argv and the timeout. */
+export const OFFICE_BATCH = 24;
+export const OFFICE = /\.(pptx|docx)$/i;
+
+/**
+ * The text of several PowerPoint and Word files, OFFICE_BATCH to a process: starting uv and Python
+ * is most of the time a deck takes. A file that can't be read is reported on its own; the rest of
+ * its batch still comes back. Goes through runExtract, so the timeout and cancelling apply.
+ */
+export async function extractOfficeBatch(files: string[], uvBin = "uv", signal?: AbortSignal): Promise<Map<string, BatchExtracted>> {
+  const out = new Map<string, BatchExtracted>();
+  for (const file of files) if (!OFFICE.test(file)) out.set(file, { ok: false, error: "only PowerPoint and Word files are read in a batch" });
+  const office = files.filter((f) => OFFICE.test(f));
+  for (let i = 0; i < office.length; i += OFFICE_BATCH) {
+    if (signal?.aborted) throw new Error("cancelled");
+    const chunk = office.slice(i, i + OFFICE_BATCH);
+    let results: { path: string; ok: boolean; pages?: string[]; figures?: number[]; error?: string }[];
+    try {
+      results = JSON.parse(await runExtract(["batch-office", ...chunk], uvBin, signal));
+    } catch (e) {
+      if (signal?.aborted) throw new Error("cancelled");
+      // The whole batch failed (uv missing, a crash): each file says so, and is read again on its own.
+      for (const file of chunk) out.set(file, { ok: false, error: (e as Error).message });
+      continue;
+    }
+    for (const r of results) {
+      out.set(r.path, r.ok && Array.isArray(r.pages)
+        ? { ok: true, data: { pages: r.pages.map(cleanText), ...(r.figures ? { figures: r.figures } : {}) } }
+        : { ok: false, error: `couldn't read the file: ${r.error ?? "no text"}` });
+    }
+  }
+  return out;
+}
+
 export async function extractPages(file: string, uvBin = "uv", signal?: AbortSignal): Promise<Extracted> {
   if (PLAIN.test(file)) return { pages: [cleanText(await readFile(file, "utf8"))] };
   if (/\.ipynb$/i.test(file)) {
@@ -817,6 +853,8 @@ export interface PipelineDeps {
   pdfPages?: (file: string, numbers: number[], side?: number) => Promise<Record<string, Uint8Array>>;
   agent: AgentTask;
   extract: (file: string) => Promise<string[] | Extracted>;
+  /** Several PowerPoint and Word files at once (extractOfficeBatch); absent: each through `extract`. */
+  extractBatch?: (files: string[]) => Promise<Map<string, BatchExtracted>>;
   /** Renders a PDF page's figure, and a recording's frame, to a JPEG; absent: pages without pictures. */
   figure?: (file: string, page: number, out: string) => Promise<void>;
   frame?: (file: string, t: number, out: string) => Promise<void>;
@@ -888,6 +926,31 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   };
   const pagesOf = async (s: PipelineSource, file: string) => (await textOf(s, file)).pages;
   /**
+   * Reads the uncached decks and documents among these sources together (deps.extractBatch) and
+   * caches their text, so textOf finds it. A file the batch couldn't read is left uncached and read
+   * on its own when its turn comes, so it fails or succeeds exactly as before.
+   */
+  const prefetchOffice = async (list: PipelineSource[]) => {
+    if (!deps.extractBatch) return;
+    const want = new Map<string, PipelineSource>();
+    for (const s of list) {
+      if (s.class === "video" || !OFFICE.test(s.path) || [...want.values()].some((o) => o.fingerprint === s.fingerprint)) continue;
+      const key = join("text", `${s.fingerprint}.json`);
+      if (await readJson(join(work, key)) ?? (deps.cacheDir ? await readJson(join(workDir(folder), key)) : null)) continue;
+      const file = await fileOf(s).catch(() => null);
+      if (file) want.set(file, s);
+    }
+    if (!want.size) return;
+    aborted();
+    deps.progress(`Reading ${want.size} slide deck${want.size === 1 ? "" : "s"} and document${want.size === 1 ? "" : "s"}`);
+    const got = await deps.extractBatch([...want.keys()]);
+    aborted();
+    for (const [file, s] of want) {
+      const r = got.get(file);
+      if (r?.ok) await writeJson(join(work, "text", `${s.fingerprint}.json`), r.data);
+    }
+  };
+  /**
    * A breakdown from before solutions ran on to the next question: its solutions are extended once,
    * from the cached text and its transcribed pages, without the AI (extendSolutions).
    */
@@ -914,6 +977,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const admin = req.sources.filter((s) => s.class === "admin" && s.state !== "deleted");
     const others = req.sources.filter((s) => (s.class === "readable" || s.class === "problem") && s.state !== "deleted");
     if (!admin.length && !others.length) throw new Error("No sources yet: put the syllabus in the course folder and Update sources first.");
+    await prefetchOffice([...admin, ...others]);
     const files: Record<string, string> = {};
     let budget = 250_000;
     for (const s of admin) {
@@ -988,6 +1052,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   if (req.step === "process") {
     const want = req.only ? new Set(req.only) : null;
     const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
+    // Only those whose breakdown isn't cached need their text.
+    const unread: PipelineSource[] = [];
+    for (const s of todo) if (!(await loadBreakdown(work, s.fingerprint))) unread.push(s);
+    await prefetchOffice(unread);
     for (const [i, s] of todo.entries()) {
       aborted();
       if (s.class === "video" && !deps.transcribe) {

@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
 import type { PipelineResult } from "@/lib/pipeline";
+import { courseSources } from "@/lib/sources";
 import { createFolder, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SourceData } from "@/lib/types";
 
@@ -97,6 +98,19 @@ describe("course jobs", () => {
     server.set(id, { ...server.get(id)!, status: "error", error: "No such folder" });
     await pollCourseJobs();
     expect(stored(courseKeys(a.id).notes)).toBe("Update sources failed: No such folder");
+    expect(inFlight()).toEqual([]);
+  });
+
+  it("applies a 1,000-file scan sent as scan.json, and says when a scan was partial (PS-031, PS-032)", async () => {
+    const a = await makeCourse("CS2040S");
+    const id = await startScan(a.id, "CS2040S");
+    const files = Array.from({ length: 1000 }, (_, i) => ({ path: `${"Lecture recordings and slides for week ".repeat(4)}${i}/notes ${i}.pdf`, size: 1, mtime: 1, sha256: String(i).padStart(64, "0"), class: "readable" }));
+    const scan = { version: 1, course: "CS2040S", folder: "/x", found: true, files, skipped: ["Locked/ (EACCES)"], scannedAt: 1, complete: false, unreadableDirs: ["Locked"] };
+    expect(JSON.stringify(scan).length).toBeGreaterThan(200_000);
+    server.set(id, { ...server.get(id)!, status: "done", output: "1000 file(s), partial scan: see scan.json", resultFiles: [{ path: "scan.json", text: JSON.stringify(scan) }] });
+    await pollCourseJobs();
+    expect(await courseSources(a.id)).toHaveLength(1000);
+    expect(stored(courseKeys(a.id).scanLast)).toContain("partial scan");
     expect(inFlight()).toEqual([]);
   });
 

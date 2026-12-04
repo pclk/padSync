@@ -4,15 +4,25 @@
       --with pillow==11.0.0 --with ocrmac==1.0.0 --with fonttools==4.55.3 python extract.py <file>
   … python extract.py figure <file.pdf> <page> <out.jpg>
   … python extract.py pages <file.pdf> <out dir> <longest side px> <page>…
+  … python extract.py batch-office <file.pptx|.docx>…
 
 Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …]}: one string per PDF page or
 PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each page has, and which
 pages were read by OCR (macOS's Vision, through ocrmac) because they had no text layer (a scan).
 
+Batch: the text of several PowerPoint and Word files in one process (starting Python is most of the
+time for a deck): a JSON array of {"path", "ok": true, "pages", "figures"} or {"path", "ok": false,
+"error"}, one per file in order; one unreadable file doesn't stop the rest.
+
+Slides are in the order the deck shows them (ppt/presentation.xml), not the order their files were
+made in, and slides the deck no longer shows are left out; text, figure counts and `figure`'s slide
+numbers all use that order.
+
 Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
 when it is a slide or has none), or a PPTX slide's largest picture, as a JPEG at most 900 px wide.
 """
-import json, logging, re, sys, zipfile
+import json, logging, posixpath, re, sys, zipfile
+import xml.etree.ElementTree as ET
 
 # pypdf logs every font it can't fully decode; the text still comes through.
 logging.getLogger("pypdf").setLevel(logging.ERROR)
@@ -22,18 +32,71 @@ MIN_AREA = 0.02
 MAX_WIDTH = 900
 
 
-def office_pages(path, inner):
+def numeric_order(name):
+    return [int(d) if d.isdigit() else d for d in re.split(r"(\d+)", name)]
+
+
+def xml_text(data):
+    """A Word or PowerPoint part's text: paragraph ends become line breaks; every other tag goes."""
+    xml = data.decode("utf8", "ignore")
+    xml = re.sub(r"</(w:p|a:p)>", "\n", xml)
+    text = re.sub(r"<[^>]+>", "", xml)
+    return text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'")
+
+
+def zip_target(base_dir, target):
+    """A relationship's Target as a path in the zip: relative to base_dir, or from the root with a leading /."""
+    if target.startswith("/"):
+        return posixpath.normpath(target.lstrip("/"))
+    return posixpath.normpath(posixpath.join(base_dir, target))
+
+
+def local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def pptx_slide_paths(z):
+    """The deck's slides in the order it shows them: <p:sldIdLst> in ppt/presentation.xml, through
+    its relationships. A deck without those parts falls back to the slide files' numbers."""
+    names = set(z.namelist())
+    pres, rels = "ppt/presentation.xml", "ppt/_rels/presentation.xml.rels"
+    if pres in names and rels in names:
+        try:
+            targets = {}
+            for el in ET.fromstring(z.read(rels)).iter():
+                if local(el.tag) == "Relationship" and el.get("TargetMode") != "External" and el.get("Id"):
+                    targets[el.get("Id")] = zip_target("ppt", el.get("Target", ""))
+            out = []
+            for el in ET.fromstring(z.read(pres)).iter():
+                if local(el.tag) == "sldId":
+                    rid = next((v for k, v in el.attrib.items() if local(k) == "id" and k.startswith("{")), None)
+                    path = targets.get(rid)
+                    if path in names:
+                        out.append(path)
+            return out
+        except ET.ParseError:
+            pass
+    return sorted((n for n in names if re.match(r"ppt/slides/slide\d+\.xml$", n)), key=numeric_order)
+
+
+def docx_text(path):
     with zipfile.ZipFile(path) as z:
-        names = sorted((n for n in z.namelist() if re.match(inner, n)), key=lambda n: [int(d) if d.isdigit() else d for d in re.split(r"(\d+)", n)])
-        out = []
-        for n in names:
-            xml = z.read(n).decode("utf8", "ignore")
-            # Paragraph ends become line breaks; every other tag goes.
-            xml = re.sub(r"</(w:p|a:p)>", "\n", xml)
-            text = re.sub(r"<[^>]+>", "", xml)
-            text = text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'")
-            out.append(text)
-        return out
+        return {"pages": [xml_text(z.read("word/document.xml"))]}
+
+
+def pptx_text(path):
+    with zipfile.ZipFile(path) as z:
+        slides = pptx_slide_paths(z)
+        return {"pages": [xml_text(z.read(s)) for s in slides], "figures": [len(slide_pictures(z, s)) for s in slides]}
+
+
+def office_text(path):
+    ext = path.lower().rsplit(".", 1)[-1]
+    if ext == "docx":
+        return docx_text(path)
+    if ext == "pptx":
+        return pptx_text(path)
+    raise ValueError(f"can't read .{ext} files in a batch")
 
 
 def graphic_boxes(page):
@@ -88,20 +151,24 @@ MIN_SLIDE_PICTURE = 8000
 PICTURE = re.compile(r"\.(png|jpe?g|gif|bmp|tiff?)$", re.I)
 
 
-def slide_pictures(z, n):
-    """The pictures slide n shows (from its relationships), largest first: (zip name, bytes)."""
-    rels = f"ppt/slides/_rels/slide{n}.xml.rels"
-    if rels not in z.namelist():
+def slide_pictures(z, slide):
+    """The pictures a slide (its path in the zip) shows, from its relationships, largest first: (zip name, size)."""
+    rels = posixpath.join(posixpath.dirname(slide), "_rels", posixpath.basename(slide) + ".rels")
+    names = set(z.namelist())
+    if rels not in names:
         return []
-    xml = z.read(rels).decode("utf8", "ignore")
-    names = {"ppt/" + t.replace("../", "") for t in re.findall(r'Target="([^"]+)"', xml) if "media/" in t}
-    found = [(name, z.getinfo(name).file_size) for name in names if name in z.namelist() and PICTURE.search(name)]
-    return sorted((f for f in found if f[1] >= MIN_SLIDE_PICTURE), key=lambda f: -f[1])
-
-
-def pptx_figures(path, count):
-    with zipfile.ZipFile(path) as z:
-        return [len(slide_pictures(z, i + 1)) for i in range(count)]
+    try:
+        root = ET.fromstring(z.read(rels))
+    except ET.ParseError:
+        return []
+    found = set()
+    for el in root.iter():
+        target = el.get("Target", "")
+        if local(el.tag) == "Relationship" and el.get("TargetMode") != "External" and "media/" in target:
+            name = zip_target(posixpath.dirname(slide), target)
+            if name in names and PICTURE.search(name):
+                found.add((name, z.getinfo(name).file_size))
+    return sorted((f for f in found if f[1] >= MIN_SLIDE_PICTURE), key=lambda f: (-f[1], f[0]))
 
 
 def pptx_figure(path, n, out):
@@ -109,7 +176,10 @@ def pptx_figure(path, n, out):
     from io import BytesIO
     from PIL import Image
     with zipfile.ZipFile(path) as z:
-        pics = slide_pictures(z, n)
+        slides = pptx_slide_paths(z)
+        if not 1 <= n <= len(slides):
+            raise SystemExit(f"slide {n} out of range")
+        pics = slide_pictures(z, slides[n - 1])
         if not pics:
             raise SystemExit(f"slide {n} has no picture")
         img = Image.open(BytesIO(z.read(pics[0][0])))
@@ -164,15 +234,21 @@ def main(argv):
         return
     if argv[1] == "figure":
         return figure(argv[2], int(argv[3]), argv[4])
+    if argv[1] == "batch-office":
+        results = []
+        for path in argv[2:]:
+            try:
+                results.append({"path": path, "ok": True, **office_text(path)})
+            except Exception as e:  # noqa: BLE001 - one bad file is reported, the rest still read
+                results.append({"path": path, "ok": False, "error": f"{type(e).__name__}: {e}"})
+        json.dump(results, sys.stdout, ensure_ascii=False)
+        return
     path = argv[1]
     ext = path.lower().rsplit(".", 1)[-1]
     if ext == "pdf":
         out = pdf_text(path)
-    elif ext == "docx":
-        out = {"pages": ["\n".join(office_pages(path, r"word/document\.xml"))]}
-    elif ext == "pptx":
-        pages = office_pages(path, r"ppt/slides/slide\d+\.xml$")
-        out = {"pages": pages, "figures": pptx_figures(path, len(pages))}
+    elif ext in ("docx", "pptx"):
+        out = office_text(path)
     else:
         raise SystemExit(f"can't read .{ext} files")
     json.dump(out, sys.stdout, ensure_ascii=False)
