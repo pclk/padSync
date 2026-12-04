@@ -43,6 +43,7 @@ import type { ThreadListProps } from "./ThreadList";
 import type { ContextHandle } from "./ContextPicker";
 import { noteTurn } from "@/lib/study";
 import { courseEvidenceFile, isEvidenceRequest } from "@/lib/evidence-check";
+import type { BundleFile } from "@/lib/context";
 import { enqueueAsk, isOffline, newRequestId } from "@/lib/offline-ask";
 import { RESUME_EVENT, type ResumeDetail } from "@/lib/study-session";
 
@@ -520,14 +521,18 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         voice && readBase64(voice, "the recording").then((base64) => ({ ...voiceFile(voice.type), base64 })),
         context?.prepare(),
         // A check against course evidence (FT-028) brings the course's passages, lecturer's first.
-        isEvidenceRequest(text) ? courseEvidenceFile(p.notebookId).catch(() => null) : null,
+        // Otherwise, during a study-session activity in this course, evidence for the question is found (FT-040).
+        isEvidenceRequest(text) ? courseEvidenceFile(p.notebookId).catch(() => null) : autoEvidence(p.notebookId, text).catch(() => null),
       ]);
       // A voice message rides in the turn itself when it fits (one request fewer before the Mac
       // can start); a long one goes up in parts like any other attachment.
       const bundleSize = (bundle?.files ?? []).reduce((n, f) => n + (f.text ?? f.base64 ?? "").length, 0);
       const inline = !!audio && audio.base64.length <= 1_500_000 && bundleSize + audio.base64.length <= MAX_BUNDLE_BYTES;
       if (audio && !inline) inputs.push(audio);
-      const turnFiles = [...(bundle?.files ?? []), ...(evidence ? [evidence] : []), ...(audio && inline ? [audio] : [])];
+      const found = evidence && "passages" in evidence ? evidence : null;
+      const evidenceFile = found ? found.file : (evidence as BundleFile | null);
+      const turnContext = bundle?.context && found ? { ...bundle.context, label: `${bundle.context.label} · Auto-retrieved: ${found.passages} course passage${found.passages === 1 ? "" : "s"}` } : bundle?.context;
+      const turnFiles = [...(bundle?.files ?? []), ...(evidenceFile ? [evidenceFile] : []), ...(audio && inline ? [audio] : [])];
       // Offline (FT-032): kept as asked, with its context and the section it was asked from, and
       // sent once when the connection comes back. Attachments that go up in parts can't wait.
       // One key for this question, sent with the first attempt too: if that reached the server but its
@@ -538,7 +543,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         const s = thread ? { agent: thread.agent, options: thread.options } : (pendingSettings ?? newChatSettings(defaults, defaultModel));
         await enqueueAsk({
           clientRequestId, notebookId: p.notebookId, sectionId: bundle?.context?.sectionIds?.[0] ?? null, threadId,
-          agent: s.agent, threadOptions: { ...s.options, ...toolsOf(s.options) }, question: text, files: turnFiles, context: bundle?.context,
+          agent: s.agent, threadOptions: { ...s.options, ...toolsOf(s.options) }, question: text, files: turnFiles, context: turnContext,
           options: { ...s.options, ...toolsOf(s.options), allowEdits: (bundle?.options.allowEdits ?? true) || toolsOf(s.options).allowCode, ...extra },
         });
         const sentText = text.trim();
@@ -562,7 +567,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         question: text,
         files: turnFiles,
         uploads: api.uploadSpecs(inputs),
-        context: bundle?.context,
+        context: turnContext,
         // Running code needs the writable job folder, so it brings edits with it.
         options: {
           ...target.options,
@@ -721,4 +726,17 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     /** Whether the open chat's live query is connected right now. */
     realtime,
   };
+}
+
+/** During a study-session activity in this notebook's course: the course passages that bear on the question (FT-040). */
+async function autoEvidence(notebookId: string, question: string): Promise<{ file: BundleFile; passages: number } | null> {
+  const { activeActivity } = await import("@/lib/daily-session");
+  const a = await activeActivity();
+  if (!a) return null;
+  const { courseOf } = await import("@/lib/study");
+  const course = await courseOf(notebookId);
+  if (!course || course.id !== a.courseId) return null;
+  const { retrieveCourseEvidence } = await import("@/lib/course-retrieval");
+  const r = await retrieveCourseEvidence(course.id, question, a.conceptId);
+  return r.file ? { file: r.file, passages: r.passages.length } : null;
 }

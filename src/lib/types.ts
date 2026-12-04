@@ -103,6 +103,8 @@ export interface CourseData {
   code: string;
   /** The real paper's format, for timed mock papers (FT-023). */
   examFormat?: CourseExamFormat;
+  /** The reference sheet being put together for the exam (FT-039, src/lib/reference-sheet.ts). */
+  referenceSheet?: ReferenceSheetConfig;
   /** The approved concept tree (empty until the first approval). */
   concepts?: CourseConcept[];
   weeks?: CourseWeek[];
@@ -390,6 +392,24 @@ export interface CourseExamFormat {
   totalMarks?: number;
   sections?: { title: string; count: number; marksEach?: number }[];
   permittedMaterials: { label: string; kind: "formula-sheet" | "reference-sheet" | "notes"; notebookId?: string; contentMd?: string }[];
+}
+
+export type SheetItem =
+  | { id: string; kind: "formula"; title?: string; latex: string; note?: string; source?: { notebookId: string; sectionId: string } }
+  | { id: string; kind: "text"; title?: string; markdown: string; source?: { notebookId: string; sectionId: string } }
+  | { id: string; kind: "figure"; title?: string; src: string; width: number; height: number; caption?: string; source?: { notebookId: string; sectionId: string } };
+export interface ReferenceSheetConfig {
+  courseId: string;
+  title: string;
+  paper: "a4" | "letter";
+  orientation: "portrait" | "landscape";
+  maxPages: number;
+  columns: 2 | 3 | 4;
+  fontSizePt: number;
+  marginMm: number;
+  /** Figures at this share of their natural size (auto-fit lowers it, never below a legible floor). */
+  figureScale: number;
+  items: SheetItem[];
 }
 
 export interface MisconceptionCheck {

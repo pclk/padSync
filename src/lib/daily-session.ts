@@ -1,0 +1,89 @@
+import { buildQueue } from "./cards";
+import { getMeta, setMeta, db } from "./db";
+import { dueFollowUps } from "./follow-ups";
+import { courseNotebooks } from "./sources";
+import { courseStudy } from "./study";
+import type { CardEntity, CardStateEntity, FolderEntity, SectionEntity } from "./types";
+
+// Today's study session (FT-040): what to do, in order, from what each course's history says —
+// delayed checks on corrected misconceptions first (they slip), then due cards, then the concept
+// with the most open gaps, then exam preparation when an assessment is within two weeks. Worked out
+// here, without the Mac, so it opens at once and offline. Done and skipped are kept for the day.
+
+export type DailyActivityKind = "cards" | "follow-up" | "recite-gap" | "diagnostic" | "practice" | "exam-prep" | "onboarding";
+export interface DailyActivity {
+  id: string;
+  kind: DailyActivityKind;
+  courseId: string;
+  courseCode: string;
+  conceptId?: string;
+  title: string;
+  reason: string;
+  estimatedMinutes: number;
+  target: { route: string; notebookId?: string; sectionId?: string; checkId?: string };
+  status: "pending" | "active" | "done" | "skipped";
+  completedAt?: number;
+}
+export interface DailySessionPlan { dateKey: string; createdAt: number; activities: DailyActivity[] }
+
+export const dateKey = (now: number) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const key = (dk: string) => `daily-session:${dk}`;
+const DAY = 86_400_000;
+
+export async function buildDailySession(now = Date.now(), o: { newPerDay?: number } = {}): Promise<DailySessionPlan> {
+  const courses = ((await db.entities.where("kind").equals("folder").toArray()) as FolderEntity[]).filter((f) => !f.deleted && f.data.course);
+  const cards = ((await db.entities.where("kind").equals("card").toArray()) as CardEntity[]).filter((c) => !c.deleted);
+  const states = new Map(((await db.entities.where("kind").equals("cardstate").toArray()) as CardStateEntity[]).filter((s) => !s.deleted).map((s) => [s.id, s]));
+  const followUps: DailyActivity[] = [], due: DailyActivity[] = [], gaps: DailyActivity[] = [], exams: DailyActivity[] = [];
+  for (const course of courses) {
+    const code = course.data.course!.code;
+    const nbs = await courseNotebooks(course.id);
+    const ids = new Set([course.id, ...nbs.map((n) => n.id)]);
+    const study = await courseStudy(course.id);
+    for (const { concept, check } of dueFollowUps(study, now)) {
+      followUps.push({ id: `fu:${check.id}`, kind: "follow-up", courseId: course.id, courseCode: code, conceptId: concept, title: `${code} · Check on ${concept}`, reason: `Misconception check due (${Math.max(1, Math.round((now - check.correctedAt) / DAY))} days since corrected)`, estimatedMinutes: 10,
+        target: check.notebookId ? { route: `/notebook?id=${check.notebookId}#section-${check.sectionId}`, notebookId: check.notebookId, sectionId: check.sectionId, checkId: check.id } : { route: `/sources?course=${course.id}`, checkId: check.id }, status: "pending" });
+    }
+    const { counts } = buildQueue(cards.filter((c) => ids.has(c.notebookId)), states, now, o.newPerDay ?? 20);
+    const n = counts.due + counts.fresh;
+    if (n) due.push({ id: `cards:${course.id}`, kind: "cards", courseId: course.id, courseCode: code, title: `${code} · Review cards`, reason: `${counts.due} due${counts.fresh ? `, ${counts.fresh} new` : ""}`, estimatedMinutes: Math.min(15, Math.max(3, Math.ceil(n * 0.5))), target: { route: "/cards" }, status: "pending" });
+    const open = study.map((r) => ({ concept: r.data.concept, open: r.data.gaps.filter((g) => !g.closedAt).length, reopened: !!r.data.reopened })).filter((x) => x.open || x.reopened).sort((a, b) => b.open - a.open);
+    if (open[0]) {
+      let ref: { notebookId: string; sectionId: string } | undefined;
+      for (const nb of nbs) {
+        const s = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[]).find((x) => !x.deleted && x.data.html?.concept === open[0].concept);
+        if (s) { ref = { notebookId: nb.id, sectionId: s.id }; break; }
+      }
+      gaps.push({ id: `gap:${course.id}:${open[0].concept}`, kind: "recite-gap", courseId: course.id, courseCode: code, conceptId: open[0].concept, title: `${code} · Work on ${open[0].concept}`, reason: open[0].reopened && !open[0].open ? "New material since you studied it" : `${open[0].open} open gap${open[0].open === 1 ? "" : "s"}`, estimatedMinutes: 15,
+        target: ref ? { route: `/notebook?id=${ref.notebookId}#section-${ref.sectionId}`, ...ref } : { route: `/sources?course=${course.id}` }, status: "pending" });
+    }
+    const soon = (course.data.course!.assessments ?? []).map((a) => ({ ...a, at: Date.parse(String(a.start)) })).filter((a) => a.at > now && a.at - now <= 14 * DAY).sort((a, b) => a.at - b.at)[0];
+    if (soon) exams.push({ id: `exam:${course.id}:${soon.key}`, kind: "exam-prep", courseId: course.id, courseCode: code, title: `${code} · Prepare for ${soon.title}`, reason: `${soon.title} in ${Math.ceil((soon.at - now) / DAY)} days`, estimatedMinutes: 25, target: { route: `/sources?course=${course.id}` }, status: "pending" });
+  }
+  let activities = [...followUps, ...due, ...gaps, ...exams];
+  if (!activities.length) activities = [{ id: "onboarding", kind: "onboarding", courseId: courses[0]?.id ?? "", courseCode: courses[0]?.data.course?.code ?? "", title: courses.length ? "Scan your course folder and make this week's Overview" : "Make a course: a folder of its files", reason: "Nothing to review yet", estimatedMinutes: 10, target: { route: courses[0] ? `/sources?course=${courses[0].id}` : "/" }, status: "pending" }];
+  // Keep what's already been done or skipped today.
+  const dk = dateKey(now);
+  const saved = await getMeta<DailySessionPlan>(key(dk)).catch(() => undefined);
+  const was = new Map((saved?.activities ?? []).map((a) => [a.id, a]));
+  const plan: DailySessionPlan = { dateKey: dk, createdAt: saved?.createdAt ?? now, activities: activities.map((a) => { const w = was.get(a.id); return w ? { ...a, status: w.status, ...(w.completedAt ? { completedAt: w.completedAt } : {}) } : a; }) };
+  // Finished earlier today but no longer due (all cards done): still listed, as done.
+  for (const w of was.values()) if (!plan.activities.some((a) => a.id === w.id) && (w.status === "done" || w.status === "skipped")) plan.activities.push(w);
+  await setMeta(key(dk), plan).catch(() => {});
+  return plan;
+}
+
+/** Marks an activity started, done or skipped for today. */
+export async function markActivity(plan: DailySessionPlan, id: string, status: DailyActivity["status"], now = Date.now()): Promise<DailySessionPlan> {
+  const next = { ...plan, activities: plan.activities.map((a) => (a.id === id ? { ...a, status, ...(status === "done" ? { completedAt: now } : {}) } : a.status === "active" && status === "active" ? { ...a, status: "pending" as const } : a)) };
+  await setMeta(key(plan.dateKey), next);
+  const a = next.activities.find((x) => x.id === id);
+  if (status === "done" && a) { const { logEvent } = await import("./store"); await logEvent(a.courseId, null, "daily_activity_completed", { kind: a.kind, id }); }
+  return next;
+}
+
+/** The activity in progress today, if any (its course gets evidence found automatically in the chat). */
+export async function activeActivity(now = Date.now()): Promise<DailyActivity | null> {
+  const plan = await getMeta<DailySessionPlan>(key(dateKey(now))).catch(() => undefined);
+  return plan?.activities.find((a) => a.status === "active") ?? null;
+}

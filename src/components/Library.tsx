@@ -37,6 +37,7 @@ import { onShelf } from "@/lib/reading";
 import { handoffNotebookToNative, updateData } from "@/lib/store";
 import { ResumeBanner } from "./ResumeBanner";
 import { PhoneCapture } from "./PhoneCapture";
+import { DailySession } from "./DailySession";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
 export const UNDO_MS = 6000;
@@ -1016,6 +1017,7 @@ export default function Library() {
 
         </>}
 
+        {!current && !shelf && <DailySession />}
         <div data-no-marquee><PdfImport ref={pdf} folderId={current} inline={!shelf && nothingAtAll} books={shelf} /></div>
 
         {shelf ? (
