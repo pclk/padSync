@@ -33,6 +33,15 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("insert into room_meta (key, value) values ('generation', ?) on conflict (key) do nothing", crypto.randomUUID());
     },
   },
+  {
+    // When a PDF upload's state was last taken (worker/src/api/files.ts): a complete or delete
+    // stuck for a day is swept, one under way is not.
+    version: 3,
+    name: "pdf state time",
+    up(sql) {
+      sql.exec("alter table notebook_pdfs add column state_at integer not null default 0");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

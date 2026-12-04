@@ -45,7 +45,8 @@ export interface InkHit {
 }
 
 export interface NativeStore {
-  /** The bridge's version: 3 added `list` by kind alone (no notebook) and `log`; 4, inboxList and inboxRead. */
+  /** The bridge's version: 3 added `list` by kind alone (no notebook) and `log`; 4, inboxList and
+   *  inboxRead; 5, savePdf. */
   version: number;
   get(id: string): Promise<Entity | undefined>;
   /** Without a notebook (version 3), every notebook's rows of `options.kind`. */
@@ -63,10 +64,22 @@ export interface NativeStore {
   inboxList(): Promise<InboxEntry[]>;
   /** One waiting PDF's bytes (version 4); null once it's gone. */
   inboxRead(id: string): Promise<InboxFile | null>;
+  /** Keeps a PDF in the app (version 5), for the native reader: sent in 4 MiB chunks, checked and
+   *  moved into place at the end; a failure or abort discards what was sent. */
+  savePdf(id: string, blob: Blob, signal?: AbortSignal): Promise<void>;
   /** Forgets shared PDFs once their import has started. */
   clearInbox(ids: string[]): Promise<void>;
   /** Calls back whenever the native store changes (local writes or sync). Returns an unsubscribe. */
   onChange(callback: () => void): () => void;
+}
+
+/** The size of each piece of a PDF sent to the app: about 5.6 MB as base64. */
+export const PDF_CHUNK = 4 * 1024 * 1024;
+
+function base64(bytes: Uint8Array) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
 }
 
 /** The native store, or null outside the app (or in an app build without the store bridge). */
@@ -104,6 +117,21 @@ export function nativeStore(win: unknown = typeof window === "undefined" ? undef
     },
     async inboxRead(id) {
       return ((await call({ op: "inboxRead", id })) as InboxFile | null) ?? null;
+    },
+    async savePdf(id, blob, signal) {
+      try {
+        for (let offset = 0; offset < blob.size || offset === 0; offset += PDF_CHUNK) {
+          signal?.throwIfAborted();
+          const bytes = new Uint8Array(await blob.slice(offset, offset + PDF_CHUNK).arrayBuffer());
+          await call({ op: "savePdfChunk", id, offset, base64: base64(bytes), reset: offset === 0 });
+          if (blob.size === 0) break;
+        }
+        signal?.throwIfAborted();
+        await call({ op: "commitPdf", id, size: blob.size });
+      } catch (e) {
+        await call({ op: "discardPdf", id }).catch(() => {});
+        throw e;
+      }
     },
     async clearInbox(ids) {
       if (ids.length) await call({ op: "clearInbox", ids });

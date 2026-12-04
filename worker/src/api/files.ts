@@ -19,6 +19,8 @@ const UPLOAD_URL_SECONDS = 3600;
 const DOWNLOAD_URL_SECONDS = 300;
 const DAY = 86_400_000;
 const SWEEP_LIMIT = 20;
+/** A delete that has held its claim this long stopped half way (a crash): the next sweep finishes it. */
+const STUCK = 10 * 60_000;
 
 export const pdfMetadata = z.object({
   notebookId: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
@@ -28,17 +30,24 @@ export const pdfMetadata = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
+// A PDF's state, in `notebook_pdfs.ready`. Taking `completing` or `deleting` happens inside the
+// room (one request at a time) before R2 is touched, so a complete and an abort (or a sweep) can
+// never both act on one object: whoever takes it first wins, and the other is told so.
+export const PDF_PENDING = 0, PDF_READY = 1, PDF_COMPLETING = 2, PDF_DELETING = 3;
+export type PdfState = "pending" | "ready" | "completing" | "deleting";
+const STATES: PdfState[] = ["pending", "ready", "completing", "deleting"];
+
 export interface StoredPdf {
   id: string; notebookId: string; key: string; name: string; size: number; pageCount: number;
-  sha256: string; uploadId: string; ready: boolean; createdAt: string;
+  sha256: string; uploadId: string; ready: boolean; state: PdfState; createdAt: string;
 }
 interface Row extends Record<string, string | number | null> {
   id: string; notebook_id: string; object_key: string; name: string; size: number; page_count: number;
-  sha256: string; upload_id: string; ready: number; created_at: number;
+  sha256: string; upload_id: string; ready: number; created_at: number; state_at: number;
 }
 const toPdf = (r: Row): StoredPdf => ({
   id: r.id, notebookId: r.notebook_id, key: r.object_key, name: r.name, size: r.size, pageCount: r.page_count,
-  sha256: r.sha256, uploadId: r.upload_id, ready: !!r.ready, createdAt: new Date(r.created_at).toISOString(),
+  sha256: r.sha256, uploadId: r.upload_id, ready: r.ready === PDF_READY, state: STATES[r.ready] ?? "pending", createdAt: new Date(r.created_at).toISOString(),
 });
 
 const partCount = (size: number) => Math.ceil(size / PDF_PART_BYTES);
@@ -72,7 +81,8 @@ const storageFailed = () => error(502, "PDF storage request failed. Check storag
 
 /** Removes PDFs nobody can reach from R2 and the room. Returns how many. Runs after a response. */
 export async function sweepPdfs(bucket: R2Bucket, call: <T>(op: string, args?: unknown) => Promise<T>, limit = SWEEP_LIMIT) {
-  const rows = await call<StoredPdf[]>("unreachable", { limit });
+  // Claimed (marked deleting) before anything is removed: a complete that comes in meanwhile is refused.
+  const rows = await call<StoredPdf[]>("claimUnreachable", { limit });
   for (const row of rows) {
     if (!row.ready) {
       try { await bucket.resumeMultipartUpload(row.key, row.uploadId).abort(); } catch { /* already completed or gone */ }
@@ -102,7 +112,7 @@ export const files: Area = {
        size integer not null, primary key (pdf_id, part))`,
   ],
   ops: {
-    create(room: RoomContext, a: Omit<StoredPdf, "ready" | "createdAt">) {
+    create(room: RoomContext, a: Omit<StoredPdf, "ready" | "state" | "createdAt">) {
       room.sql.exec("insert into notebook_pdfs (id, notebook_id, object_key, name, size, page_count, sha256, upload_id, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         a.id, a.notebookId, a.key, a.name, a.size, a.pageCount, a.sha256, a.uploadId, room.now());
     },
@@ -110,26 +120,46 @@ export const files: Area = {
       const row = room.sql.exec<Row>("select * from notebook_pdfs where id = ?", a.id).toArray()[0];
       return row ? toPdf(row) : null;
     },
-    /** Records an uploaded part, for `complete`; false when the upload is finished or gone. */
+    /** Records an uploaded part, for `complete`; false unless the upload is still pending. */
     part(room: RoomContext, a: { id: string; part: number; etag: string; size: number }) {
-      if (!room.sql.exec("select 1 from notebook_pdfs where id = ? and ready = 0", a.id).toArray().length) return false;
+      if (!room.sql.exec("select 1 from notebook_pdfs where id = ? and ready = ?", a.id, PDF_PENDING).toArray().length) return false;
       room.sql.exec("insert or replace into notebook_pdf_parts (pdf_id, part, etag, size) values (?, ?, ?, ?)", a.id, a.part, a.etag, a.size);
       return true;
     },
     parts(room: RoomContext, a: { id: string }) {
       return room.sql.exec<{ part: number; etag: string; size: number }>("select part, etag, size from notebook_pdf_parts where pdf_id = ? order by part", a.id).toArray();
     },
-    ready(room: RoomContext, a: { id: string }) {
-      room.transaction(() => {
-        room.sql.exec("update notebook_pdfs set ready = 1 where id = ?", a.id);
-        room.sql.exec("delete from notebook_pdf_parts where pdf_id = ?", a.id);
+    /** Takes a PDF for completing. A retry of a complete may take it again. */
+    beginComplete(room: RoomContext, a: { id: string }) {
+      return room.transaction(() => {
+        const row = room.sql.exec<Row>("select * from notebook_pdfs where id = ?", a.id).toArray()[0];
+        if (!row) return { status: "missing" as const };
+        if (row.ready === PDF_READY) return { status: "ready" as const, row: toPdf(row) };
+        if (row.ready === PDF_DELETING) return { status: "conflict" as const };
+        room.sql.exec("update notebook_pdfs set ready = ?, state_at = ? where id = ?", PDF_COMPLETING, room.now(), a.id);
+        return { status: "completing" as const, row: toPdf({ ...row, ready: PDF_COMPLETING }) };
       });
     },
-    /** Drops a pending upload's row; false if it finished meanwhile. */
-    cancel(room: RoomContext, a: { id: string }) {
+    /** A complete that found the upload unfinished: back to accepting parts (or an abort). */
+    endComplete(room: RoomContext, a: { id: string }) {
+      room.sql.exec("update notebook_pdfs set ready = ? where id = ? and ready = ?", PDF_PENDING, a.id, PDF_COMPLETING);
+    },
+    /** Finished: only from completing. False if it wasn't (it was cancelled or swept meanwhile). */
+    ready(room: RoomContext, a: { id: string }) {
       return room.transaction(() => {
-        room.sql.exec("delete from notebook_pdf_parts where pdf_id = ?", a.id);
-        return room.sql.exec<{ id: string }>("delete from notebook_pdfs where id = ? and ready = 0 returning id", a.id).toArray().length > 0;
+        const done = room.sql.exec<{ id: string }>("update notebook_pdfs set ready = ? where id = ? and ready = ? returning id", PDF_READY, a.id, PDF_COMPLETING).toArray().length > 0;
+        if (done) room.sql.exec("delete from notebook_pdf_parts where pdf_id = ?", a.id);
+        return done;
+      });
+    },
+    /** Takes a pending upload for deleting; a finished or completing one is refused. */
+    beginCancel(room: RoomContext, a: { id: string }) {
+      return room.transaction(() => {
+        const row = room.sql.exec<Row>("select * from notebook_pdfs where id = ?", a.id).toArray()[0];
+        if (!row) return { status: "missing" as const };
+        if (row.ready === PDF_READY || row.ready === PDF_COMPLETING) return { status: "conflict" as const };
+        room.sql.exec("update notebook_pdfs set ready = ?, state_at = ? where id = ?", PDF_DELETING, room.now(), a.id);
+        return { status: "deleting" as const, row: toPdf({ ...row, ready: PDF_DELETING }) };
       });
     },
     /**
@@ -141,17 +171,30 @@ export const files: Area = {
       const now = room.now();
       return room.sql.exec<Row>(
         `select p.* from notebook_pdfs p where
-           (p.ready = 0 and p.created_at < ?)
-           or exists (select 1 from entities e where e.id = p.notebook_id and e.kind = 'notebook' and e.deleted = 1)
-           or (p.created_at < ? and not exists (select 1 from entities e where e.id = p.notebook_id)
+           (p.ready = ${PDF_DELETING} and p.state_at < ?)
+           or (p.ready = ${PDF_COMPLETING} and p.state_at < ?)
+           or (p.ready = ${PDF_PENDING} and p.created_at < ?)
+           or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and exists (select 1 from entities e where e.id = p.notebook_id and e.kind = 'notebook' and e.deleted = 1))
+           or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and p.created_at < ? and not exists (select 1 from entities e where e.id = p.notebook_id)
                and exists (select 1 from entities e where e.kind = 'notebook'))
-         order by p.created_at limit ?`, now - DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
+         order by p.created_at limit ?`, now - STUCK, now - DAY, now - DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
     },
+    /** `unreachable`, each marked deleting in the same transaction, so nothing completes them meanwhile.
+     *  Stuck deletes (a sweep or abort that stopped half way) are picked up again. */
+    claimUnreachable(room: RoomContext, a: { limit: number }) {
+      return room.transaction(() => {
+        const rows = files.ops!.unreachable(room, a) as StoredPdf[];
+        for (const r of rows) room.sql.exec("update notebook_pdfs set ready = ?, state_at = ? where id = ?", PDF_DELETING, room.now(), r.id);
+        // `ready` stays as it was (a finished PDF has no upload to abort); the state is now deleting.
+        return rows.map((r) => ({ ...r, state: "deleting" as const }));
+      });
+    },
+    /** Removes rows a delete has claimed; others (never claimed, or finished) are left. */
     forget(room: RoomContext, a: { ids: string[] }) {
       room.transaction(() => {
         for (const id of a.ids) {
+          if (!room.sql.exec<{ id: string }>("delete from notebook_pdfs where id = ? and ready = ? returning id", id, PDF_DELETING).toArray().length) continue;
           room.sql.exec("delete from notebook_pdf_parts where pdf_id = ?", id);
-          room.sql.exec("delete from notebook_pdfs where id = ?", id);
         }
       });
     },
@@ -207,26 +250,38 @@ export const files: Area = {
           }
           const parsed = z.object({ action: z.enum(["complete", "abort"]), id: z.uuid() }).safeParse(body);
           if (!parsed.success) return error(400, "Invalid PDF operation");
-          const row = await ctx.room<StoredPdf | null>("files", "get", { id: parsed.data.id });
-          if (!row) return error(404, "PDF not found");
-          if (row.ready) return parsed.data.action === "complete" ? json({ ready: true }) : error(409, "PDF already finalized");
+          type Taken = { status: "missing" | "conflict" | "ready" | "completing" | "deleting"; row?: StoredPdf };
           if (parsed.data.action === "abort") {
+            // Taken for deleting first: a complete already under way (or done) refuses it.
+            const taken = await ctx.room<Taken>("files", "beginCancel", { id: parsed.data.id });
+            if (taken.status === "missing") return error(404, "PDF not found");
+            if (taken.status === "conflict") return error(409, "PDF already finalized");
+            const row = taken.row!;
             try { await bucket.resumeMultipartUpload(row.key, row.uploadId).abort(); } catch { /* completed or already aborted */ }
             await bucket.delete(row.key);
-            await ctx.room("files", "cancel", { id: row.id });
+            await ctx.room("files", "forget", { ids: [row.id] });
             return json({ cancelled: true });
           }
+          const taken = await ctx.room<Taken>("files", "beginComplete", { id: parsed.data.id });
+          if (taken.status === "missing") return error(404, "PDF not found");
+          if (taken.status === "ready") return json({ ready: true });
+          if (taken.status === "conflict") return error(409, "PDF upload was cancelled");
+          const row = taken.row!;
           // A retry after R2 completed the upload can finish validation without completing again.
           let head = await bucket.head(row.key);
           if (!head) {
             const parts = await ctx.room<{ part: number; etag: string; size: number }[]>("files", "parts", { id: row.id });
-            if (parts.length !== partCount(row.size) || parts.some((p, i) => p.part !== i + 1 || p.size !== partSize(row.size, i + 1))) return error(400, "Incomplete PDF upload");
+            if (parts.length !== partCount(row.size) || parts.some((p, i) => p.part !== i + 1 || p.size !== partSize(row.size, i + 1))) {
+              // Back to pending: the missing parts can still come, or the upload be aborted.
+              await ctx.room("files", "endComplete", { id: row.id });
+              return error(400, "Incomplete PDF upload");
+            }
             await bucket.resumeMultipartUpload(row.key, row.uploadId).complete(parts.map(p => ({ partNumber: p.part, etag: p.etag })));
             head = await bucket.head(row.key);
           }
           const start = await bucket.get(row.key, { range: { offset: 0, length: 5 } });
           if (head?.size !== row.size || !start || !pdfSignature(new Uint8Array(await start.arrayBuffer()))) return error(400, "Invalid PDF signature or size");
-          await ctx.room("files", "ready", { id: row.id });
+          if (!(await ctx.room<boolean>("files", "ready", { id: row.id }))) return error(409, "PDF upload was cancelled");
           return json({ ready: true });
         } catch (e) {
           console.warn("PDF storage request failed", e);
@@ -243,7 +298,7 @@ export const files: Area = {
         const { id } = ctx.params, n = Number(ctx.params.n);
         if (!Number.isInteger(n) || n < 1 || !(await validSignature(ctx, `put:${id}:${n}`))) return error(403, "invalid or expired upload URL");
         const row = await ctx.room<StoredPdf | null>("files", "get", { id });
-        if (!row || row.ready) return error(404, "PDF upload not found");
+        if (!row || row.state !== "pending") return error(404, "PDF upload not found");
         if (n > partCount(row.size)) return error(400, "no such part");
         const expected = partSize(row.size, n), declared = ctx.req.headers.get("content-length");
         if (declared !== null && Number(declared) !== expected) return error(400, `part ${n} must be ${expected} bytes`);

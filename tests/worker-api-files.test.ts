@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_PDF_BYTES as APP_MAX, PDF_PART_BYTES as APP_PART } from "../src/lib/pdf-meta";
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfKey, pdfMetadata, sweepPdfs, type StoredPdf } from "../worker/src/api/files";
 import { makeToken } from "../worker/src/auth";
@@ -224,4 +224,95 @@ it("imports finished PDFs from Postgres with a server token", async () => {
   await r2.put(key, pdfBytes(1000));
   const { url } = await (await t.fetch(`/api/pdfs?id=${rows[0].id}`, { as: "session" })).json<{ url: string }>();
   expect((await t.fetch(url)).status).toBe(200);
+});
+
+describe("complete, abort and sweep can't act on one PDF at once (PS-066)", () => {
+  /** Holds the next call to `name` until released. */
+  function gate(r2: ReturnType<typeof fakeR2>, name: "head" | "abortUpload") {
+    let release!: () => void, entered!: () => void;
+    const open = new Promise<void>((r) => { release = r; });
+    const reached = new Promise<void>((r) => { entered = r; });
+    if (name === "head") {
+      const head = r2.head.bind(r2);
+      let once = true;
+      r2.head = async (key: string) => { if (once) { once = false; entered(); await open; } return head(key); };
+    } else {
+      const resume = r2.resumeMultipartUpload.bind(r2);
+      r2.resumeMultipartUpload = (key: string, id: string) => {
+        const u = resume(key, id) as R2MultipartUpload;
+        return { ...u, abort: async () => { entered(); await open; return u.abort(); } };
+      };
+    }
+    return { release, reached };
+  }
+  const state = (t: TestRoom, id: string) => t.room.sql.exec<{ ready: number }>("select ready from notebook_pdfs where id = ?", id).toArray()[0]?.ready;
+
+  it("an abort under way wins: the complete is refused and nothing is left", async () => {
+    const { t, r2 } = setup();
+    const id = await upload(t, pdfBytes(1000));
+    const g = gate(r2, "abortUpload");
+    const aborting = post(t, { action: "abort", id });
+    await g.reached;
+    expect(state(t, id)).toBe(3);
+    expect((await post(t, { action: "complete", id })).status).toBe(409);
+    g.release();
+    expect((await aborting).status).toBe(200);
+    expect(await row(t, id)).toBeNull();
+    expect(r2.objects.size).toBe(0);
+  });
+
+  it("a complete under way wins: the abort is refused without deleting, and the PDF is readable", async () => {
+    const { t, r2 } = setup();
+    const id = await upload(t, pdfBytes(1000));
+    const g = gate(r2, "head");
+    const completing = post(t, { action: "complete", id });
+    await g.reached;
+    expect(state(t, id)).toBe(2);
+    r2.calls.length = 0;
+    expect((await post(t, { action: "abort", id })).status).toBe(409);
+    expect(r2.calls.filter((c) => c.startsWith("delete"))).toEqual([]);
+    g.release();
+    expect((await completing).status).toBe(200);
+    expect((await row(t, id))?.ready).toBe(true);
+    const got = await t.fetch(`/api/pdfs?id=${id}`, { as: "session" });
+    expect(got.status).toBe(200);
+    expect(r2.objects.size).toBe(1);
+  });
+
+  it("an incomplete upload goes back to pending, so it can still be finished or aborted", async () => {
+    const { t } = setup();
+    const { id, urls } = await create(t, { size: PDF_PART_BYTES + 100 });
+    const bytes = pdfBytes(PDF_PART_BYTES + 100);
+    expect((await t.fetch(urls[0], { method: "PUT", body: bytes.slice(0, PDF_PART_BYTES) })).status).toBe(200);
+    expect((await post(t, { action: "complete", id })).status).toBe(400);
+    expect(state(t, id)).toBe(0);
+    expect((await t.fetch(urls[1], { method: "PUT", body: bytes.slice(PDF_PART_BYTES) })).status).toBe(200);
+    expect((await post(t, { action: "complete", id })).status).toBe(200);
+
+    const other = await create(t, { size: PDF_PART_BYTES + 100 });
+    expect((await post(t, { action: "complete", id: other.id })).status).toBe(400);
+    expect((await post(t, { action: "abort", id: other.id })).status).toBe(200);
+  });
+
+  it("a sweep claims what it deletes first, so a complete meanwhile is refused; and it leaves a complete under way alone", async () => {
+    const { t, r2 } = setup();
+    new SyncStore(t.room.sql, t.room.transaction);
+    const now = Date.now();
+    t.setNow(now - 2 * 86_400_000);
+    const stale = await upload(t, pdfBytes(1000), "stale");
+    const busy = await upload(t, pdfBytes(1000), "busy");
+    t.setNow(now);
+    await Promise.all(t.pending);
+    const g = gate(r2, "head");
+    const completing = post(t, { action: "complete", id: busy });
+    await g.reached;
+    const sweep = sweepPdfs(r2 as unknown as R2Bucket, (op, args) => t.op("files", op, args));
+    // Old enough to be swept, but under way: the sweep took only the other one.
+    await vi.waitFor(() => expect(state(t, stale)).toBeUndefined());
+    expect((await post(t, { action: "complete", id: stale })).status).toBe(404);
+    g.release();
+    expect(await sweep).toBe(1); // only the stale one
+    expect((await completing).status).toBe(200);
+    expect((await row(t, busy))?.ready).toBe(true);
+  });
 });

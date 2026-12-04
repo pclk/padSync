@@ -32,7 +32,7 @@ import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
 import { BOOKS, CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { Bookshelf } from "./Bookshelf";
 import { onShelf } from "@/lib/reading";
-import { updateData } from "@/lib/store";
+import { handoffNotebookToNative, updateData } from "@/lib/store";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
 export const UNDO_MS = 6000;
@@ -283,8 +283,13 @@ export default function Library() {
   const open = (item: Item, newTab = false) => {
     if (item.kind === "folder") return setFolder(item.id);
     markOpened(item.id);
-    if (newTab) window.open(`/notebook?id=${item.id}`, "_blank", "noopener");
-    else if (!openNotebookNative(item.id)) router.push(`/notebook?id=${item.id}`);
+    if (newTab) return void window.open(`/notebook?id=${item.id}`, "_blank", "noopener");
+    if (!nativeStore()) return router.push(`/notebook?id=${item.id}`);
+    // The native editor reads the app's store: a notebook only in this one goes there first.
+    void mutate(async () => {
+      await handoffNotebookToNative(item.id);
+      openNotebookNative(item.id);
+    });
   };
 
   const newBlank = () => mutate(async () => {

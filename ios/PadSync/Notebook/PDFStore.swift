@@ -102,11 +102,72 @@ actor PDFStore {
     private func localFile(_ id: String) async throws -> URL {
         let file = Self.folder.appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "_")).pdf")
         if FileManager.default.fileExists(atPath: file.path) { return file }
+        // Imported "Local only" on another device (or in this app's web view before the app kept a
+        // copy): the server never had it, so don't ask.
+        if id.hasPrefix("local-") { throw Failure.unavailable("This PDF is stored on another device only") }
         if let running = downloads[id] { return try await running.value }
         let task = Task { try await Self.download(id, to: file) }
         downloads[id] = task
         defer { downloads[id] = nil }
         return try await task.value
+    }
+
+    // MARK: PDFs from the web view
+
+    // A PDF imported in the app's web view (Local only, or uploaded) arrives over the store bridge
+    // in chunks (StoreBridge savePdfChunk / commitPdf / discardPdf), so a 100 MB file never sits in
+    // memory whole: each chunk is appended to a staging file, which is checked and moved into place
+    // on commit.
+
+    /// A document id that can name a file: letters, digits, `_` and `-`.
+    static func validId(_ id: String) -> Bool {
+        (1...100).contains(id.utf8.count) && id.utf8.allSatisfy { b in
+            (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 45
+        }
+    }
+
+    static func fileURL(for id: String) -> URL? {
+        validId(id) ? folder.appendingPathComponent("\(id).pdf") : nil
+    }
+
+    private static func stagingURL(for id: String) -> URL? {
+        validId(id) ? folder.appendingPathComponent(".staging-\(id).tmp") : nil
+    }
+
+    /// Writes `data` at `offset` of the staging file (`reset` starts it afresh). Chunks come in order.
+    static func stagePdfChunk(id: String, offset: Int, data: Data, reset: Bool) throws {
+        guard let url = stagingURL(for: id) else { throw Failure.unavailable("Invalid document id") }
+        if reset { try? FileManager.default.removeItem(at: url) }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            guard offset == 0 else { throw Failure.unavailable("PDF chunk out of order") }
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
+        let handle = try FileHandle(forWritingTo: url)
+        defer { try? handle.close() }
+        let end = try handle.seekToEnd()
+        guard end == UInt64(offset) else { throw Failure.unavailable("PDF chunk out of order") }
+        try handle.write(contentsOf: data)
+    }
+
+    /// Checks the staged file (its size, and that it's a PDF) and moves it into place.
+    static func commitPdf(id: String, size: Int) throws {
+        guard let staged = stagingURL(for: id), let target = fileURL(for: id) else { throw Failure.unavailable("Invalid document id") }
+        defer { try? FileManager.default.removeItem(at: staged) }
+        let attributes = try FileManager.default.attributesOfItem(atPath: staged.path)
+        guard (attributes[.size] as? NSNumber)?.intValue == size else { throw Failure.unavailable("PDF size mismatch") }
+        let handle = try FileHandle(forReadingFrom: staged)
+        let head = try handle.read(upToCount: 5) ?? Data()
+        try handle.close()
+        guard head == Data("%PDF-".utf8) else { throw Failure.unavailable("Not a PDF") }
+        if FileManager.default.fileExists(atPath: target.path) {
+            _ = try FileManager.default.replaceItemAt(target, withItemAt: staged)
+        } else {
+            try FileManager.default.moveItem(at: staged, to: target)
+        }
+    }
+
+    static func discardPdf(id: String) {
+        if let staged = stagingURL(for: id) { try? FileManager.default.removeItem(at: staged) }
     }
 
     private static func download(_ id: String, to file: URL) async throws -> URL {

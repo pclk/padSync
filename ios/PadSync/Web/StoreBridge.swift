@@ -80,6 +80,8 @@ enum StoreBridge {
         case "inboxRead":
             guard let id = body["id"] as? String else { throw BridgeError(message: "inboxRead needs an id") }
             return (Inbox.read(id).map { ["id": $0.id, "name": $0.name, "base64": $0.base64] } ?? NSNull(), false)
+        case "savePdfChunk", "commitPdf", "discardPdf":
+            return (try StoreBridge.pdf(body), false)
         case "clearInbox":
             guard let ids = body["ids"] as? [String] else { throw BridgeError(message: "clearInbox needs ids") }
             Inbox.remove(ids)
@@ -155,6 +157,34 @@ enum Inbox {
     }
 }
 
+extension StoreBridge {
+    /// The PDF ops (bridge version 5): a chunk appended, the file committed, or the staging discarded.
+    nonisolated static func pdf(_ body: [String: Any]) throws -> Any {
+        guard let op = body["op"] as? String, let id = body["id"] as? String, PDFStore.validId(id) else {
+            throw BridgeError(message: "PDF ops need a valid id")
+        }
+        switch op {
+        case "savePdfChunk":
+            guard let base64 = body["base64"] as? String, let data = Data(base64Encoded: base64), let offset = (body["offset"] as? NSNumber)?.intValue else {
+                throw BridgeError(message: "savePdfChunk needs offset and base64")
+            }
+            try PDFStore.stagePdfChunk(id: id, offset: offset, data: data, reset: body["reset"] as? Bool ?? false)
+        case "commitPdf":
+            guard let size = (body["size"] as? NSNumber)?.intValue else { throw BridgeError(message: "commitPdf needs a size") }
+            try PDFStore.commitPdf(id: id, size: size)
+        default:
+            PDFStore.discardPdf(id: id)
+        }
+        return NSNull()
+    }
+}
+
+/// A PDF op's message body, handed to a background task (strings, numbers and bools only).
+struct PdfMessage: @unchecked Sendable {
+    let body: [String: Any]
+    init(_ body: [String: Any]) { self.body = body }
+}
+
 /// One inbox file on its way back from a background read.
 struct InboxRead: Sendable {
     let id: String
@@ -185,6 +215,14 @@ final class StoreBridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        // PDF chunks are decoded and written off the main thread too.
+        if let body = message.body as? [String: Any], let op = body["op"] as? String, ["savePdfChunk", "commitPdf", "discardPdf"].contains(op) {
+            let sendable = PdfMessage(body)
+            let outcome = await Task.detached(priority: .userInitiated) { () -> String? in
+                do { _ = try StoreBridge.pdf(sendable.body); return nil } catch { return error.localizedDescription }
+            }.value
+            return outcome.map { (nil, $0) } ?? (NSNull(), nil)
+        }
         // A PDF is read and encoded off the main thread: it can be 100 MB.
         if let body = message.body as? [String: Any], body["op"] as? String == "inboxRead", let id = body["id"] as? String {
             let file = await Task.detached(priority: .userInitiated) { Inbox.read(id).map { InboxRead(id: $0.id, name: $0.name, base64: $0.base64) } }.value
