@@ -4,7 +4,7 @@ import { db, deviceId, getMeta, setMeta } from "./db";
 import { nativeStore, type NativeStore } from "./native-store";
 import { listNotebooks, logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
-import type { CardData, CardEntity, CardStateData, CardStateEntity, Entity, EntityKind, NotebookEntity } from "./types";
+import type { CardData, CardEntity, CardStateData, CardStateEntity, Entity, EntityKind, NotebookEntity, SectionEntity } from "./types";
 
 // Mini ACS (plan §7.3–7.4, docs/cards.md): flashcards that live in padSync's store, reviewed with
 // FSRS. A card is content only; each thing it asks (the card itself, or one cloze number) has its
@@ -467,6 +467,8 @@ export async function applyCardChanges(changes: CardChange[], notebookId: string
       }
     }
   }
+  // A quote from the course's Reference opens at its source (FT-017).
+  await anchorQuotes(out, notebookId).catch(() => {});
   await putCardRows(out);
   if (out.length) await logCardEvent(notebookId, null, "cards_apply", { added: changes.filter((c) => c.kind === "add").length, updated: changes.filter((c) => c.kind === "update").length, deleted: changes.filter((c) => c.kind === "delete").length });
   return out.length;
@@ -505,3 +507,21 @@ export async function applyCardProposals(jobId: string, proposals: { index: numb
 let target = { notebookId: "", sectionId: "" };
 export const setCardTarget = (t: { notebookId: string; sectionId: string }) => void (target = t);
 export const cardTarget = () => target;
+
+/** Gives each card quoting the course's Reference an anchor to that passage's source (FT-017). */
+async function anchorQuotes(cards: CardEntity[], notebookId: string) {
+  const todo = cards.filter((c) => !c.deleted && c.data.source?.quote && !c.data.source.anchor);
+  if (!todo.length) return;
+  const { courseOf } = await import("./study");
+  const { courseSources } = await import("./sources");
+  const { anchorForQuote } = await import("./citations");
+  const course = await courseOf(notebookId);
+  const sections = (await db.entities.where("[notebookId+kind]").equals([notebookId, "section"]).toArray()) as SectionEntity[];
+  const bodies = sections.filter((s) => !s.deleted && s.data.html?.body).map((s) => s.data.html!.body);
+  if (!bodies.length) return;
+  const sources = course ? (await courseSources(course.id)).map((s) => ({ id: s.id, path: s.data.path })) : [];
+  for (const c of todo) {
+    const anchor = anchorForQuote(c.data.source!.quote, c.data.source!.cite, bodies, { course: course?.data.course?.code, sources });
+    if (anchor) c.data = { ...c.data, source: { ...c.data.source!, anchor } };
+  }
+}

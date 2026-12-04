@@ -37,6 +37,8 @@ export const DEFAULT_PROMPTS: ChatPrompt[] = [
   starter({ id: "explain", label: "Explain", icon: "help", text: "Explain the idea behind this question step by step, as if I'm seeing it for the first time." }),
   starter({ id: "solve", label: "Solve", icon: "sparkles", text: "Solve this question fully, showing every step and why it follows." }),
   starter({ id: "summary", label: "Summarise", icon: "list", text: "Summarise my notes on this page into the key points." }),
+  // FT-028: sends course-evidence.md with it (src/lib/evidence-check.ts); the text must match EVIDENCE_PROMPT_TEXT.
+  starter({ id: "evidence", label: "Check against course", icon: "search", text: "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each." }),
   starter({ id: "voice", label: "Voice message", icon: "mic", voice: true, text: "" }),
   starter({ id: "ask", label: "Ask…", icon: "message", send: false, text: "About this page: " }),
 ];

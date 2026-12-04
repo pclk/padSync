@@ -32,6 +32,9 @@ import type { ContextHandle } from "../chat/ContextPicker";
 import { useLecternHost } from "@/lib/lectern";
 import { sourcesBundle } from "@/lib/source-files";
 import { CourseOffline } from "./CourseOffline";
+import { AUTHORITY_TAG, sourceAuthority } from "@/lib/evidence-check";
+import { updateData } from "@/lib/store";
+import type { SourceData } from "@/lib/types";
 
 // A course's sources (docs/sources.md), laid out like a notebook: the files Update sources found in
 // the course's folder on the Mac on the left (their state, ticks to process), the one picked in the
@@ -303,6 +306,14 @@ export default function SourcesView() {
                     {[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}
                   </span>
                 </span>
+                <label className="shrink-0 text-xs text-slate-500 @max-md:sr-only" title="Whose word this is when sources disagree: the lecturer's convention is used by default">
+                  <span className="sr-only">Authority</span>
+                  <select className="h-8 rounded-lg border border-slate-200 bg-white px-1 text-xs" value={file.data.authority ?? ""} aria-label="Authority"
+                    onChange={(e) => void updateData<SourceData>(file.id, (d) => { const { authority: _old, ...rest } = d; void _old; return e.target.value ? { ...rest, authority: e.target.value as NonNullable<SourceData["authority"]> } : rest; })}>
+                    <option value="">{`Auto: ${AUTHORITY_TAG[sourceAuthority(file.data)]}`}</option>
+                    {(["lecturer", "course", "textbook", "external"] as const).map((a) => <option key={a} value={a}>{AUTHORITY_TAG[a]}</option>)}
+                  </select>
+                </label>
                 {file.data.state !== "deleted" && (
                   <button className="btn btn-ghost btn-sm shrink-0" onClick={() => void markProcessed([file], file.data.state !== "processed")} title={file.data.state === "processed" ? "Mark as not processed" : "Mark as processed (until the pipeline does it)"}>
                     <Icon name={file.data.state === "processed" ? "x" : "check"} />

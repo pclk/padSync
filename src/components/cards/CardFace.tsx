@@ -5,6 +5,7 @@ import { clozeText } from "@/lib/cards";
 import { sanitizeHtml } from "@/lib/html-page";
 import { renderInline, renderMarkdown } from "@/lib/markdown";
 import type { CardData } from "@/lib/types";
+import { openCitation, parseAnchor } from "@/lib/citations";
 
 /** Card text as Markdown + LaTeX, sanitised like padSync HTML pages (SVG allowed, no scripts). */
 export function CardText({ text, className = "" }: { text: string; className?: string }) {
@@ -45,7 +46,11 @@ export function CardFace({ card, n, revealed }: { card: CardData; n: number; rev
       {revealed && card.source?.quote && (
         <blockquote className="border-l-2 border-slate-200 pl-3 text-sm text-slate-500">
           {card.source.quote}
-          {card.source.cite && <span className="mt-1 block text-xs">— {card.source.cite}</span>}
+          {card.source.anchor && parseAnchor(card.source.anchor) ? (
+            <button type="button" className="citation-chip mt-1" data-cite-kind={card.source.anchor.kind} onClick={(e) => { e.stopPropagation(); openCitation(parseAnchor(card.source!.anchor)!, "card"); }}>
+              {card.source.cite || card.source.anchor.label}
+            </button>
+          ) : card.source.cite && <span className="mt-1 block text-xs">— {card.source.cite}</span>}
         </blockquote>
       )}
     </div>

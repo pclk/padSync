@@ -42,6 +42,7 @@ import { CHAT_PING_EVENT, FOCUS_REFRESH_MS, adoptedTurn, latestChatPing, publish
 import type { ThreadListProps } from "./ThreadList";
 import type { ContextHandle } from "./ContextPicker";
 import { noteTurn } from "@/lib/study";
+import { courseEvidenceFile, isEvidenceRequest } from "@/lib/evidence-check";
 
 /**
  * Latency trace: when this device first had words, and the finished reply, of the turns it sent,
@@ -505,9 +506,11 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         })),
       );
       // Side by side: the context may still be gathering (dialogue starts it while you talk).
-      const [audio, bundle] = await Promise.all([
+      const [audio, bundle, evidence] = await Promise.all([
         voice && readBase64(voice, "the recording").then((base64) => ({ ...voiceFile(voice.type), base64 })),
         context?.prepare(),
+        // A check against course evidence (FT-028) brings the course's passages, lecturer's first.
+        isEvidenceRequest(text) ? courseEvidenceFile(p.notebookId).catch(() => null) : null,
       ]);
       // A voice message rides in the turn itself when it fits (one request fewer before the Mac
       // can start); a long one goes up in parts like any other attachment.
@@ -522,7 +525,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       const sent = await api.sendTurn(target.id, {
         trace,
         question: text,
-        files: [...(bundle?.files ?? []), ...(audio && inline ? [audio] : [])],
+        files: [...(bundle?.files ?? []), ...(evidence ? [evidence] : []), ...(audio && inline ? [audio] : [])],
         uploads: api.uploadSpecs(inputs),
         context: bundle?.context,
         // Running code needs the writable job folder, so it brings edits with it.

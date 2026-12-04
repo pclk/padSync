@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "@/lib/chat-api";
 import type { PanelMode } from "@/lib/chat-types";
 import { exportMarkdown, flushDrafts, pollDelay, saveDraftSoon, writeDraftNow } from "@/lib/chat-ui";
@@ -14,10 +14,20 @@ import { ThreadList } from "./ThreadList";
 import { ThreadSwitcher } from "./ThreadSwitcher";
 import { MenuItem, usePopover } from "./Popover";
 import type { ContextProps } from "./ContextPicker";
+import { CITATION_EVENT, type CitationAnchor, type CitationRequest } from "@/lib/citations";
+import { CitationViewer } from "../CitationViewer";
 export function ChatPanel(
   p: ContextProps & { desktop?: boolean; mode: PanelMode; visible: boolean },
 ) {
   const { open: menuOpen, setOpen: setMenuOpen, ref: menuRef } = usePopover();
+  // A citation in an answer, opened beside it (FT-017).
+  const [citing, setCiting] = useState<CitationAnchor | null>(null);
+  useEffect(() => {
+    if (!p.visible) return;
+    const open = (e: Event) => { const d = (e as CustomEvent<CitationRequest>).detail; if (d.origin === "chat") setCiting(d.anchor); };
+    window.addEventListener(CITATION_EVENT, open);
+    return () => window.removeEventListener(CITATION_EVENT, open);
+  }, [p.visible]);
   const c = useChat(p);
   const { thread, turns, id } = c;
   // Turns about a course concept's section go to its study record (lib/study.ts).
@@ -126,7 +136,13 @@ export function ChatPanel(
       ]
     : [];
   return (
-    <div data-chat-root className="flex min-h-0 w-full bg-white">
+    <div data-chat-root className="relative flex min-h-0 w-full bg-white">
+      {citing && (
+        // Over the chat, which stays as it was underneath (its scroll position kept for Back).
+        <div className="absolute inset-0 z-30">
+          <CitationViewer anchor={citing} onBack={() => setCiting(null)} backLabel="Back to the answer" />
+        </div>
+      )}
       {wide && !c.collapsed && (
         <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-50">
           <ThreadList {...c.list} />

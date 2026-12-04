@@ -12,6 +12,9 @@ import { LatencyTrace, useIsMac } from "./LatencyTrace";
 import { SubagentCards } from "./Subagents";
 import { Differences } from "./Differences";
 import { markDifferences, splitDifferences } from "@/lib/differences";
+import { markCitations, openCitation, splitCitations } from "@/lib/citations";
+import { splitEvidenceCheck, splitSourceComparison } from "@/lib/evidence-check";
+import { EvidenceCheckCard, SourceComparisonCard } from "./EvidenceCards";
 import { Icon, type IconName } from "../Icons";
 
 function Action({ icon, label, onClick, done }: { icon: IconName; label: string; onClick(): void; done?: boolean }) {
@@ -151,7 +154,28 @@ function MessageView({
   }
   const body = useRef<HTMLDivElement>(null);
   // Points where the models differed come in a block at the end of the reply: shown apart, marked in it.
-  const { text: reply, points } = useMemo(() => splitDifferences(t.output), [t.output]);
+  // Citations come in a block at its end too (FT-017): `[cite:c1]` in the text becomes a chip that
+  // opens the source beside the chat.
+  const { text: cited, anchors } = useMemo(() => splitCitations(t.output), [t.output]);
+  // A check against course evidence (FT-028) and a comparison of disagreeing sources (FT-029) too.
+  const { text: checkedText, findings } = useMemo(() => splitEvidenceCheck(cited), [cited]);
+  const { text: compared, comparison } = useMemo(() => splitSourceComparison(checkedText), [checkedText]);
+  const { text: reply, points } = useMemo(() => splitDifferences(compared), [compared]);
+  useEffect(() => {
+    const root = body.current;
+    if (!root || !anchors.size || t.status === "running") return;
+    const chips = markCitations(root, anchors);
+    const open = (e: Event) => {
+      const b = (e.target as Element).closest<HTMLButtonElement>("button[data-cite]");
+      const a = b && anchors.get(b.dataset.cite!);
+      if (a) openCitation(a, "chat");
+    };
+    root.addEventListener("click", open);
+    return () => {
+      root.removeEventListener("click", open);
+      for (const b of chips) b.replaceWith(`[cite:${b.dataset.cite}]`);
+    };
+  }, [anchors, reply, t.status]);
   const [openPoint, setOpenPoint] = useState<number | null>(null);
   useEffect(() => {
     const root = body.current;
@@ -397,6 +421,8 @@ function MessageView({
             />
           )}
           {t.status === "running" && t.output && <span className="chat-caret" aria-hidden="true" />}
+          {findings.length > 0 && t.status !== "running" && <EvidenceCheckCard findings={findings} notebookId={notebookId} />}
+          {comparison && t.status !== "running" && <SourceComparisonCard comparison={comparison} />}
           {points.length > 0 && t.status !== "running" && (
             <Differences points={points} subtasks={t.subtasks ?? []} accounts={accounts} leadLabel={modelLabel} open={openPoint} onOpen={setOpenPoint} />
           )}

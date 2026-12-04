@@ -41,6 +41,8 @@ import { PhoneCards } from "./PhoneCards";
 import { useReview } from "./useReview";
 import { ReviewSettingsFields } from "./ReviewSettings";
 import { cardsChatIntro, cardSnippet } from "./format";
+import { CITATION_EVENT, type CitationAnchor, type CitationRequest } from "@/lib/citations";
+import { CitationViewer } from "../CitationViewer";
 
 // Mini ACS (docs/cards.md): review due cards, or browse and edit them, with the chat beside you.
 // The chat sees the card on screen and every card in view, and its changes come back as
@@ -63,6 +65,13 @@ export default function CardsView() {
   const [newPerDay, setNewPerDay] = useCardsPerDay();
   // Review opens with the chat closed so the card has the room; the chat button toggles it on demand.
   const [chatOpen, setChatOpen] = useState(false);
+  // A card's citation, opened beside it (FT-017): the card stays as it was (revealed or not).
+  const [citing, setCiting] = useState<CitationAnchor | null>(null);
+  useEffect(() => {
+    const open = (e: Event) => { const d = (e as CustomEvent<CitationRequest>).detail; if (d.origin === "card") setCiting(d.anchor); };
+    window.addEventListener(CITATION_EVENT, open);
+    return () => window.removeEventListener(CITATION_EVENT, open);
+  }, []);
   const [current, setCurrent] = useState<CardEntity | null>(null);
   const chatIntro = useMemo(() => cardsChatIntro(!!notebookId), [notebookId]);
 
@@ -203,6 +212,11 @@ export default function CardsView() {
             <Browse cards={cards} states={states} notebookId={notebookId} onCurrent={setCurrent} />
           )}
         </main>
+        {citing && (
+          <aside className="flex w-[min(34rem,46vw)] shrink-0 border-l border-slate-200 max-[820px]:fixed max-[820px]:inset-0 max-[820px]:z-50 max-[820px]:w-full" data-citation-aside>
+            <CitationViewer anchor={citing} onBack={() => setCiting(null)} backLabel="Back to the card" />
+          </aside>
+        )}
         {chatOpen && (
           <aside className="cards-chat flex w-[min(30rem,42vw)] shrink-0 border-l border-slate-200 max-[820px]:fixed max-[820px]:inset-y-0 max-[820px]:right-0 max-[820px]:z-50 max-[820px]:w-[min(30rem,100vw)] max-[820px]:shadow-lift">
             <div className="flex min-h-0 w-full flex-col">

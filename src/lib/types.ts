@@ -240,7 +240,8 @@ export interface CardData {
   back: string;
   concept?: string;
   /** The passage the card is based on, quoted exactly. */
-  source?: { quote: string; cite?: string };
+  /** Where the card comes from: the quote, its reference, and (FT-017) where to open it. */
+  source?: { quote: string; cite?: string; anchor?: import("./citation-types").CitationAnchor };
   tags?: string[];
   /** Kept, but never comes up in review. */
   suspended?: boolean;
@@ -268,6 +269,9 @@ export interface SourceData {
   /** The fingerprint the pipeline last processed, and when. */
   processed?: { fingerprint: string; at: number };
   error?: string;
+  /** Whose word it is when sources disagree (FT-029; src/lib/evidence-check.ts sourceAuthority):
+   *  set on the Sources page when the guess from its path is wrong. */
+  authority?: "lecturer" | "course" | "textbook" | "external";
 }
 
 /** The scheduler's state for one thing a card asks; id `${cardId}:${n}`, parentId the card's id. */

@@ -74,7 +74,7 @@ struct DeviceSettingsTests {
 
     @Test func missingSettingsAreTheWebsDefaults() {
         let s = DeviceSettings(backup: nil)
-        #expect(s.prompts.count == 7)
+        #expect(s.prompts.count == 8) // includes "Check against course" (FT-028)
         #expect(s.gestures[.twoTap] == .undo && s.gestures[.fingerHold] == .lassoHold)
         #expect(s.rail.tools == [.pen, .highlighter, .eraser, .painter, .lasso, .text])
         #expect(s.tool.kind == .pen && s.tool.penSize == 3.4)

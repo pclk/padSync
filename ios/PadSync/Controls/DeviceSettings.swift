@@ -252,6 +252,7 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
         ChatPrompt(id: "explain", label: "Explain", text: "Explain the idea behind this question step by step, as if I'm seeing it for the first time.", send: true, voice: false, context: .chat, icon: "help"),
         ChatPrompt(id: "solve", label: "Solve", text: "Solve this question fully, showing every step and why it follows.", send: true, voice: false, context: .chat, icon: "sparkles"),
         ChatPrompt(id: "summary", label: "Summarise", text: "Summarise my notes on this page into the key points.", send: true, voice: false, context: .chat, icon: "list"),
+        ChatPrompt(id: "evidence", label: "Check against course", text: "Check my explanation on this page against the course's own definitions and theorems: flag each step that isn't supported, assumes something it doesn't say, or contradicts the course, and cite the course material for each.", send: true, voice: false, context: .chat, icon: "search"),
         ChatPrompt(id: "voice", label: "Voice message", text: "", send: true, voice: true, context: .chat, icon: "mic"),
         ChatPrompt(id: "ask", label: "Ask…", text: "About this page: ", send: false, voice: false, context: .chat, icon: "message"),
     ]

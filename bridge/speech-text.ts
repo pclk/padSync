@@ -48,7 +48,9 @@ function texToWords(tex: string) {
 export function speakable(md: string): string {
   return md
     // Where the models differed (src/lib/differences.ts) is shown in the chat, not said.
-    .replace(/```padsync-differences[\s\S]*?(```|$)/g, " ")
+    .replace(/```padsync-(?:differences|citations|evidence-check|source-comparison)[\s\S]*?(```|$)/g, " ")
+    // Citations (src/lib/citations.ts) are chips in the chat; read aloud, the sentence is enough.
+    .replace(/\s*\[cite:[A-Za-z0-9_-]{1,32}\]/g, "")
     .replace(/```[\s\S]*?(```|$)/g, " (code is in the chat) ")
     .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => texToWords(a ?? b))
     .replace(/\$((?:\\\$|[^$\n])+?)\$|\\\(([\s\S]+?)\\\)/g, (_m, a, b) => texToWords(a ?? b))
