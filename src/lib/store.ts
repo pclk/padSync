@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { db, deviceId, writerId } from "./db";
 import { nativeStore } from "./native-store";
 import { hlcNow, hlcObserve, hlcWall } from "./hlc";
+import { HISTORY_KINDS, keepRevisions } from "./revisions";
 import type { SectionChange } from "./roundtrip";
 import { requestEditSync, requestSync } from "./sync";
 import { debugNow, recordSyncDebug, syncDebugEnabled } from "./sync-debug";
@@ -35,6 +36,9 @@ export async function putEntities<E extends Entity>(entities: E[]): Promise<E[]>
   // since that version was stamped (the server ignores writes with an older hlc).
   for (const e of entities) if (e.hlc) hlcObserve(e.hlc);
   const stamped = entities.map((e) => ({ ...e, hlc: hlcNow(device), dirty: 1 as const }));
+  // A rewrite of ink, a note, a picture or a page keeps the version it replaces (page history).
+  const rewrites = entities.filter((e) => e.hlc && HISTORY_KINDS.has(e.kind)).map((e) => e.id);
+  if (rewrites.length) await keepRevisions(rewrites).catch(() => {});
   const began = debugNow();
   await db.entities.bulkPut(stamped);
   if (syncDebugEnabled()) recordSyncDebug('local', 'Local entities saved (transaction may still be open)', {

@@ -82,6 +82,13 @@ row and names the first mismatch (`tests/three-store-compare.test.ts`).
 - `node scripts/two-device/ft004-fault-injection.mjs`: failed native and web ink saves, the native
   store failing to open, a PDF upload's part failing, an oversized row; each retried and counted
   exactly once in the three stores after cold reopens.
+- `node scripts/two-device/ft014-history-restore.mjs` (in `npm run check:native-recovery`): page
+  history — a stroke erased on the iPad restored by the iPad, one erased on the Mac restored through
+  the Mac's Page history dialog; later strokes untouched, the three stores agreeing after cold reopens.
+- `node scripts/two-device/ft037-layers.mjs` (in `npm run check:native-recovery`): handwriting
+  layers — a new attempt hides the first, the eraser on Attempt 2 leaves Attempt 1's ink under it,
+  the Mac adds Corrections through its layer control, the iPad overlays them faintly; every stroke on
+  its layer in all three stores, and the iPad's view kept, after cold reopens.
 
 ### On a physical iPad (can't be simulated)
 

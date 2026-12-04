@@ -12,6 +12,7 @@ import { penOverrides, withOverrides, type PenParams } from "./pen-feel";
 import { paintStroke, strokePath, cachedPath, seedPath } from "./render";
 import { appendPoint, toLocal } from "./samples";
 import { UndoStack } from "./undo";
+import { DEFAULT_LAYER, onLayer } from "@/lib/layers";
 import { boxMap, isCorner, mapBox, resizeBox, type Handle } from "./resize";
 
 // Turns pointer input on a section into strokes, erasures and lasso moves. The in-progress
@@ -156,6 +157,16 @@ export class InkController implements LiveInkView {
   zoom = 1;
   notebookId: string;
   readonly undo = new UndoStack();
+  /** The handwriting layer new and pasted ink goes on (src/lib/layers.ts). Sections hand the eraser
+   *  and lasso only this layer's strokes, so the others can't be erased or moved. */
+  activeLayerId = DEFAULT_LAYER;
+
+  /** Writes on another layer from now on; a selection on the old one is let go. */
+  setActiveLayer(id: string) {
+    if (id === this.activeLayerId) return;
+    this.activeLayerId = id;
+    if (this.selection) this.setSelection(null);
+  }
   /** How the lasso picks strokes (Settings → Lasso). */
   private lassoMode: LassoMode = "touch";
   private lassoShape: LassoShape = "free";
@@ -395,6 +406,8 @@ export class InkController implements LiveInkView {
         input: e.pointerType,
         device: this.device ?? deviceId(),
         ...(hl || !Object.keys(this.penOverrides).length ? {} : { pen: this.penOverrides }),
+        // On the layer being written (FT-037); the first layer's ink stays untagged.
+        ...(this.activeLayerId !== DEFAULT_LAYER ? { layerId: this.activeLayerId } : {}),
       };
       const id = nanoid();
       const g: Extract<Gesture, { type: "ink" }> = { type: "ink", id, sec, rect, data, predicted: [], t0: e.timeStamp, contact: { durationMs: 0, maxPressure: 0 }, pointerId: e.pointerId };
@@ -684,7 +697,7 @@ export class InkController implements LiveInkView {
     const dx = Math.min(Math.max(x, w / 2), Math.max(w / 2, PAGE_WIDTH - w / 2)) - (clip.box.minX + w / 2);
     const dy = Math.max(y, h / 2) - (clip.box.minY + h / 2);
     const now = this.now();
-    const strokes = clip.strokes.map((d, i, all) => newEntity<"stroke", StrokeData>("stroke", this.notebookId, sec.id, { ...d, t0: now - (all.length - 1 - i), pts: shiftPts(d.pts, dx, dy) }));
+    const strokes = clip.strokes.map((d, i, all) => newEntity<"stroke", StrokeData>("stroke", this.notebookId, sec.id, onLayer({ ...d, t0: now - (all.length - 1 - i), pts: shiftPts(d.pts, dx, dy) }, this.activeLayerId)));
     const images = clip.images.map((d) => newEntity<"image", ImageData>("image", this.notebookId, sec.id, { ...d, x: d.x + dx, y: d.y + dy }));
     await putEntities([...images, ...strokes]);
     const ids = [...strokes, ...images].map((s) => s.id);

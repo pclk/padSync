@@ -99,7 +99,8 @@ enum StrokeCodec {
 
     // MARK: PencilKit → padSync
 
-    static func data(for stroke: PKStroke, device: String) -> JSONValue {
+    /// `layerId`: the handwriting layer it's on (FT-037); nil or "default" leaves it untagged, as the web does.
+    static func data(for stroke: PKStroke, device: String, layerId: String? = nil) -> JSONValue {
         let highlighter = stroke.ink.inkType == .marker
         // A lasso Bigger or Smaller scales the transform; line widths scale with it.
         let t = stroke.transform
@@ -130,7 +131,7 @@ enum StrokeCodec {
         impliedSizes.sort()
         let size = impliedSizes.isEmpty ? 2.2 : impliedSizes[impliedSizes.count / 2]
         let original = (try? PKDrawing(strokes: [stroke]).dataRepresentation().base64EncodedString()) ?? ""
-        return .object([
+        var out: [String: JSONValue] = [
             "tool": .string(highlighter ? "highlighter" : "pen"),
             "color": .string(stroke.ink.color.hex),
             "size": .double(round2(size)),
@@ -141,7 +142,9 @@ enum StrokeCodec {
             "ink": .string(stroke.ink.inkType.rawValue),
             "pk": .string(original),
             "pkAt": .array(Array(pts.prefix(2))),
-        ])
+        ]
+        if let layerId, layerId != InkLayers.defaultLayer { out["layerId"] = .string(layerId) }
+        return .object(out)
     }
 
     private static func round2(_ v: CGFloat) -> Double { (Double(v) * 100).rounded() / 100 }

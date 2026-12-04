@@ -25,6 +25,12 @@ final class EditorContext {
     var onSelectionResize: (SectionView, BoxHandle, CGPoint, UIGestureRecognizer.State) -> Void = { _, _, _, _ in }
     /// The picture whose crop frame is open: its frame stands in for the selection box.
     var cropping: String?
+    /// Handwriting layers (FT-037): which one the canvas writes on, which are hidden or faint.
+    /// Sections put only the active layer's ink on their canvas, so PencilKit's eraser and lasso
+    /// reach nothing else; the notebook sets it (NotebookViewController.setLayerView).
+    var layers = InkLayers.View()
+    /// Whether the notebook has more than one layer (with one, nothing is filtered).
+    var layered = false
 
     /// Every write the editor makes (ink, text boxes) goes through here; tests make it fail.
     var save: ([Entity]) throws -> [Entity]
@@ -84,6 +90,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var editor: TextBoxEditor?
     private let textTap = UITapGestureRecognizer()
     let canvas = QuietCanvasView()
+    /// Other handwriting layers shown under the canvas (FT-037): as written, and faint for comparison.
+    /// Drawn, never edited: they aren't on the canvas, so PencilKit can't erase or lasso them.
+    let visibleInk = UIImageView(), faintInk = UIImageView()
+    private var underStrokes: [Entity] = []
+    /// Every live stroke's clock on this page, all layers (the canvas holds only the active one's).
+    private var seenStrokes: [String: String] = [:]
     /// The stroke being drawn, sent live to other devices (LiveInk).
     private let liveWatcher = LiveInkWatcher(target: nil, action: nil)
     let selectionView = SelectionBoxView()
@@ -202,6 +214,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         liveWatcher.ink = LiveInk(context: context, sectionId: section.id)
         liveWatcher.onPencil = { [weak self] points in self?.eraserMoved(points) }
         canvas.addGestureRecognizer(liveWatcher)
+        for v in [faintInk, visibleInk] {
+            v.isUserInteractionEnabled = false
+            v.contentMode = .topLeft
+            v.isHidden = true
+            addSubview(v)
+        }
         addSubview(canvas)
         selectionView.isHidden = true
         selectionView.onDrag = { [weak self] d, state in
@@ -352,7 +370,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     private func relayout() {
-        let inkBottom = entities.values.map { StrokeCodec.bottom($0.data) }.max() ?? 0
+        let inkBottom = (entities.values.map { StrokeCodec.bottom($0.data) } + underStrokes.map { StrokeCodec.bottom($0.data) }).max() ?? 0
         let textBottom = textboxes.map { ($0.data["y"]?.double ?? 0) + 120 }.max() ?? 0
         let imageBottom = images.map { Self.frame(ofImage: $0).maxY + 200 }.max() ?? 0
         // Sections grow as you write near the bottom, so there's always room below the ink (SectionView.tsx).
@@ -463,7 +481,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                     self.imagesLoaded = true
                     // Nothing new: on the first look at a page without ink that means there's nothing
                     // to load, so it counts as loaded (an Ask AI snapshot needn't wait it out).
-                    if strokes == self.known {
+                    if strokes == self.seenStrokes {
                         self.strokesLoaded = true
                         continue
                     }
@@ -493,9 +511,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             return
         }
         let id = section.id
-        let rows = try await context.database.writer.read { db in
+        let all = try await context.database.writer.read { db in
             try Entity.filter(sql: "parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [id]).fetchAll(db)
         }
+        seenStrokes = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0.hlc) })
+        // Only the active layer's ink goes on the canvas; the rest is drawn underneath, if shown.
+        let rows = context.layered ? all.filter { InkLayers.layer(of: $0.data) == context.layers.activeLayerId } : all
+        underStrokes = context.layered ? all.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: context.layers) != .active } : []
         // Highlighter first so pen ink stays on top, then by start time (paintStrokes).
         let ordered = rows.sorted { a, b in
             let ah = a.data["tool"]?.string == "highlighter", bh = b.data["tool"]?.string == "highlighter"
@@ -547,6 +569,31 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         pendingRemote = false
         strokesLoaded = true
         relayout()
+        drawUnderLayers()
+    }
+
+    /// The stroke's data as the canvas has it, on the layer being written (every canvas stroke is on it).
+    private func inkData(_ stroke: PKStroke) -> JSONValue {
+        StrokeCodec.data(for: stroke, device: context.database.device, layerId: context.layered ? context.layers.activeLayerId : nil)
+    }
+
+    /// Paints the shown, non-active layers into the views under the canvas.
+    private func drawUnderLayers() {
+        let size = CGSize(width: Self.pageWidth, height: height)
+        let scale = window?.screen.scale ?? 2
+        for (view, role) in [(visibleInk, InkLayers.Role.visible), (faintInk, .overlay)] {
+            let strokes = underStrokes.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: context.layers) == role }
+                .compactMap { StrokeCodec.stroke(id: $0.id, data: $0.data) }
+            view.isHidden = strokes.isEmpty
+            view.image = strokes.isEmpty ? nil : PKDrawing(strokes: strokes).image(from: CGRect(origin: .zero, size: size), scale: scale)
+            view.frame = CGRect(origin: .zero, size: size)
+        }
+        faintInk.alpha = context.layers.overlayOpacity
+    }
+
+    /// The notebook's layer view changed: the canvas takes the new active layer's ink.
+    func layersChanged() {
+        Task { try? await reload() }
     }
 
     private func track(_ stroke: PKStroke, id: String) {
@@ -606,13 +653,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 if entities[id] == nil, var back = nextErased[key], back.id == id {
                     nextErased[key] = nil
                     back.deleted = false
-                    back.data = StrokeCodec.data(for: stroke, device: device)
+                    back.data = inkData(stroke)
                     writes.append(back)
                     edited = true
                 }
                 // Moved with the lasso (or recoloured): same path, new transform or ink.
                 if nextTransforms[id] != stroke.transform || nextColors[id] != stroke.ink.color.hex, var e = entities[id] {
-                    e.data = StrokeCodec.data(for: stroke, device: device)
+                    e.data = inkData(stroke)
                     writes.append(e)
                     edited = true
                 }
@@ -621,7 +668,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             } else if var restored = nextErased.removeValue(forKey: key) {
                 // Undo of an erase: the same entity comes back.
                 restored.deleted = false
-                restored.data = StrokeCodec.data(for: stroke, device: device)
+                restored.data = inkData(stroke)
                 writes.append(restored)
                 edited = true
                 nextKeys[key, default: []].append(restored.id)
@@ -636,7 +683,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 }
                 nextPending[key, default: []].append(id)
                 let e = Entity(id: id, kind: .stroke, notebookId: context.notebookId, parentId: section.id,
-                               data: StrokeCodec.data(for: stroke, device: device), hlc: "", deleted: false, dirty: true)
+                               data: inkData(stroke), hlc: "", deleted: false, dirty: true)
                 writes.append(e)
                 drawn = drawn ?? e.id
                 nextKeys[key, default: []].append(e.id)
@@ -813,7 +860,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let key = StrokeCodec.key(stroke)
             guard var back = provisionalErased[key], entities[back.id] == nil else { continue }
             back.deleted = false
-            back.data = StrokeCodec.data(for: stroke, device: device)
+            back.data = inkData(stroke)
             writes.append(back)
             restoredKeys.append(key)
         }
@@ -901,12 +948,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 guard let was = beforeById[id], let row = entities[id],
                       was.transform != stroke.transform || was.ink.color.hex != stroke.ink.color.hex || was.ink.inkType != stroke.ink.inkType else { continue }
                 var next = row
-                next.data = StrokeCodec.data(for: stroke, device: device)
+                next.data = inkData(stroke)
                 old.append(row)
                 new.append((next, key))
             } else {
                 let row = Entity(id: newId(), kind: .stroke, notebookId: context.notebookId, parentId: section.id,
-                                 data: StrokeCodec.data(for: stroke, device: device), hlc: "", deleted: false, dirty: true)
+                                 data: inkData(stroke), hlc: "", deleted: false, dirty: true)
                 var gone = row
                 gone.deleted = true
                 old.append(gone)

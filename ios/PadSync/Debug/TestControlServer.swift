@@ -166,7 +166,14 @@ final class TestControlServer {
                 "points": stroke.path.count,
             ]
         }
-        return ["mounted": true, "strokes": strokes]
+        // Handwriting layers drawn under the canvas (FT-037): shown or not, and how faint.
+        let under: [String: Any] = [
+            "visible": !v.visibleInk.isHidden,
+            "faint": !v.faintInk.isHidden,
+            "faintAlpha": Double(v.faintInk.alpha),
+            "activeLayerId": vc.context.layers.activeLayerId,
+        ]
+        return ["mounted": true, "strokes": strokes, "layers": under]
     }
 
     /// FT-008: the share inbox, the widget's recent notebooks, where the app is, and its reminders.
@@ -290,6 +297,33 @@ final class TestControlServer {
             return ["provisionallyErased": provisional]
         case "lassoMove":
             return try lassoMove(body)
+        case "addLayer":
+            // FT-037: as the page menu's New attempt / Corrections.
+            guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
+            vc.addLayer(kind: body["kind"] as? String ?? "attempt")
+            let nb = try await model.database.writer.read { try Entity.fetchOne($0, key: vc.context.notebookId) }
+            return ["activeLayerId": vc.context.layers.activeLayerId, "layers": nb?.data["layers"]?.any ?? []]
+        case "setLayerView":
+            guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
+            vc.setLayerView(InkLayers.View(activeLayerId: body["activeLayerId"] as? String ?? InkLayers.defaultLayer,
+                                           hiddenLayerIds: body["hiddenLayerIds"] as? [String] ?? [],
+                                           overlayLayerIds: body["overlayLayerIds"] as? [String] ?? [],
+                                           overlayOpacity: body["overlayOpacity"] as? Double ?? InkLayers.defaultOpacity))
+            try await Task.sleep(for: .milliseconds(300))
+            return ["activeLayerId": vc.context.layers.activeLayerId]
+        case "restoreFromHistory":
+            // FT-014: as Page history's Restore selected: `id` brought back as it was just before it was
+            // last deleted or changed, from this iPad's history and the room's.
+            guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String, let id = body["id"] as? String else { throw Failure("sectionId / id") }
+            let local = try model.database.localHistory(notebookId: vc.context.notebookId, sectionId: sid)
+            let remote = await RemoteHistory.fetch(notebookId: vc.context.notebookId, sectionId: sid) ?? []
+            let history = PageHistory(sectionId: sid, versions: local + remote)
+            let mine = history.versions.filter { $0.id == id }
+            guard let last = mine.last, let then = mine.dropLast().last(where: { !$0.deleted }) else { throw Failure("no earlier version of \(id)") }
+            let at = then.wall < last.wall ? then.wall : last.wall - 1
+            guard let item = history.restorable(at: at).first(where: { $0.id == id }) else { throw Failure("\(id) is the same now as then") }
+            let n = vc.restoreHistory([item.version])
+            return ["restored": n, "remoteVersions": remote.count]
         case "undo":
             guard let vc = NotebookViewController.current else { throw Failure("no notebook open") }
             let could = vc.view.window?.undoManager?.canUndo ?? false

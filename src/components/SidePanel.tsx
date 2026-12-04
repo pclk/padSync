@@ -33,6 +33,8 @@ import { PROMPT_EVENT } from "@/lib/prompts";
 import { CHAT_PING_EVENT, type ChatPingDetail } from "@/lib/chat-handoff";
 import { exportCheck, sectionsPdf } from "./PrintNotebook";
 import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
+import { PageHistory } from "./PageHistory";
+import type { UndoStack } from "@/ink/undo";
 import type { ConversionReport } from "@/lib/fidelity";
 
 interface Props {
@@ -60,6 +62,8 @@ interface Props {
   reading?: ReadingData | null;
   /** Sections folded away on screen (Questions only): exported all the same, and the preview says so. */
   hiddenSections?: ReadonlySet<string>;
+  /** The editor's undo, so a restore from page history can be undone. */
+  undo?: UndoStack;
 }
 
 function fmt(ms: number) {
@@ -151,6 +155,7 @@ export function SidePanel(p: Props) {
 
   const [exporting, setExporting] = useState<string | null>(null);
   const [checked, setChecked] = useState<ConversionReport | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const fileName = `${(p.notebookTitle || "notebook").replace(/[\\/:*?"<>|]/g, "_")}.pdf`;
   // Before rendering anything: what the PDF would lose or differ in from the screen (FT-016). Shown
   // when something is flagged, or when asked for; a clean export goes straight on.
@@ -261,6 +266,11 @@ export function SidePanel(p: Props) {
               Check first
             </button>
           </div>
+          <button className="btn btn-secondary w-full" onClick={() => setHistoryOpen(true)} data-open-history>
+            <Icon name="clock" />
+            Page history
+          </button>
+          {historyOpen && <PageHistory notebookId={p.notebookId} section={current} undo={p.undo} onClose={() => setHistoryOpen(false)} />}
           {checked && (
             <FidelityPreviewDialog
               report={checked}

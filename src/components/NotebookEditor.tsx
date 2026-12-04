@@ -9,6 +9,9 @@ import { watchLiveInk } from "@/lib/live-ink";
 import { LiveViewSender, watchLiveView } from "@/lib/live-view";
 import { syncConfigNow } from "@/lib/sync";
 import { InkController, type Selection, type ToolState } from "@/ink/controller";
+import { getLayerView, normalizeView, notebookLayers, setLayerView } from "@/lib/layers";
+import { LayerContext } from "./LayerContext";
+import { LayerControl } from "./LayerControl";
 import { strokeBox, unionBox, type Box } from "@/ink/geometry";
 import type { ContextTarget } from "./chat/ContextPicker";
 import { legacyOverrides } from "@/ink/pen-feel";
@@ -107,6 +110,12 @@ function Editor({ notebookId, navigate, undoMove }: {
   const kind = deviceKind();
   const isIpad = kind === "ipad";
   const notebook = useLiveQuery(() => db.entities.get(notebookId), [notebookId]) as NotebookEntity | undefined;
+  // Handwriting layers (FT-037): the notebook's (synced) and this device's view of them.
+  const layerDefs = notebook?.data.layers;
+  const inkLayers = useMemo(() => notebookLayers({ layers: layerDefs }), [layerDefs]);
+  const storedLayerView = useLiveQuery(() => getLayerView(notebookId), [notebookId]);
+  const layerView = useMemo(() => normalizeView(storedLayerView, inkLayers), [storedLayerView, inkLayers]);
+  const layerState = useMemo(() => ({ view: layerView, layered: inkLayers.length > 1 }), [layerView, inkLayers]);
   // Any section write re-runs the query with fresh objects; keeping the old object for sections
   // whose hlc did not change lets every other SectionView skip re-rendering.
   const [sectionCache] = useState(() => new Map<string, SectionEntity>());
@@ -203,6 +212,8 @@ function Editor({ notebookId, navigate, undoMove }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [notebookId],
   );
+  // Ink goes on the active layer; a selection made on another layer is let go.
+  useEffect(() => controller.setActiveLayer(layerView.activeLayerId), [controller, layerView.activeLayerId]);
   // Other devices' strokes as they are drawn (src/lib/live-ink.ts).
   useEffect(() => watchLiveInk(controller), [controller]);
   // Harness hook (scripts/two-device/native-harness.mjs), on only when this browser's
@@ -1358,6 +1369,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         onTogglePanel={togglePanel}
         questionsOnly={questionsOnly}
         onToggleQuestions={packMap.size ? () => setQuestionsOnly(!questionsOnly) : undefined}
+        layers={(compact) => <LayerControl notebookId={notebookId} layers={inkLayers} view={layerView} onView={(v) => void setLayerView(notebookId, v)} compact={compact} />}
         variant={variant}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
@@ -1372,6 +1384,7 @@ function Editor({ notebookId, navigate, undoMove }: {
 
       {/* Not one transform over the whole notebook: on the iPad a scaled layer that tall (300k px for
           150 sections) loses tiles, which show as black blocks, and runs Safari out of memory. */}
+      <LayerContext.Provider value={layerState}>
       <div ref={pinchRef} style={{ marginLeft: column.left, marginBottom: `max(${vpad.bottomShare * 100}vh, ${vpad.bottomMin}px)`, width: PAGE_WIDTH * zoom, ...(perSection ? {} : { height: pageH * zoom }) }}>
       <div ref={wrapRef} className="page-wrap flex flex-col" style={perSection ? { width: PAGE_WIDTH * zoom, gap: 24 * zoom } : { width: PAGE_WIDTH, gap: 24, transform: `scale(${zoom})`, transformOrigin: "0 0" }}>
         {(items ?? sections.map((section, index): ColumnItem => ({ type: "section", section, index }))).map((it) => it.type !== "section" ? (
@@ -1422,6 +1435,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         </button>
       </div>
       </div>
+      </LayerContext.Provider>
 
       <canvas ref={liveRef} className="pointer-events-none fixed left-0 top-0 z-30" />
       {pasting && (
@@ -1477,6 +1491,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           width={panelWidth}
           notebookTitle={notebook.data.title}
           hiddenSections={hiddenSections}
+          undo={controller.undo}
           reading={notebook.data.reading}
           selection={selection}
           sections={sections}

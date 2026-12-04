@@ -41,7 +41,7 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
   constructor(private deps: RoomDeps<S>) {
     // A woken room that is up to date reads one row here; nothing else runs at startup.
     ensureRoomSchema(deps.sql, deps.transaction, undefined, deps.now());
-    this.store = new SyncStore(deps.sql, deps.transaction);
+    this.store = new SyncStore(deps.sql, deps.transaction, { now: deps.now });
     this.api = {
       sql: deps.sql, transaction: deps.transaction, env: deps.env, now: deps.now,
       sendDevices: f => deps.send(DEVICE, JSON.stringify(f)),

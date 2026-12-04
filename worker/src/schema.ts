@@ -1,6 +1,6 @@
 import { AREAS } from "./api/areas";
 import type { RoomContext } from "./api/types";
-import { ROOM_META_SCHEMA, SYNC_SCHEMA, type Sql } from "./core";
+import { REVISIONS_SCHEMA, ROOM_META_SCHEMA, SYNC_SCHEMA, type Sql } from "./core";
 
 // The room's SQLite schema, by version. A room records the versions it has applied in
 // schema_migrations, so waking an up-to-date room is one read, and a change to a table that live
@@ -95,6 +95,14 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec(`create trigger if not exists jobs_search_delete after delete on jobs for each row begin
         delete from chat_search where rowid = old.rowid;
       end`);
+    },
+  },  {
+    // Page history (FT-014): the version of a row each write replaced, pruned by
+    // worker/src/api/history.ts's housekeeping (50 per row, 30 days).
+    version: 6,
+    name: "entity revisions",
+    up(sql) {
+      for (const s of REVISIONS_SCHEMA) sql.exec(s);
     },
   },
 ];

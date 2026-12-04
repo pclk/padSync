@@ -114,6 +114,24 @@ final class AppDatabase: Sendable {
         m.registerMigration("v5") { db in
             try db.create(index: "entity_parent_kind_hlc", on: "entity", columns: ["parentId", "kind", "hlc"])
         }
+        // Page history (Store/History.swift, FT-014): the version of a row each local rewrite
+        // replaced (db.revisions in src/lib/db.ts). Never synced; the room keeps its own.
+        m.registerMigration("v6") { db in
+            try db.create(table: "revision") { t in
+                t.column("entityId", .text).notNull()
+                t.column("hlc", .text).notNull()
+                t.column("kind", .text).notNull()
+                t.column("notebookId", .text).notNull()
+                t.column("parentId", .text).notNull()
+                t.column("data", .blob).notNull()
+                t.column("deleted", .boolean).notNull()
+                t.column("savedAt", .double).notNull()
+                t.primaryKey(["entityId", "hlc"])
+            }
+            try db.create(index: "revision_entity_saved", on: "revision", columns: ["entityId", "savedAt"])
+            try db.create(index: "revision_parent", on: "revision", columns: ["parentId"])
+            try db.create(index: "revision_saved", on: "revision", columns: ["savedAt"])
+        }
         return m
     }
 
@@ -143,7 +161,10 @@ final class AppDatabase: Sendable {
         }
         #endif
         return try writer.write { db in
-            try entities.map { e in
+            let now = Date().timeIntervalSince1970 * 1000
+            return try entities.map { e in
+                // A rewrite of ink, a note, a picture or a page keeps the version it replaces.
+                if Self.historyKinds.contains(e.kind) { try Self.keepRevision(db, id: e.id, now: now) }
                 var e = e
                 e.hlc = hlc.now()
                 e.dirty = true

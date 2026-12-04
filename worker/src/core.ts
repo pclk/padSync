@@ -132,6 +132,20 @@ export const SYNC_SCHEMA = [
   `create table if not exists meta (key text primary key, value integer not null)`,
 ];
 
+/**
+ * Earlier versions of rows (FT-014's page history): when a write replaces a row, the row it replaced.
+ * worker/src/schema.ts v6 creates it; worker/src/api/history.ts reads and prunes it.
+ */
+export const REVISIONS_SCHEMA = [
+  `create table if not exists entity_revisions (entity_id text not null, hlc text not null, kind text not null,
+     notebook_id text not null, parent_id text not null, data text not null, deleted integer not null,
+     saved_at integer not null, primary key (entity_id, hlc))`,
+  `create index if not exists entity_revisions_parent on entity_revisions (parent_id, saved_at)`,
+  `create index if not exists entity_revisions_saved on entity_revisions (saved_at)`,
+];
+/** Edits to one row closer together than this keep one earlier version (a note typed key by key). */
+export const REVISION_COALESCE_MS = 5_000;
+
 /** Text facts about the room (its generation); worker/src/schema.ts v2 creates it. */
 export const ROOM_META_SCHEMA = `create table if not exists room_meta (key text primary key, value text not null)`;
 
@@ -190,8 +204,21 @@ const toWire = (r: Row): WireEntity => ({
 });
 
 export class SyncStore {
-  /** The tables must exist: ensureRoomSchema (worker/src/schema.ts) creates them. */
-  constructor(private sql: Sql, private transaction: <T>(fn: () => T) => T) {}
+  /** The tables must exist: ensureRoomSchema (worker/src/schema.ts) creates them. With `revisions`
+   *  (the room), each row a write replaces is kept in entity_revisions, stamped by `now`. */
+  constructor(private sql: Sql, private transaction: <T>(fn: () => T) => T, private history?: { now(): number }) {}
+
+  /** Keeps `stored` as an earlier version, unless the row was already kept moments ago (the start of a burst stays). */
+  private keepRevision(stored: Row) {
+    const now = this.history!.now();
+    const recent = this.sql.exec<{ n: number }>("select 1 as n from entity_revisions where entity_id = ? and saved_at > ? limit 1", stored.id, now - REVISION_COALESCE_MS).toArray().length;
+    if (recent) return;
+    this.sql.exec(
+      `insert into entity_revisions (entity_id, hlc, kind, notebook_id, parent_id, data, deleted, saved_at) values (?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict (entity_id, hlc) do nothing`,
+      stored.id, stored.hlc, stored.kind, stored.notebook_id, stored.parent_id, stored.data, stored.deleted ? 1 : 0, now,
+    );
+  }
 
   /** The newest seq handed out. */
   head(): number {
@@ -284,6 +311,7 @@ export class SyncStore {
           if (stored.hlc !== c.hlc || !sameContent(stored, c, json)) lostIds.push(c.id);
           continue;
         }
+        if (stored && this.history && !sameContent(stored, c, json)) this.keepRevision(stored);
         this.upsert(c, ++seq, json);
         accepted.push(c);
       }

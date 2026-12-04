@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ToolKind, ToolState } from "@/ink/controller";
 import { SyncBadge } from "./SyncBadge";
 import { Icon, type IconName } from "./Icons";
@@ -55,6 +55,8 @@ interface Props {
   /** Annotation packs only: show just the question pages (see lib/pack.ts). */
   questionsOnly?: boolean;
   onToggleQuestions?: () => void;
+  /** The handwriting layer switcher (FT-037). */
+  layers?: (compact: boolean) => ReactNode;
   /** "rail" floats over the page (iPad); "sidebar" docks at the left edge (Mac). */
   variant?: ToolbarVariant;
   sidebarOpen?: boolean;
@@ -133,6 +135,7 @@ export function Toolbar(p: Props) {
     onTogglePanel: p.onTogglePanel,
     questionsOnly: p.questionsOnly,
     onToggleQuestions: p.onToggleQuestions,
+    layers: p.layers,
   };
   return (
     <>
@@ -583,6 +586,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
             {LAYOUT_SHORT[nav.layout.mode]}
           </button>
         ))}
+        {nav.layers?.(!open)}
         {nav.onToggleQuestions && (
           <button className={`btn btn-ghost ${open ? "justify-start px-2.5" : "h-10 w-10 px-0"}`} aria-pressed={nav.questionsOnly} onClick={nav.onToggleQuestions} title="Show only question pages; the rest fold into bars">
             <Icon name="list" className="text-lg" />{open && <span>Questions only</span>}
@@ -602,6 +606,8 @@ interface NavControls {
   onTogglePanel: () => void;
   questionsOnly?: boolean;
   onToggleQuestions?: () => void;
+  /** The handwriting layer switcher (LayerControl), given compact or not. */
+  layers?: (compact: boolean) => ReactNode;
 }
 
 /** The iPad web app's way back, sync and side panel: a small pill floating in the top corner. */
@@ -615,6 +621,7 @@ function FloatingNav(nav: NavControls) {
         {Math.round(nav.zoom * 100)}%
       </button>
       <SyncBadge align="start" />
+      {nav.layers?.(true)}
       {nav.onToggleQuestions && (
         <button className="icon-btn h-10 w-10 text-lg" aria-pressed={nav.questionsOnly} onClick={nav.onToggleQuestions} title="Show only question pages; the rest fold into bars" aria-label="Questions only">
           <Icon name="list" />

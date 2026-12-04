@@ -7,10 +7,23 @@ export interface Meta {
   value: unknown;
 }
 
+/** An earlier version of a row, kept when a local write replaced it (src/lib/history.ts, FT-014). */
+export interface Revision {
+  entityId: string;
+  kind: Entity["kind"];
+  notebookId: string;
+  parentId: string;
+  data: unknown;
+  hlc: string;
+  deleted: 0 | 1;
+  savedAt: number;
+}
+
 class PadDB extends Dexie {
   entities!: Table<Entity, string>;
   events!: Table<PadEvent, string>;
   meta!: Table<Meta, string>;
+  revisions!: Table<Revision, [string, string]>;
 
   constructor() {
     // Guest mode (guest.ts) keeps its notebooks apart, so they can never sync into an account.
@@ -41,6 +54,10 @@ class PadDB extends Dexie {
     // states and presence without walking past them.
     this.version(5).stores({
       entities: "id, kind, dirty, [notebookId+kind], [parentId+kind], [parentId+kind+deleted], [notebookId+hlc], [kind+deleted+notebookId], [notebookId+kind+hlc]",
+    });
+    // Page history (src/lib/history.ts): the versions local writes replaced, by row, by page, by age.
+    this.version(6).stores({
+      revisions: "[entityId+hlc], [entityId+savedAt], parentId, savedAt",
     });
   }
 }

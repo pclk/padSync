@@ -27,10 +27,21 @@ export interface Entity<K extends EntityKind = EntityKind, D = unknown> {
   dirty: 0 | 1;
 }
 
+/** A handwriting layer (FT-037): one attempt, or corrections, on the same pages. Strokes name theirs
+ *  in `StrokeData.layerId`; without one they're on DEFAULT_LAYER (src/lib/layers.ts). */
+export interface InkLayer {
+  id: string;
+  name: string;
+  kind?: "attempt" | "correction" | "notes";
+  createdAt: number;
+}
+
 export interface NotebookData {
   title: string;
   description?: string;
   createdAt: number;
+  /** Handwriting layers beyond the first (src/lib/layers.ts); missing: just the one. */
+  layers?: InkLayer[];
   /** Set on notebooks made by AI import: the payload's hash, to warn before importing it twice. */
   source?: { importHash: string; importedAt: number; jobId?: string };
   /** The library folder it sits in; missing (or a folder that no longer exists) means the top level. */
@@ -165,6 +176,8 @@ export interface StrokeData {
   /** "pen" | "mouse" — the input that produced the stroke. */
   input: string;
   device: string;
+  /** The handwriting layer it's on (FT-037); missing: the first, "default". */
+  layerId?: string;
   /** Quick pen feel (0–1) kept by strokes drawn before `pen` existed (see strokePen). */
   smoothing?: number;
   sensitivity?: number;

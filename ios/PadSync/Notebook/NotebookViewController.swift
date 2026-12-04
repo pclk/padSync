@@ -24,6 +24,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var observation: Task<Void, Never>?
     /// Dialogue mode (src/lib/dialogue.ts): its synced rows, whether it's on, the listening device's phase.
     private var dialogueObservation: Task<Void, Never>?
+    /// The notebook's handwriting layers (FT-037), as synced on its row.
+    private var layerObservation: Task<Void, Never>?
+    fileprivate var inkLayers: [InkLayers.Layer] = InkLayers.layers(notebook: nil)
     private var dialogue: (on: Bool, phase: String) = (false, "off")
     private var dialogueRows: [Entity] = []
     /// The last status the device running the dialogue sent as a room frame (it beats its row here).
@@ -175,6 +178,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         subtitles.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(subtitles)
         observeDialogue()
+        observeLayers()
     }
 
     /// The iPhone's reader: the controls and every editing gesture are off, so fingers only scroll
@@ -247,6 +251,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         observation?.cancel()
         readTimer?.cancel()
         dialogueObservation?.cancel()
+        layerObservation?.cancel()
         context.sync.socket?.onDialogue = { _ in }
         views.values.forEach { $0.teardown() }
         context.sync.isInking = { false }
@@ -1647,7 +1652,7 @@ extension NotebookViewController {
             guard let id, let row = v.storedStroke(id) else { continue }
             var next = row
             next.parentId = target.section.id
-            next.data = StrokeCodec.data(for: st, device: device)
+            next.data = StrokeCodec.data(for: st, device: device, layerId: InkLayers.layer(of: row.data))
             before.append(row)
             after.append((next, StrokeCodec.key(st)))
         }
@@ -2171,6 +2176,41 @@ extension NotebookViewController {
         present(host, animated: true)
     }
 
+    // MARK: Page history
+
+    /// The current page's history (FT-014): restore chosen items, with an undo step.
+    func showPageHistory() {
+        overlay.closePanel()
+        overlay.closeFans()
+        guard presentedViewController == nil, let sectionId = current?.id else { return }
+        let sheet = PageHistorySheet(
+            notebookId: context.notebookId, sectionId: sectionId, database: context.database,
+            onRestore: { [weak self] versions in self?.restoreHistory(versions) ?? 0 },
+            onDone: { [weak self] in self?.dismiss(animated: true) })
+        let host = UIHostingController(rootView: sheet)
+        host.overrideUserInterfaceStyle = .light
+        host.modalPresentationStyle = .formSheet
+        present(host, animated: true)
+    }
+
+    /// Writes the versions back (Store/History.swift) and registers undo on the window's undo manager.
+    @discardableResult
+    func restoreHistory(_ versions: [HistoryVersion]) -> Int {
+        guard !context.readOnly, let (restored, before) = try? context.database.restore(versions) else { return 0 }
+        context.sync.requestEditSync(reason: "restore")
+        let ids = restored.map(\.id)
+        let undoManager = view.window?.undoManager
+        undoManager?.registerUndo(withTarget: self) { vc in
+            MainActor.assumeIsolated {
+                try? vc.context.database.unrestore(before: before, restoredIds: ids)
+                vc.context.sync.requestEditSync(reason: "restore")
+                vc.view.window?.undoManager?.registerUndo(withTarget: vc) { vc in MainActor.assumeIsolated { vc.restoreHistory(versions) } }
+            }
+        }
+        undoManager?.setActionName("Restore")
+        return restored.count
+    }
+
     /// Puts a section's top at the top of the screen, at the zoom you had.
     func jump(toSection id: String) {
         guard let i = sections.firstIndex(where: { $0.id == id }), tops.indices.contains(i) else { return }
@@ -2193,6 +2233,8 @@ extension NotebookViewController {
             self?.overlay.closePanel()
             self?.setPasting(true)
         }
+        let history = UIAction(title: "Page history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showPageHistory() }
+        let layers = layersMenu()
         let delete = UIAction(title: "Delete page…", image: UIImage(systemName: "trash"),
                               attributes: Sections.canDelete(count: count) ? .destructive : [.destructive, .disabled]) { [weak self] _ in
             self?.confirmDelete()
@@ -2202,7 +2244,7 @@ extension NotebookViewController {
             self?.overlay.closePanel()
             self?.pasteImage()
         }
-        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), delete])
+        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, history, delete])
     }
 
     private func confirmDelete() {
@@ -2479,5 +2521,95 @@ final class DialogueSubtitleView: UIView {
         let w = min(maxW, s.width + 40), h = min(maxH, s.height + 20)
         pill.frame = CGRect(x: (bounds.width - w) / 2, y: bounds.height - safeAreaInsets.bottom - 24 - h, width: w, height: h)
         label.frame = pill.bounds.insetBy(dx: 20, dy: 10)
+    }
+}
+
+// MARK: Handwriting layers (src/lib/layers.ts, FT-037)
+
+extension NotebookViewController {
+    /// Follows the notebook row's layers; with this iPad's view, they decide what each canvas holds.
+    fileprivate func observeLayers() {
+        let id = context.notebookId, writer = context.database.writer
+        layerObservation = Task { [weak self] in
+            let values = ValueObservation.tracking { db in
+                try Entity.fetchOne(db, key: id)?.data["layers"]
+            }.removeDuplicates().values(in: writer)
+            do {
+                for try await raw in values {
+                    guard let self else { return }
+                    let layers = InkLayers.layers(notebook: raw.map { .object(["layers": $0]) })
+                    self.inkLayers = layers
+                    let view = (try? self.context.database.layerView(notebookId: id, layers: layers)) ?? InkLayers.View()
+                    self.setLayerView(view, persist: false)
+                }
+            } catch {}
+        }
+    }
+
+    /// Shows the notebook's ink by `view`: each page's canvas holds the active layer's.
+    func setLayerView(_ view: InkLayers.View, persist: Bool = true) {
+        let layered = inkLayers.count > 1
+        let normalized = InkLayers.normalize(view.json, layers: inkLayers)
+        if persist { try? context.database.setLayerView(normalized, notebookId: context.notebookId) }
+        guard normalized != context.layers || layered != context.layered else { return }
+        // A selection on the old layer is let go.
+        if normalized.activeLayerId != context.layers.activeLayerId { clearSelection() }
+        context.layers = normalized
+        context.layered = layered
+        views.values.forEach { $0.layersChanged() }
+    }
+
+    fileprivate func layersMenu() -> UIMenu {
+        let v = context.layers
+        let rows: [UIMenuElement] = inkLayers.map { layer in
+            let role = InkLayers.role(layer.id, in: v)
+            var children: [UIMenuElement] = [
+                UIAction(title: "Write on this", image: UIImage(systemName: "pencil"), state: role == .active ? .on : .off) { [weak self] _ in
+                    var next = v
+                    next.activeLayerId = layer.id
+                    next.hiddenLayerIds.removeAll { $0 == layer.id }
+                    next.overlayLayerIds.removeAll { $0 == layer.id }
+                    self?.setLayerView(next)
+                },
+            ]
+            if role != .active {
+                children.append(UIAction(title: role == .hidden ? "Show" : "Hide", image: UIImage(systemName: role == .hidden ? "eye" : "eye.slash")) { [weak self] _ in
+                    var next = v
+                    next.overlayLayerIds.removeAll { $0 == layer.id }
+                    if role == .hidden { next.hiddenLayerIds.removeAll { $0 == layer.id } } else { next.hiddenLayerIds.append(layer.id) }
+                    self?.setLayerView(next)
+                })
+                children.append(UIAction(title: "Faint, to compare", image: UIImage(systemName: "circle.lefthalf.filled"), state: role == .overlay ? .on : .off) { [weak self] _ in
+                    var next = v
+                    next.hiddenLayerIds.removeAll { $0 == layer.id }
+                    if role == .overlay { next.overlayLayerIds.removeAll { $0 == layer.id } } else { next.overlayLayerIds.append(layer.id) }
+                    self?.setLayerView(next)
+                })
+            }
+            if layer.id != InkLayers.defaultLayer {
+                children.append(UIAction(title: "Delete layer", image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
+                    guard let self else { return }
+                    _ = try? self.context.database.deleteLayer(notebookId: self.context.notebookId, layerId: layer.id)
+                    self.context.sync.requestEditSync(reason: "layer")
+                })
+            }
+            return UIMenu(title: layer.name + (role == .active ? " ✎" : role == .hidden ? " (hidden)" : role == .overlay ? " (faint)" : ""), children: children)
+        }
+        let add: [UIMenuElement] = [
+            UIAction(title: "New attempt", image: UIImage(systemName: "plus")) { [weak self] _ in self?.addLayer(kind: "attempt") },
+            UIAction(title: "Corrections", image: UIImage(systemName: "checkmark.circle")) { [weak self] _ in self?.addLayer(kind: "correction") },
+        ]
+        return UIMenu(title: "Handwriting layers", image: UIImage(systemName: "square.3.layers.3d"), children: rows + [UIMenu(options: .displayInline, children: add)])
+    }
+
+    /// A new attempt starts fresh (the others hidden); corrections go over what's there.
+    func addLayer(kind: String) {
+        guard !context.readOnly, let made = try? context.database.addLayer(notebookId: context.notebookId, kind: kind) else { return }
+        context.sync.requestEditSync(reason: "layer")
+        inkLayers.append(made)
+        var next = context.layers
+        next.activeLayerId = made.id
+        if kind == "attempt" { next.hiddenLayerIds = inkLayers.map(\.id).filter { $0 != made.id }; next.overlayLayerIds = [] }
+        setLayerView(next)
     }
 }

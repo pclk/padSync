@@ -6,6 +6,7 @@ import { studyBlockMarkdown } from "./blocks";
 import { db } from "./db";
 import { htmlText } from "./html-page";
 import { liveChildren } from "./store";
+import { shownStrokes } from "./layers";
 import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxEntity } from "./types";
 
 export interface RenderOmit {
@@ -32,7 +33,9 @@ export function textBoxBottom(sectionEl: HTMLElement): number {
 // Renders a section (content + typed text + ink) to a PNG, cropped to what is actually on it.
 export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement, scale = 2, omit: RenderOmit = {}): Promise<Blob> {
   const { toCanvas } = await import("html-to-image");
-  const strokes = await liveChildren<StrokeEntity>(section.id, "stroke");
+  // As shown on this device: hidden handwriting layers left out, compared ones faint (FT-037).
+  const shown = await shownStrokes(section);
+  const strokes = [...shown.faint, ...shown.solid];
   const texts = omit.notes ? [] : await liveChildren<TextBoxEntity>(section.id, "textbox");
   const content = sectionEl.querySelector<HTMLElement>(".section-content");
   let contentBottom = 0;
@@ -71,7 +74,13 @@ export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement,
     ctx.fillStyle = "#ffffff"; ctx.fillRect(0,0,PAGE_WIDTH,height);
     ctx.globalCompositeOperation = "source-over";
   }
-  paintStrokes(ctx, strokes);
+  if (shown.faint.length) {
+    ctx.save();
+    ctx.globalAlpha = shown.opacity;
+    paintStrokes(ctx, shown.faint);
+    ctx.restore();
+  }
+  paintStrokes(ctx, shown.solid);
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"));
 }
 

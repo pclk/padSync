@@ -3,7 +3,7 @@ import { debugNow, recordSyncPaint, registerDebugProbe } from "@/lib/sync-debug"
 import { renderFlag } from "@/lib/render-flags";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { InkController, Selection, SectionHandle } from "@/ink/controller";
 import { strokeBox, unionBox, type Box } from "@/ink/geometry";
 import { hasCachedPath, paintStrokes, pathCacheSize } from "@/ink/render";
@@ -17,6 +17,8 @@ import type { LassoAction } from "@/lib/lasso-settings";
 import { PdfBackground } from "./PdfBackground";
 import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
 import { CropFrame } from "./CropFrame";
+import { LayerContext } from "./LayerContext";
+import { splitByLayer } from "@/lib/layers";
 import { ResizeHandles } from "./ResizeHandles";
 
 interface Props {
@@ -50,7 +52,13 @@ interface Props {
 
 export const SectionView = memo(function SectionView(p: Props) {
   const { section, controller } = p;
-  const strokes = useLiveQuery(() => liveChildren<StrokeEntity>(section.id, "stroke"), [section.id], [] as StrokeEntity[]);
+  const allStrokes = useLiveQuery(() => liveChildren<StrokeEntity>(section.id, "stroke"), [section.id], [] as StrokeEntity[]);
+  // Handwriting layers (FT-037): only the active layer's ink is handed to the controller (so only it
+  // can be erased, lassoed or moved); other shown layers are drawn under it, overlays faintly.
+  const layers = useContext(LayerContext);
+  const split = useMemo(() => splitByLayer(allStrokes, layers.view, layers.layered), [allStrokes, layers]);
+  const strokes = split.active;
+  const under = useMemo(() => [...split.visible, ...split.overlay], [split]);
   const textboxes = useLiveQuery(() => liveChildren<TextBoxEntity>(section.id, "textbox"), [section.id], [] as TextBoxEntity[]);
   const images = useLiveQuery(() => liveChildren<ImageEntity>(section.id, "image"), [section.id], [] as ImageEntity[]);
   const strokesRef = useRef(strokes);
@@ -73,7 +81,7 @@ export const SectionView = memo(function SectionView(p: Props) {
     return () => ro.disconnect();
   }, []);
 
-  const inkBottom = useMemo(() => unionBox(strokes.map(strokeBox))?.maxY ?? 0, [strokes]);
+  const inkBottom = useMemo(() => unionBox([...strokes, ...under].map(strokeBox))?.maxY ?? 0, [strokes, under]);
   const textBottom = textboxes.reduce((m, t) => Math.max(m, t.data.y + 120), 0);
   const imageBottom = images.reduce((m, t) => Math.max(m, t.data.y + t.data.h), 0);
   // Sections grow as you write near the bottom, so there is always room below your ink.
@@ -97,6 +105,8 @@ export const SectionView = memo(function SectionView(p: Props) {
 
   // Empty transparent ink canvases compete with PDF pages for Safari’s bitmap memory.
   const tiles = useMemo(() => planTiles(height, strokes).filter(tile => tile.strokes.length > 0), [height, strokes]);
+  const visibleTiles = useMemo(() => (split.visible.length ? planTiles(height, split.visible).filter((t) => t.strokes.length > 0) : []), [height, split.visible]);
+  const overlayTiles = useMemo(() => (split.overlay.length ? planTiles(height, split.overlay).filter((t) => t.strokes.length > 0) : []), [height, split.overlay]);
   const margin = section.data.margin;
   const marginPx = margin ? Math.round(PAGE_WIDTH * (margin.width ?? 0.3)) : 0;
 
@@ -149,6 +159,16 @@ export const SectionView = memo(function SectionView(p: Props) {
         />
       ))}
 
+      {overlayTiles.length > 0 && (
+        <div data-ink-layer="overlay" className="pointer-events-none absolute inset-0" style={{ opacity: layers.view.overlayOpacity }}>
+          {overlayTiles.map((t) => <InkTile key={t.top} top={t.top} height={t.h} strokes={t.strokes} zoom={p.zoom} hidden={null} controller={controller} />)}
+        </div>
+      )}
+      {visibleTiles.length > 0 && (
+        <div data-ink-layer="visible" className="pointer-events-none absolute inset-0">
+          {visibleTiles.map((t) => <InkTile key={t.top} top={t.top} height={t.h} strokes={t.strokes} zoom={p.zoom} hidden={null} controller={controller} />)}
+        </div>
+      )}
       {tiles.map((t) => (
         <InkTile key={t.top} top={t.top} height={t.h} strokes={t.strokes} zoom={p.zoom} hidden={p.draggingIds} controller={controller} />
       ))}
