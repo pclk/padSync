@@ -4,6 +4,7 @@ import type { Turn } from "../src/lib/chat-types";
 import { PART_CHARS } from "../src/lib/uploads";
 import { testRoom, type TestRoom } from "./helpers/room";
 import { bridgeToken, call, type Json } from "./helpers/room-api";
+import { MAX_SQL_BINDS, STALE_AFTER_MS, subtasksOf } from "../worker/src/api/jobs";
 
 // Chat threads in the Worker's API: the contract of the Next routes they replace
 // (tests/chat-server-core.test.ts, tests/chat-voice-server.test.ts, tests/chat-api-regression.test.ts).
@@ -538,5 +539,182 @@ describe("sub-agents (docs/harness.md)", () => {
     expect(next.files).toEqual([expect.objectContaining({ path: "subagent-results.md", text: "# Answers\nt1 says yes" })]);
     // Only the device that ran the lead's turn.
     expect((await call(t, "POST", `/api/bridge/jobs/${job.id}/followup`, { results: "x", subtasks: [] }, { bearer: other.token })).status).toBe(409);
+  });
+});
+
+describe("polling revisions (PS-047, PS-048)", () => {
+  const poll = async (id: string, q: string) => (await call(t, "GET", `/api/chat/threads/${id}${q}`)).body as Json;
+  const outRev = (jobId: string) => row<{ r: number }>("select output_rev as r from jobs where id = ?", jobId)[0].r;
+
+  it("sends the whole answer after it was replaced, and deltas only for the same revision", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await claim();
+    await update(a.jobId, { output: "old answer" });
+    const rev0 = outRev(a.jobId);
+    // Appends and resends that extend the text keep the revision.
+    await update(a.jobId, { append: "!" });
+    await update(a.jobId, { output: "old answer! more" });
+    expect(outRev(a.jobId)).toBe(rev0);
+    const [delta] = (await poll(th.id, `?from=1:10:0:${rev0}:0`)).turns;
+    expect([delta.output, delta.outputOffset]).toEqual(["! more", 10]);
+    // Replaced (its realtime frame lost): the device's 10 characters belong to another text.
+    await update(a.jobId, { output: "new answer plus" });
+    expect(outRev(a.jobId)).toBe(rev0 + 1);
+    const [full] = (await poll(th.id, `?from=1:10:0:${rev0}:0`)).turns;
+    expect([full.output, full.outputOffset, full.outputRev]).toEqual(["new answer plus", 0, rev0 + 1]);
+    const have = [{ ...delta, output: "old answer", outputOffset: 0, outputRev: rev0, rev: 1 } as Turn];
+    expect(mergeTurns(have, [full])[0].output).toBe("new answer plus");
+    // A delta of another revision is never spliced on.
+    expect(mergeTurns(have, [{ ...full, output: " plus", outputOffset: 10 }])[0].output).toBe("old answer");
+  });
+
+  it("sends the whole answer of a reclaimed turn's new run", async () => {
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await claim();
+    await update(a.jobId, { output: "abandoned run" });
+    const rev0 = outRev(a.jobId);
+    t.room.sql.exec("update jobs set updated_at = updated_at - ? where id = ?", STALE_AFTER_MS + 5000, a.jobId);
+    const other = await bridgeToken(t, "other");
+    await claim(other);
+    await update(a.jobId, { output: "fresh run longer text" }, other);
+    const [r] = (await poll(th.id, `?from=1:13:0:${rev0}:0`)).turns;
+    expect([r.output, r.outputOffset]).toEqual(["fresh run longer text", 0]);
+  });
+
+  it("orders changes made in the same millisecond, so a poll never misses a finish", async () => {
+    t.setNow(1_800_000_000_000);
+    const th = await newThread();
+    const a = await turnOf(th.id);
+    await claim();
+    await update(a.jobId, { output: "partial" });
+    const first = await poll(th.id, "");
+    expect(first.turns[0].status).toBe("running");
+    // Done in the same millisecond as that poll.
+    await update(a.jobId, { output: "partial and done", status: "done" });
+    const next = await poll(th.id, `?sinceRev=${first.rev}`);
+    expect(next.turns.map((x: Json) => x.status)).toEqual(["done"]);
+    expect(next.turns[0].rev).toBeGreaterThan(first.turns[0].rev);
+    // The client keeps it although the time is the same.
+    const merged = mergeTurns(first.turns, next.turns);
+    expect([merged[0].status, merged[0].output]).toEqual(["done", "partial and done"]);
+    expect(merged[0].updatedAt).toBe(first.turns[0].updatedAt);
+    // Nothing changed since: only unfinished turns would come back.
+    expect((await poll(th.id, `?sinceRev=${next.rev}`)).turns).toEqual([]);
+    expect((await call(t, "GET", `/api/chat/threads/${th.id}?sinceRev=-1`)).status).toBe(400);
+  });
+
+  it("applies a realtime delta with the same time but a later rev, and refuses one of another revision", () => {
+    const base = { jobId: "j", turn: 1, status: "running", output: "ab", outputOffset: 0, thinking: "", updatedAt: "2026-01-01T00:00:00.000Z", rev: 5, outputRev: 0, thinkingRev: 0 } as Turn;
+    const same = { jobId: "j", turn: 1, status: "running" as const, updatedAt: base.updatedAt, output: { offset: 2, text: "c" }, thinking: { offset: 0, text: "" } };
+    expect(applyTurnDelta([base], { ...same, rev: 6, outputRev: 0, thinkingRev: 0 })![0].output).toBe("abc");
+    expect(applyTurnDelta([base], { ...same, rev: 5, outputRev: 0, thinkingRev: 0 })![0].output).toBe("ab");
+    expect(applyTurnDelta([base], { ...same, rev: 7, outputRev: 1, thinkingRev: 0 })).toBeNull();
+  });
+});
+
+describe("long threads (PS-067, PS-098)", () => {
+  /** A thread of n finished turns, inserted directly, with sub-agent cards on some. */
+  async function longThread(n: number, withCards: number[]) {
+    const th = await newThread();
+    t.room.transaction(() => {
+      for (let i = 1; i <= n; i++) {
+        t.room.sql.exec(
+          "insert into jobs (id, kind, notebook_id, agent, question, status, output, created_at, updated_at, thread_id, turn) values (?, 'chat', 'nb', 'claude', ?, 'done', ?, ?, ?, ?, ?)",
+          `j${i}`, `q${i}`, `a${i}`, i, i, th.id, i,
+        );
+        if (withCards.includes(i)) for (const k of [2, 1, 10]) t.room.sql.exec("insert into job_subtasks (job_id, id, data, updated_at) values (?, ?, ?, 1)", `j${i}`, `s${k}`, JSON.stringify({ id: `s${k}`, status: "done" }));
+      }
+      t.room.sql.exec("update chat_threads set next_turn = ? where id = ?", n, th.id);
+    });
+    return th.id as string;
+  }
+
+  it.each([100, 101, 500])("opens a thread of %i turns with its sub-agents, whole and incrementally", async (n) => {
+    const id = await longThread(n, [1, 101, 500].filter((x) => x <= n));
+    // node:sqlite allows far more bound values than the Durable Object's SQLite (100): count them.
+    let most = 0;
+    const exec = t.room.sql.exec.bind(t.room.sql);
+    t.room.sql.exec = ((q: string, ...binds: unknown[]) => ((most = Math.max(most, binds.length)), exec(q, ...(binds as never[])))) as typeof t.room.sql.exec;
+    const res = await call(t, "GET", `/api/chat/threads/${id}`);
+    expect(res.status).toBe(200);
+    const all = res.body.turns as Json[];
+    expect(all.map((x) => x.turn)).toEqual(Array.from({ length: n }, (_, i) => i + 1));
+    expect(all[0].subtasks.map((s: Json) => s.id)).toEqual(["s1", "s2", "s10"]);
+    if (n >= 101) expect(all[100].subtasks.map((s: Json) => s.id)).toEqual(["s1", "s2", "s10"]);
+    // Every turn changed after rev 0: an incremental poll gets all of them too.
+    const inc = (await call(t, "GET", `/api/chat/threads/${id}?sinceRev=0`)).body.turns as Json[];
+    expect(inc.map((x) => x.turn)).toEqual(all.map((x) => x.turn));
+    expect(inc.filter((x) => x.subtasks).length).toBe(all.filter((x) => x.subtasks).length);
+    expect(most).toBeLessThanOrEqual(100);
+  });
+
+  it("looks up sub-agents of any number of jobs within the bind limit", () => {
+    t.room.transaction(() => {
+      for (let i = 0; i < 250; i++) t.room.sql.exec("insert into job_subtasks (job_id, id, data, updated_at) values (?, 's1', ?, 1)", `x${i}`, JSON.stringify({ id: "s1", status: "done" }));
+    });
+    const got = subtasksOf(t.room, Array.from({ length: 250 }, (_, i) => `x${i}`));
+    expect(got.size).toBe(250);
+    expect(MAX_SQL_BINDS).toBeLessThanOrEqual(100);
+  });
+
+  it("answers an incremental poll of a long thread from its indexes", async () => {
+    const id = await longThread(1000, []);
+    const plan = (q: string, ...args: (string | number)[]) => row<{ detail: string }>(`explain query plan ${q}`, ...args).map((r) => r.detail).join("\n");
+    expect(plan("select * from jobs where thread_id = ? and rev > ?", id, 5)).toContain("jobs_thread_rev_idx");
+    expect(plan("select * from jobs where thread_id = ? and status in ('uploading', 'queued', 'running')", id)).toContain("jobs_thread_active_idx");
+    const a = await turnOf(id, { question: "the newest" });
+    const { rev } = (await call(t, "GET", `/api/chat/threads/${id}`)).body;
+    const inc = (await call(t, "GET", `/api/chat/threads/${id}?sinceRev=${rev}`)).body.turns as Json[];
+    expect(inc.map((x) => x.jobId)).toEqual([a.jobId]);
+  });
+});
+
+describe("searching chats (PS-097)", () => {
+  const search = async (q: string, extra = "") => ((await call(t, "GET", `/api/chat/threads?q=${encodeURIComponent(q)}${extra}`)).body.threads as Json[]).map((x) => x.title);
+  async function finished(title: string, question: string, output: string, notebookId = "nb") {
+    const th = await newThread({ title, notebookId });
+    const a = await turnOf(th.id, { question });
+    await update((await claim()).id, { output, status: "done" });
+    return { th, a };
+  }
+
+  it("finds text anywhere in a word, in any ASCII case, in titles, questions and answers, as before", async () => {
+    await finished("Graphs", "What is a subgraph?", "A subgraph keeps some vertices.");
+    await finished("Limits", "epsilon-delta", "Use 100% of the definition_now");
+    await finished("Quotes", 'He said "hi"', "fine");
+    await finished("Other notebook", "subgraph again", "yes", "nb2");
+    expect(await search("sub")).toEqual(["Other notebook", "Graphs"]);
+    expect(await search("SUBGRAPH")).toEqual(["Other notebook", "Graphs"]);
+    expect(await search("ert")).toEqual(["Graphs"]);
+    expect(await search("gr")).toEqual(["Other notebook", "Graphs"]);
+    expect(await search("e")).toHaveLength(4);
+    expect(await search("lim")).toEqual(["Limits"]);
+    expect(await search("100%")).toEqual(["Limits"]);
+    expect(await search("%")).toEqual(["Limits"]);
+    expect(await search("n_n")).toEqual(["Limits"]);
+    expect(await search("on_")).toEqual(["Limits"]);
+    expect(await search('"hi"')).toEqual(["Quotes"]);
+    expect(await search("subgraph", "&notebookId=nb")).toEqual(["Graphs"]);
+    expect(await search("nothing like this")).toEqual([]);
+  });
+
+  it("finds a running turn's answer before it is indexed, and leaves out deleted and archived chats", async () => {
+    const th = await newThread({ title: "Live" });
+    const a = await turnOf(th.id, { question: "go" });
+    await claim();
+    await update(a.jobId, { output: "streaming eigenvalues" });
+    expect(await search("eigenval")).toEqual(["Live"]);
+    const gone = await finished("Gone", "eigenvalue question", "x");
+    await call(t, "DELETE", `/api/chat/threads/${gone.th.id}`);
+    const old = await finished("Old", "eigenvalue archived", "x");
+    await call(t, "PATCH", `/api/chat/threads/${old.th.id}`, { archived: true });
+    expect(await search("eigenval")).toEqual(["Live"]);
+    expect(await search("eigenval", "&archived=1")).toEqual(["Old"]);
+    // Once finished, its answer is found through the index.
+    await update(a.jobId, { status: "done" });
+    expect(row("select count(*) as n from chat_search where job_id = ? and text like '%eigenvalues%'", a.jobId)).toEqual([{ n: 1 }]);
+    expect(await search("eigenval")).toEqual(["Live"]);
   });
 });

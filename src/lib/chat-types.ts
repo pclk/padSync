@@ -158,6 +158,11 @@ export interface Turn {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  /** The turn's last change in the room's sequence: orders changes within one millisecond. Absent from older servers. */
+  rev?: number;
+  /** Revisions of the output and thinking: a delta extends only the revision it was cut from. */
+  outputRev?: number;
+  thinkingRev?: number;
   finishedAt: string | null;
   resultFiles: FileInfo[];
   /** Sub-agents the lead called on (docs/harness.md). */
@@ -174,8 +179,10 @@ export interface ThreadResponse {
   /** Only turns updated after `since`, when it was given. */
   turns: Turn[];
   bridgeSeenAt: string | null;
-  /** Server time; pass it back as `since` on the next poll. */
+  /** Server time; pass it back as `since` on the next poll (older servers). */
   now: string;
+  /** Where the next poll starts (`sinceRev`); absent from older servers. */
+  rev?: number;
   /** Server clock (epoch ms) just before responding, for latency traces. */
   serverTime?: number;
 }

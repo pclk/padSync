@@ -60,16 +60,13 @@ export const deleteThread = (id: string) =>
   call<{ ok: true }>(path(id), "DELETE");
 export const getThread = (
   id: string,
-  query: { since?: string; from?: string } = {},
+  query: { since?: string; sinceRev?: number; from?: string } = {},
 ) =>
   call<ThreadResponse>(
     path(id) +
       "?" +
       new URLSearchParams(
-        Object.entries(query).filter(([, v]) => v !== undefined) as [
-          string,
-          string,
-        ][],
+        Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]),
       ),
   );
 export const sendTurn = (id: string, input: NewTurn) =>
@@ -97,20 +94,28 @@ export const cancelTurn = (jobId: string) =>
 /** Stops one of a turn's sub-agents (docs/harness.md); the Mac hears it within seconds. */
 export const cancelSubtask = (jobId: string, id: string) =>
   call<{ ok: true }>(`/api/jobs/${encodeURIComponent(jobId)}/subtasks/${encodeURIComponent(id)}/cancel`, "POST");
+/** Whether `t` is no newer than what this device has: by the room's sequence, else (older servers) by time. */
+function notNewer(old: Turn, t: Pick<Turn, "rev" | "updatedAt">) {
+  if (old.rev !== undefined && t.rev !== undefined) return old.rev >= t.rev;
+  return old.updatedAt >= t.updatedAt;
+}
+
 export function mergeTurns(prev: Turn[], incoming: Turn[]): Turn[] {
   const map = new Map(prev.map((t) => [t.turn, t]));
   for (const t of incoming) {
     const old = map.get(t.turn);
-    if (old && old.updatedAt >= t.updatedAt) continue;
+    if (old && notNewer(old, t)) continue;
+    // A delta extends only the text it was cut from: not another run's (a reclaim) or a replaced answer.
     if (
       t.outputOffset &&
-      (!old || t.outputOffset > Array.from(old.output).length)
+      (!old || t.outputOffset > Array.from(old.output).length || (old.outputRev ?? 0) !== (t.outputRev ?? 0))
     )
       continue;
     // Thinking streams the same way; a delta past what this device has waits for the full text.
     const tOffset = t.thinkingOffset ?? 0;
     const known = Array.from(old?.thinking ?? "");
-    const thinking = tOffset > known.length ? (old?.thinking ?? "") : known.slice(0, tOffset).join("") + (t.thinking ?? "");
+    const staleThinking = tOffset > known.length || (tOffset > 0 && (old?.thinkingRev ?? 0) !== (t.thinkingRev ?? 0));
+    const thinking = staleThinking ? (old?.thinking ?? "") : known.slice(0, tOffset).join("") + (t.thinking ?? "");
     map.set(t.turn, {
       ...t,
       output:
@@ -131,6 +136,9 @@ export interface TurnDelta {
   turn: number;
   status: Turn["status"];
   updatedAt: string;
+  rev?: number;
+  outputRev?: number;
+  thinkingRev?: number;
   output: { offset: number; text: string };
   thinking: { offset: number; text: string };
 }
@@ -138,14 +146,20 @@ export interface TurnDelta {
 export function applyTurnDelta(turns: Turn[], d: TurnDelta): Turn[] | null {
   const old = turns.find((t) => t.turn === d.turn && t.jobId === d.jobId);
   if (!old) return null;
-  if (old.updatedAt >= d.updatedAt) return turns;
+  if (notNewer(old, d)) return turns;
   const out = Array.from(old.output);
   const th = Array.from(old.thinking ?? "");
   if (d.output.offset > out.length || d.thinking.offset > th.length) return null;
+  // Extending another revision of the text would splice two answers together: fetch instead.
+  if (d.output.offset > 0 && (old.outputRev ?? 0) !== (d.outputRev ?? 0)) return null;
+  if (d.thinking.offset > 0 && (old.thinkingRev ?? 0) !== (d.thinkingRev ?? 0)) return null;
   const next: Turn = {
     ...old,
     status: d.status,
     updatedAt: d.updatedAt,
+    ...(d.rev !== undefined ? { rev: d.rev } : {}),
+    ...(d.outputRev !== undefined ? { outputRev: d.outputRev } : {}),
+    ...(d.thinkingRev !== undefined ? { thinkingRev: d.thinkingRev } : {}),
     output: out.slice(0, d.output.offset).join("") + d.output.text,
     thinking: th.slice(0, d.thinking.offset).join("") + d.thinking.text,
   };
@@ -154,7 +168,7 @@ export function applyTurnDelta(turns: Turn[], d: TurnDelta): Turn[] | null {
 
 /** Streaming offsets use Unicode code points, matching PostgreSQL length/substring. */
 export function pollCursor(turns: Turn[]): string {
-  return turns.map((t) => `${t.turn}:${Array.from(t.output).length}:${Array.from(t.thinking ?? "").length}`).join(",");
+  return turns.map((t) => `${t.turn}:${Array.from(t.output).length}:${Array.from(t.thinking ?? "").length}:${t.outputRev ?? 0}:${t.thinkingRev ?? 0}`).join(",");
 }
 export const editTurn = (threadId: string, turn: number, question: string) =>
   call<{ thread: ThreadSummary }>(

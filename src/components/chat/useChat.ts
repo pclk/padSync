@@ -111,6 +111,8 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   }, [turns]);
   const requests = useRef(new Set<string>());
   const since = useRef<string | undefined>(undefined);
+  /** Where the next poll starts in the room's sequence (servers that send `rev`); else `since`. */
+  const sinceRev = useRef<number | undefined>(undefined);
   const listPoll = useRef<ReturnType<typeof createPollScheduler> | null>(null);
   const detailPoll = useRef<ReturnType<typeof createPollScheduler> | null>(
     null,
@@ -156,6 +158,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     setTurns([]);
     setThread(threads.find((t) => t.id === next) ?? null);
     since.current = undefined;
+    sinceRev.current = undefined;
   };
   const refresh = () => {
     activeAt.current = Date.now();
@@ -272,7 +275,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         try {
           const sentAt = Date.now();
           const data = await api.getThread(id, {
-            since: since.current,
+            ...(sinceRev.current !== undefined ? { sinceRev: sinceRev.current } : { since: since.current }),
             from: api.pollCursor(turnsRef.current),
           });
           const seenAt = Date.now();
@@ -284,6 +287,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
           setTurns((old) => api.mergeTurns(old, data.turns));
           setLoadedId(id);
           since.current = data.now;
+          sinceRev.current = data.rev;
           setBridge(data.bridgeSeenAt);
           setNow(Date.now());
           setSeen((old) => {

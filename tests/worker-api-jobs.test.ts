@@ -492,3 +492,20 @@ describe("pipeline jobs (Process sources)", () => {
     expect(await fetchJob(id)).toMatchObject({ status: "done", resultFiles: [{ path: "result.json", text: result.text }] });
   });
 });
+
+// PS-099: a notebook's standalone jobs come from their own index, past any number of chat turns.
+describe("listing a notebook's jobs", () => {
+  it("lists standalone jobs newest first (ties by insertion) without walking its chat turns", async () => {
+    t.setNow(1_800_000_000_000);
+    const ids = [await askId(), await askId(), await askId()];
+    t.room.transaction(() => {
+      for (let i = 0; i < 300; i++) {
+        t.room.sql.exec("insert into jobs (id, kind, notebook_id, agent, question, status, created_at, updated_at, thread_id, turn) values (?, 'chat', 'nb1', 'claude', 'q', 'done', ?, ?, 'th', ?)", `c${i}`, 1_900_000_000_000 + i, 1_900_000_000_000 + i, i + 1);
+      }
+    });
+    const listed = (await call(t, "GET", "/api/jobs?notebookId=nb1")).body.jobs as Json[];
+    expect(listed.map((j) => j.id)).toEqual([...ids].reverse());
+    const plan = t.room.sql.exec<{ detail: string }>("explain query plan select * from jobs where thread_id is null and notebook_id = ? order by created_at desc, rowid desc limit 20", "nb1").toArray().map((r) => r.detail).join("\n");
+    expect(plan).toContain("jobs_standalone_notebook_idx");
+  });
+});

@@ -5,7 +5,7 @@ import { MAX_TOTAL_CHARS, MAX_UPLOAD_FILES, type UploadSpec } from "../../../src
 import type { SqlValue } from "../core";
 import {
   ACTIVE, ACTIVE_SQL, AGENTS, bridgeSeenAt, chatHint, cpLeft, cpLength, cpSlice, holdsClaim, insertJob, iso, jobFilesSchema, jobOptionsSchema, parse,
-  subtasksOf, traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
+  subtasksOf, subtasksOfThread, traceSchema, uploadSchema, wakeBridge, type JobFile, type JobOptions, type JobRow,
 } from "./jobs";
 import { error, json, type Area, type RoomContext } from "./types";
 
@@ -107,29 +107,44 @@ function getThread(room: RoomContext, id: string) {
   return r ? toThread(r) : null;
 }
 
+/** Which turns a poll wants: one job, everything, or what changed after a point (with the unfinished ones). */
+export type TurnsSince = { rev: number } | { ms: number } | undefined;
+
 /**
- * A thread's turns. `from` is "turn:outputLength[:thinkingLength]" per turn the device already has
- * (code points), so a running turn comes back as only the text past it. Unfinished turns come back on
- * every poll, whatever `since` says.
+ * A thread's turns. `from` is "turn:outputLength:thinkingLength:outputRev:thinkingRev" per turn the
+ * device already has (code points), so a running turn comes back as only the text past it, but only
+ * while its revision is the one the device has: after a reclaim or a replaced answer the whole text
+ * comes back. Unfinished turns come back on every poll. `since` is a rev (the room's sequence,
+ * which orders changes within one millisecond too) or, from older devices, a time.
  */
-function getTurns(room: RoomContext, threadId: string, since?: number, from = "", jobId?: string): Turn[] {
-  const offsets: Record<string, number> = {};
-  const thinkingOffsets: Record<string, number> = {};
+function getTurns(room: RoomContext, threadId: string, since?: TurnsSince, from = "", jobId?: string): Turn[] {
+  const known: Record<string, { len: number; tlen: number; rev: number; trev: number }> = {};
   for (const pair of from.split(",")) {
-    const [n, len, tlen] = pair.split(":").map(Number);
-    if (Number.isInteger(n) && Number.isInteger(len) && len >= 0) offsets[n] = len;
-    if (Number.isInteger(n) && Number.isInteger(tlen) && tlen >= 0) thinkingOffsets[n] = tlen;
+    const [n, len, tlen, rev, trev] = pair.split(":").map(Number);
+    if (!Number.isInteger(n)) continue;
+    const ok = (x: number) => (Number.isInteger(x) && x >= 0 ? x : undefined);
+    // An older device sends no revisions: 0, so it gets the whole text once a turn was replaced.
+    known[n] = { len: ok(len) ?? 0, tlen: ok(tlen) ?? 0, rev: ok(rev) ?? 0, trev: ok(trev) ?? 0 };
   }
-  const rows = room.sql.exec<JobRow>(
-    `select * from jobs where thread_id = ? and (? is null or id = ?)
-       and (? is null or updated_at > ? or status in ('uploading', 'queued', 'running')) order by turn`,
-    threadId, jobId ?? null, jobId ?? null, since ?? null, since ?? null,
-  ).toArray();
-  const subtasks = subtasksOf(room, rows.map((r) => r.id));
+  // Three shapes, each on its own index: one job; the whole thread; or the turns changed after
+  // `since` plus the active ones (jobs_thread_rev_idx and jobs_thread_active_idx), deduplicated.
+  let rows: JobRow[];
+  if (jobId !== undefined) rows = room.sql.exec<JobRow>("select * from jobs where thread_id = ? and id = ?", threadId, jobId).toArray();
+  else if (since === undefined) rows = room.sql.exec<JobRow>("select * from jobs where thread_id = ? order by turn", threadId).toArray();
+  else {
+    const changed = "rev" in since
+      ? room.sql.exec<JobRow>("select * from jobs where thread_id = ? and rev > ?", threadId, since.rev).toArray()
+      : room.sql.exec<JobRow>("select * from jobs where thread_id = ? and updated_at >= ?", threadId, since.ms).toArray();
+    const active = room.sql.exec<JobRow>(`select * from jobs where thread_id = ? and status in ${ACTIVE_SQL}`, threadId).toArray();
+    const byId = new Map([...changed, ...active].map((r) => [r.id, r]));
+    rows = [...byId.values()].sort((a, b) => a.turn! - b.turn!);
+  }
+  const subtasks = jobId === undefined && since === undefined ? subtasksOfThread(room, threadId) : subtasksOf(room, rows.map((r) => r.id));
   return rows.map((r) => {
     const running = r.status === "running";
-    const outputOffset = running ? Math.min(cpLength(r.output), offsets[r.turn!] ?? 0) : 0;
-    const thinkingOffset = running ? Math.min(cpLength(r.thinking), thinkingOffsets[r.turn!] ?? 0) : 0;
+    const k = known[r.turn!];
+    const outputOffset = running && k && k.rev === r.output_rev ? Math.min(cpLength(r.output), k.len) : 0;
+    const thinkingOffset = running && k && k.trev === r.thinking_rev ? Math.min(cpLength(r.thinking), k.tlen) : 0;
     return {
       jobId: r.id,
       turn: r.turn!,
@@ -147,6 +162,9 @@ function getTurns(room: RoomContext, threadId: string, since?: number, from = ""
       error: r.error,
       createdAt: iso(r.created_at)!,
       updatedAt: iso(r.updated_at)!,
+      rev: r.rev,
+      outputRev: r.output_rev,
+      thinkingRev: r.thinking_rev,
       finishedAt: iso(r.finished_at),
       resultFiles: parse<JobFile[]>(r.result_files, []).map((f) => ({ path: f.path, mime: f.mime, size: cpLength(f.text ?? f.base64 ?? "") })),
       ...(subtasks.has(r.id) ? { subtasks: subtasks.get(r.id) } : {}),
@@ -273,14 +291,35 @@ export const chat: Area = {
   ops: {
     list(room: RoomContext, f: { notebookId?: string; q?: string; archived?: boolean }) {
       const q = f.q ?? "";
-      // Postgres used ilike; SQLite's like ignores case too, though only for ASCII letters.
-      const like = `%${q}%`;
-      const rows = room.sql.exec<ThreadRow>(
-        `select ${COLS} from chat_threads t where deleted_at is null and archived = ? and (? is null or notebook_id = ?)
-           and (? = '' or title like ? or exists (select 1 from jobs j where j.thread_id = t.id and (question like ? or output like ?)))
-         order by pinned desc, last_message_at desc nulls last, created_at desc limit 50`,
-        f.archived ? 1 : 0, f.notebookId ?? null, f.notebookId ?? null, q, like, like, like,
-      ).toArray();
+      // The text as typed, anywhere in a word, any ASCII case (SQLite's like): % and _ are literal.
+      const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+      const where = `deleted_at is null and archived = ? and (? is null or notebook_id = ?)`;
+      const order = "order by pinned desc, last_message_at desc nulls last, created_at desc limit 50";
+      const filters = [f.archived ? 1 : 0, f.notebookId ?? null, f.notebookId ?? null];
+      const matches = (j: string) => `(${j}.question like ? escape '\\' or ${j}.output like ? escape '\\')`;
+      let rows: ThreadRow[];
+      if (!q) rows = room.sql.exec<ThreadRow>(`select ${COLS} from chat_threads t where ${where} ${order}`, ...filters).toArray();
+      else if (cpLength(q) < 3) {
+        // Too short for the trigram index: every turn is read, as before.
+        rows = room.sql.exec<ThreadRow>(
+          `select ${COLS} from chat_threads t where ${where}
+             and (title like ? escape '\\' or exists (select 1 from jobs j where j.thread_id = t.id and ${matches("j")})) ${order}`,
+          ...filters, like, like, like,
+        ).toArray();
+      } else {
+        // chat_search (migration 5) holds questions and finished answers: its trigram index finds
+        // the turns that might match, like confirms them (exactly as before), and the few running
+        // turns, whose answers aren't indexed yet, are checked directly.
+        const phrase = `"${q.replace(/"/g, '""')}"`;
+        rows = room.sql.exec<ThreadRow>(
+          `select ${COLS} from chat_threads t where ${where}
+             and (title like ? escape '\\'
+               or t.id in (select j.thread_id from chat_search s join jobs j on j.rowid = s.rowid where chat_search match ? and ${matches("j")})
+               or exists (select 1 from jobs j where j.thread_id = t.id and j.status in ${ACTIVE_SQL} and ${matches("j")}))
+           ${order}`,
+          ...filters, like, phrase, like, like, like, like,
+        ).toArray();
+      }
       return { threads: rows.map(toThread), bridgeSeenAt: bridgeSeenAt(room) };
     },
     create(room: RoomContext, input: z.infer<typeof threadSchema>) {
@@ -293,13 +332,18 @@ export const chat: Area = {
       chatHint(room, id);
       return getThread(room, id);
     },
-    /** The thread and its turns changed after `since` (ISO), with the bridge's last activity. */
-    get(room: RoomContext, a: { id: string; since?: string; from?: string }) {
+    /**
+     * The thread and its turns changed after `sinceRev` (or, from older devices, `since`, ISO), with
+     * the bridge's last activity and `rev`, where the next poll starts.
+     */
+    get(room: RoomContext, a: { id: string; since?: string; sinceRev?: number; from?: string }) {
       const now = room.now();
       const thread = getThread(room, a.id);
       if (!thread) return null;
-      const turns = getTurns(room, a.id, a.since ? Date.parse(a.since) : undefined, a.from ?? "");
-      return { thread, turns, bridgeSeenAt: bridgeSeenAt(room), now: iso(now)! };
+      const rev = room.sql.exec<{ n: number }>("select n from job_rev").toArray()[0]?.n ?? 0;
+      const since: TurnsSince = a.sinceRev !== undefined ? { rev: a.sinceRev } : a.since ? { ms: Date.parse(a.since) } : undefined;
+      const turns = getTurns(room, a.id, since, a.from ?? "");
+      return { thread, turns, bridgeSeenAt: bridgeSeenAt(room), now: iso(now)!, rev };
     },
     patch(room: RoomContext, a: { id: string; patch: z.infer<typeof patchSchema> }) {
       const p = a.patch;
@@ -422,7 +466,10 @@ export const chat: Area = {
       async handler(ctx) {
         const since = ctx.url.searchParams.get("since") ?? undefined;
         if (since && !Number.isFinite(Date.parse(since))) return error(400, "Invalid since");
-        const data = await ctx.room<object | null>("chat", "get", { id: ctx.params.id, since, from: ctx.url.searchParams.get("from") ?? "" });
+        const rawRev = ctx.url.searchParams.get("sinceRev");
+        const sinceRev = rawRev === null ? undefined : Number(rawRev);
+        if (sinceRev !== undefined && !(Number.isSafeInteger(sinceRev) && sinceRev >= 0)) return error(400, "Invalid sinceRev");
+        const data = await ctx.room<object | null>("chat", "get", { id: ctx.params.id, since, sinceRev, from: ctx.url.searchParams.get("from") ?? "" });
         if (!data) return error(404, "Thread not found");
         // serverTime: as late as possible, so the device can estimate its clock offset (chat-trace.ts).
         return json({ ...data, serverTime: Date.now() });

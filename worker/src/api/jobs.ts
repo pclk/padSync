@@ -192,6 +192,10 @@ export interface JobRow extends Record<string, SqlValue> {
   claimed_by: string | null; claimed_at: number | null; claim_id: string | null; created_at: number; updated_at: number; finished_at: number | null;
   thread_id: string | null; turn: number | null; chat_context: string | null; chat_files: string | null;
   attachments: string; transcribed: number; trace: string;
+  /** The room-wide sequence number of the job's last change (migration 5's triggers). */
+  rev: number;
+  /** Bumped when output (thinking) was replaced rather than extended: a reclaim or a resent answer. */
+  output_rev: number; thinking_rev: number;
 }
 
 // Helpers the chat area shares.
@@ -227,6 +231,8 @@ export const wakeBridge = (room: RoomContext) => room.sendBridges({ t: "jobs" })
  *  (src/lib/chat-api.ts applyTurnDelta). Offsets and text are in code points, like the polls. */
 export interface TurnDelta {
   jobId: string; turn: number; status: JobStatus; updatedAt: string;
+  /** The change's place in the room's sequence, and the texts' revisions (a delta only extends the same revision). */
+  rev: number; outputRev: number; thinkingRev: number;
   output: { offset: number; text: string };
   thinking: { offset: number; text: string };
 }
@@ -355,14 +361,33 @@ function subagentPrefs(room: RoomContext): { pref: unknown; disabled: Record<str
   return { pref: read("ai.subagents"), disabled: read("chat.disabledModels") ?? {} };
 }
 
-/** Every sub-agent card of these jobs, by job. */
+/** Bound values per statement this code uses at most: the Durable Object's SQLite refuses more than 100. */
+export const MAX_SQL_BINDS = 50;
+
+/** Every sub-agent card of these jobs, by job (any number of jobs: asked for MAX_SQL_BINDS at a time). */
 export function subtasksOf(room: RoomContext, jobIds: string[]): Map<string, Subtask[]> {
+  const rows: { job_id: string; data: string; cancel: number }[] = [];
+  for (let i = 0; i < jobIds.length; i += MAX_SQL_BINDS) {
+    const chunk = jobIds.slice(i, i + MAX_SQL_BINDS);
+    rows.push(...room.sql.exec<{ job_id: string; data: string; cancel: number }>(
+      `select job_id, data, cancel from job_subtasks where job_id in (${chunk.map(() => "?").join(", ")}) order by job_id, cast(substr(id, 2) as integer)`,
+      ...chunk,
+    ).toArray());
+  }
+  return subtaskMap(rows);
+}
+
+/** Every sub-agent card of a thread's turns, in one statement however long the thread. */
+export function subtasksOfThread(room: RoomContext, threadId: string): Map<string, Subtask[]> {
+  return subtaskMap(room.sql.exec<{ job_id: string; data: string; cancel: number }>(
+    `select s.job_id, s.data, s.cancel from job_subtasks s join jobs j on j.id = s.job_id
+     where j.thread_id = ? order by s.job_id, cast(substr(s.id, 2) as integer)`,
+    threadId,
+  ).toArray());
+}
+
+function subtaskMap(rows: { job_id: string; data: string; cancel: number }[]) {
   const out = new Map<string, Subtask[]>();
-  if (!jobIds.length) return out;
-  const rows = room.sql.exec<{ job_id: string; data: string; cancel: number }>(
-    `select job_id, data, cancel from job_subtasks where job_id in (${jobIds.map(() => "?").join(", ")}) order by job_id, cast(substr(id, 2) as integer)`,
-    ...jobIds,
-  ).toArray();
   for (const r of rows) {
     const sub = parse<Subtask>(r.data, null as unknown as Subtask);
     if (!sub) continue;
@@ -503,8 +528,10 @@ export const jobs: Area = {
       // A new lease every claim, so a run this replaces (stale, even on the same Mac) can't write.
       const claimId = randomId("clm_", 9);
       room.sql.exec(
-        "update jobs set status = 'running', claimed_by = ?, claimed_at = ?, claim_id = ?, updated_at = ?, output = '', thinking = '', error = null, trace = ? where id = ?",
-        a.deviceId, now, claimId, now, JSON.stringify(trace), pick.id,
+        // A reclaim starts the text again: a new revision, so no device extends the old run's text
+        // with the new one's. (A first claim has no text yet to confuse.)
+        "update jobs set status = 'running', claimed_by = ?, claimed_at = ?, claim_id = ?, updated_at = ?, output = '', thinking = '', output_rev = output_rev + ?, thinking_rev = thinking_rev + ?, error = null, trace = ? where id = ?",
+        a.deviceId, now, claimId, now, pick.status === "running" ? 1 : 0, pick.status === "running" ? 1 : 0, JSON.stringify(trace), pick.id,
       );
       const r = one(room, pick.id);
       chatHint(room, r.thread_id);
@@ -546,10 +573,13 @@ export const jobs: Area = {
       const status = u.status ?? r.status;
       const output = cpLeft(u.output ?? r.output + (u.append ?? ""), MAX_OUTPUT);
       const thinking = cpLeft(u.thinking ?? r.thinking + (u.thinkingAppend ?? ""), MAX_THINKING);
+      // A full resend that only extends the text is still the same text; anything else replaces it.
+      const outputReplaced = u.output !== undefined && !output.startsWith(r.output);
+      const thinkingReplaced = u.thinking !== undefined && !thinking.startsWith(r.thinking);
       room.transaction(() => {
         room.sql.exec(
           `update jobs set question = ?, transcribed = ?, trace = ?, output = ?, thinking = ?, status = ?, error = ?, updated_at = ?,
-             finished_at = ?, image = ?, context = ?, files = ?, result_files = ? where id = ?`,
+             finished_at = ?, image = ?, context = ?, files = ?, result_files = ?, output_rev = output_rev + ?, thinking_rev = thinking_rev + ? where id = ?`,
           transcript ? u.question! : r.question,
           r.transcribed || transcript ? 1 : 0,
           JSON.stringify(trace),
@@ -563,6 +593,8 @@ export const jobs: Area = {
           finishing ? "" : r.context,
           finishing ? null : r.files,
           u.files ? JSON.stringify(u.files) : r.result_files,
+          outputReplaced ? 1 : 0,
+          thinkingReplaced ? 1 : 0,
           a.id,
         );
         if (r.thread_id) {
@@ -589,8 +621,9 @@ export const jobs: Area = {
           const offset = replaced ? 0 : cpLength(prev);
           return { offset, text: offset ? cpSlice(next, offset) : next };
         };
+        const after = room.sql.exec<{ rev: number; output_rev: number; thinking_rev: number }>("select rev, output_rev, thinking_rev from jobs where id = ?", r.id).toArray()[0];
         chatHint(room, r.thread_id, streaming ? {
-          jobId: r.id, turn: r.turn!, status, updatedAt: iso(now)!,
+          jobId: r.id, turn: r.turn!, status, updatedAt: iso(now)!, rev: after.rev, outputRev: after.output_rev, thinkingRev: after.thinking_rev,
           output: part(output, r.output, u.output !== undefined),
           thinking: part(thinking, r.thinking, u.thinking !== undefined),
         } : undefined);

@@ -51,6 +51,52 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("alter table jobs add column claim_id text");
     },
   },
+  {
+    // Chat polling and search (worker/src/api/chat.ts getTurns, list):
+    // - rev: every insert or change of a job takes the next number of one room-wide sequence (two
+    //   triggers), so a poll asks for "after rev N" and never misses a change in the same millisecond;
+    // - output_rev / thinking_rev: bumped when a turn's text is replaced rather than extended (a
+    //   reclaim, a resent answer), so a device never splices new text onto an old prefix;
+    // - chat_search: every turn's question, and its answer once finished, in an FTS5 trigram index
+    //   (substring search without reading every old answer); streaming never touches it;
+    // - indexes for incremental polls (changed or active turns) and standalone job lists.
+    version: 5,
+    name: "chat revisions and search",
+    up(sql) {
+      sql.exec("alter table jobs add column rev integer not null default 0");
+      sql.exec("alter table jobs add column output_rev integer not null default 0");
+      sql.exec("alter table jobs add column thinking_rev integer not null default 0");
+      sql.exec("create table if not exists job_rev (n integer not null)");
+      sql.exec("insert into job_rev (n) select 0 where not exists (select 1 from job_rev)");
+      sql.exec(`create trigger if not exists jobs_rev_insert after insert on jobs for each row begin
+        update job_rev set n = n + 1;
+        update jobs set rev = (select n from job_rev) where rowid = new.rowid;
+      end`);
+      sql.exec(`create trigger if not exists jobs_rev_update after update on jobs for each row when new.rev = old.rev begin
+        update job_rev set n = n + 1;
+        update jobs set rev = (select n from job_rev) where rowid = new.rowid;
+      end`);
+      sql.exec("create index if not exists jobs_thread_rev_idx on jobs(thread_id, rev) where thread_id is not null");
+      sql.exec("create index if not exists jobs_thread_active_idx on jobs(thread_id, turn) where thread_id is not null and status in ('uploading', 'queued', 'running')");
+      sql.exec("create index if not exists jobs_standalone_notebook_idx on jobs(notebook_id, created_at) where thread_id is null");
+      sql.exec("create virtual table if not exists chat_search using fts5(thread_id unindexed, job_id unindexed, text, tokenize = 'trigram')");
+      const doc = (j: string) => `${j}.question || char(10) || (case when ${j}.status in ('uploading', 'queued', 'running') then '' else ${j}.output end)`;
+      // A turn's entry has its job's rowid, so replacing it is a lookup, not a scan of the index.
+      sql.exec(`insert into chat_search (rowid, thread_id, job_id, text) select rowid, thread_id, id, ${doc("jobs")} from jobs where thread_id is not null`);
+      sql.exec(`create trigger if not exists jobs_search_insert after insert on jobs for each row when new.thread_id is not null begin
+        insert into chat_search (rowid, thread_id, job_id, text) values (new.rowid, new.thread_id, new.id, ${doc("new")});
+      end`);
+      // Only a new question, or a change of status (a finished answer), reindexes: not each streamed chunk.
+      sql.exec(`create trigger if not exists jobs_search_update after update of question, status on jobs for each row
+        when new.thread_id is not null and (new.question is not old.question or new.status is not old.status) begin
+        delete from chat_search where rowid = old.rowid;
+        insert into chat_search (rowid, thread_id, job_id, text) values (new.rowid, new.thread_id, new.id, ${doc("new")});
+      end`);
+      sql.exec(`create trigger if not exists jobs_search_delete after delete on jobs for each row begin
+        delete from chat_search where rowid = old.rowid;
+      end`);
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));
