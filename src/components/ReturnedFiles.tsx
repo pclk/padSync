@@ -53,7 +53,7 @@ export function ReturnedFiles({ jobId, notebookId, sections, count }: { jobId: s
             ))}
           </ul>
           {parse && files.some((f) => f.path === "notebook.json") && <ReviewChanges notebookId={notebookId} sections={sections} files={files} parse={parse} />}
-          {files.some((f) => f.path === "cards.json") && <CardChanges text={files.find((f) => f.path === "cards.json")!.text ?? ""} />}
+          {files.some((f) => f.path === "cards.json") && <CardChanges jobId={jobId} text={files.find((f) => f.path === "cards.json")!.text ?? ""} />}
         </div>
       )}
     </div>

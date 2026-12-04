@@ -20,6 +20,11 @@ export function openNotebookNative(id: string): boolean {
   return true;
 }
 
+/** Tells the app the daily new-card limit: its iPhone reminders and badge count with it (CardReminders.swift). */
+export function notifyCardsNewPerDay(limit: number) {
+  handler()?.postMessage({ type: "cardsNewPerDay", value: limit });
+}
+
 /** The app fires this when a native notebook covers the web screens or uncovers them. */
 export const NATIVE_COVER_EVENT = "padsync-native-cover";
 

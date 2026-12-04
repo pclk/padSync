@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { applyCardChanges, cardTarget, liveCards, parseCardChanges, type CardChange } from "@/lib/cards";
+import { applyCardChanges, applyCardProposals, cardTarget, liveCards, parseCardChanges, readProposalReceipt, type CardChange } from "@/lib/cards";
 import type { CardData, CardEntity } from "@/lib/types";
 import { Dialog } from "../Dialog";
 import { CardText, ClozeText } from "./CardFace";
@@ -11,21 +11,29 @@ import { promptSnippet, RemoteStatus, useCardDisplay } from "./CardRemote";
 // card, ticked by default. Nothing is saved until "Apply". "Review proposals" goes through them one
 // at a time, large, with ← → (or swipes on the phone remote) to keep or drop each.
 
-export function CardChanges({ text }: { text: string }) {
-  const [cards, setCards] = useState<Map<string, CardEntity> | null>(null);
+/**
+ * `jobId`: the job that returned the file. What was applied from it is remembered on this device
+ * (lib/cards.ts applyCardProposals), so hiding and showing the files again, or reloading, never
+ * applies a proposal twice. Without one, nothing is remembered.
+ */
+export function CardChanges({ text, jobId }: { text: string; jobId?: string }) {
+  const [loaded, setLoaded] = useState<{ cards: Map<string, CardEntity>; done: Set<number> } | null>(null);
   useEffect(() => {
-    void liveCards().then((list) => setCards(new Map(list.map((c) => [c.id, c]))));
-  }, []);
-  if (!cards) return null;
-  return <Review text={text} cards={cards} />;
+    void Promise.all([liveCards(), jobId ? readProposalReceipt(jobId) : {}]).then(([list, receipt]) =>
+      setLoaded({ cards: new Map(list.map((c) => [c.id, c])), done: new Set(Object.keys(receipt).map(Number)) }));
+  }, [jobId]);
+  if (!loaded) return null;
+  return <Review text={text} cards={loaded.cards} jobId={jobId} done={loaded.done} />;
 }
 
-function Review({ text, cards }: { text: string; cards: Map<string, CardEntity> }) {
+function Review({ text, cards, jobId, done }: { text: string; cards: Map<string, CardEntity>; jobId?: string; done: Set<number> }) {
   // Parsed once: applying changes the cards, and a re-parse would show what was applied as gone.
   const [parsed] = useState(() => parseCardChanges(text, cards));
-  const [ticked, setTicked] = useState<Set<number>>(() => new Set(parsed.changes.map((_, i) => i)));
-  const [applied, setApplied] = useState<string | null>(null);
-  const picked = useMemo(() => parsed.changes.filter((_, i) => ticked.has(i)), [parsed, ticked]);
+  const [ticked, setTicked] = useState<Set<number>>(() => new Set(parsed.changes.map((_, i) => i).filter((i) => !done.has(i))));
+  const [applied, setApplied] = useState<string | null>(() =>
+    parsed.changes.length && parsed.changes.every((_, i) => done.has(i)) ? "These card changes were applied." : null);
+  const pickedIndices = useMemo(() => parsed.changes.map((_, i) => i).filter((i) => ticked.has(i) && !done.has(i)), [parsed, ticked, done]);
+  const picked = useMemo(() => pickedIndices.map((i) => parsed.changes[i]), [parsed, pickedIndices]);
   // One proposal at a time, large (and driven by the phone remote): the change at `index`, or the
   // summary after the last one; null when closed.
   const [index, setIndex] = useState<number | null>(null);
@@ -41,7 +49,9 @@ function Review({ text, cards }: { text: string; cards: Map<string, CardEntity> 
     setError("");
     try {
       const { notebookId, sectionId } = cardTarget();
-      const n = await applyCardChanges(picked, notebookId, sectionId);
+      const n = jobId
+        ? await applyCardProposals(jobId, pickedIndices.map((index) => ({ index, change: parsed.changes[index] })), notebookId, sectionId)
+        : await applyCardChanges(picked, notebookId, sectionId);
       setIndex(null);
       setApplied(`Applied ${n} card change${n === 1 ? "" : "s"}.`);
     } catch (err) {
@@ -138,7 +148,8 @@ function Review({ text, cards }: { text: string; cards: Map<string, CardEntity> 
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
-                checked={ticked.has(i)}
+                disabled={done.has(i)}
+                checked={!done.has(i) && ticked.has(i)}
                 onChange={(e) => {
                   const next = new Set(ticked);
                   if (e.target.checked) next.add(i);
@@ -147,6 +158,7 @@ function Review({ text, cards }: { text: string; cards: Map<string, CardEntity> 
                 }}
               />
               <ChangeLine change={c} />
+              {done.has(i) && <span className="ml-1 shrink-0 rounded bg-emerald-50 px-1.5 text-xs text-emerald-700">Applied</span>}
             </label>
           </li>
         ))}

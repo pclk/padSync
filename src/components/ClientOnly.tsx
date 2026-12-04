@@ -11,6 +11,7 @@ import { installGuestApi, isGuest, setGuest } from "@/lib/guest";
 import { startConceptCardCollector } from "@/lib/concept-cards";
 import { startCourseJobs } from "@/lib/course-jobs";
 import { startRecordCollector } from "@/lib/study";
+import { startCardsPerDayBridge } from "@/lib/settings";
 import { CourseNotices } from "./CourseNotices";
 
 // Every screen reads IndexedDB, so screens render only in the browser. The server sends a
@@ -30,6 +31,8 @@ import { UpdatePrompt } from "./UpdatePrompt";
 const SyncDebugOverlay = dynamic(() => import("./SyncDebugOverlay").then((m) => m.SyncDebugOverlay), { ssr: false });
 
 export function ClientOnly({ view }: { view: keyof typeof views }) {
+  // The native app's reminders follow the daily new-card limit set here.
+  useEffect(() => startCardsPerDayBridge(), []);
   useEffect(() => {
     // Guest mode (lib/guest.ts): padSync's API is answered in this browser, and nothing syncs.
     if (isGuest()) return installGuestApi();

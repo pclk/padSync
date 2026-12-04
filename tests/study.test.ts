@@ -134,6 +134,60 @@ describe("recording", () => {
   });
 });
 
+// PS-021: a turn noted while an earlier batch is sending is kept, and nothing is sent twice.
+describe("recording while turns arrive", () => {
+  const pendingIds = () => (JSON.parse(localStorage.getItem("padsync.study.pending") ?? "[]") as { jobId: string }[]).map((t) => t.jobId);
+  const deferred = () => {
+    let resolve!: () => void, reject!: (e: Error) => void;
+    const promise = new Promise<void>((a, b) => ((resolve = a), (reject = b)));
+    return { promise, resolve, reject };
+  };
+  const turn = (jobId: string, sectionId: string, at: number) => ({ jobId, threadId: "t1", notebookId: reference, sectionId, question: `Q ${jobId}`, output: `A ${jobId}`, at });
+
+  it("keeps a turn noted mid-send and sends it once, later", async () => {
+    const [c51] = await sections(reference);
+    const t0 = 2_000_000;
+    noteTurn(turn("one", c51.id, t0));
+    const gate = deferred();
+    const send = vi.fn(async () => gate.promise);
+    const first = recordQuiet(t0 + QUIET_MS, false, send);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    noteTurn(turn("two", c51.id, t0 + QUIET_MS + 1));
+    gate.resolve();
+    expect(await first).toBe(1);
+    expect(pendingIds()).toEqual(["two"]);
+    const later = vi.fn(async () => {});
+    expect(await recordQuiet(t0 + 3 * QUIET_MS, false, later)).toBe(1);
+    expect(later).toHaveBeenCalledTimes(1);
+    expect((later.mock.calls[0] as unknown[])[3]).toEqual([expect.objectContaining({ jobId: "two" })]);
+    expect(pendingIds()).toEqual([]);
+  });
+
+  it("keeps a group whose send failed, and the turn noted meanwhile", async () => {
+    const [c51] = await sections(reference);
+    const t0 = 3_000_000;
+    noteTurn(turn("x", c51.id, t0));
+    const gate = deferred();
+    const send = vi.fn(async () => gate.promise);
+    const run = recordQuiet(t0 + QUIET_MS, false, send);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    noteTurn(turn("y", c51.id, t0 + QUIET_MS));
+    gate.reject(new Error("offline"));
+    expect(await run).toBe(0);
+    expect(pendingIds()).toEqual(["x", "y"]);
+  });
+
+  it("sends each group once when two runs overlap", async () => {
+    const [c51] = await sections(reference);
+    const t0 = 4_000_000;
+    noteTurn(turn("p", c51.id, t0));
+    const send = vi.fn(async () => new Promise<void>((r) => setTimeout(r, 20)));
+    const [a, b] = await Promise.all([recordQuiet(t0 + QUIET_MS, false, send), recordQuiet(t0 + QUIET_MS, true, send)]);
+    expect(a + b).toBe(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("what the record feeds", () => {
   it("mastery, priority, office hours, cards and the catch-up after new material", async () => {
     expect(dialogueMastery(undefined)).toBeNull();

@@ -119,6 +119,14 @@ final class AppModel {
         }
     }
 
+    /// The web app's daily new-card limit: kept for the next launch, and on the iPhone the
+    /// reminders and badge are counted again with it at once.
+    func cardsNewPerDay(_ n: Int) {
+        guard n != CardReminders.storedNewPerDay || UserDefaults.standard.object(forKey: CardReminders.newPerDayKey) == nil else { return }
+        CardReminders.storedNewPerDay = n
+        if isPhone { Task { [database] in await CardReminders.schedule(database: database) } }
+    }
+
     /// Wires the socket to this store's sync engine.
     private func attach(_ sync: SyncEngine) {
         sync.socket = socket
@@ -385,7 +393,9 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        WebScreen(database: model.database, covered: model.openNotebook != nil, route: model.webRoute, onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
+        WebScreen(database: model.database, covered: model.openNotebook != nil, route: model.webRoute,
+                  onCardsNewPerDay: { [model] n in model.cardsNewPerDay(n) },
+                  onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
             model.openNotebook = NotebookRoute(id: id)
         }
             // A store reopened by Retry gets a web view (and store bridge) of its own.

@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { noteSettingWrite, notifySettings, subscribeSettings } from "./device-settings";
+import { inNativeApp, notifyCardsNewPerDay } from "./native";
 import { THEME_DEFAULT, THEME_KEY, isThemePreference, type ThemePreference } from "./theme";
 import { LASSO_KEY, normalizeLasso, type LassoSettings } from "./lasso-settings";
 import { DEFAULT_PROMPTS, PROMPTS_KEY, normalizePrompts, type ChatPrompt } from "./prompts";
@@ -98,6 +99,24 @@ const isRetention = (v: unknown): v is number => typeof v === "number" && v >= 0
 const isPerDay = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 500;
 export const useCardRetention = () => useSetting(CARD_RETENTION_KEY, 0.9, isRetention);
 export const useCardsPerDay = () => useSetting(CARD_NEW_PER_DAY_KEY, 20, isPerDay);
+
+/**
+ * Inside the native app, tells it the daily new-card limit now and whenever it changes, whether
+ * set here or restored from another device (device-settings notifies both), so the iPhone's
+ * reminders count the same new cards as the review queue.
+ */
+export function startCardsPerDayBridge() {
+  if (!inNativeApp()) return () => {};
+  let last: number | undefined;
+  const post = () => {
+    const limit = readSetting(CARD_NEW_PER_DAY_KEY, 20, isPerDay);
+    if (limit === last) return;
+    last = limit;
+    notifyCardsNewPerDay(limit);
+  };
+  post();
+  return subscribeSettings(post);
+}
 
 export const SYNC_DEBUG_KEY = "padsync.syncDebug";
 export const SYNC_DEBUG_DEFAULT = false;

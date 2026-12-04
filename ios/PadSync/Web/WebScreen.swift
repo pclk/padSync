@@ -12,12 +12,14 @@ struct WebScreen: UIViewRepresentable {
     let covered: Bool
     /// A page to load (AppModel.openWeb); each new route loads once.
     var route: WebRoute? = nil
+    /// The web app's daily new-card limit, sent now and whenever it changes (src/lib/settings.ts).
+    var onCardsNewPerDay: (Int) -> Void = { _ in }
     /// Called after the web app writes to the native store, to push the write.
     let onStoreWrite: () -> Void
     let onOpenNotebook: (String) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onOpenNotebook: onOpenNotebook)
+        Coordinator(onOpenNotebook: onOpenNotebook, onCardsNewPerDay: onCardsNewPerDay)
     }
 
     func makeUIView(context: Context) -> WebContainer {
@@ -95,8 +97,11 @@ struct WebScreen: UIViewRepresentable {
         private var urlObservation: NSKeyValueObservation?
         private var covered = false
 
-        init(onOpenNotebook: @escaping (String) -> Void) {
+        let onCardsNewPerDay: (Int) -> Void
+
+        init(onOpenNotebook: @escaping (String) -> Void, onCardsNewPerDay: @escaping (Int) -> Void = { _ in }) {
             self.onOpenNotebook = onOpenNotebook
+            self.onCardsNewPerDay = onCardsNewPerDay
         }
 
         func attach(_ web: WKWebView) {
@@ -141,6 +146,8 @@ struct WebScreen: UIViewRepresentable {
                 if let id = body["id"] as? String, !id.isEmpty { onOpenNotebook(id) }
             case "pageColor":
                 if let css = body["color"] as? String, let color = UIColor(css: css) { container?.pageColor = color }
+            case "cardsNewPerDay":
+                if let n = (body["value"] as? NSNumber)?.intValue, (0...500).contains(n) { onCardsNewPerDay(n) }
             default:
                 break
             }

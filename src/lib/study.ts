@@ -145,34 +145,55 @@ interface StudyJob {
   at: number;
 }
 
-/** The pending turns as one transcript per concept whose conversation has gone quiet (all of them with `force`). */
-export async function recordQuiet(now = Date.now(), force = false, send = sendRecordJob): Promise<number> {
+/** Takes these turns out of the pending list as it is now (turns noted meanwhile stay). */
+function acknowledge(turns: PendingTurn[]) {
+  const done = new Set(turns.map((t) => t.jobId));
+  store(LOCAL_PENDING, load<PendingTurn[]>(LOCAL_PENDING, []).filter((t) => !done.has(t.jobId)));
+}
+
+let recordChain: Promise<unknown> = Promise.resolve();
+
+/**
+ * The pending turns as one transcript per concept whose conversation has gone quiet (all of them
+ * with `force`). One run at a time, in one tab at a time (the chat's timer and its page-hide flush
+ * both call this), each run after the one before, so no group is sent twice and a forced flush
+ * queued behind a run still happens.
+ */
+export function recordQuiet(now = Date.now(), force = false, send = sendRecordJob): Promise<number> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  const run = () => recordQuietOnce(now, force, send);
+  const next = recordChain.then(async (): Promise<number> => (locks ? await locks.request("padsync.study.record", run) : await run()));
+  recordChain = next.catch(() => 0);
+  return next;
+}
+
+async function recordQuietOnce(now: number, force: boolean, send: typeof sendRecordJob): Promise<number> {
   const pending = load<PendingTurn[]>(LOCAL_PENDING, []);
   if (!pending.length) return 0;
   const groups = new Map<string, PendingTurn[]>();
   for (const t of pending) groups.set(`${t.notebookId}|${t.sectionId}`, [...(groups.get(`${t.notebookId}|${t.sectionId}`) ?? []), t]);
   let sent = 0;
-  const keep: PendingTurn[] = [];
   for (const turns of groups.values()) {
     const last = Math.max(...turns.map((t) => t.at));
-    if (!force && now - last < QUIET_MS) {
-      keep.push(...turns);
-      continue;
-    }
+    if (!force && now - last < QUIET_MS) continue;
     const { notebookId, sectionId } = turns[0];
     const [nb, section] = (await db.entities.bulkGet([notebookId, sectionId])) as [NotebookEntity | undefined, SectionEntity | undefined];
     const phase = nb && section ? phaseOf(nb, section) : null;
     const course = phase ? await courseOf(notebookId) : null;
-    // Not a concept's section in a course: nothing to record.
-    if (!phase || !course || !section) continue;
+    // Not a concept's section in a course: nothing to record, and nothing to keep.
+    if (!phase || !course || !section) {
+      acknowledge(turns);
+      continue;
+    }
     try {
       await send(course, section, phase, turns);
       sent++;
+      // Only what was sent goes: a turn noted while it was sending waits for the next quiet spell.
+      acknowledge(turns);
     } catch {
-      keep.push(...turns); // try again next time
+      // Kept: tried again next time.
     }
   }
-  store(LOCAL_PENDING, keep);
   return sent;
 }
 

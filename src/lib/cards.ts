@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { db, deviceId } from "./db";
+import { db, deviceId, getMeta, setMeta } from "./db";
 import { nativeStore, type NativeStore } from "./native-store";
 import { listNotebooks, logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
@@ -133,7 +133,7 @@ export function cardChecks(c: Pick<CardData, "type" | "front" | "back" | "source
 
 export const stateId = (cardId: string, n: number) => `${cardId}:${n}`;
 
-export function newCard(notebookId: string, sectionId: string, data: Partial<CardData>): CardEntity {
+export function newCard(notebookId: string, sectionId: string, data: Partial<CardData>, id?: string): CardEntity {
   return newEntity<"card", CardData>("card", notebookId, sectionId, {
     type: data.type ?? (clozeNumbers(data.front ?? "").length ? "cloze" : "basic"),
     front: data.front ?? "",
@@ -145,7 +145,7 @@ export function newCard(notebookId: string, sectionId: string, data: Partial<Car
     ...(data.source ? { source: data.source } : {}),
     ...(data.tags?.length ? { tags: data.tags } : {}),
     createdAt: Date.now(),
-  }, nanoid());
+  }, id ?? nanoid());
 }
 
 export async function saveCards(cards: CardEntity[]) {
@@ -440,12 +440,13 @@ export function parseCardChanges(text: string, cards: Map<string, CardEntity>): 
 }
 
 /** Saves picked changes. New cards go into `notebookId`; nothing is deleted outright (soft delete). */
-export async function applyCardChanges(changes: CardChange[], notebookId: string, sectionId = "") {
+/** `addIds`: the ids new cards get, by change (else random): the same proposal added twice is one card. */
+export async function applyCardChanges(changes: CardChange[], notebookId: string, sectionId = "", addIds?: (string | undefined)[]) {
   const ids = changes.filter((c) => c.id).map((c) => c.id!);
   const rows = new Map(((await Promise.all(ids.map(cardRow))).filter(Boolean) as Entity[]).map((r) => [r.id, r as CardEntity]));
   const out: CardEntity[] = [];
-  for (const c of changes) {
-    if (c.kind === "add") out.push(newCard(notebookId, sectionId, c.data));
+  for (const [i, c] of changes.entries()) {
+    if (c.kind === "add") out.push(newCard(notebookId, sectionId, c.data, addIds?.[i]));
     else {
       const row = rows.get(c.id!);
       if (!row) continue;
@@ -460,6 +461,34 @@ export async function applyCardChanges(changes: CardChange[], notebookId: string
   await putCardRows(out);
   if (out.length) await logCardEvent(notebookId, null, "cards_apply", { added: changes.filter((c) => c.kind === "add").length, updated: changes.filter((c) => c.kind === "update").length, deleted: changes.filter((c) => c.kind === "delete").length });
   return out.length;
+}
+
+/** The proposals of one returned out/cards.json already applied on this device, by index. */
+export type ProposalReceipt = Record<number, { kind: CardChange["kind"]; cardId?: string; at: number }>;
+const receiptKey = (jobId: string) => `cards.proposal.${jobId}`;
+
+export const readProposalReceipt = async (jobId: string): Promise<ProposalReceipt> => (await getMeta<ProposalReceipt>(receiptKey(jobId))) ?? {};
+
+/** The id a card added by proposal `index` of job `jobId` gets: applying it again writes the same card. */
+export const proposalCardId = (jobId: string, index: number) => `card-${jobId}-${index}`;
+
+/**
+ * Applies proposals of one returned cards.json (`index`: its place in the file) once each: those
+ * already applied on this device (the receipt) are skipped, and an added card's id comes from the
+ * job and index, so even a retry after a crash between the cards and the receipt adds nothing
+ * twice. Returns the rows written.
+ */
+export async function applyCardProposals(jobId: string, proposals: { index: number; change: CardChange }[], notebookId: string, sectionId = "") {
+  const receipt = await readProposalReceipt(jobId);
+  const todo = proposals.filter((p) => !receipt[p.index]);
+  if (!todo.length) return 0;
+  const addIds = todo.map((p) => (p.change.kind === "add" ? proposalCardId(jobId, p.index) : undefined));
+  const n = await applyCardChanges(todo.map((p) => p.change), notebookId, sectionId, addIds);
+  const at = Date.now();
+  const next: ProposalReceipt = { ...(await readProposalReceipt(jobId)) };
+  for (const [k, p] of todo.entries()) next[p.index] = { kind: p.change.kind, ...(addIds[k] ? { cardId: addIds[k] } : p.change.id ? { cardId: p.change.id } : {}), at };
+  await setMeta(receiptKey(jobId), next);
+  return n;
 }
 
 // Where cards the AI adds go: the card view says which notebook (and section) it is showing, so a
