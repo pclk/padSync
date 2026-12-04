@@ -8,7 +8,6 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { memo, useEffect, useRef, useState } from "react";
 import { copySectionImage, sectionSource, sectionStats } from "@/lib/export";
 import { placeOf } from "@/lib/reading";
-import { notebookPdf } from "@/lib/pdf-export";
 import { downloadFile } from "@/lib/download";
 import { renderMarkdown } from "@/lib/markdown";
 import { useShowCopyButtons } from "@/lib/settings";
@@ -32,6 +31,7 @@ import type { PackPage } from "@/lib/pack";
 import type { PanelMode } from "@/lib/chat-types";
 import { PROMPT_EVENT } from "@/lib/prompts";
 import { CHAT_PING_EVENT, type ChatPingDetail } from "@/lib/chat-handoff";
+import { sectionsPdf } from "./PrintNotebook";
 
 interface Props {
   desktop?: boolean;
@@ -149,7 +149,8 @@ export function SidePanel(p: Props) {
   const exportPdf = () => {
     if (exporting) return;
     setExporting("Preparing…");
-    notebookPdf(p.sections, p.sectionEl, (done, total) => setExporting(`Rendering ${done} / ${total}…`))
+    // Off screen, every section: what Questions only folds away or the editor hasn't mounted is still exported.
+    sectionsPdf(p.sections, (done, total) => setExporting(`Rendering ${done} / ${total}…`))
       .then(
         (pdf) => downloadFile(`${(p.notebookTitle || "notebook").replace(/[\\/:*?"<>|]/g, "_")}.pdf`, pdf, "application/pdf"),
         (e) => flash(`Export failed: ${(e as Error).message}`),

@@ -6,19 +6,33 @@ const PT = 0.75;
 
 export interface PdfPage { jpeg: Uint8Array; w: number; h: number; cssW: number; cssH: number }
 
-/** One JPEG per section, each on its own page sized to the section, as a minimal PDF. */
+/** One JPEG per section, each on its own page sized to the section, as a minimal PDF. Every
+ *  section must be on screen (`sectionEl`); a notebook's whole PDF is made off screen instead
+ *  (sectionsPdf in PrintNotebook.tsx), whatever the editor folds or culls. */
 export async function notebookPdf(sections: SectionEntity[], sectionEl: (id: string) => HTMLElement | undefined, onProgress?: (done: number, total: number) => void): Promise<Blob> {
   return buildPdf(await sectionPages(sections, sectionEl, onProgress));
 }
 
+/** Every section as a page, in order. A section with no element fails the export: a PDF that
+ *  quietly leaves pages out looks complete. */
 export async function sectionPages(sections: SectionEntity[], sectionEl: (id: string) => HTMLElement | undefined, onProgress?: (done: number, total: number) => void): Promise<PdfPage[]> {
   const pages: PdfPage[] = [];
   for (const [i, s] of sections.entries()) {
     const el = sectionEl(s.id);
-    if (!el) continue;
+    if (!el) throw new Error(`Could not render section ${i + 1} of ${sections.length}`);
     // One at a time: rendering every section at once can exhaust memory on the iPad.
-    const bmp = await createImageBitmap(await sectionPng(s, el, 2));
-    const canvas = document.createElement("canvas");
+    pages.push(await sectionPage(s, el));
+    onProgress?.(i + 1, sections.length);
+  }
+  if (pages.length !== sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
+  return pages;
+}
+
+/** One section as a JPEG page. The bitmap and canvas are let go at once, so Safari frees them. */
+export async function sectionPage(s: SectionEntity, el: HTMLElement): Promise<PdfPage> {
+  const bmp = await createImageBitmap(await sectionPng(s, el, 2));
+  const canvas = document.createElement("canvas");
+  try {
     canvas.width = bmp.width;
     canvas.height = bmp.height;
     const ctx = canvas.getContext("2d")!;
@@ -29,10 +43,12 @@ export async function sectionPages(sections: SectionEntity[], sectionEl: (id: st
     const jpeg = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("toBlob failed"))), "image/jpeg", 0.9));
     // The renderer caps a side at 16,384 px, so size the page from the section, not the bitmap.
     const cssW = el.offsetWidth || canvas.width / 2;
-    pages.push({ jpeg: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height, cssW, cssH: (cssW * canvas.height) / canvas.width });
-    onProgress?.(i + 1, sections.length);
+    return { jpeg: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height, cssW, cssH: (cssW * canvas.height) / canvas.width };
+  } finally {
+    bmp.close();
+    canvas.width = 0;
+    canvas.height = 0;
   }
-  return pages;
 }
 
 export function buildPdf(pages: PdfPage[]): Blob {

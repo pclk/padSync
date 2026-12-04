@@ -15,6 +15,20 @@ export interface RenderOmit {
   images?: boolean;
 }
 
+/** The lowest rendered text box (or note being typed) in a section, in its layout pixels; 0 without layout. */
+export function textBoxBottom(sectionEl: HTMLElement): number {
+  let bottom = 0;
+  for (const el of sectionEl.querySelectorAll<HTMLElement>("[data-textbox]")) {
+    const h = Math.max(el.offsetHeight, el.scrollHeight);
+    if (!h) continue;
+    // Text boxes sit directly in the section; otherwise add up offsets to it.
+    let top = 0;
+    for (let n: HTMLElement | null = el; n && n !== sectionEl; n = n.offsetParent as HTMLElement | null) top += n.offsetTop;
+    bottom = Math.max(bottom, top + h);
+  }
+  return bottom;
+}
+
 // Renders a section (content + typed text + ink) to a PNG, cropped to what is actually on it.
 export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement, scale = 2, omit: RenderOmit = {}): Promise<Blob> {
   const { toCanvas } = await import("html-to-image");
@@ -28,10 +42,15 @@ export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement,
     for (const k of kids) if (!k.dataset.space) contentBottom = Math.max(contentBottom, k.offsetTop + k.offsetHeight);
   }
   const inkBottom = unionBox(strokes.map(strokeBox))?.maxY ?? 0;
-  const textBottom = texts.reduce((m, t) => Math.max(m, t.data.y + 60), 0);
+  // A note has no stored height: its wrapped text decides. Measure the rendered boxes (layout
+  // pixels, the same under the editor's CSS zoom), with a line's height as the floor.
+  const noteBottom = omit.notes ? 0 : textBoxBottom(sectionEl);
+  const textBottom = Math.max(noteBottom, texts.reduce((m, t) => Math.max(m, t.data.y + 60), 0));
   // Pasted pictures are drawn from the page's own <img>s, like text boxes.
   const imageBottom = (await liveChildren<ImageEntity>(section.id, "image")).reduce((m, t) => Math.max(m, t.data.y + t.data.h), 0);
-  const height = Math.ceil(Math.min(sectionEl.offsetHeight, Math.max(section.data.pdf?.height ?? 0, contentBottom, inkBottom, textBottom, imageBottom) + 48));
+  const needed = Math.max(section.data.pdf?.height ?? 0, contentBottom, inkBottom, textBottom, imageBottom) + 48;
+  // Blank space below what's on the page is cropped; a note running past the section's end isn't.
+  const height = Math.ceil(Math.max(Math.min(sectionEl.offsetHeight, needed), noteBottom ? noteBottom + 48 : 0));
 
   const canvas = await toCanvas(sectionEl, {
     width: PAGE_WIDTH,
