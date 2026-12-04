@@ -4,13 +4,35 @@ const { cache: CACHE, assets } = self.padSyncBuild;
 // /import and /prompt only redirect to / now (worker/src/index.ts), so they are not cached.
 const SHELL = ["/", "/notebook", "/cards", "/sources", "/settings", "/pencil-test", "/pencil-lab"];
 const APP_METADATA = ["/manifest.webmanifest", "/icon.png", "/apple-icon.png"];
-const OFFLINE_FILES = [...SHELL, ...APP_METADATA, ...assets];
 
 self.addEventListener("install", event => {
-  // addAll is atomic. A failed update leaves the previous installed app usable.
-  event.waitUntil(caches.open(CACHE).then(cache =>
-    cache.addAll(OFFLINE_FILES.map(url => new Request(url, { cache: "reload" }))),
-  ));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      // Files under /_next/static/ are named by their content: one an earlier build already holds
+      // is the same file, so it's copied rather than downloaded again. Pages and app metadata
+      // aren't hashed and always come fresh, so the new HTML names the new chunks.
+      const previous = await Promise.all((await caches.keys())
+        .filter(key => key !== CACHE && key.startsWith("padsync-build-"))
+        .map(key => caches.open(key)));
+      const toFetch = [...SHELL, ...APP_METADATA];
+      for (const url of assets) {
+        let copy;
+        for (const old of previous) {
+          const hit = await old.match(url, { ignoreVary: true });
+          if (hit?.ok) { copy = hit; break; }
+        }
+        if (copy) await cache.put(url, copy);
+        else toFetch.push(url);
+      }
+      // addAll rejects on any failed or non-2xx response.
+      await cache.addAll(toFetch.map(url => new Request(url, { cache: "reload" })));
+    } catch (err) {
+      // All or nothing: a failed update leaves no half-filled cache, and the previous build in use.
+      await caches.delete(CACHE);
+      throw err;
+    }
+  })());
 });
 
 self.addEventListener("activate", event => {
