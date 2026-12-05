@@ -86,9 +86,10 @@ struct SaveFailureTests {
     }
 
     private func stroke(_ x: CGFloat, created: TimeInterval) -> PKStroke {
-        let pts = (0..<6).map { i in
-            PKStrokePoint(location: CGPoint(x: x + CGFloat(i) * 12, y: 200 + CGFloat(i % 2) * 6), timeOffset: Double(i) * 0.01,
-                          size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        let pts: [PKStrokePoint] = (0..<6).map { (i: Int) -> PKStrokePoint in
+            let location = CGPoint(x: x + CGFloat(i) * 12, y: 200 + CGFloat(i % 2) * 6)
+            return PKStrokePoint(location: location, timeOffset: Double(i) * 0.01,
+                                 size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
         }
         return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: pts, creationDate: Date(timeIntervalSinceReferenceDate: created)))
     }

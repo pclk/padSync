@@ -113,11 +113,7 @@ struct PageHistorySheet: View {
         ZStack(alignment: .topLeading) {
             Image(uiImage: image).resizable().frame(width: 320, height: height * scale)
             ForEach(live.filter { $0.kind == .textbox }, id: \.id) { t in
-                Text(t.data["text"]?.string ?? "")
-                    .font(.system(size: max(4, (t.data["fontSize"]?.double ?? 18) * scale)))
-                    .frame(width: (t.data["w"]?.double ?? 300) * scale, alignment: .topLeading)
-                    .offset(x: (t.data["x"]?.double ?? 0) * scale, y: (t.data["y"]?.double ?? 0) * scale)
-                    .border(chosen.contains(t.id) ? Color.orange : .clear)
+                textNote(t, scale: scale)
             }
             ForEach(strokes.filter { chosen.contains($0.0) }, id: \.0) { _, s in
                 Rectangle().stroke(Color.orange, lineWidth: 1.5)
@@ -129,5 +125,20 @@ struct PageHistorySheet: View {
         .background(Color.white)
         .border(Color.gray.opacity(0.3))
         .accessibilityLabel("The page as it was")
+    }
+
+    /// One typed note in the preview. Split out with typed locals so the type-checker stays fast.
+    private func textNote(_ t: HistoryVersion, scale: CGFloat) -> some View {
+        let text: String = t.data["text"]?.string ?? ""
+        let fontSize: CGFloat = max(4, CGFloat(t.data["fontSize"]?.double ?? 18) * scale)
+        let width: CGFloat = CGFloat(t.data["w"]?.double ?? 300) * scale
+        let x: CGFloat = CGFloat(t.data["x"]?.double ?? 0) * scale
+        let y: CGFloat = CGFloat(t.data["y"]?.double ?? 0) * scale
+        let edge: Color = chosen.contains(t.id) ? .orange : .clear
+        return Text(text)
+            .font(.system(size: fontSize))
+            .frame(width: width, alignment: .topLeading)
+            .offset(x: x, y: y)
+            .border(edge)
     }
 }
