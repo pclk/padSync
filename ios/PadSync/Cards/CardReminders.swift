@@ -3,7 +3,7 @@ import GRDB
 import UIKit
 import UserNotifications
 
-/// "Cards to review" reminders on the iPhone (docs/cards.md). A free Apple ID can't receive push
+/// "Cards to review" reminders on the iPhone (docs/developer/11-studying.md). A free Apple ID can't receive push
 /// notifications, so the app schedules local ones from the cards in its own store: one a day at
 /// `hour` for the next week, counting what will be waiting then, and the icon's badge for what is
 /// waiting now. Rescheduled whenever the app goes to the background, so reviewing on any device

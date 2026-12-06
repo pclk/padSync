@@ -6,7 +6,7 @@ import type { InputKind, ToolState } from "./controller";
 // replayed through the same controller later (replay.ts) by tests or the Pencil lab. Samples are
 // kept exactly as the browser reported them (client coordinates and event timeStamps, unrounded);
 // each event also carries the section rect and zoom the controller used, so replay can map the
-// writing onto a section placed elsewhere. See docs/pencil-test-handoff.md.
+// writing onto a section placed elsewhere. See docs/developer/12-testing-and-operations.md.
 
 export const RECORDING_FORMAT = "padsync.pencil-recording";
 export const RECORDING_VERSION = 1;

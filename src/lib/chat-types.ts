@@ -1,4 +1,4 @@
-// Chat threads (docs/chat-panel-2026-11-17.md): shared by the API routes, the client wrapper
+// Chat threads (docs/developer/09-chat-and-voice.md): shared by the API routes, the client wrapper
 // (src/lib/chat-api.ts) and the side panel. Each turn is one `jobs` row with kind "chat".
 
 export type ChatAgent = "claude" | "codex" | "antigravity";
@@ -17,7 +17,7 @@ export interface ChatOptions {
   account?: string;
   /** A turn of dialogue mode (src/lib/dialogue.ts): spoken question, reply read aloud. */
   dialogue?: boolean;
-  /** A turn the Mac added: background sub-agents' answers, handed back to the lead (docs/harness.md). */
+  /** A turn the Mac added: background sub-agents' answers, handed back to the lead (docs/developer/09-chat-and-voice.md). */
   followup?: boolean;
 }
 
@@ -165,7 +165,7 @@ export interface Turn {
   thinkingRev?: number;
   finishedAt: string | null;
   resultFiles: FileInfo[];
-  /** Sub-agents the lead called on (docs/harness.md). */
+  /** Sub-agents the lead called on (docs/developer/09-chat-and-voice.md). */
   subtasks?: Subtask[];
 }
 

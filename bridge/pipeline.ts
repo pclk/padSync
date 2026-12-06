@@ -1,4 +1,4 @@
-// The source pipeline (docs/pipeline.md, plan §4–§9): turns a course's files into concept-keyed
+// The source pipeline (docs/developer/10-courses-and-pipeline.md, plan §4–§9): turns a course's files into concept-keyed
 // pieces and the weekly Overview and Reference pages. Runs on the Mac as a `pipeline` job; padSync
 // sends what it knows (the approved concept tree, the course's source rows) as pipeline.json and
 // gets result.json back. Three steps:
@@ -885,7 +885,7 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
 
 /**
  * Runs the agent once in a fresh folder with these files; returns out/<outFile> parsed, or throws.
- * `recipe`: how this step should use sub-agents (docs/harness.md), when the setting allows any.
+ * `recipe`: how this step should use sub-agents (docs/developer/09-chat-and-voice.md), when the setting allows any.
  */
 export type AgentTask = (t: {
   files: Record<string, string | Uint8Array>;

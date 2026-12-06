@@ -9,7 +9,7 @@ import { dotCentre, strokeInput, strokeOptions, strokeSvgPath } from "./render";
 // The programmatic replay harness: runs a recording through the real InkController (headless: no
 // page, no store, no canvas) and the real render pipeline (toInput → perfect-freehand outline),
 // and reports what came out as numbers a test or a coding assistant can compare between code
-// versions. See docs/pencil-test-handoff.md.
+// versions. See docs/developer/12-testing-and-operations.md.
 //
 // Two kinds of time appear here and must not be confused:
 // - recorded timing (sample timeStamps, durations, sample intervals) is the browser's, from the

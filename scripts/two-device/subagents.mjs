@@ -1,4 +1,4 @@
-// Sub-agent cards across devices (docs/harness.md): a lead's cards show on the Mac and the iPad,
+// Sub-agent cards across devices (docs/developer/09-chat-and-voice.md): a lead's cards show on the Mac and the iPad,
 // a stop on the iPad reaches the Mac's bridge, and the result reaches both. The bridge is played
 // here with a device token (its harness itself: tests/bridge-harness.test.ts). Against a local
 // Worker (README.md):

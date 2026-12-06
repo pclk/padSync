@@ -52,6 +52,9 @@ export interface NotebookData {
   doc?: string;
   /** A book read in padSync (an EPUB, or a PDF imported for reading); see src/lib/reading.ts. */
   reading?: ReadingData;
+  /** The paper new pages get (src/lib/paper.ts PaperChoice: template, color, weight, size). Missing:
+   *  dotted white screen-sized pages, as before. */
+  paper?: { template?: string; color?: string; weight?: string; size?: string };
 }
 
 export interface ReadingData {
@@ -120,7 +123,13 @@ export interface CourseData {
   evidence?: import("./evidence-types").EvidenceReviewFlag[];
 }
 
-export type Template = "plain" | "dots" | "grid" | "lines";
+/** Page paper patterns (src/lib/paper.ts draws them; ios/PadSync/Notebook/Paper.swift too). An app that
+ *  doesn't know one shows the page blank. */
+export type Template =
+  | "plain" | "dots" | "grid" | "lines"
+  | "dots-small" | "dots-large" | "lines-narrow" | "lines-wide" | "college" | "legal" | "handwriting"
+  | "grid-small" | "grid-large" | "graph" | "isometric" | "isometric-dots"
+  | "cornell" | "columns" | "checklist" | "music";
 
 /** The page side of a padSync HTML page section (src/lib/html-page.ts). */
 export interface HtmlSide {
@@ -162,6 +171,10 @@ export interface SectionData {
   marks?: number;
   tags?: string[];
   template: Template;
+  /** The paper's colour (src/lib/paper.ts PAPER_COLORS); missing: white. */
+  paperColor?: string;
+  /** How strongly the pattern is printed: "faint" | "bold"; missing: normal. */
+  lineWeight?: string;
   /** What the section is for (AI import); styles the header. */
   kind?: SectionKind;
   /** Learning goals, shown under the title. */

@@ -2,6 +2,7 @@ import Dexie from "dexie";
 import { nanoid } from "nanoid";
 import { db, deviceId, writerId } from "./db";
 import { nativeStore } from "./native-store";
+import { blankPage, withPaper, type PaperChoice } from "./paper";
 import { hlcNow, hlcObserve, hlcWall } from "./hlc";
 import { HISTORY_KINDS, keepRevisions } from "./revisions";
 import type { SectionChange } from "./roundtrip";
@@ -69,12 +70,12 @@ export async function updateData<D>(id: string, patch: (data: D) => D) {
   await putEntities([{ ...row, data: patch(row.data as D) }]);
 }
 
-export async function createNotebook(title: string, sections: Omit<SectionData, "order" | "createdAt">[] = [], description?: string, source?: NotebookData["source"], notebookId?: string, folderId?: string, reading?: NotebookData["reading"]) {
+export async function createNotebook(title: string, sections: Omit<SectionData, "order" | "createdAt">[] = [], description?: string, source?: NotebookData["source"], notebookId?: string, folderId?: string, reading?: NotebookData["reading"], paper?: PaperChoice) {
   const now = Date.now();
-  const nb = newEntity<"notebook", NotebookData>("notebook", "", "", { title, description, createdAt: now, ...(source ? { source } : {}), ...(folderId ? { folderId } : {}), ...(reading ? { reading } : {}) });
+  const nb = newEntity<"notebook", NotebookData>("notebook", "", "", { title, description, createdAt: now, ...(source ? { source } : {}), ...(folderId ? { folderId } : {}), ...(reading ? { reading } : {}), ...(paper ? { paper: { ...paper } } : {}) });
   if (notebookId) nb.id = notebookId;
   nb.notebookId = nb.id;
-  const secs = (sections.length ? sections : [blankSection()]).map((s, i) =>
+  const secs = (sections.length ? sections : [paper ? blankPage({ paper }) : blankSection()]).map((s, i) =>
     newEntity<"section", SectionData>("section", nb.id, "", { ...s, order: i + 1, createdAt: now }),
   );
   // A failed event write must not leave a notebook behind when the UI offers retry.
@@ -112,12 +113,34 @@ export function blankSection(): Omit<SectionData, "order" | "createdAt"> {
   return { blocks: [], template: "dots", minHeight: SCREEN_HEIGHT };
 }
 
+/** A blank page in the notebook's own paper (NotebookData.paper), or blankSection's without one. */
+async function notebookBlankPage(notebookId: string) {
+  const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
+  return nb?.data.paper ? blankPage(nb.data) : blankSection();
+}
+
+/**
+ * Puts `sectionIds` on other paper (with `resize`, at its page size's starting height too), and with
+ * `asDefault` makes it the paper the notebook's new pages get. Pages from a PDF keep their size.
+ */
+export async function setPaper(notebookId: string, sectionIds: string[], choice: PaperChoice, opts: { resize: boolean; asDefault: boolean }) {
+  const rows = (await db.entities.bulkGet(sectionIds)).filter((e): e is SectionEntity => !!e && e.kind === "section");
+  const changed: Entity[] = rows.map((r) => ({ ...r, data: withPaper(r.data, choice, opts.resize && !r.data.pdf) }));
+  if (opts.asDefault) {
+    const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
+    if (nb) changed.push({ ...nb, data: { ...nb.data, paper: { ...choice } } });
+  }
+  if (!changed.length) return;
+  await putEntities(changed);
+  void logEvent(notebookId, rows.length === 1 ? rows[0].id : null, "paper_change", { template: choice.template, color: choice.color, weight: choice.weight, size: choice.size, pages: rows.length, asDefault: opts.asDefault });
+}
+
 export async function insertSectionAfter(notebookId: string, after: SectionEntity | null, sorted: SectionEntity[]) {
   const idx = after ? sorted.findIndex((s) => s.id === after.id) : sorted.length - 1;
   const prev = sorted[idx]?.data.order ?? 0;
   const next = sorted[idx + 1]?.data.order ?? prev + 2;
   const sec = newEntity<"section", SectionData>("section", notebookId, "", {
-    ...blankSection(),
+    ...(await notebookBlankPage(notebookId)),
     order: (prev + next) / 2,
     createdAt: Date.now(),
   });

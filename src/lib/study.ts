@@ -8,7 +8,7 @@ import { STUDY_PHASES, emptyStudy, open, phaseOf, studyFile } from "./study-file
 import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyEntity, StudyPhase } from "./types";
 import { reconcileFollowUps } from "./follow-up-schedule";
 
-// The study record (plan §7–§8, docs/study.md): what you've said about each concept of a course.
+// The study record (plan §7–§8, docs/developer/11-studying.md): what you've said about each concept of a course.
 // One `study` row per course concept: your Survey questions (open until answered in dialogue), the
 // gaps and misconceptions the AI noticed (open until resolved), whether you and the AI are
 // satisfied, the explanation that clicked, and a short note of what you understand.

@@ -37,6 +37,27 @@ struct SectionsTests {
         if case .object(let o) = s.data { #expect(Set(o.keys) == ["blocks", "template", "minHeight", "order", "createdAt"]) }
     }
 
+    @Test func newSectionsUseTheNotebooksPaper() {
+        let paper: JSONValue = .object(["template": .string("college"), "color": .string("ivory"), "weight": .string("bold"), "size": .string("a4-portrait")])
+        let s = Sections.newSection(notebookId: "n", after: nil, sorted: sorted, paper: paper)
+        #expect(s.data["template"]?.string == "college")
+        #expect(s.data["paperColor"]?.string == "ivory")
+        #expect(s.data["lineWeight"]?.string == "bold")
+        #expect(s.data["minHeight"]?.double == 1946)
+        // White paper and normal lines are left out, as on the web; an unknown pattern is dotted.
+        let plain = Sections.newSection(notebookId: "n", after: nil, sorted: sorted,
+                                        paper: .object(["template": .string("from-the-future"), "color": .string("white"), "weight": .string("normal")]))
+        if case .object(let o) = plain.data { #expect(Set(o.keys) == ["blocks", "template", "minHeight", "order", "createdAt"]) }
+        #expect(plain.data["template"]?.string == "dots")
+    }
+
+    @MainActor @Test func everyPaperPatternHasATileOrIsBlank() {
+        for t in Paper.templates where t != "plain" {
+            #expect(Paper.tileImage(t, weight: nil) != nil, "\(t)")
+        }
+        #expect(Paper.pattern("cornell").decor.count == 2)
+    }
+
     @Test func swappingExchangesOrdersAndKeepsTheRest() {
         let swapped = Sections.swapped(sorted[0], sorted[2])
         #expect(swapped.map(\.id) == ["a", "c"])

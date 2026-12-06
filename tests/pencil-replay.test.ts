@@ -8,7 +8,7 @@ import { FIXTURES } from "./helpers/pencil-fixtures";
 import { letterPaths, synthesize } from "./helpers/synthetic-pencil";
 
 // The record → file → replay workflow, end to end through the real InkController and render
-// pipeline, on SYNTHETIC input (tests/helpers/synthetic-pencil.ts). See docs/pencil-test-handoff.md.
+// pipeline, on SYNTHETIC input (tests/helpers/synthetic-pencil.ts). See docs/developer/12-testing-and-operations.md.
 
 const round = (v: number, f: number) => Math.round(v * f) / f;
 const points = (d: StrokeData) => Array.from({ length: d.pts.length / STROKE_STRIDE }, (_, i) => d.pts.slice(i * STROKE_STRIDE, (i + 1) * STROKE_STRIDE));

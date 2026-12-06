@@ -1,4 +1,4 @@
-// Spoken cues for a dialogue turn (docs/dialogue-latency.md): what the agent is doing that takes a
+// Spoken cues for a dialogue turn (docs/developer/09-chat-and-voice.md): what the agent is doing that takes a
 // while, so the device can say "Let me search the web" in a voice it recorded ahead instead of
 // leaving you in silence. The bridge adds one when the agent starts a tool; the device asks for them
 // over the Lecture tunnel (bridge/lectern.ts /api/cues), waiting until there is one or the turn ends.

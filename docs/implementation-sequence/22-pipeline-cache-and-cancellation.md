@@ -23,7 +23,7 @@ This step hardens lifecycle, caching, cancellation, and clustering performance a
 - [tests/bridge-pipeline.test.ts](../../tests/bridge-pipeline.test.ts) — existing pipeline breakdown, caching, and transcription tests
 - [tests/bridge-lib.test.ts](../../tests/bridge-lib.test.ts) — existing `runAgent` cancellation/timeout/parsing tests
 - [tests/bridge-course-material.test.ts](../../tests/bridge-course-material.test.ts) — existing compose / `clusterUnits` / `pairs` tests
-- [docs/pipeline.md](../../docs/pipeline.md) — course pipeline caching and stage contract
+- [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md) — course pipeline caching and stage contract
 
 ---
 

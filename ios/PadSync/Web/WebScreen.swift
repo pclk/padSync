@@ -63,7 +63,7 @@ struct WebScreen: UIViewRepresentable {
         context.coordinator.setCovered(covered)
         if let route, route.id != context.coordinator.loadedRoute, let url = URL(string: route.path, relativeTo: Server.baseURL) {
             context.coordinator.loadedRoute = route.id
-            if route.needsLoad(from: container.web.url) { container.web.load(URLRequest(url: url)) }
+            if route.needsLoad(from: container.web.url) { context.coordinator.show(url, in: container.web) }
         }
     }
 
@@ -122,6 +122,26 @@ struct WebScreen: UIViewRepresentable {
             guard Server.isServer(url), url.path == "/notebook" else { return nil }
             return URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "id" }?.value.flatMap { $0.isEmpty ? nil : $0 }
+        }
+
+        /// Moves the page to `url`. With the web app already running, it navigates in place, as a
+        /// link would (src/lib/native.ts exposeNativeNavigate): loading the URL instead starts the
+        /// whole app over, blank until its scripts, store and sync are back. Loads when the page
+        /// can't (still loading, elsewhere, or an older build without the hook).
+        func show(_ url: URL, in web: WKWebView) {
+            guard !web.isLoading, let current = web.url, Server.isServer(current), Server.isServer(url) else {
+                web.load(URLRequest(url: url))
+                return
+            }
+            var path = url.path.isEmpty ? "/" : url.path
+            if let query = url.query, !query.isEmpty { path += "?" + query }
+            Task { @MainActor [weak web] in
+                guard let web else { return }
+                let moved = try? await web.callAsyncJavaScript(
+                    "return typeof window.padsyncNavigate === 'function' && window.padsyncNavigate(path) === true",
+                    arguments: ["path": path], in: nil, contentWorld: .page) as? Bool
+                if moved != true { web.load(URLRequest(url: url)) }
+            }
         }
 
         func setCovered(_ value: Bool) {

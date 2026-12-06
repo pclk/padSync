@@ -5,7 +5,7 @@ import { courseNotebooks, courseSources } from "./sources";
 import { createNotebook, logEvent, newEntity, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
 
-// The source pipeline, padSync's side (docs/pipeline.md, plan §4–§9). The Mac does the work
+// The source pipeline, padSync's side (docs/developer/10-courses-and-pipeline.md, plan §4–§9). The Mac does the work
 // (bridge/pipeline.ts): padSync sends what it knows as a `pipeline` job and applies what comes back.
 //
 //   Propose concepts  the syllabus → a concept tree, which you approve here (stored on the course folder)

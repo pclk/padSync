@@ -1,0 +1,492 @@
+{
+  "app-group": {
+    "term": "App group",
+    "tip": "A shared folder that an iOS app and its extensions (here the share extension and the widget) can all read and write.",
+    "label": "app group"
+  },
+  "approval-queue": {
+    "term": "Approval queue",
+    "tip": "Where AI-made flashcards wait as 'pending' until you approve, exclude or ask for a change. Only approved cards are ever scheduled.",
+    "label": "approval queue"
+  },
+  "backoff": {
+    "term": "Backoff",
+    "tip": "Waiting longer after each failed attempt (here 2 s, 4 s, 8 s… up to 60 s) so a struggling server or network isn't hammered with retries.",
+    "label": "backoff"
+  },
+  "baseline": {
+    "term": "Baseline",
+    "tip": "A saved copy of what a test produced last time. The test fails if the output changes, and you accept a deliberate change by updating the baseline.",
+    "label": "baseline"
+  },
+  "block": {
+    "term": "Block",
+    "tip": "One piece of printed content on a page: a paragraph of Markdown, maths, a code listing, an image, a callout, or a study exercise such as a cloze or recall prompt.",
+    "label": "block"
+  },
+  "bridge": {
+    "term": "Bridge",
+    "tip": "The padSync program running in the background on your Mac. It picks up AI jobs from the server, runs the AI tools you're signed in to, and sends the answers back.",
+    "label": "bridge"
+  },
+  "bundle": {
+    "term": "Bundle",
+    "tip": "The small folder of files sent to the AI with a question: the pages as Markdown and JSON, pictures of your handwriting, and any extra context files.",
+    "label": "bundle"
+  },
+  "cloudflare-tunnel": {
+    "term": "Cloudflare tunnel",
+    "tip": "A connection from a program on your Mac out to Cloudflare, which gives it a public web address without opening any ports on your network.",
+    "label": "Cloudflare tunnel"
+  },
+  "cloze": {
+    "term": "Cloze",
+    "tip": "A fill-in-the-blank flashcard: part of a sentence is hidden, written {{c1::like this}}, and you recall the missing words.",
+    "label": "cloze"
+  },
+  "coalesced-events": {
+    "term": "Coalesced events",
+    "tip": "Extra pointer positions the browser collected between two screen frames. The Pencil reports about four positions per frame; these recover the ones a single event would skip.",
+    "label": "coalesced events"
+  },
+  "codex-home": {
+    "term": "Codex home",
+    "tip": "A folder (such as ~/.codex_work) holding one Codex login and its settings. padSync picks the login for a job by pointing Codex at the matching folder."
+  },
+  "compound-index": {
+    "term": "Compound index",
+    "tip": "A database index over several fields together, such as page + kind + deleted, so a query that filters on all of them reads only the matching rows.",
+    "label": "compound index"
+  },
+  "concept": {
+    "term": "Concept",
+    "tip": "One topic in a course's concept tree, with a stable id such as C5.1. Pages, ink, flashcards and study records are all filed under concepts.",
+    "label": "concept"
+  },
+  "concept-tree": {
+    "term": "Concept tree",
+    "tip": "A course's topics arranged as a hierarchy (C5 → C5.1 → C5.1.2), each with the week it's first taught. Drafted by the AI from the syllabus and approved by you.",
+    "label": "concept tree"
+  },
+  "csrf": {
+    "term": "CSRF",
+    "tip": "Cross-site request forgery: a hostile website making your browser send a request to another site you're signed in to. padSync refuses changes whose Origin is another site."
+  },
+  "cursor": {
+    "term": "Cursor",
+    "tip": "The highest server sequence number a device has received. The device asks for 'everything after my cursor' to get only what's new.",
+    "label": "cursor"
+  },
+  "device-id": {
+    "term": "Device id",
+    "tip": "A random id each browser or app makes once and keeps, so its edits, stamps and position can be told apart from other devices'.",
+    "label": "device id"
+  },
+  "device-token": {
+    "term": "Device token",
+    "tip": "A long random secret (starting psd_) that the Mac bridge uses to prove who it is. It only works for the bridge's own API and can be revoked in Settings.",
+    "label": "device token"
+  },
+  "dexie": {
+    "term": "Dexie",
+    "tip": "A JavaScript library that makes the browser's IndexedDB database easier to use, with tables, indexes, transactions and live queries."
+  },
+  "dirty": {
+    "term": "Dirty",
+    "tip": "A flag on a row meaning 'changed on this device but not yet confirmed by the server'. Sync sends dirty rows and clears the flag when the server has them.",
+    "label": "dirty"
+  },
+  "dompurify": {
+    "term": "DOMPurify",
+    "tip": "A library that removes anything dangerous (scripts, event handlers, frames) from HTML before it's shown."
+  },
+  "durable-object": {
+    "term": "Durable Object",
+    "tip": "A Cloudflare feature: a single long-lived object with its own private SQLite database that handles one request at a time. padSync uses one per user."
+  },
+  "effort": {
+    "term": "Effort",
+    "tip": "How long a model is allowed to think before answering (low, medium, high…). More effort can mean better answers but slower ones.",
+    "label": "effort"
+  },
+  "entity": {
+    "term": "Entity",
+    "tip": "One stored item in padSync, such as a notebook, a page, a stroke or a flashcard: a small JSON document with an id, a kind, a parent, a timestamp and its own data.",
+    "label": "entity"
+  },
+  "frame": {
+    "term": "Frame (live)",
+    "tip": "A short message sent over the sync socket and passed straight to the other devices without being saved, such as a stroke still being drawn or the iPad's scroll position.",
+    "label": "frame"
+  },
+  "fsrs": {
+    "term": "FSRS",
+    "tip": "Free Spaced Repetition Scheduler: an algorithm that models how memory fades and schedules each flashcard just before you're likely to forget it."
+  },
+  "generation": {
+    "term": "Room generation",
+    "tip": "A random id that changes if the server's database is restored or recreated. A device whose cursor belongs to an older generation starts receiving from the beginning again.",
+    "label": "generation"
+  },
+  "grdb": {
+    "term": "GRDB",
+    "tip": "A Swift library for SQLite databases, used by the iOS app for its local store."
+  },
+  "guest-mode": {
+    "term": "Guest mode",
+    "tip": "Using padSync without an account (?guest=1): a separate local database, no sync, and nothing made can ever reach an account.",
+    "label": "guest mode"
+  },
+  "gzip": {
+    "term": "gzip",
+    "tip": "A common compression format. Snapshot replies are gzipped, shrinking ink data about eight times."
+  },
+  "heartbeat": {
+    "term": "Heartbeat",
+    "tip": "A small 'still working' message sent every few seconds. If heartbeats stop for long enough, the server assumes the worker died and lets the job be picked up again.",
+    "label": "heartbeat"
+  },
+  "hibernation": {
+    "term": "Hibernation",
+    "tip": "Cloudflare can unload a Durable Object from memory between messages while its WebSockets stay connected, waking it when a message arrives. Idle devices cost almost nothing.",
+    "label": "hibernation"
+  },
+  "hlc": {
+    "term": "HLC (hybrid logical clock)",
+    "tip": "A timestamp made of wall-clock time, a counter and a writer id. It always moves past any timestamp it has seen, so newer edits win even when device clocks disagree.",
+    "label": "HLC"
+  },
+  "hmac": {
+    "term": "HMAC",
+    "tip": "A signature made with a secret key. Anyone with the key can check that a token or cookie was made by padSync and hasn't been changed."
+  },
+  "hysteresis": {
+    "term": "Hysteresis",
+    "tip": "Deliberately waiting before switching back, so a system doesn't flicker between two states when the signal hovers near the boundary.",
+    "label": "hysteresis"
+  },
+  "idempotent": {
+    "term": "Idempotent",
+    "tip": "Safe to repeat: doing it twice has the same effect as doing it once. padSync makes retried uploads idempotent by giving them predictable ids.",
+    "label": "idempotent"
+  },
+  "index": {
+    "term": "Index",
+    "tip": "A sorted lookup structure a database keeps alongside a table, so it can find matching rows without reading every row.",
+    "label": "index"
+  },
+  "indexeddb": {
+    "term": "IndexedDB",
+    "tip": "The database built into every web browser. Each site gets its own, stored on the device, and it works offline."
+  },
+  "job": {
+    "term": "Job",
+    "tip": "A unit of work waiting for the Mac: a chat turn, a question, a course folder scan, or a pipeline step. The server queues it; the bridge claims and runs it.",
+    "label": "job"
+  },
+  "katex": {
+    "term": "KaTeX",
+    "tip": "A fast library that turns LaTeX maths into nicely typeset HTML."
+  },
+  "kokoro": {
+    "term": "Kokoro",
+    "tip": "A small text-to-speech model that runs on the Mac and produces the AI's voice in dialogue mode."
+  },
+  "latex": {
+    "term": "LaTeX",
+    "tip": "The standard way of writing mathematics as text, such as \\frac{a}{b} for a fraction. padSync stores maths this way and renders it with KaTeX."
+  },
+  "launchd": {
+    "term": "launchd",
+    "tip": "The macOS service manager. A launchd agent is a program macOS starts at login and keeps running in the background."
+  },
+  "lead": {
+    "term": "Lead (model)",
+    "tip": "The model you are chatting with. It can call on other models as sub-agents, read what they return, and make the final call.",
+    "label": "lead"
+  },
+  "lease": {
+    "term": "Lease (claim id)",
+    "tip": "An id handed to whoever claims a job. Every later update must name it; if the job is reclaimed, a new lease is issued and the old worker's updates are refused.",
+    "label": "lease"
+  },
+  "localstorage": {
+    "term": "localStorage",
+    "tip": "A small key-value store in the browser, per site and per device. padSync keeps device settings and some job state there."
+  },
+  "lru": {
+    "term": "LRU cache",
+    "tip": "Least-recently-used cache: keeps recently used items and throws out the ones unused longest when it's full.",
+    "label": "LRU"
+  },
+  "lww": {
+    "term": "Last writer wins",
+    "tip": "A conflict rule: when two devices change the same item, the change with the newer timestamp is kept everywhere and the other is discarded.",
+    "label": "last writer wins"
+  },
+  "mcp": {
+    "term": "MCP",
+    "tip": "Model Context Protocol: a standard way to give an AI command-line tool extra tools. padSync gives the lead model its sub-agent tools this way, for one run only."
+  },
+  "migration": {
+    "term": "Migration",
+    "tip": "A numbered, one-time change to a database's structure (such as adding a column), applied to existing databases in order.",
+    "label": "migration"
+  },
+  "multipart-upload": {
+    "term": "Multipart upload",
+    "tip": "Uploading a large file in numbered parts that the storage service joins at the end, so a failure only repeats one part.",
+    "label": "multipart upload"
+  },
+  "nanoid": {
+    "term": "nanoid",
+    "tip": "A library that makes short, random, URL-safe ids, used for most new entities."
+  },
+  "nextjs": {
+    "term": "Next.js",
+    "tip": "A React framework for web apps. padSync uses it only to build static files, not its server features."
+  },
+  "oauth": {
+    "term": "OAuth",
+    "tip": "A standard sign-in flow: you sign in on GitHub, and GitHub tells padSync who you are without padSync ever seeing your password."
+  },
+  "ocr": {
+    "term": "OCR",
+    "tip": "Optical character recognition: reading text from a picture of a page. The pipeline uses macOS's built-in Vision OCR for scanned PDFs."
+  },
+  "orphan": {
+    "term": "Orphan",
+    "tip": "A page whose source material was removed. It's hidden from its notebook but kept, with its ink, in the course's orphan tray, from where it can be put back.",
+    "label": "orphan"
+  },
+  "palm-rejection": {
+    "term": "Palm rejection",
+    "tip": "Ignoring touches from your hand while writing. In padSync fingers never draw; only the Pencil (or a mouse) makes ink."
+  },
+  "parakeet": {
+    "term": "Parakeet",
+    "tip": "A speech-recognition model run on the Mac to transcribe lecture recordings, with timings for each word."
+  },
+  "path2d": {
+    "term": "Path2D",
+    "tip": "A browser object holding a ready-made drawing path. Caching one per stroke means its outline is computed once and redrawn cheaply."
+  },
+  "pdfjs": {
+    "term": "pdf.js",
+    "tip": "Mozilla's library for reading and drawing PDF files in the browser."
+  },
+  "pencilkit": {
+    "term": "PencilKit",
+    "tip": "Apple's framework for drawing with the Apple Pencil, with low latency and built-in tools. The native iPad editor draws with it."
+  },
+  "perfect-freehand": {
+    "term": "perfect-freehand",
+    "tip": "A library that turns a line of points with pressure into a filled outline that looks like a pen stroke."
+  },
+  "playwright": {
+    "term": "Playwright",
+    "tip": "A tool that drives real browsers from a script, used here to act as a Mac and an iPad in the two-device checks."
+  },
+  "predicted-events": {
+    "term": "Predicted events",
+    "tip": "Positions the browser guesses the pen will reach next. Drawing them hides some latency; padSync draws at most two and never saves them.",
+    "label": "predicted events"
+  },
+  "presence": {
+    "term": "Presence",
+    "tip": "A synced row saying where a device is: which page is on screen and how far into it. The Mac follows the iPad by reading the iPad's presence.",
+    "label": "presence"
+  },
+  "presigned-url": {
+    "term": "Presigned URL",
+    "tip": "A temporary web address, signed by the server, that lets the browser upload or download one file directly from storage for a few minutes.",
+    "label": "presigned URL"
+  },
+  "provenance": {
+    "term": "Provenance",
+    "tip": "A record of where a piece of content came from. Generated pages mark every quote and figure with its source file.",
+    "label": "provenance"
+  },
+  "pwa": {
+    "term": "PWA",
+    "tip": "Progressive web app: a website added to the Home Screen that opens full-screen like an app and can work offline."
+  },
+  "pypdf": {
+    "term": "pypdf",
+    "tip": "A Python library for reading text and pages out of PDF files."
+  },
+  "quarantine": {
+    "term": "Quarantine",
+    "tip": "Where a row too large to sync is set aside, so it doesn't block every other change. Editing it again gives it another try.",
+    "label": "quarantine"
+  },
+  "r2": {
+    "term": "R2",
+    "tip": "Cloudflare's file storage, where uploaded notebook PDFs are kept."
+  },
+  "room": {
+    "term": "Room",
+    "tip": "padSync's name for a user's Durable Object: it holds all their data and every connected device's socket, and passes messages between them.",
+    "label": "room"
+  },
+  "rpc": {
+    "term": "RPC",
+    "tip": "Remote procedure call: calling a function that runs somewhere else (here, inside the user's Durable Object) as if it were local."
+  },
+  "sandbox": {
+    "term": "Sandbox",
+    "tip": "A restricted environment that limits what a program can touch, such as which folders it can write to or whether it can use the network.",
+    "label": "sandbox"
+  },
+  "scope-css": {
+    "term": "@scope (CSS)",
+    "tip": "A CSS feature that limits styles to one part of a page, so a generated study page's CSS can't restyle the rest of padSync.",
+    "label": "CSS scoping"
+  },
+  "section": {
+    "term": "Section",
+    "tip": "padSync's word for one page of a notebook: a continuous-height page 1376 units wide, with printed content and your ink.",
+    "label": "section"
+  },
+  "seq": {
+    "term": "Sequence number (seq)",
+    "tip": "A number the server gives each accepted change, always increasing. Devices remember the highest they've seen and ask for everything after it.",
+    "label": "seq"
+  },
+  "service-worker": {
+    "term": "Service worker",
+    "tip": "A script a website installs in the browser that can answer requests from a local cache, which is what lets padSync open with no network.",
+    "label": "service worker"
+  },
+  "session-cookie": {
+    "term": "Session cookie",
+    "tip": "A signed cookie the server sets after you sign in, sent with every request to prove it's you. padSync's lasts a year and can't be read by scripts.",
+    "label": "session cookie"
+  },
+  "sha256": {
+    "term": "SHA-256",
+    "tip": "A fingerprint of a file's contents. Two files with the same SHA-256 are, in practice, identical, so it's used to spot changed and moved files."
+  },
+  "side-load": {
+    "term": "Side-loading",
+    "tip": "Installing an app on your own device directly from Xcode instead of through the App Store."
+  },
+  "snapshot": {
+    "term": "Snapshot",
+    "tip": "A bulk, compressed download of everything in the room, used by a new device or one far behind instead of fetching changes page by page.",
+    "label": "snapshot"
+  },
+  "soft-delete": {
+    "term": "Soft delete",
+    "tip": "Marking a row as deleted instead of removing it. The row stays, so the delete can sync, be undone, or be restored from history.",
+    "label": "soft delete"
+  },
+  "sqlite": {
+    "term": "SQLite",
+    "tip": "A small database stored in a single file, built into iOS and used by Cloudflare Durable Objects."
+  },
+  "static-export": {
+    "term": "Static export",
+    "tip": "Building a web app into plain HTML, JavaScript and CSS files that need no server code to run, so they can be served and cached simply.",
+    "label": "static export"
+  },
+  "stdin": {
+    "term": "stdin",
+    "tip": "Standard input: text piped into a command-line program. Secrets and prompts are passed this way so they don't appear in the process list."
+  },
+  "stt": {
+    "term": "Speech to text",
+    "tip": "Turning recorded speech into written words.",
+    "label": "speech to text"
+  },
+  "study-record": {
+    "term": "Study record",
+    "tip": "What padSync knows about your understanding of one concept: your open questions, gaps and misconceptions, a summary, and whether you and the AI are satisfied.",
+    "label": "study record"
+  },
+  "sub-agent": {
+    "term": "Sub-agent",
+    "tip": "Another model the chat's lead model consults for a task, running read-only in its own folder. Its progress shows as a card in the chat.",
+    "label": "sub-agent"
+  },
+  "ticket": {
+    "term": "Ticket",
+    "tip": "A short-lived signed token (two minutes) a device fetches with its cookie and presents when opening its WebSocket.",
+    "label": "ticket"
+  },
+  "tile": {
+    "term": "Tile",
+    "tip": "A fixed-height slice of a page's ink drawn on its own canvas, so a new stroke only repaints one slice and tall pages stay under canvas size limits.",
+    "label": "tile"
+  },
+  "tombstone": {
+    "term": "Tombstone",
+    "tip": "A deleted row kept with its 'deleted' flag and a fresh timestamp, so the deletion reaches every device, including ones that were offline.",
+    "label": "tombstone"
+  },
+  "transaction": {
+    "term": "Transaction",
+    "tip": "A group of database writes that either all happen or none do, so a failure can't leave things half-changed.",
+    "label": "transaction"
+  },
+  "tts": {
+    "term": "Text to speech",
+    "tip": "Turning written text into spoken audio.",
+    "label": "text to speech"
+  },
+  "unit": {
+    "term": "Unit (pipeline)",
+    "tip": "One piece the pipeline extracts from a course file: a quoted passage, a problem, an exercise, a figure, a lecture clip or a dated event, each tagged with its concepts.",
+    "label": "unit"
+  },
+  "uv": {
+    "term": "uv",
+    "tip": "A fast Python package and environment manager; the bridge uses it to run its Python helpers with the right packages."
+  },
+  "vad": {
+    "term": "VAD",
+    "tip": "Voice activity detection: deciding from the microphone when someone is talking and when they've stopped."
+  },
+  "vitest": {
+    "term": "Vitest",
+    "tip": "The JavaScript test runner padSync's tests use."
+  },
+  "web-locks": {
+    "term": "Web Locks",
+    "tip": "A browser feature that lets tabs of the same site take a named lock, so only one tab does a job such as applying a result."
+  },
+  "websocket": {
+    "term": "WebSocket",
+    "tip": "A connection that stays open so the server and the device can both send messages at any time, instead of the device having to ask."
+  },
+  "whisper": {
+    "term": "Whisper",
+    "tip": "OpenAI's speech-recognition model, run locally on the Mac to turn your spoken words into text."
+  },
+  "windowing": {
+    "term": "Windowing",
+    "tip": "Only creating the parts of a long list that are near the screen, while keeping placeholders of the right size for the rest.",
+    "label": "windowing"
+  },
+  "wkwebview": {
+    "term": "WKWebView",
+    "tip": "Apple's component for showing web pages inside an app. The iOS app shows padSync's web screens in one."
+  },
+  "worker": {
+    "term": "Cloudflare Worker",
+    "tip": "A small server program that runs on Cloudflare's network, near whoever is calling it.",
+    "label": "Worker"
+  },
+  "xcodegen": {
+    "term": "XcodeGen",
+    "tip": "A tool that generates the Xcode project file from a short text description (project.yml), so the project file itself isn't edited or committed."
+  },
+  "yt-dlp": {
+    "term": "yt-dlp",
+    "tip": "A command-line video downloader, used to download lecture recordings from Panopto."
+  },
+  "zod": {
+    "term": "Zod",
+    "tip": "A TypeScript library for checking that data has the expected shape, used to validate everything arriving from other devices or from an AI."
+  }
+}

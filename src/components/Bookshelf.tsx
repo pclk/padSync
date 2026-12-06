@@ -13,7 +13,7 @@ import { ItemMenu, type MenuEntry } from "./Library";
 
 // The Books shelf in the library (Library.tsx): books (EPUBs, and PDFs imported to read) kept apart
 // from notebooks, courses and cards. Covers, how far you've read, what to pick up next, and the
-// book-only actions (finished, read again, the reading companion). See docs/reading-2026-12-02.md.
+// book-only actions (finished, read again, the reading companion). See docs/developer/04-web-app.md.
 
 type Filter = "all" | BookState;
 type Sort = "recent" | "title" | "author" | "progress";

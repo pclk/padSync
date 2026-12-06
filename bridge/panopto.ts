@@ -1,4 +1,4 @@
-// Panopto → the course folder (docs/pipeline.md). Before Update sources scans a course, the bridge
+// Panopto → the course folder (docs/developer/10-courses-and-pipeline.md). Before Update sources scans a course, the bridge
 // lists the course's Panopto folders and downloads recordings it hasn't got into
 // <course>/Recordings/, so the scan finds them as video sources and the pipeline transcribes them.
 //

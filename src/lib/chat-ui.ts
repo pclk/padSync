@@ -255,7 +255,7 @@ export function validateAttachments(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Model picker, thread list and context defaults (docs/chat-revamp-2026-11-18.md)
+// Model picker, thread list and context defaults (docs/developer/09-chat-and-voice.md)
 
 /** The built-in choices, for when no bridge has sent its catalog yet. */
 export function fallbackCatalog(): CatalogAccount[] {

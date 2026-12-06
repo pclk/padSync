@@ -106,7 +106,7 @@ it("copies unchanged hashed files from the previous build and fetches the rest f
   const cache = cs.caches.get(NEW)!;
   expect(cache.put.mock.calls.map(([url]) => url)).toEqual(unchanged);
   const fetched = cache.addAll.mock.calls[0][0] as { url: string; init: RequestInit }[];
-  expect(fetched.map((r) => r.url)).toEqual(["/", "/notebook", "/cards", "/sources", "/settings", "/pencil-test", "/pencil-lab", "/manifest.webmanifest", "/icon.png", "/apple-icon.png", "/_next/static/chunks/changed.js", "/_next/static/chunks/broken.js"]);
+  expect(fetched.map((r) => r.url)).toEqual(["/", "/notebook", "/cards", "/sources", "/settings", "/pencil-test", "/pencil-lab", "/doc", "/manifest.webmanifest", "/icon.png", "/apple-icon.png", "/_next/static/chunks/changed.js", "/_next/static/chunks/broken.js"]);
   expect(fetched.every((r) => r.init?.cache === "reload")).toBe(true);
   expect(await cs.stores.get(NEW)!.get(unchanged[0])!.text()).toBe(`old ${unchanged[0]}`);
   // The previous build stays as it was until the new worker activates.

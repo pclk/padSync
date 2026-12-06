@@ -29,7 +29,7 @@ This step hardens the end-to-end iOS Share Extension → App Group Inbox → `WK
 - [ios/PadSyncTests/StoreBridgeTests.swift](../../ios/PadSyncTests/StoreBridgeTests.swift) — existing Swift tests for `StoreBridge`.
 - [tests/native-store.test.ts](../../tests/native-store.test.ts) — existing web tests for `nativeStore`.
 - [tests/pdf-import.test.ts](../../tests/pdf-import.test.ts) — existing web tests for PDF import.
-- [docs/pdf-import-2026-11-17.md](../pdf-import-2026-11-17.md) — PDF import design notes.
+- [docs/developer/04-web-app.md](../pdf-import-2026-11-17.md) — PDF import design notes.
 
 ## PS-001 · Shared PDFs leave the inbox before the notebook is saved
 

@@ -1,4 +1,4 @@
-// Which models a lead model may call on as sub-agents, and at what effort (docs/harness.md). The
+// Which models a lead model may call on as sub-agents, and at what effort (docs/developer/09-chat-and-voice.md). The
 // setting is a synced pref, "ai.subagents" (Settings → Models → Sub-agents); the bridge enforces it
 // whatever the lead asks for, and padSync shows it. No imports: the app uses this file as it is
 // (src/lib/subagents.ts), like speech-text.ts.

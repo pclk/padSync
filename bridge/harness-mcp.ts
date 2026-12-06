@@ -1,4 +1,4 @@
-// The MCP server a lead model's CLI starts (docs/harness.md): it lists the harness tools and passes
+// The MCP server a lead model's CLI starts (docs/developer/09-chat-and-voice.md): it lists the harness tools and passes
 // each call to the bridge over localhost (bridge/harness.ts), which runs it for that lead's job.
 // Newline-delimited JSON-RPC over stdio, as Claude Code, Codex and Antigravity speak it.
 //

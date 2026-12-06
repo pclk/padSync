@@ -1,0 +1,365 @@
+# Courses and the pipeline
+
+A **course** is a library folder with a course code, backed by a folder of files on the Mac. The
+**pipeline** turns those files (lecture slides, notes, recordings, tutorials, past papers) into two
+study pages per week inside padSync: an **Overview** to read before the lecture and a **Reference**
+to read after it. The design rule is that padSync asks and the Mac does the work, and that **every
+quote on a page is checked by code against the source file**, so the AI can choose and arrange
+material but can't invent it.
+
+Code in the app: `src/lib/sources.ts`, `src/lib/pipeline.ts`, `src/lib/pipeline-estimate.ts`,
+`src/lib/course-jobs.ts`, `src/lib/priority.ts`, `src/components/sources/`. On the Mac:
+`bridge/sources.ts`, `bridge/pipeline.ts` (the steps), `bridge/pages.ts` (the page template),
+`bridge/compose.ts` (writing), `bridge/math-pages.ts`, `bridge/book-outline.ts`, `bridge/pairs.ts`,
+`bridge/clips.ts`, `bridge/extract.py`, plus `bridge/calendar.ts`, `bridge/canvas.ts`,
+`bridge/panopto.ts` and `bridge/lectern-export.ts`.
+
+```
+ Canvas, Panopto ──(Update sources)──▶ ~/padSync/Courses/CS1231S/ ◀── files you put there
+                                      │ scan: one source row per file: new / changed / gone
+                                      ▼
+  syllabus ──(Propose concepts)──▶ concept tree ──(you approve)──▶ stored on the course folder
+                                      │
+  new and changed files ──(Process)──▶ text ──▶ AI picks passages ──▶ code checks every quote
+                                      │            cached on the Mac by file fingerprint
+                                      ▼
+                     weeks touched ──▶ Overview and Reference pages (quotes cited, AI writing checked)
+                                      ▼
+            padSync: pages into the course's notebooks by concept · sources marked processed · calendar
+```
+
+## Making a course
+
+Open a library folder, choose **Sources** under its name, then **Make it a course**. The course code
+is the name of its folder on the Mac:
+
+```
+~/padSync/Courses/CS1231S/          ("sources": { "root": "…" } in bridge.json moves it)
+  Admin/Syllabus.pdf
+  Week 5/L09 notes.pdf
+  Recordings/L09.mp4
+  Tutorials/T5.pdf
+```
+
+Notebooks inside the library folder (or any folder within it) are the course's notebooks. The
+course's data (its [[concept-tree]], weeks, assessments and statistics) is stored on the folder
+entity, so every device has it.
+
+## Course jobs run on their own
+
+Scanning and every pipeline step are [[job]]s of kind `sources` or `pipeline`. Some take an hour, so
+they can't belong to the panel that started them. `src/lib/course-jobs.ts` tracks them for the whole
+app: start one, go elsewhere, start another course's, and each result is applied when it arrives,
+wherever you are, with a notice linking back. The list of jobs and each course's latest results are
+kept in [[localstorage]], so a reload, another tab or the next visit picks them up. A result is
+applied exactly once, by whichever tab gets there first, under a [[web-locks]] lock.
+
+On the Mac, the bridge runs course jobs alongside chats, several courses side by side, and one
+course's jobs strictly one after another (they share its folder).
+
+## Sources: what files the course has
+
+**Update sources** sends a `sources` job. The bridge (if linked) first downloads new files from
+Canvas and recordings from Panopto, then scans the course folder and returns, for each file, its
+path, size, modification time, [[sha256]] fingerprint and class. No AI runs, and no file leaves the
+Mac. Hidden files and links are skipped; at most 1,000 files per course.
+
+The device that asked compares the scan with the course's `source` rows:
+
+| Found in the scan | Becomes |
+| --- | --- |
+| A path not seen before | a new source, **New** |
+| The same path, the same fingerprint | unchanged |
+| The same path, new content | **Changed** if it had been processed, else still **New** |
+| A missing file's fingerprint at a new path | the same source, moved (it keeps its history) |
+| A known path that's missing | **Gone**, kept until you remove it |
+| Processed content back after being gone | **Processed** again |
+
+**Classes** come from the file's extension and folder names: *video* (`.mp4`, `.mov`, `.m4a`…),
+*admin* (syllabus, schedule, rubric…), *problem* (tutorial, lab, assignment, past year, exam, quiz…),
+*interactive* (`.ipynb`, `.py`, `.java`…) and *readable* (everything else). Admin files are read
+for dates and the concept tree; problem files for problems and solutions.
+
+### The Sources page
+
+Laid out like a notebook: the course's files on the left (grouped by class, with their state and a
+tick to process just those), the selected file in the middle, and on the right a chat about the
+files, the **Study pages** panel and the **Orphans** tray.
+
+Files are read straight from the Mac through the bridge's file server (the same one, and the same
+ticket, as the lecture library), which serves only regular files inside that course's folder. PDFs
+render a page at a time as they scroll into view; Markdown reads as a formatted document with maths,
+an outline and links to other course files (`MarkdownPreview.tsx`, including pages saved from course
+websites with their tables and layouts, `src/lib/pandoc-blocks.ts`); pictures, video and audio play.
+The chat sends the file list and the file on screen: for a PDF, the text of the page you're on and
+its neighbours.
+
+### Provenance and removing a source
+
+Whatever is made from a source records it ([[provenance]]): a page lists the source in
+`data.sources`, and every element of a generated page taken from a source carries
+`data-source="<source id>"`. **Remove…** first shows the trace: each page that uses the source and
+how much. Removing takes those pieces out of the pages. A page left with nothing (it held only that
+source's material, and has no other content) becomes an **[[orphan]]**: hidden from its notebook on
+every device, but kept with its ink in the course's orphan tray, where **Put back** returns it. The
+file on the Mac stays; the next scan finds it again unless you move it out.
+
+## Step 1: the concept tree
+
+**Propose concepts from the syllabus** sends a `pipeline` job (step `concepts`). The Mac reads the
+admin files in full and the first pages of everything else, and the AI drafts a tree of
+**[[concept]]s** with ids such as `C5`, `C5.1` and `C5.1.2` (at most four levels), each with the week
+it is first taught. When sub-agents are allowed, one from another model family independently lists
+the course's objectives, definitions and weeks, and the lead reconciles the two drafts.
+
+You untick what you don't want and **Approve**, or say what to change and **Ask again**. Once
+approved, **a concept's id never changes**: pages, ink, flashcards and study records are filed under
+it, and a regenerated page finds its old page again by it. **Look for new concepts** later only adds;
+approved concepts are kept as they are.
+
+## Step 2: processing the files
+
+**Process N sources** sends the approved tree and the source rows (step `process`). Before it starts,
+padSync estimates the run (`src/lib/pipeline-estimate.ts`): the number of AI calls and minutes, as a
+range from "no page needs reading as maths" to "every page does", next to how much of the chosen
+login's plan is left.
+
+For each new, changed or previously failed file, the Mac:
+
+1. **Checks the file still matches the scan.** If not, it asks you to update sources again.
+2. **Reads its text.**
+   - PDF, DOCX and PPTX through `bridge/extract.py` ([[pypdf]], run with [[uv]]). PowerPoint slides
+     are read in presentation order. Text and code files are read as they are; notebooks cell by
+     cell.
+   - Scanned PDF pages are read by [[ocr]] (macOS's own Vision text recognition), and the result says
+     how many pages were, since OCR can misread.
+   - Recordings are transcribed on the Mac with [[parakeet]], with sentence and word timings (about a
+     minute per lecture hour once loaded).
+   - **Maths read from the page** (`bridge/math-pages.ts`). A PDF's text layer flattens maths
+     (21/41 comes out as `21 41`, 10² as `102`) and turns formulas in maths fonts into noise. A page
+     that looks like that is rendered and the AI transcribes it to Markdown with LaTeX **twice,
+     independently**. A transcription is kept only if its words match the text layer and the two
+     readings agree on every digit and sign in the same order; otherwise a third reading decides. A
+     page with no agreement is shown as its picture, and the result says which. Checked
+     transcriptions are cached.
+   - **Textbooks** of 80 pages or more are first mapped to the concept tree
+     (`bridge/book-outline.ts`): each section is *teaches*, *prerequisite*, *deeper* or *unrelated*,
+     and only unrelated sections are skipped.
+3. **Asks the AI for [[unit]]s**, in parts of about 60,000 characters (split at a page, a heading or
+   a numbered item):
+   - **passages**: definitions, theorems, explanations, each with a role (definition, intuition,
+     theorem, proof, worked example, application, pitfall, notation, motivation, summary) and a
+     level (first look, core, deeper);
+   - **problems**: title, marks, whether it's from a past paper, and its solution only if the file
+     has one;
+   - **exercises**, **figures** (a diagram, graph or table with its title and caption, only on pages
+     that have pictures), and, from admin files, dated **events**;
+   - for a recording, **clips**: stretches where the lecturer explains a concept, quoted from the
+     transcript with start and end times; admin talk and chatter are skipped.
+   Each unit names the concepts it serves, primary first.
+4. **Checks every quote word for word** against the file (ignoring whitespace, curly quotes and
+   hyphenation). A quote that isn't there, or names no concept from the tree, is dropped and counted.
+   The page number (or a clip's time) recorded is where the quote was actually found, not what the AI
+   claimed. A figure must be on a page that has one, with its caption on that page. A problem's
+   **solution** must belong to that problem: it's looked for after the problem; a solution printed
+   under a later question belongs to that question; two problems can't share one; and an answer key
+   runs in the questions' order, so a swapped pair loses both. A problem whose solution fails these
+   checks is kept without it, and the reason is listed. A solution that passes is extended to where
+   the next question starts, so the AI only has to copy its opening lines.
+   - **Answers in another file** (`bridge/pairs.ts`): files such as `tut05qns` and `tut05ans_post`,
+     or `… qns` and `… solns`, in the same folder, are a pair. Each is processed on its own; when
+     pages are written, a problem takes the solution from the answer file's copy of the same
+     question (same number or same wording).
+5. **Makes the pictures**: each figure cropped from its page (at most 900 px wide) and a key frame for
+   each lecture clip (640 px wide), as small JPEGs embedded in the pages so they stay
+   self-contained.
+6. **Caches the result** in `<course>/.padsync/units/<sha256>.json`, keyed by the file's fingerprint
+   (the folder is hidden, so scans skip it). An unchanged file is never read twice, a moved file
+   keeps its units, and unit ids come from the quote's text, so an edited file keeps the ids of what
+   didn't change.
+
+A processed recording is also added to Lectern (`~/Lectern/library/<CODE>/`), the lecture library the
+Lecture tab plays: linked rather than copied, with the transcript as subtitles and one chapter per
+concept clip. A recording Lectern already has (same length within two seconds) isn't added twice.
+
+## Step 3: writing the pages
+
+Every **week touched** (the weeks of every concept that new units serve, plus those a changed file's
+old units served) is written from all the units in use (`bridge/compose.ts`). A unit is filed under
+every concept it names.
+
+The two pages follow a study method. The **Overview** is read *before* the lecture (Survey and
+Question: get curious, know what to look for). The **Reference** is read *after* it (Read, Recite,
+Review: one explanation per concept that blends every source's angle, then its problems). The
+Overview lists concepts most important first, marking **High priority** ones, using the priorities
+padSync sends with each page job.
+
+Writing happens in passes, and the AI may only write from the sources:
+
+1. **Per concept**, the AI gets the concept's sources (near-duplicates, such as two lecture groups'
+   copies of a slide, folded together with "also in …") and its problems, and arranges them into
+   blocks: a source **shown** as it is; its own short **sentences** joining them, each citing what it
+   rests on; two or three sources **compared** where they differ (notation, rigour, angle);
+   **pitfalls**; a **worked example**; then 2 or 3 **check yourself** questions and the problems,
+   easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
+   lecture (answered in the Reference) and what to **watch for**.
+2. **The week**: a summary, why it matters, and the week's one idea.
+3. **The check**: every sentence the AI wrote is sent, with the full text of what it cites, to a
+   checking pass that rejects anything the sources don't support (with a sub-agent from another model
+   family when allowed). Code has already dropped any sentence citing nothing, or citing a source the
+   concept doesn't have. Rejected sentences are left out and counted; writing that couldn't be
+   checked isn't shown.
+4. **Caching**: checked writing is cached by its inputs, so **Render all pages again** writes nothing
+   new unless a concept's sources changed.
+
+**Lecture clips** read tidied: the model removes false starts and fillers and splits run-on speech
+into sentences, and code accepts the tidy-up only if it deleted words and changed punctuation, never
+added, changed or reordered a word, and kept every negation and number (`bridge/clips.ts`).
+Otherwise only obvious fillers ("um", "the the") go. The words as spoken stay folded underneath.
+
+What the pages contain:
+
+| | **Reference** (`cs1231s/w05/reference`) | **Overview** (`cs1231s/w05/overview`) |
+| --- | --- | --- |
+| Top | A key: shaded blocks are sources word for word; plain text is the AI's, from the sources it names | *Week N at a glance*: summary, why it matters, a map of the week's concepts and the earlier ones they build on, one refresh question per earlier concept, and the week's biggest past-paper question, not to try yet |
+| Per concept | The blended explanation (lecture clips with their key frame and a ▶ that plays it in the Lecture tab), *Check yourself* (answers folded), *Problems* with folded solutions, *More from your sources*, *Also uses* | The preview, a figure or key frame, *Guess before the lecture*, *Watch for in the lecture*, *Your questions* |
+| Last section | **Consolidation and Review** (`review-wNN`): the week's idea, how concepts connect, what past papers ask, *Can you do these now?*, and a problem from each earlier concept | — |
+| Solutions | Each page's solution is also stored as its hidden solution, for the AI to grade with | — |
+
+Without writing (turned off, or it failed), a concept shows its sources as they are: figures, every
+passage, then its problems.
+
+## Step 4: back in padSync
+
+The device that asked applies the result:
+
+- **Pages** go into the course's notebooks, one notebook per page, found by the page's `padsync-doc`
+  id (`notebook.doc`); the first time, the notebook is created in the course folder. After that,
+  page sections are matched by `data-concept`: a concept's section keeps its id, its pad and its ink
+  while its printed side, title, sources and solution are replaced; new concepts get new sections; a
+  concept that left the page sends its section to the orphan tray if it has ink or text (deleted if
+  it has none), and brings it back if it returns. Your own pages stay below the page they followed.
+- **Sources** the Mac processed are marked processed (unless a later scan found newer content);
+  failures are marked failed with the reason, and **Process** retries them.
+- A summary line says what happened: `3 processed, 1 failed · Week 5 Reference: 2 new, 4 updated ·
+  calendar: 3 added`. One result is limited to 2 MB; weeks that didn't fit get **Render weeks …**,
+  and a week too big on its own leaves out pictures and says so.
+
+**Refreshing an annotated course** (`src/lib/course-refresh.ts`) first shows, without writing
+anything, what a finished job would change: pages added, updated, orphaned or removed, where the ink
+on them ends up, and which flashcards rest on changed material. Nothing changes until **Apply**.
+When a lecturer uploads a **revised PDF**, annotations move page by page to where the content now is
+(`src/lib/pdf-migration.ts`); pages that don't match confidently wait in a placement tray for you.
+
+## The HTML page format
+
+The pipeline's pages are plain HTML files, which you can also write by hand and import
+(`src/lib/html-page.ts`; try `public/samples/cs1231s-week05.html`):
+
+```html
+<!doctype html>
+<html>
+<head>
+  <title>CS1231S · Week 5 Reference</title>            <!-- the notebook's name -->
+  <meta name="padsync-doc" content="cs1231s/w05/reference">
+  <meta name="padsync-width" content="0.5">            <!-- the page's share of the width, 0.3–0.8 -->
+  <style>/* any CSS */</style>
+</head>
+<body>
+  <section data-concept="C5.1" data-title="Equivalence relations">
+    <h2>Equivalence relations</h2>
+    <p>Let <span data-math>R \subseteq A \times A</span> …</p>
+    <div data-math="display">\forall x \in A,\; xRx</div>
+    <blockquote data-source="ps-…">a quote from a course file</blockquote>
+  </section>
+  <section data-concept="C5.2">…</section>
+</body>
+</html>
+```
+
+| Part | Meaning |
+| --- | --- |
+| `<section data-concept>` | Each top-level section becomes one padSync page, printed on the left with the pad on the right. The concept id is **stable**: never reuse or renumber ids. A page without any becomes one section. |
+| `data-title` | The page's title in padSync (else its first heading). |
+| `data-math` | [[latex]] rendered with [[katex]]: inline on a `span`, display on a `div` or with `data-math="display"`. `\( … \)` and `\[ … \]` work too; `$` doesn't (it's too common in prose). |
+| `data-source` | Marks material from a course source, so removing the source removes it. |
+| `data-frame` | Scaffolding (headings, labels) that doesn't count as content when deciding whether a page is empty. |
+| `meta padsync-doc` | The page's identity: a re-rendered page with the same id updates the same notebook. |
+| `meta padsync-width` | How much of the width the page takes (default 0.5). |
+
+Rules for what a page may contain:
+
+- Any HTML, inline SVG and MathML. Pictures as `https:` addresses or inline `data:` images, so the
+  file is self-contained. Relative addresses are dropped.
+- **No scripts.** The page is rendered inline, not in a frame, so the lasso's *Copy image*, exports
+  and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
+  `javascript:` links are removed by [[dompurify]] on import and again on every render. Fold-out
+  `<details>` and links to a problem's sheet do respond to taps on the web.
+- **CSS is scoped** to the page column with [[scope-css]] (`@scope (.html-page)`), so a page can't
+  restyle padSync. `html`, `body` and `:root` selectors mean the page column; `@import` is dropped;
+  `url()` takes only `data:` and `https:`. padSync's own defaults have zero specificity, so the
+  page's rules always win. Pages are light-themed, like paper.
+
+## Priority
+
+Under the concept tree, **By priority** orders concepts by importance × urgency × how much you'd
+forget (`src/lib/priority.ts`):
+
+- **Importance**: what the course's files spend on the concept and the concepts under it (past-paper
+  marks and questions, problems, lecture time, passages and figures), each as a share of the most any
+  concept gets. Neutral until something is processed.
+- **Urgency**: the next exam or quiz after the week the concept is taught: 1 on the day, ½ a week
+  before, ⅓ two weeks before. Deadlines don't count.
+- **Mastery**: 60% your flashcards' current recall for the concept (from their [[fsrs]] state; a card
+  never answered counts 0) and 40% the dialogues' verdict (satisfied by you and the AI, reviewed,
+  minus open gaps). Without cards, nothing counts as learned.
+
+The top quarter is **High**, the next third **Medium**. Priority only orders and labels; nothing is
+hidden or demoted.
+
+## Calendar, Canvas and Panopto
+
+- **Google Calendar** (`bridge/calendar.ts`): dated events found in admin files (lectures, tutorials,
+  deadlines, quizzes, exams) go to your main calendar. padSync only ever touches events it made, each
+  tagged with private properties (`padsyncCourse`, `padsyncKey`). An event's key (`L08`, `midterm`)
+  is the same in every file, so an announcement that moves the midterm moves the event; an event no
+  longer in any file is deleted; a run that found no events changes nothing. Setup: create a Google
+  Cloud OAuth client of type *Desktop app* with the Calendar API, add its id and secret to
+  `bridge.json` under `calendar`, then run `node bridge/padsync-bridge.ts calendar` to sign in.
+- **Canvas** (`bridge/canvas.ts`): with a course linked, Update sources first downloads its Canvas
+  files into `<course>/Canvas/<folder>/` and each announcement as Markdown (classed as admin, so dates
+  reach the calendar). Download only; your own file at the same path is never overwritten; files
+  over 300 MB are skipped. Setup:
+  `pbpaste | node bridge/padsync-bridge.ts canvas --base https://canvas.nus.edu.sg --course CS1231S=12345`
+  with a token from Canvas → Account → Settings.
+- **Panopto** (`bridge/panopto.ts`): downloads a linked course's recordings into
+  `<course>/Recordings/` with [[yt-dlp]], signed in with your browser's Panopto cookies. A recording
+  already downloaded is never fetched again; half-finished downloads are left out of scans. Setup:
+  `node bridge/padsync-bridge.ts panopto --course CS1231S='<folder URL>' --browser chrome`, and
+  `brew install yt-dlp ffmpeg`.
+
+`node bridge/padsync-bridge.ts doctor CS1231S` checks, one line each, everything the pipeline needs on
+this Mac (padSync, Claude, uv and the PDF and OCR packages, ffmpeg, the speech model, the course folder
+and syllabus, Canvas, Panopto, the calendar, Lectern) with how to fix each. It changes nothing.
+
+## Checking quality
+
+`scripts/pipeline-eval.ts` runs the pipeline on a real course folder without padSync, with its own
+tree, state and caches, and writes the week's pages as HTML:
+
+```bash
+node scripts/pipeline-eval.ts MA1521 concepts --out ~/padsync-eval/ma1521
+node scripts/pipeline-eval.ts MA1521 process --only 'Week 05|lec_week05' --out ~/padsync-eval/ma1521
+node scripts/pipeline-eval.ts MA1521 pages --weeks 5 --out ~/padsync-eval/ma1521
+```
+
+Render the same weeks before and after a change and compare them side by side.
+
+## Not done yet
+
+- Cuts and pause trimming for pipeline recordings in Lectern (a pipeline recording plays in full,
+  with chapters).
+- Figures from DOCX files, and shapes drawn in PowerPoint (export the slides to PDF for drawn
+  diagrams).
+- Survey questions filling *Your questions* on the Overview.
+- An evaluation of the concept-tree recipe on real courses before trusting it.

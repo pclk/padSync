@@ -1,4 +1,4 @@
-// Pages whose text layer loses their maths (docs/pipeline.md, "Reading maths"): a PDF's text puts
+// Pages whose text layer loses their maths (docs/developer/10-courses-and-pipeline.md, "Reading maths"): a PDF's text puts
 // 21/41 as "21 41", 10² as "102", runs words together, and turns formulas set in maths fonts into
 // noise ("u² + 2v² + 3w² = 10" comes out as "ư= + 2U₴ + 3г= = 10"). Such a page is rendered and the
 // model transcribes it to Markdown with LaTeX, twice, independently. A transcription is kept when

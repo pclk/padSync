@@ -5,7 +5,7 @@
 //   node scripts/staging-check.mjs --fixtures-only            offline: expired Canvas/Panopto access, provider down
 //   PADSYNC_STAGING_URL=https://… PADSYNC_STAGING_SESSION=… node scripts/staging-check.mjs [--report out.json]
 //
-// Live checks need a staging Worker + R2 (docs/staging.md) and a session cookie value for its
+// Live checks need a staging Worker + R2 (docs/developer/12-testing-and-operations.md) and a session cookie value for its
 // allowed test login (sign in once in a browser, copy padsync_session). Course checks run when
 // CANVAS_BASE, CANVAS_TOKEN, CANVAS_COURSE (an id) and CANVAS_EXPECT (a file name it must find) are
 // set, and PANOPTO_FOLDER_URL + PANOPTO_BROWSER or PANOPTO_COOKIES (+ PANOPTO_EXPECT, a title);

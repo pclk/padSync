@@ -37,3 +37,25 @@ export function nativeCovered() {
 export function pageShown() {
   return typeof document !== "undefined" && document.visibilityState === "visible" && !nativeCovered();
 }
+
+type Navigate = (path: string) => boolean;
+
+/**
+ * Lets the app move the page to another screen (its Cards button: /cards?notebook=…) the way a
+ * link does, without loading the page again: a load starts the whole web app over (scripts, the
+ * local store, sync) and shows a blank page meanwhile. The app falls back to a load when this
+ * isn't there yet (WebScreen.swift). Returns the cleanup.
+ */
+export function exposeNativeNavigate(push: (path: string) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const w = window as { padsyncNavigate?: Navigate };
+  const navigate: Navigate = (path) => {
+    if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) return false;
+    push(path);
+    return true;
+  };
+  w.padsyncNavigate = navigate;
+  return () => {
+    if (w.padsyncNavigate === navigate) delete w.padsyncNavigate;
+  };
+}

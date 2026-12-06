@@ -19,7 +19,7 @@ Exercise sign-out, suspension, multi-batch flush and large catch-up. Confirm ses
 - **Native app & lifecycle**: [ios/PadSync/PadSyncApp.swift](../../ios/PadSync/PadSyncApp.swift) (`AppModel`, `AppModel.scenePhaseChanged`, `AppModel.updateSocket`, `CookieWatcher`)
 - **Native sync**: [ios/PadSync/Sync/SyncEngine.swift](../../ios/PadSync/Sync/SyncEngine.swift) (`SyncEngine.run`, `SyncEngine.syncOnce`, `SyncEngine.snapshotOnce`, `SyncEngine.applyRows`), [ios/PadSync/Sync/SyncSocket.swift](../../ios/PadSync/Sync/SyncSocket.swift) (`SyncSocket`, `RoomConnection`, `SyncSocket.received`, `SyncSocket.teardown`, `SyncSocket.wake`)
 - **Native store**: [ios/PadSync/Store/AppDatabase.swift](../../ios/PadSync/Store/AppDatabase.swift) (`pendingBatch`, `applySync`, `applySnapshot`, `applyRows`), [ios/PadSync/Store/Records.swift](../../ios/PadSync/Store/Records.swift) (`Entity.wire`, `Entity.init(wire:)`, `PadEvent.wire`), [ios/PadSync/Store/JSONValue.swift](../../ios/PadSync/Store/JSONValue.swift)
-- **Existing tests & docs**: [ios/PadSyncTests/SyncSocketTests.swift](../../ios/PadSyncTests/SyncSocketTests.swift), [ios/PadSyncTests/StoreTests.swift](../../ios/PadSyncTests/StoreTests.swift), [ios/README.md](../../ios/README.md), [docs/ios-native-2026-11-21.md](../../docs/ios-native-2026-11-21.md)
+- **Existing tests & docs**: [ios/PadSyncTests/SyncSocketTests.swift](../../ios/PadSyncTests/SyncSocketTests.swift), [ios/PadSyncTests/StoreTests.swift](../../ios/PadSyncTests/StoreTests.swift), [ios/README.md](../../ios/README.md), [docs/developer/06-ios.md](../../docs/developer/06-ios.md)
 
 ---
 

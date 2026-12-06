@@ -24,7 +24,7 @@ If approved, these optional cross-device/offline capabilities build directly on:
 - [worker/src/core.ts](../../worker/src/core.ts) — Worker Durable Object `entity` schema (`kind` enum), `PULL_BYTES` (3 MB), `SNAPSHOT_BYTES` (16 MB).
 - [src/lib/page-images.ts](../../src/lib/page-images.ts) — `encodeImage` (`MAX_IMAGE_PX = 2400`, `MAX_IMAGE_SRC = 1_100_000`), `placeImage`, `cropImage`.
 - [src/components/NotebookEditor.tsx](../../src/components/NotebookEditor.tsx) and [ios/PadSync/Notebook/NotebookViewController.swift](../../ios/PadSync/Notebook/NotebookViewController.swift) — web and native iPad page editors where clipped items are placed.
-- [docs/cards.md](../../docs/cards.md) and [scripts/two-device/README.md](../../scripts/two-device/README.md) — iPhone offline card architecture and two-device verification harness.
+- [docs/developer/11-studying.md](../../docs/developer/11-studying.md) and [scripts/two-device/README.md](../../scripts/two-device/README.md) — iPhone offline card architecture and two-device verification harness.
 - [tests/native-store.test.ts](../../tests/native-store.test.ts), [tests/page-images.test.ts](../../tests/page-images.test.ts), [ios/PadSyncTests/StoreBridgeTests.swift](../../ios/PadSyncTests/StoreBridgeTests.swift), [ios/PadSyncTests/StoreTests.swift](../../ios/PadSyncTests/StoreTests.swift).
 
 ---
@@ -101,7 +101,7 @@ Let the learner collect snippets (figures/screenshots, equations, short text exc
 ### Codebase Integration Points
 - **Entity sync model**: Choose between:
   - **Option A (preferred if zero wire-protocol churn desired)**: Store clips inside a dedicated hidden system notebook (`notebookId: "__clips__"`) using existing synced `image` (`ImageData` encoded via `encodeImage` in [src/lib/page-images.ts](../../src/lib/page-images.ts)) and `textbox` (`TextBoxData`) entities, or
-  - **Option B (clean dedicated kind)**: Add `"clip"` to `EntityKind` across **all three** runtimes in lockstep: [worker/src/core.ts](../../worker/src/core.ts) (`entity` Zod enum), [src/lib/types.ts](../../src/lib/types.ts), and [ios/PadSync/Store/Records.swift](../../ios/PadSync/Store/Records.swift) (`Entity.Kind`). Remember from [docs/cards.md](../../docs/cards.md) that the Worker must accept any new `EntityKind` before clients push it, or the push batch is rejected whole.
+  - **Option B (clean dedicated kind)**: Add `"clip"` to `EntityKind` across **all three** runtimes in lockstep: [worker/src/core.ts](../../worker/src/core.ts) (`entity` Zod enum), [src/lib/types.ts](../../src/lib/types.ts), and [ios/PadSync/Store/Records.swift](../../ios/PadSync/Store/Records.swift) (`Entity.Kind`). Remember from [docs/developer/11-studying.md](../../docs/developer/11-studying.md) that the Worker must accept any new `EntityKind` before clients push it, or the push batch is rejected whole.
 - **Image sizing & encoding**: Reuse `encodeImage` ([src/lib/page-images.ts](../../src/lib/page-images.ts), capping at `MAX_IMAGE_PX = 2400` and `MAX_IMAGE_SRC = 1_100_000`) so clipped figures always fit within Worker `PULL_BYTES` (3 MB) and SQLite row budgets.
 - **Placement on iPad & web**:
   - Web editor: [src/components/NotebookEditor.tsx](../../src/components/NotebookEditor.tsx) — place a clipped figure as an `ImageEntity` (`placeImage` in [src/lib/page-images.ts](../../src/lib/page-images.ts)) or clipped text as a `TextBoxEntity` at the user’s chosen `(sectionId, x, y)`.

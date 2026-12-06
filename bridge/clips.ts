@@ -1,4 +1,4 @@
-// Lecture clips made readable (docs/pipeline.md): speech recognition gives the lecturer's words as
+// Lecture clips made readable (docs/developer/10-courses-and-pipeline.md): speech recognition gives the lecturer's words as
 // heard, with false starts, restarts and run-on sentences. The model tidies each clip, but may only
 // take words out and change punctuation and capitals; code checks that every word it kept is the
 // lecturer's, in the lecturer's order, so a clip still says nothing the lecturer didn't. A rewrite

@@ -17,7 +17,7 @@ This is the final backlog-cleanup step (Steps 01–29) before the feature roadma
 
 - [ios/README.md](../../ios/README.md) — native iPad/iPhone architecture and layout guide (Layout table at lines 56–68, stale line 63)
 - [README.md](../../README.md) — root project overview, architecture, and Roadmap (stale line 169)
-- [docs/ios-native-2026-11-21.md](../../docs/ios-native-2026-11-21.md) — original native iOS design document linked from `ios/README.md`
+- [docs/developer/06-ios.md](../../docs/developer/06-ios.md) — original native iOS design document linked from `ios/README.md`
 - Native iOS entry points to document accurately in `ios/README.md`:
   - Editor & layout: [ios/PadSync/Notebook/NotebookScreen.swift](../../ios/PadSync/Notebook/NotebookScreen.swift), [ios/PadSync/Notebook/NotebookViewController.swift](../../ios/PadSync/Notebook/NotebookViewController.swift), [ios/PadSync/Notebook/SectionView.swift](../../ios/PadSync/Notebook/SectionView.swift), [ios/PadSync/Notebook/Sections.swift](../../ios/PadSync/Notebook/Sections.swift), [ios/PadSync/Notebook/ZoomFit.swift](../../ios/PadSync/Notebook/ZoomFit.swift)
   - Ink & persistence: [ios/PadSync/Notebook/LiveInk.swift](../../ios/PadSync/Notebook/LiveInk.swift), [ios/PadSync/Notebook/StrokeCodec.swift](../../ios/PadSync/Notebook/StrokeCodec.swift), [ios/PadSync/Notebook/InkMerge.swift](../../ios/PadSync/Notebook/InkMerge.swift), [ios/PadSync/Notebook/Tools.swift](../../ios/PadSync/Notebook/Tools.swift), [ios/PadSync/Notebook/TextBoxes.swift](../../ios/PadSync/Notebook/TextBoxes.swift)

@@ -27,8 +27,8 @@ This step fixes correctness, transport-size, slide-ordering, and startup-perform
 - [tests/sources.test.ts](../../tests/sources.test.ts) — existing `reconcile` tests
 - [tests/bridge-pipeline.test.ts](../../tests/bridge-pipeline.test.ts) — existing pipeline and extraction tests
 - [tests/course-jobs.test.ts](../../tests/course-jobs.test.ts) — existing client-side course job completion tests
-- [docs/sources.md](../../docs/sources.md) — course source scanning and reconciliation design
-- [docs/pipeline.md](../../docs/pipeline.md) — course pipeline extraction and breakdown design
+- [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md) — course source scanning and reconciliation design
+- [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md) — course pipeline extraction and breakdown design
 
 ---
 

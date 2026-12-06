@@ -8,7 +8,7 @@ import type { FixtureMeta, PencilRecording } from "@/ink/recording";
 // altitude/azimuth that drift), and are captured through the real controller + PencilRecorder so
 // the file is exactly what the Pencil lab would save. Recordings made here are marked
 // source: "synthetic" and their label starts with "SYNTHETIC". They test the pipeline's
-// mechanics; only real recordings (docs/pencil-test-handoff.md) say anything about real writing.
+// mechanics; only real recordings (docs/developer/12-testing-and-operations.md) say anything about real writing.
 
 export interface SynthStroke {
   /** Waypoints in section coordinates; the pen moves along them at an even pace. */

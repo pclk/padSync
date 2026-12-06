@@ -10,7 +10,7 @@ import { priorities } from "./priority";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
 
-// Course jobs (docs/pipeline.md): Update sources and the pipeline's steps (proposing a course's
+// Course jobs (docs/developer/10-courses-and-pipeline.md): Update sources and the pipeline's steps (proposing a course's
 // concepts, processing its sources, rendering its pages) run on the Mac for minutes to an hour.
 // They're tracked here, for the whole app, not by the panel that started them: start one, go and
 // do something else, start another course's, and each result is applied when it comes in,

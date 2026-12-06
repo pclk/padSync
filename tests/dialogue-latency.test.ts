@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CueBoard, cueFor } from "../bridge/cues";
 import { agentCommand, parseAntigravityLine, parseClaudeLine, parseCodexLine, runAgent, type AgentCommand } from "../bridge/lib";
 
-// The bridge's side of a quick spoken reply (docs/dialogue-latency.md): the agent started while
+// The bridge's side of a quick spoken reply (docs/developer/09-chat-and-voice.md): the agent started while
 // your words are transcribed, and cues for what it gets busy with.
 
 /** An agent that prints when it started, then echoes its stdin. */

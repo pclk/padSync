@@ -494,6 +494,9 @@ function TroubleshootingSettings() {
       <SettingRow title={<>Pencil lab <span className="font-normal text-slate-500">· how padSync draws it</span></>} hint="Write with your notebook pen, then replay the recording at any speed to see how strokes are processed. Nothing written there is saved.">
         <Link href="/pencil-lab" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
       </SettingRow>
+      <SettingRow title={<>Developer guide <span className="font-normal text-slate-500">· how padSync works inside</span></>} hint="Data model, sync, the web and iPad apps, the Worker, the Mac bridge, the course pipeline and testing, in one document.">
+        <Link href="/doc" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
+      </SettingRow>
     </SettingsSection>
   );
 }

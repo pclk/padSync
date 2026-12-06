@@ -6,7 +6,7 @@ import { ApprovalQueue } from "@/components/cards/ApprovalQueue";
 import { buildQueue, cardChecks } from "@/lib/cards";
 import type { CardData, CardEntity } from "@/lib/types";
 
-// The approval queue (docs/cards.md): generated cards wait as pending until approved, and only
+// The approval queue (docs/developer/11-studying.md): generated cards wait as pending until approved, and only
 // approved cards (or ones from before the queue, with no status) are scheduled.
 
 const card = (id: string, data: Partial<CardData>): CardEntity => ({

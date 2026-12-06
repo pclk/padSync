@@ -1,4 +1,4 @@
-// The tools a lead model gets for calling on other models (docs/harness.md): their names,
+// The tools a lead model gets for calling on other models (docs/developer/09-chat-and-voice.md): their names,
 // descriptions and input schemas, as the MCP server lists them (bridge/harness-mcp.ts). The bridge
 // runs them (bridge/harness.ts). No imports, so the MCP server process starts quickly.
 

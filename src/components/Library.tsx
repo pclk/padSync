@@ -20,6 +20,8 @@ import type { FolderEntity, NotebookEntity, PresenceEntity, SectionData } from "
 import { SyncBadge } from "./SyncBadge";
 import { Icon, Logo, type IconName } from "./Icons";
 import { Dialog } from "./Dialog";
+import { NewNotebookDialog } from "./PaperPicker";
+import { blankPage, lastPaper, rememberPaper, type PaperChoice } from "@/lib/paper";
 import { NotebookThumb } from "./NotebookThumb";
 import { deferredAction } from "@/lib/deferred";
 import { inNativeApp, openNotebookNative } from "@/lib/native";
@@ -178,6 +180,7 @@ export default function Library() {
   // `under`: the folder a new folder or course goes in, when it isn't the open one (the sidebar's +).
   const [naming, setNaming] = useState<{ group?: string[]; under?: string } | null>(null);
   const [creatingCourse, setCreatingCourse] = useState<{ under?: string } | null>(null);
+  const [creatingNotebook, setCreatingNotebook] = useState<{ under?: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState<string[] | null>(null);
@@ -307,11 +310,18 @@ export default function Library() {
     });
   };
 
-  const newBlank = () => mutate(async () => {
-    const id = await createNotebook("Untitled notebook", [], undefined, undefined, undefined, current || undefined);
-    markOpened(id);
-    if (!openNotebookNative(id)) router.push(`/notebook?id=${id}`);
-  });
+  // New notebook asks for its title, paper and page size first (NewNotebookDialog).
+  const newBlank = () => setCreatingNotebook({ under: current });
+
+  const createBlank = (title: string, paper: PaperChoice, pages: number, under = current) => {
+    setCreatingNotebook(null);
+    rememberPaper(paper);
+    void mutate(async () => {
+      const id = await createNotebook(title, Array.from({ length: pages }, () => blankPage({ paper })), undefined, undefined, undefined, under || undefined, undefined, paper);
+      markOpened(id);
+      if (!openNotebookNative(id)) router.push(`/notebook?id=${id}`);
+    });
+  };
 
   const newCourse = (name: string, code: string, under = current) => {
     setCreatingCourse(null);
@@ -1179,6 +1189,7 @@ export default function Library() {
 
       {menu && <ItemMenu x={menu.x} y={menu.y} entries={menuItems(menu.ids)} onPick={(action) => runMenu(action, menu.ids)} onClose={() => setMenu(null)} />}
       {newMenu && <ItemMenu x={newMenu.x} y={newMenu.y} entries={newMenuEntries} onPick={(action) => runMenu(action, [])} onClose={() => setNewMenu(null)} />}
+      {creatingNotebook && <NewNotebookDialog initial={lastPaper()} onCancel={() => setCreatingNotebook(null)} onCreate={(title, paper, pages) => createBlank(title, paper, pages, creatingNotebook.under ?? current)} />}
       {creatingCourse && <NewCourseDialog onCancel={() => setCreatingCourse(null)} onCreate={(name, code) => newCourse(name, code, creatingCourse.under ?? current)} />}
       {renaming && (renaming.kind === "folder"
         ? <FolderNameDialog folder={renaming} onCancel={() => setRenaming(null)} onSave={(name) => rename(renaming, name)} />

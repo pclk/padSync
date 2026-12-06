@@ -23,7 +23,7 @@ Use a verified reference page or solution to evaluate any accepted interaction.
 - [src/components/chat/Composer.tsx](../../src/components/chat/Composer.tsx) and [src/components/chat/ChatPanel.tsx](../../src/components/chat/ChatPanel.tsx) — chat/dialogue mode toggles and bundle assembly.
 - [src/components/NotebookEditor.tsx](../../src/components/NotebookEditor.tsx) and [src/components/SectionView.tsx](../../src/components/SectionView.tsx) — web section rendering (HTML/PDF/blocks + ink canvas + layer visibility from Step 35).
 - [ios/PadSync/Notebook/SectionView.swift](../../ios/PadSync/Notebook/SectionView.swift) and [ios/PadSync/Notebook/NotebookViewController.swift](../../ios/PadSync/Notebook/NotebookViewController.swift) — native iPad PencilKit canvas, PDF/block background layers, and layer controls.
-- [docs/study.md](../../docs/study.md) and [docs/dialogue-latency.md](../../docs/dialogue-latency.md).
+- [docs/developer/11-studying.md](../../docs/developer/11-studying.md) and [docs/developer/09-chat-and-voice.md](../../docs/developer/09-chat-and-voice.md).
 - [tests/dialogue.test.ts](../../tests/dialogue.test.ts), [tests/study.test.ts](../../tests/study.test.ts).
 
 ---
@@ -87,9 +87,9 @@ Enable active free-recall practice directly on any annotated reference page: hid
 In chat or spoken dialogue mode, let the AI adopt the persona of a confused peer/student who presents an intentionally flawed worked solution to a course problem (grounded in a verified reference solution) and asks the learner to find, explain, and fix the mistake. The AI must hold back the real fix while the learner diagnoses the error, then evaluate the learner’s explanation against the verified reasoning.
 
 ### Codebase Integration Points
-- **Dialogue & study context**: Extend [src/lib/study-file.ts](../../src/lib/study-file.ts) and [src/components/chat/Composer.tsx](../../src/components/chat/Composer.tsx) / [src/components/chat/useDialogue.ts](../../src/components/chat/useDialogue.ts) to attach a structured `confused-student.md` (or mode section in `study.md`) when this dialogue mode is active on a problem section that has a verified `SectionData.solution` (or verified reference solution).
+- **Dialogue & study context**: Extend [src/lib/study-file.ts](../../src/lib/study-file.ts) and [src/components/chat/Composer.tsx](../../src/components/chat/Composer.tsx) / [src/components/chat/useDialogue.ts](../../src/components/chat/useDialogue.ts) to attach a structured `confused-student.md` (or mode section in `developer/10-studying.md`) when this dialogue mode is active on a problem section that has a verified `SectionData.solution` (or verified reference solution).
 - **Verified solution grounding**: Read `SectionData.solution` via `sectionSource(section, true)` ([src/lib/export.ts](../../src/lib/export.ts))—marked strictly hidden from the learner UI—so the bridge/lead model knows *both* the verified solution and the exact injected flaw.
-- **Voice / dialogue compatibility**: Works seamlessly in both text chat and spoken dialogue mode ([docs/dialogue-latency.md](../../docs/dialogue-latency.md)); ensure the confused student’s spoken turns stay concise (2–4 sentences) and never leak internal rubric/JSON blocks into `speakable()` ([src/lib/dialogue.ts](../../src/lib/dialogue.ts)).
+- **Voice / dialogue compatibility**: Works seamlessly in both text chat and spoken dialogue mode ([docs/developer/09-chat-and-voice.md](../../docs/developer/09-chat-and-voice.md)); ensure the confused student’s spoken turns stay concise (2–4 sentences) and never leak internal rubric/JSON blocks into `speakable()` ([src/lib/dialogue.ts](../../src/lib/dialogue.ts)).
 
 ### Architecture, Data Model & Edge Cases
 - **Structured flaw-injection contract (`src/lib/confused-student.ts`)**:

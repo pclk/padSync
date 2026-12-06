@@ -1,4 +1,4 @@
-// Where the models differed (docs/harness.md, "Disagreements"): when the lead's sub-agents
+// Where the models differed (docs/developer/09-chat-and-voice.md, "Disagreements"): when the lead's sub-agents
 // disagreed with it or each other, it ends its reply with a ```padsync-differences block naming
 // each point: the sentence of its reply it's about, what each side said, what it decided, and what
 // that rests on. The chat hides the block, marks those sentences, and lists the points under the

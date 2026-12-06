@@ -372,7 +372,7 @@ export function lecternHandler(store: LibraryStore, o: { key: string; origins: s
         }
         return json(404, { error: "unknown endpoint" });
       }
-      // A course's file for the Sources page's preview (docs/sources.md): /files/<course>/<path…>
+      // A course's file for the Sources page's preview (docs/developer/10-courses-and-pipeline.md): /files/<course>/<path…>
       if (parts[0] === "files" && parts.length >= 3) {
         const file = o.sourcesRoot ? courseFile(o.sourcesRoot, parts[1], parts.slice(2)) : null;
         if (!file) return json(404, { error: "no such file" });

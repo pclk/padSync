@@ -59,6 +59,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     var notebookTitle: () -> String = { "" }
     /// The notebook's `reading` (src/lib/reading.ts): a book whose AI may be in reading mode.
     var notebookReading: () -> JSONValue? = { nil }
+    /// The notebook's `paper` (src/lib/paper.ts): what new pages are printed on.
+    var notebookPaper: () -> JSONValue? = { nil }
     /// The prompt menu: the reading prompts for a book in reading mode, else the iPad's own.
     private var prompts: [ChatPrompt] {
         notebookReading()?["companion"]?.bool == true ? ChatPrompt.reading : settings.settings.prompts
@@ -695,13 +697,13 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     }
 
     func addSectionAfterCurrent() {
-        let section = Sections.newSection(notebookId: context.notebookId, after: current, sorted: sections)
+        let section = Sections.newSection(notebookId: context.notebookId, after: current, sorted: sections, paper: notebookPaper())
         scrollToSection = section.id
         write([section], undoName: "Add page")
     }
 
     func addSectionAtEnd() {
-        let section = Sections.newSection(notebookId: context.notebookId, after: sections.last, sorted: sections)
+        let section = Sections.newSection(notebookId: context.notebookId, after: sections.last, sorted: sections, paper: notebookPaper())
         scrollToSection = section.id
         write([section], undoName: "Add page")
     }

@@ -15,7 +15,7 @@ import { ReviewSettingsFields } from "./ReviewSettings";
 import { burst, FlyOff, SwipeCard, SwipeGlow, type Side } from "./Swipe";
 import { useReview } from "./useReview";
 
-// Cards on a phone with no Mac beside you (docs/cards.md, "On the iPhone"): on the train or over a
+// Cards on a phone with no Mac beside you (docs/developer/11-studying.md, "On the iPhone"): on the train or over a
 // meal, one-handed. The card fills the screen and everything is a gesture, the same as on the phone
 // remote: tap to show the answer, swipe left for Again or right for Good. Everything else
 // (notebook, Approve, Browse, session length, settings, chat) is in one menu. A session can be cut

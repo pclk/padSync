@@ -289,6 +289,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         self.section = section
         let data = section.data
         paper.template = data["template"]?.string ?? "plain"
+        paper.color = data["paperColor"]?.string
+        paper.weight = data["lineWeight"]?.string
         if let pdf = data["pdf"] {
             titleLabel.isHidden = true
             pdfView.isHidden = false
@@ -1361,17 +1363,28 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 }
 
-/// The paper templates from globals.css (.template-dots, -grid, -lines) as pattern fills.
+/// A page's paper (src/lib/paper.ts, Paper.swift): its colour, the pattern as a tiled fill, and any
+/// whole-page rules (a margin, a Cornell summary line).
 final class PaperView: UIView {
     var template = "plain" {
         didSet { if template != oldValue { updatePattern() } }
     }
+    /// `paperColor`; nil: white.
+    var color: String? {
+        didSet { if color != oldValue { backgroundColor = Paper.paperColor(color) } }
+    }
+    /// `lineWeight`; nil: normal.
+    var weight: String? {
+        didSet { if weight != oldValue { updatePattern() } }
+    }
     private let pattern = UIView()
+    private var decorViews: [UIView] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = true
         isUserInteractionEnabled = false
+        backgroundColor = Paper.paperColor(nil)
         addSubview(pattern)
         updatePattern()
     }
@@ -1382,40 +1395,31 @@ final class PaperView: UIView {
         super.layoutSubviews()
         // A pattern tiles from its view's origin, so shift the view by CSS's background-position
         // (less one period, to cover the top-left edge).
-        let (period, offset): (CGSize, CGPoint) = switch template {
-        case "dots": (CGSize(width: 28, height: 28), CGPoint(x: 14, y: 14))
-        case "lines": (CGSize(width: 8, height: 36), CGPoint(x: 0, y: 24))
-        default: (CGSize(width: 28, height: 28), .zero)
-        }
+        let tile = Paper.pattern(template).tile
+        let period = tile?.size ?? CGSize(width: 28, height: 28), offset = tile?.offset ?? .zero
         pattern.frame = CGRect(x: offset.x - period.width, y: offset.y - period.height,
                                width: bounds.width + 2 * period.width, height: bounds.height + 2 * period.height)
+        for (view, decor) in zip(decorViews, Paper.pattern(template).decor) {
+            switch decor {
+            case let .vline(x, width, _):
+                view.frame = CGRect(x: x ?? (bounds.width - width) / 2, y: 0, width: width, height: bounds.height)
+            case let .hlineBottom(fromBottom, width, _):
+                view.frame = CGRect(x: 0, y: bounds.height - fromBottom, width: bounds.width, height: width)
+            }
+        }
     }
 
     private func updatePattern() {
-        pattern.backgroundColor = Self.tile(template).map(UIColor.init(patternImage:)) ?? .clear
-        setNeedsLayout()
-    }
-
-    private static func tile(_ template: String) -> UIImage? {
-        switch template {
-        case "dots":
-            return UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in
-                UIColor(hex: "#cbd5e1")!.setFill()
-                UIBezierPath(ovalIn: CGRect(x: 14 - 1.1, y: 14 - 1.1, width: 2.2, height: 2.2)).fill()
+        pattern.backgroundColor = Paper.tileImage(template, weight: weight).map(UIColor.init(patternImage:)) ?? .clear
+        decorViews.forEach { $0.removeFromSuperview() }
+        decorViews = Paper.pattern(template).decor.map { decor in
+            let v = UIView()
+            switch decor {
+            case let .vline(_, _, role), let .hlineBottom(_, _, role): v.backgroundColor = Paper.lineColor(role, weight: weight)
             }
-        case "grid":
-            return UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { ctx in
-                UIColor(hex: "#e2e8f0")!.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: 28, height: 1))
-                ctx.fill(CGRect(x: 0, y: 0, width: 1, height: 28))
-            }
-        case "lines":
-            return UIGraphicsImageRenderer(size: CGSize(width: 8, height: 36)).image { ctx in
-                UIColor(hex: "#dbe3ee")!.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 1))
-            }
-        default:
-            return nil
+            addSubview(v)
+            return v
         }
+        setNeedsLayout()
     }
 }

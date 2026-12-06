@@ -27,7 +27,7 @@ This step hardens both notebook PDF/PNG export entry points — the in-editor `S
 - [src/lib/ask-bundle.ts](../../src/lib/ask-bundle.ts) — secondary caller of `sectionPng`
 - [tests/pack.test.ts](../../tests/pack.test.ts) — existing annotation pack / `questionColumn` tests
 - [tests/html-page.test.ts](../../tests/html-page.test.ts) — existing HTML page parser/sanitizer tests
-- [docs/html-pages.md](../../docs/html-pages.md) — padSync HTML page layout and CSS scoping contract
+- [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md) — padSync HTML page layout and CSS scoping contract
 
 ---
 

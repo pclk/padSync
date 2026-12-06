@@ -8,7 +8,7 @@ import { harnessGuide, HARNESS_TOOLS } from "../bridge/harness-tools";
 import { clampEffort, defaultModels, effortsIn, findAgent, resolvePolicy, type PolicyAccount, type SubagentPolicy } from "../bridge/subagent-policy";
 import type { AccountUsage } from "../bridge/usage";
 
-// The agent harness on the Mac (docs/harness.md): the sub-agent setting, the lead's tools and the
+// The agent harness on the Mac (docs/developer/09-chat-and-voice.md): the sub-agent setting, the lead's tools and the
 // pool, with sub-agent CLIs faked. Real Claude and Codex leads were checked by hand against these tools.
 
 const accounts: PolicyAccount[] = [

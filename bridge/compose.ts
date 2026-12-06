@@ -1,4 +1,4 @@
-// Writing the week's study material from its sources (docs/pipeline.md, "Writing the pages"). For
+// Writing the week's study material from its sources (docs/developer/10-courses-and-pipeline.md, "Writing the pages"). For
 // each concept the model arranges the sources into one explanation: the sources shown as they are
 // (quotes, figures, lecture clips), joined by its own short sentences, each citing the sources it
 // rests on; sources set side by side where they differ; pitfalls; recall prompts; the problems from
@@ -198,7 +198,7 @@ export function verifyPrompt(file: string) {
   ].join("\n");
 }
 
-/** How the check should use a sub-agent, when the student's setting allows one (docs/harness.md). */
+/** How the check should use a sub-agent, when the student's setting allows one (docs/developer/09-chat-and-voice.md). */
 export const VERIFY_RECIPE = [
   "## How to use sub-agents for this check",
   "Split the claims in two and give half to one sub-agent from a different model family than yours (passing the claims file), while you check the other half. Then check every claim either of you would reject yourself before rejecting it.",

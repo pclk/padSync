@@ -679,7 +679,7 @@ const EFFORTS: Record<Agent, string[]> = {
 
 /**
  * A spoken dialogue turn's effort, over the chat's: the reply is a few spoken sentences, and every
- * second of thinking is a second of silence before the voice (docs/dialogue-latency.md). A chat
+ * second of thinking is a second of silence before the voice (docs/developer/09-chat-and-voice.md). A chat
  * left at medium took 4-11 s to its first words; typed turns in it keep the chat's effort.
  */
 export const DIALOGUE_EFFORT = "low";

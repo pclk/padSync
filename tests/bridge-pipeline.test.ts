@@ -229,7 +229,7 @@ describe("runPipeline", () => {
     const r = await runPipeline(request({ step: "concepts" }), { root, agent, extract, progress: () => {} });
     expect(r.proposal?.added).toEqual(["C5.3"]);
     expect(calls).toEqual(["concepts"]);
-    // The tree gets an independent check by a sub-agent when the setting allows one (docs/harness.md).
+    // The tree gets an independent check by a sub-agent when the setting allows one (docs/developer/09-chat-and-voice.md).
     expect(recipes.concepts).toBe(CONCEPTS_RECIPE);
   });
 

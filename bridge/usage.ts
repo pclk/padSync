@@ -1,4 +1,4 @@
-// How much of each Claude and Codex login's plan is used (docs/harness.md): the 5-hour and weekly
+// How much of each Claude and Codex login's plan is used (docs/developer/09-chat-and-voice.md): the 5-hour and weekly
 // windows with their reset times, for padSync's Settings and model picker and for the lead model
 // of a harness run deciding where to send sub-agents. Antigravity exposes nothing, so it has none.
 //

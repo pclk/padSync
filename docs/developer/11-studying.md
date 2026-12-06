@@ -1,0 +1,300 @@
+# Studying
+
+Once a course has pages, padSync helps you study them: spoken and typed dialogues that keep a record
+of what you understand, flashcards with spaced repetition, and practice generated from your own
+mistakes. This chapter explains the study record, the flashcard system, and the practice and
+assessment features built on them.
+
+## The study method behind the pages
+
+Each section of a generated page is studied in one **phase**, chosen from the page it's on. The
+phase decides how the AI behaves:
+
+| Page | Phase | The AI is |
+| --- | --- | --- |
+| The week's **Overview** | Survey and Question | a guide: asks what you think a figure shows and what you'd want to know, and doesn't teach the material yet |
+| A concept's section on the **Reference** | Read and Recite | a naive student: you explain, it asks "why?", catches jargon and gaps, and points to the quote or clip that answers, never explaining itself |
+| **Consolidation and Review** (`review-wNN`) | Consolidation and Review | an examiner and peer: the week's one idea, how the concepts connect, which preview questions you can now do |
+
+Explaining to a naive student is deliberate: you learn by explaining, and an AI that explains for you
+takes that away.
+
+Every chat or dialogue turn about one of these sections (the chat's *This section*, or the section
+dialogue mode follows) sends `study.md` with it: the phase's way of talking, what you understood last
+time, your open questions and gaps, misconceptions you've corrected, and whether new material arrived
+since. The bridge needs no special handling; it's one more file in the [[bundle]].
+
+## The study record
+
+`src/lib/study.ts`, `src/components/StudyPanel.tsx`. There is one `study` [[entity]] per course
+concept (`study-<course>-<concept>`), synced like everything else. It holds:
+
+- **questions**: what you asked in the Survey (or added by hand), open until answered in a dialogue
+  or ticked off;
+- **gaps**: what you couldn't explain, left out, or got wrong (a **misconception**), open until you
+  explain it correctly;
+- **satisfied**: your own judgement (the box in the Study tab, your call) and the AI's beside it
+  (key ideas named, no open misconception, one problem attempted). Moving on with gaps open is fine:
+  they stay recorded and raise the concept's priority;
+- **summary** (what you understand now, written for the next conversation), **interpretation** (the
+  explanation that clicked), and **links** (concepts you kept relating it to);
+- the conversations it came from (thread, phase, turns), and **reopened** when new material arrives.
+
+Nothing is deleted: answered questions and resolved gaps are closed and can be reopened.
+
+### How it's recorded
+
+The AI never edits the record directly. Instead:
+
+1. The device that sent the turns (usually the Mac) keeps each finished turn about a concept section.
+2. Once that conversation has been quiet for 90 seconds (or you leave the page), it sends the new
+   turns to the Mac as a short `ask` job, with `notebookId` set to `study:<course>` so it never shows
+   up among the page's own questions. The job includes `transcript.md`, the concept's page text and
+   the record's open items.
+3. The AI writes `out/study.json` with only what changed: new questions and gaps, the ids of ones
+   answered or resolved, its "satisfied" verdict, the new summary.
+4. padSync applies that in code, skipping repeats, and never applies one reading twice. Judgements
+   come from what you said, not from what the AI thinks you know.
+
+Turns sent from the iPad app carry the same `study.md` (built by `src/lib/study-file.ts` through the
+bundled renderer), and the Mac whose chat the iPad handed them to records them as if it had sent them.
+
+### Where the record shows
+
+- **The Study tab** in the side panel: the concept on screen, its phase, *I'm satisfied*, your
+  questions (add, tick off), open gaps, what's answered.
+- **Priority** (Sources → By priority): mastery blends your flashcards' recall (60%) with the
+  dialogues' verdict (40%).
+- **Flashcards**: the cards chat gets `study.md` for a notebook in a course, so *make cards from my
+  gaps and misconceptions* works.
+- **Office-hours list** (Sources → Study pages): open questions and gaps per concept as Markdown, to
+  take to a tutor.
+- **Links**: concepts your dialogues keep relating are suggested under the concept tree; **Link**
+  adds them as related (the pages then show *Related*, and the week's review lists them under
+  *It builds on*), **Not related** stops the suggestion.
+- **New material**: when processing adds material to a concept you'd already recited, its record is
+  marked reopened, and the next dialogue starts with a short catch-up instead of a redo.
+
+## Flashcards
+
+`src/lib/cards.ts`, `src/components/cards/`. Flashcards are reviewed with **[[fsrs]]** (version 7 of
+the algorithm, through the `ts-fsrs` library with its default parameters and no random fuzz), an
+algorithm that predicts when you're about to forget each card and schedules it just before.
+
+### Cards and their schedules
+
+| Field | Meaning |
+| --- | --- |
+| `type` | `basic` (the front asks, the back answers) or `cloze`. |
+| `front` | Markdown with LaTeX, inline SVG allowed. On a [[cloze]] card, the text with deletions `{{c1::answer}}` or `{{c1::answer::hint}}`; each number is asked separately, with the others shown. |
+| `back` | The answer; on a cloze card, optional extra shown with the answer. |
+| `source` | `{ quote, cite }`: the passage the card is based on, quoted exactly, shown with the answer. |
+| `concept`, `tags` | Optional; `concept` is the concept id from the course's tree. |
+| `status` | `pending`, `approved` or `excluded` (see the approval queue). |
+| `suspended` | Kept, never asked. |
+
+A card's `notebookId` is the notebook it belongs to; its `parentId` is the page it came from, if any.
+Each thing a card asks (the card itself, or one cloze number) has its own `cardstate` entity, id
+`<cardId>:<n>` (`n` is 0 for a basic card): when it's due, when it was first and last answered, and the
+rest of the FSRS state. Content and schedule are separate rows so that editing a card on the Mac
+while reviewing it on the iPad never overwrites either change.
+
+### Reviewing
+
+- **The queue**: due prompts first, most overdue first; then new prompts in the order they were made,
+  up to the day's allowance (default 20; a prompt counts against the day it was first answered).
+  Only approved cards are scheduled.
+- **Keys**: Space or Enter shows the answer; 1 to 4 answer Again, Hard, Good, Easy (Space = Good);
+  Z undoes. The buttons show when each answer would bring the card back.
+- **Settings**: target recall (default 90%) and new cards a day.
+- **Logging**: every answer is logged as a `card_review` event with the state before and after; an
+  undo logs `card_review_undo`. That history is enough to fit FSRS's parameters to you later.
+- Reviews don't count as editing a notebook.
+
+Getting there: **Library → Cards** for every notebook's cards (the badge counts what's waiting today),
+or a notebook's **Cards** for that notebook's. The header switches between them.
+
+### The cards chat
+
+The right side of the cards screen is the chat, with the cards as its context instead of the
+notebook: `README.md` (the format, and how to return changes), `cards.md` (the card on screen first,
+then the rest) and `cards.json`; optionally `notebook.md`, so "propose cards from this notebook" works.
+Card chats are kept apart from the notebook's chats (`notebookId` = `cards:<notebookId>`).
+
+The AI never changes cards directly. It writes `out/cards.json` with only the changes:
+
+```json
+{ "cards": [
+  { "id": "Vq3…", "back": "A set of non-empty, pairwise disjoint subsets whose union is A." },
+  { "id": "k9P…", "delete": true },
+  { "front": "The {{c1::equivalence classes}} of ~ partition A.", "source": { "quote": "…", "cite": "Rosen §9.5" } }
+] }
+```
+
+The reply then offers **Review card changes** (new, changed and removed cards, each ticked), and
+nothing is saved until **Apply**.
+
+### Cards from a concept, and the approval queue
+
+Cards the AI makes from a week's pages wait in an **[[approval-queue]]** before they're scheduled
+(`src/lib/concept-cards.ts`, `ApprovalQueue.tsx`):
+
+- **Make concept cards** (on a concept's section in the Study strip): the job reads the concept's
+  section of the Reference, your study record, the conversations about it, and the handwriting on its
+  pages as pictures, and writes 4 to 10 cards: one question per card, a *why* note (what it tests,
+  why it matters, the common mistake, what it connects to), the source quote it rests on, maths in
+  LaTeX, and a card for each open gap or misconception.
+- **Check this week's cards** (on the Review section): gives every card of the week's concepts a
+  verdict, an error (wrong, contradicts the sources or a conversation's conclusion, or its quote
+  isn't in the Reference) or a warning (ambiguous, duplicate, trivia), then adds cards for gaps no
+  card covers.
+- **Cards → Approve**: one card at a time, with its source, *why* note, the automatic checks it fails
+  (one question per card, cloze syntax, length, closed maths, a quote and a note) and the weekly
+  verdict. Keys: D approve, Q exclude, W request a change (F "I don't understand", S "something is
+  broken"), R reset, E edit, Z undo, arrows to move; on a touch screen, swipe right to approve and
+  left to exclude. Change requests go to the AI together, and revised cards come back to re-check,
+  shown against the card they replace.
+
+Cards made before the queue existed have no status and count as approved, and so do cards you tick in
+a cards chat, since ticking them is approving them.
+
+### Reviewing on a phone
+
+On a phone, Cards opens straight into one-handed, full-screen review (`PhoneCards.tsx`): tap for the
+answer, swipe left for Again or right for Good (Hard and Easy are left to the keyboard). A tap only
+ever reveals, never grades, and **Undo** takes back the last answer. Sessions can be dropped at any
+moment (nothing counts until a card is graded, and coming back within half an hour continues the same
+session), and can have a length (10 or 20 cards, or 5 minutes) that ends with a summary. Answers are
+saved on the phone first, so review works offline. The **Approve** view works the same way, with a
+long press to ask the AI for a change.
+
+### The phone as a remote
+
+To review lying back, with the iPhone in your hand and the card on the Mac's screen: open Cards on the
+Mac, and the phone offers **Use as remote**. The phone's card follows your finger with a stamp of the
+choice; the Mac shows the card large and answers each swipe with the same stamp. Remote mode works for
+review, the approval queue, and reviewing a chat's proposed card changes.
+
+How it works (`CardRemote.tsx`, `remote.ts`, with the swipe card in `Swipe.tsx`): the devices talk
+through the room's `cards` [[frame]]s, relayed like live ink and never stored.
+
+1. A phone reviewing on its own asks every few seconds whether any screen is showing Cards (`probe`);
+   a page with cards answers (`here`).
+2. In remote mode the phone asks for a display every second (`find`). A Mac page answers with an
+   `offer` (a single-use token, the choices, and what the phone should show) only while a phone has
+   asked recently, and only from its topmost view.
+3. The phone's swipe (`act`) names that token, so a late or repeated swipe can never grade the next
+   card.
+
+### Inside the iOS app
+
+In the app, `/cards` and the library's card count read and write the app's own store through
+`padsyncStore` (`cardsAppStore` in `src/lib/cards.ts`), reviews go into the app's event log, and the
+screen re-runs its queries when the store changes. The app schedules reminders from the same store
+(see [The iOS app](#md-the-ios-app)). A free Apple ID can't receive push notifications, so a review on
+another device moves the reminders only once the phone has synced.
+
+## Practice and assessment
+
+These features were added in steps 30 to 44 of the implementation sequence. Each lives mostly in one
+module whose opening comment explains it in full; this is the map.
+
+### Recovering and repeating work
+
+- **Page history** (`history.ts`, `revisions.ts`, `PageHistory.tsx`): see a page at any moment and
+  bring back chosen strokes. See [Data model](#md-data-model).
+- **Handwriting layers** (`layers.ts`, `LayerControl.tsx`): attempt a problem again on the same page
+  with the first attempt hidden, then add corrections on top.
+
+### Practice from what went wrong
+
+- **Mistake cards** (`mistake-cards.ts`): lasso some wrong working and pick *Make card*. A picture of
+  the selected ink and the page's text go to the AI, which drafts one card on the mistaken reasoning.
+  The draft is a pending card from the start, with the picture and where it came from.
+- **Practice from difficulties** (`inferred-practice.ts`): the course's own chats and study records
+  go to the AI, which names the reasoning difficulties that keep coming back (quoting the turns that
+  show them) and writes new problems on them, each a page to write on with its solution hidden.
+- **Progressive hints** (`hints.ts`, `HintCard.tsx`): a hint always sends the entire current page,
+  its text, notes, hidden solution and full picture (split into tiles when tall), never just the part
+  on screen, which could leave out an assumption written at the top. Solutions can be set to reveal
+  only after an attempt.
+- **Diagnostics** (`diagnostics.ts`): when a recurring error could come from more than one underlying
+  gap (an algebra slip, or setting up a substitution wrong), two or three discriminating questions
+  decide which, rather than a problem set aimed at a guess.
+- **Transfer problems** (`transfer-practice.ts`): after routine drills, a problem in a setting you
+  haven't met that needs the same idea (eigenvalues after matrix drills, posed as a population's
+  stability), with the checkpoints of carrying the idea over.
+- **Delayed checks** (`follow-ups.ts`, `follow-up-schedule.ts`): after you correct a misconception, a
+  fresh problem on the same reasoning comes back later. Solving it alone passes (one more check in two
+  weeks); with a hint or a peek it's assisted (another in three days); otherwise it fails and the gap
+  reopens.
+
+### Sources and evidence
+
+- **Citations** (`citations.ts`): replies and cards cite slides, PDF regions, recording moments or
+  pages, which open at the spot.
+- **Evidence and authority** (`evidence-check.ts`, `EvidenceFlags.tsx`): the chat can receive
+  `course-evidence.md`, every passage of the course's Reference pages with its source and its
+  authority: the lecturer's own material first, then the course's (tutorials, recitations), then
+  textbooks and outside references. When sources disagree, the lecturer wins, and explanations are
+  flagged where they go beyond the evidence.
+
+### Exams
+
+- **Course exams and timed papers** (`exams.ts`, `exam-clock.ts`, `ExamBar.tsx`): mock exams drawn
+  from the whole course (its concepts and weeks, what's weak, recent conversations), and timed papers
+  in the course's own format, with permitted materials such as a formula sheet. AI help is locked
+  while a timed paper runs.
+- **Method marks** (`method-marks.ts`): handwritten working marked the way exams are, with M1 (method),
+  A1 (accuracy) and B1 (independent) marks. The Mac transcribes the working step by step and marks
+  it, giving method marks for a correct setup even when a later slip loses the accuracy mark. Code,
+  not the model, keeps the arithmetic honest: each mark within its criterion, the total their sum.
+
+### Problem sheets
+
+- **Writable problem sheets** (`problem-sheet.ts`): a sheet split into its questions (Q1, Question 2,
+  "4." or "5)" at the start of a line, with sub-parts kept with their question), each matched to its
+  worked solution by label or, failing that, by wording. Each question is a page to write on, laid out
+  so ink stays where it was written.
+- **One place for each problem** (`reference-practice.ts`): a problem on the weekly Reference that's
+  also on an imported sheet is worked on the sheet's page; the Reference links to it ("Work on it on
+  its sheet"), so the ink lives in one place.
+
+### Across devices
+
+- **Resume** (`study-session.ts`, `ResumeBanner.tsx`): each device keeps a synced `session-<device>`
+  row with where it is in its study (notebook, page, chat, lecture and time, selected passage), and
+  another device offers to pick up from there.
+- **Phone capture** (`phone-capture.ts`, `PhoneCapture.tsx`): a whiteboard photo or voice note taken
+  on the phone goes to the page the iPad or Mac is on, decided when you take it, not when the phone
+  reconnects. It's saved locally at once under an id made from the capture's own id, so however often
+  sync retries, it lands once.
+- **Offline questions** (`offline-ask.ts`): a question asked offline is kept exactly as asked and sent
+  when the connection returns, with a client request id so the server makes one turn however often
+  it's retried.
+- **Offline course downloads** (`course-offline.ts`, `CourseOffline.tsx`): a course's notebooks, pages,
+  cards and PDFs kept on this device, with anything missing listed by name.
+
+### Planning
+
+- **Daily session** (`daily-session.ts`, `DailySession.tsx`): today's plan, worked out on the device so
+  it opens at once and offline: delayed checks first (corrected misconceptions slip), then due cards,
+  then the concept with the most open gaps, then exam preparation when an assessment is within two
+  weeks. Done and skipped items are remembered for the day.
+- **Study exports** (`workbook-export.ts`, `reference-sheet.ts`): printable worksheets with a separate
+  answer key, and formula or reference sheets capped to a number of pages, as allowed in many exams.
+
+### Optional features
+
+Steps 45 and 46 (blank-page recall, teaching a confused AI student, offline card explanations on the
+iPhone, clipping images into a notebook) are candidates implemented only after explicit approval,
+recorded in `features.csv`.
+
+### Not done yet
+
+- Cards proposed automatically at the end of Consolidation and Review (ask the cards chat to *make
+  cards from my gaps* instead).
+- A native review screen and a Cards button in the native iPad editor (use the library).
+- Review settings per course rather than per device, and fitting FSRS's parameters to your history.
+- Export to Anki (`.apkg`).
+- The AI reading ink snapshots in the study record (left out by decision).

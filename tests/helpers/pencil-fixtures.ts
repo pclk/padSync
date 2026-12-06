@@ -4,7 +4,7 @@ import { letterPaths, synthesize } from "./synthetic-pencil";
 
 // The SYNTHETIC recordings checked in under tests/fixtures/pencil/. Each is generated from the spec
 // here (tests/pencil-fixtures.test.ts keeps the files in step); none came from a device. Real
-// iPad recordings go next to them as files only — see docs/pencil-test-handoff.md.
+// iPad recordings go next to them as files only — see docs/developer/12-testing-and-operations.md.
 
 /** A straight stroke already on the page, for the eraser fixtures. */
 const SEED: { sectionId: string; id: string; data: StrokeData } = {

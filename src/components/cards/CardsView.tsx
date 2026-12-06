@@ -44,7 +44,7 @@ import { cardsChatIntro, cardSnippet } from "./format";
 import { CITATION_EVENT, type CitationAnchor, type CitationRequest } from "@/lib/citations";
 import { CitationViewer } from "../CitationViewer";
 
-// Mini ACS (docs/cards.md): review due cards, or browse and edit them, with the chat beside you.
+// Mini ACS (docs/developer/11-studying.md): review due cards, or browse and edit them, with the chat beside you.
 // The chat sees the card on screen and every card in view, and its changes come back as
 // out/cards.json to review (CardChanges). /cards shows every notebook's cards; ?notebook=<id> one.
 

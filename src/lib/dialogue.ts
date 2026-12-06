@@ -180,7 +180,7 @@ export interface VadOptions {
   maxMs: number;
 }
 
-// hangMs is paid on every turn before anything else can start (docs/dialogue-latency.md): long
+// hangMs is paid on every turn before anything else can start (docs/developer/09-chat-and-voice.md): long
 // enough for a breath between phrases, no longer.
 export const VAD_DEFAULTS: VadOptions = { ratio: 3, floorMin: 0.012, hangMs: 700, minSpeechMs: 450, maxMs: 60_000 };
 
@@ -238,7 +238,7 @@ export class Vad {
 export { FIRST_CLAUSE_MIN, nextSentences, speakable } from "../../bridge/speech-text";
 
 // ---------------------------------------------------------------------------------------------
-// Spoken cues: something said at once while the reply takes its time (docs/dialogue-latency.md).
+// Spoken cues: something said at once while the reply takes its time (docs/developer/09-chat-and-voice.md).
 // Recorded in the Mac's voice when dialogue starts (VoiceStream.keep), so they play instantly.
 
 /** "think": the reply is slow to come; the rest are what the agent is doing (bridge/cues.ts). */

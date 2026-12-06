@@ -1,4 +1,4 @@
-// Edit activity for the adaptive layout (docs/chat-panel-2026-11-17.md). Sync reports edits that
+// Edit activity for the adaptive layout (docs/developer/09-chat-and-voice.md). Sync reports edits that
 // arrived from another device, the editors report edits made here; the layout listens.
 // Presence (where a device is scrolled to) is not activity.
 

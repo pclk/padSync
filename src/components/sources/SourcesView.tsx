@@ -39,7 +39,7 @@ import { CoursePractice } from "./CoursePractice";
 import { StudyTools } from "./StudyTools";
 import { CourseExports } from "./CourseExports";
 
-// A course's sources (docs/sources.md), laid out like a notebook: the files Update sources found in
+// A course's sources (docs/developer/10-courses-and-pipeline.md), laid out like a notebook: the files Update sources found in
 // the course's folder on the Mac on the left (their state, ticks to process), the one picked in the
 // middle, read from the Mac (SourcePreview), and on the right a chat about the files, the study
 // pages the pipeline makes from them, and the orphan tray. Removing a file shows what it fed first.

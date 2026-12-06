@@ -1,5 +1,5 @@
 // `padsync-bridge doctor [COURSE] [--deep]`: is this Mac ready to run a course through the study
-// pipeline (docs/pipeline.md)? One line per thing it needs, with how to fix what's missing.
+// pipeline (docs/developer/10-courses-and-pipeline.md)? One line per thing it needs, with how to fix what's missing.
 // Nothing is changed. --deep also signs in to Panopto (which may ask for Keychain access).
 // Erasable TypeScript only (see lib.ts).
 
@@ -124,7 +124,7 @@ export async function runChecks(cfg: BridgeConfig | null, course: string | undef
   // Google Calendar.
   const cal = cfg.calendar;
   if (cal === false) add("calendar", "warn", "turned off");
-  else if (!cal) add("calendar", "warn", "not set up: course events don't reach your calendar", 'add "calendar": { "clientId", "clientSecret" } to bridge.json (docs/pipeline.md), then node bridge/padsync-bridge.ts calendar');
+  else if (!cal) add("calendar", "warn", "not set up: course events don't reach your calendar", 'add "calendar": { "clientId", "clientSecret" } to bridge.json (docs/developer/10-courses-and-pipeline.md), then node bridge/padsync-bridge.ts calendar');
   else if (!cal.refreshToken) add("calendar", "fail", "not signed in", "node bridge/padsync-bridge.ts calendar");
   else {
     const res = await f("https://oauth2.googleapis.com/token", {

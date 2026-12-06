@@ -30,7 +30,7 @@ export function subtaskState(s: Subtask, now = Date.now()): string {
 }
 
 /**
- * The sub-agents the lead called on in this turn (docs/harness.md), one card each: who, at what
+ * The sub-agents the lead called on in this turn (docs/developer/09-chat-and-voice.md), one card each: who, at what
  * effort, what it's doing, and a stop button while it works. A finished card opens to its answer.
  * The lead's reply says what it made of them; these are the receipts.
  */

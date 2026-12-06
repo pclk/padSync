@@ -5,7 +5,7 @@ import { logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
 import type { Entity, FolderEntity, ImageEntity, NotebookEntity, SectionEntity, SourceClass, SourceData, SourceEntity, StrokeEntity, TextBoxEntity } from "./types";
 
-// Sources (plan §9, docs/sources.md): the files a course's material comes from. A course is a
+// Sources (plan §9, docs/developer/10-courses-and-pipeline.md): the files a course's material comes from. A course is a
 // library folder with a `course.code`; its files sit on the Mac in ~/padSync/Courses/<code>/.
 // "Update sources" asks the Mac bridge to scan that folder (bridge/sources.ts) and this file
 // turns the scan into `source` rows: new, changed, deleted, or as they were. Processing them

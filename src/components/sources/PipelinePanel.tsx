@@ -27,7 +27,7 @@ import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
 import { taskModel } from "@/lib/task-models";
 import { RefreshPreview } from "./RefreshPreview";
 
-// The pipeline on the Sources page (docs/pipeline.md): the course's concept tree (proposed by the
+// The pipeline on the Sources page (docs/developer/10-courses-and-pipeline.md): the course's concept tree (proposed by the
 // Mac from the syllabus, approved here) and Process, which turns new and changed files into the
 // weekly Overview and Reference pages. The jobs themselves are course jobs (src/lib/course-jobs.ts):
 // they go on, and their results are applied, wherever you go meanwhile. One at a time per course.

@@ -2,6 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { Suspense, useEffect, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
+import { exposeNativeNavigate } from "@/lib/native";
 
 const noSubscribe = () => () => {};
 import { startSync } from "@/lib/sync";
@@ -32,6 +34,9 @@ import { UpdatePrompt } from "./UpdatePrompt";
 const SyncDebugOverlay = dynamic(() => import("./SyncDebugOverlay").then((m) => m.SyncDebugOverlay), { ssr: false });
 
 export function ClientOnly({ view }: { view: keyof typeof views }) {
+  const router = useRouter();
+  // The iPad app opens screens through this rather than reloading the page (lib/native.ts).
+  useEffect(() => exposeNativeNavigate((path) => router.push(path)), [router]);
   // The native app's reminders follow the daily new-card limit set here.
   useEffect(() => startCardsPerDayBridge(), []);
   useEffect(() => {

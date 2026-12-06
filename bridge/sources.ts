@@ -1,4 +1,4 @@
-// Update sources (docs/sources.md): a course's material sits in a folder on this Mac,
+// Update sources (docs/developer/10-courses-and-pipeline.md): a course's material sits in a folder on this Mac,
 // <root>/<CODE>/ (default ~/padSync/Courses/CS1231S/). A `sources` job asks for a scan: every
 // file's path, size, time and SHA-256, and which of the five classes it is. padSync compares the
 // scan with what it knew and marks each source new, changed or deleted. No agent runs and nothing

@@ -20,7 +20,7 @@ Exercise competing prerequisite explanations and delayed checks with dated attem
 
 - [src/lib/types.ts](../../src/lib/types.ts) — `Entity`, `EntityKind`, `StudyData` (`questions`, `gaps` with `misconception` and `closedAt`, `conversations`, `recorded`), `CourseConcept`, `CourseData`, `SectionData`, `PadEvent`.
 - [src/lib/study.ts](../../src/lib/study.ts) — `studyId`, `courseOf`, `getStudy`, `courseStudy`, `noteTurn`, `recordQuiet`, `sendRecordJob`, `mergeUpdate`, `applyUpdate`, `dialogueMastery`, `studyForCards`.
-- [src/lib/study-file.ts](../../src/lib/study-file.ts) — `STUDY_PHASES`, `phaseOf`, `emptyStudy`, `open`, `studyFile` (builds `study.md` for chat/dialogue turns and iPad renderer).
+- [src/lib/study-file.ts](../../src/lib/study-file.ts) — `STUDY_PHASES`, `phaseOf`, `emptyStudy`, `open`, `studyFile` (builds `developer/10-studying.md` for chat/dialogue turns and iPad renderer).
 - [src/lib/priority.ts](../../src/lib/priority.ts) — `priorities`, `importance`, `urgency`, `mastery` (blends card FSRS recall with `dialogueMastery`).
 - [src/lib/concept-cards.ts](../../src/lib/concept-cards.ts) — reference pattern for submitting an `ask` job with course context (`reference.txt`, `study.json`, `discussions.txt`, `ink-*.jpg`) and applying structured `out/*.json` output via `localStorage` job tracking.
 - [src/lib/schema.ts](../../src/lib/schema.ts) — v2 notebook `Payload`, `sectionSchema` (`solution`, `tags`, `kind`, `blocks`), `blockSchema` (`markdown`, `space`, `recall`, `steps`, `callout`).
@@ -28,7 +28,7 @@ Exercise competing prerequisite explanations and delayed checks with dated attem
 - [src/lib/task-models.ts](../../src/lib/task-models.ts) — `TASKS`, `taskModel` (`pipeline`, `studyRecord`, fallback to `chat.defaultModel`).
 - [src/components/StudyPanel.tsx](../../src/components/StudyPanel.tsx) — `useSectionStudy`, `StudyPanel`, `StudyStrip` (surface for open gaps, closed misconceptions, and concept actions).
 - [src/components/sources/SourcesView.tsx](../../src/components/sources/SourcesView.tsx) and [src/components/sources/PipelinePanel.tsx](../../src/components/sources/PipelinePanel.tsx) — course-level study views and priority lists.
-- [docs/study.md](../../docs/study.md) — study record lifecycle, phases, and Mac bridge recording flow.
+- [docs/developer/11-studying.md](../../docs/developer/11-studying.md) — study record lifecycle, phases, and Mac bridge recording flow.
 - [tests/study.test.ts](../../tests/study.test.ts) and [tests/priority.test.ts](../../tests/priority.test.ts) — existing Vitest suites for study-record merging, mastery, and priority ranking.
 
 ---

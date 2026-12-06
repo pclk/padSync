@@ -27,7 +27,7 @@ This step removes four O(N) / O(N×M) performance bottlenecks in the cards and c
 - [src/lib/db.ts](../../src/lib/db.ts) — Dexie `PadDB` schema (currently version 3)
 - [src/lib/native-store.ts](../../src/lib/native-store.ts) & [ios/PadSync/Web/StoreBridge.swift](../../ios/PadSync/Web/StoreBridge.swift) — native iOS card store bridge
 - Existing tests: [tests/priority.test.ts](../../tests/priority.test.ts), [tests/cards.test.ts](../../tests/cards.test.ts), [tests/cards-ui.test.ts](../../tests/cards-ui.test.ts), [tests/review.test.ts](../../tests/review.test.ts)
-- Related docs: [docs/cards.md](../../docs/cards.md)
+- Related docs: [docs/developer/11-studying.md](../../docs/developer/11-studying.md)
 
 ---
 

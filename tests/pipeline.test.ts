@@ -65,7 +65,7 @@ describe("applyPage", () => {
       ["C5.2 Partitions", "C5.2", ["src-epp"]],
     ]);
     expect(secs[0].data.solution).toContain("Reflexive since 3 | 0.");
-    // Shown folded under its problem (docs/pipeline.md), and kept for grading too.
+    // Shown folded under its problem (docs/developer/10-courses-and-pipeline.md), and kept for grading too.
     expect(secs[0].data.html?.body).toMatch(/<details class="solution"><summary>Solution<\/summary><blockquote><p>Reflexive since/);
   });
 

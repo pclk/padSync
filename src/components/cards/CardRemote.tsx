@@ -10,7 +10,7 @@ import { COLOR, dirOf, readOffer, toneOf, type Action, type Offer, type Offered 
 
 export { promptSnippet, type Action, type Offer } from "./remote";
 
-// The phone as a remote for the Mac (docs/cards.md, "On the iPhone"): the Mac shows the card large
+// The phone as a remote for the Mac (docs/developer/11-studying.md, "On the iPhone"): the Mac shows the card large
 // and offers each step to the phone, the phone swipes. Frames go through the sync room as "cards":
 //   phone → find (every second while open)        Mac → offer {displayId, token, focused, ...Offer}
 //   phone → act {token, action}                   Mac → end {token} once that step is gone

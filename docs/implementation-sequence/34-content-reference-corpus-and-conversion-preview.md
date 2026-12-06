@@ -32,7 +32,7 @@ These two features are grouped in strict sequence:
 - [bridge/pipeline.ts](../../bridge/pipeline.ts) — `runPipeline()` study page and card generation
 - [scripts/pipeline-eval.ts](../../scripts/pipeline-eval.ts) — standalone course pipeline evaluation script
 - [tests/html-page.test.ts](../../tests/html-page.test.ts), [tests/pdf-import.test.ts](../../tests/pdf-import.test.ts), [tests/markdown-document.test.ts](../../tests/markdown-document.test.ts), [tests/pipeline.test.ts](../../tests/pipeline.test.ts) — existing import/render/pipeline tests
-- [docs/html-pages.md](../../docs/html-pages.md), [docs/pdf-import-2026-11-17.md](../../docs/pdf-import-2026-11-17.md), [docs/pipeline.md](../../docs/pipeline.md) — format and pipeline specifications
+- [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md), [docs/developer/04-web-app.md](../../docs/developer/04-web-app.md), [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md) — format and pipeline specifications
 
 ---
 

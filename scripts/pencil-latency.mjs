@@ -9,7 +9,7 @@
 // lowPowerMode?, notes? }. marks.csv: strokeIndex,contactFrame,firstInkFrame, one row a stroke, read
 // off the video frame by frame (`frames` extracts strips around a frame with ffmpeg). --app: the
 // timing sidecar the app exported (native latency run or the Pencil lab's), joined by strokeIndex.
-// See docs/pencil-test-handoff.md.
+// See docs/developer/12-testing-and-operations.md.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";

@@ -15,7 +15,7 @@ import { baselineOf, compareBaselines, runReplay } from "@/ink/replay-harness";
 //   PENCIL_REPORT_DIR=/tmp/pencil npm run test:pencil   write each full report (with SVG outlines) there
 //
 // A baseline diff after a writing change is the point: read it, decide whether the change is an
-// improvement, then update the baselines in the same commit. See docs/pencil-test-handoff.md.
+// improvement, then update the baselines in the same commit. See docs/developer/12-testing-and-operations.md.
 
 const fixtures = join(import.meta.dirname, "fixtures", "pencil");
 const baselines = join(fixtures, "baselines");

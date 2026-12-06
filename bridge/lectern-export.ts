@@ -1,4 +1,4 @@
-// A processed recording → the Lectern library (plan §5.1 "Load into Lectern", docs/pipeline.md).
+// A processed recording → the Lectern library (plan §5.1 "Load into Lectern", docs/developer/10-courses-and-pipeline.md).
 // Once the pipeline has transcribed a course recording and filed its clips under concepts, the
 // recording goes into <library>/<COURSE>/ so padSync's Lecture tab (and Lectern itself) can play it,
 // with the transcript as subtitles and one chapter per concept clip. The page's lecture quotes

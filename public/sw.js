@@ -1,8 +1,12 @@
 // The production build supplies every chunk, including screens loaded by dynamic import.
 importScripts("/sw-assets.js");
-const { cache: CACHE, assets } = self.padSyncBuild;
+const { cache: CACHE, assets, pages = [] } = self.padSyncBuild;
+// Each screen's page data (scripts/sw-pages.mjs): what the router fetches to move between screens
+// without a page load. It must come from the same build as the cached page: data from a newer
+// deploy makes Next give up and load the whole page, from this cache again, on every move.
+const PAGE_DATA = new Set(pages);
 // /import and /prompt only redirect to / now (worker/src/index.ts), so they are not cached.
-const SHELL = ["/", "/notebook", "/cards", "/sources", "/settings", "/pencil-test", "/pencil-lab"];
+const SHELL = ["/", "/notebook", "/cards", "/sources", "/settings", "/pencil-test", "/pencil-lab", "/doc"];
 const APP_METADATA = ["/manifest.webmanifest", "/icon.png", "/apple-icon.png"];
 
 self.addEventListener("install", event => {
@@ -10,12 +14,12 @@ self.addEventListener("install", event => {
     const cache = await caches.open(CACHE);
     try {
       // Files under /_next/static/ are named by their content: one an earlier build already holds
-      // is the same file, so it's copied rather than downloaded again. Pages and app metadata
-      // aren't hashed and always come fresh, so the new HTML names the new chunks.
+      // is the same file, so it's copied rather than downloaded again. Pages, their data and app
+      // metadata aren't hashed and always come fresh, so the new HTML names the new chunks.
       const previous = await Promise.all((await caches.keys())
         .filter(key => key !== CACHE && key.startsWith("padsync-build-"))
         .map(key => caches.open(key)));
-      const toFetch = [...SHELL, ...APP_METADATA];
+      const toFetch = [...SHELL, ...pages, ...APP_METADATA];
       for (const url of assets) {
         let copy;
         for (const old of previous) {
@@ -55,9 +59,9 @@ self.addEventListener("fetch", event => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
-  const page = req.mode === "navigate" && SHELL.includes(url.pathname);
+  const page = (req.mode === "navigate" && SHELL.includes(url.pathname)) || PAGE_DATA.has(url.pathname);
   if (!page && !APP_METADATA.includes(url.pathname) && !url.pathname.startsWith("/_next/static/")) return;
-  // Notebook ids and deployment query parameters share the same static shell or hashed file.
+  // Notebook ids, the router's ?_rsc= and deployment query parameters share the same static shell or hashed file.
   // Restrict the lookup to this build so HTML and its JavaScript change together.
   event.respondWith((async () => {
     const cached = await caches.open(CACHE)

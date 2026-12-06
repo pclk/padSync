@@ -148,7 +148,7 @@ async function status() {
   console.log(`server  ${cfg.server}\ntoken   ${maskToken(cfg.token)}\nconfig  ${configPath()}`);
   for (const a of cfg.agents ?? AGENTS) console.log(`${a.padEnd(11)} ${available(a, cfg) ?? "not found"}`);
   console.log(`sources     ${cfg.sources === false ? "off" : (cfg.sources || {}).root ?? defaultSourcesRoot()}`);
-  console.log(`calendar    ${cfg.calendar === false ? "off" : !cfg.calendar ? "not set up (docs/pipeline.md)" : cfg.calendar.refreshToken ? `signed in, ${cfg.calendar.calendarId ?? "primary"}` : "not signed in (node bridge/padsync-bridge.ts calendar)"}`);
+  console.log(`calendar    ${cfg.calendar === false ? "off" : !cfg.calendar ? "not set up (docs/developer/10-courses-and-pipeline.md)" : cfg.calendar.refreshToken ? `signed in, ${cfg.calendar.calendarId ?? "primary"}` : "not signed in (node bridge/padsync-bridge.ts calendar)"}`);
   console.log(`canvas      ${cfg.canvas?.token ? `${cfg.canvas.base}: ${Object.keys(cfg.canvas.courses).join(", ") || "no courses"}` : "not set up"}`);
   console.log(`panopto     ${cfg.panopto ? `${Object.keys(cfg.panopto.courses).join(", ") || "no courses"} · ${cfg.panopto.cookies ? `cookies ${cfg.panopto.cookies}` : cfg.panopto.browser ? `${cfg.panopto.browser}'s sign-in` : "no sign-in"} · ${spawnSync(cfg.panopto.ytdlpBin ?? "yt-dlp", ["--version"], { encoding: "utf8" }).stdout?.trim() || "yt-dlp not found (brew install yt-dlp ffmpeg)"}` : "not set up"}`);
   console.log(`pdf text    ${uvVersion(cfg.speech ? cfg.speech.uvBin : undefined) ? "uv found" : "uv not found (brew install uv)"}`);
@@ -385,7 +385,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const o = cleanOptions(job.agent, job.options);
     const profile = profileEnv(job.agent, o);
     if ("error" in profile) throw new Error(profile.error);
-    // A step with a recipe leads sub-agents, when the setting allows any (docs/harness.md).
+    // A step with a recipe leads sub-agents, when the setting allows any (docs/developer/09-chat-and-voice.md).
     const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
     const agent: AgentTask = async ({ files, prompt, outFile, label, recipe, images }) => {
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
@@ -615,7 +615,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       if (session?.agent !== job.agent || !sameLogin) session = null;
       // In the prompt rather than a file, which would cost the agent a tool round trip to read.
       const historyPrompt = () => `The conversation so far:\n<conversation>\n${chatHistory(job.history ?? [])}\n</conversation>\n\n`;
-      // A chat turn's lead gets the sub-agent tools when the setting allows any (docs/harness.md).
+      // A chat turn's lead gets the sub-agent tools when the setting allows any (docs/developer/09-chat-and-voice.md).
       const policy = harness && job.kind === "chat" && job.subagents
         ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled)
         : null;
@@ -1013,7 +1013,7 @@ async function calendar() {
   const cfg = await loadConfig();
   if (!cfg) throw new Error("run setup first");
   if (!cfg.calendar || !cfg.calendar.clientId) {
-    throw new Error(`add "calendar": { "clientId": "…", "clientSecret": "…" } to ${configPath()} first: a Google Cloud OAuth client of type Desktop app (docs/pipeline.md)`);
+    throw new Error(`add "calendar": { "clientId": "…", "clientSecret": "…" } to ${configPath()} first: a Google Cloud OAuth client of type Desktop app (docs/developer/10-courses-and-pipeline.md)`);
   }
   const cal = cfg.calendar;
   const refreshToken = await signIn(cal, (url) => {

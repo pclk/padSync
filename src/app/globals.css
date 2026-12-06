@@ -568,6 +568,38 @@ pre,
 }
 .md-doc .math-block { overflow-x: auto; overflow-y: hidden; }
 
+/* The developer guide's glossary terms (/doc, src/app/doc): dotted underline, explanation on hover,
+   focus or tap (DocTerms). */
+.doc-term {
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: help;
+  border-radius: 0.2rem;
+}
+.doc-term:hover,
+.doc-term:focus-visible { text-decoration-color: var(--accent); color: var(--text); }
+.doc-term:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+code .doc-term, .doc-term code { text-decoration: inherit; }
+.doc-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface);
+  color: var(--text-body);
+  box-shadow: var(--shadow-lift);
+  font-size: 13.5px;
+  line-height: 1.5;
+  pointer-events: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.doc-tip-term { margin-bottom: 0.2rem; color: var(--text); font-weight: 650; }
+
 /* A page the chat's next message sends (SectionView): tinted and edged. While the mouse is over
    the pages it is only a border, just outside the page (past the iPad's outline), so nothing
    covers the writing in a screenshot or a shared screen. A part of a page (the iPad's screen)

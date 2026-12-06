@@ -92,7 +92,7 @@ export const putPref = (key: string, value: unknown) =>
   call<{ prefs: Record<string, unknown>; updatedAt: Record<string, string> }>("/api/prefs", "PUT", { key, value });
 export const cancelTurn = (jobId: string) =>
   call<unknown>(`/api/jobs/${encodeURIComponent(jobId)}/cancel`, "POST");
-/** Stops one of a turn's sub-agents (docs/harness.md); the Mac hears it within seconds. */
+/** Stops one of a turn's sub-agents (docs/developer/09-chat-and-voice.md); the Mac hears it within seconds. */
 export const cancelSubtask = (jobId: string, id: string) =>
   call<{ ok: true }>(`/api/jobs/${encodeURIComponent(jobId)}/subtasks/${encodeURIComponent(id)}/cancel`, "POST");
 /** Whether `t` is no newer than what this device has: by the room's sequence, else (older servers) by time. */

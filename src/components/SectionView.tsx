@@ -10,6 +10,7 @@ import { hasCachedPath, paintStrokes, pathCacheSize } from "@/ink/render";
 import { warmJobs, warmThenPaint } from "@/ink/tile-warm";
 import { paintDelta, planTiles, sameVersions, tileScale } from "@/ink/tiles";
 import { renderMarkdown } from "@/lib/markdown";
+import { sectionPaperStyle } from "@/lib/paper";
 import { liveChildren, logEvent, putEntities, setDeleted, updateData } from "@/lib/store";
 import { PAGE_WIDTH, type ImageEntity, type SectionData, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
 
@@ -166,7 +167,7 @@ export const SectionView = memo(function SectionView(p: Props) {
       ref={sectionRef}
       data-section-id={section.id}
       className={`paper template-${section.data.template} relative bg-white shadow-[0_1px_3px_rgb(15_23_42/0.08),0_8px_24px_-8px_rgb(15_23_42/0.12)]`}
-      style={{ width: PAGE_WIDTH, height }}
+      style={{ ...sectionPaperStyle(section.data), width: PAGE_WIDTH, height }}
     >
       {section.data.pdf && <PdfBackground page={section.data.pdf} zoom={p.zoom} />}
       {margin && <MarginColumn margin={margin} width={marginPx} />}

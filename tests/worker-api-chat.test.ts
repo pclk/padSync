@@ -503,7 +503,7 @@ describe("applyTurnDelta", () => {
   });
 });
 
-describe("sub-agents (docs/harness.md)", () => {
+describe("sub-agents (docs/developer/09-chat-and-voice.md)", () => {
   const card = (id: string, o: Record<string, unknown> = {}) => ({ id, title: `check ${id}`, agent: "codex", account: "codex_personal", model: "gpt-6.2", effort: "high", status: "running", createdAt: 1, ...o });
   const save = (jobId: string, subtasks: unknown[], b = mac) => call(t, "POST", `/api/bridge/jobs/${jobId}/subtasks`, { subtasks }, { bearer: b.token });
 

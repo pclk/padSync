@@ -1,4 +1,4 @@
-// Course events → Google Calendar (plan §4.1, docs/pipeline.md). The pipeline finds dated events
+// Course events → Google Calendar (plan §4.1, docs/developer/10-courses-and-pipeline.md). The pipeline finds dated events
 // in a course's admin sources (bridge/pipeline.ts); this keeps your calendar in step with them.
 // It only ever lists, changes and deletes events it made itself: each carries the private
 // extended properties padsyncCourse and padsyncKey. Your other events are never read.

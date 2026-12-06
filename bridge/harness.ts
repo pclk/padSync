@@ -1,4 +1,4 @@
-// The agent harness (docs/harness.md): the model the student talks to (the lead) calls on other
+// The agent harness (docs/developer/09-chat-and-voice.md): the model the student talks to (the lead) calls on other
 // models as sub-agents, reads what they return and makes the call. Whatever model leads, it gets the
 // same tools (bridge/harness-tools.ts) through an MCP server its CLI starts (bridge/harness-mcp.ts),
 // which passes each call here over localhost.

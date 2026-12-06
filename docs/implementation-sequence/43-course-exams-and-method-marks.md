@@ -155,7 +155,7 @@ Grade handwritten working step by step against a course marking scheme (e.g., `M
 ### Codebase Integration Points
 - **Handwriting capture**: Reuse `sectionPng(section, el, 2)` ([src/lib/export.ts](../../src/lib/export.ts)) or headless stroke rasterization (as in `handwriting()` in [src/lib/concept-cards.ts](../../src/lib/concept-cards.ts), which paints `liveChildren<StrokeEntity>(section.id, "stroke")` onto a canvas using `paintStrokes` from `src/ink/render.ts`) so grading works both when the section is mounted and when grading a multi-page exam offscreen.
 - **Rubric & grading job**: Submit an `ask` job to `/api/jobs` attaching each question’s rendered working (`q01-work.png`), the question text (`q01-prompt.md`), and the reference marking scheme (`q01-rubric.json`), instructing the agent to transcribe the learner’s steps and emit `out/grades.json`.
-- **Multi-model verification (optional/configurable)**: Note that chat/job leads have access to the agent harness ([docs/harness.md](../../docs/harness.md)); for exam grading, keep grading deterministic and structured via `out/grades.json` without mandatory sub-agent overhead unless enabled.
+- **Multi-model verification (optional/configurable)**: Note that chat/job leads have access to the agent harness ([docs/developer/09-chat-and-voice.md](../../docs/developer/09-chat-and-voice.md)); for exam grading, keep grading deterministic and structured via `out/grades.json` without mandatory sub-agent overhead unless enabled.
 
 ### Architecture, Data Model & Edge Cases
 - **Marking scheme & grade schema (`src/lib/method-marks.ts`)**:

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { maskAnswers } from "./blocks";
 import { assetMap } from "./context";
-import { blockSchema, sectionSchema } from "./schema";
+import { TEMPLATES, blockSchema, sectionSchema } from "./schema";
 import { SCREEN_HEIGHT, type Block, type SectionData } from "./types";
 
 // The return half of "Ask AI": the agent writes out/notebook.json (the bundle's format), the
@@ -32,7 +32,7 @@ const returnedSection = z.object({
   marks: z.number().nonnegative().optional(),
   timeLimitMinutes: z.number().positive().optional(),
   tags: z.array(z.string().max(100)).max(50).optional(),
-  template: z.enum(["plain", "dots", "grid", "lines"]).optional(),
+  template: z.enum(TEMPLATES).optional(),
   kind: sectionSchema.shape.kind,
   objectives: sectionSchema.shape.objectives,
   margin: sectionSchema.shape.margin,

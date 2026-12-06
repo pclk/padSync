@@ -7,7 +7,7 @@ export type { HtmlSide };
 // padSync HTML pages: a generated page (study notes, figures, SVG, maths) shown on the left of each
 // section, with the drawing pad on the right. A page file is one HTML document whose top-level
 // <section data-concept="…"> elements become padSync sections, so regenerating the page can find
-// each section's ink again by its concept. The format is in docs/html-pages.md.
+// each section's ink again by its concept. The format is in docs/developer/10-courses-and-pipeline.md.
 //
 // The HTML is rendered inline (not in an iframe), so the lasso's Copy image, export and the iPad
 // app's renderer capture it like any other content. That rules out scripts: pages are sanitised

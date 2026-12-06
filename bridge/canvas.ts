@@ -1,4 +1,4 @@
-// Canvas → the course folder (plan §9.1, docs/pipeline.md). Before Update sources scans a course,
+// Canvas → the course folder (plan §9.1, docs/developer/10-courses-and-pipeline.md). Before Update sources scans a course,
 // the bridge downloads the course's Canvas files and announcements into <course>/Canvas/, so the
 // scan finds them like anything you put there yourself. Downloads only: nothing is uploaded and
 // nothing on this Mac is deleted. Uses a Canvas access token (Account → Settings → New access

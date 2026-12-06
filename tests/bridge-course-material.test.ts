@@ -9,7 +9,7 @@ import { joinAnswers, overlap, pairKey, pairSources, questionLabel } from "../br
 import { byPriority, conceptMap, inline, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
 import { runPipeline, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
-// Course material v2 (docs/pipeline.md): maths read from page images, answers joined from their own
+// Course material v2 (docs/developer/10-courses-and-pipeline.md): maths read from page images, answers joined from their own
 // files, near-duplicates folded, and the week's writing laid out between the sources.
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");

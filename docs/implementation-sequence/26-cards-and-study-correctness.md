@@ -30,7 +30,7 @@ This step closes four correctness and data-integrity bugs spanning iPhone card r
 - [src/components/ReturnedFiles.tsx](../../src/components/ReturnedFiles.tsx) — mounts `<CardChanges>` on line 56 with `jobId` in scope
 - [src/components/cards/CardChanges.tsx](../../src/components/cards/CardChanges.tsx) — proposal review UI and `apply()`
 - Existing tests: [tests/study.test.ts](../../tests/study.test.ts), [tests/cards.test.ts](../../tests/cards.test.ts), [tests/card-approval.test.ts](../../tests/card-approval.test.ts), [tests/cards-ui.test.ts](../../tests/cards-ui.test.ts)
-- Related docs: [docs/cards.md](../../docs/cards.md), [docs/study.md](../../docs/study.md)
+- Related docs: [docs/developer/11-studying.md](../../docs/developer/11-studying.md), [docs/developer/11-studying.md](../../docs/developer/11-studying.md)
 
 ---
 

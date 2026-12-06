@@ -20,7 +20,7 @@ Trace one row through both client encoders and the Worker. Mix large and small r
 - **Worker**: [worker/src/core.ts](../../worker/src/core.ts) (`PULL_LIMIT`, `PULL_BYTES`, `SNAPSHOT_BYTES`, `cleanText`, `SyncStore.upsert`, `SyncStore.sync`, `SyncStore.snapshot`), [worker/src/index.ts](../../worker/src/index.ts) (`SyncRoom.fetch`, `SyncRoom.webSocketMessage`)
 - **Web client**: [src/lib/sync.ts](../../src/lib/sync.ts) (`syncOnce`, `withinBytes`, `PUSH_BYTES`), [src/lib/html-page.ts](../../src/lib/html-page.ts) (`MAX_HTML_PAGE_CHARS`, `parseHtmlPage`), [src/components/PdfImport.tsx](../../src/components/PdfImport.tsx) (HTML import caller), [src/lib/pipeline.ts](../../src/lib/pipeline.ts) (`parseHtmlPage` caller)
 - **iOS client**: [ios/PadSync/Sync/SyncEngine.swift](../../ios/PadSync/Sync/SyncEngine.swift) (`syncOnce` lines 271–275 push byte sizing)
-- **Existing tests & docs**: [tests/sync-worker.test.ts](../../tests/sync-worker.test.ts), [tests/sync-snapshot.test.ts](../../tests/sync-snapshot.test.ts), [tests/html-page.test.ts](../../tests/html-page.test.ts), [tests/performance-sync.test.ts](../../tests/performance-sync.test.ts), [docs/html-pages.md](../../docs/html-pages.md), [scripts/two-device/README.md](../../scripts/two-device/README.md)
+- **Existing tests & docs**: [tests/sync-worker.test.ts](../../tests/sync-worker.test.ts), [tests/sync-snapshot.test.ts](../../tests/sync-snapshot.test.ts), [tests/html-page.test.ts](../../tests/html-page.test.ts), [tests/performance-sync.test.ts](../../tests/performance-sync.test.ts), [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md), [scripts/two-device/README.md](../../scripts/two-device/README.md)
 
 ---
 

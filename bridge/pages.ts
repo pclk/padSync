@@ -1,4 +1,4 @@
-// The weekly Overview and Reference pages (plan §6, docs/html-pages.md), laid out by code from the
+// The weekly Overview and Reference pages (plan §6, docs/developer/10-courses-and-pipeline.md), laid out by code from the
 // pipeline's units and the model's writing (bridge/compose.ts). The sources are shown as they are;
 // the model's words join them, each citing what it rests on, and look different from the sources.
 // Without writing (none asked for, or it failed its check) a page shows its sources as they are.

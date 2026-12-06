@@ -7,7 +7,7 @@ import { MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, fileBytes, type BundleMime } from "
 
 // What "Ask AI" sends: a small folder of files (the bundle) that the Mac bridge writes into the
 // job's temp dir. Nothing here touches the DOM or the database, so the preview, the send and the
-// tests all go through the same pure builder. See docs/context-control-2026-11-17.md.
+// tests all go through the same pure builder. See docs/developer/08-bridge.md.
 
 export type ContextScope = "all" | "sections" | "selection";
 

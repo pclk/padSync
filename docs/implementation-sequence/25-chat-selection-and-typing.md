@@ -27,7 +27,7 @@ This step hardens interactive responsiveness in the web chat panel (`src/compone
 - [src/lib/markdown.ts](../../src/lib/markdown.ts) — `renderChatMarkdown`, `renderMarkdown`, `renderInline`, `chatCache`, `cache`, and `chatMarked`
 - [src/lib/chat-ui.ts](../../src/lib/chat-ui.ts) — `readDraft`, `writeDraft`, `createPollScheduler`, and `pollDelay`
 - Existing tests: [tests/chat-ui-client.test.ts](../../tests/chat-ui-client.test.ts), [tests/chat-ui-helpers.test.ts](../../tests/chat-ui-helpers.test.ts), [tests/chat-realtime.test.ts](../../tests/chat-realtime.test.ts), [tests/markdown-color.test.ts](../../tests/markdown-color.test.ts), [tests/markdown-document.test.ts](../../tests/markdown-document.test.ts)
-- Related docs: [docs/chat-panel-2026-11-17.md](../../docs/chat-panel-2026-11-17.md), [docs/chat-revamp-2026-11-18.md](../../docs/chat-revamp-2026-11-18.md)
+- Related docs: [docs/developer/09-chat-and-voice.md](../../docs/developer/09-chat-and-voice.md), [docs/developer/09-chat-and-voice.md](../../docs/developer/09-chat-and-voice.md)
 
 ---
 

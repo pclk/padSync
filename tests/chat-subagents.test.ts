@@ -5,7 +5,7 @@ import { SubagentCards, subtaskModel, subtaskState } from "@/components/chat/Sub
 import { SubagentSettings } from "@/components/SubagentSettings";
 import type { CatalogAccount, Subtask } from "@/lib/chat-types";
 
-// The sub-agents a lead consulted, as cards under its reply, and the setting for them (docs/harness.md).
+// The sub-agents a lead consulted, as cards under its reply, and the setting for them (docs/developer/09-chat-and-voice.md).
 
 const accounts: CatalogAccount[] = [
   { id: "codex_personal", agent: "codex", label: "Codex", models: [{ id: "gpt-6.2", label: "GPT-6.2", efforts: ["low", "medium", "high"] }] },

@@ -6,7 +6,7 @@ import { listNotebooks, logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
 import type { CardData, CardEntity, CardStateData, CardStateEntity, Entity, EntityKind, NotebookEntity, SectionEntity } from "./types";
 
-// Mini ACS (plan §7.3–7.4, docs/cards.md): flashcards that live in padSync's store, reviewed with
+// Mini ACS (plan §7.3–7.4, docs/developer/11-studying.md): flashcards that live in padSync's store, reviewed with
 // FSRS. A card is content only; each thing it asks (the card itself, or one cloze number) has its
 // own `cardstate` row with the scheduler's state, so editing a card and reviewing it on another
 // device never overwrite each other. Every answer is also logged as a `card_review` event, so the
@@ -106,7 +106,7 @@ export async function cardNotebooks(): Promise<NotebookEntity[]> {
 }
 
 /**
- * What's wrong with a card on its face, as Anki Card Studio's checker asks (docs/cards.md, "The
+ * What's wrong with a card on its face, as Anki Card Studio's checker asks (docs/developer/11-studying.md, "The
  * approval queue"): one question, a working cloze, an answer, a readable length, balanced maths.
  */
 export function cardChecks(c: Pick<CardData, "type" | "front" | "back" | "source" | "why">): string[] {

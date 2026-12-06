@@ -1,6 +1,6 @@
 import type { CourseConcept, SourceEntity } from "./types";
 
-// What a Process run will cost before it starts (docs/pipeline.md, "Before a run"): AI calls and
+// What a Process run will cost before it starts (docs/developer/10-courses-and-pipeline.md, "Before a run"): AI calls and
 // time, as a range from the files' sizes. padSync doesn't see the files' pages, so the range spans
 // "no page needs reading as maths" to "every page does" (bridge/math-pages.ts), and a book's
 // outline call (bridge/book-outline.ts) stands in for its pages. Rough on purpose: it says what

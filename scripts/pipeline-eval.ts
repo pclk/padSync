@@ -1,5 +1,5 @@
 // Runs the source pipeline (bridge/pipeline.ts) on a real course folder without padSync, to look at
-// what it makes and compare versions (docs/pipeline.md, "Checking quality"). Keeps its own approved
+// what it makes and compare versions (docs/developer/10-courses-and-pipeline.md, "Checking quality"). Keeps its own approved
 // tree and processed sources in --out, and writes the week's pages there as HTML files.
 //
 //   node scripts/pipeline-eval.ts CS1231S concepts --out ~/padsync-eval/cs1231s

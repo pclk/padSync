@@ -21,7 +21,7 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
 /**
  * Settings → Models → Sub-agents: which models the chat model may consult, at what effort, and how
- * many at once (docs/harness.md). The Mac enforces it whatever the chat model asks for.
+ * many at once (docs/developer/09-chat-and-voice.md). The Mac enforces it whatever the chat model asks for.
  */
 export function SubagentSettings({ accounts, real, disabled }: { accounts: CatalogAccount[]; real: boolean; disabled: DisabledModels }) {
   const [pref, setPref] = useState<SubagentPref | null>(() => readStored<SubagentPref | null>(`padsync.${KEY}`, null));

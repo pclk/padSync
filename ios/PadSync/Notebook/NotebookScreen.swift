@@ -75,6 +75,8 @@ struct NotebookScreen: View {
                         editor.controller.notebookTitle = { title }
                         let reading = next.notebook?.data["reading"]
                         editor.controller.notebookReading = { reading }
+                        let paper = next.notebook?.data["paper"]
+                        editor.controller.notebookPaper = { paper }
                     }
                 }
             } catch {}

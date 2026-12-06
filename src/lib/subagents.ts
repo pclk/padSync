@@ -1,4 +1,4 @@
-// The sub-agent setting (docs/harness.md), shared with the bridge that enforces it.
+// The sub-agent setting (docs/developer/09-chat-and-voice.md), shared with the bridge that enforces it.
 export {
   DEFAULT_MAX_PER_TURN,
   DEFAULT_MAX_RUNNING,

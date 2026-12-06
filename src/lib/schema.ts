@@ -14,7 +14,12 @@ export const MAX_BLOCKS = 500;
 const MAX_TEXT = 100_000;
 
 export const SPACE_SIZES = ["xs", "s", "m", "l", "xl"] as const;
-export const TEMPLATES = ["plain", "dots", "grid", "lines"] as const;
+export const TEMPLATES = [
+  "plain", "dots", "grid", "lines",
+  "dots-small", "dots-large", "lines-narrow", "lines-wide", "college", "legal", "handwriting",
+  "grid-small", "grid-large", "graph", "isometric", "isometric-dots",
+  "cornell", "columns", "checklist", "music",
+] as const;
 export const SECTION_KINDS = ["problem", "explanation", "worked-example", "notes", "summary", "review", "reference"] as const;
 export const PURPOSES = ["practice", "understand", "annotate", "review", "mixed"] as const;
 export const CALLOUT_STYLES = ["definition", "theorem", "key-idea", "intuition", "example", "warning", "tip", "mnemonic", "summary", "note"] as const;

@@ -17,7 +17,7 @@ import { Icon } from "./Icons";
 // The Pencil lab (/pencil-lab): write on one page-wide surface through the real InkController
 // with your notebook pen settings, record what reached the controller, save it as a file, load a
 // file back, and replay it onto the surface or measure it with the headless harness. Nothing here
-// is stored in a notebook. See docs/pencil-test-handoff.md.
+// is stored in a notebook. See docs/developer/12-testing-and-operations.md.
 
 const SURFACE_H = 760;
 const DEFAULT_TOOL: ToolState = { kind: "pen", penColor: "#111827", penSize: 3.4, hlColor: "#facc15", hlSize: 22, eraserSize: 24 };

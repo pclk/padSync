@@ -1,4 +1,4 @@
-// The phone on its own (docs/cards.md, "On the iPhone"): full-screen review with no Mac open, a reload
+// The phone on its own (docs/developer/11-studying.md, "On the iPhone"): full-screen review with no Mac open, a reload
 // with no network, approving, and the answers reaching the Mac; then a Mac showing Cards offered as the
 // screen, and the remote falling back to the phone when there's none.
 import assert from "node:assert/strict";

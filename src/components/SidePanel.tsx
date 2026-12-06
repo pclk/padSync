@@ -1,6 +1,8 @@
 "use client";
 
 import { UpdatePdfDialog } from "./UpdatePdfDialog";
+import { PaperDialog } from "./PaperPicker";
+import { paperOf } from "@/lib/paper";
 import { EvidenceFlags } from "./EvidenceFlags";
 import { RESUME_EVENT, type ResumeDetail } from "@/lib/study-session";
 import Link from "next/link";
@@ -18,6 +20,7 @@ import {
   insertSectionAfter,
   logEvent,
   setDeleted,
+  setPaper,
   swapSectionOrder,
 } from "@/lib/store";
 import type { Selection } from "@/ink/controller";
@@ -176,6 +179,7 @@ export function SidePanel(p: Props) {
   const [checked, setChecked] = useState<ConversionReport | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [paperOpen, setPaperOpen] = useState(false);
   const fileName = `${(p.notebookTitle || "notebook").replace(/[\\/:*?"<>|]/g, "_")}.pdf`;
   // Before rendering anything: what the PDF would lose or differ in from the screen (FT-016). Shown
   // when something is flagged, or when asked for; a clean export goes straight on.
@@ -228,6 +232,7 @@ export function SidePanel(p: Props) {
             <ArrangeButton icon="arrowUp" label="Move up" short="Up" disabled={idx <= 0} onClick={() => swapSectionOrder(current, p.sections[idx - 1])} />
             <ArrangeButton icon="arrowDown" label="Move down" short="Down" disabled={idx >= p.sections.length - 1} onClick={() => swapSectionOrder(current, p.sections[idx + 1])} />
             <ArrangeButton icon="plus" label="Blank page after" short="New page" onClick={() => insertSectionAfter(p.notebookId, current, p.sections)} />
+            <ArrangeButton icon="file" label="Change paper and page size" short="Paper" onClick={() => setPaperOpen(true)} />
             <ArrangeButton
               icon="trash"
               label="Delete this section"
@@ -293,6 +298,17 @@ export function SidePanel(p: Props) {
             </button>
           )}
           {updating && <UpdatePdfDialog notebookId={p.notebookId} onClose={() => setUpdating(false)} />}
+          {paperOpen && current && (
+            <PaperDialog
+              initial={paperOf(current.data)}
+              pageCount={p.sections.length}
+              onCancel={() => setPaperOpen(false)}
+              onApply={(paper, o) => {
+                setPaperOpen(false);
+                void setPaper(p.notebookId, o.all ? p.sections.map((s) => s.id) : [current.id], paper, o).then(() => flash(o.all ? "Paper changed on every page" : "Paper changed"));
+              }}
+            />
+          )}
           <button className="btn btn-secondary w-full" onClick={() => setHistoryOpen(true)} data-open-history>
             <Icon name="clock" />
             Page history

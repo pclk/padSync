@@ -32,7 +32,7 @@ This step addresses library startup/return latency, long-notebook open latency, 
 - [src/components/SectionContent.tsx](../../src/components/SectionContent.tsx) — `HtmlColumn` calling `renderHtmlBody`
 - [src/lib/pdf-export.ts](../../src/lib/pdf-export.ts) & [src/components/PrintNotebook.tsx](../../src/components/PrintNotebook.tsx) — editor and library PDF export entry points
 - Existing tests: [tests/notebook-last-edited.test.ts](../../tests/notebook-last-edited.test.ts), [tests/html-page.test.ts](../../tests/html-page.test.ts), [tests/notebook-viewport.test.ts](../../tests/notebook-viewport.test.ts), [tests/library-polish.test.ts](../../tests/library-polish.test.ts), [tests/guest.test.ts](../../tests/guest.test.ts)
-- Related docs: [docs/html-pages.md](../../docs/html-pages.md)
+- Related docs: [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md)
 
 ---
 

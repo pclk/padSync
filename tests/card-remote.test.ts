@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { promptSnippet, readOffer, toneOf } from "@/components/cards/remote";
 
-// The phone remote (docs/cards.md, "On the iPhone"): what the phone is shown of a card, and how it
+// The phone remote (docs/developer/11-studying.md, "On the iPhone"): what the phone is shown of a card, and how it
 // reads the Mac's offers.
 
 describe("the question on the phone", () => {

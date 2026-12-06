@@ -1,4 +1,4 @@
-// Questions and their answers in separate files (docs/pipeline.md, "Solutions in another file"):
+// Questions and their answers in separate files (docs/developer/10-courses-and-pipeline.md, "Solutions in another file"):
 // tut01qns.pdf / tut01ans_post.pdf, "MA1521 L1 Week 05 Mon qns.pdf" / "… solns.pdf",
 // midterm23s1_qns.pdf / midterm23s1_answer_sheet_ans.pdf. Each file is broken down on its own; when
 // the pages are made, a problem from the question file takes its worked solution from the answer

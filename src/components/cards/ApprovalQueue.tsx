@@ -7,7 +7,7 @@ import type { CardData, CardEntity } from "@/lib/types";
 import { CardText, ClozeText, MistakeWork } from "./CardFace";
 import { promptSnippet, RemoteStatus, useCardDisplay } from "./CardRemote";
 
-// The approval queue (docs/cards.md), after Anki Card Studio's Review: generated cards wait here as
+// The approval queue (docs/developer/11-studying.md), after Anki Card Studio's Review: generated cards wait here as
 // pending until approved (then they're scheduled) or excluded. One card at a time, with its source,
 // why it was made, the checks it fails and the weekly check's verdict. Keys: D approve, Q exclude,
 // W request a change (then W to type, F "I don't understand", S "something is broken"), R reset,

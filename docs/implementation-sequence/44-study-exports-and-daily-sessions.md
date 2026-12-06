@@ -29,7 +29,7 @@ Verify printable constraints on both export types. For the daily session, follow
 - [src/lib/sources.ts](../../src/lib/sources.ts) — `courseNotebooks`, `courseSources`.
 - [src/lib/context.ts](../../src/lib/context.ts) and [src/lib/source-files.ts](../../src/lib/source-files.ts) — bundle construction and course source attachment helpers.
 - [src/components/Library.tsx](../../src/components/Library.tsx) and [src/components/sources/SourcesView.tsx](../../src/components/sources/SourcesView.tsx) — library and course dashboards.
-- [docs/study.md](../../docs/study.md), [docs/cards.md](../../docs/cards.md), [docs/pipeline.md](../../docs/pipeline.md).
+- [docs/developer/11-studying.md](../../docs/developer/11-studying.md), [docs/developer/11-studying.md](../../docs/developer/11-studying.md), [docs/developer/10-courses-and-pipeline.md](../../docs/developer/10-courses-and-pipeline.md).
 - [tests/priority.test.ts](../../tests/priority.test.ts), [tests/study.test.ts](../../tests/study.test.ts), [tests/page-images.test.ts](../../tests/page-images.test.ts).
 
 ---
@@ -221,7 +221,7 @@ Eliminate decision fatigue at the start of a study session by proposing a sequen
    - Implement `buildDailySession(now, opts)` reading all course folders, due cards, due misconception follow-ups, and `priorities()`, returning an ordered `DailySessionPlan` with transparent `reason` strings.
    - Implement `retrieveCourseEvidence(courseId, query, anchorConceptId, maxBytes)` scoring course sections and returning a `BundleFile` (`course-evidence.md`) plus citation metadata for UI chips.
 2. **Chat integration (`src/components/chat/Composer.tsx`, `src/components/chat/useChat.ts`)**:
-   - When a chat turn originates from an active daily-session activity (or when "Auto-retrieve course evidence" is active), automatically invoke `retrieveCourseEvidence` and include `course-evidence.md` alongside `study.md` without requiring manual context selection.
+   - When a chat turn originates from an active daily-session activity (or when "Auto-retrieve course evidence" is active), automatically invoke `retrieveCourseEvidence` and include `course-evidence.md` alongside `developer/10-studying.md` without requiring manual context selection.
 3. **Daily Session UI (`src/components/DailySession.tsx`, `src/components/Library.tsx`)**:
    - Add a **Today’s study session** card/view at the top of [src/components/Library.tsx](../../src/components/Library.tsx) (and/or a dedicated `/study` route) listing the sequenced activities with estimated times, reasons, **Start** / **Skip** buttons, and live completion state.
    - Clicking **Start** opens the target activity directly (Cards review, Reference section with Study/Chat panel, or practice notebook) with a compact session banner to mark done and advance to the next activity.

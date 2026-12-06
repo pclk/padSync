@@ -1,5 +1,5 @@
 // How much of a login's plan is left, window by window, as the student and the lead model should
-// read it (docs/harness.md). A login at its limit can't run until its fullest window starts over:
+// read it (docs/developer/09-chat-and-voice.md). A login at its limit can't run until its fullest window starts over:
 // a 5-hour window that resets in 3 hours doesn't help while the week is used up, so every window
 // then shows 0% left until the week resets (as Claude Code and Codex themselves report it).
 // No imports: the app uses this file as it is (src/lib/account-usage.ts), like speech-text.ts.

@@ -3,7 +3,7 @@ import type { NotebookData, ReadingData, SectionData } from "./types";
 
 // Reading companion: a book notebook (EPUB, or a PDF imported for reading) whose AI is set up for
 // reading. Its prompts replace the study prompts, and whatever is sent stops at the furthest place
-// read, with the AI asked not to reveal anything past it. See docs/reading-2026-12-02.md.
+// read, with the AI asked not to reveal anything past it. See docs/developer/04-web-app.md.
 
 /** What the AI is told about the book, carried in ContextOptions so the preview is the send. */
 export interface ReadingContext {

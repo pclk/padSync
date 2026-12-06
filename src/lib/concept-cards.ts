@@ -17,7 +17,7 @@ import type { BundleFile } from "./context";
 type Mode = "make" | "check" | "revise";
 interface Job { id: string; mode: Mode; notebook: string; section: string; concept: string; versions: Record<string,string>; at: number }
 const PREFIX = "padsync.conceptCards.job.";
-/** How cards are written (Anki Card Studio's rules, docs/cards.md), whatever the job. */
+/** How cards are written (Anki Card Studio's rules, docs/developer/11-studying.md), whatever the job. */
 const CARD_RULES = [
   "How to write a card:",
   "- One question per card, answerable in under a minute. No numbered sub-questions; split them.",

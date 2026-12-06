@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { strokeBox, unionBox } from "@/ink/geometry";
 import { textBoxBottom } from "@/lib/export";
 import { renderMarkdown } from "@/lib/markdown";
+import { sectionPaperStyle } from "@/lib/paper";
 import { buildPdf, sectionPage, type PdfPage } from "@/lib/pdf-export";
 import { liveChildren, liveSections } from "@/lib/store";
 import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
@@ -19,7 +20,7 @@ export function PrintSection({ section, index, minHeight, texts, images }: { sec
   const margin = section.data.margin;
   const marginPx = margin ? Math.round(PAGE_WIDTH * (margin.width ?? 0.3)) : 0;
   return (
-    <section data-section-id={section.id} className={`paper template-${section.data.template} relative bg-white`} style={{ width: PAGE_WIDTH, minHeight }}>
+    <section data-section-id={section.id} className={`paper template-${section.data.template} relative bg-white`} style={{ ...sectionPaperStyle(section.data), width: PAGE_WIDTH, minHeight }}>
       {margin && <MarginColumn margin={margin} width={marginPx} />}
       {section.data.html ? (
         // A padSync HTML page (an imported lesson or a course page): the page, then the pad.

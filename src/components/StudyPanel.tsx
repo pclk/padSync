@@ -9,7 +9,7 @@ import { STUDY_PHASES, addQuestion, closeItem, courseOf, emptyStudy, getStudy, p
 import type { NotebookEntity, SectionEntity, StudyData } from "@/lib/types";
 import { Icon } from "./Icons";
 
-// The Study tab (docs/study.md): the study record of the concept on screen. Your questions from
+// The Study tab (docs/developer/11-studying.md): the study record of the concept on screen. Your questions from
 // the Survey, the gaps the AI noticed, whether you're satisfied, and what you understood last
 // time. The dialogues fill it in; you can tick things off, add a question, or say you're done.
 
