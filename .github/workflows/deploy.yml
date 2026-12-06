@@ -1,6 +1,7 @@
 # Every push to main runs the CI checks (ci.yml: the same ones pull requests run), then builds the frontend
 # (out/, the Worker's static assets) and deploys the Worker with the cf CLI (worker/cloudflare.config.ts).
-# A failing check stops the deploy. iOS-only pushes don't deploy; ci.yml tests them on its own.
+# A failing check stops the deploy. iOS-only and docs-only pushes don't deploy (except the developer guide,
+# docs/developer/, which is part of the frontend); ci.yml tests iOS on its own.
 # Needs the repository secret CLOUDFLARE_API_TOKEN (an "Edit Cloudflare Workers" token for the account and the
 # siew.dev zone). Run it by hand from the Actions tab with "Run workflow".
 name: Deploy
@@ -8,10 +9,14 @@ name: Deploy
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "ios/**"
-      - "docs/**"
-      - "**/*.md"
+    # The last matching pattern wins: docs/developer/ is the in-app developer guide (/doc), built
+    # into the frontend, so it deploys even though other docs and Markdown files don't.
+    paths:
+      - "**"
+      - "!ios/**"
+      - "!docs/**"
+      - "!**/*.md"
+      - "docs/developer/**"
   workflow_dispatch:
 
 # One deploy at a time, in push order; a newer push waits rather than cancelling one halfway.

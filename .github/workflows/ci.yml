@@ -56,7 +56,8 @@ jobs:
           echo "$files"
           has() { grep -qE "$1" <<< "$files" && echo true || echo false; }
           wf='^\.github/workflows/ci\.yml$'
-          web=$(grep -vE '^(ios|docs)/|\.md$' <<< "$files" | grep -c . || true)
+          # docs/developer/ is the in-app developer guide (/doc), so it counts as web.
+          web=$( { grep -E '^docs/developer/' <<< "$files"; grep -vE '^(ios|docs)/|\.md$' <<< "$files"; } | grep -c . || true)
           # The iPad's bundled renderer is built from web code: its sources and output count as web.
           renderer=$(grep -cE '^ios/(renderer|PadSync/Renderer)/' <<< "$files" || true)
           {
