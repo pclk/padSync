@@ -152,3 +152,112 @@ When two good options conflict, the higher priority wins. Some examples from the
 
 When a change can't satisfy everything, say which principle won and why, in the code's comments or in
 the commit message, so the next person understands the trade-off.
+
+## The role of each device
+
+padSync runs on three kinds of device: a **desktop** (in practice a Mac), an **iPad** and an
+**iPhone**. They are not three copies of the same app on different screen sizes. Each device's
+hardware is good at some things and poor at others, and the priorities above (support the user's
+needs, as quickly and with as little disruption as possible) mean each feature should live where the
+hardware serves it best. A feature can exist on more than one device, but it is *designed* for one,
+and the others get a minimal path to it.
+
+### Desktop (Mac)
+
+**Strengths**
+
+- **An upright, large screen.** Comfortable for reading long text for a long time: chat replies,
+  generated study pages, course files, transcripts, reports. Easy to see from across a desk, so it
+  works as a second screen beside the iPad.
+- **A keyboard and a precise pointer.** Fast typing for questions and prompts, keyboard shortcuts for
+  repetitive decisions, exact selection and dragging for organising things.
+- **The best multitasking.** Several windows side by side; the notebook, the chat and a file can all
+  be visible at once.
+- **Always on, plugged in and powerful.** It can run long background work (the bridge, the AI tools,
+  speech models, the course pipeline, the lecture server) for an hour without anyone watching, and it
+  is never suspended by the operating system while the app is in the background.
+- **A real file system.** Course folders, downloaded Canvas files, lecture recordings and the AI
+  tools' own logins all live here.
+
+**Weaknesses**
+
+- **No Pencil.** Writing with a mouse or trackpad is slow and looks poor; an upright screen is the
+  wrong angle for handwriting anyway.
+- **Not portable in the moment.** It stays on a desk; it isn't in your hand on a train or in bed.
+- **It sleeps.** When the Mac sleeps, AI jobs wait in the queue.
+
+**So the desktop is for:** configuring and managing the app (Settings, device tokens, model choices,
+sub-agent limits); organising the library and courses; importing files; running everything
+background (the bridge, AI jobs, the pipeline, speech, lectures); holding the conversation with the AI
+(the full chat, reading long replies, reviewing returned changes page by page, dialogue mode through
+its speakers); keyboard-driven decisions such as the flashcard approval queue (D, Q, W…); diagnostics
+and reports (the sync debug overlay, latency reports); and acting as the big screen that follows the
+iPad while you write.
+
+### iPad
+
+**Strengths**
+
+- **The Apple Pencil.** Precise, pressure- and tilt-sensitive handwriting and drawing, with Pencil Pro
+  squeeze, barrel roll and hover. Maths, diagrams and working are far faster by hand than by keyboard.
+- **A surface that lies flat like paper.** Natural for writing beside printed material, annotating
+  PDFs and working through problems.
+- **A large, high-quality screen in your hands.** Big enough for a full page, portable enough for a
+  library desk or a sofa.
+- **Touch and gestures.** Scrolling, pinching, and multi-finger taps for undo and redo without
+  reaching for a toolbar.
+
+**Weaknesses**
+
+- **Typing is slow** without a keyboard, so long questions and settings forms are a chore.
+- **Limited multitasking.** Split View exists, but writing wants the whole screen; a chat beside the
+  page would shrink the paper.
+- **No long background work.** iOS suspends apps it isn't showing, so the iPad can't be the place AI
+  jobs or the pipeline run.
+- **Your hand covers part of the screen** while writing, so controls must stay out of the way.
+
+**So the iPad is for:** writing, drawing and annotating; working problems on generated pages, PDFs and
+problem sheets; selecting ink with the lasso and asking the AI about it with one-tap prompts or a voice
+prompt, while the reply is read on the Mac; handwriting layers, page history and reading books with a
+notes margin. Its interface is minimal on purpose: two small circles that fan out instead of a toolbar,
+finger gestures instead of buttons, and settings edited elsewhere and read when a notebook opens. It is
+also the device that publishes where you are, so the others can follow.
+
+### iPhone
+
+**Strengths**
+
+- **Always with you.** Spare minutes on a bus, in a queue or before sleep become study time.
+- **One-handed use.** A thumb can tap and swipe while the other hand holds a bag or a rail.
+- **Camera and microphone.** A whiteboard photo or a quick voice note can be captured the moment it
+  matters.
+- **Notifications.** It's the device that can remind you that flashcards are waiting.
+
+**Weaknesses**
+
+- **A small screen.** A full page is hard to read, and nothing fits side by side.
+- **No Pencil, slow typing.** Writing and long questions are impractical.
+- **Short, interrupted sessions.** Use comes in bursts that can end at any moment.
+
+**So the iPhone is for:** reviewing flashcards, full screen and one-handed, entirely by gesture, in
+sessions you can drop at any time and that work offline; approving AI-made cards with a swipe;
+being a remote for reviewing on the Mac's big screen; capturing photos and voice notes straight onto
+the page the iPad or Mac is on; daily reminders and the badge; and reading notebooks in a read-only
+reader. It deliberately has no writing tools and no configuration.
+
+### How the devices work together
+
+The roles fit together into one setup: **the Mac is the hub, the iPad is the desk, and the iPhone is
+the pocket.**
+
+- You write on the iPad; the Mac follows along and shows the AI's reply on its big screen. The iPad
+  never needs a chat panel, because its prompts hand off to the chat the Mac has open.
+- The Mac does the heavy work in the background, and every device sees the results through sync.
+- The iPhone fills the gaps between sessions with flashcards and captures, and can drive the Mac's
+  screen when you'd rather lean back.
+
+When designing a feature, ask which device's strengths it needs. Build it fully there, and give the
+other devices only what serves their role: often a single button, a hand-off to another device, or
+nothing at all. A feature that tries to be equally complete everywhere usually ends up awkward
+everywhere, which works against both speed (priority 2) and a minimal, organised interface
+(priority 5).
