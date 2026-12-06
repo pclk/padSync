@@ -4,7 +4,7 @@
 // never asks for a lecture PDF; offline and reloaded it still lists the due, coming-up and new
 // cards and reviews the due one; back online, the Mac gets that review.
 import assert from "node:assert/strict";
-import { BASE, devices, sessionToken } from "./devices.mjs";
+import { BASE, devices, offlineReady, sessionToken } from "./devices.mjs";
 
 const t = Date.now();
 const deck = `deck-${t}`, lecture = `lecture-${t}`, DAY = 86_400_000;
@@ -56,7 +56,7 @@ try {
   console.log(`✓ The new phone took its notebooks and cards first (${snapshots.length} snapshot requests), and shows the due card`);
 
   // Offline, reloaded: still every card, by group.
-  await pad.waitForTimeout(1500);
+  await offlineReady(pad);
   await phone.ctx.setOffline(true);
   await pad.reload();
   await pad.getByText("Offline. Answers are saved on this phone").waitFor();

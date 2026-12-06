@@ -2,7 +2,7 @@
 // with no network, approving, and the answers reaching the Mac; then a Mac showing Cards offered as the
 // screen, and the remote falling back to the phone when there's none.
 import assert from "node:assert/strict";
-import { BASE, devices, sessionToken } from "./devices.mjs";
+import { BASE, devices, offlineReady, sessionToken } from "./devices.mjs";
 
 const notebook = "solo-" + Date.now();
 const { mac, ipad: phone, close } = await devices({ phone: true });
@@ -96,6 +96,7 @@ try {
   console.log("✓ The phone reviewed on its own by gesture: tap, swipe Good, Again taken back, Good");
 
   // On the train: no network, the page reloaded. The session carries on and answers are kept.
+  await offlineReady(pad);
   await phone.ctx.setOffline(true);
   await pad.reload();
   await pad.getByText("Offline. Answers are saved on this phone").waitFor();

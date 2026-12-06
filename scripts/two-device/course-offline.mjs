@@ -3,7 +3,7 @@
 // failing: partly downloaded, the missing PDF named; Retry missing: ready. Then no network and a
 // cold reload: the PDF notebook opens and draws its page, and a card is reviewed (saved here).
 import assert from "node:assert/strict";
-import { BASE, devices } from "./devices.mjs";
+import { BASE, devices, offlineReady } from "./devices.mjs";
 import { api, pdf, upload } from "./pdf-fixture.mjs";
 
 const t = Date.now();
@@ -49,6 +49,7 @@ try {
   console.log("✓ Retry missing fetched only lecture B; the course is ready offline");
 
   // No network, a cold reload of the notebook: its page is drawn from the downloaded PDF.
+  await offlineReady(page);
   await mac.ctx.setOffline(true);
   await page.goto(`${BASE}/notebook?id=${nbB}`).catch(() => {});
   await page.reload();

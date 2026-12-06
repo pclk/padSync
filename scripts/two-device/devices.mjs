@@ -90,6 +90,12 @@ export const rows = (page, notebookId, kind) => page.evaluate(([nb, k]) => new P
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Polls `check` until it returns something truthy; the value and how long it took, or null after `ms`. */
+/** Waits until the page's service worker has installed the build (it fetches all of it first, which
+ *  takes a while on a slow runner) and controls the page: only then does the page load offline. */
+export async function offlineReady(page, ms = 60_000) {
+  await page.waitForFunction(async () => (await navigator.serviceWorker.ready) && !!navigator.serviceWorker.controller, null, { timeout: ms });
+}
+
 export async function until(check, ms = 10_000) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
