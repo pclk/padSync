@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { sanitizeHtml } from "@/lib/html-page";
 import { headingId, highlight, renderMarkdownDocument } from "@/lib/markdown";

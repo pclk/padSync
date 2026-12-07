@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect } from "react";
 import { useThemePreference } from "@/lib/settings";
 import { DARK_QUERY, applyTheme, resolveTheme } from "@/lib/theme";

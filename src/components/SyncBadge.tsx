@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { Link } from "react-router";
 import { useSyncStatus } from "@/lib/hooks";
 import { retrySyncNow } from "@/lib/sync";
 import { announcedView, describeSync, syncAnnouncement, type SyncView } from "@/lib/sync-status";
@@ -89,7 +87,7 @@ export function SyncBadge({ align = "end", side = false }: { align?: "start" | "
             <p className="mt-0.5 text-xs tabular-nums text-slate-500">Next automatic try in {d.countdown} s</p>
           )}
           <div className="mt-3 flex items-center justify-end gap-2">
-            <Link href="/settings" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>Sync settings</Link>
+            <Link to="/settings" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>Sync settings</Link>
             {d.canRetry && (
               <button type="button" className="btn btn-primary btn-sm" onClick={() => retrySyncNow()}>
                 <Icon name="refresh" />Retry now

@@ -21,7 +21,7 @@ export interface Env {
   CANVAS_BASE_URL?: string;
   /** PDFs and uploaded file parts (worker/src/api/files.ts). */
   FILES?: R2Bucket;
-  /** The static frontend (next build with output: "export"). */
+  /** The static frontend (`npm run build` at the repo root: out/). */
   ASSETS?: Fetcher;
 }
 

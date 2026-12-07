@@ -7,5 +7,5 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
-  test: { environment: "node", include: ["tests/**/*.test.ts"], testTimeout: 20_000 },
+  test: { environment: "node", include: ["tests/**/*.test.ts"], setupFiles: ["tests/setup/router.ts"], testTimeout: 20_000 },
 });

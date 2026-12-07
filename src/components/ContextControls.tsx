@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { kb, type Bundle, type BundleFile, type ContextOptions, type ContextScope } from "@/lib/context";
 import type { SectionEntity } from "@/lib/types";
@@ -170,7 +168,6 @@ function PreviewFile({ f }: { f: BundleFile }) {
       </button>
       {open &&
         (f.base64 != null ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img src={`data:${f.mime};base64,${f.base64}`} alt={f.path} className="mt-1 max-h-48 border border-slate-200" />
         ) : (
           <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-1 text-[11px]">{f.text}</pre>

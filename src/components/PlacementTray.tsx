@@ -1,4 +1,3 @@
-"use client";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import { db } from "@/lib/db";

@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useState } from "react";
 import type { SectionEntity } from "@/lib/types";
 import { renderMarkdown } from "@/lib/markdown";

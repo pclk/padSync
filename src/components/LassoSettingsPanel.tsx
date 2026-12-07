@@ -1,5 +1,3 @@
-"use client";
-
 import { LASSO_ACTIONS, LASSO_SIZES, LASSO_STEPS, defaultLasso, type LassoAction, type LassoSettings } from "@/lib/lasso-settings";
 import { useLassoSettings } from "@/lib/settings";
 import { Icon } from "./Icons";

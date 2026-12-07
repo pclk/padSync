@@ -1,4 +1,3 @@
-"use client";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import { setFlagStatus, wordDiff, type EvidenceReviewFlag } from "@/lib/evidence-diff";

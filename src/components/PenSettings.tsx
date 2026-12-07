@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useRef, useState } from "react";
 import type { ToolState } from "@/ink/controller";
 import {

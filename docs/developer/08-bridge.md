@@ -22,11 +22,15 @@ The bridge needs Node 22.18 or later. It uses Node's built-in TypeScript type st
 `.ts` files run directly with no build step; the catch is that they may only use TypeScript syntax
 that can be erased (no enums, no namespaces).
 
+With the Mac app ([The Mac app](#md-the-mac-app)), choose **Set Up Bridge…** in its menu-bar item or
+the padSync menu: it makes the token, runs `setup` and `install`, and shows the bridge's status from
+then on. By hand:
+
 ```bash
 # 1. padSync → Settings → Mac bridge tokens → Create token, and copy it. Then, in this repository:
 pbpaste | node bridge/padsync-bridge.ts setup --server https://p.siew.dev
 node bridge/padsync-bridge.ts install     # a launchd agent: runs in the background, starts at login
-node bridge/padsync-bridge.ts status      # agents found, token, calendar, Canvas, Panopto, uv, yt-dlp
+node bridge/padsync-bridge.ts status      # agents found, token, calendar, Canvas, Panopto, uv, yt-dlp (--json: for the Mac app)
 node bridge/padsync-bridge.ts run         # or run in the foreground, for debugging
 node bridge/padsync-bridge.ts uninstall
 ```

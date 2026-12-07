@@ -1,0 +1,175 @@
+# The Mac app
+
+The Mac is the hub: it follows the iPad, holds the conversation with the AI and runs the long work
+in the background ([Philosophy](#md-philosophy), "The role of each device"). The **Mac app**
+(`mac/`) is how padSync runs there day to day: the web app in a native window that keeps working
+while it's out of sight. It adds no screens of its own; every screen is still the web app, and the
+browser tab stays supported for everything the web app does.
+
+## Why an app at all
+
+A browser tab is a poor hub, because browsers put away what they can't see. While a padSync tab is
+hidden, the web app closes its sync [[websocket]] and the chat stops checking for replies, so the
+Mac learns about the iPad's ink and the AI's answer only when you look again. Even with the socket
+left open, WebKit throttles a hidden page: timers at most once a second at first, and after about
+four minutes much harder, with socket messages held back until the page is shown
+(`docs/mac-app-plan.md`, §7, measured).
+
+The app fixes that, and adds what a tab can't do:
+
+- **The window stays awake out of sight**: the stroke drawn on the iPad and the reply the AI
+  writes reach the Mac at once, however long it was put away.
+- **Notifications** when a reply, a course job or another background job finishes, and when new
+  cards arrive for approval, only while you aren't looking at padSync.
+- **A Dock badge** counting the cards waiting for approval.
+- **The bridge in the menu bar**: whether it runs, which AI tools it found, and set-up without
+  pasting a token.
+- **padsync:// links and [[handoff]]** from the iPad's notebook editor.
+- **Dialogue audio** that starts without a click.
+
+## How the app is put together
+
+```
+┌──────────── padSync.app (mac/) ─────────────────────┐
+│ AppDelegate: menus, links, Handoff                   │
+│  ├─ MainWindowController: one window, parks itself   │
+│  │    └─ WebController: WKWebView on PADSYNC_HOST    │  every screen, as in a browser
+│  │         message handler "padsyncMac"              │
+│  │         window.padsyncMac = { version, awake }    │
+│  ├─ Notifier: notifications, Dock badge              │
+│  └─ BridgeMenu: the bridge in the menu bar           │
+└──────────────────────────────────────────────────────┘
+```
+
+| Path | What's there |
+| --- | --- |
+| `project.yml` | The [[xcodegen]] project description, like `ios/project.yml`. |
+| `Config/Base.xcconfig` | `PADSYNC_HOST` and the bundle id. A team in `Config/Local.xcconfig` is needed only for Handoff. |
+| `PadSyncMac/App/` | `AppDelegate` (start-up, links, Handoff, menu actions), `MainMenu`, `Server`, `Links`, `Notifier`. |
+| `PadSyncMac/Web/WebController.swift` | The web view: the bridge script, messages from the page, links to other sites, downloads, file pickers, dialogs, the microphone. |
+| `PadSyncMac/Window/MainWindowController.swift` | The window, and parking it. |
+| `PadSyncMac/Bridge/` | Reading the bridge's status and steering it. |
+| `PadSyncMac/Debug/TestControlServer.swift` | Debug builds: the control server the end-to-end check drives. |
+| `PadSyncMacTests/` | Unit tests. |
+
+## The page and the app
+
+The app tells the page it's there with `window.padsyncMac` and listens on a message handler named
+`padsyncMac` (`src/lib/mac-app.ts`). It deliberately doesn't use the iPad app's `padsync` handler:
+the web app reads that one as "inside the iPad app" and would try to open notebooks in a native
+editor and use a native store the Mac doesn't have. In a browser every function in `mac-app.ts` does
+nothing.
+
+The page sends the app two messages:
+
+- `{type: "notify", kind, id, title, body, path?}` asks for a notification. `notifyMac` sends it
+  only when the window isn't the one with the keyboard (the app keeps `window.padsyncMacFocused`
+  current and fires `padsync-mac-focus`), so a notification never appears over padSync itself.
+  The app accepts only the three kinds, and a `path` only on this site.
+- `{type: "badge", count}` sets the Dock badge; it's sent only when the number changes.
+
+Three places in the web app ask for notifications:
+
+| What | Where | Kind |
+| --- | --- | --- |
+| A reply in the open chat finished or failed (not one someone stopped) | `useChat.ts`, through `finishedReplies` | `reply` |
+| Background work finished: course jobs, card drafts, imports | `showNotice` in `course-jobs.ts`, the stream those notices already go through | `notice` |
+| More cards are waiting for approval than before | `MacApp.tsx`, mounted by `AppShell` only in the app | `cards` |
+
+Only the chat the Mac has open is watched for replies. That's also the chat the iPad's prompts reply
+in ([The iOS app](#md-the-ios-app), "Asking the AI from the iPad"), and clicking the notification
+just brings the window back, still on that chat.
+
+## Keeping the page awake: parking
+
+Two changes keep the page working out of sight.
+
+**In the page**, `pageAwake()` (`src/lib/native.ts`) is `pageShown() || keepAwake()`, where
+`keepAwake()` is true only in the Mac app. The sync socket (`sync-socket.ts`), the sync engine's
+polling (`sync.ts`), the course-job poll and the chat's polls and live updates (`useChat.ts`) go by
+`pageAwake()`; drawing work and follow animation still go by `pageShown()`. Telling the iPad that
+this chat is on screen (`publishChatFocus`) still needs the page to be really visible, so the iPad
+doesn't say "reply on your Mac" to a Mac nobody is looking at. In a browser and in the iPad app
+`keepAwake()` is false, so nothing changes there.
+
+**In the app**, the window is never really minimised, hidden or closed: those **park** it
+(`MainWindowController.park`). A parked window is fully transparent and click-through
+(`alphaValue = 0`, `ignoresMouseEvents`), out of Mission Control, the window cycle and the Window
+menu, and sent behind other windows; the page is told it's covered (`padsyncCovered` and the
+`padsync-native-cover` event, the same signal the iPad app sends when a native notebook covers its
+web screens). WebKit still counts the window as on screen, so the page isn't throttled. The Dock
+icon, the menu-bar item, a notification, a link or Handoff brings it back at once.
+
+What does what:
+
+| You do | The app |
+| --- | --- |
+| Click the yellow button, ⌘M or Window → Minimize | Parks the window (`ParkingWindow` overrides minimising) |
+| ⌘H (padSync → Hide padSync) | Parks the window: hiding the app would put the page to sleep |
+| Click the red button or ⌘W | Parks the window; padSync keeps running |
+| Any of these in full screen | Leaves full screen first, then parks |
+| Click the Dock icon | Brings the window back |
+| ⌘Q | Quits; only then does the page stop |
+
+A covered window is handled by WebKit's private `_setWindowOcclusionDetectionEnabled:`, turned off
+for the web view (`Occlusion.turnOff`). The app checks that the method exists first: if a macOS
+update removes it, a covered window is throttled like a minimised browser tab, and nothing else
+breaks. The app also holds a `ProcessInfo` activity so macOS doesn't nap its own timers.
+
+The cost of parking: no minimise animation or Dock thumbnail, and the page runs until you quit.
+
+## The bridge in the menu bar
+
+The bridge stays a Node program run by [[launchd]] ([The Mac bridge and AI jobs](#md-the-mac-bridge-and-ai-jobs)):
+it has to run with no window open. The app only shows and steers it (`PadSyncMac/Bridge/`):
+
+- **Where it is**: the installed agent's plist (`~/Library/LaunchAgents/sg.padsync.bridge.plist`)
+  names Node and the script exactly; before it's installed, you choose the padSync folder once.
+- **Status**: `node bridge/padsync-bridge.ts status --json` every minute and whenever the menu
+  opens: running or not (from `launchctl print`), the device token's check, the AI tools found and
+  their logins. The icon turns to a warning when it needs attention.
+- **Set Up Bridge…**: the signed-in page makes a device token with the same API as Settings → Mac
+  bridge tokens, the app passes it to `setup` on stdin and runs `install`. Nothing is pasted, and the
+  token never appears in a command line.
+- **Restart Bridge** (`launchctl kickstart -k`) and **Open Bridge Log**.
+
+## Links and Handoff
+
+`Links.swift` turns what arrives from outside into a path on the site, opened the way a link would
+(`padsyncNavigate`, without reloading the page):
+
+| From | Opens |
+| --- | --- |
+| `padsync://notebook/<id>` | the notebook (the same links as the iPad's widget) |
+| `padsync://notebook/<id>?section=<id>` | the notebook at that page |
+| `padsync://library`, `cards`, `settings`, `sources`, `doc` | that screen |
+| `padsync://open?path=/…` | any path on the site |
+| Handoff from the iPad's notebook editor | the notebook at the page the iPad shows |
+
+The iPad app publishes the Handoff activity (`ios/PadSync/Notebook/Handoff.swift`) while a notebook
+is open, with the notebook and page ids and the page's address on the site, so a Mac without the
+app continues in Safari instead. Handoff needs both apps signed by the same team.
+
+## The rest of the window
+
+- **Menus**: ⌘1 Library, ⌘2 Cards, ⌘3 Cards to Approve, ⌘4 or ⌘, Settings, ⌘R reload, ⌘[ and ⌘]
+  back and forward, ⌘0, ⌘+ and ⌘− page zoom, and the standard Edit menu so typing, undo and copy
+  work in the page as in Safari.
+- **Downloads** (PDF exports, worksheets, returned files) go to Downloads without overwriting
+  anything, and bounce the Dock's Downloads stack.
+- **Links to other sites** open in the default browser.
+- **Dialogue audio** plays without a click (`mediaTypesRequiringUserActionForPlayback = []`), and
+  the microphone is granted to padSync's own pages only; macOS asks once, for the app.
+- The **window's place** is remembered, and Safari → Develop → padSync inspects the page.
+
+## Building and testing
+
+Build with Xcode from `mac/` (`mac/README.md`): `xcodegen`, then ⌘R, or `xcodebuild` and copy the
+app to Applications. Without a team it's signed to run on this Mac only, and doesn't expire.
+
+- **Unit tests** (`PadSyncMacTests/`): links and Handoff, the bridge's status and location, notices
+  from the page, download names. CI runs them on changes under `mac/`.
+- **The web side** (`tests/mac-app.test.ts`): telling the apps apart, `pageAwake`, when
+  notifications are sent, finished replies and the card count.
+- **End to end** (`npm run check:mac-app`, `scripts/two-device/mac-app.mjs`): see
+  [Testing and operations](#md-testing-and-operations).

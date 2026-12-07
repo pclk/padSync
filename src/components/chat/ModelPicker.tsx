@@ -1,6 +1,5 @@
-"use client";
-import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
 import type { CatalogAccount, CatalogModel, ChatAgent, ChatOptions, DisabledModels } from "@/lib/chat-types";
 import { EFFORTS, chooseModel, describeModel, filterEnabledAccounts, filterModels, modelChoice, sameModel, type ModelChoice } from "@/lib/chat-ui";
 import { Icon } from "../Icons";
@@ -119,7 +118,7 @@ export function ModelPicker(p: {
               onChange={(e) => setQ(e.target.value)}
             />
             <Link
-              href="/settings#models"
+              to="/settings#models"
               className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800"
               onClick={() => setOpen(false)}
             >
@@ -164,7 +163,7 @@ export function ModelPicker(p: {
                 ) : (
                   <>
                     All models are disabled.{" "}
-                    <Link href="/settings#models" className="font-medium text-brand-600 hover:underline" onClick={() => setOpen(false)}>
+                    <Link to="/settings#models" className="font-medium text-brand-600 hover:underline" onClick={() => setOpen(false)}>
                       Enable models in Settings
                     </Link>
                   </>

@@ -1,5 +1,3 @@
-"use client";
-
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
 // The swipe card shared by the phone remote (CardRemote) and review on the phone (PhoneCards), after

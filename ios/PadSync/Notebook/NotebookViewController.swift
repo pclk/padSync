@@ -49,6 +49,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var viewTimer: Task<Void, Never>?
     private var lastViewSend: TimeInterval = 0
     private var lastSectionId: String?
+    /// The Handoff activity for this notebook (Handoff.swift): current while the editor shows.
+    private var handoff: NSUserActivity?
     private var fitted = false
     /// The width the zoom was last fitted to, and the column point at the viewport's top-left
     /// then, so a rotation or window resize keeps the reading position.
@@ -273,6 +275,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        handoff?.invalidate()
+        handoff = nil
         savePosition()
         publishPresence()
         presenceTimer?.invalidate()
@@ -448,6 +452,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         mountVisible()
+        let activity = Handoff.activity(notebookId: context.notebookId, sectionId: currentSection()?.id, title: notebookTitle())
+        handoff = activity
+        activity.becomeCurrent()
         #if DEBUG
         Self.current = self
         PencilOutcomeRecorder.shared.editorOpened(notebookId: context.notebookId, database: context.database)
@@ -573,6 +580,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         let current = currentSection()?.id
         if current != lastSectionId {
             lastSectionId = current
+            if let handoff { Handoff.update(handoff, notebookId: context.notebookId, sectionId: current) }
             if let current { try? context.database.log(event(type: "focus", sectionId: current)) }
             reportPosition()
             countAsRead(current)

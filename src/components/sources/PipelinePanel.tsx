@@ -1,5 +1,3 @@
-"use client";
-
 import { TaskModelPicker } from "../TaskModelPicker";
 import { useEffect, useMemo, useState } from "react";
 import { useStoredState } from "@/lib/hooks";

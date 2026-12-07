@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 
 // A deploy installs a new service worker (public/sw.js) that waits while any padSync tab is open,
@@ -12,7 +10,7 @@ export function UpdatePrompt() {
   const [ready, setReady] = useState<{ worker: ServiceWorker | null } | null>(null);
   const requested = useRef(false);
   useEffect(() => {
-    if (!("serviceWorker" in navigator) || process.env.NODE_ENV !== "production") return;
+    if (!("serviceWorker" in navigator) || !import.meta.env.PROD) return;
     const sw = navigator.serviceWorker;
     let reg: ServiceWorkerRegistration | undefined;
     // Only an update counts: the very first install has no controller to replace.

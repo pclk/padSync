@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useMemo, useState } from "react";
 import { captionProgress, dialogueFrame, wordStarts, type DialogueStatusData } from "@/lib/dialogue";
 import { onRoomFrame, serverNow } from "@/lib/sync-socket";

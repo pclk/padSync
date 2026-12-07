@@ -1,4 +1,3 @@
-"use client";
 import type { Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -37,7 +36,6 @@ export function PrintSection({ section, index, minHeight, texts, images }: { sec
         </div>
       )}
       {images.map((im) => (
-        // eslint-disable-next-line @next/next/no-img-element
         <img key={im.id} src={im.data.src} alt="" className="absolute" style={{ left: im.data.x, top: im.data.y, width: im.data.w, height: im.data.h }} />
       ))}
       {texts.map((tb) => (

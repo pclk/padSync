@@ -1,4 +1,3 @@
-"use client";
 import { useState } from "react";
 import { applyPdfRevision, planPdfRevision, type PdfRevisionPlan } from "@/lib/pdf-migration";
 import { readRevisedPdf, storeRevisedPdf, type RevisedPdf } from "@/lib/pdf-revise";

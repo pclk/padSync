@@ -1,5 +1,3 @@
-"use client";
-
 import { useLayoutEffect, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { Selection } from "@/ink/controller";
 import { LASSO_ACTIONS, visibleLassoActions, type LassoAction, type LassoSettings } from "@/lib/lasso-settings";

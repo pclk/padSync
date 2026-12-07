@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { pdfEngine } from "@/lib/pdf";
@@ -40,7 +38,6 @@ export function SourcePreview({ host, course, source, onText, onOpenPath }: {
     case "image":
       return (
         <Frame onMount={() => onText(null)}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- a file on the Mac, not a site asset */}
           <img src={url} alt={source.data.name} className="mx-auto max-h-full max-w-full rounded-lg shadow-card" />
         </Frame>
       );

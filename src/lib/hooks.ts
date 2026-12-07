@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { getSyncState, subscribeSync } from "./sync";
 import { noteSettingWrite, subscribeSettings } from "./device-settings";

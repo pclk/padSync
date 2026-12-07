@@ -1,5 +1,5 @@
-"use client";
 import { debugNow, recordSyncPaint, registerDebugProbe } from "@/lib/sync-debug";
+import { useNavigate } from "react-router";
 import { renderFlag } from "@/lib/render-flags";
 
 import { useLiveQuery } from "dexie-react-hooks";
@@ -22,7 +22,6 @@ import { LayerContext } from "./LayerContext";
 import { FeedbackContext } from "./ExamBar";
 import { splitByLayer } from "@/lib/layers";
 import { ResizeHandles } from "./ResizeHandles";
-import { useRouter } from "next/navigation";
 import { courseOf } from "@/lib/study";
 import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
 import { isTap, pageTapTarget, toggleDisclosure, type PageTap } from "@/lib/page-taps";
@@ -79,7 +78,7 @@ export const SectionView = memo(function SectionView(p: Props) {
 
   const surfaceRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const router = useRouter();
+  const navigate = useNavigate();
   // A finger or mouse press on the HTML page's own controls (a solution's <summary>, a link to a
   // problem's sheet), handed to them when it lifts as a tap; the Pencil always writes (FT-036).
   const pageTap = useRef<{ tap: PageTap; x: number; y: number; id: number } | null>(null);
@@ -188,7 +187,6 @@ export const SectionView = memo(function SectionView(p: Props) {
 
       {/* Pictures sit under the ink, so they can be written on. */}
       {images.map((im) => (
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           key={im.id}
           src={im.data.src}
@@ -237,7 +235,7 @@ export const SectionView = memo(function SectionView(p: Props) {
             pageTap.current = null;
             if (!isTap(t, { x: e.clientX, y: e.clientY })) return;
             if (t.tap.kind === "summary") toggleDisclosure(t.tap.el);
-            else openOrigin({ notebookId: t.tap.el.dataset.originNotebook!, sectionId: t.tap.el.dataset.openOrigin! }, section.notebookId, (href) => router.push(href));
+            else openOrigin({ notebookId: t.tap.el.dataset.originNotebook!, sectionId: t.tap.el.dataset.openOrigin! }, section.notebookId, (href) => navigate(href));
             return;
           }
           controller.up(e.nativeEvent, handle);
@@ -698,7 +696,6 @@ export function SolutionReveal({ solution, prior, gated, attempted, zoom, follow
       {open === "prior" && prior && (
         <div onPointerDown={stop} role="region" aria-label="Earlier correction" data-prior-correction
           className="pointer-events-auto w-[420px] max-w-full space-y-2 rounded-xl border border-slate-200 bg-white/95 p-3 text-[14px] shadow-lg">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           {prior.cropSrc && <img src={prior.cropSrc} alt="Your earlier working" className="w-full rounded border border-slate-200" />}
           {prior.note && <p className="text-slate-700">{prior.note}</p>}
           {prior.sectionRef && <a className="text-xs text-brand-700 underline" href={`/notebook?id=${encodeURIComponent(prior.sectionRef.notebookId)}#section-${encodeURIComponent(prior.sectionRef.sectionId)}`}>Open the page it came from</a>}

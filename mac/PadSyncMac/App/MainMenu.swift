@@ -1,0 +1,94 @@
+import AppKit
+
+/// The menu bar. Edit's items go to the first responder, so typing, copying and undo work in the
+/// page as in Safari. Minimize, Close and Hide park the window (MainWindowController).
+@MainActor
+enum MainMenu {
+    static func build(target: AppDelegate) -> NSMenu {
+        let main = NSMenu()
+
+        let app = submenu(main, "padSync")
+        app.addItem(withTitle: "About padSync", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(item("Settings…", ",", #selector(AppDelegate.go(_:)), target, path: "/settings"))
+        app.addItem(item("Set Up Bridge…", "", #selector(AppDelegate.setUpBridge(_:)), target))
+        app.addItem(.separator())
+        let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        services.submenu = NSMenu()
+        NSApp.servicesMenu = services.submenu
+        app.addItem(services)
+        app.addItem(.separator())
+        app.addItem(item("Hide padSync", "h", #selector(AppDelegate.hidePadSync(_:)), target))
+        let others = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        others.keyEquivalentModifierMask = [.command, .option]
+        app.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit padSync", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let file = submenu(main, "File")
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+        let edit = submenu(main, "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        let find = NSMenuItem(title: "Find", action: nil, keyEquivalent: "")
+        find.submenu = NSMenu(title: "Find")
+        let findItem = find.submenu!.addItem(withTitle: "Find…", action: #selector(NSResponder.performTextFinderAction(_:)), keyEquivalent: "f")
+        findItem.tag = NSTextFinder.Action.showFindInterface.rawValue
+        edit.addItem(find)
+
+        let view = submenu(main, "View")
+        view.addItem(item("Reload Page", "r", #selector(AppDelegate.reloadPage(_:)), target))
+        view.addItem(.separator())
+        view.addItem(item("Actual Size", "0", #selector(AppDelegate.actualSize(_:)), target))
+        view.addItem(item("Zoom In", "+", #selector(AppDelegate.zoomIn(_:)), target))
+        view.addItem(item("Zoom Out", "-", #selector(AppDelegate.zoomOut(_:)), target))
+        view.addItem(.separator())
+        let full = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        full.keyEquivalentModifierMask = [.command, .control]
+
+        let go = submenu(main, "Go")
+        go.addItem(item("Back", "[", #selector(AppDelegate.goBack(_:)), target))
+        go.addItem(item("Forward", "]", #selector(AppDelegate.goForward(_:)), target))
+        go.addItem(.separator())
+        go.addItem(item("Library", "1", #selector(AppDelegate.go(_:)), target, path: "/"))
+        go.addItem(item("Cards", "2", #selector(AppDelegate.go(_:)), target, path: "/cards"))
+        go.addItem(item("Cards to Approve", "3", #selector(AppDelegate.go(_:)), target, path: "/cards?tab=approve"))
+        go.addItem(item("Settings", "4", #selector(AppDelegate.go(_:)), target, path: "/settings"))
+
+        let window = submenu(main, "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        window.addItem(.separator())
+        window.addItem(item("padSync", "", #selector(AppDelegate.showPadSync(_:)), target))
+        window.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = window
+
+        let help = submenu(main, "Help")
+        help.addItem(item("padSync Developer Guide", "?", #selector(AppDelegate.go(_:)), target, path: "/doc"))
+        NSApp.helpMenu = help
+        return main
+    }
+
+    private static func submenu(_ main: NSMenu, _ title: String) -> NSMenu {
+        let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        top.submenu = menu
+        main.addItem(top)
+        return menu
+    }
+
+    private static func item(_ title: String, _ key: String, _ action: Selector, _ target: AnyObject, path: String? = nil) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = target
+        item.representedObject = path
+        return item
+    }
+}

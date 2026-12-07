@@ -1,5 +1,3 @@
-"use client";
-
 import { startConceptCards } from "@/lib/concept-cards";
 import { TaskModelPicker } from "./TaskModelPicker";
 import { useLiveQuery } from "dexie-react-hooks";

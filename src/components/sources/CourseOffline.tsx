@@ -1,4 +1,3 @@
-"use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadCourseOffline, inspectCourseReadiness, type CourseReadiness, type DownloadProgress } from "@/lib/course-offline";
 import { nativeStore } from "@/lib/native-store";

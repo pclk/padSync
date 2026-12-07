@@ -1087,6 +1087,15 @@ function lastLine(s: string) {
 
 export const LAUNCHD_LABEL = "sg.padsync.bridge";
 
+/** Whether launchd is running the bridge, from `launchctl print gui/<uid>/<label>`: its exit code
+ *  (non-zero when the agent isn't loaded) and output. */
+export function launchdState(exitCode: number | null, output: string): { loaded: boolean; running: boolean; pid: number | null } {
+  if (exitCode !== 0) return { loaded: false, running: false, pid: null };
+  const state = /^\s*state = (\S+)/m.exec(output)?.[1];
+  const pid = Number(/^\s*pid = (\d+)/m.exec(output)?.[1] ?? NaN);
+  return { loaded: true, running: state === "running", pid: Number.isFinite(pid) ? pid : null };
+}
+
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function launchdPlist(opts: { node: string; script: string; path: string; logFile: string }) {

@@ -17,6 +17,8 @@ and removed from the repository; they remain in the git history (look in `docs/`
 | 21–22 Nov | The native iPad app: the shell and store on the 21st, then an overnight queue on the 22nd (page content via the bundled renderer, text boxes, pages, rotation, Pencil Pro, realtime, undo across remote changes, lasso to Ask AI, the store bridge). |
 | 1 Dec | **The move to Cloudflare.** Sync moved to a Durable Object; the API (sign-in, prefs, sync timing, jobs, chat, bridge, PDFs) was ported to the Worker; the web app became a static export served from the Worker; PDFs moved to R2; Neon and Vercel were retired with one-off migration scripts. |
 | 2 Dec | Books and the reading companion. |
+| 7 Dec | **Next.js retired.** The web app moved to Vite and React Router, with the same addresses and offline behaviour. Next.js was only building static files and routing between them, and its export needed workarounds for offline use. |
+| 7 Dec | **The Mac app.** A Swift window around the web app becomes the main way to use the Mac, with the browser tab still supported. A measurement showed why a tab can't be the hub: WebKit throttles a hidden page hard after about four minutes, holding back the iPad's ink and the AI's replies, so the app parks its window instead of minimising it. |
 | Late Nov to Dec | The course pipeline, flashcards, the study record, dialogue mode, sub-agents, and the **implementation sequence**: 29 steps clearing 112 issues, then 15 steps of features (see [Testing and operations](#md-testing-and-operations)). |
 
 ## Why it is built this way
@@ -31,7 +33,9 @@ wire format unchanged, so the clients barely changed.
 
 **Why a static export?** Every screen reads the device's own database, so server rendering had
 nothing to do. A static export can be served as cheap static assets and cached completely for
-offline use.
+offline use. That is also why Next.js was dropped for Vite: with no server, Next.js only bundled and
+routed, and its export needed extra build steps (listing its chunks and its router's page data for
+the service worker) that a single-page app doesn't.
 
 **Why does the Worker never call an AI model?** Running the CLIs on the Mac uses existing
 subscriptions instead of API credits, keeps keys off the server, gives the AI the Mac's files
@@ -47,6 +51,14 @@ from the defaults, so changing your settings never restyles old ink.
 Pencil Pro features. Rewriting the library, chat, cards and settings in Swift would have meant two
 implementations of everything. The bundled renderer extends the same idea to printed content: the
 iPad draws pages with the web's own code, so layouts and heights match exactly and ink lines up.
+
+**Why a Mac app that parks its window?** The Mac is the hub, and a hub has to keep listening while
+nobody looks at it. A browser tab can't: the web app closed its socket when hidden, and even with it
+open, WebKit throttles a minimised page's timers to seconds and holds its socket messages after a few
+minutes. A transparent, click-through window still counts as on screen, so the app parks instead of
+minimising, hiding or closing, and the page keeps up. The screens stay the web app's: the Mac's
+features change weekly and its content (study pages, maths, chat widgets) is web content. See
+[The Mac app](#md-the-mac-app) and `docs/mac-app-plan.md`.
 
 **Why Markdown, JSON and PNG for the AI?** See
 [The Mac bridge and AI jobs](#md-the-mac-bridge-and-ai-jobs): text stays exact and editable, the
@@ -114,7 +126,7 @@ for the AI agents.
 
 ## Keeping this guide current
 
-The guide is rendered into `/doc` at build time (`src/app/doc/`). Chapters are the files named
+The guide is rendered into `/doc` at build time (`src/components/doc/`, through the guide plugin in `scripts/vite-plugins.ts`). Chapters are the files named
 `NN-*.md` in `docs/developer/`, read in file-name order, each starting with one `#` heading. Link
 between chapters with the heading's id: `#md-` followed by the heading in lower case with dashes, for
 example `#md-sync`.

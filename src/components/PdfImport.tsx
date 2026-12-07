@@ -1,6 +1,5 @@
-'use client';
 import { useEffect, useImperativeHandle, useState, useSyncExternalStore, type Ref } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from "react-router";
 import { nanoid } from 'nanoid';
 import { cachePdf, pdfEngine } from '@/lib/pdf';
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/pdf-meta';
@@ -216,7 +215,7 @@ function report(files: ImportItem[], made: string[], errors: { name: string; err
 
 /** `inline`: full dropzone card (shown when the library is empty); when false, only active import status/errors and the on-demand Import dialog render. */
 export default function PdfImport({ folderId, inline = true, books = false, ref }: { folderId?: string; inline?: boolean; books?: boolean; ref?: Ref<PdfImportHandle> }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { busy, status, problems, progress } = useSyncExternalStore(subscribe, () => state, () => state);
   const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -232,7 +231,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
     // Leaving the library while it asks: nothing is saved (the share inbox keeps the file).
     return () => { confirmer = null; open?.(false); };
   }, []);
-  useEffect(() => { opener = (id) => router.push(`/notebook?id=${id}`); return () => { opener = null; }; }, [router]);
+  useEffect(() => { opener = (id) => navigate(`/notebook?id=${id}`); return () => { opener = null; }; }, [navigate]);
   useEffect(() => { const update = () => setOffline(!navigator.onLine); update(); window.addEventListener('online',update); window.addEventListener('offline',update); return () => { window.removeEventListener('online',update); window.removeEventListener('offline',update); }; },[]);
   // On the Books shelf every file is a book; elsewhere PDFs are notebooks and EPUBs still go to Books.
   const run = (list: FileList | ImportItem[] | null | undefined, into = folderId ?? '', asBook = books, hooks?: ImportHooks) => {
@@ -275,7 +274,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   if (!inline) {
     return <>
       {statusBlock}
-      {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => router.push(`/notebook?id=${id}`)} />}
+      {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} />}
       {previewDialog}
       {dialogOpen && (
         <Dialog title={`Import ${noun}`} onClose={() => setDialogOpen(false)} onSubmit={() => {}}>
@@ -338,6 +337,6 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
     {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
     {statusBlock}
     {previewDialog}
-    {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => router.push(`/notebook?id=${id}`)} />}
+    {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} />}
   </div>;
 }

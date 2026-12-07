@@ -1,7 +1,5 @@
-"use client";
-
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 import { pdfLecternLinks, type LecternLink } from "@/lib/lectern";
 import { pdfPack, resolveRef, type Pack, type PackPage, type PackRef, type PackRefKind, type ResolvedRef } from "@/lib/pack";
 import { pdfRaster } from "@/lib/pdf";
@@ -146,7 +144,7 @@ function RefItem({ refItem, here, notebookId, open, onToggle, onJump }: {
   onToggle: () => void;
   onJump: (sectionId: string) => void;
 }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [target, setTarget] = useState<ResolvedRef | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -160,7 +158,7 @@ function RefItem({ refItem, here, notebookId, open, onToggle, onJump }: {
     if (!target) return;
     if (!elsewhere) return onJump(target.section.id);
     writePosition(target.notebookId, { sectionId: target.section.id, offsetY: 0 });
-    router.push(`/notebook?id=${encodeURIComponent(target.notebookId)}`);
+    navigate(`/notebook?id=${encodeURIComponent(target.notebookId)}`);
   };
   return (
     <li>
@@ -212,7 +210,6 @@ function PagePreview({ pdf }: { pdf: PdfPage }) {
   return (
     <div className="relative w-full overflow-hidden rounded-md bg-white ring-1 ring-slate-200" style={{ aspectRatio: `${pdfWidth(pdf) / 2} / ${pdf.height}` }}>
       {url ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt="" className="absolute left-0 top-0 h-full max-w-none" style={{ width: "200%" }} />
       ) : (
         <span className="absolute inset-0 flex items-center justify-center text-xs text-slate-400">Loading page…</span>

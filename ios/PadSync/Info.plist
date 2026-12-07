@@ -70,6 +70,10 @@
 	<string>Capture takes a photo of a whiteboard or handout for a notebook page.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Voice prompts and voice notes record a short message for the chat or a notebook page.</string>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>com.weiheng.padsync.notebook</string>
+	</array>
 	<key>PadSyncAppGroup</key>
 	<string>$(PADSYNC_APP_GROUP)</string>
 	<key>PadSyncHost</key>

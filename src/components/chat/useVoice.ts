@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 // Hold-to-talk: records compressed audio here and sends it with the turn; the Mac bridge

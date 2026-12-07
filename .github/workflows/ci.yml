@@ -12,9 +12,10 @@ on:
     branches: [main]
   push:
     branches: [main]
-    # Other pushes to main run this through deploy.yml; iOS-only ones don't deploy, so run here.
+    # Other pushes to main run this through deploy.yml; iOS- and Mac-only ones don't deploy, so run here.
     paths:
       - "ios/**"
+      - "mac/**"
       - ".github/workflows/ci.yml"
   workflow_call:
   workflow_dispatch:
@@ -33,6 +34,7 @@ jobs:
       web: ${{ steps.f.outputs.web }}
       devices: ${{ steps.f.outputs.devices }}
       ios: ${{ steps.f.outputs.ios }}
+      mac: ${{ steps.f.outputs.mac }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -49,7 +51,7 @@ jobs:
           fi
           if [ -z "$base" ]; then
             # A manual run, a new branch or a force push: check everything.
-            { echo "web=true"; echo "devices=true"; echo "ios=true"; } >> "$GITHUB_OUTPUT"
+            { echo "web=true"; echo "devices=true"; echo "ios=true"; echo "mac=true"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files=$(git diff --name-only "$base" "$GITHUB_SHA")
@@ -57,13 +59,14 @@ jobs:
           has() { grep -qE "$1" <<< "$files" && echo true || echo false; }
           wf='^\.github/workflows/ci\.yml$'
           # docs/developer/ is the in-app developer guide (/doc), so it counts as web.
-          web=$( { grep -E '^docs/developer/' <<< "$files"; grep -vE '^(ios|docs)/|\.md$' <<< "$files"; } | grep -c . || true)
+          web=$( { grep -E '^docs/developer/' <<< "$files"; grep -vE '^(ios|mac|docs)/|\.md$' <<< "$files"; } | grep -c . || true)
           # The iPad's bundled renderer is built from web code: its sources and output count as web.
           renderer=$(grep -cE '^ios/(renderer|PadSync/Renderer)/' <<< "$files" || true)
           {
             echo "web=$([ "$web" -gt 0 ] || [ "$renderer" -gt 0 ] && echo true || echo false)"
-            echo "devices=$(has "^(src|worker|scripts/two-device|public)/|^package(-lock)?\.json$|^next\.config|$wf")"
+            echo "devices=$(has "^(src|worker|scripts/two-device|public)/|^package(-lock)?\.json$|^(vite\.config|index\.html)|$wf")"
             echo "ios=$(has "^ios/|$wf")"
+            echo "mac=$(has "^mac/|$wf")"
           } >> "$GITHUB_OUTPUT"
 
   check:
@@ -180,3 +183,18 @@ jobs:
       - name: Native unit tests
         working-directory: ios
         run: xcodebuild -project PadSync.xcodeproj -scheme PadSync -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" CODE_SIGNING_ALLOWED=NO test
+
+  mac:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate the project
+        run: |
+          brew install xcodegen
+          cd mac && xcodegen
+      - name: Mac app unit tests
+        working-directory: mac
+        run: xcodebuild -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination "platform=macOS" test

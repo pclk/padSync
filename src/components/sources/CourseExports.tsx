@@ -1,4 +1,3 @@
-"use client";
 import { useMemo, useState } from "react";
 import { downloadFile } from "@/lib/download";
 import { addItem, columnWidth, computeAutoFit, estimate, formulaError, layoutSheet, moveItem, newSheet, removeItem, saveSheet, SheetOverflow, type Measure, type ReferenceSheetConfig } from "@/lib/reference-sheet";

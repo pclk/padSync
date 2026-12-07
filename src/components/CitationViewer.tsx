@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { anchorPage, clock, resolveAnchor, type CitationAnchor, type Region, type Resolution } from "@/lib/citations";

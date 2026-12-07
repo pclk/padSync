@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cardChecks, cardRow, saveCards } from "@/lib/cards";
 import { startConceptCards } from "@/lib/concept-cards";

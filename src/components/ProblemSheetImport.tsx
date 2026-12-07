@@ -1,4 +1,3 @@
-"use client";
 import { nanoid } from "nanoid";
 import { useMemo, useState } from "react";
 import { openNotebookNative } from "@/lib/native";

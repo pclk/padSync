@@ -50,6 +50,16 @@ get the same entity id live, then deleted. Debug builds take the local Worker's 
 from those variables (`ios/PadSync/Server.swift`); release builds can't. `SIMULATOR_ID` picks the
 simulator.
 
+## The Mac app
+
+`npm run check:mac-app` (`mac-app.mjs`, macOS with Xcode) runs the real Mac app (a Debug build from
+`mac/`, built with `xcodegen` and `xcodebuild` if `mac/build` has none; `MAC_APP` to use another)
+signed in to the local Worker with a store of its own, beside a touch "iPad" browser. It parks the
+app's window for `PARK_MS` (default ten minutes), then checks that the iPad's stroke and a streaming
+reply still reach it at once, that notifications and the Dock badge are asked for, that the Dock icon
+brings the window back, and that padsync:// links open. The app is driven through its control
+server (`-testControlPort`, `CONTROL_PORT` to change). Its window appears on the Mac while it runs.
+
 ## The three-store harness (native iPad + Mac)
 
 `native-harness.mjs` runs the real native app in an iPad simulator (its SQLite store, PencilKit

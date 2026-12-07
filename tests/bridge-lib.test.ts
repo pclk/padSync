@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  launchdState,
   BridgeApi,
   agentCommand,
   buildAgentPrompt,
@@ -385,5 +386,17 @@ describe("BridgeApi leases (PS-069)", () => {
     expect(calls[3].body).toMatchObject({ claimId: "clm_abc" });
     expect(calls[4].body).toMatchObject({ claimId: "clm_abc" });
     expect(calls[5].body).not.toHaveProperty("claimId");
+  });
+});
+
+describe("launchdState", () => {
+  it("reads a running agent's pid", () => {
+    expect(launchdState(0, "gui/501/sg.padsync.bridge = {\n\tactive count = 1\n\tstate = running\n\tpid = 4242\n}")).toEqual({ loaded: true, running: true, pid: 4242 });
+  });
+  it("a loaded agent that isn't running", () => {
+    expect(launchdState(0, "gui/501/sg.padsync.bridge = {\n\tstate = not running\n}")).toEqual({ loaded: true, running: false, pid: null });
+  });
+  it("an agent that isn't loaded", () => {
+    expect(launchdState(113, "Could not find service")).toEqual({ loaded: false, running: false, pid: null });
   });
 });

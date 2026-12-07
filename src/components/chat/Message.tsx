@@ -1,4 +1,3 @@
-"use client";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { CatalogAccount, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";

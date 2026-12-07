@@ -1,6 +1,5 @@
-"use client";
-import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
+import { Link } from "react-router";
 import { useSyncExternalStore, type DragEvent, type ReactNode } from "react";
 import { isGuest } from "@/lib/guest";
 import { folderOf, sortFolders } from "@/lib/library";
@@ -103,7 +102,7 @@ export function LibrarySidebar({ folders, path, notebookCount, books, shelf, onI
       </ul>
 
       {ipad && (
-        <Link href={`/notebook?id=${ipad.id}`} onClick={(e) => { if (onOpenNotebook(ipad.id)) e.preventDefault(); }}
+        <Link to={`/notebook?id=${ipad.id}`} onClick={(e) => { if (onOpenNotebook(ipad.id)) e.preventDefault(); }}
           className="flex items-center gap-2.5 rounded-xl border border-brand-200 bg-brand-50 px-2.5 py-2 text-sm text-brand-800 transition-colors hover:bg-brand-100">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-on-accent"><Icon name="tablet" /></span>
           <span className="min-w-0 flex-1">
@@ -131,7 +130,7 @@ export function LibrarySidebar({ folders, path, notebookCount, books, shelf, onI
           </li>
           {reading.map((b) => (
             <li key={b.id}>
-              <Link href={`/notebook?id=${b.id}`} onClick={(e) => { if (onOpenNotebook(b.id)) e.preventDefault(); }} title={b.data.title} className={`${rowClass(false, false)} pl-8`}>
+              <Link to={`/notebook?id=${b.id}`} onClick={(e) => { if (onOpenNotebook(b.id)) e.preventDefault(); }} title={b.data.title} className={`${rowClass(false, false)} pl-8`}>
                 <span className="min-w-0 flex-1 truncate">{b.data.title}</span>
               </Link>
             </li>
@@ -147,7 +146,7 @@ export function LibrarySidebar({ folders, path, notebookCount, books, shelf, onI
 
       {/* In guest mode its banner sits in the bottom-left corner: Settings stays clear above it. */}
       <div className={`mt-auto border-t border-slate-100 pt-3${guest ? " pb-12" : ""}`}>
-        <Link href="/settings" className={rowClass(false, false)}><Icon name="settings" className="shrink-0" />Settings</Link>
+        <Link to="/settings" className={rowClass(false, false)}><Icon name="settings" className="shrink-0" />Settings</Link>
       </div>
     </nav>
   );
@@ -180,7 +179,7 @@ export function CourseBanner({ course, inside }: { course: FolderEntity; inside:
     : !list.length ? `No files yet. Put them in ~/padSync/Courses/${code}/ on the Mac, then update sources.`
     : [plural(list.length, "file"), ...(pending.length ? pending : ["all processed"])].join(" · ");
   return (
-    <Link href={sourcesHref(course.id)} data-no-marquee
+    <Link to={sourcesHref(course.id)} data-no-marquee
       className="card mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 p-4 transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px">
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-xl text-emerald-700"><Icon name="school" /></span>
       <span className="min-w-0 flex-1 basis-56">

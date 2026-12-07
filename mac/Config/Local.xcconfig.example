@@ -1,0 +1,9 @@
+// Copy to Local.xcconfig (not committed). Without it the app is signed to run on this Mac only,
+// which is enough for everything except Handoff from the iPad: that needs both apps signed by the
+// same team. Your team id is the one in ios/Config/Local.xcconfig.
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+DEVELOPMENT_TEAM = ABCDE12345
+
+// Uncomment if Xcode says the bundle id is taken.
+// PADSYNC_MAC_BUNDLE_ID = com.yourname.padsync.mac

@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useSyncExternalStore } from "react";
 import { db } from "./db";
 import { applyResult, applySummary, parseResult, requestPipeline, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
@@ -9,6 +7,7 @@ import { courseStudy } from "./study";
 import { priorities } from "./priority";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
+import { keepAwake, notifyMac } from "./mac-app";
 
 // Course jobs (docs/developer/10-courses-and-pipeline.md): Update sources and the pipeline's steps (proposing a course's
 // concepts, processing its sources, rendering its pages) run on the Mac for minutes to an hour.
@@ -217,6 +216,9 @@ let noticeId = 0;
 export function showNotice(n: Omit<CourseNotice, "id">) {
   notices = [...notices, { ...n, id: ++noticeId }].slice(-4);
   notify();
+  // Work that finished in the background: inside the Mac app, a notification too when nobody is
+  // looking at the window (lib/mac-app.ts). Clicking it opens what the notice links to.
+  notifyMac({ kind: "notice", id: `notice-${noticeId}`, title: n.tone === "error" ? "Couldn't finish" : "Finished", body: n.message, path: n.href ?? n.links?.[0]?.href });
 }
 export function dismissNotice(id: number) {
   notices = notices.filter((n) => n.id !== id);
@@ -424,7 +426,7 @@ async function tick() {
   } finally {
     polling = false;
     // Only while there's something to wait for; a new job, or another tab's, wakes it.
-    if (jobs().length) timer = setTimeout(tick, document.visibilityState === "hidden" ? POLL_MS * 5 : POLL_MS);
+    if (jobs().length) timer = setTimeout(tick, document.visibilityState === "hidden" && !keepAwake() ? POLL_MS * 5 : POLL_MS);
   }
 }
 

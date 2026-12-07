@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useState } from "react";
 import { openCitation } from "@/lib/citations";
 import { AUTHORITY_TAG, knownEvidence, STATUS_LABEL, verifyCitations, type EvidenceCitation, type EvidenceFinding, type SourceComparison } from "@/lib/evidence-check";

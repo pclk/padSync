@@ -1,4 +1,3 @@
-"use client";
 import { updateData } from "@/lib/store";
 import { placeOf } from "@/lib/reading";
 import type { NotebookData, ReadingData, SectionEntity } from "@/lib/types";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import * as api from "@/lib/chat-api";
 import type { CatalogAccount, DisabledModels } from "@/lib/chat-types";

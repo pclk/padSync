@@ -74,6 +74,23 @@ export async function mac() {
   };
 }
 
+/** One signed-in touch "iPad" browser, for checks whose Mac isn't a browser (mac-app.mjs). */
+export async function ipad() {
+  const root = mkdtempSync(path.join(os.tmpdir(), "padsync-devices-"));
+  const device = await open("ipad", root, {
+    viewport: { width: 1376, height: 1032 },
+    hasTouch: true,
+    userAgent: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  });
+  return {
+    ...device,
+    close: async () => {
+      await device.ctx.close();
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
 /** A notebook's rows of one kind on a page, read by the [notebookId+kind] index (the handle closed each time). */
 export const rows = (page, notebookId, kind) => page.evaluate(([nb, k]) => new Promise((ok, fail) => {
   const r = indexedDB.open("padsync");

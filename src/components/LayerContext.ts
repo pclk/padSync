@@ -1,4 +1,3 @@
-"use client";
 import { createContext } from "react";
 import { DEFAULT_VIEW, type LayerView } from "@/lib/layers";
 

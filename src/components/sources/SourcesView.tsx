@@ -1,8 +1,5 @@
-"use client";
-
 import { useLiveQuery } from "dexie-react-hooks";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { Link, useSearchParams } from "react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db } from "@/lib/db";
 import { useStoredState } from "@/lib/hooks";
@@ -68,7 +65,7 @@ const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastInd
 const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`);
 
 export default function SourcesView() {
-  const params = useSearchParams();
+  const [params] = useSearchParams();
   const courseId = params.get("course") ?? "";
   const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
   const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
@@ -123,7 +120,7 @@ export default function SourcesView() {
   if (!folder || folder.deleted || folder.kind !== "folder")
     return (
       <p className="p-8 text-sm text-slate-600">
-        This folder isn&apos;t here. <Link href="/" className="text-brand-700 underline">Back to the library</Link>
+        This folder isn&apos;t here. <Link to="/" className="text-brand-700 underline">Back to the library</Link>
       </p>
     );
   const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
@@ -187,7 +184,7 @@ export default function SourcesView() {
         {showLeft && (
           <aside aria-label="Files" className={`flex w-[min(20rem,100vw)] shrink-0 flex-col border-r border-slate-200 bg-white ${wide ? "" : "max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:shadow-lift"}`}>
             <header className="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-2.5">
-              <Link href="/" onClick={rememberCourse} className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+              <Link to="/" onClick={rememberCourse} className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
                 <Icon name="back" />
               </Link>
               <div className="min-w-0 flex-1">
@@ -291,7 +288,7 @@ export default function SourcesView() {
           <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
             {!showLeft && (
               <>
-                <Link href="/" onClick={rememberCourse} className="btn btn-ghost btn-sm -ml-1 shrink-0 gap-1 px-2 text-slate-600 pointer-coarse:min-h-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+                <Link to="/" onClick={rememberCourse} className="btn btn-ghost btn-sm -ml-1 shrink-0 gap-1 px-2 text-slate-600 pointer-coarse:min-h-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
                   <Icon name="back" className="text-lg" />
                   <span className="max-w-36 truncate @max-sm:sr-only">{folder.data.name}</span>
                 </Link>
@@ -390,7 +387,7 @@ export default function SourcesView() {
         {showRight && code && (
           <aside aria-label="Course panel" className={`flex w-[min(26rem,40vw)] shrink-0 flex-col border-l border-slate-200 bg-white ${wide ? "" : "md:w-[min(26rem,46vw)] max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-[min(26rem,100vw)] max-md:shadow-lift"}`}>
             <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-3 py-2.5">
-              <Link href="/" onClick={rememberCourse} className="icon-btn hidden h-9 w-9 shrink-0 text-lg max-md:inline-flex pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+              <Link to="/" onClick={rememberCourse} className="icon-btn hidden h-9 w-9 shrink-0 text-lg max-md:inline-flex pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
                 <Icon name="back" />
               </Link>
               <div className="segmented min-w-0 flex-1" role="tablist" aria-label="Course panel">

@@ -1,6 +1,5 @@
-"use client";
-import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { savePractice, startPractice, type Difficulty } from "@/lib/inferred-practice";
 import { buildMistakeWorksheet, collectCourseMistakes, type MistakeItem } from "@/lib/review-worksheet";
 import type { FolderEntity } from "@/lib/types";
@@ -73,7 +72,7 @@ export function CoursePractice({ course }: { course: FolderEntity }) {
       {status && <p role="status" className="text-xs text-slate-600">{status}</p>}
       {made && (
         <div role="status" className="space-y-1 text-xs">
-          {made.notebookId ? <Link className="font-medium text-brand-700 underline" href={`/notebook?id=${made.notebookId}`}>{made.label}</Link> : <p className="text-slate-600">{made.label}</p>}
+          {made.notebookId ? <Link className="font-medium text-brand-700 underline" to={`/notebook?id=${made.notebookId}`}>{made.label}</Link> : <p className="text-slate-600">{made.label}</p>}
           {made.difficulties.map((d, i) => <p key={i} className="text-slate-600">· {d.summary} <span className="text-slate-400">({d.evidence.length} turn{d.evidence.length === 1 ? "" : "s"})</span></p>)}
         </div>
       )}

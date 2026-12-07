@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useSyncExternalStore } from "react";
+import { Link } from "react-router";
 import { buildQueue, cardsAppStore, cardStates, liveCards } from "@/lib/cards";
 import { useStoreQuery } from "@/lib/store-query";
 import { useCardsPerDay } from "@/lib/settings";
@@ -15,7 +13,7 @@ const noSubscribe = () => () => {};
 /** The library's way to the cards, with how many are waiting today (due and new). */
 export function CardsLink({ className = "btn btn-secondary" }: { className?: string }) {
   return (
-    <Link href="/cards" className={className}>
+    <Link to="/cards" className={className}>
       <Icon name="cards" className="shrink-0" /><span className="flex-1 text-left">Cards</span>
       <CardsBadge />
     </Link>

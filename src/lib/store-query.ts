@@ -1,5 +1,3 @@
-"use client";
-
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useState } from "react";
 import type { NativeStore } from "./native-store";

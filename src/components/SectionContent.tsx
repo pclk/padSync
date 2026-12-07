@@ -101,7 +101,6 @@ function BlockView({ block }: { block: Block }) {
     case "image":
       return (
         <figure className="my-3" style={{ width: `${(block.width ?? 0.6) * 100}%` }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={block.src} alt={block.alt ?? ""} data-block-image="1" className="w-full rounded" draggable={false} />
           {block.caption && <figcaption className="mt-1 text-sm text-slate-500">{block.caption}</figcaption>}
         </figure>

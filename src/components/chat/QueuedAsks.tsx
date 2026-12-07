@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef, useState } from "react";
 import { cancelAsk, OUTBOX_EVENT, queuedAsks, type QueuedAsk } from "@/lib/offline-ask";
 

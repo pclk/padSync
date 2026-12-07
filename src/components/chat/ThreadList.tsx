@@ -1,4 +1,3 @@
-"use client";
 import { useState } from "react";
 import type { ThreadSummary } from "@/lib/chat-types";
 import { Spinner } from "./Spinner";

@@ -1,6 +1,5 @@
-"use client";
-import Link from "next/link";
 import { createContext, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { readJob } from "@/lib/ask-job";
 import { canRevealFeedback, isActiveTimedExam, remainingExamMs } from "@/lib/exam-clock";
 // The exam actions load on use: src/lib/exams.ts brings zod, which the notebook doesn't load at startup.
@@ -75,7 +74,7 @@ export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMe
           {exam.permittedMaterials!.map((m, i) => (
             <div key={i}>
               <p className="text-xs font-medium text-slate-500">{m.label}</p>
-              {m.contentMd ? <div className="prose-pad max-h-80 overflow-auto text-sm" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.contentMd) }} /> : m.notebookId ? <Link className="text-brand-700 underline" href={`/notebook?id=${m.notebookId}`} target="_blank">Open (read only)</Link> : null}
+              {m.contentMd ? <div className="prose-pad max-h-80 overflow-auto text-sm" dangerouslySetInnerHTML={{ __html: renderMarkdown(m.contentMd) }} /> : m.notebookId ? <Link className="text-brand-700 underline" to={`/notebook?id=${m.notebookId}`} target="_blank">Open (read only)</Link> : null}
             </div>
           ))}
         </div>
@@ -87,7 +86,7 @@ export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMe
               <p className="text-xs font-medium text-slate-500">Topics to revisit</p>
               <ul className="space-y-0.5">{exam.summary.revisit.map((r) => (
                 <li key={r.conceptId} data-revisit={r.conceptId}>
-                  {r.notebookId ? <Link className="text-brand-700 underline" href={`/notebook?id=${r.notebookId}#section-${r.sectionId}`}>{r.conceptId} {r.label}</Link> : `${r.conceptId} ${r.label}`}
+                  {r.notebookId ? <Link className="text-brand-700 underline" to={`/notebook?id=${r.notebookId}#section-${r.sectionId}`}>{r.conceptId} {r.label}</Link> : `${r.conceptId} ${r.label}`}
                   <span className="text-xs text-slate-500"> — {r.reason}{r.week ? `, week ${r.week}` : ""}</span>
                 </li>))}
               </ul>

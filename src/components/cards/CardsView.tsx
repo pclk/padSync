@@ -1,8 +1,5 @@
-"use client";
-
 import { courseOf, courseStudy, studyForCards } from "@/lib/study";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   cardBundle,
@@ -57,8 +54,8 @@ const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target
 const modalOpen = () => !!document.querySelector('[aria-modal="true"]');
 
 export default function CardsView() {
-  const params = useSearchParams();
-  const router = useRouter();
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
   const notebookId = params.get("notebook") ?? "";
   const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "approve" ? "approve" : params.get("tab") === "cards" ? "cards" : "review"));
   const [retention, setRetention] = useCardRetention();
@@ -141,7 +138,7 @@ export default function CardsView() {
       aria-label="Cards from"
       className="h-9 max-w-[16rem] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
       value={notebookId}
-      onChange={(e) => router.replace(e.target.value ? `/cards?notebook=${encodeURIComponent(e.target.value)}` : "/cards")}
+      onChange={(e) => navigate(e.target.value ? `/cards?notebook=${encodeURIComponent(e.target.value)}` : "/cards", { replace: true })}
     >
       <option value="">All notebooks</option>
       {(notebooks ?? [])
@@ -166,7 +163,7 @@ export default function CardsView() {
   return (
     <div className="flex h-dvh flex-col bg-slate-50">
       {!phoneTab && <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
-        <Link href={backHref} className="icon-btn h-9 w-9 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={notebookId ? "Back to the notebook" : "Library"} title={notebookId ? "Back to the notebook" : "Library"}>
+        <Link to={backHref} className="icon-btn h-9 w-9 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={notebookId ? "Back to the notebook" : "Library"} title={notebookId ? "Back to the notebook" : "Library"}>
           <Icon name="back" />
         </Link>
         <h1 className="mr-1 text-base font-semibold text-slate-900">Cards</h1>

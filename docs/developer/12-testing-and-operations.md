@@ -7,7 +7,7 @@ How to run padSync locally, how it is tested, how to measure it, and how it ship
 ```bash
 npm install
 npm run dev          # http://localhost:3000: the web app alone, "Local only" (no server)
-npm run build        # the static export to out/, plus the service worker's file lists
+npm run build        # the static files to out/, plus the service worker's file list
 npm test             # vitest: the app's logic, the bridge with fake AI tools, the Worker's API in-process
 npm run typecheck    # the app, the bridge, the Worker and the Worker's tests
 npm run lint
@@ -18,13 +18,9 @@ cd worker && npm ci && npm run dev   # the whole app on a local Worker, serving 
 the Mac's local network address. Anything involving sign-in, sync, the chat or the bridge needs the
 local Worker.
 
-Two rules from `AGENTS.md` are worth repeating:
-
-1. **This Next.js has breaking changes.** Read the relevant guide in `node_modules/next/dist/docs/`
-   before writing routes, layouts or configuration.
-2. **Anything that crosses devices** (following, the side panel keeping up with the iPad, chat
-   hand-off, synced settings) must be checked with two signed-in devices against a local Worker.
-   [[guest-mode]] syncs nothing, so it can't show these bugs.
+One rule from `AGENTS.md` is worth repeating: **anything that crosses devices** (following, the side panel keeping up with the iPad, chat
+hand-off, synced settings) must be checked with two signed-in devices against a local Worker.
+[[guest-mode]] syncs nothing, so it can't show these bugs.
 
 ## The test suites
 
@@ -33,10 +29,12 @@ Two rules from `AGENTS.md` are worth repeating:
 | **Unit and integration** | `npm test` | About 190 [[vitest]] files in `tests/`: sync, the store, cards, the chat, bundles, the pipeline, the bridge end to end (with fake `claude` and `codex` programs that print recorded output), and the Worker's API (`worker-*.test.ts`), run in-process on Node's built-in SQLite. |
 | **Pencil regression** | `npm run test:pencil` | Replays recorded and synthetic Pencil input through the real ink engine and compares the result with stored [[baseline]]s. |
 | **iOS unit tests** | `xcodebuild test -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M4)' CODE_SIGNING_ALLOWED=NO` | The store, the stroke codec, ink merging, the sync engine, PencilKit widths, accessibility labels. Use any installed iPad simulator. |
+| **Mac app unit tests** | `xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS'` | Links and Handoff, the bridge's status and location, notices from the page, download names (`mac/PadSyncMacTests`). |
 | **Renderer freshness** | `npm run check:ios-renderer` | The committed iOS renderer bundle matches the web source. |
 | **Content fidelity** | in `npm test` | A corpus (`tests/fixtures/corpus`) with a scoring rubric: import and export quality across formats. |
 | **Two-device** | `npm run check:devices` | Real sync between two signed-in browsers (below). |
 | **Native harness** | `npm run check:native-harness`, `check:native-recovery`, `check:native-web` | The real iOS app in a simulator beside a Mac browser (below). |
+| **Mac app** | `npm run check:mac-app` | The real Mac app beside a touch "iPad" browser (below). |
 
 ## Two-device checks
 
@@ -120,6 +118,27 @@ Some things need a physical iPad and are checked by hand: drawing, locking for 3
 unlocking; drawing in Airplane Mode and reconnecting; and switching networks while drawing. Every
 stroke must reach the Mac without reopening the notebook. Record the date, iPad model, iPadOS version
 and result.
+
+## The Mac app check
+
+`npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) runs the **real Mac app**, a Debug build
+from `mac/` (built if missing), signed in to the local Worker with a store of its own, beside a touch
+"iPad" browser. It drives the app through its control server
+(`mac/PadSyncMac/Debug/TestControlServer.swift`, Debug builds launched with `-testControlPort`),
+and plays the bridge with a device token, as `subagents.mjs` does. It checks that:
+
+1. the app opens the notebook in the web editor, signed in, and nothing of the iPad app switches on;
+2. Minimize parks the window, and the page is told it's covered and not focused;
+3. after the window has been parked for `PARK_MS` (ten minutes by default, past the point where
+   WebKit throttles a hidden page hard), the iPad's stroke reaches the app within seconds;
+4. a reply streams into the parked window, and its end asks for a notification;
+5. a card proposed elsewhere sets the Dock badge and asks for a notification that opens the approval
+   queue;
+6. the Dock icon brings the window back, shown;
+7. `padsync://cards` and `padsync://notebook/<id>?section=<id>` open where they say.
+
+The app's window appears on the Mac while it runs, so it isn't part of CI; run it after changing
+`mac/`, `src/lib/mac-app.ts` or anything `pageAwake()` gates.
 
 ## Pencil fixtures, latency and profiling
 
@@ -223,18 +242,20 @@ fixed format.
 ## CI and deploy
 
 - **CI** (`.github/workflows/ci.yml`) runs on pull requests, on pushes to `main` that touch the iOS
-  app, and before every deploy. It has three jobs, each run only when its part of the tree changed:
-  **check** (typecheck, tests, lint, renderer freshness, the static build), **devices** (the
-  two-device checks against a local Worker, test secrets only) and **ios** (the native tests on a
-  simulator). No repository secrets are used, so pull requests from forks run as is.
+  or Mac apps, and before every deploy. It has four jobs, each run only when its part of the tree
+  changed: **check** (typecheck, tests, lint, renderer freshness, the static build), **devices** (the
+  two-device checks against a local Worker, test secrets only), **ios** (the native tests on a
+  simulator) and **mac** (the Mac app's unit tests). No repository secrets are used, so pull requests from forks run as is.
 - **Deploy** (`.github/workflows/deploy.yml`): every push to `main` runs CI, builds `out/`, and deploys
   the Worker with `npx cf deploy` (using the `CLOUDFLARE_API_TOKEN` repository secret). A failing
-  check stops the deploy. iOS-only pushes don't deploy.
+  check stops the deploy. iOS- and Mac-only pushes don't deploy.
 - **Ordering matters for new data.** The Worker must accept a new entity kind or job feature before
   any client sends it, because an upload containing an unknown kind is rejected whole. Merging to
   `main` deploys the Worker together with the web app, so they ship together. The iPad app needs a
   rebuild to keep a new kind in its native store; until then its web screens keep their own copy.
-- **The iPad app** is installed from Xcode (see [The iOS app](#md-the-ios-app)).
+- **The iPad app** is installed from Xcode (see [The iOS app](#md-the-ios-app)), and so is the
+  **Mac app** (`mac/README.md`). The Mac app shows the deployed web app, so most changes reach it
+  with a deploy and a reload; only changes under `mac/` need a rebuild.
 
 ## How work is planned
 

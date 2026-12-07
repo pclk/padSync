@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { noteSettingWrite, notifySettings, subscribeSettings } from "./device-settings";
 import { inNativeApp, notifyCardsNewPerDay } from "./native";

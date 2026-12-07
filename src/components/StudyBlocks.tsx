@@ -1,5 +1,3 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
 import { clozeParts } from "@/lib/blocks";
 import { renderInline, renderMarkdown } from "@/lib/markdown";

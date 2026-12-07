@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useEffect } from "react";
+import { Link } from "react-router";
 import { dismissNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "@/lib/course-jobs";
 import { openNotebookNative } from "@/lib/native";
 import { Icon } from "./Icons";
@@ -36,7 +34,7 @@ function NoticeAction({ noticeId, link }: { noticeId: number; link: NoticeLink }
   const nbId = link.notebookId ?? notebookIdFromHref(link.href);
   return (
     <Link
-      href={link.href}
+      to={link.href}
       onClick={(e) => {
         dismissNotice(noticeId);
         if (nbId && openNotebookNative(nbId)) e.preventDefault();

@@ -1,6 +1,5 @@
-"use client";
 import { useLiveQuery } from "dexie-react-hooks";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "react-router";
 import { useState } from "react";
 import * as chat from "@/lib/chat-api";
 import { showNotice } from "@/lib/course-jobs";
@@ -27,7 +26,7 @@ const DISMISSED = "padsync.resume.dismissed";
  * the rest still comes back.
  */
 export function ResumeBanner() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [dismissed, setDismissed] = useState(() => { try { return sessionStorage.getItem(DISMISSED) ?? ""; } catch { return ""; } });
   const found = useLiveQuery(async () => {
     const s = await latestRemoteSession();
@@ -47,7 +46,7 @@ export function ResumeBanner() {
     }
     if (r.sectionId) writePosition(r.notebookId, { sectionId: r.sectionId, offsetY: r.offsetY });
     stashRestore(r);
-    router.push(`/notebook?id=${encodeURIComponent(r.notebookId)}`);
+    navigate(`/notebook?id=${encodeURIComponent(r.notebookId)}`);
   };
   const dismiss = () => {
     const key = `${found.s.device}:${found.s.at}`;

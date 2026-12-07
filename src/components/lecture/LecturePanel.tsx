@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { htmlLecternLinks, lecternApi, parseWatch, pdfLecternLinks, useLecternHost, type LecternHost, type LecternLink, type WatchTarget } from "@/lib/lectern";
 import { fmt } from "@/lib/lectern/edl";

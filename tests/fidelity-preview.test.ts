@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseEpub } from "@/lib/epub";
 import { bookReport, exportReport, htmlReport, issueCounts, type ConversionReport } from "@/lib/fidelity";
@@ -40,7 +41,7 @@ vi.mock("@/components/PrintNotebook", () => ({
 vi.mock("dexie-react-hooks", () => ({
   useLiveQuery: (fn: unknown) => (typeof fn === "function" && ["listNotebooks", "listFolders"].includes(fn.name) ? fn() : undefined),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("react-router", async (actual) => ({ ...(await actual<typeof import("react-router")>()), useNavigate: () => vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "test" }));
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));
 
@@ -101,7 +102,7 @@ const render = async (el: ReturnType<typeof createElement>) => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(el));
+  await act(async () => root!.render(createElement(MemoryRouter, null, el)));
 };
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const button = (label: string | RegExp, within: ParentNode = dialog() ?? document) => [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")));
