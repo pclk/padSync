@@ -10,7 +10,8 @@ import {
   type PipelineResult,
   type PipelineStep,
 } from "@/lib/pipeline";
-import { cancelCourseJob, courseKeys, startPipeline, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
+import { cancelCourseJob, courseKeys, startPipeline, useCourseJobs, useCourseValue, type RunRecord } from "@/lib/course-jobs";
+import { PipelineRun } from "./PipelineRun";
 import { processButtonLabel } from "./layout";
 import { useLiveQuery } from "dexie-react-hooks";
 import { cardStates, liveCards } from "@/lib/cards";
@@ -129,11 +130,20 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
             </button>
           </div>
           <p className="mt-1 text-xs text-slate-500">You can leave this page or start another course&apos;s job: padSync applies the result when it&apos;s ready.</p>
+          {job.status === "running" && (
+            <div className="mt-3">
+              <PipelineRun jobId={job.id} live />
+            </div>
+          )}
           {job.status === "running" && job.output && (
-            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-xs text-slate-600" data-testid="pipeline-progress">{job.output}</pre>
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs text-slate-500">The Mac&apos;s progress lines</summary>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 text-xs text-slate-600" data-testid="pipeline-progress">{job.output}</pre>
+            </details>
           )}
         </div>
       )}
+      <RecentRuns courseId={course.id} running={job?.id} />
 
       {refresh && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900" data-refresh-pending>
@@ -181,6 +191,37 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         )}
       </div>
     </section>
+  );
+}
+
+const RUN_KINDS: Record<PipelineStep, string> = { concepts: "Concept tree", process: "Processing", pages: "Rendering pages" };
+
+/** The course's last few runs: each opens to every AI step it took (src/lib/run-steps.ts). */
+function RecentRuns({ courseId, running }: { courseId: string; running?: string }) {
+  const [runs] = useCourseValue<RunRecord[]>(courseKeys(courseId).runs, []);
+  const [open, setOpen] = useState<string | null>(null);
+  const past = runs.filter((r) => r.jobId !== running);
+  if (!past.length) return null;
+  return (
+    <details className="border-b border-slate-100 p-3" data-recent-runs>
+      <summary className="cursor-pointer text-xs font-medium text-slate-600">How the AI worked on recent runs ({past.length})</summary>
+      <ul className="mt-2 space-y-1.5">
+        {past.map((r) => (
+          <li key={r.jobId} className="rounded-xl border border-slate-200">
+            <button className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm" aria-expanded={open === r.jobId} onClick={() => setOpen(open === r.jobId ? null : r.jobId)}>
+              <span className="font-medium text-slate-800">{RUN_KINDS[r.kind]}</span>
+              <span className="text-xs text-slate-500">{new Date(r.at).toLocaleString()}</span>
+              <span className="min-w-0 flex-1 truncate text-right text-xs text-slate-500">{r.summary ?? ""}</span>
+            </button>
+            {open === r.jobId && (
+              <div className="border-t border-slate-100 p-3">
+                <PipelineRun jobId={r.jobId} live={false} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

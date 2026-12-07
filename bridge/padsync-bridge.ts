@@ -69,6 +69,7 @@ import { STEADY_MS, watchWake } from "./wake.ts";
 import { CueBoard, cueFor } from "./cues.ts";
 import { claudeRateLimit, probeClaude, readCodexLimits, UsageTracker } from "./usage.ts";
 import { HarnessHub, type HarnessSession } from "./harness.ts";
+import { StepLog } from "./steps.ts";
 import { harnessGuide } from "./harness-tools.ts";
 import { resolvePolicy } from "./subagent-policy.ts";
 
@@ -420,9 +421,22 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if ("error" in profile) throw new Error(profile.error);
     // A step with a recipe leads sub-agents, when the setting allows any (docs/developer/09-chat-and-voice.md).
     const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
-    const agent: AgentTask = async ({ files, prompt, outFile, label, recipe, images }) => {
+    // Every model call is a step padSync shows as it streams (bridge/steps.ts).
+    const steps = new StepLog({
+      post: (list) => api.steps(job.id, list),
+      log: (l) => log(`job ${job.id}: ${l}`),
+      model: { agent: job.agent, account: o.account ?? job.agent, model: o.model ?? "default", ...(o.effort ? { effort: o.effort } : {}) },
+    });
+    const agent: AgentTask = async ({ files, prompt, outFile, label, recipe, images, phase }) => {
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
       let hx: Awaited<ReturnType<HarnessHub["open"]>> | null = null;
+      const step = steps.start({ title: label, phase, inputs: files });
+      let ended = false;
+      const end = (r: Parameters<StepLog["finish"]>[1]) => {
+        if (ended) return;
+        ended = true;
+        steps.finish(step, r);
+      };
       try {
         // Plain text only: a stray NUL makes some agents (Antigravity) refuse the file as binary.
         for (const [name, data] of Object.entries(files)) {
@@ -433,30 +447,44 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         const env = { ...profile.env } as NodeJS.ProcessEnv;
         let guide = "";
         if (recipe && policy?.enabled) {
-          hx = await harness!.open({ jobId: job.id, dir, leadAgent: [job.agent, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true });
+          hx = await harness!.open({ jobId: job.id, dir, leadAgent: [job.agent, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true, idPrefix: step });
           if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
           if (job.agent === "antigravity") await harnessWorkspace(dir, hx);
           guide = `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn })}\n\n${recipe}`;
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
-        const command = agentCommand(job.agent, cfg, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
-        const r = await runAgent({ cwd: dir, prompt: prompt(dir) + guide, command, timeoutMs: PIPELINE_AGENT_MS, onText: () => {}, signal: abort.signal, env, onLine: usageTap(job.agent, o.account) });
+        const command = agentCommand(job.agent, { ...cfg, claudeThinking }, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
+        const r = await runAgent({
+          cwd: dir, prompt: prompt(dir) + guide, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env, onLine: usageTap(job.agent, o.account),
+          onText: (t) => steps.text(step, t),
+          onThinking: (t) => steps.thinking(step, t),
+        });
         if (hx) {
           await harness!.close(hx.session, false);
           hx = null;
         }
-        if (r.status === "cancelled") throw new Error("cancelled");
+        if (r.thinking) steps.thinking(step, r.thinking);
+        if (r.status === "cancelled") {
+          end({ status: "cancelled" });
+          throw new Error("cancelled");
+        }
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
         const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
         if (text === null) {
           const said = r.output.trim().replace(/\s+/g, " ");
           throw new Error(`${label}: the agent wrote no ${outFile}${said ? ` (it said: "${said.length > 240 ? `…${said.slice(-240)}` : said}")` : ""}`);
         }
+        let parsed: unknown;
         try {
-          return JSON.parse(text) as unknown;
+          parsed = JSON.parse(text) as unknown;
         } catch {
           throw new Error(`${label}: ${outFile} isn't valid JSON`);
         }
+        end({ status: "done", raw: parsed });
+        return parsed;
+      } catch (e) {
+        end(abort.signal.aborted ? { status: "cancelled" } : { status: "error", error: (e as Error).message });
+        throw e;
       } finally {
         if (hx) await harness!.close(hx.session, false);
         await rm(dir, { recursive: true, force: true });
@@ -484,11 +512,13 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         },
       }),
       progress: progress.line,
+      outcome: (label, md) => steps.outcome(label, md),
       ...(cal && cal.refreshToken ? { calendar: (course: string, events: Parameters<typeof syncCalendar>[2]) => syncCalendar(cal, course, events) } : {}),
       calendarOff: cal === false ? "turned off on this Mac" : !cal ? "not set up on this Mac" : "not signed in on this Mac",
       signal: abort.signal,
     });
     progress.stop();
+    await steps.close();
     const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     // A course's whole run: retried until the Worker has it, and never reported as an error after it finished.
     const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify(result) }] }, { signal: shutdown.signal })

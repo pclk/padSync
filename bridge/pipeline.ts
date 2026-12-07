@@ -32,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { clock, renderOverview, renderReference, type PageUnit, type WeekExtras } from "./pages.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 import { conceptPractice, type PracticeItem } from "./practice.ts";
+import type { RunPhase } from "./steps.ts";
 
 // ── What padSync sends ───────────────────────────────────────────────────────────────────────
 
@@ -895,7 +896,15 @@ export type AgentTask = (t: {
   recipe?: string;
   /** Files among `files` to show the model as pictures (page renders). */
   images?: string[];
+  /** What kind of work it is, for its card in padSync (bridge/steps.ts); guessed from the label if not given. */
+  phase?: RunPhase;
 }) => Promise<unknown>;
+
+/**
+ * What code made of a model call's output, for its card in padSync (bridge/steps.ts): `label` is the
+ * call's label, `markdown` says what was kept and what was dropped, and why.
+ */
+export type StepOutcome = (label: string, markdown: string) => void;
 
 /** The concept tree decides what everything else is filed under, so it gets an independent check. */
 export const CONCEPTS_RECIPE = [
@@ -932,6 +941,8 @@ export interface PipelineDeps {
   calendarOff?: string;
   signal?: AbortSignal;
   now?: () => number;
+  /** What code kept of each model call's output, for its card in padSync (bridge/steps.ts). */
+  outcome?: StepOutcome;
 }
 
 /** What the pages may take of result.json: the job's returned files are 2 MB, counted as the UTF-8
@@ -1079,13 +1090,21 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (previous.length && req.note) files["previous.json"] = JSON.stringify({ concepts: previous }, null, 1);
     deps.progress("Drafting the concept tree");
     const raw = await deps.agent({
-      label: "concepts",
+      label: "Draft the concept tree",
+      phase: "concepts",
       files,
       outFile: "concepts.json",
       recipe: CONCEPTS_RECIPE,
       prompt: (dir) => conceptsPrompt({ tree: join(dir, "approved.json"), sources: Object.keys(files).filter((f) => f !== "approved.json" && f !== "previous.json").map((f) => join(dir, f)), current: !!req.concepts.length, note: str(req.note, 1000), previous: files["previous.json"] ? join(dir, "previous.json") : undefined }),
     });
     result.proposal = checkConcepts(raw, req.concepts, req.weeks);
+    const proposed = Array.isArray((raw as { concepts?: unknown } | null)?.concepts) ? ((raw as { concepts: unknown[] }).concepts.length) : 0;
+    const kept = result.proposal.concepts.length - req.concepts.length;
+    deps.outcome?.("Draft the concept tree", [
+      `**Kept** ${result.proposal.added.length} new concept${result.proposal.added.length === 1 ? "" : "s"} across ${result.proposal.weeks.length} week${result.proposal.weeks.length === 1 ? "" : "s"}${req.concepts.length ? `; the ${req.concepts.length} approved stay as they are` : ""}.`,
+      ...(proposed > kept && proposed > 0 ? [`**Dropped** ${proposed - Math.max(0, kept)} that were malformed, duplicated an approved id, or broke the four-level limit.`] : []),
+      ...(result.proposal.added.length ? ["", ...result.proposal.added.slice(0, 40).map((id) => { const c = result.proposal!.concepts.find((x) => x.id === id); return `- \`${id}\` ${c?.label ?? ""}${c?.week ? ` · week ${c.week}` : ""}`; })] : []),
+    ].join("\n"));
     return result;
   }
 
@@ -1141,7 +1160,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
           const { pages, times, figures, ocr } = await textOf(s, file);
           const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
-          const selected = book ? await selectBookPages(pages, tree, deps.agent, deps.progress) : null;
+          const selected = book ? await selectBookPages(pages, tree, deps.agent, deps.progress, { name: s.name, outcome: deps.outcome }) : null;
           const originals = new Map<number, string>();
           /** Pages whose text is now a checked transcription (Markdown with LaTeX). */
           const transcribed = new Set<number>();
@@ -1169,7 +1188,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               deps.progress(`(${i + 1}/${todo.length}) ${s.name}: reading the maths on page${numbers.length === 1 ? "" : "s"} ${numbers.join(", ")}${batches.length > 1 ? ` (batch ${++doneBatches} of ${batches.length})` : ""}`);
               const images = await pdfPages(file, numbers);
               if (stopped.aborted) return;
-              const verified = await transcribeBatch(deps.agent, images, pages);
+              const verified = await transcribeBatch(deps.agent, images, pages, { where: s.name, outcome: deps.outcome });
               if (stopped.aborted) return;
               for (const number of numbers) {
                 if (stopped.aborted) return;
@@ -1233,8 +1252,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           for (const [k, part] of parts.entries()) {
             aborted();
             if (parts.length > 1) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: part ${k + 1} of ${parts.length}`);
+            const stepLabel = `Pick passages from ${s.name}${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ""}`;
             const raw = await deps.agent({
-              label: `breakdown ${s.name}`,
+              label: stepLabel,
+              phase: "breakdown",
               files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\n${video ? `Length: ${clock(times?.at(-1)?.[1] ?? 0)}` : `Pages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${included[part.from - 1] + 1})` : ""}`}\n` },
               outFile: "units.json",
               prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video, figurePages: figuresIn(figures, part.text) }),
@@ -1244,6 +1265,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             const have = new Set(units.map((u) => u.id));
             units.push(...checked.units.filter((u) => !have.has(u.id)));
             dropped.push(...checked.dropped);
+            deps.outcome?.(stepLabel, unitsOutcome(checked.units, checked.dropped));
             if (s.class === "admin") events.push(...checkEvents(raw));
           }
           for (const unit of units) {
@@ -1389,7 +1411,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     let writing: WeekWriting | undefined;
     if (req.commentary !== false) {
       try {
-        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, progress: deps.progress, warnings: result.warnings, label });
+        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome });
       } catch (e) {
         aborted();
         result.warnings.push(`${label}: showing the sources as they are (${(e as Error).message})`);
@@ -1403,7 +1425,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     if (req.commentary !== false) {
       const clips = concepts.flatMap((c) => primary(c.id)).filter((u) => u.t !== undefined && u.kind === "passage" && !u.readable);
       if (clips.length) {
-        const tidy = await readableClips(clips, deps.agent, work, (l) => deps.progress(`${label}: ${l}`)).catch(() => new Map<string, string>());
+        const tidy = await readableClips(clips, deps.agent, work, (l) => deps.progress(`${label}: ${l}`), { where: label, outcome: deps.outcome }).catch(() => new Map<string, string>());
         for (const u of clips) if (tidy.has(u.id)) u.readable = tidy.get(u.id);
       }
     }
@@ -1471,6 +1493,19 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
   result.assessments = [...assessments.values()].sort((a, b) => a.start.localeCompare(b.start));
   return result;
+}
+
+/** What the quote check kept of a breakdown, for its step's card (bridge/steps.ts). */
+export function unitsOutcome(units: Unit[], dropped: string[]): string {
+  const by = (k: UnitKind) => units.filter((u) => u.kind === k).length;
+  const kinds = ([["passage", "passages"], ["problem", "problems"], ["exercise", "exercises"], ["figure", "figures"]] as const)
+    .map(([k, l]) => [by(k), l] as const).filter(([n]) => n).map(([n, l]) => `${n} ${n === 1 ? l.slice(0, -1) : l}`);
+  const clips = units.filter((u) => u.t !== undefined).length;
+  const solved = units.filter((u) => u.solution).length;
+  return [
+    `**Kept** ${units.length} unit${units.length === 1 ? "" : "s"}, every quote found word for word in the file${kinds.length ? `: ${kinds.join(", ")}` : ""}${clips ? ` (${clips} lecture clip${clips === 1 ? "" : "s"})` : ""}${solved ? `; ${solved} with a solution` : ""}.`,
+    ...(dropped.length ? [`**Dropped** ${dropped.length}:`, ...dropped.slice(0, 30).map((d) => `- ${d}`), ...(dropped.length > 30 ? [`- …and ${dropped.length - 30} more`] : [])] : ["**Dropped** nothing."]),
+  ].join("\n");
 }
 
 /** Per concept (primary concept of each unit): how much the course's files spend on it. */

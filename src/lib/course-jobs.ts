@@ -84,7 +84,20 @@ export const courseKeys = (courseId: string) => ({
   scanLast: `padsync.sources.last.${courseId}`,
   /** Problems from the last finished job: shown on the Sources page until dismissed. */
   notes: `padsync.course.notes.${courseId}`,
+  /** The course's latest pipeline runs, newest first, so their AI steps can be looked at again (src/lib/run-steps.ts). */
+  runs: `padsync.pipeline.runs.${courseId}`,
 });
+
+/** A pipeline run whose steps the Sources page can show again. */
+export interface RunRecord {
+  jobId: string;
+  kind: PipelineStep;
+  at: number;
+  /** The run's one-line summary once it finished. */
+  summary?: string;
+}
+
+export const MAX_RUNS = 6;
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
@@ -197,6 +210,10 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
 
 function add(job: CourseJob) {
   writeValue(courseKeys(job.courseId).notes, null);
+  if (job.kind !== "scan") {
+    const key = courseKeys(job.courseId).runs;
+    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
+  }
   setJobs([...jobs().filter((j) => j.id !== job.id), job]);
   setProgress(job.id, { status: "queued" });
   wake();
@@ -311,6 +328,10 @@ export function pipelineCompletionNotice(
 async function finish(job: CourseJob, done: ServerJob) {
   const keys = courseKeys(job.courseId);
   const label = LABELS[job.kind];
+  if (job.kind !== "scan") {
+    const summary = done.status === "done" ? done.output.split("\n")[0] : done.status === "cancelled" ? "Cancelled" : `Failed: ${done.error ?? "the Mac couldn't finish it"}`;
+    writeValue<RunRecord[]>(keys.runs, read<RunRecord[]>(keys.runs, []).map((r) => (r.jobId === job.id ? { ...r, summary: summary.slice(0, 300) } : r)));
+  }
   if (done.status !== "done") {
     if (done.status === "cancelled") return;
     const error = done.error ?? "The Mac couldn't finish it.";

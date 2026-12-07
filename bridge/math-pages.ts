@@ -6,7 +6,7 @@
 // two readings agree on every digit and sign and nearly every word; when they don't, a third decides.
 // A page with no agreement is shown as its picture instead. Erasable TypeScript only (see lib.ts).
 
-import type { AgentTask } from "./pipeline.ts";
+import type { AgentTask, StepOutcome } from "./pipeline.ts";
 
 /** Maths symbols and the marks of maths that lost its layout. */
 const MATHS = /[∫∑∏√∂∞∀∃⊆⊂∈∉⇔⇒→↦≤≥≠≈±×÷∇∧∨¬λθπσμαβγδεφω′]/u;
@@ -131,36 +131,49 @@ const PROMPT = (names: string[]) =>
  * Transcribes a batch of rendered pages (name → JPEG, "page-<n>.jpg") and returns the ones whose
  * readings agree and match their text layer (`pages`, 1-based by the number in the name).
  */
-export async function transcribeBatch(agent: AgentTask, images: Record<string, Uint8Array>, pages: string[]): Promise<Record<string, string>> {
+export async function transcribeBatch(agent: AgentTask, images: Record<string, Uint8Array>, pages: string[], o: { where?: string; outcome?: StepOutcome } = {}): Promise<Record<string, string>> {
   const layer = (name: string) => pages[Number(name.match(/\d+/)?.[0]) - 1] ?? "";
   const repeated = repeatedLines(pages);
-  const read = async (names: string[], label: string) => {
-    const raw = (await agent({ files: Object.fromEntries(names.map((n) => [n, images[n]])), images: names, label, outFile: "pages.json", prompt: () => PROMPT(names) })) as Record<string, unknown> | null;
+  const pageList = (names: string[]) => `page${names.length === 1 ? "" : "s"} ${names.map((n) => n.match(/\d+/)?.[0]).join(", ")}`;
+  const read = async (names: string[], what: string) => {
+    const label = `${what}${o.where ? `: ${o.where},` : ":"} ${pageList(names)}`;
+    const raw = (await agent({ files: Object.fromEntries(names.map((n) => [n, images[n]])), images: names, label, phase: "maths", outFile: "pages.json", prompt: () => PROMPT(names) })) as Record<string, unknown> | null;
     const out: Record<string, string> = {};
+    const off: string[] = [];
     for (const n of names) {
       const t = raw?.[n];
       if (typeof t === "string" && t.trim() && t.length <= 40_000 && matchesTextLayer(layer(n), t, repeated)) out[n] = t.trim();
+      else off.push(n);
     }
-    return out;
+    return { out, label, off };
   };
   const names = Object.keys(images);
-  const first = await read(names, "Transcribe maths pages");
+  const r1 = await read(names, "Read the maths");
+  const first = r1.out;
   const candidates = names.filter((n) => first[n]);
+  o.outcome?.(r1.label, candidates.length === names.length ? "**Kept** every page: each reading's words match the PDF's text layer." : `**Kept** ${candidates.length} of ${names.length}. **Dropped** ${pageList(r1.off)}: missing, or the words don't match the PDF's text layer.`);
   if (!candidates.length) return {};
-  const second = await read(candidates, "Transcribe maths pages again, to compare");
+  const r2 = await read(candidates, "Read the maths again, to compare");
+  const second = r2.out;
   const ok: Record<string, string> = {};
   const disputed: string[] = [];
   for (const n of candidates) {
     if (second[n] && agree(first[n], second[n])) ok[n] = first[n];
     else disputed.push(n);
   }
+  o.outcome?.(r2.label, disputed.length ? `**Agree** on ${pageList(candidates.filter((n) => !disputed.includes(n)))}. **Disagree** on ${pageList(disputed)} (a digit, sign or their order differs): a third reading decides.` : "**Agree** on every page, digit for digit and sign for sign.");
   if (disputed.length) {
-    const third = await read(disputed, "Transcribe disputed maths pages");
+    const r3 = await read(disputed, "Read the disputed maths a third time");
+    const settled: string[] = [];
     for (const n of disputed) {
-      if (!third[n]) continue;
-      if (agree(third[n], first[n])) ok[n] = first[n];
-      else if (second[n] && agree(third[n], second[n])) ok[n] = second[n];
+      const third = r3.out[n];
+      if (!third) continue;
+      if (agree(third, first[n])) ok[n] = first[n];
+      else if (second[n] && agree(third, second[n])) ok[n] = second[n];
+      if (ok[n]) settled.push(n);
     }
+    const lost = disputed.filter((n) => !settled.includes(n));
+    o.outcome?.(r3.label, `${settled.length ? `**Settled** ${pageList(settled)}: two of three readings agree.` : ""}${lost.length ? `${settled.length ? " " : ""}**No agreement** on ${pageList(lost)}: ${lost.length === 1 ? "it is" : "they are"} shown as a picture of the page.` : ""}`);
   }
   return ok;
 }

@@ -5,7 +5,7 @@ How to make the pipeline's study pages (the weekly **Overview** and **Reference*
 sooner. Each phase is ordered by the [philosophy](developer/00-philosophy.md)'s priorities, and each
 step says which principle it serves and which it trades against.
 
-Status: **not started**. Tick a step's checklist only after recording beneath it what changed, the
+Status: **in progress**. Tick a step's checklist only after recording beneath it what changed, the
 exact commands run and their results. A check that needs a real course, a live model or two physical
 devices is recorded as **pending** and left unticked.
 
@@ -140,6 +140,27 @@ less than 80% of concepts, the next step is to change the `concepts` recipe. Onl
 Principle 4: "hiding a detail needs a reason". The pipeline does more checking than anything else in
 padSync, and the student sees almost none of it.
 
+### 1.0 Every AI step, streamed and visible
+
+Asked for on 7 December 2026: every AI step of course generation is visible as it happens, in a
+modern, organised way.
+
+**Deliver.** Each model call the pipeline makes is a card the Sources page shows live: grouped by
+stage, with the model, state and time, its thinking and text as they stream, the files it was
+given, what it wrote, and what code kept of it (dropped quotes, rejected claims and their reasons).
+Sub-agents nest under the step that called them. Recent runs can be opened again. The design is in
+`docs/developer/10-courses-and-pipeline.md`, "Watching a run".
+
+**Files.** `bridge/steps.ts`, `bridge/padsync-bridge.ts`, `bridge/harness.ts` (card id prefix),
+`bridge/pipeline.ts`, `bridge/compose.ts`, `bridge/math-pages.ts`, `bridge/book-outline.ts`,
+`bridge/clips.ts`, `worker/src/api/bridge.ts`, `worker/src/api/jobs.ts`, `src/lib/run-steps.ts`,
+`src/lib/course-jobs.ts`, `src/components/sources/PipelineRun.tsx`, `PipelinePanel.tsx`.
+
+**Acceptance.** The Worker stores and serves step deltas, refuses malformed steps and other
+devices' calls, and prunes steps 30 days after a run. The step log throttles, batches and turns
+itself off against an older Worker. Each breakdown, write and check step reports what was kept and
+why. A step's sub-agents keep distinct ids.
+
 ### 1.1 Keep the reasons
 
 **Deliver.**
@@ -201,6 +222,11 @@ and opening it lists the reasons. Store the reasons, capped, on the source row's
 
 ### Phase 1 checklist
 
+- [x] 1.0 Every AI step streamed and visible. `npm run typecheck` ✓; `npx vitest run
+  tests/run-steps.test.ts tests/worker-run-steps.test.ts tests/bridge-pipeline.test.ts` ✓ (new:
+  the Worker's step store, deltas, refusals and pruning; the step log's throttling, batching and
+  fallback; the stage grouping; outcomes for breakdown, write and check steps); `npx vitest run` ✓
+  (195 files, 1,694 tests). Pending: a live run watched on the Sources page with a real bridge.
 - [ ] 1.1 Reasons kept and cached
 - [ ] 1.2 Report on the page
 - [ ] 1.3 Dropped quotes on the Sources page

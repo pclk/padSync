@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { AgentTask } from "./pipeline.ts";
+import type { AgentTask, StepOutcome } from "./pipeline.ts";
 
 /** Bumped when the prompt or the check changes, so clips are tidied again. */
 export const CLIPS_VERSION = 1;
@@ -71,7 +71,7 @@ const keyOf = (quote: string) => createHash("sha256").update(quote).digest("hex"
  * Tidied text for each clip (by unit id) that the model tidied and the check passed. Clips whose
  * tidy-up failed are cached as such, so they aren't sent again; a model error leaves them for next time.
  */
-export async function readableClips(clips: { id: string; quote: string }[], agent: AgentTask, work: string, progress?: (s: string) => void): Promise<Map<string, string>> {
+export async function readableClips(clips: { id: string; quote: string }[], agent: AgentTask, work: string, progress?: (s: string) => void, o: { where?: string; outcome?: StepOutcome } = {}): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const todo: { id: string; quote: string; file: string }[] = [];
   for (const c of clips) {
@@ -85,9 +85,11 @@ export async function readableClips(clips: { id: string; quote: string }[], agen
     const batch = todo.slice(k, k + BATCH);
     progress?.(`tidying ${batch.length} lecture clip${batch.length === 1 ? "" : "s"}`);
     let raw: unknown;
+    const label = `Tidy ${batch.length} lecture clip${batch.length === 1 ? "" : "s"}${o.where ? ` for ${o.where}` : ""}${todo.length > BATCH ? ` (${k / BATCH + 1} of ${Math.ceil(todo.length / BATCH)})` : ""}`;
     try {
       raw = await agent({
-        label: "tidy lecture clips",
+        label,
+        phase: "clips",
         files: { "clips.json": JSON.stringify({ clips: batch.map((c) => ({ id: c.id, text: c.quote })) }, null, 1) },
         outFile: "clips.json",
         prompt: (dir) => clipsPrompt(join(dir, "clips.json")),
@@ -100,12 +102,17 @@ export async function readableClips(clips: { id: string; quote: string }[], agen
         .filter((c) => typeof c.id === "string" && typeof c.text === "string")
         .map((c) => [c.id as string, (c.text as string).trim()]),
     );
+    let kept = 0;
     for (const c of batch) {
       const text = got.get(c.id);
       const ok = !!text && onlyDeletes(c.quote, text);
-      if (ok) out.set(c.id, text!);
+      if (ok) {
+        out.set(c.id, text!);
+        kept++;
+      }
       await writeCached(c.file, { version: CLIPS_VERSION, text: ok ? text! : null });
     }
+    o.outcome?.(label, `**Kept** ${kept} of ${batch.length} tidy-ups: each only deleted fillers and false starts and changed punctuation.${kept < batch.length ? ` **Rejected** ${batch.length - kept}: ${batch.length - kept === 1 ? "it" : "they"} added, changed or reordered a word (or dropped a negation or number), so only obvious fillers are taken out of ${batch.length - kept === 1 ? "that clip" : "those clips"}.` : ""}`);
   }
   return out;
 }

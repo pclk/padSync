@@ -104,6 +104,11 @@ export interface SessionOpts {
   signal: AbortSignal;
   /** A turn that is itself background answers: its sub-agents can't go to the background, so the chain ends. */
   noBackground?: boolean;
+  /**
+   * Put before each card's id: a course run's step (bridge/steps.ts), so the sub-agents of its many
+   * steps (a3t1, a9t1) don't share ids within the one job.
+   */
+  idPrefix?: string;
 }
 
 export class HarnessSession {
@@ -356,7 +361,7 @@ export class HarnessHub {
     }
     const wanted = typeof args.effort === "string" ? args.effort : undefined;
     const effort = clampEffort(found.efforts, wanted) ?? found.defaultEffort;
-    const id = `t${++session.spawned}`;
+    const id = `${session.opts.idPrefix ?? ""}t${++session.spawned}`;
     const sub: Subtask = {
       id,
       title: (typeof args.title === "string" && args.title.trim() ? args.title.trim() : task.split("\n")[0]).slice(0, 80),

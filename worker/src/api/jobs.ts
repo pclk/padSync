@@ -364,6 +364,9 @@ function subagentPrefs(room: RoomContext): { pref: unknown; disabled: Record<str
 /** Bound values per statement this code uses at most: the Durable Object's SQLite refuses more than 100. */
 export const MAX_SQL_BINDS = 50;
 
+/** Days a finished course run keeps its AI steps (src/lib/run-steps.ts). */
+export const STEP_DAYS = 30;
+
 /** Every sub-agent card of these jobs, by job (any number of jobs: asked for MAX_SQL_BINDS at a time). */
 export function subtasksOf(room: RoomContext, jobIds: string[]): Map<string, Subtask[]> {
   const rows: { job_id: string; data: string; cancel: number }[] = [];
@@ -423,6 +426,11 @@ export const jobs: Area = {
   housekeeping(room: RoomContext) {
     const now = room.now();
     room.sql.exec("delete from job_subtasks where job_id not in (select id from jobs)");
+    // A course run's AI steps are its receipts: kept 30 days after it finished.
+    room.sql.exec(
+      "delete from job_subtasks where id like 'a%' and job_id in (select id from jobs where kind = 'pipeline' and finished_at is not null and finished_at < ?)",
+      now - STEP_DAYS * 86_400_000,
+    );
     room.sql.exec(
       "update jobs set status = 'cancelled', finished_at = ?, updated_at = ?, files = null where status = 'uploading' and updated_at < ?",
       now, now, now - 86_400_000,
@@ -485,6 +493,21 @@ export const jobs: Area = {
         .filter((x) => ["queued", "running"].includes(parse<Subtask>(x.data, { status: "done" } as Subtask).status))
         .map((x) => x.id);
       return { ok: true, cancel };
+    },
+    /**
+     * A course run's AI steps and their sub-agents changed after `since` (src/lib/run-steps.ts),
+     * with the cursor for the next ask. Null when there's no such job.
+     */
+    steps(room: RoomContext, a: { id: string; since: number }): { steps: Subtask[]; at: number } | null {
+      if (!one(room, a.id)) return null;
+      const rows = room.sql.exec<{ job_id: string; data: string; cancel: number; updated_at: number }>(
+        "select job_id, data, cancel, updated_at from job_subtasks where job_id = ? and updated_at > ? order by updated_at limit 400",
+        a.id, a.since,
+      ).toArray();
+      const steps = subtaskMap(rows).get(a.id) ?? [];
+      // A full page may have left rows with the same stamp behind: ask again from just before it.
+      const at = rows.length === 400 ? rows[rows.length - 1].updated_at - 1 : Math.max(a.since, ...rows.map((r) => r.updated_at));
+      return { steps, at };
     },
     /** The student stops one sub-agent; the bridge hears it with its next card update (within seconds). */
     cancelSubtask(room: RoomContext, a: { id: string; sub: string }) {
@@ -703,6 +726,15 @@ export const jobs: Area = {
       async handler(ctx) {
         const job = await ctx.room("jobs", "cancel", { id: ctx.params.id });
         return job ? json({ job }) : error(409, "job is not queued or running");
+      },
+    },
+    {
+      // A course run's AI steps changed since a cursor (src/lib/run-steps.ts).
+      method: "GET", path: "/api/jobs/:id/steps", auth: "session",
+      async handler(ctx) {
+        const since = Number(ctx.url.searchParams.get("since") ?? 0);
+        const r = await ctx.room<{ steps: Subtask[]; at: number } | null>("jobs", "steps", { id: ctx.params.id, since: Number.isFinite(since) && since > 0 ? Math.floor(since) : 0 });
+        return r ? json(r) : error(404, "not found");
       },
     },
     {

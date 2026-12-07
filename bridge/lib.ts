@@ -1206,6 +1206,11 @@ export class BridgeApi {
     return this.call<{ ok: true; cancel?: string[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/subtasks`, { ...this.lease(jobId), subtasks });
   }
 
+  /** A course run's AI steps, as they stream (bridge/steps.ts). */
+  steps(jobId: string, steps: unknown[]) {
+    return this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/steps`, { ...this.lease(jobId), steps });
+  }
+
   /** Background sub-agents' answers, back to the lead as a new turn of its chat. */
   followUp(jobId: string, results: string, subtasks: Subtask[]) {
     return this.call<{ ok: true; turn?: number }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/followup`, { ...this.lease(jobId), results, subtasks: subtasks.map((s) => s.id) });

@@ -251,6 +251,40 @@ on them ends up, and which flashcards rest on changed material. Nothing changes 
 When a lecturer uploads a **revised PDF**, annotations move page by page to where the content now is
 (`src/lib/pdf-migration.ts`); pages that don't match confidently wait in a placement tray for you.
 
+## Watching a run
+
+Every model call a course job makes is shown as it happens, on the Sources page under **Study
+pages** (`src/components/sources/PipelineRun.tsx`). Principle 4 (show the AI's work) organised by
+principle 5: the run reads as its stages (*Concept tree*, *Mapping textbooks*, *Reading maths*,
+*Picking passages*, *Tidying lecture clips*, *Writing*, *Week summaries*, *Checking against
+sources*), each a folded group with its counts, its time and a bar of how the run's time went. A
+stage opens on its own while it works or when something in it failed, and shows its working step's
+latest line of thinking even when folded.
+
+Each step is a card with the model, effort, state and time. Opened, it has up to four tabs:
+
+| Tab | What it shows |
+| --- | --- |
+| **Kept** | What code made of the output: units kept and every dropped quote with its reason; citations dropped; claims the check rejected, each with the check's reason; which maths readings agreed; which tidy-ups were accepted |
+| **It wrote** | The counts in the model's JSON, then the JSON itself (its start, when long), or why it failed |
+| **Thinking** | Its thinking and text as they stream, keeping to the end unless you scroll up |
+| **Given** | The files it was given, with their sizes |
+
+Sub-agents a step consulted are cards inside it, with their Stop buttons. **How the AI worked on
+recent runs** lists the course's last six runs, each opening to every step it took.
+
+How it travels: the bridge's `StepLog` (`bridge/steps.ts`) makes a card (`a1`, `a2`, …) when a call
+starts, updates it as thinking and text stream (sent at most every 0.7 s, a dozen cards per
+request) and finishes it with what was written. Pipeline code reports what it kept through
+`deps.outcome(label, markdown)`, matched to the call by its label, so every label is unique within
+a run (`Week 5: write C5.1, C5.2`, `Read the maths again, to compare: L09.pdf, pages 3, 4`). A
+step's sub-agents get the step's id as a prefix (`a12t1`), so many steps' sub-agents never share an
+id. Cards are stored beside chat sub-agent cards in `job_subtasks` (`POST
+/api/bridge/jobs/:id/steps`); the page reads only what changed since its last look (`GET
+/api/jobs/:id/steps?since=`), every second while the run is open. A finished run keeps its steps
+for 30 days. A bridge talking to an older Worker turns steps off for that run and sends progress
+lines only; the progress lines are still there, folded under the steps.
+
 ## The HTML page format
 
 The pipeline's pages are plain HTML files, which you can also write by hand and import

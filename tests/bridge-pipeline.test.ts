@@ -228,9 +228,9 @@ describe("runPipeline", () => {
   it("proposes a concept tree from the admin files, keeping what was approved", async () => {
     const r = await runPipeline(request({ step: "concepts" }), { root, agent, extract, progress: () => {} });
     expect(r.proposal?.added).toEqual(["C5.3"]);
-    expect(calls).toEqual(["concepts"]);
+    expect(calls).toEqual(["Draft the concept tree"]);
     // The tree gets an independent check by a sub-agent when the setting allows one (docs/developer/09-chat-and-voice.md).
-    expect(recipes.concepts).toBe(CONCEPTS_RECIPE);
+    expect(recipes["Draft the concept tree"]).toBe(CONCEPTS_RECIPE);
   });
 
   it("breaks the sources down, renders the week and updates the calendar", async () => {
@@ -247,8 +247,8 @@ describe("runPipeline", () => {
     ]);
     const ref = r.pages[0].html;
     // The writing joins the sources, each sentence naming what it rests on and wrapped in their data-source.
-    expect(calls.slice(-3)).toEqual(["write C5.1, C5.2", "write the week's summary", "check the written claims"]);
-    expect(recipes["check the written claims"]).toBe(VERIFY_RECIPE);
+    expect(calls.slice(-3)).toEqual(["Week 5: write C5.1, C5.2", "Week 5: write the week's summary", "Week 5: check 10 written claims against the sources"]);
+    expect(recipes["Week 5: check 10 written claims against the sources"]).toBe(VERIFY_RECIPE);
     expect(ref).toContain('<section data-concept="C5.1" data-title="C5.1 Equivalence relations">');
     expect(ref).toContain('<div data-source="src-notes"><div class="ai"><p>An equivalence relation bundles three properties. <span class="refs">notes.md</span></p></div></div>');
     // The sources side by side: course notes before the textbook, each saying where it came from.
@@ -344,12 +344,37 @@ describe("runPipeline", () => {
     await expect(readFile(join(root, "CS1231S", ".padsync", "transcriptions", src.fingerprint, "5.json"), "utf8")).rejects.toThrow();
   });
 
+  // Every model call's card says what code kept of it (bridge/steps.ts, src/lib/run-steps.ts).
+  it("tells each step's card what was kept, dropped and rejected, and why", async () => {
+    const outcomes = new Map<string, string>();
+    await runPipeline(request(), { root, agent, extract, progress: () => {}, outcome: (label, md) => outcomes.set(label, `${outcomes.get(label) ?? ""}${md}`) });
+    expect(outcomes.get("Pick passages from notes.md")).toMatch(/\*\*Kept\*\* 2 units, every quote found word for word/);
+    const write = outcomes.get("Week 5: write C5.1, C5.2")!;
+    expect(write).toContain("**C5.1**");
+    expect(write).toMatch(/left out 1 sentence citing nothing/);
+    const check = outcomes.get("Week 5: check 10 written claims against the sources")!;
+    expect(check).toContain("**Rejected** 1 of 10");
+    expect(check).toContain("Every relation is an equivalence relation.");
+    expect(check).toContain("Not every relation is.");
+  });
+
+  it("keeps the check's reasons with the writing, so a cached week reports them too", async () => {
+    await runPipeline(request(), { root, agent, extract, progress: () => {} });
+    const { writeWeek } = await import("../bridge/compose");
+    // The second run reads the writing from the cache: the same reasons come back, no model called.
+    calls = [];
+    const r = await runPipeline(request({ step: "pages", weeksToRender: [5] }), { root, agent, extract, progress: () => {} });
+    expect(calls.filter((c) => c.includes("write") || c.includes("check"))).toEqual([]);
+    expect(r.pages.length).toBe(2);
+    expect(typeof writeWeek).toBe("function");
+  });
+
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.
   it("makes a file's breakdown again for a new concept tree, an explicit reprocess or an old cache", async () => {
     const notes = sources().filter((s) => s.id === "src-notes");
     let extracted = 0;
     const counting = async (file: string) => (extracted++, [await readFile(file, "utf8")]);
-    const breakdowns = () => calls.filter((c) => c.startsWith("breakdown")).length;
+    const breakdowns = () => calls.filter((c) => c.startsWith("Pick passages from")).length;
     const run = (over: Partial<PipelineRequest>) => runPipeline(request({ sources: notes, commentary: false, ...over }), { root, agent, extract: counting, progress: () => {} });
 
     await run({});

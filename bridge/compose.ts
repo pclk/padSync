@@ -12,7 +12,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { shingleCache, shingleOverlap } from "./pairs.ts";
 import { byPriority, type PageUnit } from "./pages.ts";
-import type { AgentTask, Concept } from "./pipeline.ts";
+import type { AgentTask, Concept, StepOutcome } from "./pipeline.ts";
 
 /** Bumped when the prompt or the shape changes, so cached writing is made again. */
 export const COMPOSE_VERSION = 1;
@@ -30,8 +30,17 @@ export type Block =
   | ({ t: "pitfall" } & Said)
   | { t: "example"; id: string };
 
+/** What code and the check took out of a concept's writing, kept with it in the cache (bridge/report.ts). */
+export interface WriteReport {
+  /** Sentences left out for citing no source the concept has. */
+  uncited: string[];
+  /** Claims the check against the sources rejected, with its reason. */
+  rejected: { text: string; why: string }[];
+}
+
 export interface Composed {
   concept: string;
+  report?: WriteReport;
   body: Block[];
   recall: (Said & { q: string })[];
   /** Problem unit ids, easiest first. */
@@ -42,6 +51,7 @@ export interface Composed {
 }
 
 export interface WeekComposed {
+  report?: WriteReport;
   summary?: Said;
   why?: Said;
   oneIdea?: Said;
@@ -335,8 +345,31 @@ async function writeCache(file: string, v: unknown) {
   await rename(tmp, file);
 }
 
+/** One concept's writing at a glance: what it was made from and what was taken out (bridge/report.ts). */
+export interface ConceptWriting {
+  concept: string;
+  /** False: its page shows the sources as they are, for `reason`. */
+  written: boolean;
+  reason?: string;
+  /** Sources the model was shown, and those it wasn't (too many) that went under "More from your sources". */
+  sources: number;
+  rest: number;
+  problems: number;
+  /** Near-duplicate copies folded into another source ("also in …"). */
+  folded: number;
+  /** Blocks of each kind in the checked writing. */
+  blocks: Record<string, number>;
+  recall: number;
+  uncited: string[];
+  rejected: { text: string; why: string }[];
+  /** Read from the cache rather than written this run. */
+  cached: boolean;
+}
+
 export interface WeekWriting {
   composed: Map<string, Composed>;
+  /** Every concept of the week, written or not. */
+  concepts: ConceptWriting[];
   week: WeekComposed;
   /** Units the model wasn't shown, per concept (folded under "More from your sources"). */
   rest: Map<string, PageUnit[]>;
@@ -366,23 +399,34 @@ export async function writeWeek(o: {
   progress: (s: string) => void;
   warnings: string[];
   label: string;
+  /** What code kept of each call, for its card in padSync (bridge/steps.ts). */
+  outcome?: StepOutcome;
 }): Promise<WeekWriting> {
   const composed = new Map<string, Composed>();
   const rest = new Map<string, PageUnit[]>();
   const alsoIn = new Map<string, NonNullable<PageUnit["alsoIn"]>>();
   const byId = new Map<string, PageUnit>();
   const todo: { c: Concept; ev: Evidence; key: string }[] = [];
+  const evs = new Map<string, Evidence>();
+  const why = new Map<string, string>();
+  const cachedIds = new Set<string>();
   for (const c of o.concepts) {
     const units = o.units(c.id);
     for (const u of units) byId.set(u.id, u);
-    if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) continue;
+    if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) {
+      why.set(c.id, "its sources have only problems, so there is nothing to explain from");
+      continue;
+    }
     const ev = evidenceFor(c, units, o.tree);
+    evs.set(c.id, ev);
     rest.set(c.id, ev.rest);
     for (const u of [...ev.ids.values(), ...ev.rest]) if (u.alsoIn?.length) alsoIn.set(u.id, u.alsoIn);
     const key = hash([COMPOSE_VERSION, ev.json]);
     const cached = await readCache<Composed>(join(o.cacheDir, "compose", `${key}.json`));
-    if (cached) composed.set(c.id, cached);
-    else todo.push({ c, ev, key });
+    if (cached) {
+      composed.set(c.id, cached);
+      cachedIds.add(c.id);
+    } else todo.push({ c, ev, key });
   }
   // The model's writing, a few concepts per call.
   const fresh: { c: Concept; key: string; composed: Composed }[] = [];
@@ -395,21 +439,37 @@ export async function writeWeek(o: {
     else batches.push([t]);
   }
   for (const [i, batch] of batches.entries()) {
-    o.progress(`${o.label}: writing ${batch.map((t) => t.c.id).join(", ")}${batches.length > 1 ? ` (${i + 1}/${batches.length})` : ""}`);
+    const ids = batch.map((t) => t.c.id).join(", ");
+    o.progress(`${o.label}: writing ${ids}${batches.length > 1 ? ` (${i + 1}/${batches.length})` : ""}`);
+    const label = `${o.label}: write ${ids}`;
     try {
       const raw = (await o.agent({
-        label: `write ${batch.map((t) => t.c.id).join(", ")}`,
+        label,
+        phase: "write",
         files: { "concepts.json": JSON.stringify(batch.map((t) => t.ev.json), null, 1) },
         outFile: "composed.json",
         prompt: (dir) => composePrompt(join(dir, "concepts.json")),
       })) as Record<string, unknown> | null;
+      const lines: string[] = [];
       for (const t of batch) {
-        const c = checkComposed(raw?.[t.c.id], t.c.id, t.ev, dropped);
-        if (c.body.some((b) => b.t === "show" || b.t === "compare")) fresh.push({ c: t.c, key: t.key, composed: c });
-        else o.warnings.push(`${t.c.id}: the written section showed no sources, so its sources are shown as they are`);
+        const own: string[] = [];
+        const c = checkComposed(raw?.[t.c.id], t.c.id, t.ev, own);
+        const uncited = [...new Set(own)];
+        dropped.push(...uncited);
+        c.report = { uncited: uncited.map((d) => d.replace(/^[^:]+: /, "")), rejected: [] };
+        if (c.body.some((b) => b.t === "show" || b.t === "compare")) {
+          fresh.push({ c: t.c, key: t.key, composed: c });
+          lines.push(`- **${t.c.id}** ${blockLine(c)}${uncited.length ? `; left out ${uncited.length} sentence${uncited.length === 1 ? "" : "s"} citing nothing` : ""}`);
+        } else {
+          why.set(t.c.id, "the writing showed none of its sources");
+          o.warnings.push(`${t.c.id}: the written section showed no sources, so its sources are shown as they are`);
+          lines.push(`- **${t.c.id}** not used: it showed none of its sources, so the sources are shown as they are`);
+        }
       }
+      o.outcome?.(label, ["Code checked every citation against the concept's sources:", ...lines, "", "Next: the check against the sources."].join("\n"));
     } catch (e) {
-      o.warnings.push(`${batch.map((t) => t.c.id).join(", ")}: not written (${(e as Error).message}); the sources are shown as they are`);
+      for (const t of batch) why.set(t.c.id, `the writing failed (${(e as Error).message})`);
+      o.warnings.push(`${ids}: not written (${(e as Error).message}); the sources are shown as they are`);
     }
   }
   if (dropped.length) o.warnings.push(`${dropped.length} written sentence${dropped.length === 1 ? "" : "s"} cited no source and were left out`);
@@ -426,7 +486,7 @@ export async function writeWeek(o: {
   const weekFresh = !week && weekInput.concepts.length > 0;
   if (weekFresh) {
     try {
-      const raw = (await o.agent({ label: "write the week's summary", files: { "week.json": JSON.stringify(weekInput, null, 1) }, outFile: "week.json", prompt: (dir) => weekPrompt(join(dir, "week.json")) })) as Record<string, unknown> | null;
+      const raw = (await o.agent({ label: `${o.label}: write the week's summary`, phase: "summary", files: { "week.json": JSON.stringify(weekInput, null, 1) }, outFile: "week.json", prompt: (dir) => weekPrompt(join(dir, "week.json")) })) as Record<string, unknown> | null;
       const ok = (id: string) => previews.has(id);
       const said = (v: unknown, max: number): Said | undefined => {
         const x = (v ?? {}) as Record<string, unknown>;
@@ -448,16 +508,37 @@ export async function writeWeek(o: {
     const claims = claimsOf(toCheck, weekFresh ? week : {}, byId, previews);
     if (claims.length) {
       o.progress(`${o.label}: checking ${claims.length} written claims against their sources`);
+      const label = `${o.label}: check ${claims.length} written claim${claims.length === 1 ? "" : "s"} against the sources`;
       try {
-        const raw = (await o.agent({ label: "check the written claims", files: { "claims.json": JSON.stringify(claims, null, 1) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
+        const raw = (await o.agent({ label, phase: "check", files: { "claims.json": JSON.stringify(claims, null, 1) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
         if (!raw || !Array.isArray(raw.reject)) throw new Error("no verdict");
-        const reject = new Set(raw.reject.flatMap((r) => (typeof (r as { key?: unknown })?.key === "string" ? [(r as { key: string }).key] : [])));
-        const n = applyVerdict(toCheck, weekFresh ? week : {}, reject);
+        const verdicts = new Map<string, string>();
+        for (const r of raw.reject) {
+          const x = (r ?? {}) as { key?: unknown; why?: unknown };
+          if (typeof x.key === "string" && claims.some((c) => c.key === x.key)) verdicts.set(x.key, typeof x.why === "string" && x.why.trim() ? x.why.trim().slice(0, 400) : "not supported by its sources");
+        }
+        // The reasons go with the writing they came from, before the claims are taken out.
+        const textOf = new Map(claims.map((c) => [c.key, c.text]));
+        for (const [key, why] of verdicts) {
+          const owner = key.split("/")[0];
+          const item = { text: (textOf.get(key) ?? "").slice(0, 500), why };
+          if (owner === "week") (week.report ??= { uncited: [], rejected: [] }).rejected.push(item);
+          else {
+            const c = toCheck.find((x) => x.concept === owner);
+            if (c) (c.report ??= { uncited: [], rejected: [] }).rejected.push(item);
+          }
+        }
+        const n = applyVerdict(toCheck, weekFresh ? week : {}, new Set(verdicts.keys()));
         if (n) o.warnings.push(`${o.label}: ${n} written claim${n === 1 ? "" : "s"} failed the check against the sources and ${n === 1 ? "was" : "were"} left out`);
+        o.outcome?.(label, verdicts.size
+          ? [`**Rejected** ${verdicts.size} of ${claims.length} claim${claims.length === 1 ? "" : "s"}; they are left out of the pages:`, ...[...verdicts].map(([key, why]) => `- **${key.split("/")[0]}** “${(textOf.get(key) ?? "").replace(/\s+/g, " ").slice(0, 160)}” — ${why}`)].join("\n")
+          : `**Passed** all ${claims.length} claim${claims.length === 1 ? "" : "s"}: each is supported by the sources it cites.`);
       } catch (e) {
         // Unchecked writing isn't shown or cached: the sources are shown as they are instead.
         o.warnings.push(`${o.label}: the written material couldn't be checked (${(e as Error).message}), so it is left out this time`);
-        return { composed, week: {}, rest, alsoIn };
+        o.outcome?.(label, `**Not used**: the check didn't finish (${(e as Error).message}), and writing that wasn't checked is never shown. The sources are shown as they are this time.`);
+        for (const f of fresh) why.set(f.c.id, "its writing couldn't be checked this time");
+        return { composed, concepts: conceptRows(o.concepts, composed, evs, why, cachedIds), week: {}, rest, alsoIn };
       }
     }
   }
@@ -466,5 +547,37 @@ export async function writeWeek(o: {
     await writeCache(join(o.cacheDir, "compose", `${f.key}.json`), f.composed);
   }
   if (weekFresh) await writeCache(join(o.cacheDir, "compose", `week-${weekKey}.json`), week);
-  return { composed, week, rest, alsoIn };
+  return { composed, concepts: conceptRows(o.concepts, composed, evs, why, cachedIds), week, rest, alsoIn };
+}
+
+/** "4 shown, 3 said, 1 compared, 1 pitfall, 1 worked example · 3 recall" */
+function blockLine(c: Composed) {
+  const n = (t: Block["t"]) => c.body.filter((b) => b.t === t).length;
+  const parts = ([["show", "shown"], ["say", "said"], ["compare", "compared"], ["pitfall", "pitfall"], ["example", "worked example"]] as const)
+    .filter(([t]) => n(t)).map(([t, l]) => `${n(t)} ${l}`);
+  return `${parts.join(", ") || "no blocks"} · ${c.recall.length} recall`;
+}
+
+function conceptRows(concepts: Concept[], composed: Map<string, Composed>, evs: Map<string, Evidence>, why: Map<string, string>, cachedIds: Set<string>): ConceptWriting[] {
+  return concepts.map((c) => {
+    const w = composed.get(c.id);
+    const ev = evs.get(c.id);
+    const ids = ev ? [...ev.ids.keys()] : [];
+    const blocks: Record<string, number> = {};
+    for (const b of w?.body ?? []) blocks[b.t] = (blocks[b.t] ?? 0) + 1;
+    return {
+      concept: c.id,
+      written: !!w,
+      ...(!w ? { reason: why.get(c.id) ?? "not written" } : {}),
+      sources: ids.filter((id) => id.startsWith("s")).length,
+      rest: ev?.rest.length ?? 0,
+      problems: ids.filter((id) => id.startsWith("p")).length,
+      folded: ev ? [...ev.ids.values(), ...ev.rest].reduce((n, u) => n + (u.alsoIn?.length ?? 0), 0) : 0,
+      blocks,
+      recall: w?.recall.length ?? 0,
+      uncited: w?.report?.uncited ?? [],
+      rejected: w?.report?.rejected ?? [],
+      cached: cachedIds.has(c.id),
+    };
+  });
 }

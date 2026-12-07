@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BUILTIN_PRICES, parsePriceList, type PricingResponse } from "../../../src/lib/chat-cost";
 import type { AccountUsage, CatalogAccount, CatalogResponse, Turn, UsageResponse } from "../../../src/lib/chat-types";
+import { MAX_STEP_OUTCOME, MAX_STEP_OUTPUT, MAX_STEP_THINKING, RUN_PHASES } from "../../../src/lib/run-steps";
 import type { SyncConfig } from "../../../src/lib/sync-policy";
 import { equal, makeToken, sign } from "../auth";
 import { AGENTS, BRIDGE_FEATURES, claimIdSchema, iso, jobUpdateSchema, parse, type ClaimedJob, type UpdateResult } from "./jobs";
@@ -99,7 +100,8 @@ export const usageSchema = z.object({
 
 /** A lead's sub-agent cards (bridge/harness.ts). */
 const subtaskSchema = z.object({
-  id: z.string().regex(/^t\d{1,3}$/),
+  // A chat turn's sub-agents are t1, t2…; a pipeline step's are prefixed with the step (a12t1).
+  id: z.string().regex(/^(a\d{1,4})?t\d{1,3}$/),
   title: text(80),
   agent: z.enum(AGENTS),
   account: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/),
@@ -115,6 +117,19 @@ const subtaskSchema = z.object({
   endedAt: z.number().int().nonnegative().optional(),
 });
 const subtasksSchema = z.object({ claimId: claimIdSchema.optional(), subtasks: z.array(subtaskSchema).max(12) });
+/**
+ * A course pipeline's AI steps (bridge/steps.ts, src/lib/run-steps.ts): one card per model call, with
+ * what it was given, its thinking and text as they stream, what it wrote and what code kept of it.
+ */
+const runStepSchema = subtaskSchema.extend({
+  id: z.string().regex(/^a\d{1,4}$/),
+  phase: z.enum(RUN_PHASES).optional(),
+  thinking: z.string().max(MAX_STEP_THINKING).optional(),
+  output: z.string().max(MAX_STEP_OUTPUT).optional(),
+  outcome: z.string().max(MAX_STEP_OUTCOME).optional(),
+  inputs: z.array(z.object({ name: z.string().min(1).max(120), chars: z.number().int().nonnegative() })).max(24).optional(),
+});
+const runStepsSchema = z.object({ claimId: claimIdSchema.optional(), steps: z.array(runStepSchema).max(12) });
 const followUpSchema = z.object({ claimId: claimIdSchema.optional(), results: z.string().min(1).max(1_000_000), subtasks: z.array(z.string().max(10)).max(12) });
 
 const claimSchema = z.object({
@@ -294,6 +309,16 @@ export const bridge: Area = {
         const parsed = subtasksSchema.safeParse(await ctx.req.json().catch(() => null));
         if (!parsed.success) return error(400, parsed.error.message);
         const r = await ctx.room<{ ok: boolean; cancel: string[] }>("jobs", "saveSubtasks", { id: ctx.params.id, deviceId: device(ctx).deviceId, claimId: parsed.data.claimId, subtasks: parsed.data.subtasks });
+        return r.ok ? json({ ok: true, cancel: r.cancel }) : error(409, "the job isn't claimed by this device");
+      },
+    },
+    {
+      // A course pipeline's AI steps, as they stream (bridge/steps.ts).
+      method: "POST", path: "/api/bridge/jobs/:id/steps", auth: "device",
+      async handler(ctx) {
+        const parsed = runStepsSchema.safeParse(await ctx.req.json().catch(() => null));
+        if (!parsed.success) return error(400, parsed.error.message);
+        const r = await ctx.room<{ ok: boolean; cancel: string[] }>("jobs", "saveSubtasks", { id: ctx.params.id, deviceId: device(ctx).deviceId, claimId: parsed.data.claimId, subtasks: parsed.data.steps });
         return r.ok ? json({ ok: true, cancel: r.cancel }) : error(409, "the job isn't claimed by this device");
       },
     },
