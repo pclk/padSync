@@ -7,7 +7,7 @@
 // only scaffolding left counts as empty (src/lib/sources.ts). Erasable TypeScript only (see lib.ts).
 
 import type { PracticeItem } from "./practice.ts";
-import type { Block, Composed, Said, WeekComposed } from "./compose.ts";
+import type { Block, Composed, ForYou, Said, WeekComposed } from "./compose.ts";
 import type { SourceClass } from "./sources.ts";
 import { ROLE_LABELS, type ConceptReport, type WeekReport } from "./report.ts";
 
@@ -101,6 +101,8 @@ export interface PageContext {
   priority?: Map<string, { rank: number; level: "high" | "medium" | "low" }>;
   /** What the run made of this week and took out (bridge/report.ts): "How this page was made", "Not in your sources". */
   report?: WeekReport;
+  /** Each studied concept's For-you block (bridge/compose.ts writeForYou, plan 2.3). */
+  forYou?: Map<string, ForYou>;
 }
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -406,6 +408,7 @@ ${practiceBlock(c, ctx)}
 ${alsoNeeds(units, c.id, ctx.tree)}
 ${missingLine(ctx.report?.concepts.find((r) => r.concept === c.id))}
 ${madeBlock(ctx.report?.concepts.find((r) => r.concept === c.id))}
+${forYouBlock(ctx.forYou?.get(c.id), ctx)}
 </section>`;
   });
   if (ctx.concepts.length && ctx.review !== false) sections.push(reviewSection(ctx));
@@ -474,6 +477,26 @@ export function weekMadeBlock(r: WeekReport | undefined) {
  * never moves ink. Elsewhere the hint stays.
  */
 export const questionSlot = (concept: string, hint: string) => `<div class="your-questions-slot" style="display:flow-root" data-study-questions="${esc(concept)}" data-frame><p class="slot" data-frame>${esc(hint)}</p></div>`;
+
+const BASIS: Record<ForYou["basis"][number]["kind"], string> = { gap: "You couldn't yet explain", misconception: "You thought", question: "You asked" };
+const day = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+/**
+ * The student's own block (plan 2.3), last in the section so it never moves what's above it: what
+ * their dialogues left open, the sources to look at again, a pitfall for a misconception and
+ * questions to check, all checked against the sources like the rest. `data-personal` marks it, so a
+ * refresh that changes only this block applies without a preview.
+ */
+export function forYouBlock(f: ForYou | undefined, ctx: PageContext) {
+  if (!f || (!f.body.length && !f.recall.length)) return "";
+  const latest = Math.max(...f.basis.map((b) => b.at).filter((x) => x > 0), 0);
+  return `<aside class="for-you" data-personal data-frame>
+<p class="label">For you${latest ? ` · from your dialogues, last on ${day(latest)}` : ""}</p>
+<ul class="basis">${f.basis.slice(0, 4).map((b) => `<li><b>${BASIS[b.kind]}:</b> ${inline(b.text)}</li>`).join("")}</ul>
+${f.body.map((b) => block(b, ctx)).join("\n")}
+${f.recall.length ? `<div class="recall-group">${f.recall.map((r) => `<div class="recall"><p class="q">${inline(r.q)}</p><details><summary>Answer</summary>${written(r, ctx.byId, "ai")}</details></div>`).join("\n")}</div>` : ""}
+</aside>`;
+}
 
 const VIA: Record<PracticeItem["via"], string> = { concept: "uses this", related: "linked concept", earlier: "builds on" };
 
@@ -654,6 +677,9 @@ details.made ul { margin: 4px 0; padding-left: 18px; }
 details.your-questions > summary { font: 500 13px ui-sans-serif, system-ui, sans-serif; color: var(--accent); }
 details.your-questions ul { margin: 6px 0 0; padding-left: 18px; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; }
 details.your-questions li.answered { color: var(--muted); }
+.for-you { margin-top: 20px; padding: 12px 14px; border-radius: 10px; border: 1px solid #c9dafc; background: #f4f8ff; }
+.for-you .label { margin: 0 0 6px; font: 600 12px ui-sans-serif, system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.for-you .basis { margin: 0 0 10px; padding-left: 18px; font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; color: var(--muted); }
 .gap { margin-top: 16px; padding: 8px 10px; border-radius: 8px; background: var(--warm); font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; color: var(--ink); }
 figure.fig { margin: 0 0 12px; }
 figure.fig img { display: block; max-width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }

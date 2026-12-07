@@ -8,7 +8,7 @@ import { Dialog } from "../Dialog";
 // the cards resting on what changed, and why files a partial scan couldn't see were kept. Cancel
 // writes nothing; Apply writes exactly what's shown (or shows the new plan if the course moved on).
 
-const ACTION: Record<string, string> = { add: "new", update: "updated", unchanged: "unchanged", orphan: "to the orphan tray", delete: "removed (nothing on it)" };
+const ACTION: Record<string, string> = { add: "new", update: "updated", personal: "For you updated", unchanged: "unchanged", orphan: "to the orphan tray", delete: "removed (nothing on it)" };
 
 export function RefreshPreview({ courseId, pending, onClose, onApplied }: { courseId: string; pending: { jobId: string; result: PipelineResult }; onClose(): void; onApplied(): void }) {
   const [plan, setPlan] = useState<CourseRefreshPlan | null>(null);

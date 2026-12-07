@@ -1,5 +1,6 @@
 import { db } from "./db";
 import { taskModel } from "./task-models";
+import type { StudyOpen } from "./for-you";
 import { parseHtmlPage } from "./html-page";
 import { courseNotebooks, courseSources } from "./sources";
 import { createNotebook, logEvent, newEntity, putEntities } from "./store";
@@ -55,7 +56,7 @@ export interface PipelineJob {
 }
 
 /** The pipeline.json a job carries: the course's tree and every live source. */
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen> } = {}) {
   const c = course.data.course!;
   return {
     version: 1 as const,
@@ -226,13 +227,25 @@ export interface PageChange {
   created: boolean;
   added: number;
   updated: number;
+  /** Sections where only the For-you block changed (plan 2.3): applied without a preview. */
+  personal?: number;
   orphaned: number;
   removed: number;
 }
 
 /** What one page's sections become (FT-022's preview): added, updated (the pad and its ink stay),
  *  to the orphan tray (it has ink or notes), or removed (nothing on it). */
-export interface SectionPlan { concept: string; title: string; sectionId?: string; action: "add" | "update" | "unchanged" | "orphan" | "delete"; ink: number }
+export interface SectionPlan { concept: string; title: string; sectionId?: string; action: "add" | "update" | "personal" | "unchanged" | "orphan" | "delete"; ink: number }
+
+/** A section's page without its For-you block (bridge/pages.ts forYouBlock, `data-personal`). */
+export const withoutPersonal = (body: string | undefined) => (body ?? "").replace(/<aside\b[^>]*\bdata-personal\b[^>]*>[\s\S]*?<\/aside>/g, "");
+
+/** Two versions of a section's data differ only in the For-you block: nothing printed above it moves. */
+export function onlyPersonal(a: SectionData, b: SectionData) {
+  if (!a.html || !b.html || a.html.body === b.html.body) return false;
+  const strip = (d: SectionData) => JSON.stringify({ ...d, order: 0, html: { ...d.html, body: withoutPersonal(d.html!.body) } });
+  return strip(a) === strip(b);
+}
 
 /** One page's planned change: the rows it writes (or the notebook it makes), computed without writing. */
 export interface PagePlan {
@@ -303,8 +316,10 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     // The pad stays yours: only the page side, its title, sources and solution are the page's.
     const data: SectionData = { ...keep, title: f.title, html: { ...f.html!, ...(old.data.html?.width && !f.html!.width ? { width: old.data.html.width } : {}) }, sources: f.sources, solution: f.solution };
     const changed = JSON.stringify({ ...old.data, order: 0 }) !== JSON.stringify({ ...data, order: 0 });
-    if (changed) change.updated++;
-    sections.push({ concept, title: f.title ?? concept, sectionId: old.id, action: changed ? "update" : "unchanged", ink: await inkCount(old.id) });
+    const personal = changed && onlyPersonal(old.data, data);
+    if (personal) change.personal = (change.personal ?? 0) + 1;
+    else if (changed) change.updated++;
+    sections.push({ concept, title: f.title ?? concept, sectionId: old.id, action: personal ? "personal" : changed ? "update" : "unchanged", ink: await inkCount(old.id) });
     order.push({ ...old, data });
     order.push(...(followers.get(old.id) ?? []));
   }
@@ -372,7 +387,7 @@ export function applySummary(a: ApplySummary, r: PipelineResult) {
     a.failed && `${a.failed} failed`,
     r.skipped.length && `${r.skipped.length} skipped`,
   ].filter(Boolean).join(", ");
-  const pages = a.pages.map((p) => `${p.title.replace(/^.*? · /, "")}: ${p.created ? "new" : [p.added && `${p.added} new`, p.updated && `${p.updated} updated`, p.orphaned && `${p.orphaned} to the orphan tray`, p.removed && `${p.removed} removed`].filter(Boolean).join(", ") || "unchanged"}`);
+  const pages = a.pages.map((p) => `${p.title.replace(/^.*? · /, "")}: ${p.created ? "new" : [p.added && `${p.added} new`, p.updated && `${p.updated} updated`, p.personal && `For you on ${p.personal}`, p.orphaned && `${p.orphaned} to the orphan tray`, p.removed && `${p.removed} removed`].filter(Boolean).join(", ") || "unchanged"}`);
   const cal = r.calendar && ("created" in r.calendar ? (r.calendar.created + r.calendar.updated + r.calendar.deleted ? `calendar: ${r.calendar.created} added, ${r.calendar.updated} moved, ${r.calendar.deleted} removed` : "") : "error" in r.calendar ? `calendar failed: ${r.calendar.error}` : "");
   return [parts, ...pages, cal].filter(Boolean).join(" · ") || "Nothing changed.";
 }

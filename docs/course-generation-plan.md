@@ -355,7 +355,15 @@ appears on both devices (`scripts/two-device/for-you.mjs`, with a stub agent). P
   to the fraction of a pixel — the first run caught a 3.6 px shift from collapsing margins, fixed
   with `display: flow-root`). Pending: the native app passing study rows to `padsyncRender`
   (Swift, `BlockRenderer`), left while another session reworks `ios/`.
-- [ ] 2.3 *For you* block (pass, cache, refresh, two-device check)
+- [x] 2.3 *For you* block. `writeForYou`, `openItems` (`bridge/compose.ts`), `forYouBlock`
+  (`bridge/pages.ts`), `onlyPersonal` and the `personal` plan action (`src/lib/pipeline.ts`),
+  `src/lib/for-you.ts` (what's sent; `staleWeeks`; `maybeRefreshForYou`, called when a study record
+  is applied). Tests: `tests/bridge-pipeline.test.ts` (block written, checked — a wrong sentence
+  rejected and absent — and last in its section; cached apart, so a changed gap rewrites only the
+  block and the page outside it is byte-identical); `tests/pipeline.test.ts` (a For-you-only change
+  applies without a preview; any other change still waits; what's sent; stale weeks). Pending: a
+  live run with a real model, and the two-device check (it needs the harness to play the bridge for
+  a study-record job and then a pages job).
 
 ---
 

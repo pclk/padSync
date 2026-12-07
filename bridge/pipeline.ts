@@ -17,7 +17,7 @@
 // read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
 
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
-import { cachedComposed, writeWeek, type WeekWriting } from "./compose.ts";
+import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { joinAnswers, pairSources } from "./pairs.ts";
 import { selectBookPages } from "./book-outline.ts";
 import { needsPageImage, transcribeBatch } from "./math-pages.ts";
@@ -89,6 +89,8 @@ export interface PipelineRequest {
   commentary?: boolean;
   /** Concepts highest priority first, as padSync works it out (src/lib/priority.ts): the Overview's order. */
   priority?: { id: string; level: "high" | "medium" | "low" }[];
+  /** What's open in each studied concept's record (src/lib/study.ts), for its For-you block (plan 2.3). */
+  study?: Record<string, StudyOpen>;
 }
 
 // ── What goes back ───────────────────────────────────────────────────────────────────────────
@@ -1427,6 +1429,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         result.warnings.push(`${label}: showing the sources as they are (${(e as Error).message})`);
       }
     }
+    // The student's own block, from what their dialogues left open (plan 2.3): its own pass, cache and check.
+    let forYou: Map<string, ForYou> | undefined;
+    if (req.commentary !== false && req.study && Object.keys(req.study).length) {
+      forYou = await writeForYou({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, label, warnings: result.warnings, outcome: deps.outcome, progress: deps.progress })
+        .catch((e: Error) => (aborted(), result.warnings.push(`${label}: no For you (${e.message})`), undefined));
+    }
     for (const [id, also] of writing?.alsoIn ?? []) {
       const u = unitById.get(id);
       if (u) u.alsoIn = also;
@@ -1482,7 +1490,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     };
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
-    const ctx = { course: req.course, week, writing, extras, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
+    const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
     // Pictures make pages big: a week that doesn't fit drops the Reference's pictures, then the Overview's.
     const render = (refPictures: boolean, overviewPictures: boolean): PageOut[] => {
       const ref = renderReference({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures });

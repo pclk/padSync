@@ -252,6 +252,24 @@ On the Reference, each concept's section ends with:
 
 The Overview's *at a glance* section has the same fold for the week's summary.
 
+### For you
+
+A concept you have studied gets a **For you** block at the very end of its Reference section, from
+what your dialogues left open in its study record: gaps, misconceptions and questions. Every page
+job carries them (`study` in `pipeline.json`, `src/lib/for-you.ts`), and the Mac writes the block in
+its own pass (`writeForYou`, `bridge/compose.ts`): at most two sources to look at again (each with
+which open item it answers), a pitfall for a misconception, and one or two recall questions. Each
+sentence passes the same check against its sources as the rest of the writing; a block that can't
+be checked isn't shown.
+
+It is cached by the concept's evidence **and** its open items, apart from the shared writing, so
+the explanation above it never changes because a gap did (principle 3): a new gap rewrites only the
+block. It is the section's last element, marked `data-personal`, and a refresh whose only change is
+that block applies without a preview (`onlyPersonal`, `src/lib/pipeline.ts`). When a dialogue's
+record changes what's open, padSync renders the affected weeks again (`maybeRefreshForYou`), at most
+every six hours per course and only while none of the course's jobs is in flight. When every gap of
+a concept is closed, its block goes on the next render; the record keeps everything.
+
 ## Step 4: back in padSync
 
 The device that asked applies the result:

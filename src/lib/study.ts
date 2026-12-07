@@ -259,7 +259,11 @@ async function collect(now: number) {
       const job = ((await res.json()) as { job: { status: string; resultFiles?: { path: string; text?: string }[] } }).job;
       if (job.status === "done") {
         const text = job.resultFiles?.find((f) => /(^|\/)study\.json$/.test(f.path))?.text;
-        if (text) await applyUpdate(j.courseId, j.concept, j.phase, parseUpdate(text), j.turns, now);
+        if (text) {
+          await applyUpdate(j.courseId, j.concept, j.phase, parseUpdate(text), j.turns, now);
+          // What's open may have changed: the For-you blocks follow, rate-limited (src/lib/for-you.ts).
+          void import("./for-you").then((m) => m.maybeRefreshForYou(j.courseId)).catch(() => {});
+        }
       } else if (!["error", "cancelled"].includes(job.status) && now - j.at < 6 * 3_600_000) left.push(j);
     } catch {
       if (now - j.at < 6 * 3_600_000) left.push(j);

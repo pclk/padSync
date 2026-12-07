@@ -5,6 +5,7 @@ import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestS
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
 import { priorities } from "./priority";
+import { studyOpen } from "./for-you";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
 import { keepAwake, notifyMac } from "./mac-app";
@@ -137,6 +138,8 @@ export function useCourseValue<T>(key: string, initial: T): [T, (v: T) => void] 
 const progress = new Map<string, CourseJobProgress>();
 let jobsSnapshot: CourseJob[] | null = null;
 const jobs = (): CourseJob[] => (jobsSnapshot ??= read<CourseJob[]>(JOBS_KEY, []));
+/** A course's jobs in flight (queued or running), from this device. */
+export const activeCourseJobs = (courseId: string) => jobs().filter((j) => j.courseId === courseId);
 /** The list as stored now, which another tab may have changed since this one last read it. */
 const freshJobs = () => {
   cache.delete(JOBS_KEY);
@@ -194,6 +197,8 @@ async function coursePriority(folder: FolderEntity) {
 export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}) {
   // The pages come out in priority order (the Overview reads most important first).
   if (step !== "concepts" && !extra.priority) extra = { ...extra, priority: await coursePriority(folder).catch(() => undefined) };
+  // What each studied concept has open, for its For-you block (src/lib/for-you.ts).
+  if (step !== "concepts" && !extra.study) extra = { ...extra, study: studyOpen(await courseStudy(folder.id).catch(() => [])) };
   const id = await requestPipeline(folder, step, extra);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   let count: number | undefined;

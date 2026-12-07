@@ -204,6 +204,22 @@ describe("runPipeline", () => {
       }
       return out;
     }
+    if (outFile === "for-you.json") {
+      const given = JSON.parse(files["for-you.json"] as string) as { concept: string; sources: { id: string; text: string }[] }[];
+      const out: Record<string, unknown> = {};
+      for (const c of given) {
+        const id = (words: string) => c.sources.find((x) => x.text.includes(words))?.id ?? "s99";
+        if (c.concept === "C5.1") out[c.concept] = {
+          body: [
+            { t: "show", id: id("if and only if"), why: "answers: why all three are needed" },
+            { t: "say", text: "Symmetry alone makes an equivalence relation.", cite: [id("if and only if")] },
+            { t: "pitfall", text: "It's easy to think one property is enough, but all three are needed.", cite: [id("if and only if")] },
+          ],
+          recall: [{ q: "Which three properties?", a: "Reflexive, symmetric and transitive.", cite: [id("if and only if")] }],
+        };
+      }
+      return out;
+    }
     if (outFile === "week.json") return { summary: { text: "This week is about relations that behave like equality, and the classes they make.", cite: ["C5.1", "C5.2"] }, oneIdea: { text: "Equivalence relations and partitions are two views of one thing.", cite: ["C5.1", "C5.2", "C9"] } };
     if (outFile === "verdict.json") return { reject: [{ key: "C5.1/body/1", why: "Not every relation is." }] };
     if (outFile === "concepts.json") return { concepts: [...TREE, { id: "C5.3", label: "Equivalence classes", parent: "C5" }], weeks: [{ n: 5, label: "Relations" }] };
@@ -395,6 +411,42 @@ describe("runPipeline", () => {
     expect(ref).toMatch(/<p class="gap" data-frame data-missing="intuition example practice"><b>Not in your sources:<\/b> an intuition, a worked example, a problem to practise\./);
     expect(ref).toContain('<span class="cid">C5.1</span> Equivalence relations has one');
     expect(r.report!.sources.find((s) => s.id === "src-notes")).toMatchObject({ units: 2, fresh: true, droppedCount: 0 });
+  });
+
+  // The student's own block (plan 2.3).
+  it("writes a checked For-you block from what a concept's record has open, last in its section", async () => {
+    const study = { "C5.1": { gaps: [{ text: "Thinks symmetry alone is enough", misconception: true, at: Date.UTC(2026, 11, 3) }], questions: [] } };
+    const r = await runPipeline(request({ study }), { root, agent, extract, progress: () => {} });
+    expect(calls.filter((c) => c.includes("For you") || c.includes("For-you"))).toEqual(["Week 5: write For you for C5.1", "Week 5: check 3 For-you claims against the sources"]);
+    const ref = r.pages.find((p) => p.kind === "reference")!.html;
+    const c51 = ref.slice(ref.indexOf('data-concept="C5.1"'), ref.indexOf('data-concept="C5.2"'));
+    const aside = c51.slice(c51.indexOf("<aside"));
+    expect(aside).toMatch(/^<aside class="for-you" data-personal data-frame>\n<p class="label">For you · from your dialogues, last on 3 Dec<\/p>/);
+    expect(aside).toContain("<b>You thought:</b> Thinks symmetry alone is enough");
+    expect(aside).toContain("all three are needed");
+    // The check rejected the wrong sentence; it isn't on the page.
+    expect(ref).not.toContain("Symmetry alone makes an equivalence relation");
+    // It is the section's last element: nothing below it moves when it changes.
+    expect(c51).toMatch(/<\/aside>\n<\/section>\n<section $/);
+    // Another concept with nothing open has none.
+    expect(ref.slice(ref.indexOf('data-concept="C5.2"'))).not.toContain("for-you");
+  });
+
+  it("keeps For you apart from the shared writing: a changed gap rewrites only the block", async () => {
+    const at = Date.UTC(2026, 11, 3);
+    const first = await runPipeline(request({ study: { "C5.1": { gaps: [{ text: "Thinks symmetry alone is enough", at }], questions: [] } } }), { root, agent, extract, progress: () => {} });
+    calls = [];
+    const pages = (study: PipelineRequest["study"]) => runPipeline(request({ step: "pages", weeksToRender: [5], study, sources: sources("processed").map((x) => ({ ...x, processed: x.fingerprint })) }), { root, agent, extract, progress: () => {} });
+    // The same open items: nothing written at all.
+    await pages({ "C5.1": { gaps: [{ text: "Thinks symmetry alone is enough", at }], questions: [] } });
+    expect(calls).toEqual([]);
+    // A new gap: only the For-you pass and its check run, and only the block differs.
+    const again = await pages({ "C5.1": { gaps: [{ text: "Thinks symmetry alone is enough", at }, { text: "Unsure why reflexive matters", at: at + 1 }], questions: [] } });
+    expect(calls).toEqual(["Week 5: write For you for C5.1", "Week 5: check 3 For-you claims against the sources"]);
+    const { withoutPersonal } = await import("../src/lib/pipeline");
+    const a = first.pages.find((p) => p.kind === "reference")!.html, b = again.pages.find((p) => p.kind === "reference")!.html;
+    expect(b).not.toBe(a);
+    expect(withoutPersonal(b)).toBe(withoutPersonal(a));
   });
 
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.

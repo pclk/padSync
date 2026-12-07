@@ -581,3 +581,159 @@ function conceptRows(concepts: Concept[], composed: Map<string, Composed>, evs: 
     };
   });
 }
+
+// ── For you: the student's open gaps, answered from the sources (docs/course-generation-plan.md 2.3) ──
+
+/** Bumped when the For-you prompt or shape changes. */
+export const FOR_YOU_VERSION = 1;
+
+/** What's open in a concept's study record (src/lib/study.ts), as padSync sends it. */
+export interface StudyOpen {
+  gaps: { text: string; misconception?: boolean; at: number }[];
+  questions: { text: string; at: number }[];
+}
+
+/** A concept's For-you block: what it answers, the sources to look at again, a pitfall, recall. */
+export interface ForYou {
+  concept: string;
+  /** The open items it addresses, newest first. */
+  basis: { kind: "gap" | "misconception" | "question"; text: string; at: number }[];
+  body: Block[];
+  recall: (Said & { q: string })[];
+  report?: WriteReport;
+}
+
+const MAX_OPEN = 8;
+
+/** The open items worth a block, in a fixed order (so the cache key doesn't move with the order they came in). */
+export function openItems(s: StudyOpen | undefined): ForYou["basis"] {
+  if (!s) return [];
+  const gaps = (Array.isArray(s.gaps) ? s.gaps : []).filter((g) => typeof g?.text === "string" && g.text.trim()).slice(0, MAX_OPEN)
+    .map((g) => ({ kind: g.misconception ? ("misconception" as const) : ("gap" as const), text: g.text.trim().slice(0, 300), at: Number(g.at) || 0 }));
+  const qs = (Array.isArray(s.questions) ? s.questions : []).filter((q) => typeof q?.text === "string" && q.text.trim()).slice(0, MAX_OPEN)
+    .map((q) => ({ kind: "question" as const, text: q.text.trim().slice(0, 300), at: Number(q.at) || 0 }));
+  return [...gaps, ...qs].sort((a, b) => b.at - a.at || a.text.localeCompare(b.text));
+}
+
+export function forYouPrompt(file: string) {
+  return [
+    "You are helping one university student with a concept they have studied in padSync. Their dialogues left things open: what they couldn't explain (gaps), what they got wrong (misconceptions), and questions they asked.",
+    `\`${file}\` has, per concept, its sources (\`s1\`, \`s2\`, …: passages quoted from the course's files) and \`open\`: those open items.`,
+    "",
+    "For each concept, write a short block that helps with exactly those items, from the sources only:",
+    '- `{"t":"show","id":"s3","why":"…"}`: at most two sources to look at again; `why` (at most 14 words) says which open item it answers and what to notice.',
+    '- `{"t":"pitfall","text":"…","cite":["s4"]}`: for a misconception, the mistake and the correct idea as the sources state it. Address it to the student plainly ("It\'s easy to think … but …").',
+    '- `{"t":"say","text":"…","cite":["s2"]}`: at most two short sentences joining the sources to the open items.',
+    "- `recall`: one or two questions that would show the item is now understood, each with its `a` and `cite`.",
+    "",
+    "Rules:",
+    "- Everything must be supported by the sources you cite. If the sources don't answer an item, leave that item out rather than guess.",
+    "- Don't repeat the student's words back as if they were right; don't mention padSync or dialogues.",
+    "- Maths in LaTeX inside \\( … \\) or \\[ … \\]. Plain, direct sentences.",
+    "",
+    'Write `out/for-you.json`: `{ "C5.1": { "body": [ … ], "recall": [ {"q":"…","a":"…","cite":["s2"]} ] }, … }`, only for concepts you can help from the sources.',
+  ].join("\n");
+}
+
+/**
+ * Writes (or reads from the cache) each concept's For-you block, then checks every sentence against
+ * its sources like the rest of the writing. Cached by the concept's evidence and its open items, so
+ * the shared explanation never changes when a gap does (principle 3), and a block whose items are
+ * unchanged costs nothing.
+ */
+export async function writeForYou(o: {
+  concepts: Concept[];
+  tree: Map<string, Concept>;
+  units: (id: string) => PageUnit[];
+  study: Record<string, StudyOpen> | undefined;
+  agent: AgentTask;
+  cacheDir: string;
+  label: string;
+  warnings: string[];
+  outcome?: StepOutcome;
+  progress?: (s: string) => void;
+}): Promise<Map<string, ForYou>> {
+  const out = new Map<string, ForYou>();
+  const todo: { c: Concept; ev: Evidence; key: string; basis: ForYou["basis"] }[] = [];
+  const byId = new Map<string, PageUnit>();
+  for (const c of o.concepts) {
+    const basis = openItems(o.study?.[c.id]);
+    if (!basis.length) continue;
+    const units = o.units(c.id);
+    for (const u of units) byId.set(u.id, u);
+    if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) continue;
+    const ev = evidenceFor(c, units, o.tree);
+    const key = hash([FOR_YOU_VERSION, ev.json, basis.map((b) => [b.kind, b.text])]);
+    const cached = await readCache<ForYou>(join(o.cacheDir, "for-you", `${key}.json`));
+    if (cached) out.set(c.id, { ...cached, basis });
+    else todo.push({ c, ev, key, basis });
+  }
+  if (!todo.length) return out;
+  const ids = todo.map((t) => t.c.id).join(", ");
+  const label = `${o.label}: write For you for ${ids}`;
+  o.progress?.(`${o.label}: writing For you (${ids})`);
+  const fresh: { t: (typeof todo)[number]; f: ForYou }[] = [];
+  try {
+    const raw = (await o.agent({
+      label,
+      phase: "personal",
+      files: { "for-you.json": JSON.stringify(todo.map((t) => ({ ...(t.ev.json as object), open: t.basis.map((b) => ({ kind: b.kind, text: b.text })) })), null, 1) },
+      outFile: "for-you.json",
+      prompt: (dir) => forYouPrompt(join(dir, "for-you.json")),
+    })) as Record<string, unknown> | null;
+    const lines: string[] = [];
+    for (const t of todo) {
+      const own: string[] = [];
+      const c = checkComposed(raw?.[t.c.id], t.c.id, t.ev, own);
+      let shown = 0;
+      const body = c.body.filter((b) => (b.t === "show" ? ++shown <= 2 : b.t === "say" || b.t === "pitfall"));
+      const recall = c.recall.slice(0, 2);
+      if (!body.length && !recall.length) {
+        lines.push(`- **${t.c.id}** nothing written: the sources don't answer its open items`);
+        continue;
+      }
+      fresh.push({ t, f: { concept: t.c.id, basis: t.basis, body, recall, report: { uncited: [...new Set(own)].map((d) => d.replace(/^[^:]+: /, "")), rejected: [] } } });
+      lines.push(`- **${t.c.id}** ${body.length} block${body.length === 1 ? "" : "s"}, ${recall.length} recall, for ${t.basis.length} open item${t.basis.length === 1 ? "" : "s"}`);
+    }
+    o.outcome?.(label, ["Code checked every citation against the concept's sources:", ...lines].join("\n"));
+  } catch (e) {
+    o.warnings.push(`${o.label}: no For you this time (${(e as Error).message})`);
+    return out;
+  }
+  if (!fresh.length) return out;
+  // The same check as the shared writing: every sentence against what it cites.
+  const asComposed = fresh.map(({ f }) => ({ concept: f.concept, body: f.body, recall: f.recall, problems: [] }) as Composed);
+  const claims = claimsOf(asComposed, {}, byId, new Map());
+  const checkLabel = `${o.label}: check ${claims.length} For-you claim${claims.length === 1 ? "" : "s"} against the sources`;
+  try {
+    if (claims.length) {
+      const raw = (await o.agent({ label: checkLabel, phase: "check", files: { "claims.json": JSON.stringify(claims, null, 1) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
+      if (!raw || !Array.isArray(raw.reject)) throw new Error("no verdict");
+      const verdicts = new Map<string, string>();
+      for (const r of raw.reject) {
+        const x = (r ?? {}) as { key?: unknown; why?: unknown };
+        if (typeof x.key === "string" && claims.some((c) => c.key === x.key)) verdicts.set(x.key, typeof x.why === "string" && x.why.trim() ? x.why.trim().slice(0, 400) : "not supported by its sources");
+      }
+      const textOf = new Map(claims.map((c) => [c.key, c.text]));
+      for (const [key, why] of verdicts) fresh.find((x) => x.f.concept === key.split("/")[0])?.f.report?.rejected.push({ text: (textOf.get(key) ?? "").slice(0, 500), why });
+      applyVerdict(asComposed, {}, new Set(verdicts.keys()));
+      for (const [i, x] of fresh.entries()) {
+        x.f.body = asComposed[i].body;
+        x.f.recall = asComposed[i].recall;
+      }
+      o.outcome?.(checkLabel, verdicts.size
+        ? [`**Rejected** ${verdicts.size} of ${claims.length}; left out:`, ...[...verdicts].map(([key, why]) => `- **${key.split("/")[0]}** “${(textOf.get(key) ?? "").replace(/\s+/g, " ").slice(0, 160)}” — ${why}`)].join("\n")
+        : `**Passed** all ${claims.length}.`);
+    }
+  } catch (e) {
+    o.warnings.push(`${o.label}: For you couldn't be checked (${(e as Error).message}), so it is left out this time`);
+    o.outcome?.(checkLabel, `**Not used**: the check didn't finish (${(e as Error).message}); unchecked writing is never shown.`);
+    return out;
+  }
+  for (const { t, f } of fresh) {
+    if (!f.body.length && !f.recall.length) continue;
+    out.set(f.concept, f);
+    await writeCache(join(o.cacheDir, "for-you", `${t.key}.json`), f);
+  }
+  return out;
+}

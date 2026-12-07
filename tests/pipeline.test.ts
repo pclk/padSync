@@ -178,6 +178,40 @@ describe("what the check took out of a source (plan 1.3)", () => {
   });
 });
 
+describe("For you (plan 2.3)", () => {
+  const withForYou = (text: string) => {
+    const p = page(["C5.1"], [unit("C5.1", "Def.")]);
+    return { ...p, html: p.html.replace("</section>", `<aside class="for-you" data-personal data-frame><p>${text}</p></aside>\n</section>`) };
+  };
+
+  it("applies a page whose only change is its For-you block without a preview, as a personal update", async () => {
+    const { planCourseRefresh } = await import("@/lib/course-refresh");
+    await applyResult(course, "j1", result({ pages: [withForYou("first")] }));
+    const plan = await planCourseRefresh(course, "j2", result({ pages: [withForYou("second")] }));
+    expect(plan.pages[0].sections.map((x) => x.action)).toEqual(["personal"]);
+    expect(plan.pages[0].change).toMatchObject({ updated: 0, personal: 1 });
+    expect(plan.touchesExisting).toBe(false);
+    // Any other change still waits for the preview.
+    const other = withForYou("second");
+    const changed = await planCourseRefresh(course, "j3", result({ pages: [{ ...other, html: other.html.replace("Def.", "Definition.") }] }));
+    expect(changed.pages[0].sections.map((x) => x.action)).toEqual(["update"]);
+  });
+
+  it("sends what's open per studied concept, and finds the rendered weeks whose block is out of date", async () => {
+    const { studyOpen, staleWeeks } = await import("@/lib/for-you");
+    const row = (concept: string, gaps: { text: string; closedAt?: number; misconception?: boolean }[], questions: { text: string; closedAt?: number }[] = []) =>
+      ({ id: `study-x-${concept}`, kind: "study", deleted: 0, data: { concept, gaps: gaps.map((g, i) => ({ id: `g${i}`, at: i, ...g })), questions: questions.map((q, i) => ({ id: `q${i}`, at: i, phase: "survey", ...q })), conversations: [], recorded: [], updatedAt: 0 } }) as never;
+    const open = studyOpen([row("C5.1", [{ text: "a" }, { text: "b", closedAt: 1 }, { text: "c", misconception: true }]), row("C5.2", [{ text: "done", closedAt: 1 }])]);
+    expect(open).toEqual({ "C5.1": { gaps: [{ text: "a", at: 0 }, { text: "c", misconception: true, at: 2 }], questions: [] } });
+    const folder = { data: { course: { concepts: [{ id: "C5", label: "R", week: 5 }, { id: "C5.1", label: "E", parent: "C5" }, { id: "C6.1", label: "F", week: 6 }] } } } as never;
+    // C5.1 takes its parent's week; week 6 has no rendered pages.
+    expect(staleWeeks(folder, open, { at: 0, concepts: {} }, new Set([5]))).toEqual([5]);
+    expect(staleWeeks(folder, open, { at: 0, concepts: { "C5.1": JSON.stringify([[["a", false], ["c", true]], []]) } }, new Set([5]))).toEqual([]);
+    // A concept whose gaps all closed goes stale too (its block should go).
+    expect(staleWeeks(folder, {}, { at: 0, concepts: { "C6.1": "x" } }, new Set([5, 6]))).toEqual([6]);
+  });
+});
+
 describe("links between concepts", () => {
   it("suggests what the dialogues keep connecting, not tree neighbours or dismissed ones, and adds approved links", async () => {
     const rows = [
