@@ -80,9 +80,13 @@ describe("starting up", () => {
     const put = (key: string, value: unknown) => api.call("PUT", "/api/prefs", { key, value });
     expect((await put("device.ipad", { "padsync.rail": { v: "{}", at: 1 } })).status).toBe(200);
     expect((await put("device.desktop", { "padsync.rail": { v: "{}", at: 1 } })).status).toBe(200);
+    // The iPhone's copy (plan D7) is merged per setting by time, like the others.
+    expect((await put("device.phone", { "padsync.cards.newPerDay": { v: "30", at: 5 }, "padsync.cards.retention": { v: "0.85", at: 5 } })).status).toBe(200);
+    expect((await put("device.phone", { "padsync.cards.newPerDay": { v: "10", at: 3 } })).status).toBe(200);
     expect((await put("device.ipad", { "padsync.secret": { v: "x", at: 1 } })).status).toBe(400);
     const prefs = (await api.call("GET", "/api/prefs")).body.prefs;
     expect(prefs["device.ipad"]).toEqual({ "padsync.rail": { v: "{}", at: 1 } });
+    expect(prefs["device.phone"]).toEqual({ "padsync.cards.newPerDay": { v: "30", at: 5 }, "padsync.cards.retention": { v: "0.85", at: 5 } });
   });
 });
 

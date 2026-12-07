@@ -77,7 +77,7 @@ it("writes today goldens", async () => {
   }
 
   for (let k = 0; k < 16; k++) {
-    const s: StudySessionData = { device: "mac", deviceKind: "session", sourceDeviceKind: "desktop", notebookId: "nb1", sectionId: pick(["s1", "s9", null]), offsetY: 300, chatThreadId: pick(["t1", null]), lecture: r() < 0.5 ? { module: "m", id: "l1", t: 42, ...(r() < 0.5 ? { title: "Week 3" } : {}) } : null, selectedPassage: r() < 0.5 ? { sectionId: pick(["s1", "s9"]), ids: ["a"], box: { x: 0, y: 0, w: 1, h: 1 } } : null, at: now };
+    const s: StudySessionData = { device: "mac", deviceKind: "session", sourceDeviceKind: "desktop", notebookId: "nb1", sectionId: pick(["s1", "s9", null]), offsetY: 300, chatThreadId: pick(["t1", null]), lecture: r() < 0.5 ? { module: "m", id: "l1", t: 42, ...(r() < 0.5 ? { title: "Week 3" } : {}) } : null, selectedPassage: r() < 0.5 ? { sectionId: pick(["s1", "s9"]), ids: ["a"], box: { minX: 0, minY: 0, maxX: 1, maxY: 1 } } : null, at: now };
     const facts = { notebook: r() < 0.85, sections: pick([["s1", "s2"], [], ["s2"]]), chat: r() < 0.5, lecture: r() < 0.5 };
     const restore = await resolveSessionRestore(s, {
       notebook: async (id) => (facts.notebook ? ({ id, deleted: 0 } as never) : null),

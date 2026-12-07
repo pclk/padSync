@@ -25,10 +25,27 @@ final class CardsModel {
         didSet { UserDefaults.standard.set(deck, forKey: Self.deckKey) }
     }
     var retention: Double {
-        didSet { UserDefaults.standard.set(retention, forKey: Self.retentionKey) }
+        didSet {
+            UserDefaults.standard.set(retention, forKey: Self.retentionKey)
+            if retention != oldValue, !restoring { DeviceSettingsStore.shared.set(Self.retentionKey, .double(retention)) }
+        }
     }
     var newPerDay: Int {
-        didSet { CardReminders.storedNewPerDay = newPerDay }
+        didSet {
+            CardReminders.storedNewPerDay = newPerDay
+            if newPerDay != oldValue, !restoring { DeviceSettingsStore.shared.set(CardReminders.newPerDayKey, .int(Int64(newPerDay))) }
+        }
+    }
+    /// Taking the server copy's values: not a change to send back.
+    @ObservationIgnored private var restoring = false
+
+    /// The card settings in this device's backed-up copy (plan 3.3: they're device settings), when
+    /// it has them and they differ.
+    func adopt(_ store: DeviceSettingsStore) {
+        restoring = true
+        defer { restoring = false }
+        if let r = store.stored(Self.retentionKey)?.double, (0.7...0.99).contains(r), r != retention { retention = r }
+        if let n = store.stored(CardReminders.newPerDayKey)?.int, (0...500).contains(n), Int(n) != newPerDay { newPerDay = Int(n) }
     }
 
     @ObservationIgnored private let database: AppDatabase

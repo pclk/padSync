@@ -16,5 +16,8 @@ export const DEVICE_SETTING_KEYS = [
   "padsync.showCopyButtons",
   "padsync.sectionSpan",
   "padsync.dialogueAudio",
+  // Card scheduling (plan 3.3): retention and the one daily new-card allowance, per device.
+  "padsync.cards.retention",
+  "padsync.cards.newPerDay",
 ] as const;
 export type DeviceSettingKey = (typeof DEVICE_SETTING_KEYS)[number];

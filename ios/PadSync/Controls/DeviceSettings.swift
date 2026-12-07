@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 // The iPad's own settings, the same ones the web keeps in localStorage and backs up to the server
 // per kind of device (src/lib/device-settings.ts): the toolbar circles (padsync.rail), chat
@@ -568,7 +569,8 @@ struct DeviceSettings: Equatable, Sendable {
 @MainActor @Observable
 final class DeviceSettingsStore {
     static let shared = DeviceSettingsStore()
-    nonisolated static let prefKey = "device.ipad"
+    /// This device's server copy: the iPad's, or the iPhone's own (plan D7), never the other's.
+    static let prefKey = UIDevice.current.userInterfaceIdiom == .phone ? "device.phone" : "device.ipad"
     nonisolated static let cacheKey = "padsync.native.deviceSettings"
     nonisolated static let pendingKey = "padsync.native.deviceSettings.pending"
 

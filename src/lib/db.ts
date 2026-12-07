@@ -103,5 +103,7 @@ export function deviceKind(): DeviceKind {
   if (typeof navigator === "undefined") return "desktop";
   // iPadOS reports itself as a Mac; touch points give it away.
   const isIpad = /iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  return isIpad ? "ipad" : "desktop";
+  if (isIpad) return "ipad";
+  // The iPhone (plan D7): its own settings copy and presence; nothing follows it as an iPad.
+  return /iPhone|iPod/.test(navigator.userAgent) ? "phone" : "desktop";
 }

@@ -107,7 +107,7 @@ final class AppModel {
             } else {
                 self.socket.reauthenticate()
                 self.sync.wake(reason: "signed in")
-                Task { await DeviceSettingsStore.shared.refresh() }
+                Task { await self.refreshSettings() }
             }
         }
         cookieWatcher.onSessionChange = { [weak self] session in
@@ -120,7 +120,7 @@ final class AppModel {
                 // Signed in, or another session: a fresh socket for it, and settings changed meanwhile go.
                 self.socket.reauthenticate()
                 self.sync.wake(reason: "signed in")
-                Task { await DeviceSettingsStore.shared.refresh() }
+                Task { await self.refreshSettings() }
             }
         }
         // The native-to-web check drives its own store against the local Worker: the test host app stays out of that room.
@@ -144,6 +144,7 @@ final class AppModel {
             // The iPad goes back to the page you were writing on; the phone starts at the library.
             if !isPhone && !ProcessInfo.processInfo.arguments.contains("-noResume") { resumeNotebook(since: .now) }
             Task { await SigningExpiry.schedule() }
+            Task { await self.refreshSettings() }
             notifications.onOpen = { [weak self] path in self?.route(path) }
             UNUserNotificationCenter.current().delegate = notifications
             if isPhone {
@@ -168,6 +169,12 @@ final class AppModel {
                 index.update()
             }
         }
+    }
+
+    /// This device's backed-up settings fetched again, and the card settings in them taken.
+    func refreshSettings() async {
+        await DeviceSettingsStore.shared.refresh()
+        cards.adopt(.shared)
     }
 
     /// The web app's daily new-card limit: kept for the next launch, and on the iPhone the
@@ -202,7 +209,7 @@ final class AppModel {
             }
             // Back online or in the foreground: settings changed while away go now.
             if reason == "online" || reason == "foreground", ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-                Task { await DeviceSettingsStore.shared.refresh() }
+                Task { await self?.refreshSettings() }
             }
         }
     }

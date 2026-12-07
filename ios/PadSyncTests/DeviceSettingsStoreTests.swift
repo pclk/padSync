@@ -18,7 +18,8 @@ struct DeviceSettingsStoreTests {
                 puts.append(patch)
                 for (k, e) in patch where (stored[k]?["at"]?.int ?? -1) <= (e["at"]?.int ?? 0) { stored[k] = e }
             }
-            return (JSONValue.object(["prefs": .object([DeviceSettingsStore.prefKey: .object(stored)])]).serialized(), 200)
+            let key = await MainActor.run { DeviceSettingsStore.prefKey }
+            return (JSONValue.object(["prefs": .object([key: .object(stored)])]).serialized(), 200)
         }
     }
 

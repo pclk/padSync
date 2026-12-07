@@ -71,6 +71,8 @@ const PREF_SCHEMAS = {
   }).strict().nullable(),
   "device.ipad": deviceSettings,
   "device.desktop": deviceSettings,
+  // The native iPhone app (plan D7): its own settings, never the iPad's or the Mac's.
+  "device.phone": deviceSettings,
 } as const;
 type PrefKey = keyof typeof PREF_SCHEMAS;
 const isPrefKey = (k: string): k is PrefKey => Object.hasOwn(PREF_SCHEMAS, k);
@@ -128,7 +130,7 @@ export const account: Area = {
         let value = a.value;
         // A device's settings are many settings, each with when it changed: merged one by one, so a
         // copy sent with a stale value for one key can't undo another device's newer change to it.
-        if (a.key === "device.ipad" || a.key === "device.desktop") {
+        if (a.key === "device.ipad" || a.key === "device.desktop" || a.key === "device.phone") {
           const stored = room.sql.exec<{ value: string }>("select value from user_prefs where login = ? and key = ?", login, a.key).toArray()[0];
           value = mergeDeviceSettings(stored ? JSON.parse(stored.value) : {}, a.value as DeviceEntries);
         }

@@ -1018,7 +1018,7 @@ function Editor({ notebookId, navigate, undoMove }: {
         const recent = Object.entries(lecternResume.all()).sort((a, b) => b[1].at - a[1].at)[0];
         const lecture = recent && Date.now() - recent[1].at < 30 * 60_000 ? (() => { const [module, id] = recent[0].split("/"); return module && id ? { module, id, t: recent[1].t } : null; })() : null;
         publishStudySession({
-          sourceDeviceKind: isIpad ? "ipad" : "desktop", notebookId, sectionId, offsetY,
+          sourceDeviceKind: kind, notebookId, sectionId, offsetY,
           chatThreadId: await localChatThread(notebookId), lecture,
           selectedPassage: sel ? { sectionId: sel.sectionId, ids: [...sel.ids], box: sel.box } : null,
         });

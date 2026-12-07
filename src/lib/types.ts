@@ -256,7 +256,8 @@ export interface PresenceData {
   at: number;
 }
 
-export type DeviceKind = "ipad" | "desktop";
+/** The iPad (the desk), a computer (the hub), the iPhone (the pocket; plan D7). */
+export type DeviceKind = "ipad" | "desktop" | "phone";
 
 /** A flashcard (src/lib/cards.ts). notebookId is the notebook it is for; parentId its section, or "". */
 export interface CardData {
