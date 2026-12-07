@@ -13,6 +13,7 @@ TypeScript), the app's unit and UI tests on the iPad and iPhone simulators, the 
 | Step | State | Notes |
 | --- | --- | --- |
 | 0.3 Golden fixtures | done | `tests/golden/*.golden.ts` → `ios/Packages/PadModel/Tests/PadModelTests/Golden` (FSRS, library, cards, Today, EPUB, exam, remote, chat, bundle, citations) |
+| 0.6 Contract corpus | done (stamps, last-writer-wins, row budget) | `Golden/contract.json` from the web; read by the Worker (`tests/contract-corpus.test.ts`) and the iOS store (`ContractCorpusTests`). Sync-protocol scenarios (partial batches, snapshots, generation reset) stay in the three-store harness |
 | 0.7 Compatibility manifests | done | `docs/native-app-compat.md`; `ios/Packages/PORTED.json` + `npm run check:ported` |
 | 0.8 / 0.9 spikes | **owner** | Need physical devices and measurements; 0.9 decides D1, D3, D4 (see Phase 4) |
 | 1.1 PadModel package | done (partial) | Pure logic in `ios/Packages/PadModel`; Store/Sync stay in the app target (a no-behaviour move, deferred) |

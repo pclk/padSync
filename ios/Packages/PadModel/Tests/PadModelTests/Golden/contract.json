@@ -1,0 +1,356 @@
+{
+  "family": "contract",
+  "producer": {
+    "source": "src/lib/hlc.ts, src/lib/sync.ts (read by worker/src/core.ts tests and ios/PadSyncTests)"
+  },
+  "cases": [
+    {
+      "name": "hlc:1766000000000-0000-dev1",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-dev1"
+      },
+      "output": {
+        "valid": true,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0001-dev1",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0001-dev1"
+      },
+      "output": {
+        "valid": true,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0000-dev2",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-dev2"
+      },
+      "output": {
+        "valid": true,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:1766000000001-0000-a",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000001-0000-a"
+      },
+      "output": {
+        "valid": true,
+        "wall": 1766000000001
+      }
+    },
+    {
+      "name": "hlc:0000000000000-0000-x",
+      "input": {
+        "op": "hlc",
+        "hlc": "0000000000000-0000-x"
+      },
+      "output": {
+        "valid": true,
+        "wall": 0
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0000-wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+      },
+      "output": {
+        "valid": true,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0000-wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+      },
+      "output": {
+        "valid": false,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0000-dev.tab:3_x-y",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-dev.tab:3_x-y"
+      },
+      "output": {
+        "valid": true,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0000-dév",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-dév"
+      },
+      "output": {
+        "valid": false,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:176600000000-0000-dev",
+      "input": {
+        "op": "hlc",
+        "hlc": "176600000000-0000-dev"
+      },
+      "output": {
+        "valid": false,
+        "wall": null
+      }
+    },
+    {
+      "name": "hlc:1766000000000-000-dev",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-000-dev"
+      },
+      "output": {
+        "valid": false,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0000-",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-"
+      },
+      "output": {
+        "valid": false,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:",
+      "input": {
+        "op": "hlc",
+        "hlc": ""
+      },
+      "output": {
+        "valid": false,
+        "wall": null
+      }
+    },
+    {
+      "name": "hlc:9999999999999-9999-zzz",
+      "input": {
+        "op": "hlc",
+        "hlc": "9999999999999-9999-zzz"
+      },
+      "output": {
+        "valid": true,
+        "wall": 9999999999999
+      }
+    },
+    {
+      "name": "hlc:abc",
+      "input": {
+        "op": "hlc",
+        "hlc": "abc"
+      },
+      "output": {
+        "valid": false,
+        "wall": null
+      }
+    },
+    {
+      "name": "hlc:1766000000000-0000-dev 1",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-0000-dev 1"
+      },
+      "output": {
+        "valid": false,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "hlc:17660000000000-0000-dev",
+      "input": {
+        "op": "hlc",
+        "hlc": "17660000000000-0000-dev"
+      },
+      "output": {
+        "valid": false,
+        "wall": null
+      }
+    },
+    {
+      "name": "hlc:1766000000000-10000-dev",
+      "input": {
+        "op": "hlc",
+        "hlc": "1766000000000-10000-dev"
+      },
+      "output": {
+        "valid": false,
+        "wall": 1766000000000
+      }
+    },
+    {
+      "name": "wins:1766000000000-0001-dev1>1766000000000-0000-dev1",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0001-dev1",
+        "stored": "1766000000000-0000-dev1"
+      },
+      "output": true
+    },
+    {
+      "name": "wins:1766000000000-0000-dev1>1766000000000-0001-dev1",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0000-dev1",
+        "stored": "1766000000000-0001-dev1"
+      },
+      "output": false
+    },
+    {
+      "name": "wins:1766000000000-0000-dev2>1766000000000-0000-dev1",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0000-dev2",
+        "stored": "1766000000000-0000-dev1"
+      },
+      "output": true
+    },
+    {
+      "name": "wins:1766000000000-0000-dev1>1766000000000-0000-dev1",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0000-dev1",
+        "stored": "1766000000000-0000-dev1"
+      },
+      "output": false
+    },
+    {
+      "name": "wins:1766000000000-0000-dev1>zzz-legacy",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0000-dev1",
+        "stored": "zzz-legacy"
+      },
+      "output": true
+    },
+    {
+      "name": "wins:1766000000000-0000-dev1>9999999999999-9999-zzz",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0000-dev1",
+        "stored": "9999999999999-9999-zzz"
+      },
+      "output": false
+    },
+    {
+      "name": "wins:bad>1766000000000-0000-dev1",
+      "input": {
+        "op": "supersedes",
+        "incoming": "bad",
+        "stored": "1766000000000-0000-dev1"
+      },
+      "output": false
+    },
+    {
+      "name": "wins:1766000000000-0000-B>1766000000000-0000-a",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0000-B",
+        "stored": "1766000000000-0000-a"
+      },
+      "output": false
+    },
+    {
+      "name": "wins:1766000000000-0000-a>",
+      "input": {
+        "op": "supersedes",
+        "incoming": "1766000000000-0000-a",
+        "stored": ""
+      },
+      "output": true
+    },
+    {
+      "name": "max-row-bytes",
+      "input": {
+        "op": "const",
+        "name": "MAX_ROW_BYTES"
+      },
+      "output": 6000000
+    },
+    {
+      "name": "bytes-0",
+      "input": {
+        "op": "bytes",
+        "data": {
+          "t": "ascii/slash"
+        }
+      },
+      "output": 19
+    },
+    {
+      "name": "bytes-1",
+      "input": {
+        "op": "bytes",
+        "data": {
+          "t": "émoji 👍🏽 and ZWJ 👩‍👩‍👧",
+          "n": 1.5
+        }
+      },
+      "output": 58
+    },
+    {
+      "name": "bytes-2",
+      "input": {
+        "op": "bytes",
+        "data": {
+          "pts": [
+            1,
+            2.25,
+            -3
+          ]
+        }
+      },
+      "output": 19
+    },
+    {
+      "name": "bytes-3",
+      "input": {
+        "op": "bytes",
+        "data": {
+          "s": "\u0000\u001f\"\\"
+        }
+      },
+      "output": 24
+    },
+    {
+      "name": "bytes-4",
+      "input": {
+        "op": "bytes",
+        "data": {
+          "nested": {
+            "deep": [
+              {
+                "x": null
+              }
+            ]
+          }
+        }
+      },
+      "output": 32
+    }
+  ]
+}
