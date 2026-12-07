@@ -465,7 +465,36 @@ node scripts/pipeline-eval.ts compare ~/padsync-eval/before ~/padsync-eval/after
 
 `compare` prints each metric's change (`+` better, `−` worse) and the concepts that got worse: a part
 of their coverage lost, no longer written, more claims rejected, or reading time leaving the target.
-It exits 1 when anything got worse.
+It exits 1 when anything got worse. With `--weights <file>` (a course's exported *Pages to improve*
+signal) the concepts students struggled with most are listed first.
+
+Two more checks need a person's judgement first:
+
+- **The rubric judge** (`bridge/judge.ts`): `pipeline-eval judge <dir>` scores each concept's
+  Reference section 0–2 on accuracy, maths, grounding, nuance, coherence and pitch, with a reason,
+  using the other model family from the one that wrote it (`--agent` overrides). `compare` adds its
+  means and the concepts that scored lower. Before trusting it, `pipeline-eval calibrate <dir>
+  person.json` compares it with a person's scores: at least 20, 85% within one point, and every 0
+  the person gave caught.
+- **The concept tree** (`bridge/tree-eval.ts`): `pipeline-eval <COURSE> tree-eval --runs 3
+  --reference tests/fixtures/trees/<COURSE>.json` proposes the tree three times from nothing and
+  reports recall and precision against a person's tree (labels matched by their words; the ones
+  that didn't match are listed to check by hand), weeks right, shape, and how much the proposals
+  agree. The bar is 85% recall and 80% agreement.
+
+`--stream` prints every model call's thinking and text as they arrive.
+
+## Pages to improve
+
+Under **Study pages**, *Pages to improve* lists the concepts whose sections aren't working, judged by
+what happened after students read them (`src/lib/struggle.ts`): every gap their dialogues recorded
+(open ones count twice), each misconception once more, and, with at least three cards, low recall.
+**Rewrite** saves what was hard (the gaps' own words) on the course as a writing note and renders
+that week again: the note goes into that concept's evidence, so only its section is written again,
+from the sources and checked as always, and its *How this section was made* says so. Every later
+page job sends the note, so the rewrite stays; **Undo rewrite** takes it away. **Export for
+evaluation** downloads the scores, concept ids and numbers only, for `pipeline-eval compare
+--weights`.
 
 ## Not done yet
 

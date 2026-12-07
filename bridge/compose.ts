@@ -108,7 +108,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)} …(cut
 const citeOf = (u: PageUnit) => (u.t !== undefined ? `${u.sourceName} at ${Math.floor(u.t / 60)}:${String(Math.floor(u.t % 60)).padStart(2, "0")}` : `${u.sourceName}${u.page ? `, p. ${u.page}` : ""}`);
 
 /** One concept's sources, as the model sees them: course material first, every source taking turns. */
-export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Concept>): Evidence {
+export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Concept>, note?: string): Evidence {
   const ids = new Map<string, PageUnit>();
   const reps = clusterUnits(units.filter((u) => u.kind === "passage" || u.kind === "figure"));
   // Round robin over sources, in priority order, so one long set of slides can't take every place.
@@ -144,7 +144,7 @@ export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Con
   return {
     ids,
     rest,
-    json: { concept: c.id, label: c.label, ...(parent ? { part_of: `${parent.id} ${parent.label}` } : {}), ...(children.length ? { subtopics: children } : {}), ...(linked.length ? { linked } : {}), sources, problems: probs },
+    json: { concept: c.id, label: c.label, ...(parent ? { part_of: `${parent.id} ${parent.label}` } : {}), ...(children.length ? { subtopics: children } : {}), ...(linked.length ? { linked } : {}), ...(note ? { reader_feedback: note.slice(0, 1200) } : {}), sources, problems: probs },
   };
 }
 
@@ -181,6 +181,7 @@ export function composePrompt(file: string) {
     "- Where sources disagree on a definition, convention or assumption (what \"path\" allows, whether 0 is a natural number), the lecturer's own material decides (a recording, the lecture notes or slides, the lecture summary): use its convention in every `say`, `recall` and example, and add a `compare` block showing it beside the other source, saying how the assumptions differ. Tutorial and recitation material comes next; a textbook or outside reference last.",
     "- Maths in LaTeX inside \\( … \\) or \\[ … \\]; **bold** for terms being defined. Use the sources' notation (the lecturer's, where they differ).",
     "- Plain, direct sentences for a first-year student. No \"In this section\" or \"Let's\".",
+    "- A concept with `reader_feedback` was written before, and students who read it still found what it says hard. Write it so those points are clear: pick and order the sources that settle them, join them where the step was missing, and add a `pitfall` where the sources show the mistake. Still only from the sources; don't mention the feedback.",
     "",
     'Write `out/composed.json`: `{ "C5.1": { "body": [ … ], "recall": [ {"q":"…","a":"…","cite":["s2"]} ], "problems": ["p3","p1"], "preview": {"text":"…","cite":["s1"]}, "prequestion": {"q":"…","a":"…","cite":["s2"]}, "watch": {"text":"…","cite":["s4"]} }, … }`, one entry per concept in the file.',
   ].join("\n");
@@ -366,6 +367,8 @@ export interface ConceptWriting {
   cached: boolean;
   /** Read from an entry written by an earlier recipe (COMPOSE_VERSION): still checked, to be written again (plan 3.4). */
   stale?: boolean;
+  /** Written with what students still found hard (plan 4.1). */
+  rewritten?: boolean;
 }
 
 export interface WeekWriting {
@@ -384,9 +387,9 @@ export interface WeekWriting {
 }
 
 /** A concept's checked writing if it is cached (another week's concept, for its refresh question). */
-export async function cachedComposed(c: Concept, units: PageUnit[], tree: Map<string, Concept>, cacheDir: string): Promise<Composed | null> {
+export async function cachedComposed(c: Concept, units: PageUnit[], tree: Map<string, Concept>, cacheDir: string, note?: string): Promise<Composed | null> {
   if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) return null;
-  return readCache<Composed>(join(cacheDir, "compose", `${hash([COMPOSE_VERSION, evidenceFor(c, units, tree).json])}.json`));
+  return readCache<Composed>(join(cacheDir, "compose", `${hash([COMPOSE_VERSION, evidenceFor(c, units, tree, note).json])}.json`));
 }
 
 /** A week's writing calls run this many at a time by default (bridge.json sources.writers), at most MAX_WRITERS. */
@@ -418,6 +421,8 @@ export async function writeWeek(o: {
    * recipe's entries, and say what's missing so the week can wait for the next job.
    */
   cacheOnly?: boolean;
+  /** What students still found hard per concept (plan 4.1): part of its evidence, so its own cache entry. */
+  notes?: Record<string, string>;
 }): Promise<WeekWriting> {
   const composed = new Map<string, Composed>();
   const rest = new Map<string, PageUnit[]>();
@@ -436,7 +441,7 @@ export async function writeWeek(o: {
       why.set(c.id, "its sources have only problems, so there is nothing to explain from");
       continue;
     }
-    const ev = evidenceFor(c, units, o.tree);
+    const ev = evidenceFor(c, units, o.tree, o.notes?.[c.id]);
     evs.set(c.id, ev);
     rest.set(c.id, ev.rest);
     for (const u of [...ev.ids.values(), ...ev.rest]) if (u.alsoIn?.length) alsoIn.set(u.id, u.alsoIn);
@@ -604,7 +609,7 @@ export async function writeWeek(o: {
     await writeCache(join(o.cacheDir, "compose", `week-${weekKey}.json`), week);
     await writeCache(anyFile(o.cacheDir, ["week", weekInput]), { version: COMPOSE_VERSION, composed: week });
   }
-  const rows = conceptRows(o.concepts, composed, evs, why, cachedIds).map((r) => (staleIds.includes(r.concept) ? { ...r, stale: true } : r));
+  const rows = conceptRows(o.concepts, composed, evs, why, cachedIds).map((r) => ({ ...r, ...(staleIds.includes(r.concept) ? { stale: true } : {}), ...(o.notes?.[r.concept] && r.written ? { rewritten: true } : {}) }));
   return { composed, concepts: rows, week, rest, alsoIn, ...(missing.length ? { missing } : {}), ...(staleIds.length ? { stale: staleIds } : {}) };
 }
 

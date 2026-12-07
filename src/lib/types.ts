@@ -113,6 +113,11 @@ export interface CourseData {
   weeks?: CourseWeek[];
   /** Pipeline jobs whose results were applied (the latest few), so another device doesn't apply one twice. */
   applied?: string[];
+  /**
+   * What students who read a concept's section still found hard, for the Mac to write it again with
+   * (docs/course-generation-plan.md 4.1, src/lib/struggle.ts). Sent with every page job, so the rewrite stays.
+   */
+  writingNotes?: Record<string, { note: string; at: number }>;
   /** Suggested concept links you turned down ("C5.1>C2.3"), so they aren't suggested again. */
   linksDismissed?: string[];
   /** What the course's files spend on each concept (bridge/pipeline.ts conceptStats): its importance. */

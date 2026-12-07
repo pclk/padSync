@@ -445,7 +445,7 @@ export function madeBlock(r: ConceptReport | undefined) {
   const summary: string[] = [];
   if (r.written) {
     summary.push(`from ${plural(r.sources, "source")}`);
-    notes.push(`Written by AI from ${plural(r.sources, "of your sources", "of your sources")}${r.problems ? ` and ${plural(r.problems, "problem")}` : ""}, then checked sentence by sentence against what each sentence cites.`);
+    notes.push(`Written by AI from ${plural(r.sources, "of your sources", "of your sources")}${r.problems ? ` and ${plural(r.problems, "problem")}` : ""}, then checked sentence by sentence against what each sentence cites.${r.rewritten ? " Written again for what students who read it still found hard." : ""}`);
     if (r.rest) notes.push(`${plural(r.rest, "source")} more ${r.rest === 1 ? "was" : "were"} not given to the AI (it sees at most 36 per concept); ${r.rest === 1 ? "it is" : "they are"} under <i>More from your sources</i>.`);
     if (r.folded) notes.push(`${plural(r.folded, "near-identical copy", "near-identical copies")} (another lecture group's slide, a summary repeating the notes) ${r.folded === 1 ? "is" : "are"} folded into the copy shown, named as <i>also in</i>.`);
   } else {

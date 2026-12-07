@@ -134,8 +134,14 @@ less than 80% of concepts, the next step is to change the `concepts` recipe. Onl
   `compare`. Tests: `tests/bridge-report.test.ts` (coverage, leads, reading time, metrics, compare
   naming a planted regression), `tests/bridge-pipeline.test.ts` (the report of a run). Pending: a
   real baseline (e.g. MA1521 week 5) for the owner.
-- [ ] 0.2 Judge, calibrated (pending: the hand-scored sample)
-- [ ] 0.3 Tree evaluation (pending: the reference trees)
+- [x] 0.2 Judge, built (`bridge/judge.ts`; `pipeline-eval judge`, `calibrate`; `compare` includes
+  it). Tests: `tests/bridge-judge.test.ts`. Pending: the hand-scored sample of 20 concepts and the
+  calibration run; until `calibrate` says trusted, read its scores as hints.
+- [x] 0.3 Tree evaluation, built (`bridge/tree-eval.ts`; `pipeline-eval <COURSE> tree-eval`; the
+  format in `tests/fixtures/trees/README.md`). Orphan concepts (no unit after `process`) aren't
+  measured: that needs a full process run per proposal. Tests: `tests/bridge-judge.test.ts`.
+  Pending: reference trees for 2–3 courses and the runs; the "Not done yet" line in
+  `10-courses-and-pipeline.md` stays until they clear the bar.
 
 ---
 
@@ -478,8 +484,14 @@ with.
 
 ### Phase 4 checklist
 
-- [ ] 4.1 Pages to improve, and rewriting one
-- [ ] 4.2 The signal in the evaluation
+- [x] 4.1 Pages to improve, and rewriting one. `src/lib/struggle.ts`; `writingNotes` on the course;
+  `notes` in `pipeline.json` into the concept's evidence (`reader_feedback`); the panel in
+  `PipelinePanel.tsx`. Changed from the plan: *Check yourself* answers revealed without an attempt
+  aren't counted (nothing records them on Reference pages). Tests: `tests/struggle.test.ts`; "plan
+  4.1" in `tests/bridge-pipeline.test.ts` (only the noted concept is written again; the other
+  section is byte-identical). Pending: a live rewrite with a real model.
+- [x] 4.2 The signal in the evaluation. `exportSignal`; `compare --weights`. Tests:
+  `tests/struggle.test.ts` (ids and numbers only), `tests/bridge-report.test.ts`.
 
 ---
 

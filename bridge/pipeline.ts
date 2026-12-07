@@ -101,6 +101,8 @@ export interface PipelineRequest {
    */
   plainFirst?: boolean;
   inkWeeks?: number[];
+  /** What students still found hard in a concept's section, to write it again with (plan 4.1; src/lib/struggle.ts). */
+  notes?: Record<string, string>;
 }
 
 /** Minutes of writing a run does before the rest waits for the next job (plan 3.1). */
@@ -1461,7 +1463,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     let writing: WeekWriting | undefined;
     if (writeNow) {
       try {
-        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, ...(deps.writers ? { writers: deps.writers } : {}) });
+        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, ...(req.notes ? { notes: req.notes } : {}), ...(deps.writers ? { writers: deps.writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
@@ -1504,7 +1506,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const [id] of [...leans].sort((a, b) => b[1] - a[1])) {
       const w = conceptWeek(id, byId);
       if (!byId.has(id) || w >= week) continue;
-      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work));
+      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id]));
       const r = earlierWriting.get(id)?.recall[0];
       buildsOn.push({ id, week: w, ...(r ? { q: r.q, a: r.text, cite: r.cite } : {}) });
       if (buildsOn.length >= 6) break;

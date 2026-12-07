@@ -71,6 +71,8 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
       id: s.id, path: s.data.path, name: s.data.name, fingerprint: s.data.fingerprint, class: s.data.class as SourceClass,
       state: s.data.state, modifiedAt: s.data.modifiedAt, ...(s.data.processed ? { processed: s.data.processed.fingerprint } : {}),
     })),
+    // What students still found hard in a section, for the Mac to write it again with (plan 4.1).
+    ...(c.writingNotes && Object.keys(c.writingNotes).length ? { notes: Object.fromEntries(Object.entries(c.writingNotes).map(([k, v]) => [k, v.note])) } : {}),
     ...extra,
   };
 }

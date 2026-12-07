@@ -489,6 +489,25 @@ describe("runPipeline", () => {
     expect(r.writeNext).toEqual([5, 6]);
   });
 
+  it("writes a concept again with what students still found hard, and only that concept (plan 4.1)", async () => {
+    const first = await runPipeline(request(), { root, agent, extract, progress: () => {} });
+    calls = [];
+    const given: string[] = [];
+    const watching: AgentTask = async (t) => {
+      if (t.outFile === "composed.json") given.push(t.files["concepts.json"] as string);
+      return agent(t);
+    };
+    const notes = { "C5.2": "Students who read this section still found these hard: “why classes don't overlap”." };
+    const again = await runPipeline(request({ step: "pages", weeksToRender: [5], notes, sources: sources("processed").map((x) => ({ ...x, processed: x.fingerprint })) }), { root, agent: watching, extract, progress: () => {} });
+    expect(calls.filter((c) => c.includes(": write C"))).toEqual(["Week 5: write C5.2"]);
+    expect(JSON.parse(given[0])[0].reader_feedback).toContain("why classes don't overlap");
+    const section = (html: string, c: string) => html.slice(html.indexOf(`data-concept="${c}"`), html.indexOf("</section>", html.indexOf(`data-concept="${c}"`)));
+    const a = first.pages.find((p) => p.kind === "reference")!.html, b = again.pages.find((p) => p.kind === "reference")!.html;
+    expect(section(b, "C5.1")).toBe(section(a, "C5.1"));
+    expect(section(b, "C5.2")).toContain("Written again for what students who read it still found hard.");
+    expect(again.report!.weeks[0].concepts.find((c) => c.concept === "C5.2")).toMatchObject({ rewritten: true, cached: false });
+  });
+
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.
   it("makes a file's breakdown again for a new concept tree, an explicit reprocess or an old cache", async () => {
     const notes = sources().filter((s) => s.id === "src-notes");

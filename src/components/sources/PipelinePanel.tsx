@@ -12,6 +12,8 @@ import {
 } from "@/lib/pipeline";
 import { cancelCourseJob, courseKeys, startPipeline, useCourseJobs, useCourseValue, type RunRecord } from "@/lib/course-jobs";
 import { PipelineRun } from "./PipelineRun";
+import { courseStruggles, exportSignal, noteFor, setWritingNote, struggleLine, type Struggle } from "@/lib/struggle";
+import { db } from "@/lib/db";
 import { processButtonLabel } from "./layout";
 import { useLiveQuery } from "dexie-react-hooks";
 import { cardStates, liveCards } from "@/lib/cards";
@@ -146,6 +148,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </div>
       )}
       <RecentRuns courseId={course.id} running={job?.id} />
+      <PagesToImprove course={course} busy={busy} onError={onError} />
 
       {refresh && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900" data-refresh-pending>
@@ -193,6 +196,53 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * The concepts whose sections aren't working (docs/course-generation-plan.md 4.1): what students' dialogues and
+ * cards say after reading them. Rewrite sends what was hard with the next page job; Undo takes it
+ * back. Export gives an evaluation the same numbers, concept ids and scores only (4.2).
+ */
+function PagesToImprove({ course, busy, onError }: { course: FolderEntity; busy: boolean; onError(e: string): void }) {
+  const list = useLiveQuery(async () => {
+    const nbs = new Set((await courseNotebooks(course.id)).map((n) => n.id));
+    const cards = (await liveCards()).filter((c) => nbs.has(c.notebookId));
+    return courseStruggles(course, await courseStudy(course.id), cards, await cardStates());
+  }, [course]);
+  if (!list?.length) return null;
+  const run = async (s: Struggle, note: string | null) => {
+    onError("");
+    try {
+      await setWritingNote(course.id, s.concept, note);
+      const fresh = (await db.entities.get(course.id)) as FolderEntity;
+      if (s.week !== undefined) await startPipeline(fresh, "pages", { weeksToRender: [s.week] });
+    } catch (e) {
+      onError((e as Error).message);
+    }
+  };
+  return (
+    <details className="border-b border-slate-100 p-3" data-pages-to-improve>
+      <summary className="cursor-pointer text-xs font-medium text-slate-600">Pages to improve ({list.length}): what students still found hard after reading</summary>
+      <ul className="mt-2 space-y-1.5">
+        {list.map((s) => (
+          <li key={s.concept} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm" data-struggle={s.concept}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-slate-800"><span className="font-mono text-xs text-slate-500">{s.concept}</span> {s.label}{s.week !== undefined ? <span className="text-xs text-slate-500"> · week {s.week}</span> : null}</span>
+              <span className="block text-xs text-slate-500">{struggleLine(s)}{s.rewritten ? ` · rewritten ${new Date(s.rewritten).toLocaleDateString()}` : ""}</span>
+            </span>
+            {s.rewritten ? (
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void run(s, null)} title="Go back to the section as it was written before">Undo rewrite</button>
+            ) : (
+              <button className="btn btn-secondary btn-sm" disabled={busy || s.week === undefined || !s.hard.length} onClick={() => void run(s, noteFor(s))} title={s.hard.length ? `Write it again from the sources, for: ${s.hard.join("; ")}` : "Nothing recorded to write it for"}>Rewrite</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <button className="btn btn-ghost btn-sm mt-2" onClick={() => downloadFile(`${course.data.course?.code ?? "course"} struggle signal.json`, JSON.stringify(exportSignal(course.data.course?.code ?? "", list), null, 1), "application/json")} title="Concept ids and scores only, for scripts/pipeline-eval.ts compare --weights">
+        Export for evaluation
+      </button>
+    </details>
   );
 }
 

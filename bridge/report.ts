@@ -220,6 +220,8 @@ export const weekRejected = (report?: WriteReport) => report?.rejected ?? [];
 export interface EvalMetrics {
   step: string;
   at: string;
+  /** The writer's family (claude, codex): the judge is another (bridge/judge.ts). */
+  agent?: string;
   metrics: Metrics;
   report: GenerationReport;
   /** Every model call: its label, phase and seconds (cache hits make none). */
@@ -231,7 +233,7 @@ export interface EvalMetrics {
  * lost, more claims rejected, reading time leaving the 5–8 minute target). Lines of text, for the
  * terminal.
  */
-export function compareMetrics(a: EvalMetrics, b: EvalMetrics): { lines: string[]; worse: string[] } {
+export function compareMetrics(a: EvalMetrics, b: EvalMetrics, weights?: Record<string, number>): { lines: string[]; worse: string[] } {
   const lines: string[] = [];
   const num = (label: string, x: number, y: number, better: "up" | "down", pct = false) => {
     const f = (v: number) => (pct ? `${Math.round(v * 1000) / 10}%` : String(v));
@@ -248,17 +250,20 @@ export function compareMetrics(a: EvalMetrics, b: EvalMetrics): { lines: string[
   num("outside 5–8 minutes", a.metrics.readingMinutes.outsideTarget, b.metrics.readingMinutes.outsideTarget, "down");
   num("model calls", a.calls.length, b.calls.length, "down");
   num("model minutes", Math.round(a.calls.reduce((n, c) => n + c.seconds, 0) / 6) / 10, Math.round(b.calls.reduce((n, c) => n + c.seconds, 0) / 6) / 10, "down");
-  const worse: string[] = [];
+  const worse: { concept: string; line: string }[] = [];
   const before = new Map(a.report.weeks.flatMap((w) => w.concepts).map((c) => [c.concept, c]));
   for (const c of b.report.weeks.flatMap((w) => w.concepts)) {
     const p = before.get(c.concept);
     if (!p) continue;
     const lost = ROLES.filter((r) => p.coverage[r] && !c.coverage[r]);
-    if (lost.length) worse.push(`${c.concept} ${c.label}: lost ${lost.map((r) => ROLE_LABELS[r]).join(", ")}`);
-    if (p.written && !c.written) worse.push(`${c.concept} ${c.label}: no longer written (${c.reason ?? "?"})`);
-    if (c.rejected.length > p.rejected.length) worse.push(`${c.concept} ${c.label}: ${c.rejected.length - p.rejected.length} more claim${c.rejected.length - p.rejected.length === 1 ? "" : "s"} rejected`);
+    const add = (line: string) => worse.push({ concept: c.concept, line: `${c.concept} ${c.label}: ${line}${weights?.[c.concept] ? ` [struggle ${weights[c.concept]}]` : ""}` });
+    if (lost.length) add(`lost ${lost.map((r) => ROLE_LABELS[r]).join(", ")}`);
+    if (p.written && !c.written) add(`no longer written (${c.reason ?? "?"})`);
+    if (c.rejected.length > p.rejected.length) add(`${c.rejected.length - p.rejected.length} more claim${c.rejected.length - p.rejected.length === 1 ? "" : "s"} rejected`);
     const inTarget = (m: number) => m >= 5 && m <= 8;
-    if (inTarget(p.readingMinutes) && !inTarget(c.readingMinutes)) worse.push(`${c.concept} ${c.label}: reading time ${p.readingMinutes} → ${c.readingMinutes} min`);
+    if (inTarget(p.readingMinutes) && !inTarget(c.readingMinutes)) add(`reading time ${p.readingMinutes} → ${c.readingMinutes} min`);
   }
-  return { lines, worse };
+  // With a course's struggle signal (plan 4.2), the concepts students found hardest come first.
+  if (weights) worse.sort((x, y) => (weights[y.concept] ?? 0) - (weights[x.concept] ?? 0));
+  return { lines, worse: worse.map((w) => w.line) };
 }
