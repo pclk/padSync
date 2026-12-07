@@ -1,12 +1,7 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
-import { PAGE_WIDTH, type FolderEntity, type NotebookEntity, type ReadingData, type SectionEntity, type StudyData } from "@/lib/types";
-import { studyFile } from "@/lib/study-file";
-import { companionOf, readingContext } from "@/lib/reading";
-import { DEFAULT_CONTEXT, buildBundle, type BundleInput, type ContextOptions, type Raster } from "@/lib/context";
-import { hintBundle, hintContext } from "@/lib/hints";
-import { readView } from "@/lib/section-span";
+import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
 
 // The iPad app's block renderer: an offscreen WKWebView loads this page from the app bundle,
 // calls `padsyncRender` with a section and snapshots the result behind the PencilKit canvas.
@@ -56,36 +51,3 @@ async function padsyncRender(section: SectionEntity, index: number) {
 }
 
 Object.assign(window, { padsyncRender });
-
-/** The web's own Ask AI bundle builder (src/lib/context.ts), so a prompt sent from the app carries
- *  exactly the files the web would send. `scope` is a prompt's context (section, selection,
- *  notebook); renders and the selection crop come from the app. */
-function padsyncBundle(input: BundleInput & { reading?: ReadingData }, scope: "section" | "selection" | "notebook", sectionId: string, span?: { sectionIds: string[]; view: unknown; hint?: boolean; focus?: Raster | null }) {
-  // A book in reading mode (src/lib/reading.ts): the app sends the notebook's reading data.
-  const companion = companionOf(input);
-  const o: ContextOptions = {
-    ...(companion ? { reading: readingContext(input.title, companion, input.sections, input.sections.findIndex((s) => s.id === sectionId)) } : {}),
-    ...DEFAULT_CONTEXT,
-    scope: scope === "selection" ? "selection" : scope === "notebook" ? "all" : "sections",
-    // A section prompt may cover a neighbour or the screen (src/lib/section-span.ts).
-    sectionIds: scope === "section" ? (span?.sectionIds.length ? span.sectionIds : [sectionId]) : [],
-    view: scope === "section" ? readView(span?.view) : null,
-  };
-  // A hint (FT-031): the whole section uncropped, how to answer, the lasso as a focus (src/lib/hints.ts).
-  if (span?.hint) {
-    const b = buildBundle(input, hintContext(o, sectionId));
-    return b.error ? b : hintBundle(b, span.focus);
-  }
-  return buildBundle(input, o);
-}
-
-Object.assign(window, { padsyncBundle });
-
-/** `study.md` for a prompt about one course concept's section (src/lib/study.ts), from the app's
- *  own rows: the notebook, the section, its course folder and the concept's study record. Null when
- *  the section isn't a concept's or the notebook isn't in a course. */
-function padsyncStudy(input: { notebook: NotebookEntity; section: SectionEntity; course: FolderEntity; record?: StudyData | null }) {
-  return studyFile(input.notebook, input.section, input.course, input.record ?? null);
-}
-
-Object.assign(window, { padsyncStudy });

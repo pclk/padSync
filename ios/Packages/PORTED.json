@@ -16,7 +16,10 @@
     },
     {
       "ts": "src/lib/reading.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/Library.swift",
+      "swift": [
+        "ios/Packages/PadModel/Sources/PadModel/Library.swift",
+        "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift"
+      ],
       "sha256": "718f8d1f9bd7a9493cdd4388bcd1a041bcee2f6ef86701f95f861d61c08e8cf0"
     },
     {
@@ -76,8 +79,41 @@
     },
     {
       "ts": "src/lib/hints.ts",
-      "swift": "ios/Packages/PadModel/Sources/PadModel/ChatTurns.swift",
+      "swift": [
+        "ios/Packages/PadModel/Sources/PadModel/ChatTurns.swift",
+        "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift"
+      ],
       "sha256": "0fe9955848f295cba71f4e9b68357d4fb5d466b05c0586bdec8224e9c4d603e0"
+    },
+    {
+      "ts": "src/lib/context.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
+      "sha256": "154c8996fe7c01088bef590a34d2ea953e18140a6b36e3983e5900a8f3f7d03c"
+    },
+    {
+      "ts": "src/lib/bundle.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
+      "sha256": "9e38cae88ca7742e5c187ee7a490bdd1e7399eb31f17805854aa30f268f5dc07"
+    },
+    {
+      "ts": "src/lib/blocks.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
+      "sha256": "dd5cf81b733598843fa27f933231b4085a5b9ceb3bd71e31351da222756609c9"
+    },
+    {
+      "ts": "src/lib/section-span.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
+      "sha256": "69ee793c79df601df19bc79ff8e5b46b22eb7babb22437804137e88c35fb24c3"
+    },
+    {
+      "ts": "src/lib/study-file.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
+      "sha256": "40993e6508183c153993c26607a2f87b9f041bbc3c69c581d7d7c9fc8ed01365"
+    },
+    {
+      "ts": "src/lib/html-page.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
+      "sha256": "533fbe8a1c56057a9ed151d0095177f4e97b7cf69e7bd3382d1b61a8a993e797"
     }
   ]
 }

@@ -57,7 +57,7 @@ struct ScreenView: Sendable {
 }
 
 /// Sends a chat prompt from the notebook the way the web's composer does (`sendPrompt` in
-/// Composer.tsx): the bundle for the prompt's context, built by the web's own `buildBundle`, as
+/// Composer.tsx): the bundle for the prompt's context, built by `AskBundles` (context.ts ported), as
 /// a new turn in the chat the Mac has open on this notebook, so the reply shows in the Mac's side
 /// panel as it streams. With no chat open there, the notebook's latest chat, else a new one.
 @MainActor
@@ -204,7 +204,7 @@ struct PromptSender {
     }
 
     /// A hint's bundle: the one section whole, its render in parts when tall, plus `hint.md` and
-    /// the lasso as `focus.png`, built by the web's own hint code (ios/renderer/main.tsx).
+    /// the lasso as `focus.png`, built by AskBundles (the web's context.ts and hints.ts, ported).
     private func hintBundle(selection: Selection?) async throws -> (files: [JSONValue], context: JSONValue) {
         let target = selection?.sectionId ?? currentSectionId ?? sections.first?.id ?? ""
         var inputs = try await gather()
@@ -222,7 +222,7 @@ struct PromptSender {
             "sectionIds": .array([.string(target)]), "view": .null, "hint": .bool(true),
             "focus": selection.map { raster(($0.png, $0.width, $0.height)) } ?? .null,
         ])
-        let b = try await BlockRenderer.shared.bundle(input: .object(input), scope: "section", sectionId: target, span: span)
+        let b = AskBundles.padsyncBundle(.object(input), scope: "section", sectionId: target, span: span, now: Int64(Date.now.timeIntervalSince1970 * 1000))
         if let error = b["error"]?.string { throw Failure.bundle(error) }
         let tokens = b["tokens"]?.int ?? 0
         let label = "Hint · \(sectionTitle(target)), whole section · ~\(tokens.formatted(.number.locale(Locale(identifier: "en_US")))) tokens"
@@ -284,7 +284,7 @@ struct PromptSender {
         let extra: JSONValue? = scope == .section
             ? .object(["sectionIds": .array(spanIds.map(JSONValue.string)), "view": shown?.json ?? .null])
             : nil
-        let b = try await BlockRenderer.shared.bundle(input: .object(input), scope: scope.rawValue, sectionId: target, span: extra)
+        let b = AskBundles.padsyncBundle(.object(input), scope: scope.rawValue, sectionId: target, span: extra, now: Int64(Date.now.timeIntervalSince1970 * 1000))
         if let error = b["error"]?.string { throw Failure.bundle(error) }
         let ids = b["sectionIds"]?.array ?? []
         let tokens = b["tokens"]?.int ?? 0
@@ -333,7 +333,8 @@ struct PromptSender {
             "course": .object(["data": rows.course.data]),
             "record": rows.record?.data ?? .null,
         ])
-        guard let file = try? await BlockRenderer.shared.study(input: input), file["path"]?.string == "study.md" else { return nil }
+        let file = AskBundles.padsyncStudy(input)
+        guard file["path"]?.string == "study.md" else { return nil }
         return file
     }
 
