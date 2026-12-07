@@ -71,6 +71,14 @@ struct BooksView: View {
     @Environment(AppModel.self) private var model
     let library: LibraryModel
     @State private var importing = false
+    @State private var toast: UndoToast?
+
+    /// A shelf change with Undo (plan 6.2): the reading state before it is written back.
+    private func undoable(_ id: String, _ message: String, _ change: () throws -> Void) {
+        guard let before = library.readingState(id) else { return }
+        do { try change() } catch { return }
+        toast = UndoToast(message: message) { try? library.restoreReading(id, before) }
+    }
 
     var body: some View {
         let books = library.books
@@ -104,11 +112,20 @@ struct BooksView: View {
                     .onTapGesture { model.open(notebook: b.id) }
                     .contextMenu {
                         if progress?.state == .finished {
-                            Button { try? library.setFinished(b.id, false) } label: { Label("Read again", systemImage: "arrow.counterclockwise") }
+                            Button {
+                                // Read again (plan 6.2): the spoiler line goes back to the start and the
+                                // book opens at page 1; annotation layers stay.
+                                undoable(b.id, "Reading again") { try library.setFinished(b.id, false) }
+                                model.open(notebook: b.id, at: library.firstSection(b.id).map { RouteTarget(sectionId: $0) })
+                            } label: { Label("Read again", systemImage: "arrow.counterclockwise") }
                         } else {
-                            Button { try? library.setFinished(b.id, true) } label: { Label("Mark as finished", systemImage: "checkmark") }
+                            Button { undoable(b.id, "Marked finished") { try library.setFinished(b.id, true) } } label: { Label("Mark as finished", systemImage: "checkmark") }
                         }
-                        Button { try? library.setOnShelf(b.id, false) } label: { Label("Move to notebooks", systemImage: "book.closed") }
+                        let companion = b.reading?["companion"]?.bool ?? false
+                        Button { try? library.setCompanion(b.id, !companion) } label: {
+                            Label(companion ? "Turn off reading companion" : "Turn on reading companion", systemImage: "sparkles")
+                        }
+                        Button { undoable(b.id, "Moved to notebooks") { try library.setOnShelf(b.id, false) } } label: { Label("Move to notebooks", systemImage: "book.closed") }
                         Button(role: .destructive) { _ = try? library.delete([b.id]) } label: { Label("Delete", systemImage: "trash") }
                     }
                 }
@@ -119,6 +136,7 @@ struct BooksView: View {
                     .padding(.top, 60)
             }
         }
+        .overlay(alignment: .bottom) { UndoToastView(toast: $toast) }
         .background(Color(uiColor: .systemGroupedBackground))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

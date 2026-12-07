@@ -1,0 +1,281 @@
+import Foundation
+import GRDB
+import Observation
+import SwiftUI
+
+/// A course for offline study on this device (plan 6.4, port of src/lib/course-offline.ts): its
+/// notebooks, pages, cards and the PDFs its pages are drawn on. Readiness comes from what this
+/// device holds, so a PDF added later, or one the download couldn't get, is named. The record is
+/// kept in this device's meta under the web's key; nothing here syncs. Course set-up and jobs stay
+/// on the Mac: their status shows read-only.
+@MainActor @Observable
+final class CourseOffline {
+    struct MissingPdf: Sendable, Equatable, Identifiable {
+        var documentId: String
+        var name: String
+        var notebookId: String
+        var notebookTitle: String
+        var reason: String?
+        var id: String { documentId }
+    }
+
+    struct Readiness: Sendable, Equatable {
+        enum Status: String, Sendable { case notDownloaded = "not_downloaded", downloading, partial, ready }
+        var status: Status
+        var notebooksTotal = 0, notebooksReady = 0
+        var pdfsTotal = 0, pdfsReady = 0
+        var missing: [MissingPdf] = []
+        var cardsTotal = 0, cardsReady = 0
+        var downloadedAt: Date?
+    }
+
+    struct Job: Sendable, Equatable, Identifiable {
+        var id: String
+        var kind: String
+        var status: String
+        var updatedAt: Date?
+    }
+
+    let courseId: String
+    private(set) var readiness: Readiness?
+    private(set) var progress: (done: Int, total: Int, current: String?)?
+    private(set) var jobs: [Job] = []
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private let database: AppDatabase
+    @ObservationIgnored private let sync: SyncEngine
+    @ObservationIgnored var fetchPdf: (String) async throws -> Void
+    @ObservationIgnored var hasPdf: (String) -> Bool
+
+    init(courseId: String, database: AppDatabase, sync: SyncEngine) {
+        self.courseId = courseId
+        self.database = database
+        self.sync = sync
+        fetchPdf = { id in try await PDFStore.shared.prefetch(id) }
+        hasPdf = { id in PDFStore.hasLocalFile(id) }
+    }
+
+    nonisolated static func recordKey(_ courseId: String) -> String { "course-offline:\(courseId)" }
+
+    /// The course's notebooks (any depth, books aside), their live pages' PDFs, its cards and states.
+    nonisolated static func contents(_ db: Database, courseId: String) throws -> (notebooks: [(id: String, title: String)], withPages: Set<String>, anyPages: Bool,
+                                                                                pdfs: [(documentId: String, name: String, notebookId: String)], cards: [String], stateParents: Set<String>) {
+        var parents: [String: String] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, json_extract(data, '$.folderId') AS parent FROM entity WHERE kind = 'folder' AND deleted = 0") {
+            parents[row["id"]] = (row["parent"] as String?) ?? ""
+        }
+        func inside(_ id: String?) -> Bool {
+            var seen = Set<String>(), at = id
+            while let x = at, !x.isEmpty, !seen.contains(x) {
+                if x == courseId { return true }
+                seen.insert(x)
+                at = parents[x]
+            }
+            return false
+        }
+        var notebooks: [(String, String)] = []
+        for row in try Row.fetchAll(db, sql: "SELECT id, data FROM entity WHERE kind = 'notebook' AND deleted = 0") {
+            let nb = LibraryNotebook(id: row["id"], data: (try? JSONValue.parse(row["data"] as Data)) ?? .null)
+            if !nb.onShelf && inside(nb.folderId) { notebooks.append((nb.id, nb.title)) }
+        }
+        let ids = Set(notebooks.map(\.0))
+        var withPages = Set<String>()
+        var pdfs: [(String, String, String)] = []
+        var seenPdf = Set<String>()
+        var anyPages = false
+        for row in try Row.fetchAll(db, sql: """
+            SELECT notebookId, json_extract(data, '$.pdf.documentId') AS doc, json_extract(data, '$.pdf.name') AS name FROM entity
+            WHERE kind = 'section' AND deleted = 0 AND coalesce(json_extract(data, '$.orphaned'), 0) = 0
+            """) {
+            let nb: String = row["notebookId"]
+            guard ids.contains(nb) else { continue }
+            anyPages = true
+            withPages.insert(nb)
+            if let doc = row["doc"] as String?, !seenPdf.contains(doc) {
+                seenPdf.insert(doc)
+                pdfs.append((doc, (row["name"] as String?) ?? doc, nb))
+            }
+        }
+        var cards: [String] = []
+        var states = Set<String>()
+        for row in try Row.fetchAll(db, sql: "SELECT id, kind, notebookId, parentId FROM entity WHERE kind IN ('card', 'cardstate') AND deleted = 0") {
+            let nb: String = row["notebookId"]
+            guard ids.contains(nb) || nb == courseId else { continue }
+            if row["kind"] as String == "card" { cards.append(row["id"]) } else { states.insert(row["parentId"]) }
+        }
+        return (notebooks, withPages, anyPages, pdfs, cards, states)
+    }
+
+    /// `inspectCourseReadiness`.
+    func inspect() async {
+        let courseId = courseId
+        guard let (c, record) = try? await database.writer.read({ db in (try Self.contents(db, courseId: courseId), try AppDatabase.meta(db, Self.recordKey(courseId))) }) else { return }
+        let titles = Dictionary(c.notebooks.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let all = c.pdfs.map { MissingPdf(documentId: $0.documentId, name: $0.name, notebookId: $0.notebookId, notebookTitle: titles[$0.notebookId] ?? "Untitled") }
+            .sorted { Library.localeCompare($0.notebookTitle, $1.notebookTitle) != 0 ? Library.localeCompare($0.notebookTitle, $1.notebookTitle) < 0 : Library.localeCompare($0.name, $1.name) < 0 }
+        let failures = record?["failures"]?.object ?? [:]
+        let missing = all.filter { !hasPdf($0.documentId) }.map { p -> MissingPdf in
+            var p = p
+            p.reason = failures[p.documentId]?.string ?? (p.documentId.hasPrefix("local-") ? "Kept on another device only" : nil)
+            return p
+        }
+        let status: Readiness.Status = record == nil ? .notDownloaded : record?["state"]?.string == "downloading" && task != nil ? .downloading : missing.isEmpty ? .ready : .partial
+        readiness = Readiness(status: status, notebooksTotal: c.notebooks.count,
+                              notebooksReady: c.notebooks.filter { c.withPages.contains($0.id) || !c.anyPages }.count,
+                              pdfsTotal: all.count, pdfsReady: all.count - missing.count, missing: missing,
+                              cardsTotal: c.cards.count, cardsReady: c.cards.filter { c.stateParents.contains($0) }.count,
+                              downloadedAt: record?["downloadedAt"]?.double.map { Date(timeIntervalSince1970: $0 / 1000) })
+    }
+
+    /// `downloadCourseOffline`: rows first (a sync), then each PDF not here yet, one at a time.
+    /// Cancelling keeps what's done; a failure is named; full storage stops the rest. Retrying
+    /// fetches only what's still missing.
+    func download() {
+        guard task == nil else { return }
+        let key = Self.recordKey(courseId)
+        let now: @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970 * 1000) }
+        task = Task {
+            let previous = try? await database.writer.read { try AppDatabase.meta($0, key) }
+            try? await database.writer.write { try AppDatabase.setMeta($0, key, .object(["state": "downloading", "startedAt": .int(now())])) }
+            readiness?.status = .downloading
+            var failures: [String: JSONValue] = [:]
+            sync.requestSync(after: 0, reason: "course download")
+            await inspect()
+            let missing = readiness?.missing ?? []
+            let todo = missing.filter { !$0.documentId.hasPrefix("local-") }
+            for p in missing where p.documentId.hasPrefix("local-") { failures[p.documentId] = "Kept on another device only" }
+            progress = (0, todo.count, nil)
+            var done = 0
+            for (i, p) in todo.enumerated() {
+                if Task.isCancelled { break }
+                progress = (done, todo.count, p.name)
+                do {
+                    try await fetchPdf(p.documentId)
+                    done += 1
+                } catch {
+                    if Task.isCancelled { break }
+                    let full = (error as NSError).code == NSFileWriteOutOfSpaceError || error.localizedDescription.localizedCaseInsensitiveContains("space")
+                    if full {
+                        for rest in todo[i...] { failures[rest.documentId] = "This device's storage is full" }
+                        break
+                    }
+                    failures[p.documentId] = .string(error.localizedDescription)
+                }
+                progress = (done, todo.count, nil)
+            }
+            let record: JSONValue = .object(["state": "done", "startedAt": previous?["startedAt"] ?? .int(now()), "downloadedAt": .int(now()), "failures": .object(failures)])
+            try? await database.writer.write { try AppDatabase.setMeta($0, key, record) }
+            progress = nil
+            task = nil
+            await inspect()
+        }
+    }
+
+    func cancel() { task?.cancel() }
+    var busy: Bool { task != nil }
+
+    /// `forgetCourseOffline`: no longer counted as downloaded (its PDFs stay until evicted).
+    func forget() async {
+        let key = Self.recordKey(courseId)
+        try? await database.writer.write { try $0.execute(sql: "DELETE FROM meta WHERE key = ?", arguments: [key]) }
+        await inspect()
+    }
+
+    /// The course's recent jobs on the Mac (read-only, plan 6.4): what's queued or running.
+    func loadJobs() async {
+        var comps = URLComponents()
+        comps.path = "/api/jobs"
+        comps.queryItems = [URLQueryItem(name: "notebookId", value: courseId)]
+        guard let (data, res) = try? await URLSession.shared.data(for: await Server.request(comps.string!)),
+              (res as? HTTPURLResponse)?.statusCode == 200, let json = try? JSONValue.parse(data) else { return }
+        jobs = (json["jobs"]?.array ?? []).compactMap { j in
+            guard let id = j["id"]?.string, let status = j["status"]?.string else { return nil }
+            return Job(id: id, kind: j["kind"]?.string ?? "job", status: status, updatedAt: j["updatedAt"]?.string.flatMap(ISO8601DateFormatter.flexible))
+        }
+    }
+}
+
+/// On a course folder: offline readiness, Download for offline with progress, what's missing and
+/// why, and the Mac's jobs for the course (read-only; set-up and job controls are the Mac's).
+struct CourseBar: View {
+    @Environment(AppModel.self) private var model
+    let courseId: String
+    @State private var course: CourseOffline?
+    @State private var showMissing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let course, let r = course.readiness {
+                HStack(spacing: 12) {
+                    Image(systemName: icon(r.status)).foregroundStyle(r.status == .ready ? .green : .secondary).font(.title3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title(r)).font(.headline)
+                        Text("\(r.notebooksReady)/\(r.notebooksTotal) notebooks · \(r.pdfsReady)/\(r.pdfsTotal) PDFs · \(r.cardsTotal) cards")
+                            .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Spacer()
+                    if let p = course.progress {
+                        ProgressView(value: Double(p.done), total: Double(max(1, p.total))).frame(width: 120)
+                        Button("Cancel") { course.cancel() }
+                    } else if r.status == .notDownloaded {
+                        Button("Download for offline", systemImage: "arrow.down.circle") { course.download() }.buttonStyle(.borderedProminent)
+                    } else if !r.missing.isEmpty {
+                        Button("Get missing", systemImage: "arrow.clockwise") { course.download() }.buttonStyle(.bordered)
+                    }
+                    Menu {
+                        if !r.missing.isEmpty { Button("What's missing", systemImage: "list.bullet") { showMissing = true } }
+                        if r.status != .notDownloaded { Button("Don't keep offline", systemImage: "xmark.circle") { Task { await course.forget() } } }
+                        Text("Course set-up and jobs are managed on your Mac.")
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                    .accessibilityLabel("Course options")
+                }
+                if let current = course.progress?.current { Text("Downloading \(current)…").font(.caption).foregroundStyle(.secondary) }
+                let active = course.jobs.filter { ["queued", "running"].contains($0.status) }
+                ForEach(active) { j in
+                    Label("On your Mac: \(j.kind) \(j.status == "running" ? "running" : "waiting")", systemImage: "desktopcomputer")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .padding(14)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .sheet(isPresented: $showMissing) {
+            NavigationStack {
+                List(course?.readiness?.missing ?? []) { p in
+                    VStack(alignment: .leading) {
+                        Text(p.name)
+                        Text("\(p.notebookTitle)\(p.reason.map { " · \($0)" } ?? "")").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .navigationTitle("Not on this iPad")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showMissing = false } } }
+            }
+        }
+        .task(id: courseId) {
+            let c = CourseOffline(courseId: courseId, database: model.database, sync: model.sync)
+            course = c
+            await c.inspect()
+            await c.loadJobs()
+        }
+        .task(id: model.sync.lastSyncedAt) { await course?.inspect() }
+    }
+
+    private func icon(_ s: CourseOffline.Readiness.Status) -> String {
+        switch s {
+        case .ready: "checkmark.icloud"
+        case .partial: "exclamationmark.icloud"
+        case .downloading: "arrow.down.circle"
+        case .notDownloaded: "icloud"
+        }
+    }
+
+    private func title(_ r: CourseOffline.Readiness) -> String {
+        switch r.status {
+        case .ready: "Available offline"
+        case .partial: "\(r.missing.count) PDF\(r.missing.count == 1 ? "" : "s") not on this iPad"
+        case .downloading: "Downloading…"
+        case .notDownloaded: "Not downloaded for offline"
+        }
+    }
+}

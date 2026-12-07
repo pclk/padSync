@@ -34,6 +34,10 @@ struct LibraryContentView: View {
         let folders = query.isEmpty ? library.folders(in: folder) : []
         let notebooks = library.notebooks(in: folder, query: query, sort: sort, alsoMatching: handwritingMatches)
         ScrollView {
+            // A course: offline readiness and the Mac's jobs for it (plan 6.4).
+            if query.isEmpty, !folder.isEmpty, library.folderMap[folder]?.courseCode != nil {
+                CourseBar(courseId: folder).padding(.horizontal, 20).padding(.top, 8)
+            }
             if query.isEmpty, folder.isEmpty, !library.recent().isEmpty {
                 ContinueRow(notebooks: library.recent(), library: library) { model.open(notebook: $0) }
                     .padding(.horizontal, 20).padding(.top, 8)

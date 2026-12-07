@@ -183,6 +183,28 @@ final class LibraryModel {
         try write([e])
     }
 
+    /// The reading companion on or off for a book (`reading.companion`).
+    func setCompanion(_ id: String, _ on: Bool) throws {
+        guard var e = try row(id), var reading = e.data["reading"], reading.object != nil else { return }
+        reading["companion"] = .bool(on)
+        e.data["reading"] = reading
+        try write([e])
+    }
+
+    /// A book's reading state as it was, to undo a shelf change.
+    func readingState(_ id: String) -> JSONValue? { (try? row(id))?.data["reading"] }
+
+    func restoreReading(_ id: String, _ reading: JSONValue) throws {
+        guard var e = try row(id) else { return }
+        e.data["reading"] = reading
+        try write([e])
+    }
+
+    /// The first live page of a notebook (Read again opens there).
+    func firstSection(_ id: String) -> String? {
+        try? database.writer.read { try AppDatabase.liveSections($0, notebookId: id).first?.id }
+    }
+
     /// What a delete changed, to undo it exactly.
     struct Deletion: Sendable {
         var deletedIds: [String]

@@ -120,7 +120,7 @@ actor PDFStore {
     }
 
     /// Whether this iPad keeps the PDF (a course downloaded for offline study, FT-015).
-    static func hasLocalFile(_ id: String) -> Bool {
+    nonisolated static func hasLocalFile(_ id: String) -> Bool {
         FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(id.replacingOccurrences(of: "/", with: "_")).pdf").path)
     }
 
