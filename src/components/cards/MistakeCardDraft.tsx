@@ -1,4 +1,3 @@
-"use client";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useRef, useState } from "react";
 import { cardRow } from "@/lib/cards";

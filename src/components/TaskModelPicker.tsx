@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { TASKS, taskModel, useModelCatalog, useTaskModel, type Task } from "@/lib/task-models";
 import { ModelPicker } from "./chat/ModelPicker";

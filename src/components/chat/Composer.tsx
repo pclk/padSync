@@ -1,4 +1,3 @@
-"use client";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composerAction, flushDrafts, toolsOf, validateAttachments, type ModelChoice } from "@/lib/chat-ui";
 import type { uploadTurnInputs } from "@/lib/chat-api";

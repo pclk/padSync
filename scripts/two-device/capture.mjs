@@ -20,6 +20,9 @@ try {
   const notebook = await importFile(mac.page, file);
   await ipad.page.goto(`${BASE}/notebook?id=${notebook}`, { waitUntil: "load" });
   await until(() => ipad.page.$("[data-section-slot]"), 20_000);
+  // The editor opens at its saved reading place once its pages are measured, which can land after
+  // the first slot appears and undo an earlier scroll. Let it settle first.
+  await wait(2000);
   await ipad.page.evaluate(() => document.querySelectorAll("[data-section-slot]")[1].scrollIntoView());
   const sections = (await rows(mac.page, notebook, "section")).sort((a, b) => a.data.order - b.data.order);
   const first = sections[1].id, later = sections[3].id;

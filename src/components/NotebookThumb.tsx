@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef, useState } from "react";
 import { liveChildren, liveSections } from "@/lib/store";
 import { pdfThumbnail } from "@/lib/pdf";
@@ -62,7 +61,6 @@ export function NotebookThumb({ notebookId, stamp }: { notebookId: string; stamp
       ) : (
         <>
           {/* A local blob URL, rendered from this device's copy of the PDF. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           {thumb.pdf && <img src={thumb.pdf} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />}
           {!!thumb.strokes.length && <ThumbInk strokes={thumb.strokes} />}
         </>

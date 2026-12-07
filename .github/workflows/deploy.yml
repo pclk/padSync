@@ -14,6 +14,7 @@ on:
     paths:
       - "**"
       - "!ios/**"
+      - "!mac/**"
       - "!docs/**"
       - "!**/*.md"
       - "docs/developer/**"

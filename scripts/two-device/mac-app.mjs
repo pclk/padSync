@@ -1,0 +1,277 @@
+// The Mac app (mac/, docs/mac-app-plan.md) against a local Worker: the real app, a Debug build,
+// signed in through PADSYNC_TEST_*, beside a touch "iPad" browser. The app is driven through its
+// debug control server (mac/PadSyncMac/Debug/TestControlServer.swift); the bridge is played with a
+// device token, as in subagents.mjs.
+//
+//   npm run build && npm run serve:devices        (README.md)
+//   node scripts/two-device/mac-app.mjs
+//
+// PARK_MS (default 10 minutes) is how long the window stays parked before the iPad draws: longer
+// than the ~4 minutes after which WebKit throttles a hidden page hard (docs/mac-app-plan.md §7).
+// MAC_APP points at a built padSync.app; without it the Debug build in mac/build is used (built if
+// missing: xcodegen and Xcode). The app's window appears on this Mac while the check runs.
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { webkit } from "playwright-core";
+import { BASE, ipad as openIpad, importFile, rows, sessionToken, until, wait } from "./devices.mjs";
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const PARK_MS = Number(process.env.PARK_MS ?? 10 * 60_000);
+const PORT = Number(process.env.CONTROL_PORT ?? 47811);
+const work = mkdtempSync(path.join(os.tmpdir(), "padsync-mac-app-"));
+const failures = [];
+const check = (ok, what, detail = "") => {
+  console.log(`${ok ? "✓" : "✗"} ${what}${detail ? ` (${detail})` : ""}`);
+  if (!ok) failures.push(what);
+};
+
+/** The API as the signed-in student, or as the Mac's bridge with `bearer`. */
+async function api(method, url, body, bearer) {
+  const res = await fetch(BASE + url, {
+    method,
+    headers: { "content-type": "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : { cookie: `padsync_session=${sessionToken()}` }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${method} ${url}: ${res.status} ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+/** The app's control server. */
+async function ctl(method, route, body) {
+  const res = await fetch(`http://127.0.0.1:${PORT}${route}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(`${route}: ${res.status} ${JSON.stringify(data)}`);
+  return data;
+}
+const state = () => ctl("GET", "/state");
+const act = (type, extra = {}) => ctl("POST", "/action", { type, ...extra });
+/** Runs `js` (an async function's body) in the app's page and returns its value. */
+const inApp = async (js) => (await act("eval", { js })).value;
+
+/** The app's rows of one kind for a notebook, read from its IndexedDB. */
+const appRows = (notebookId, kind) => inApp(`
+  return await new Promise((ok, fail) => {
+    const r = indexedDB.open("padsync");
+    r.onerror = () => fail(r.error);
+    r.onsuccess = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains("entities")) { db.close(); return ok([]); }
+      const q = db.transaction("entities", "readonly").objectStore("entities").index("[notebookId+kind]").getAll([${JSON.stringify(notebookId)}, ${JSON.stringify(kind)}]);
+      q.onsuccess = () => { db.close(); ok(q.result.map((e) => ({ id: e.id, deleted: !!e.deleted }))); };
+      q.onerror = () => { db.close(); fail(q.error); };
+    };
+  });`);
+
+function appPath() {
+  if (process.env.MAC_APP) return process.env.MAC_APP;
+  const app = path.join(root, "mac/build/Build/Products/Debug/padSync.app");
+  if (!existsSync(app)) {
+    console.log("Building the Mac app (Debug)…");
+    execFileSync("xcodegen", [], { cwd: path.join(root, "mac"), stdio: "ignore" });
+    execFileSync("xcodebuild", ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "ignore" });
+  }
+  return app;
+}
+
+// A pen drag on the iPad page's pad, as the Pencil would (ink.mjs).
+async function drag(page, y, steps = 30) {
+  const box = await page.locator("[data-section-id]").first().boundingBox();
+  const x0 = box.x + box.width * 0.55, x1 = box.x + box.width * 0.85;
+  await page.mouse.move(x0, box.y + y);
+  await page.mouse.down();
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(x0 + ((x1 - x0) * i) / steps, box.y + y + Math.sin(i / 3) * 20);
+    await wait(16);
+  }
+  await page.mouse.up();
+}
+
+/**
+ * Plays half a second of tone, as dialogue mode plays the AI's voice, and reports whether it played
+ * without a click, how long from play() to sound, and whether playback moved on. An async function's
+ * body, for the app (inApp) or a browser page (evaluate).
+ */
+const AUDIO_PROBE = `
+  const rate = 24000, n = rate / 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 440) * 8000, true);
+  const audio = new Audio(URL.createObjectURL(new Blob([buf], { type: "audio/wav" })));
+  const t0 = performance.now();
+  const playing = new Promise((ok) => audio.addEventListener("playing", () => ok(performance.now() - t0), { once: true }));
+  try { await audio.play(); } catch (e) { return { played: false, error: e.name }; }
+  const startMs = await Promise.race([playing, new Promise((ok) => setTimeout(() => ok(null), 3000))]);
+  await new Promise((ok) => setTimeout(ok, 300));
+  return { played: true, startMs: startMs === null ? null : Math.round(startMs * 10) / 10, advanced: audio.currentTime > 0.1 };`;
+
+const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+
+const file = path.join(work, "notes.html");
+writeFileSync(file, `<!doctype html><html><head><title>Mac app check</title><meta name="padsync-doc" content="check/mac-app-${Date.now()}"></head><body>${[1, 2].map((i) => `<section data-concept="K${i}"><h2>Board ${i}</h2>${"<p>Lorem ipsum dolor sit amet. </p>".repeat(20)}</section>`).join("")}</body></html>`);
+
+const binary = path.join(appPath(), "Contents/MacOS/padSync");
+let app, ipad;
+try {
+  ipad = await openIpad();
+  const notebook = await importFile(ipad.page, file);
+  await until(() => ipad.page.$("[data-section-id]"), 20_000);
+
+  // The chat a reply will stream into: a thread for this notebook, its turn claimed by the "bridge".
+  // Made before the app opens the notebook, so its chat list has it (the list refreshes every 30 s).
+  const { token: bridge } = await api("POST", "/api/tokens", { name: "Mac app check bridge" });
+  // A title of this run's own: the local Worker keeps earlier runs' chats, which the switcher lists too.
+  const title = `Mac app check ${Date.now()}`;
+  const { thread } = await api("POST", "/api/chat/threads", { notebookId: notebook, agent: "claude", title });
+  const { turn } = await api("POST", `/api/chat/threads/${thread.id}/turns`, { question: "Why does it converge?", files: [], uploads: [] });
+  const { job } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: notebook }, bridge);
+  check(job?.id === turn.jobId, "the played bridge claims the turn");
+
+  app = spawn(binary, ["-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES"], {
+    // The bridge set-up below writes its config here, never to ~/.config/padsync.
+    env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  app.stderr.on("data", (d) => { if (process.env.DEBUG) process.stderr.write(d); });
+  const up = await until(() => ctl("GET", "/health").then((h) => h.ok).catch(() => false), 30_000);
+  if (!up) throw new Error("the app's control server didn't come up");
+
+  // 1. The app shows the web app, signed in, as the Mac app: never taken for the iPad app.
+  await act("open", { path: `/notebook?id=${notebook}` });
+  const opened = await until(() => inApp(`return !!document.querySelector("[data-section-id]")`).catch(() => false), 40_000);
+  check(!!opened, "the app opens the notebook in the web editor, signed in", opened ? `${opened.ms} ms` : "no page after 40 s");
+  const who = await inApp(`return { mac: !!window.padsyncMac, awake: window.padsyncMac?.awake, ipadHandler: !!window.webkit?.messageHandlers?.padsync, native: !!window.padsyncNative }`);
+  check(who.mac && who.awake && !who.ipadHandler && !who.native, "the page knows it's in the Mac app, and nothing of the iPad app's switches on", JSON.stringify(who));
+  const s0 = await state();
+  check(s0.occlusionSwitch, "WebKit's occlusion switch is there to turn off");
+  const offline = await until(() => inApp(`return !!navigator.serviceWorker?.controller && (await caches.keys()).some((k) => k.startsWith("padsync-build-"))`).catch(() => false), 60_000);
+  check(!!offline, "the web app's offline copy installs in the app", offline ? `${offline.ms} ms` : "no service worker after 60 s");
+
+  // Open that chat in the app's side panel: the Chat tab, then the thread from the switcher.
+  const chatOpen = await until(() => inApp(`
+    const tab = [...document.querySelectorAll('[role="tab"]')].find((t) => /^chat$/i.test(t.textContent.trim()));
+    if (!tab) { document.querySelector('[aria-label="Toggle side panel"]')?.click(); return false; }
+    if (tab.getAttribute("aria-selected") !== "true") { tab.click(); return false; }
+    if (document.querySelector("[data-chat-switcher] > button")?.textContent.includes(${JSON.stringify(title)})) return true;
+    const item = [...document.querySelectorAll('[role="dialog"] button')].find((e) => e.textContent.includes(${JSON.stringify(title)}));
+    if (item) { item.click(); return false; }
+    if (document.querySelector('[role="dialog"]')) return false; // the list is still loading
+    document.querySelector("[data-chat-switcher] > button")?.click();
+    return false;`).catch(() => false), 30_000);
+  check(!!chatOpen, "the app's side panel shows the chat");
+
+  // 2. Parked: the window is out of sight but the page stays awake and isn't shown.
+  await act("park");
+  const parked = await state();
+  check(parked.parked && parked.alpha === 0 && !parked.key && !parked.miniaturized, "Minimize parks the window instead", JSON.stringify({ parked: parked.parked, alpha: parked.alpha, key: parked.key }));
+  const page = await inApp(`return { visibility: document.visibilityState, covered: window.padsyncCovered === true, focused: window.padsyncMacFocused }`);
+  check(page.covered && page.focused === false, "the page is told it's covered and not focused", JSON.stringify(page));
+
+  console.log(`  parked for ${Math.round(PARK_MS / 60_000)} min…`);
+  for (let left = PARK_MS; left > 0; left -= 60_000) {
+    await wait(Math.min(60_000, left));
+    if (left > 60_000) console.log(`  …${Math.round((left - 60_000) / 60_000)} min to go`);
+  }
+
+  // 3. The iPad's stroke reaches the parked app at once, not when it's next shown.
+  const before = new Set((await appRows(notebook, "stroke")).map((r) => r.id));
+  await ipad.page.keyboard.press("p");
+  await drag(ipad.page, 200);
+  const t0 = Date.now();
+  const got = await until(async () => (await appRows(notebook, "stroke")).find((r) => !before.has(r.id) && !r.deleted), 30_000);
+  check(!!got && got.ms < 15_000, `after ${Math.round(PARK_MS / 60_000)} min parked, the iPad's stroke reaches the app while it's parked`, got ? `${Date.now() - t0} ms after the pen lifted` : "not within 30 s");
+
+  // 4. A reply streams into the parked window, and its end is a notification.
+  await api("POST", `/api/bridge/jobs/${job.id}`, { output: "It converges because" }, bridge);
+  await wait(1500);
+  await api("POST", `/api/bridge/jobs/${job.id}`, { status: "done", output: "It converges because the terms shrink geometrically." }, bridge);
+  const streamed = await until(() => inApp(`return document.body.innerText.includes("shrink geometrically")`), 20_000);
+  check(!!streamed, "the reply streams into the parked window", streamed ? `${streamed.ms} ms` : "not within 20 s");
+  const replied = await until(async () => (await state()).notices.find((n) => n.kind === "reply" && n.id === `reply-${job.id}`), 10_000);
+  check(!!replied, "the finished reply asks for a notification", replied ? `"${replied.value.title}: ${replied.value.body}"` : "none");
+
+  // Dialogue mode plays the AI's voice on the Mac while you look at the iPad: sound with no click,
+  // even with the window parked.
+  const parkedAudio = await inApp(AUDIO_PROBE);
+  check(parkedAudio.played && parkedAudio.advanced, "audio plays with no click while the window is parked", JSON.stringify(parkedAudio));
+
+  // 5. A card proposed on another device: the Dock badge counts it, and it's a notification.
+  const sections = (await rows(ipad.page, notebook, "section")).sort((a, b) => a.data.order - b.data.order);
+  const stamp = `${String(Date.now()).padStart(13, "0")}-0000-maccheck`;
+  await api("POST", "/api/sync", { since: 0, events: [], changes: [{ id: `card-maccheck-${Date.now()}`, kind: "card", notebookId: notebook, parentId: sections[0].id, hlc: stamp, deleted: 0, data: { status: "pending", type: "basic", front: "Why does it converge?", back: "Geometric terms.", createdAt: Date.now() } }] });
+  const badged = await until(async () => (await state()).badge >= 1, 20_000);
+  const s5 = await state();
+  check(!!badged && s5.dockBadge === String(s5.badge), "the Dock badge counts the card waiting for approval", `badge ${s5.badge}, Dock "${s5.dockBadge}"`);
+  check(s5.notices.some((n) => n.kind === "cards" && n.path === "/cards?tab=approve"), "the new card is a notification that opens the approval queue");
+
+  // 6. Shown again, it's already up to date: nothing to catch up.
+  await act("present");
+  const shown = await state();
+  const after = await inApp(`return { visibility: document.visibilityState, covered: window.padsyncCovered === true }`);
+  check(!shown.parked && shown.alpha === 1 && after.visibility === "visible" && !after.covered, "the Dock icon brings it back, shown", JSON.stringify(after));
+
+  // Audio start, shown: the app against a WebKit browser (dialogue latency's "audio_start" step,
+  // docs/developer/09-chat-and-voice.md). The browser needs a click first; the app doesn't.
+  const appStarts = [];
+  for (let i = 0; i < 7; i++) {
+    const r = await inApp(AUDIO_PROBE);
+    if (r.played && r.startMs !== null) appStarts.push(r.startMs);
+  }
+  let browserStarts = [];
+  try {
+    const browser = await webkit.launch();
+    const p = await (await browser.newContext()).newPage();
+    await p.goto(BASE + "/doc");
+    await p.mouse.click(10, 10);
+    for (let i = 0; i < 7; i++) {
+      const r = await p.evaluate(`(async () => { ${AUDIO_PROBE} })()`);
+      if (r.played && r.startMs !== null) browserStarts.push(r.startMs);
+    }
+    await browser.close();
+  } catch (e) {
+    browserStarts = [];
+    console.log(`  (no WebKit browser to compare with: ${e.message.split("\n")[0]})`);
+  }
+  const appMs = appStarts.length ? median(appStarts) : null, browserMs = browserStarts.length ? median(browserStarts) : null;
+  check(appStarts.length === 7, "audio starts every time with no click", `median ${appMs} ms from play() to sound`);
+  if (browserMs === null) console.log("- audio start against a WebKit browser: skipped (npx playwright-core install webkit)");
+  else check(appMs <= browserMs + 20, "audio starts as fast as in a WebKit browser", `app median ${appMs} ms, WebKit ${browserMs} ms`);
+
+  // 7. Links: padsync:// opens screens and notebooks at a page.
+  await act("link", { url: "padsync://cards" });
+  const atCards = await until(async () => new URL((await state()).url).pathname === "/cards", 10_000);
+  check(!!atCards, "padsync://cards opens Cards");
+  await act("link", { url: `padsync://notebook/${notebook}?section=${sections[1].id}` });
+  const atPage = await until(async () => {
+    const u = new URL((await state()).url);
+    return u.pathname === "/notebook" && u.searchParams.get("id") === notebook && u.hash === `#section-${sections[1].id}`;
+  }, 10_000);
+  check(!!atPage, "padsync://notebook/<id>?section=<id> opens the notebook at that page");
+
+  // 8. The bridge, set up from the app with no token pasted: the page makes the token, `setup` gets
+  // it on stdin. Its config goes to this run's folder, and `install` is skipped: it would replace
+  // this Mac's real launchd agent.
+  const setUp = await act("bridgeSetUp", { repository: root });
+  check(setUp.ok && setUp.authOk, "the app sets up a bridge from nothing, its token made by the page", setUp.ok ? setUp.summary.join(" · ") : `${setUp.title}: ${setUp.detail}`);
+  const { tokens } = await api("GET", "/api/tokens");
+  const made = tokens.filter((t) => / bridge$/.test(t.name) && t.name !== "Mac app check bridge").sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  if (made) await api("DELETE", `/api/tokens/${made.id}`);
+  const revoked = await act("bridgeStatus", { repository: root });
+  check(revoked.health === "tokenRejected" && revoked.summary?.[0] === "Bridge token rejected", "revoking its token in Settings shows in the bridge's status", revoked.summary?.slice(0, 2).join(" · "));
+} finally {
+  app?.kill("SIGTERM");
+  await ipad?.close();
+}
+if (failures.length) {
+  console.log(`\n${failures.length} failed`);
+  process.exit(1);
+}

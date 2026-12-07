@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /** Open state for a menu or popover that closes on Escape and on a press outside it. */

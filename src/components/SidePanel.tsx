@@ -1,11 +1,9 @@
-"use client";
-
 import { UpdatePdfDialog } from "./UpdatePdfDialog";
+import { Link } from "react-router";
 import { PaperDialog } from "./PaperPicker";
 import { paperOf } from "@/lib/paper";
 import { EvidenceFlags } from "./EvidenceFlags";
 import { RESUME_EVENT, type ResumeDetail } from "@/lib/study-session";
-import Link from "next/link";
 import { notebookTabs, selectedNotebookTab } from "@/lib/layout-mode";
 import { usePopover } from "./chat/Popover";
 import { StudyPanel, StudyStrip, useSectionStudy } from "./StudyPanel";
@@ -492,7 +490,7 @@ function FollowHeader({ follow, setFollow, ipad, notebookId, otherNotebook, sect
     <header className="flex shrink-0 items-center gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs">
       <Icon name="tablet" className="shrink-0 text-base text-brand-700" />
       <span className="min-w-0 flex-1 truncate font-medium text-slate-700" title={status}>{status}</span>
-      {elsewhere && otherNotebook && <Link className="font-semibold text-brand-700" href={`/notebook?id=${encodeURIComponent(otherNotebook.id)}`}>Open it</Link>}
+      {elsewhere && otherNotebook && <Link className="font-semibold text-brand-700" to={`/notebook?id=${encodeURIComponent(otherNotebook.id)}`}>Open it</Link>}
       <button className="shrink-0 font-medium text-brand-700" onClick={() => setFollow(!follow)}>
         {follow ? "Pause" : "Resume following"}
       </button>

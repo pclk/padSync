@@ -1,4 +1,3 @@
-"use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as api from "@/lib/chat-api";
 import { downloadFile } from "@/lib/download";
@@ -35,6 +34,7 @@ import { priceFor, type Price } from "@/lib/chat-cost";
 import { MAX_BUNDLE_BYTES } from "@/lib/context";
 import { clientClock, localMarks, markLocal, noteServerTime } from "@/lib/chat-trace";
 import { onRoomFrame, roomSocketOpen } from "@/lib/sync-socket";
+import { finishedReplies, keepAwake, notifyMac } from "@/lib/mac-app";
 import { voiceFile } from "./useVoice";
 import { useLiveQuery } from "dexie-react-hooks";
 import { deviceKind } from "@/lib/db";
@@ -109,6 +109,9 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   const [pending, setPending] = useState<ThreadSummary | null>(null);
   const [bridge, setBridge] = useState<string | null>(null);
   const [tabVisible, setTabVisible] = useState(true);
+  /** Keep polling and listening: the tab shows, or the Mac app keeps its hidden window working
+   *  (lib/mac-app.ts). Telling the iPad this chat is on screen still waits for tabVisible. */
+  const [awake, setAwake] = useState(true);
   /** The sync socket is open, so the room's chat hints ({t: "chat"}) arrive and polling slows. */
   const realtime = () => roomSocketOpen();
   const turnsRef = useRef(turns);
@@ -218,7 +221,10 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     return () => clearTimeout(timer);
   }, [search]);
   useEffect(() => {
-    const change = () => setTabVisible(document.visibilityState === "visible");
+    const change = () => {
+      setTabVisible(document.visibilityState === "visible");
+      setAwake(document.visibilityState === "visible" || keepAwake());
+    };
     document.addEventListener("visibilitychange", change);
     change();
     return () => document.removeEventListener("visibilitychange", change);
@@ -280,12 +286,12 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         }
       },
       () => pollDelay("list", false, false, idle()),
-      () => p.visible && tabVisible,
+      () => p.visible && awake,
     );
     listPoll.current = scheduler;
     scheduler.refresh();
     return () => scheduler.stop();
-  }, [p.notebookId, p.visible, tabVisible, query, filter]);
+  }, [p.notebookId, p.visible, awake, query, filter]);
   useEffect(() => {
     if (!id) return;
     let live = true;
@@ -332,7 +338,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
           realtime(),
           idle(),
         ),
-      () => p.visible && tabVisible,
+      () => p.visible && awake,
     );
     detailPoll.current = scheduler;
     scheduler.refresh();
@@ -340,9 +346,9 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       live = false;
       scheduler.stop();
     };
-  }, [id, p.visible, tabVisible]);
+  }, [id, p.visible, awake]);
   useEffect(() => {
-    if (!id || !p.visible || !tabVisible) return;
+    if (!id || !p.visible || !awake) return;
     // The room says when a thread changes, over the sync socket. While a reply streams the new text
     // comes with it; anything else, or a gap, is fetched.
     return onRoomFrame((f) => {
@@ -354,7 +360,17 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       turnsRef.current = next;
       setTurns((old) => api.applyTurnDelta(old, delta!) ?? old);
     });
-  }, [id, p.visible, tabVisible]);
+  }, [id, p.visible, awake]);
+  // Inside the Mac app, a reply that finishes while nobody looks at the window is a notification
+  // (lib/mac-app.ts). Only this chat's turns are watched: the one the Mac shows, which is also the
+  // one the iPad's prompts reply in.
+  const turnStatus = useRef(new Map<string, string>());
+  useEffect(() => {
+    turnStatus.current = new Map();
+  }, [id]);
+  useEffect(() => {
+    for (const notice of finishedReplies(turnStatus.current, turns, thread?.title ?? "")) notifyMac(notice);
+  }, [turns, thread?.title]);
   const run = (fn: () => Promise<unknown>) => {
     void fn()
       .then(refresh)

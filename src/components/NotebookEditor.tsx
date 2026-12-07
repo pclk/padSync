@@ -1,8 +1,5 @@
-"use client";
-
 import { useLiveQuery } from "dexie-react-hooks";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { watchLiveInk } from "@/lib/live-ink";
@@ -83,13 +80,13 @@ const DEFAULT_TOOL: ToolState = {
 };
 
 export default function NotebookEditor() {
-  const id = useSearchParams().get("id") ?? "";
-  const router = useRouter();
+  const id = useSearchParams()[0].get("id") ?? "";
+  const go = useNavigate();
   const [move, setMove] = useState<{ from: string; title: string; to: string } | null>(null);
   const navigate = useCallback((from: string, title: string, to: string) => {
     setMove({ from, title, to });
-    router.replace(`/notebook?id=${encodeURIComponent(to)}`);
-  }, [router]);
+    void go(`/notebook?id=${encodeURIComponent(to)}`, { replace: true });
+  }, [go]);
   useEffect(() => {
     if (!move || move.to !== id) return;
     const timer = setTimeout(() => setMove(null), 8000);
@@ -99,14 +96,14 @@ export default function NotebookEditor() {
   return <Editor key={id} notebookId={id} navigate={navigate}
     undoMove={move?.to === id ? { title: move.title, undo: () => {
       setMove(null);
-      router.replace(`/notebook?id=${encodeURIComponent(move.from)}`);
+      void go(`/notebook?id=${encodeURIComponent(move.from)}`, { replace: true });
     } } : null} />;
 }
 
 function Missing() {
   return (
     <div className="p-10 text-slate-600">
-      Notebook not found. <Link href="/" className="text-blue-700 underline">Back to library</Link>
+      Notebook not found. <Link to="/" className="text-blue-700 underline">Back to library</Link>
     </div>
   );
 }
@@ -1526,7 +1523,6 @@ function Editor({ notebookId, navigate, undoMove }: {
       <canvas ref={liveRef} className="pointer-events-none fixed left-0 top-0 z-30" />
       {pasting && (
         <div data-paste-bar className="fixed left-1/2 top-4 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-brand-600 py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift" role="status">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
           {pasting !== "ink" && <img src={pasting.src} alt="" className="h-7 max-w-12 rounded object-contain" />}
           {pasting === "ink" ? "Click where to paste" : "Click where to paste the image"}
           <button className="rounded-full px-2 py-1 hover:bg-white/15" aria-label="Cancel pasting" onClick={() => setPasting(null)}>

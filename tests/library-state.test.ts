@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NotebookEntity } from "@/lib/types";
 
@@ -21,7 +22,7 @@ vi.mock("@/lib/store", () => ({
   listNotebooks: () => live.notebooks, listFolders: () => [], sectionCountsByNotebook: vi.fn(), lastEditedTimes: vi.fn(),
   createNotebook: vi.fn(), createFolder: vi.fn(), deleteFolders: vi.fn(), restoreFolders: vi.fn(), moveItems: vi.fn(), setDeleted: vi.fn(), putEntities: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("react-router", async (actual) => ({ ...(await actual<typeof import("react-router")>()), useNavigate: () => vi.fn() }));
 vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "test" }));
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));
 
@@ -32,7 +33,7 @@ const mount = async () => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(Library)));
+  await act(async () => root!.render(createElement(MemoryRouter, null, createElement(Library))));
 };
 const unmount = () => { act(() => root?.unmount()); host.remove(); root = undefined; };
 const search = () => host.querySelector<HTMLInputElement>('input[type="search"]')!;

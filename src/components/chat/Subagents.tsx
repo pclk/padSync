@@ -1,4 +1,3 @@
-"use client";
 import { useState } from "react";
 import type { CatalogAccount, Subtask } from "@/lib/chat-types";
 import { cancelSubtask } from "@/lib/chat-api";

@@ -1,5 +1,3 @@
-"use client";
-
 import { getPrefs, putPref } from "./chat-api";
 import { DEVICE_SETTING_KEYS, type DeviceSettingKey } from "./device-setting-keys";
 import type { DeviceKind } from "./types";

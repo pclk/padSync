@@ -64,6 +64,9 @@ targets:
         PadSyncHost: $(PADSYNC_HOST)
         PadSyncSyncHost: $(PADSYNC_SYNC_HOST)
         PadSyncAppGroup: $(PADSYNC_APP_GROUP)
+        # Handoff to the Mac from the notebook editor (PadSync/Notebook/Handoff.swift).
+        NSUserActivityTypes:
+          - com.weiheng.padsync.notebook
         # padsync://notebook/<id>, from the widget.
         CFBundleURLTypes:
           - CFBundleURLName: $(PADSYNC_BUNDLE_ID)

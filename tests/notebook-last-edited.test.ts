@@ -11,7 +11,7 @@ import type { Entity, NotebookEntity, PresenceData, StrokeData } from "@/lib/typ
 const live = vi.hoisted(() => ({ values: [] as unknown[], call: 0 }));
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 vi.mock("dexie-react-hooks", () => ({ useLiveQuery: () => live.values[live.call++ % 5] }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("react-router", async (actual) => ({ ...(await actual<typeof import("react-router")>()), useNavigate: () => vi.fn() }));
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));
 import Library from "@/components/Library";
 

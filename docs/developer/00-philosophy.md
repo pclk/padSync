@@ -185,6 +185,9 @@ and the others get a minimal path to it.
   wrong angle for handwriting anyway.
 - **Not portable in the moment.** It stays on a desk; it isn't in your hand on a train or in bed.
 - **It sleeps.** When the Mac sleeps, AI jobs wait in the queue.
+- **A browser tab is put away.** Browsers slow down and disconnect pages nobody is looking at, so a
+  tab can't be the hub. The Mac app keeps its window working out of sight, which is why it, not the
+  tab, is the main way to use padSync on the Mac.
 
 **So the desktop is for:** configuring and managing the app (Settings, device tokens, model choices,
 sub-agent limits); organising the library and courses; importing files; running everything

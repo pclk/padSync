@@ -1,0 +1,1185 @@
+@import "tailwindcss";
+/* The iPad app's local build folder holds Swift package checkouts with looping symlinks. */
+@source not "../ios";
+
+/* Brand accent: an ink blue that reads well next to pen colours. `bg-brand-600`, `text-brand-700`…
+   Every colour here and the Tailwind palette (slate, white, status tints) get dark values below. */
+@theme {
+  --color-brand-50: #eef3ff;
+  --color-brand-100: #dce6ff;
+  --color-brand-200: #bccfff;
+  --color-brand-300: #8eadff;
+  --color-brand-500: #4a6cf7;
+  --color-brand-600: #3651e0;
+  --color-brand-700: #2b40b8;
+  --color-brand-800: #263791;
+  /* Text on a saturated fill (brand, emerald, blue buttons and badges): white in both themes,
+     unlike `text-white`, which follows `--color-white` to the dark surface. */
+  --color-on-accent: #fff;
+  /* The desk behind the pages in the editor, and the dimmed backdrop behind dialogs. */
+  --color-canvas: #e9ebef;
+  --color-backdrop: rgb(15 23 42 / 0.3);
+  --shadow-card: 0 1px 2px var(--shadow-color-soft), 0 1px 3px var(--shadow-color);
+  --shadow-lift: 0 4px 12px var(--shadow-color-strong), 0 1px 3px var(--shadow-color);
+}
+
+/* Semantic chrome tokens. Defined on .paper too, so inside a page they pick up its light palette. */
+:root,
+.paper {
+  --surface: var(--color-white);
+  --surface-muted: var(--color-slate-50);
+  --surface-sunken: var(--color-slate-100);
+  --border: var(--color-slate-200);
+  --border-strong: var(--color-slate-300);
+  --border-hover: var(--color-slate-400);
+  --text: var(--color-slate-900);
+  --text-body: var(--color-slate-700);
+  --text-muted: var(--color-slate-600);
+  --text-faint: var(--color-slate-400);
+  --accent: var(--color-brand-600);
+  --accent-hover: var(--color-brand-700);
+  --accent-ring: var(--color-brand-100);
+  --danger: var(--color-rose-600);
+  --danger-hover: var(--color-rose-700);
+  --danger-bg: var(--color-rose-50);
+}
+
+:root {
+  color-scheme: light;
+  --chrome-bg: #f6f7f9;
+  --chrome-fg: #0f172a;
+  --shadow-color-soft: rgb(15 23 42 / 0.04);
+  --shadow-color: rgb(15 23 42 / 0.06);
+  --shadow-color-strong: rgb(15 23 42 / 0.08);
+  --shadow-control: rgb(15 23 42 / 0.1);
+  --shadow-primary: rgb(38 55 145 / 0.25);
+  --prose-fg: #111827;
+  --prose-muted: #475569;
+  --prose-rule: #cbd5e1;
+  --prose-code-bg: #f1f5f9;
+  /* The answer palette (lib/markdown.ts md-c-*, and the same values in interactive blocks). */
+  --md-red: #d92d20;
+  --md-orange: #e8590c;
+  --md-yellow: #b08800;
+  --md-green: #2f9e44;
+  --md-teal: #0c8599;
+  --md-blue: #1c7ed6;
+  --md-purple: #7048e8;
+  --md-pink: #d6336c;
+  --md-gray: #6b7280;
+  accent-color: var(--color-brand-600);
+}
+
+/* Dark chrome. data-theme is set before paint by the inline script in layout.tsx (lib/theme.ts).
+   Remapping the palette (slate inverted, white → surface, light tints → dark tints, dark text
+   shades → light) themes every Tailwind utility in the chrome without touching each component. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  /* Pure black behind everything (OLED), surfaces included; borders and the slate steps above
+     black set panels and controls apart. */
+  --chrome-bg: #000;
+  --chrome-fg: #e6e9ef;
+  --color-white: #000;
+  --color-slate-50: #1b212b;
+  --color-slate-100: #222a35;
+  --color-slate-200: #2d3542;
+  --color-slate-300: #3b4453;
+  --color-slate-400: #687385;
+  --color-slate-500: #8a95a6;
+  --color-slate-600: #a5afbe;
+  --color-slate-700: #c0c8d4;
+  --color-slate-800: #d9dee6;
+  --color-slate-900: #edf0f4;
+  --color-slate-950: #f8fafc;
+  --color-brand-50: #172042;
+  --color-brand-100: #1e2a57;
+  --color-brand-200: #2a3a78;
+  --color-brand-300: #3f56a6;
+  --color-brand-500: #7b93ff;
+  --color-brand-600: #4b66ee;
+  --color-brand-700: #a3b5ff;
+  --color-brand-800: #c4d0ff;
+  --color-rose-50: #2c161d;
+  --color-rose-100: #3d1a24;
+  --color-rose-200: #5c2333;
+  --color-rose-600: #fb7185;
+  --color-rose-700: #fb7f96;
+  --color-rose-800: #fda4b4;
+  --color-emerald-50: #10261f;
+  --color-emerald-100: #133528;
+  --color-emerald-200: #1b4d3a;
+  --color-emerald-700: #4ad6a0;
+  --color-emerald-800: #86e5bf;
+  --color-amber-50: #2a2010;
+  --color-amber-100: #3a2b10;
+  --color-amber-200: #574014;
+  --color-amber-700: #f5b544;
+  --color-amber-800: #f8c96d;
+  --color-amber-900: #fbd994;
+  --color-amber-950: #fde8bd;
+  --color-blue-50: #14213b;
+  --color-blue-100: #182a4d;
+  --color-blue-200: #213b6b;
+  --color-blue-700: #8fb4ff;
+  --color-blue-800: #b0caff;
+  --color-blue-900: #cfdeff;
+  --color-sky-50: #102531;
+  --color-sky-700: #6cc8f0;
+  --color-indigo-50: #1a1c3d;
+  --color-indigo-700: #a5abff;
+  --color-violet-800: #c7b2ff;
+  --color-canvas: #000;
+  --color-backdrop: rgb(0 0 0 / 0.55);
+  --shadow-color-soft: rgb(0 0 0 / 0.25);
+  --shadow-color: rgb(0 0 0 / 0.3);
+  --shadow-color-strong: rgb(0 0 0 / 0.4);
+  --shadow-control: rgb(0 0 0 / 0.4);
+  --shadow-primary: rgb(0 0 0 / 0.35);
+  --accent-ring: rgb(123 147 255 / 0.3);
+  --prose-fg: #e6e9ef;
+  --prose-muted: #a5afbe;
+  --prose-rule: #3b4453;
+  --prose-code-bg: #222a35;
+  --md-red: #ff6b6b;
+  --md-orange: #ff922b;
+  --md-yellow: #ffd43b;
+  --md-green: #51cf66;
+  --md-teal: #3bc9db;
+  --md-blue: #4dabf7;
+  --md-purple: #b197fc;
+  --md-pink: #f783ac;
+  --md-gray: #9ca3af;
+  accent-color: var(--color-brand-500);
+}
+
+/* The page paper stays light, so ink, highlighter and template colours look as they were drawn.
+   These are Tailwind's default values (node_modules/tailwindcss/theme.css) and the light tokens
+   above, restored for everything inside a page. */
+:root[data-theme="dark"] .paper {
+  color-scheme: light;
+  --md-red: #d92d20;
+  --md-orange: #e8590c;
+  --md-yellow: #b08800;
+  --md-green: #2f9e44;
+  --md-teal: #0c8599;
+  --md-blue: #1c7ed6;
+  --md-purple: #7048e8;
+  --md-pink: #d6336c;
+  --md-gray: #6b7280;
+  color: var(--chrome-fg);
+  --chrome-fg: #0f172a;
+  --color-white: #fff;
+  --color-slate-50: oklch(98.4% 0.003 247.858);
+  --color-slate-100: oklch(96.8% 0.007 247.896);
+  --color-slate-200: oklch(92.9% 0.013 255.508);
+  --color-slate-300: oklch(86.9% 0.022 252.894);
+  --color-slate-400: oklch(70.4% 0.04 256.788);
+  --color-slate-500: oklch(55.4% 0.046 257.417);
+  --color-slate-600: oklch(44.6% 0.043 257.281);
+  --color-slate-700: oklch(37.2% 0.044 257.287);
+  --color-slate-800: oklch(27.9% 0.041 260.031);
+  --color-slate-900: oklch(20.8% 0.042 265.755);
+  --color-slate-950: oklch(12.9% 0.042 264.695);
+  --color-brand-50: #eef3ff;
+  --color-brand-100: #dce6ff;
+  --color-brand-200: #bccfff;
+  --color-brand-300: #8eadff;
+  --color-brand-500: #4a6cf7;
+  --color-brand-600: #3651e0;
+  --color-brand-700: #2b40b8;
+  --color-brand-800: #263791;
+  --color-rose-50: oklch(96.9% 0.015 12.422);
+  --color-rose-100: oklch(94.1% 0.03 12.58);
+  --color-rose-200: oklch(89.2% 0.058 10.001);
+  --color-rose-600: oklch(58.6% 0.253 17.585);
+  --color-rose-700: oklch(51.4% 0.222 16.935);
+  --color-rose-800: oklch(45.5% 0.188 13.697);
+  --color-emerald-50: oklch(97.9% 0.021 166.113);
+  --color-emerald-100: oklch(95% 0.052 163.051);
+  --color-emerald-200: oklch(90.5% 0.093 164.15);
+  --color-emerald-700: oklch(50.8% 0.118 165.612);
+  --color-emerald-800: oklch(43.2% 0.095 166.913);
+  --color-amber-50: oklch(98.7% 0.022 95.277);
+  --color-amber-100: oklch(96.2% 0.059 95.617);
+  --color-amber-200: oklch(92.4% 0.12 95.746);
+  --color-amber-700: oklch(55.5% 0.163 48.998);
+  --color-amber-800: oklch(47.3% 0.137 46.201);
+  --color-amber-900: oklch(41.4% 0.112 45.904);
+  --color-amber-950: oklch(27.9% 0.077 45.635);
+  --color-blue-50: oklch(97% 0.014 254.604);
+  --color-blue-100: oklch(93.2% 0.032 255.585);
+  --color-blue-200: oklch(88.2% 0.059 254.128);
+  --color-blue-700: oklch(48.8% 0.243 264.376);
+  --color-blue-800: oklch(42.4% 0.199 265.638);
+  --color-blue-900: oklch(37.9% 0.146 265.522);
+  --color-sky-50: oklch(97.7% 0.013 236.62);
+  --color-sky-700: oklch(50% 0.134 242.749);
+  --color-indigo-50: oklch(96.2% 0.018 272.314);
+  --color-indigo-700: oklch(45.7% 0.24 277.023);
+  --color-violet-800: oklch(43.2% 0.232 292.759);
+  --shadow-color-soft: rgb(15 23 42 / 0.04);
+  --shadow-color: rgb(15 23 42 / 0.06);
+  --shadow-color-strong: rgb(15 23 42 / 0.08);
+  --shadow-control: rgb(15 23 42 / 0.1);
+  --shadow-primary: rgb(38 55 145 / 0.25);
+  --accent-ring: var(--color-brand-100);
+  --prose-fg: #111827;
+  --prose-muted: #475569;
+  --prose-rule: #cbd5e1;
+  --prose-code-bg: #f1f5f9;
+}
+
+html,
+body {
+  background: var(--chrome-bg);
+  color: var(--chrome-fg);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  /* No callouts, magnifier or text selection while writing on the iPad. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  /* One finger scrolls natively; pinch is handled by the editor. */
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
+}
+
+input,
+textarea,
+pre,
+.prose-pad {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Pencil touches are claimed in NotebookEditor's touchstart (preventDefault), so a pen stroke is
+   never taken over as a pan; fingers still scroll. No callout, drag image or selection loupe on a
+   long press with the Pencil. */
+.ink-surface {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  touch-action: pan-x pan-y;
+}
+
+/* Paper templates (section backgrounds), in section-local units. */
+.paper.template-dots {
+  background-image: radial-gradient(#cbd5e1 1.1px, transparent 1.2px);
+  background-size: 28px 28px;
+  background-position: 14px 14px;
+}
+.paper.template-grid {
+  background-image: linear-gradient(#e2e8f0 1px, transparent 1px), linear-gradient(90deg, #e2e8f0 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+.paper.template-lines {
+  background-image: linear-gradient(#dbe3ee 1px, transparent 1px);
+  background-size: 100% 36px;
+  background-position: 0 24px;
+}
+
+/* padSync HTML pages (src/lib/html-page.ts): the page side of a section. Defaults only, at zero
+   specificity (:where), so the page's own scoped stylesheet always wins. `contain` keeps a page's
+   fixed or overflowing parts inside its column. */
+.html-page {
+  position: relative;
+  contain: layout paint style;
+  overflow: hidden;
+  padding: 32px 40px 24px;
+  background: #fff;
+  color: var(--prose-fg);
+  font-size: 19px;
+  line-height: 1.6;
+}
+:where(.html-page) :where(h1) { font-size: 1.6em; font-weight: 700; line-height: 1.25; margin: 0 0 0.5em; }
+:where(.html-page) :where(h2) { font-size: 1.3em; font-weight: 650; line-height: 1.3; margin: 1em 0 0.4em; }
+:where(.html-page) :where(h3) { font-size: 1.1em; font-weight: 600; margin: 0.9em 0 0.3em; }
+:where(.html-page) :where(p, ul, ol, blockquote, figure, table, pre) { margin: 0.5em 0; }
+:where(.html-page) :where(ul) { list-style: disc; padding-left: 1.4em; }
+:where(.html-page) :where(ol) { list-style: decimal; padding-left: 1.4em; }
+:where(.html-page) :where(blockquote) { border-left: 3px solid var(--prose-rule); padding-left: 0.8em; color: var(--prose-muted); }
+:where(.html-page) :where(img, svg, video) { max-width: 100%; height: auto; }
+/* A disclosure opens over the page, not into it (page-taps.ts toggleDisclosure, docs/native-app-plan.md §6.5):
+   its content floats where it would start, so nothing below it moves and ink stays attached. */
+.html-page details[data-fixed-reveal] { position: relative; }
+.html-page details[data-fixed-reveal] > [data-reveal-card] {
+  position: absolute; left: 0; right: 0; z-index: 20;
+  background: #fff; border: 1px solid var(--prose-rule); border-radius: 0.75rem;
+  padding: 0.5em 0.9em; box-shadow: 0 10px 30px rgb(15 23 42 / 0.15);
+}
+:where(.html-page) :where(code) { font-size: 0.9em; background: var(--prose-code-bg); border-radius: 4px; padding: 0.05em 0.3em; }
+:where(.html-page) :where(summary) { cursor: pointer; }
+.html-page .origin-link { display: inline-block; margin: 0.2em 0 0.4em; padding: 0.15em 0.6em; border-radius: 9999px; border: 1px solid var(--prose-rule); font-size: 0.8em; color: var(--color-brand-700); background: transparent; }
+:where(.html-page) :where(table) { border-collapse: collapse; }
+:where(.html-page) :where(th, td) { border: 1px solid var(--prose-rule); padding: 0.25em 0.5em; }
+:where(.html-page) :where(.math-block) { display: block; margin: 0.6em 0; text-align: center; overflow-x: auto; }
+
+/* Rendered markdown + KaTeX inside sections and text boxes. */
+.prose-pad {
+  font-size: 20px;
+  line-height: 1.6;
+  color: var(--prose-fg);
+}
+.prose-pad p,
+.prose-pad ul,
+.prose-pad ol {
+  margin: 0.5em 0;
+}
+.prose-pad ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.prose-pad ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.prose-pad h1,
+.prose-pad h2,
+.prose-pad h3 {
+  font-weight: 600;
+  margin: 0.8em 0 0.3em;
+}
+.prose-pad h1 {
+  font-size: 1.5em;
+}
+.prose-pad h2 {
+  font-size: 1.3em;
+}
+.prose-pad h3 {
+  font-size: 1.1em;
+}
+
+/* Book prose (EPUB import), set for reading. The same face on the Mac and in the iPad app's
+   renderer (globals.css is built into it), so ink beside a line stays beside it. */
+.book-prose .prose-pad {
+  font-family: "Iowan Old Style", Palatino, Georgia, serif;
+  font-size: 22px;
+  line-height: 1.65;
+}
+.book-prose .prose-pad p {
+  margin: 0 0 0.8em;
+}
+.book-prose .prose-pad h2,
+.book-prose .prose-pad h3 {
+  margin: 1.4em 0 1em;
+  text-align: center;
+  letter-spacing: 0.02em;
+}
+.book-prose .prose-pad blockquote {
+  margin: 0.8em 2em;
+  font-style: italic;
+}
+.book-prose .prose-pad hr {
+  width: 6em;
+  margin: 1.6em auto;
+  border-color: var(--color-slate-300, #cbd5e1);
+}
+.prose-pad code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.88em;
+  background: var(--prose-code-bg);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
+.prose-pad pre code {
+  background: none;
+  padding: 0;
+}
+.prose-pad pre {
+  margin: 0.8em 0;
+  padding: 0.8em 1em;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.prose-pad table {
+  border-collapse: collapse;
+  margin: 0.6em 0;
+}
+.prose-pad th,
+.prose-pad td {
+  border: 1px solid var(--prose-rule);
+  padding: 0.3em 0.6em;
+}
+.prose-pad blockquote {
+  border-left: 3px solid var(--prose-rule);
+  padding-left: 0.8em;
+  color: var(--prose-muted);
+}
+.prose-pad img {
+  max-width: 100%;
+}
+.math-block {
+  margin: 0.6em 0;
+  overflow: hidden;
+}
+.textbox p {
+  margin: 0;
+}
+.side-panel .prose-pad {
+  font-size: 14px;
+}
+
+/* Brief pop when something was copied to the clipboard. */
+@keyframes copied-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.copy-btn.copied {
+  animation: copied-pop 260ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .copy-btn.copied { animation: none; }
+}
+
+/* Chat replies: open prose, a copy button on each code block, typing dots and a streaming caret. */
+.chat-prose {
+  font-size: 15px;
+  line-height: 1.65;
+}
+.side-panel .chat-prose {
+  font-size: 15px;
+}
+.chat-prose pre {
+  position: relative;
+  border: 1px solid var(--prose-rule);
+}
+/* Colour in answers and blocks (lib/markdown.ts): text, highlighter and callout boxes, from the
+   palette above, so each reads in both themes. */
+.md-c-red { color: var(--md-red); }
+.md-c-orange { color: var(--md-orange); }
+.md-c-yellow { color: var(--md-yellow); }
+.md-c-green { color: var(--md-green); }
+.md-c-teal { color: var(--md-teal); }
+.md-c-blue { color: var(--md-blue); }
+.md-c-purple { color: var(--md-purple); }
+.md-c-pink { color: var(--md-pink); }
+.md-c-gray { color: var(--md-gray); }
+.md-hl-red { background: color-mix(in srgb, var(--md-red) 22%, transparent); }
+.md-hl-orange { background: color-mix(in srgb, var(--md-orange) 22%, transparent); }
+.md-hl-yellow { background: color-mix(in srgb, var(--md-yellow) 22%, transparent); }
+.md-hl-green { background: color-mix(in srgb, var(--md-green) 22%, transparent); }
+.md-hl-teal { background: color-mix(in srgb, var(--md-teal) 22%, transparent); }
+.md-hl-blue { background: color-mix(in srgb, var(--md-blue) 22%, transparent); }
+.md-hl-purple { background: color-mix(in srgb, var(--md-purple) 22%, transparent); }
+.md-hl-pink { background: color-mix(in srgb, var(--md-pink) 22%, transparent); }
+.md-hl-gray { background: color-mix(in srgb, var(--md-gray) 22%, transparent); }
+:where(.md-hl-red, .md-hl-orange, .md-hl-yellow, .md-hl-green, .md-hl-teal, .md-hl-blue, .md-hl-purple, .md-hl-pink, .md-hl-gray) {
+  border-radius: 0.2em;
+  padding: 0 0.15em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.md-callout {
+  --tone: var(--md-blue);
+  margin-block: 0.9em;
+  border-left: 3px solid var(--tone);
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  padding: 0.55rem 0.85rem;
+}
+.md-callout > :last-child { margin-bottom: 0; }
+.md-callout > :nth-child(2) { margin-top: 0.2rem; }
+.md-callout-title {
+  margin: 0;
+  font-weight: 650;
+  color: var(--tone);
+}
+.md-callout-note { --tone: var(--md-blue); }
+.md-callout-key { --tone: var(--md-purple); }
+.md-callout-definition { --tone: var(--md-pink); }
+.md-callout-tip { --tone: var(--md-green); }
+.md-callout-example { --tone: var(--md-teal); }
+.md-callout-warn { --tone: var(--md-orange); }
+.md-callout-mistake { --tone: var(--md-red); }
+
+/* A Markdown file read as a document (Sources page, MarkdownPreview). Themed with the chrome, not
+   the paper. `contain` keeps a file's raw HTML (position: fixed and the like) inside its column. */
+.md-doc {
+  contain: layout paint;
+  font-size: 16px;
+  line-height: 1.7;
+  color: var(--text-body);
+  overflow-wrap: break-word;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.md-doc > :first-child { margin-top: 0; }
+.md-doc > :last-child { margin-bottom: 0; }
+.md-doc :where(h1, h2, h3, h4, h5, h6) {
+  margin: 1.9em 0 0.6em;
+  color: var(--text);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  scroll-margin-top: 4.5rem;
+}
+.md-doc h1 { font-size: 2em; font-weight: 700; letter-spacing: -0.02em; }
+.md-doc h2 { font-size: 1.45em; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+.md-doc h3 { font-size: 1.2em; }
+.md-doc h4 { font-size: 1.05em; }
+.md-doc :where(h5, h6) { font-size: 0.95em; color: var(--text-muted); }
+.md-doc :where(p, ul, ol, blockquote, table, pre, figure, details, dl, .math-block, .md-callout) { margin: 0 0 1.1em; }
+.md-doc :where(ul) { list-style: disc; padding-left: 1.5em; }
+.md-doc :where(ol) { list-style: decimal; padding-left: 1.5em; }
+.md-doc li::marker { color: var(--text-faint); }
+.md-doc li + li { margin-top: 0.3em; }
+.md-doc li > :where(ul, ol, p) { margin: 0.3em 0 0; }
+.md-doc li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.35em; }
+.md-doc li > input[type="checkbox"] { margin-right: 0.5em; vertical-align: -0.1em; }
+.md-doc a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 2px; }
+.md-doc a:hover { text-decoration-color: currentColor; }
+.md-doc a[data-missing] { color: var(--text-muted); text-decoration-style: dashed; }
+.md-doc :where(strong, b) { color: var(--text); font-weight: 650; }
+.md-doc blockquote { border-left: 3px solid var(--color-brand-300); padding: 0.1em 0 0.1em 1em; color: var(--text-muted); }
+.md-doc hr { border: 0; border-top: 1px solid var(--border); margin: 2.2em 0; }
+.md-doc img { max-width: 100%; height: auto; border-radius: 0.6rem; }
+.md-doc :not(pre) > code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.86em;
+  background: var(--surface-sunken);
+  color: var(--text);
+  padding: 0.15em 0.35em;
+  border-radius: 0.3rem;
+}
+.md-doc pre {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 13.5px;
+  line-height: 1.6;
+  padding: 0.9em 1.1em;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  overflow-x: auto;
+}
+.md-doc table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; font-size: 0.93em; }
+.md-doc :where(th, td) { border: 1px solid var(--border); padding: 0.45em 0.8em; text-align: left; vertical-align: top; }
+.md-doc th { background: var(--surface-muted); color: var(--text); font-weight: 600; }
+.md-doc tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-muted) 60%, transparent); }
+/* Pandoc's text tables and layouts (src/lib/pandoc-blocks.ts). */
+.md-doc pre.md-pre { background: var(--surface-sunken); color: var(--text); white-space: pre; tab-size: 4; }
+.md-doc :where(td, th) > :where(p, ul, ol, pre, table, blockquote) { margin-bottom: 0.6em; }
+.md-doc :where(td, th) > :last-child { margin-bottom: 0; }
+.md-doc :where(td, th) table { font-size: 1em; }
+.md-doc .md-grid tbody tr:nth-child(even) { background: none; }
+.md-doc .md-grid :where(td, th)[rowspan] { vertical-align: middle; }
+.md-doc details { border: 1px solid var(--border); border-radius: 0.7rem; padding: 0.5em 0.9em; }
+.md-doc details[open] > summary { margin-bottom: 0.5em; }
+.md-doc summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.md-doc kbd {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.82em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  padding: 0.05em 0.35em;
+}
+.md-doc .math-block { overflow-x: auto; overflow-y: hidden; }
+
+/* The developer guide's glossary terms (/doc, src/app/doc): dotted underline, explanation on hover,
+   focus or tap (DocTerms). */
+.doc-term {
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: help;
+  border-radius: 0.2rem;
+}
+.doc-term:hover,
+.doc-term:focus-visible { text-decoration-color: var(--accent); color: var(--text); }
+.doc-term:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+code .doc-term, .doc-term code { text-decoration: inherit; }
+.doc-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: var(--surface);
+  color: var(--text-body);
+  box-shadow: var(--shadow-lift);
+  font-size: 13.5px;
+  line-height: 1.5;
+  pointer-events: none;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.doc-tip-term { margin-bottom: 0.2rem; color: var(--text); font-weight: 650; }
+
+/* A page the chat's next message sends (SectionView): tinted and edged. While the mouse is over
+   the pages it is only a border, just outside the page (past the iPad's outline), so nothing
+   covers the writing in a screenshot or a shared screen. A part of a page (the iPad's screen)
+   keeps its top and bottom where that part starts and ends. */
+.sent-band {
+  --sent-edge: color-mix(in srgb, var(--color-brand-500) 60%, transparent);
+  background: color-mix(in srgb, var(--color-brand-500) 5%, transparent);
+  box-shadow: inset 0 0 0 var(--sent-line) var(--sent-edge);
+}
+.page-wrap:hover .sent-band {
+  left: calc(-1 * var(--sent-out));
+  right: calc(-1 * var(--sent-out));
+  background: none;
+  box-shadow: none;
+  border: var(--sent-line) solid var(--sent-edge);
+  border-radius: calc(var(--sent-out) * 0.75);
+}
+.page-wrap:hover .sent-band-whole {
+  margin-top: calc(-1 * var(--sent-out));
+  padding-bottom: calc(2 * var(--sent-out));
+  box-sizing: content-box;
+}
+.page-wrap:hover .sent-band-label {
+  display: none;
+}
+
+/* An interactive block in a chat answer (lib/widget.ts): its own small page in a sandboxed frame. */
+.chat-widget {
+  margin: 0.9em 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: var(--surface-muted);
+}
+.chat-widget figcaption {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.35rem 0.5rem 0.35rem 0.8rem;
+  font-size: 12px;
+}
+.chat-widget-title {
+  margin-right: auto;
+  font-weight: 600;
+  color: var(--text);
+}
+.chat-widget figcaption button {
+  border-radius: 0.45rem;
+  padding: 0.15rem 0.55rem;
+  color: var(--text-muted);
+}
+.chat-widget figcaption button:hover,
+.chat-widget figcaption button[aria-expanded="true"] {
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+.chat-widget iframe {
+  display: block;
+  width: 100%;
+  height: 160px;
+  border: 0;
+  background: transparent;
+  color-scheme: normal;
+}
+.chat-prose .chat-widget-source {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  max-height: 24rem;
+}
+.chat-widget-pending {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.chat-widget-pending .chat-widget-title { margin-right: 0; }
+
+/* A sentence the models differed on (src/lib/differences.ts): underlined, a tap opens the point. */
+.chat-prose mark.chat-differs {
+  background: transparent;
+  color: inherit;
+  text-decoration: underline dotted var(--color-amber-500);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.chat-prose mark.chat-differs:hover,
+.chat-prose mark.chat-differs:focus-visible {
+  background: var(--color-amber-50);
+  outline: none;
+}
+
+.chat-code-copy {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  border-radius: 0.4rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 0.05rem 0.45rem;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--text-muted);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.chat-prose pre:hover .chat-code-copy,
+.chat-code-copy:focus-visible {
+  opacity: 1;
+}
+/* Touch screens (the iPad) have no hover: what the Mac reveals on hover is always there, and
+   keyboard-shortcut hints, which need a keyboard, are hidden. */
+@media (hover: none) {
+  .chat-code-copy {
+    opacity: 1;
+    padding: 0.25rem 0.6rem;
+    font-size: 12px;
+  }
+  [data-chat-root] .kbd {
+    display: none;
+  }
+}
+/* Hold-to-talk: a long press must not open the text callout or select the label. */
+.hold-to-talk {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.chat-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.chat-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: chat-dot 1.2s infinite ease-in-out both;
+}
+.chat-dots i:nth-child(2) { animation-delay: 0.15s; }
+.chat-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes chat-dot {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+.chat-caret {
+  display: inline-block;
+  width: 0.5rem;
+  height: 1rem;
+  border-radius: 2px;
+  background: var(--text-muted);
+  animation: chat-blink 1s steps(2, start) infinite;
+}
+@keyframes chat-blink {
+  to { visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-dots i,
+  .chat-caret { animation: none; }
+}
+
+/* Study blocks (AI import): writing lines, blanks and the annotation margin. */
+.study-lines {
+  background-image: linear-gradient(transparent 35px, #dbe3ee 35px, #dbe3ee 36px);
+  background-size: 100% 36px;
+}
+.study-blank-line {
+  border-bottom: 1.5px solid #94a3b8;
+}
+.study-blank {
+  display: inline-block;
+  min-height: 1.3em;
+  margin: 0 0.15em;
+  vertical-align: bottom;
+  border-bottom: 1.5px solid #64748b;
+}
+.study-blank.revealed {
+  padding: 0 0.3em;
+  color: #1e40af;
+  background: #eff6ff;
+  border-bottom-color: #93c5fd;
+}
+.study-cloze {
+  line-height: 2.1;
+}
+.study-margin {
+  background-image: linear-gradient(transparent 35px, #eef2f7 35px, #eef2f7 36px);
+  background-size: 100% 36px;
+  background-position: 0 60px;
+}
+
+/* Visible keyboard focus for the app chrome without affecting pointer drawing. */
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 3px;
+}
+
+/* The chat's message box (Composer.tsx): focus shows on the whole rounded box as a soft accent
+   glow, not as an outline around the text inside it. */
+.composer {
+  transition: border-color 180ms ease, box-shadow 220ms ease;
+}
+.composer:not([data-dragging]):focus-within {
+  border-color: color-mix(in srgb, var(--color-brand-500) 40%, transparent);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--color-brand-500) 9%, transparent),
+    0 10px 28px -10px color-mix(in srgb, var(--color-brand-500) 28%, transparent),
+    var(--shadow-card);
+}
+.composer textarea:focus-visible {
+  outline: none;
+}
+
+/* Shared chrome. Layered so Tailwind utilities on an element still win. */
+@layer base {
+  select:not([class*="appearance"]),
+  input:where([type="text"], [type="search"], [type="number"], [type="url"], :not([type])),
+  textarea {
+    border-radius: 0.5rem;
+  }
+  input[type="file"]::file-selector-button {
+    margin-right: 0.75rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    padding: 0.375rem 0.75rem;
+    font-weight: 500;
+    color: var(--text-body);
+    cursor: pointer;
+  }
+  input[type="file"]::file-selector-button:hover {
+    background: var(--surface-muted);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1rem;
+    height: 1rem;
+    vertical-align: -0.15em;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  .card {
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--surface);
+    box-shadow: var(--shadow-card);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.25rem;
+    border: 1px solid transparent;
+    border-radius: 0.625rem;
+    padding: 0.4rem 0.85rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    transition: background-color 120ms, border-color 120ms, color 120ms, box-shadow 120ms;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+  }
+  .btn-sm {
+    min-height: 1.875rem;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.8125rem;
+    border-radius: 0.5rem;
+  }
+  .btn-primary {
+    background: var(--accent);
+    color: var(--color-on-accent);
+    box-shadow: 0 1px 2px var(--shadow-primary);
+  }
+  .btn-primary:not(:disabled):hover {
+    background: var(--accent-hover);
+  }
+  .btn-secondary {
+    border-color: var(--border-strong);
+    background: var(--surface);
+    color: var(--text-body);
+    box-shadow: 0 1px 1px var(--shadow-color-soft);
+  }
+  .btn-secondary:not(:disabled):hover {
+    border-color: var(--border-hover);
+    background: var(--surface-muted);
+  }
+  .btn-ghost {
+    color: var(--text-muted);
+  }
+  .btn-ghost:not(:disabled):hover {
+    background: var(--surface-sunken);
+    color: var(--text);
+  }
+  .btn-ghost[aria-pressed="true"],
+  .btn-ghost[aria-expanded="true"] {
+    background: var(--text);
+    color: var(--surface);
+  }
+  .btn-danger {
+    color: var(--danger);
+  }
+  .btn-danger:not(:disabled):hover {
+    background: var(--danger-bg);
+    color: var(--danger-hover);
+  }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.625rem;
+    color: var(--text-muted);
+    transition: background-color 120ms, color 120ms;
+  }
+  .icon-btn:not(:disabled):hover {
+    background: var(--surface-sunken);
+    color: var(--text);
+  }
+  .icon-btn:disabled {
+    opacity: 0.3;
+  }
+  .field {
+    display: block;
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    border-radius: 0.625rem;
+    background: var(--surface);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    color: var(--text);
+    transition: border-color 120ms, box-shadow 120ms;
+  }
+  .field::placeholder {
+    color: var(--text-faint);
+  }
+  .field:focus {
+    outline: none;
+    border-color: var(--color-brand-500);
+    box-shadow: 0 0 0 3px var(--accent-ring);
+  }
+  /* Segmented control: a row of buttons using aria-pressed or aria-selected. */
+  .segmented {
+    display: inline-flex;
+    gap: 2px;
+    border-radius: 0.625rem;
+    background: var(--surface-sunken);
+    padding: 3px;
+  }
+  .segmented > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 0.5rem;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    transition: background-color 120ms, color 120ms;
+  }
+  .segmented > button:hover {
+    color: var(--text);
+  }
+  .segmented > button[aria-pressed="true"],
+  .segmented > button[aria-selected="true"],
+  .segmented > button[aria-checked="true"] {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 2px var(--shadow-control);
+  }
+  .kbd {
+    border: 1px solid currentColor;
+    border-radius: 0.3rem;
+    padding: 0 0.25rem;
+    font-size: 0.7rem;
+    opacity: 0.6;
+  }
+  /* iOS-style switch on a real checkbox. */
+  input[type="checkbox"].switch {
+    appearance: none;
+    position: relative;
+    width: 2.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background-color 150ms;
+  }
+  input[type="checkbox"].switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 999px;
+    background: white;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.25);
+    transition: transform 150ms;
+  }
+  input[type="checkbox"].switch:checked {
+    background: var(--accent);
+  }
+  input[type="checkbox"].switch:checked::after {
+    transform: translateX(1rem);
+  }
+  .dropzone {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: 1rem;
+    background: var(--surface);
+    transition: border-color 120ms, background-color 120ms;
+  }
+  .dropzone[data-over="true"] {
+    border-color: var(--color-brand-500);
+    background: var(--color-brand-50);
+  }
+}
+
+/* The ring that fills under a finger while a press and hold counts down (NotebookEditor). It fades
+   in after a moment, so a finger that is only starting to scroll doesn't flash it. */
+.hold-ring {
+  opacity: 0;
+  /* A fifth of the hold in, so a short hold still shows most of its fill. */
+  animation: hold-ring-show 80ms linear calc(var(--hold-ms, 500ms) * 0.2) forwards;
+}
+.hold-ring circle:last-child {
+  stroke-dashoffset: 377;
+  animation: hold-ring-fill var(--hold-ms, 500ms) linear forwards;
+}
+@keyframes hold-ring-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes hold-ring-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold-ring circle:last-child {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* The agent's thinking in a chat reply (Message.tsx Thinking): quieter and smaller than the answer. */
+.chat-prose.chat-thinking-text,
+.side-panel .chat-prose.chat-thinking-text {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.35rem;
+}
+.chat-prose.chat-thinking-text :where(p, ul, ol) { margin-block: 0.35rem; }
+.chat-prose.chat-thinking-text :where(strong) { color: inherit; }
+
+/* Mini ACS cards (src/components/cards): a cloze blank, and its answer once shown. */
+.card-cloze {
+  border-radius: 0.3em;
+  padding: 0 0.25em;
+  background: var(--color-brand-50);
+  color: var(--color-brand-700);
+  font-weight: 600;
+}
+.card-cloze.revealed {
+  background: var(--color-brand-100);
+}
+.card-text svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* The phone remote (CardRemote.tsx). On the Mac, a card read from across the room: .prose-pad's
+   20px is unlayered, so this needs the extra class to win; what a card was before an edit stays small. */
+.card-stage .card-text {
+  font-size: clamp(26px, 1.3vw + 14px, 42px);
+  line-height: 1.45;
+}
+.card-stage .card-was .card-text {
+  font-size: 18px;
+}
+@keyframes card-enter {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+}
+.card-enter {
+  animation: card-enter 0.24s ease-out;
+}
+/* The Mac's answer to a swipe: the side it went lights up under a stamp of what was chosen. */
+.remote-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.remote-flash[data-dir="right"] { background: linear-gradient(to left, color-mix(in srgb, var(--flash) 50%, transparent), transparent 60%); }
+.remote-flash[data-dir="left"] { background: linear-gradient(to right, color-mix(in srgb, var(--flash) 50%, transparent), transparent 60%); }
+.remote-flash[data-dir="center"] { background: radial-gradient(circle, color-mix(in srgb, var(--flash) 25%, transparent), transparent 65%); }
+.remote-flash span {
+  padding: 0.2em 0.6em;
+  border: 6px solid var(--flash);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-white) 88%, transparent);
+  color: var(--flash);
+  font: 900 clamp(44px, 6vw, 96px) / 1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* On the phone: the stamps on the card as it's dragged, and the edge it's heading for. */
+.swipe-stamp {
+  position: absolute;
+  top: 3.5rem;
+  z-index: 2;
+  padding: 6px 14px;
+  border: 4px solid currentColor;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-white) 92%, transparent);
+  font: 900 26px / 1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0;
+  pointer-events: none;
+}
+.swipe-stamp[data-side="right"] { left: 1rem; rotate: -14deg; }
+.swipe-stamp[data-side="left"] { right: 1rem; rotate: 14deg; }
+.remote-glow {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: 0;
+  width: 60%;
+  opacity: 0;
+  pointer-events: none;
+}
+.remote-glow[data-side="right"] { right: 0; background: linear-gradient(to left, color-mix(in srgb, var(--glow, #16a34a) 85%, transparent), transparent); }
+.remote-glow[data-side="left"] { left: 0; background: linear-gradient(to right, color-mix(in srgb, var(--glow, #dc2626) 85%, transparent), transparent); }
+[data-swipe-root] > :not(.remote-glow) { position: relative; z-index: 1; }
+.remote-snippet .card-text { font-size: 19px; }
+.remote-snippet { mask-image: linear-gradient(to bottom, #000 80%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .card-enter { animation: none; }
+}
+
+/* A citation that opens its source beside the reply or card (src/lib/citations.ts). */
+.citation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0.125rem;
+  padding: 0 0.4rem;
+  border-radius: 9999px;
+  border: 1px solid var(--color-brand-200, #c7d2fe);
+  background: var(--color-brand-50, #eef2ff);
+  color: var(--color-brand-700, #4338ca);
+  font-size: 0.8em;
+  line-height: 1.6;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.citation-chip:hover { background: var(--color-brand-100, #e0e7ff); }
+.citation-chip:focus-visible { outline: 2px solid var(--color-brand-500, #6366f1); outline-offset: 1px; }

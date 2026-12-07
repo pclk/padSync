@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useRef, useState } from "react";
 import type { ToolKind, ToolState } from "@/ink/controller";
 import type { ChatPrompt } from "@/lib/prompts";

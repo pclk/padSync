@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { InkController, type SectionHandle, type ToolState } from "@/ink/controller";
 import { legacyOverrides } from "@/ink/pen-feel";
 import { PencilRecorder } from "@/ink/recorder";
@@ -225,7 +223,7 @@ export default function PencilLab() {
   return (
     <main className="px-4 pb-16 pt-4 text-sm">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Link href="/settings" className="btn btn-ghost -ml-2 px-2"><Icon name="back" className="text-lg" />Settings</Link>
+        <Link to="/settings" className="btn btn-ghost -ml-2 px-2"><Icon name="back" className="text-lg" />Settings</Link>
         <h1 className="mr-auto text-xl font-semibold text-slate-900">Pencil lab</h1>
         <div className="segmented" role="group" aria-label="Tool">
           {(["pen", "highlighter"] as const).map((k) => (

@@ -1,4 +1,3 @@
-"use client";
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 
 /**

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import type { Transaction } from "dexie";
 import { cardStates, cardsAppStore } from "@/lib/cards";

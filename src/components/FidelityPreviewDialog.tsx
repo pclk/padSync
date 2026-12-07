@@ -1,4 +1,3 @@
-"use client";
 import { useState } from "react";
 import { issueCounts, KIND_LABEL, type ConversionReport } from "@/lib/fidelity";
 import { Dialog } from "./Dialog";

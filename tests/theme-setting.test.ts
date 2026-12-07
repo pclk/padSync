@@ -118,16 +118,19 @@ describe("inline theme script", () => {
     expect(runScript(true, blocked)).toBe("dark");
   });
 
-  it("is rendered in <head> by the root layout", () => {
-    const layout = readFileSync("src/app/layout.tsx", "utf8");
-    expect(layout).toMatch(/<head>\s*<script dangerouslySetInnerHTML=\{\{ __html: themeScript \}\} \/>/);
-    expect(layout).toContain("suppressHydrationWarning");
-    expect(layout).toContain("<ThemeSync />");
+  it("runs in <head> of the page, before the app, and ThemeSync keeps it current", async () => {
+    const { themePlugin } = await import("../scripts/vite-plugins");
+    const transform = themePlugin().transformIndexHtml as (html: string) => string;
+    const page = transform(readFileSync("index.html", "utf8"));
+    expect(page).toMatch(/<head>[\s\S]*<script>[^<]*data-theme[^<]*<\/script>[\s\S]*<\/head>/);
+    expect(page.indexOf(themeScript)).toBeLessThan(page.indexOf("src/main.tsx"));
+    expect(page).not.toContain("__PADSYNC_");
+    expect(readFileSync("src/main.tsx", "utf8")).toContain("<ThemeSync />");
   });
 });
 
 describe("dark tokens", () => {
-  const css = readFileSync("src/app/globals.css", "utf8");
+  const css = readFileSync("src/globals.css", "utf8");
   const block = (selector: string) => {
     const i = css.indexOf(`${selector} {`);
     expect(i).toBeGreaterThanOrEqual(0);

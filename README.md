@@ -1,12 +1,14 @@
 # padSync
 
 Apple Pencil notes on the iPad that show up live on the Mac, ready to hand to Claude, Codex or
-Antigravity. No AirDrop, no Handoff, no PDF round trip.
+Antigravity. No AirDrop, no exporting, no PDF round trip.
 
 - **iPad**: a native app (or the web app added to the Home Screen) for writing. Works fully offline
   and syncs when back online.
-- **Mac**: the same app in a browser, with a side panel that follows what the iPad is on, a full chat
-  with the AI running on your Mac, course pages, flashcards and spoken dialogue.
+- **Mac**: the Mac app (or the same web app in a browser), with a side panel that follows what the
+  iPad is on, a full chat with the AI running on your Mac, course pages, flashcards and spoken
+  dialogue. The app keeps listening while its window is put away, and adds notifications, a Dock
+  badge and the bridge in the menu bar.
 
 ## Documentation
 
@@ -18,6 +20,7 @@ Worker, the Mac bridge, the course pipeline, studying, testing and deployment.
 - In the repository: [`docs/developer/`](docs/developer/), one Markdown file per chapter.
 
 Other documents: [`ios/README.md`](ios/README.md) (building the iPad app),
+[`mac/README.md`](mac/README.md) (building the Mac app),
 [`scripts/two-device/README.md`](scripts/two-device/README.md) (cross-device checks),
 [`docs/implementation-sequence/`](docs/implementation-sequence/) (the plan of record) and
 [`docs/accessibility-review-checklist.md`](docs/accessibility-review-checklist.md).
@@ -27,7 +30,7 @@ Other documents: [`ios/README.md`](ios/README.md) (building the iPad app),
 ```bash
 npm install
 npm run dev        # http://localhost:3000, the web app alone ("Local only")
-npm run build      # static export to out/
+npm run build      # the web app's static files to out/
 cd worker && npm ci && npm run dev   # the whole app on a local Worker, serving the last build
 npm test           # vitest: the app, the bridge (end to end), and the Worker's API in-process
 npm run typecheck  # app + bridge + worker

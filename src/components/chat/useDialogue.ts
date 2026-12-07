@@ -1,4 +1,3 @@
-"use client";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { db, deviceId, deviceKind } from "@/lib/db";

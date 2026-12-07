@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import { applyCardChanges, applyCardProposals, cardTarget, liveCards, parseCardChanges, readProposalReceipt, type CardChange } from "@/lib/cards";
 import type { CardData, CardEntity } from "@/lib/types";

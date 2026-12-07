@@ -1,5 +1,3 @@
-"use client";
-
 import { nanoid } from "nanoid";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { onRoomFrame, sendRoomFrame } from "@/lib/sync-socket";

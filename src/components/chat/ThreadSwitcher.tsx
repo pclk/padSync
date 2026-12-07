@@ -1,4 +1,3 @@
-"use client";
 import { useEffect } from "react";
 import { ThreadList, type ThreadListProps } from "./ThreadList";
 import { Icon } from "../Icons";

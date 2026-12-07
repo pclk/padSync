@@ -9,7 +9,7 @@ import { liveSections, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("react-router", async (actual) => ({ ...(await actual<typeof import("react-router")>()), useNavigate: () => vi.fn() }));
 
 // Practice from difficulties inferred from conversation (FT-019): Course A's chats keep confusing
 // converse and contrapositive; Course B's are about something else. Only A's conversations go, no

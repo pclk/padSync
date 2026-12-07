@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "./Icons";
 import { SettingsSection } from "./SettingsUI";

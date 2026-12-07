@@ -1,4 +1,3 @@
-"use client";
 import type { AccountUsage } from "@/lib/chat-types";
 import { atLimit, blockedUntil, effectiveWindows, leftNow, readingAge, resetsIn, shortWindow, useAccountUsage, usageTone } from "@/lib/account-usage";
 

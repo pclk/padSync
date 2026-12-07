@@ -17,24 +17,24 @@ Terms with a dotted underline, such as [[entity]] or [[hlc]], have a short expla
 them, focus them with the keyboard, or tap them on a touch screen. The [Glossary](#md-glossary) at
 the end lists them all.
 
-## The four programs
+## The five programs
 
-padSync is not one program but four, written in three languages, that agree on one shared data
-format. Knowing which of the four you are looking at is the first step to understanding any piece
+padSync is not one program but five, written in three languages, that agree on one shared data
+format. Knowing which of the five you are looking at is the first step to understanding any piece
 of code.
 
 ### 1. The web app (`src/`)
 
 Every screen you see in a browser is the web app: the library of notebooks, the notebook editor,
 the Mac's side panel and chat, the flashcards, the course pages and the settings. It is a
-[[Next.js|nextjs]] application, but an unusual one: it is built as a [[static-export]], meaning
+React [[single-page-app]] built with [[vite]], as a [[static-export]], meaning
 `npm run build` produces a folder of plain HTML, JavaScript and CSS files with no server code at
 all. Every piece of user data is read in the browser, from the device's own database
 ([[indexeddb]], accessed through the [[dexie]] library).
 
-The same web app runs in four places: in a Mac browser, as a [[pwa]] on the iPad (the original way
-padSync ran on the iPad, still supported), on an iPhone, and inside the native iOS app, where it
-provides every screen except the notebook editor.
+The same web app runs in five places: in the Mac app, in a Mac browser, as a [[pwa]] on the iPad
+(the original way padSync ran on the iPad, still supported), on an iPhone, and inside the native iOS
+app, where it provides every screen except the notebook editor.
 
 ### 2. The iOS app (`ios/`)
 
@@ -62,10 +62,18 @@ you are signed in to, and streams the answer back. The bridge also does the heav
 scanning course folders, reading PDFs and lecture recordings, writing study pages, speech
 recognition and speech synthesis for spoken conversations, and serving lecture videos.
 
+### 5. The Mac app (`mac/`)
+
+A small native macOS app, in Swift, that shows the web app in a [[wkwebview]] and adds only what a
+browser tab can't do: its window keeps working while it's out of sight, so the Mac hears the iPad's
+ink and the AI's replies at once; notifications and a Dock badge; the bridge in the menu bar; and
+padsync:// links and [[handoff]] from the iPad. It's the main way to use padSync on the Mac, and the
+browser tab stays supported. See [The Mac app](#md-the-mac-app).
+
 ## How they fit together
 
 ```
- iPad app (native editor + web screens)        Mac browser (web app, side panel, chat)
+ iPad app (native editor + web screens)        Mac app or browser (web app, side panel, chat)
    GRDB SQLite ─┐                                    ┌─ IndexedDB (Dexie)
                 │  WebSocket /ws: push dirty rows,   │
                 └────── pull since cursor, ──────────┘
@@ -137,7 +145,8 @@ The roles are deliberate, and they shape many decisions:
 - **iPad: where you study.** Writing happens here, in the native app. It is the device that
   publishes "where I am" for others to follow.
 - **Mac: where you manage and talk to the AI.** Its side panel follows the iPad, shows the chat,
-  and its bridge runs every AI job. The Mac can write too (with a mouse or trackpad) in the web
+  and its bridge runs every AI job. The Mac app keeps all of that working while its window is put
+  away. The Mac can write too (with a mouse or trackpad) in the web
   editor, but it is not the main writing device.
 - **iPhone: reading and reviewing.** A read-only reader for notebooks, the flashcard reviewer, a
   remote control for reviewing cards on the Mac's big screen, and a camera for capturing whiteboard
@@ -147,12 +156,13 @@ The roles are deliberate, and they shape many decisions:
 
 | Path | What's there |
 | --- | --- |
-| `src/app/` | The web app's routes. Each screen is a thin static page that loads the real screen in the browser (`src/components/ClientOnly.tsx`). `/doc` is this guide. |
+| `src/main.tsx` | The web app's entry: its routes, one per screen, each loaded on first use, inside `src/components/AppShell.tsx`. `/doc` is this guide (`src/components/doc/`). |
 | `src/components/` | React components: `Library.tsx`, `NotebookEditor.tsx`, `SectionView.tsx`, `SidePanel.tsx`, and folders for `chat/`, `cards/`, `sources/` (courses) and `lecture/`. |
 | `src/lib/` | Everything that isn't drawing UI: the local database, sync, timestamps, AI bundles, the chat API, cards, the course pipeline's client side, study logic. About 150 small modules; each starts with a comment saying what it's for, which is the fastest way to find your way around. |
 | `src/ink/` | The web's handwriting engine: pointer input, stroke clean-up, rendering into tiles, pen settings, and recording and replaying Pencil input for tests. |
 | `worker/src/` | The server: `index.ts` (entry point and the socket message format), `room.ts` (routing and sockets), `core.ts` (the sync store), `schema.ts` (database migrations), and `api/` with one module per area of the API. |
 | `bridge/` | The Mac bridge: `padsync-bridge.ts` (the command-line tool and job loop), `lib.ts` (running agents), `harness*.ts` (sub-agents), `pipeline.ts` and its helpers (courses), `speech*.ts` (voice), `lectern*.ts` (lectures). |
+| `mac/` | The Mac app: `PadSyncMac/` with `App`, `Web`, `Window`, `Bridge` and `Debug`, plus unit tests. |
 | `ios/` | The native app: `PadSync/` with `Notebook`, `Store`, `Sync`, `Web`, `Controls`, `Chat` and `Cards`, plus the share extension, the widget, unit tests and the bundled web renderer. |
 | `scripts/` | Build helpers, the two-device and native test harnesses, the pipeline evaluator, the staging check, Pencil latency and profiling tools. |
 | `tests/` | About 190 [[vitest]] test files: the app's logic, the bridge end to end with fake AI tools, and the Worker's API running in-process. |

@@ -1,5 +1,3 @@
-"use client";
-
 /** How reviews are scheduled: target recall and new cards a day (in the Mac's settings menu and the phone's menu). */
 export function ReviewSettingsFields(p: { retention: number; setRetention(v: number): void; newPerDay: number; setNewPerDay(v: number): void }) {
   return (

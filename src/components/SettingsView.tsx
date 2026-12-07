@@ -1,7 +1,5 @@
-"use client";
-
 import { setGuest } from "@/lib/guest";
-import Link from "next/link";
+import { Link } from "react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deviceId, deviceKind } from "@/lib/db";
 import { useStoredState, useSyncStatus } from "@/lib/hooks";
@@ -92,7 +90,7 @@ export default function SettingsView() {
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-24 pt-5 text-sm sm:px-8 sm:pt-8">
-      <Link href="/" className="btn btn-ghost -ml-2 px-2 pointer-coarse:min-h-11"><Icon name="back" className="text-lg" />Library</Link>
+      <Link to="/" className="btn btn-ghost -ml-2 px-2 pointer-coarse:min-h-11"><Icon name="back" className="text-lg" />Library</Link>
       <header className="mb-6 mt-3 md:mb-10">
         <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Settings</h1>
         <p className="mt-1 text-slate-500">Your account, how writing feels, and the tools around your notebooks.</p>
@@ -552,13 +550,13 @@ function TroubleshootingSettings() {
         <input type="checkbox" className="switch" checked={syncDebug} onChange={e => setSyncDebug(e.target.checked)} />
       </SettingRow>
       <SettingRow title={<>Pencil test <span className="font-normal text-slate-500">· what Safari sends</span></>} hint="Record the raw Pencil events this browser delivers (position, pressure, tilt, timing) and save them as a file. Start here to report a writing problem.">
-        <Link href="/pencil-test" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
+        <Link to="/pencil-test" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
       </SettingRow>
       <SettingRow title={<>Pencil lab <span className="font-normal text-slate-500">· how padSync draws it</span></>} hint="Write with your notebook pen, then replay the recording at any speed to see how strokes are processed. Nothing written there is saved.">
-        <Link href="/pencil-lab" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
+        <Link to="/pencil-lab" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
       </SettingRow>
       <SettingRow title={<>Developer guide <span className="font-normal text-slate-500">· how padSync works inside</span></>} hint="Data model, sync, the web and iPad apps, the Worker, the Mac bridge, the course pipeline and testing, in one document.">
-        <Link href="/doc" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
+        <Link to="/doc" className="btn btn-secondary shrink-0">Open<Icon name="chevronRight" className="-mr-1 text-slate-400" /></Link>
       </SettingRow>
     </SettingsSection>
   );

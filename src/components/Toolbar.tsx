@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import type { ToolKind, ToolState } from "@/ink/controller";
 import { SyncBadge } from "./SyncBadge";
 import { Icon, type IconName } from "./Icons";
@@ -494,11 +492,11 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
       aria-label="Drawing tools"
     >
       <div className={`flex items-center ${open ? "justify-between" : "flex-col gap-1"}`}>
-        <Link href="/" className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Library" title="Library">
+        <Link to="/" className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Library" title="Library">
           <Icon name="back" className="text-lg" />{open && <span>Library</span>}
         </Link>
         {notebookId && (
-          <Link href={`/cards?notebook=${encodeURIComponent(notebookId)}`} className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Cards" title="This notebook's cards">
+          <Link to={`/cards?notebook=${encodeURIComponent(notebookId)}`} className={`icon-btn h-9 shrink-0 text-lg ${open ? "w-auto gap-1 px-2 text-sm font-medium" : "w-9"}`} aria-label="Cards" title="This notebook's cards">
             <Icon name="cards" className="text-lg" />{open && <span>Cards</span>}
           </Link>
         )}
@@ -614,7 +612,7 @@ interface NavControls {
 function FloatingNav(nav: NavControls) {
   return (
     <nav aria-label="Notebook" className="fixed left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border border-slate-200/80 bg-white/90 p-1 shadow-lift backdrop-blur-md">
-      <Link href="/" className="icon-btn h-10 w-10 text-lg" aria-label="Library" title="Library">
+      <Link to="/" className="icon-btn h-10 w-10 text-lg" aria-label="Library" title="Library">
         <Icon name="back" />
       </Link>
       <button className="btn btn-ghost btn-sm tabular-nums text-slate-500" onClick={nav.onZoomReset} title="Reset zoom">

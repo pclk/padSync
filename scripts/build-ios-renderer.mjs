@@ -3,7 +3,7 @@
 //
 // Its inputs are everything ios/renderer/main.tsx imports (SectionContent.tsx and StudyBlocks.tsx,
 // and through them html-page.ts, markdown.ts, types.ts; study-file.ts, reading.ts, context.ts,
-// section-span.ts, ...), src/app/globals.css, ios/renderer/index.html, and the katex and
+// section-span.ts, ...), src/globals.css, ios/renderer/index.html, and the katex and
 // highlight.js packages. The output is committed, so after changing any of them:
 //   npm run build:ios-renderer
 // CI runs `npm run check:ios-renderer` (this script with --check), which builds into a temporary
@@ -43,7 +43,7 @@ export async function buildRenderer(out) {
 
   // Tailwind: only the classes the shared components use, on top of globals.css (theme, .paper,
   // prose). Sorted, so the file system's listing order never changes the CSS.
-  const globals = path.join(root, "src/app/globals.css");
+  const globals = path.join(root, "src/globals.css");
   const compiler = await compile(await readFile(globals, "utf8"), { base: path.dirname(globals), onDependency: () => {} });
   const scanner = new Scanner({ sources: [{ base: root, pattern: "src/components/{SectionContent,StudyBlocks}.tsx", negated: false }, { base: root, pattern: "ios/renderer/*.tsx", negated: false }] });
   const tailwind = compiler.build([...scanner.scan()].sort());

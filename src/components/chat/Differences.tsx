@@ -1,4 +1,3 @@
-"use client";
 import type { CatalogAccount, Subtask } from "@/lib/chat-types";
 import { SUPPORT_LABEL, type Difference } from "@/lib/differences";
 import { renderChatMarkdown } from "@/lib/markdown";

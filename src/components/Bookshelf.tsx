@@ -1,6 +1,5 @@
-"use client";
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
+import { Link } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import { updateData } from "@/lib/store";
@@ -121,7 +120,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
     );
   };
   const opener = (b: NotebookEntity, className: string, children: ReactNode) => (
-    <Link href={`/notebook?id=${b.id}`} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen(b); }}>{children}</Link>
+    <Link to={`/notebook?id=${b.id}`} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen(b); }}>{children}</Link>
   );
   const more = (b: NotebookEntity) => (
     <button type="button" aria-label={`More actions for ${b.data.title}`} aria-haspopup="menu" title="More actions" className="icon-btn h-8 w-8 shrink-0"
@@ -229,7 +228,6 @@ const COVERS = ["#7c2d12", "#1e3a8a", "#14532d", "#581c87", "#713f12", "#134e4a"
 /** The book's cover: the EPUB's own, else its first picture, else its first PDF page, else one made from the title. */
 function BookCover({ book, pages, edited }: { book: NotebookEntity; pages: Pages | undefined; edited: Map<string, number> | undefined }) {
   const src = book.data.reading?.cover ?? pages?.picture;
-  // eslint-disable-next-line @next/next/no-img-element
   if (src) return <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" />;
   if (pages?.pdf) return <div className="absolute inset-0 bg-[#fdfdfb]"><NotebookThumb notebookId={book.id} stamp={edited === undefined ? undefined : edited.get(book.id) ?? book.data.createdAt} /></div>;
   let h = 0;

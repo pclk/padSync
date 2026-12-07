@@ -1,4 +1,3 @@
-"use client";
 import { useState, useSyncExternalStore } from "react";
 import type { Turn } from "@/lib/chat-types";
 import { clientClock, formatMs, localMarks, timeline } from "@/lib/chat-trace";

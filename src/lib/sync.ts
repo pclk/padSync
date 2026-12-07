@@ -3,7 +3,7 @@ import { deviceId } from "./db";
 import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming, recordRemoteApplied, recordSyncDebug, syncDebugEnabled, updateSyncDebugRequest } from "./sync-debug";
 import { setLiveInkInterval } from "./live-ink";
 import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncReply, type SyncSocket } from "./sync-socket";
-import { NATIVE_COVER_EVENT, pageShown } from "./native";
+import { NATIVE_COVER_EVENT, pageAwake, pageShown } from "./native";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, SNAPSHOT_GAP, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
 import { hlcObserve, hlcSupersedes, hlcWall } from "./hlc";
@@ -31,7 +31,7 @@ const IDLE_AFTER_MS = 5 * 60_000;
 const IDLE_POLL_MS = 10 * 60_000;
 let activeAt = Date.now();
 function pollDelay() {
-  const configured = typeof document === 'undefined' || pageShown() ? config.visiblePollMs : config.hiddenPollMs;
+  const configured = typeof document === "undefined" || pageAwake() ? config.visiblePollMs : config.hiddenPollMs;
   const delay = realtimeStatus === 'live' ? Math.max(SOCKET_POLL_MS, configured) : configured;
   return Date.now() - activeAt > IDLE_AFTER_MS ? Math.max(delay, IDLE_POLL_MS) : delay;
 }
@@ -293,7 +293,7 @@ async function runSync(context = { trigger: "manual", queueMs: 0, timerLateMs: 0
       // A stopped run may finish its acknowledgement, but must not continue draining.
       if (started) schedule(0, "restart");
     } else if (pending) schedule(0, "follow-up");
-    else if (started) schedule(retryAt ? Math.max(0, retryAt - Date.now()) : pollDelay(), retryAt ? "retry" : pageShown() ? "visible poll" : "hidden poll");
+    else if (started) schedule(retryAt ? Math.max(0, retryAt - Date.now()) : pollDelay(), retryAt ? "retry" : pageAwake() ? "visible poll" : "hidden poll");
   }
 }
 

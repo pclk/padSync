@@ -1,6 +1,8 @@
 // Inside the native iPad app (ios/), notebooks open in the native editor instead of the web one.
 // The app injects `window.padsyncNative` and listens on the `padsync` message handler.
 
+import { keepAwake } from "./mac-app";
+
 interface MessageHandler { postMessage(message: unknown): void }
 
 function handler(): MessageHandler | undefined {
@@ -36,6 +38,15 @@ export function nativeCovered() {
 /** Visible, and not under a native notebook: the web screens should sync and listen as if in front. */
 export function pageShown() {
   return typeof document !== "undefined" && document.visibilityState === "visible" && !nativeCovered();
+}
+
+/**
+ * The page should keep its sync socket open and keep listening for changes and replies: when it's
+ * shown, and always inside the Mac app, which keeps its window working while it's out of sight
+ * (src/lib/mac-app.ts). Visual work (drawing, follow animation) still goes by pageShown().
+ */
+export function pageAwake() {
+  return pageShown() || keepAwake();
 }
 
 type Navigate = (path: string) => boolean;

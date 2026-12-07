@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { Box } from "@/ink/geometry";
 import { moveBoxWithin, resizeBox, type Handle } from "@/ink/resize";

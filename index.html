@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" class="h-full antialiased">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>padSync</title>
+    <meta name="description" content="Pencil notes on iPad, live on your Mac, ready for AI." />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="__PADSYNC_THEME_LIGHT__" />
+    <meta name="theme-color" media="__PADSYNC_DARK_QUERY__" content="__PADSYNC_THEME_DARK__" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="padSync" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-icon.png" />
+    <!-- Sets data-theme before first paint (src/lib/theme.ts, filled in by vite.config.ts). -->
+    <script>__PADSYNC_THEME_SCRIPT__</script>
+  </head>
+  <body class="min-h-full">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

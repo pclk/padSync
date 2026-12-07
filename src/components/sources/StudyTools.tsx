@@ -1,6 +1,5 @@
-"use client";
-import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
+import { Link } from "react-router";
 import { useEffect, useState } from "react";
 import { readJob } from "@/lib/ask-job";
 import { completeDiagnostic, parseDiagnostic, requestDiagnostic, type DiagnosticPlan } from "@/lib/diagnostics";
@@ -89,7 +88,7 @@ export function StudyTools({ course }: { course: FolderEntity }) {
       )}
       {pending.length > 0 && <p className="text-xs text-slate-500">Waiting for the Mac: {pending.map((p) => `${p.kind} on ${p.concept}`).join(", ")}</p>}
       {status && <p role="status" className="text-xs text-slate-600">{status}</p>}
-      {made && <Link className="text-xs font-medium text-brand-700 underline" href={`/notebook?id=${made.notebookId}`}>{made.label}</Link>}
+      {made && <Link className="text-xs font-medium text-brand-700 underline" to={`/notebook?id=${made.notebookId}`}>{made.label}</Link>}
       {diagnostic && <DiagnosticRunner course={course} {...diagnostic} onClose={() => setDiagnostic(null)} onExercise={(id, label) => setMade({ notebookId: id, label })} />}
     </section>
   );

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import type { ChatPrompt } from "@/lib/prompts";
 import { MIN_HOLD_MS, useVoice } from "./chat/useVoice";

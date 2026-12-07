@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useState } from "react";
 import { applyCourseRefresh, planCourseRefresh, StalePlan, type CourseRefreshPlan } from "@/lib/course-refresh";
 import { recordApplied } from "@/lib/course-jobs";

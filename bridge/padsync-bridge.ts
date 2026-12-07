@@ -22,6 +22,7 @@ import {
   BridgeApi,
   JOB_DIR_PREFIX,
   LAUNCHD_LABEL,
+  launchdState,
   agentCommand,
   agentEnv,
   claudeThinkingSupported,
@@ -142,7 +143,39 @@ async function setup() {
   console.log(`Saved ${configPath()} (mode 600). Token works: device "${me.device.name}".`);
 }
 
+/** `status --json`: what the Mac app's menu-bar item shows (docs/mac-app-plan.md, 4.4). No token,
+ *  only whether one is set and works. */
+async function statusJson() {
+  const cfg = await loadConfig();
+  const uid = process.getuid?.() ?? 501;
+  const lc = spawnSync("launchctl", ["print", `gui/${uid}/${LAUNCHD_LABEL}`], { encoding: "utf8" });
+  const launchd = launchdState(lc.status, lc.stdout ?? "");
+  const logFile = join(homedir(), "Library", "Logs", "padsync-bridge.log");
+  if (!cfg) return { setUp: false, config: configPath(), installed: launchd.loaded, running: launchd.running, pid: launchd.pid, logFile };
+  const catalog = await discoverCatalog({ agents: cfg.agents ?? AGENTS, codexHomes: cfg.codexHomes, antigravityHomes: cfg.antigravityHomes, antigravityBin: cfg.antigravityBin });
+  let auth: { ok: boolean; device?: string; error?: string };
+  try {
+    auth = { ok: true, device: (await new BridgeApi(cfg).whoami()).device.name };
+  } catch (e) {
+    auth = { ok: false, error: (e as Error).message };
+  }
+  return {
+    setUp: true,
+    server: cfg.server,
+    config: configPath(),
+    installed: launchd.loaded,
+    running: launchd.running,
+    pid: launchd.pid,
+    logFile,
+    auth,
+    agents: Object.fromEntries((cfg.agents ?? AGENTS).map((a) => [a, available(a, cfg)])),
+    accounts: catalog.accounts.map((a) => ({ id: a.id, label: a.label, models: a.models.length })),
+    sources: cfg.sources === false ? null : (cfg.sources || {}).root ?? defaultSourcesRoot(),
+  };
+}
+
 async function status() {
+  if (process.argv.includes("--json")) return console.log(JSON.stringify(await statusJson()));
   const cfg = await loadConfig();
   if (!cfg) return console.log("Not set up. Run: pbpaste | node bridge/padsync-bridge.ts setup --server <url>");
   console.log(`server  ${cfg.server}\ntoken   ${maskToken(cfg.token)}\nconfig  ${configPath()}`);
@@ -1093,7 +1126,7 @@ async function doctor() {
 const commands: Record<string, () => Promise<unknown>> = { setup, status, run, install, uninstall, calendar, canvas: canvasSetup, panopto: panoptoSetup, doctor };
 const cmd = commands[process.argv[2] ?? ""];
 if (!cmd) {
-  console.log("usage: padsync-bridge <setup|status|run|install|uninstall|calendar|canvas|panopto|doctor [COURSE] [--deep]>");
+  console.log("usage: padsync-bridge <setup|status [--json]|run|install|uninstall|calendar|canvas|panopto|doctor [COURSE] [--deep]>");
   process.exit(1);
 }
 cmd().catch((e) => {

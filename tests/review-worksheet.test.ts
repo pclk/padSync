@@ -9,7 +9,7 @@ import { liveSections, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SectionEntity } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("react-router", async (actual) => ({ ...(await actual<typeof import("react-router")>()), useNavigate: () => vi.fn() }));
 
 // A review worksheet from two old mistakes (FT-041): one a handwritten slip in algebra, one a wrong
 // diagram. Each is its own page with its earlier correction hidden; after a fresh attempt on each,

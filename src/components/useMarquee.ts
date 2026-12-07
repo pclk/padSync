@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { boxFrom, boxesOverlap, type Box } from "@/lib/library";
 

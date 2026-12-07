@@ -1,0 +1,18 @@
+// Shared build settings. Per-machine values (your signing team) go in Local.xcconfig, which is not
+// committed; copy Local.xcconfig.example to start.
+
+// The deployment the app shows. HTTPS only (a local Worker is for Debug builds, through
+// PADSYNC_TEST_BASE_URL; see Server.swift).
+PADSYNC_HOST = p.siew.dev
+
+// The iPad app is com.weiheng.padsync; the Mac app is its own app with its own id.
+PADSYNC_MAC_BUNDLE_ID = com.weiheng.padsync.mac
+
+// Signed to run on this Mac only, unless Local.xcconfig names a team. Handoff and notifications
+// that persist across rebuilds want a team (see mac/README.md).
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+ENABLE_HARDENED_RUNTIME = NO
+
+#include? "Local.xcconfig"

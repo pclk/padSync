@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useRef, useState } from "react";
+import { Link } from "react-router";
 import { CIRCLE_KEYS, CIRCLE_SIZES, DEFAULT_RAIL, canHide, isItem, isTool, moveItem, setHidden, type RailAlign, type RailDock, type RailItem, type RailLayout } from "@/lib/rail-layout";
 import { Icon, type IconName } from "./Icons";
 import { changePrompts, usePrompts } from "@/lib/settings";
@@ -180,7 +178,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
             );
           })}
         </ul>
-        <Link href="/settings#gestures" className="btn btn-secondary btn-sm mt-3 w-full justify-center">
+        <Link to="/settings#gestures" className="btn btn-secondary btn-sm mt-3 w-full justify-center">
           Touch gestures…
         </Link>
         <p className="mt-2 text-[11px] text-slate-500">

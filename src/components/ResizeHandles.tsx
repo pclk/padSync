@@ -1,5 +1,3 @@
-"use client";
-
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { HANDLES, HANDLE_AT, HANDLE_CURSOR, isCorner, type Handle } from "@/ink/resize";
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { lecternApi, lecternMedia, type LecternHost, type WatchTarget } from "@/lib/lectern";
 import { activeCuts, atTime, autoRate, DEFAULT_EDIT, exampleTitle, fmt, keptWpm, skipRanges, Timeline } from "@/lib/lectern/edl";

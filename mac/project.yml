@@ -1,0 +1,76 @@
+# XcodeGen spec for the Mac app. Run `xcodegen` in mac/ to (re)create PadSyncMac.xcodeproj; the
+# project itself is not committed. See mac/README.md and docs/mac-app-plan.md.
+name: PadSyncMac
+options:
+  bundleIdPrefix: com.weiheng
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+targets:
+  PadSyncMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: PadSyncMac
+    entitlements:
+      path: PadSyncMac/PadSyncMac.entitlements
+      properties:
+        # Not sandboxed: it runs the bridge's set-up (node, launchctl) and reads its log.
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_NAME: padSync
+        PRODUCT_BUNDLE_IDENTIFIER: $(PADSYNC_MAC_BUNDLE_ID)
+        SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        COMBINE_HIDPI_IMAGES: YES
+    info:
+      path: PadSyncMac/Info.plist
+      properties:
+        CFBundleDisplayName: padSync
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSApplicationCategoryType: public.app-category.education
+        NSPrincipalClass: NSApplication
+        NSHumanReadableCopyright: ""
+        PadSyncHost: $(PADSYNC_HOST)
+        # Dialogue mode speaks with the AI through the microphone (docs/developer/09-chat-and-voice.md).
+        NSMicrophoneUsageDescription: padSync listens while you talk to the AI in dialogue mode, and records voice notes.
+        # padsync://notebook/<id>, the same links the iPad app's widget uses, and a few screens.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PADSYNC_MAC_BUNDLE_ID)
+            CFBundleURLSchemes:
+              - padsync
+        # Handoff from the iPad app's notebook editor (ios/PadSync/Notebook/Handoff.swift).
+        NSUserActivityTypes:
+          - com.weiheng.padsync.notebook
+  PadSyncMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: PadSyncMacTests
+    dependencies:
+      - target: PadSyncMac
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        # The app is padSync.app (PRODUCT_NAME), not the target's name.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/padSync.app/Contents/MacOS/padSync
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  PadSyncMac:
+    build:
+      targets:
+        PadSyncMac: all
+        PadSyncMacTests: [test]
+    test:
+      targets:
+        - PadSyncMacTests

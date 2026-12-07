@@ -1,0 +1,177 @@
+#if DEBUG
+import AppKit
+import Network
+import WebKit
+
+/// Debug builds only: a JSON control surface for the Mac app check (scripts/two-device/mac-app.mjs),
+/// like the iPad app's (ios/PadSync/Debug/TestControlServer.swift). It starts only when the app is
+/// launched with `-testControlPort <port>`, and listens on 127.0.0.1 alone.
+///
+///   GET  /health
+///   GET  /state                  window, page, badge and the notifications asked for
+///   POST /action {type, …}       park, present, open {path}, eval {js}, focus {value}
+@MainActor
+final class TestControlServer {
+    private static var shared: TestControlServer?
+
+    static func startIfRequested(app: AppDelegate) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-testControlPort"), i + 1 < args.count,
+              let raw = UInt16(args[i + 1]), let port = NWEndpoint.Port(rawValue: raw) else { return }
+        shared = TestControlServer(app: app, port: port)
+    }
+
+    private weak var app: AppDelegate?
+    private var listener: NWListener?
+
+    private init(app: AppDelegate, port: NWEndpoint.Port) {
+        self.app = app
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: port)
+        params.allowLocalEndpointReuse = true
+        guard let listener = try? NWListener(using: params) else {
+            NSLog("TestControlServer: couldn't listen on \(port)")
+            return
+        }
+        listener.newConnectionHandler = { [weak self] conn in
+            Task { @MainActor in self?.accept(conn) }
+        }
+        listener.start(queue: .main)
+        self.listener = listener
+        NSLog("TestControlServer: listening on 127.0.0.1:\(port)")
+    }
+
+    private func accept(_ conn: NWConnection) {
+        conn.start(queue: .main)
+        receive(conn, buffer: Data())
+    }
+
+    private func receive(_ conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, done, error in
+            Task { @MainActor in
+                guard let self else { return conn.cancel() }
+                var buf = buffer
+                if let data { buf.append(data) }
+                if let request = Self.parse(buf) {
+                    let (status, body) = await self.handle(request)
+                    self.respond(conn, status: status, body: body)
+                } else if done || error != nil {
+                    conn.cancel()
+                } else {
+                    self.receive(conn, buffer: buf)
+                }
+            }
+        }
+    }
+
+    private struct Request {
+        var method: String
+        var path: String
+        var body: [String: Any]
+    }
+
+    private static func parse(_ data: Data) -> Request? {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        let head = String(decoding: data[..<end.lowerBound], as: UTF8.self)
+        var lines = head.components(separatedBy: "\r\n")
+        let start = lines.removeFirst().split(separator: " ")
+        guard start.count >= 2 else { return Request(method: "BAD", path: "", body: [:]) }
+        var length = 0
+        for line in lines {
+            let parts = line.split(separator: ":", maxSplits: 1)
+            if parts.count == 2, parts[0].lowercased() == "content-length" { length = Int(parts[1].trimmingCharacters(in: .whitespaces)) ?? 0 }
+        }
+        let bodyStart = end.upperBound
+        guard data.count - bodyStart >= length else { return nil }
+        let body = (try? JSONSerialization.jsonObject(with: data[bodyStart..<(bodyStart + length)])) as? [String: Any] ?? [:]
+        let path = URLComponents(string: String(start[1]))?.path ?? ""
+        return Request(method: String(start[0]), path: path, body: body)
+    }
+
+    private func respond(_ conn: NWConnection, status: Int, body: Any) {
+        let data = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .fragmentsAllowed])) ?? Data("{}".utf8)
+        let head = "HTTP/1.1 \(status) \(status == 200 ? "OK" : "Error")\r\nContent-Type: application/json\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
+        conn.send(content: Data(head.utf8) + data, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    private func handle(_ r: Request) async -> (Int, Any) {
+        guard let app else { return (503, ["error": "no app"]) }
+        switch (r.method, r.path) {
+        case ("GET", "/health"):
+            return (200, ["ok": true])
+        case ("GET", "/state"):
+            return (200, state(app))
+        case ("POST", "/action"):
+            return await act(app, r.body)
+        default:
+            return (404, ["error": "no route \(r.method) \(r.path)"])
+        }
+    }
+
+    private func state(_ app: AppDelegate) -> [String: Any] {
+        let window = app.window.window
+        return [
+            "parked": app.window.parked,
+            "key": window?.isKeyWindow ?? false,
+            "visible": window?.isVisible ?? false,
+            "alpha": window?.alphaValue ?? 0,
+            "miniaturized": window?.isMiniaturized ?? false,
+            "url": app.web.web.url?.absoluteString ?? NSNull(),
+            "title": app.web.web.title ?? "",
+            "badge": app.notifier.badge,
+            "dockBadge": NSApp.dockTile.badgeLabel ?? NSNull(),
+            "occlusionSwitch": app.web.web.responds(to: Occlusion.selector),
+            "notices": app.notifier.log.map { n -> [String: Any] in ["kind": n.kind, "id": n.id, "title": n.title, "body": n.body, "path": n.path ?? NSNull()] },
+        ]
+    }
+
+    private func act(_ app: AppDelegate, _ body: [String: Any]) async -> (Int, Any) {
+        switch body["type"] as? String {
+        case "park":
+            app.window.park()
+            return (200, state(app))
+        case "present":
+            app.window.present()
+            return (200, state(app))
+        case "open":
+            guard let path = Links.safePath(body["path"] as? String) else { return (400, ["error": "bad path"]) }
+            app.open(path)
+            return (200, state(app))
+        case "link":
+            guard let raw = body["url"] as? String, let url = URL(string: raw) else { return (400, ["error": "bad url"]) }
+            app.application(NSApp, open: [url])
+            return (200, state(app))
+        case "focus":
+            app.web.setFocused(body["value"] as? Bool ?? true)
+            return (200, state(app))
+        case "bridgeSetUp", "bridgeStatus":
+            // The bridge in a repository the check names, never the installed agent's, and without
+            // `install` (it would replace this Mac's real launchd agent). The check points the
+            // bridge's config elsewhere with PADSYNC_BRIDGE_CONFIG in the app's environment.
+            guard let repo = body["repository"] as? String, let location = Bridge.Location.inRepository(repo) else { return (400, ["error": "no bridge in repository"]) }
+            if body["type"] as? String == "bridgeSetUp" {
+                do {
+                    let result = await Bridge.setUp(location, server: Server.baseURL, token: try await app.makeToken(), install: false)
+                    if !result.ok { return (200, ["ok": false, "title": result.title, "detail": result.detail]) }
+                } catch {
+                    return (200, ["ok": false, "title": "token", "detail": error.localizedDescription])
+                }
+            }
+            let (status, raw) = await Bridge.status(location)
+            guard let status else { return (200, ["ok": false, "title": "status", "detail": raw.output]) }
+            return (200, ["ok": true, "health": "\(status.health)", "summary": status.summary, "authOk": status.auth?.ok ?? false])
+        case "eval":
+            // The body of an async function in the page; its return value comes back as JSON.
+            guard let js = body["js"] as? String else { return (400, ["error": "no js"]) }
+            do {
+                let value = try await app.web.web.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page)
+                return (200, ["value": value ?? NSNull()])
+            } catch {
+                return (500, ["error": String(describing: error)])
+            }
+        default:
+            return (400, ["error": "unknown action"])
+        }
+    }
+}
+#endif

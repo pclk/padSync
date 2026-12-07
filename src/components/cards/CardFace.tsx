@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { clozeText } from "@/lib/cards";
 import { sanitizeHtml } from "@/lib/html-page";
@@ -64,7 +62,6 @@ export function MistakeWork({ card }: { card: CardData }) {
   const m = card.mistakeRef!;
   return (
     <figure className="rounded-lg border border-slate-200 bg-white p-2" data-mistake-work>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={m.cropSrc} alt="Your working" className="max-h-64 w-auto max-w-full" />
       <figcaption className="mt-1 text-xs text-slate-500">
         Your working ·{" "}

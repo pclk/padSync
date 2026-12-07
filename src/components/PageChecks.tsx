@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useState } from "react";
 import { readJob } from "@/lib/ask-job";
 import { recordFollowUpAttempt } from "@/lib/follow-ups";

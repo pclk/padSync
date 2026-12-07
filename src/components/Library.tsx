@@ -1,5 +1,5 @@
-"use client";
 import PdfImport, { dragHasFiles, importBusy, whenImportIdle, type PdfImportHandle } from "./PdfImport";
+import { Link, useNavigate } from "react-router";
 import { inboxDrain } from "@/lib/inbox";
 import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
@@ -9,8 +9,6 @@ import {
   type LibraryItem, type LibrarySort,
 } from "@/lib/library";
 import { useLiveQuery } from "dexie-react-hooks";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { db, deviceId } from "@/lib/db";
 import {
   createFolder, createNotebook, deleteFolders, lastEditedTimes, listFolders, listNotebooks, moveItems, putEntities, restoreFolders, sectionCountsByNotebook,
@@ -101,7 +99,7 @@ export function continueNotebooks(
 }
 
 export default function Library() {
-  const router = useRouter();
+  const navigate = useNavigate();
   // Kept across Settings and back (PS-109): the Library remounts on every return.
   const [query, setQueryState] = useState(() => readStore(QUERY_KEY) ?? "");
   const setQuery = (q: string) => {
@@ -302,7 +300,7 @@ export default function Library() {
     if (item.kind === "folder") return setFolder(item.id);
     markOpened(item.id);
     if (newTab) return void window.open(`/notebook?id=${item.id}`, "_blank", "noopener");
-    if (!nativeStore()) return router.push(`/notebook?id=${item.id}`);
+    if (!nativeStore()) return navigate(`/notebook?id=${item.id}`);
     // The native editor reads the app's store: a notebook only in this one goes there first.
     void mutate(async () => {
       await handoffNotebookToNative(item.id);
@@ -319,7 +317,7 @@ export default function Library() {
     void mutate(async () => {
       const id = await createNotebook(title, Array.from({ length: pages }, () => blankPage({ paper })), undefined, undefined, undefined, under || undefined, undefined, paper);
       markOpened(id);
-      if (!openNotebookNative(id)) router.push(`/notebook?id=${id}`);
+      if (!openNotebookNative(id)) navigate(`/notebook?id=${id}`);
     });
   };
 
@@ -330,7 +328,7 @@ export default function Library() {
       const row = (await db.entities.get(id)) as FolderEntity | undefined;
       if (row) await putEntities([{ ...row, data: { ...row.data, course: { code } } }]);
       try { sessionStorage.setItem(FOLDER_KEY, id); } catch {}
-      router.push(`/sources?course=${encodeURIComponent(id)}`);
+      navigate(`/sources?course=${encodeURIComponent(id)}`);
     });
   };
 
@@ -737,7 +735,7 @@ export default function Library() {
       case "select-all": return setSelected(new Set(order));
       case "open": return one && open(one);
       case "open-tab": return one && open(one, true);
-      case "sources": return one && router.push(sourcesHref(one.id));
+      case "sources": return one && navigate(sourcesHref(one.id));
       case "rename": return setRenaming(one ?? null);
       case "move": return setMoving(ids);
       case "cut": return cutItems(ids);
@@ -794,7 +792,7 @@ export default function Library() {
     // A notebook opens through its link (so it can open in a new tab); a folder through a button.
     const opener = (className: string, children: ReactNode) => isFolder
       ? <button type="button" data-opener onClick={cardClick(item)} onDoubleClick={() => open(item)} className={className}>{children}</button>
-      : <Link href={`/notebook?id=${item.id}`} data-opener onClick={cardClick(item)} onDoubleClick={() => open(item)} draggable={false} className={className}>{children}</Link>;
+      : <Link to={`/notebook?id=${item.id}`} data-opener onClick={cardClick(item)} onDoubleClick={() => open(item)} draggable={false} className={className}>{children}</Link>;
 
     // A course folder (its sources live on the Mac, src/lib/sources.ts) says so with its code.
     const course = isFolder ? item.data.course?.code : undefined;
@@ -817,7 +815,7 @@ export default function Library() {
           </span>
           <span className="hidden shrink-0 text-xs text-slate-500 sm:block">{activity || meta}</span>
         </>)}
-        {course && <Link href={sourcesHref(item.id)} draggable={false} className="btn btn-ghost btn-sm shrink-0">Sources</Link>}
+        {course && <Link to={sourcesHref(item.id)} draggable={false} className="btn btn-ghost btn-sm shrink-0">Sources</Link>}
         {more}
       </li>
     );
@@ -835,7 +833,7 @@ export default function Library() {
           </span>
         </>)}
         {/* The course's files and study pages are one tap from its card, not only from inside it. */}
-        <Link href={sourcesHref(item.id)} draggable={false}
+        <Link to={sourcesHref(item.id)} draggable={false}
           className="flex min-h-11 items-center gap-2 rounded-b-2xl border-t border-slate-100 px-4 py-2 text-sm text-slate-600 transition-colors hover:bg-slate-50 hover:text-brand-700">
           {activity || <><Icon name="file" className="shrink-0 text-slate-400" /><span className="truncate">Sources and study pages</span></>}
           <Icon name="chevronRight" className="ml-auto shrink-0 text-slate-400" />
@@ -983,7 +981,7 @@ export default function Library() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {here && !course && (
-              <Link href={sourcesHref(here.id)} className="btn btn-ghost" title="Link this folder to a course folder on the Mac"><Icon name="school" />Make it a course</Link>
+              <Link to={sourcesHref(here.id)} className="btn btn-ghost" title="Link this folder to a course folder on the Mac"><Icon name="school" />Make it a course</Link>
             )}
             {!nothingAtAll && !loading && (
               <button type="button" onClick={() => pdf.current?.open()} className="btn btn-secondary">
@@ -1019,7 +1017,7 @@ export default function Library() {
         {!native && !course && <ResumeBanner />}
         {/* Wide, the sidebar has this; narrow, it's a drawer, so it shows here. */}
         {!wide && follow && (
-          <Link href={`/notebook?id=${follow.id}`} onClick={(e) => { if (openNative(follow.id)) e.preventDefault(); }} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
+          <Link to={`/notebook?id=${follow.id}`} onClick={(e) => { if (openNative(follow.id)) e.preventDefault(); }} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-on-accent"><Icon name="tablet" /></span>
             <span className="min-w-0 break-words">Currently on <strong>{follow.data.title}</strong>. Open and follow →</span>
           </Link>
@@ -1045,7 +1043,7 @@ export default function Library() {
                 return (
                   <li key={nb.id} className="group card overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px">
                     <Link
-                      href={`/notebook?id=${nb.id}`}
+                      to={`/notebook?id=${nb.id}`}
                       onClick={(e) => { if (openNative(nb.id)) e.preventDefault(); }}
                       className="flex min-h-16 items-center gap-3 p-2.5 text-left"
                     >

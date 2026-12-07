@@ -141,6 +141,10 @@
     "term": "gzip",
     "tip": "A common compression format. Snapshot replies are gzipped, shrinking ink data about eight times."
   },
+  "handoff": {
+    "term": "Handoff",
+    "tip": "Apple's way of continuing on one device what you were doing on another: the iPad says which notebook and page it shows, and the Mac's Dock offers to open it there."
+  },
   "heartbeat": {
     "term": "Heartbeat",
     "tip": "A small 'still working' message sent every few seconds. If heartbeats stop for long enough, the server assumes the worker died and lets the job be picked up again.",
@@ -242,10 +246,6 @@
     "term": "nanoid",
     "tip": "A library that makes short, random, URL-safe ids, used for most new entities."
   },
-  "nextjs": {
-    "term": "Next.js",
-    "tip": "A React framework for web apps. padSync uses it only to build static files, not its server features."
-  },
   "oauth": {
     "term": "OAuth",
     "tip": "A standard sign-in flow: you sign in on GitHub, and GitHub tells padSync who you are without padSync ever seeing your password."
@@ -324,6 +324,10 @@
     "term": "R2",
     "tip": "Cloudflare's file storage, where uploaded notebook PDFs are kept."
   },
+  "react-router": {
+    "term": "React Router",
+    "tip": "A library that picks which screen of a single-page app to show from the address, and moves between screens without reloading the page."
+  },
   "room": {
     "term": "Room",
     "tip": "padSync's name for a user's Durable Object: it holds all their data and every connected device's socket, and passes messages between them.",
@@ -370,6 +374,11 @@
   "side-load": {
     "term": "Side-loading",
     "tip": "Installing an app on your own device directly from Xcode instead of through the App Store."
+  },
+  "single-page-app": {
+    "term": "Single-page app",
+    "label": "single-page app",
+    "tip": "A web app that loads one page and then draws every screen itself in the browser, rather than fetching a new page from a server for each one."
   },
   "snapshot": {
     "term": "Snapshot",
@@ -446,6 +455,10 @@
   "vad": {
     "term": "VAD",
     "tip": "Voice activity detection: deciding from the microphone when someone is talking and when they've stopped."
+  },
+  "vite": {
+    "term": "Vite",
+    "tip": "A build tool for web apps: it bundles the app's TypeScript, CSS and assets into static files, and runs a fast development server."
   },
   "vitest": {
     "term": "Vitest",

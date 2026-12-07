@@ -1,6 +1,5 @@
-"use client";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 import { buildDailySession, markActivity, type DailySessionPlan } from "@/lib/daily-session";
 
 // Today's study session (FT-040) at the top of the library: what to do, in order, each with why
@@ -8,7 +7,7 @@ import { buildDailySession, markActivity, type DailySessionPlan } from "@/lib/da
 // Done and Skip are kept for the day.
 
 export function DailySession() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [plan, setPlan] = useState<DailySessionPlan | null>(null);
   const [open, setOpen] = useState(true);
   useEffect(() => { void buildDailySession().then(setPlan, () => setPlan(null)); }, []);
@@ -17,7 +16,7 @@ export function DailySession() {
   const minutes = left.reduce((n, a) => n + a.estimatedMinutes, 0);
   const act = async (id: string, status: "active" | "done" | "skipped", route?: string) => {
     setPlan(await markActivity(plan, id, status));
-    if (route) router.push(route);
+    if (route) navigate(route);
   };
   return (
     <section aria-label="Today's study session" className="mb-5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-card" data-daily-session>

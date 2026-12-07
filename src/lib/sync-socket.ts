@@ -1,5 +1,5 @@
 import { debugNow, recordSyncDebug } from "./sync-debug";
-import { NATIVE_COVER_EVENT, pageShown } from "./native";
+import { NATIVE_COVER_EVENT, pageAwake } from "./native";
 import type { Entity } from "./types";
 
 /** How changes reach this device: "live" over the socket, else by polling HTTP. */
@@ -93,7 +93,7 @@ export function startSyncSocket(handlers: {
   let pongDue: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
   const pending = new Map<string, { resolve: (r: SyncReply) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; sent: number }>();
-  const active = () => !stopped && navigator.onLine && pageShown();
+  const active = () => !stopped && navigator.onLine && pageAwake();
 
   function failAll(reason: string) {
     for (const [id, p] of pending) { clearTimeout(p.timer); p.reject(new SocketSyncError(0, reason)); pending.delete(id); }

@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UndoStack } from "@/ink/undo";
 import { strokeBox } from "@/ink/geometry";

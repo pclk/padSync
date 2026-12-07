@@ -1,4 +1,3 @@
-'use client';
 import { useEffect, useMemo, useState } from 'react';
 import { getSyncTiming, setSyncConfig } from '@/lib/sync';
 import { clearLags, lagStats, type LagKind, type LagStats } from '@/lib/lags';

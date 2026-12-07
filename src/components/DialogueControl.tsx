@@ -1,5 +1,3 @@
-"use client";
-
 import type { DialoguePhase } from "@/lib/dialogue";
 import { Icon } from "./Icons";
 

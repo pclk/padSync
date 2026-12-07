@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef, useState } from "react";
 import { addLayer, deleteLayer, type LayerView } from "@/lib/layers";
 import type { InkLayer } from "@/lib/types";

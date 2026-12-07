@@ -8,10 +8,9 @@ the screens around the editor. The editor and the handwriting engine have their 
 
 ## Built as static files
 
-The app is a [[Next.js|nextjs]] 16 project, but it uses almost none of Next.js's server features.
-`next.config.ts` sets `output: "export"`, so `npm run build` writes a [[static-export]] to `out/`:
-plain HTML, JavaScript and CSS files that any web server could serve. The Worker serves them as
-static assets.
+The app is a React [[single-page-app]] built with [[vite]] (`vite.config.ts`) and routed with
+[[React Router|react-router]]. `npm run build` writes a [[static-export]] to `out/`: plain HTML,
+JavaScript and CSS files that any web server could serve. The Worker serves them as static assets.
 
 Why static? Because every screen reads the device's own database, which only exists in the
 browser. There is nothing useful a server could render ahead of time, and a static app can be
@@ -19,26 +18,23 @@ cached in full for offline use.
 
 The consequences show up throughout the code:
 
-- **Every route is a shell.** Each file in `src/app/` is a few lines:
-
-  ```tsx
-  // src/app/settings/page.tsx
-  export default function Page() { return <ClientOnly view="settings" />; }
-  ```
-
-  `src/components/ClientOnly.tsx` loads the real screen with `dynamic(..., { ssr: false })`, so it
-  only ever runs in the browser.
-- **App-wide services start in one place.** `ClientOnly` also starts the things that run whatever
-  screen you are on: sync, the device-settings backup, guest mode, the course job tracker
-  (`src/lib/course-jobs.ts`), and the collectors that turn finished chat turns into study records and
-  card drafts.
-- **No server redirects.** A static export can't redirect, so the Worker redirects the retired
-  `/import` and `/prompt` addresses to `/` itself.
-- **Query strings carry ids.** `/notebook?id=…` is the same static file whatever the id; the
-  screen reads the id in the browser.
-
-`AGENTS.md` warns that this version of Next.js differs from older ones. Before changing routing,
-layouts or configuration, read the matching guide in `node_modules/next/dist/docs/`.
+- **One page, every screen.** `index.html` loads `src/main.tsx`, which lists the routes. Each
+  screen's code is loaded the first time it's opened, and moving to a screen waits for its code
+  rather than flashing a blank page.
+- **The addresses stay plain files.** The build writes a copy of the page for each screen
+  (`notebook.html`, `cards.html`, …) and a `404.html`, so the Worker serves them as ordinary files
+  (`/notebook` is `notebook.html`), and a missing file still gets a 404 rather than a page. The
+  plugins that do this are in `scripts/vite-plugins.ts`.
+- **App-wide services start in one place.** `src/components/AppShell.tsx` stays mounted while you
+  move between screens and starts the things that run whatever screen you are on: sync, the
+  device-settings backup, guest mode, the course job tracker (`src/lib/course-jobs.ts`), and the
+  collectors that turn finished chat turns into study records and card drafts. They start once per
+  page load.
+- **No server redirects.** The Worker redirects the retired `/import` and `/prompt` addresses to `/`
+  itself; any other unknown address shows `404.html`, which sends you to the library.
+- **Query strings carry ids.** `/notebook?id=…` is the same page whatever the id; the screen reads
+  the id in the browser. The iPad app and old links open these addresses directly, so they don't
+  change.
 
 ### The screens
 
@@ -50,22 +46,18 @@ layouts or configuration, read the matching guide in `node_modules/next/dist/doc
 | `/sources?…` | `sources/SourcesView.tsx` | A course: its files, the pipeline that turns them into pages, the orphan tray. |
 | `/settings` | `SettingsView.tsx` | Device and account settings, AI models, device tokens, diagnostics. |
 | `/pencil-test`, `/pencil-lab` | `PencilTestView.tsx`, `PencilLab.tsx` | Recording raw Pencil input, and replaying it through the handwriting engine. |
-| `/doc` | `src/app/doc/` | This guide, rendered at build time from `docs/developer/`. |
+| `/doc` | `src/components/doc/` | This guide, rendered at build time from `docs/developer/`. |
 
 ## Working offline: the service worker
 
 The iPad must work on a plane, so the app installs a [[service-worker]] (`public/sw.js`) that keeps
 a complete copy of the current build.
 
-The service worker needs to know every file of the build, including the screens loaded on demand.
-Two build steps produce that list:
-
-1. `next.config.ts` (`runAfterProductionCompile`) lists every content-hashed file under
-   `/_next/static/` into `public/sw-assets.js`. Without these, the HTML alone can't start the app
-   offline.
-2. `scripts/sw-pages.mjs` adds each screen's router data (the `.txt` files Next.js fetches when you
-   move between screens without a page load), so moving between screens offline uses data from the
-   same build as the page.
+The service worker needs to know every file of the build, including the screens loaded on demand
+and the pdf.js worker. After each build, a Vite plugin (`offlinePlugin` in `scripts/vite-plugins.ts`)
+lists every content-hashed file under `/assets/` into `sw-assets.js`. Without these, the page alone
+can't start the app offline. Every screen is the same page, so the service worker keeps one copy of
+it and answers each screen's address with it.
 
 Each build gets its own cache, named `padsync-build-<random id>`. When a new build installs, files
 that an older build already has (same content hash, same name) are copied across instead of
@@ -236,3 +228,12 @@ Inside the iOS app, the web screens can tell they are in the app and cooperate w
   handwriting search and the share inbox. This avoids waiting for the server to carry native ink
   into the web view's own copy of the data.
 - **Telling the app things**: the daily new-card limit, for its reminders and badge.
+
+## Talking to the Mac app
+
+Inside the Mac app ([The Mac app](#md-the-mac-app)) the page sees `window.padsyncMac` and posts to a
+message handler of its own, `padsyncMac` (`src/lib/mac-app.ts`), never the iPad app's `padsync`, so
+nothing the iPad app does natively switches on. The page keeps its socket and keeps listening while
+the window is out of sight (`pageAwake()` in `src/lib/native.ts`), asks for notifications while
+nobody looks at it (`notifyMac`), and sets the Dock badge to the cards waiting for approval
+(`src/components/MacApp.tsx`). In a browser all of this does nothing.

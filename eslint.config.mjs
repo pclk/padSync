@@ -1,17 +1,17 @@
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import reactHooks from "eslint-plugin-react-hooks";
+import tseslint from "typescript-eslint";
 
-const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
-  // Override default ignores of eslint-config-next.
+// The same checks the project had under eslint-config-next, less the Next.js rules: TypeScript's
+// recommended rules and React's hook rules.
+export default defineConfig([
+  ...tseslint.configs.recommended,
+  reactHooks.configs.flat["recommended-latest"],
+  // As eslint-config-next had it: unused names are worth a look, not a failed check.
+  { rules: { "@typescript-eslint/no-unused-vars": "warn" } },
   globalIgnores([
-    // Default ignores of eslint-config-next:
-    ".next/**",
     "out/**",
     "build/**",
-    "next-env.d.ts",
     // The iPad app's generated bundles (scripts/build-ios-renderer.mjs) and Xcode output.
     "ios/PadSync/Renderer/**",
     "ios/build/**",
@@ -19,5 +19,3 @@ const eslintConfig = defineConfig([
     "worker/.cloudflare/**",
   ]),
 ]);
-
-export default eslintConfig;

@@ -1,4 +1,3 @@
-"use client";
 import { useMemo, useState } from "react";
 import { renderChatMarkdown } from "@/lib/markdown";
 import type { HintLadder } from "@/lib/hints";

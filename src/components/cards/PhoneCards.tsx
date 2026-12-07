@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Link } from "react-router";
 import { formatInterval, previewAnswers, RATINGS, saveCards, stateId, type QueueItem, type Rating } from "@/lib/cards";
 import { startConceptCards } from "@/lib/concept-cards";
 import { useStoredState } from "@/lib/hooks";
@@ -61,7 +59,7 @@ export function PhoneCards(p: PhoneCardsProps) {
     <div className="relative flex h-full select-none flex-col overflow-hidden bg-slate-50 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.5rem,env(safe-area-inset-top))]" data-swipe-root data-phone-cards>
       <SwipeGlow />
       <header className="flex items-center gap-1">
-        <Link href={p.backHref} className="icon-btn h-11 w-11 shrink-0 text-lg" aria-label="Back" title="Back"><Icon name="back" /></Link>
+        <Link to={p.backHref} className="icon-btn h-11 w-11 shrink-0 text-lg" aria-label="Back" title="Back"><Icon name="back" /></Link>
         <button className="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center rounded-lg px-1 text-left" onClick={() => setMenu(true)}>
           <span className="w-full truncate text-base font-semibold text-slate-900">{p.tab === "approve" ? "Approve" : "Review"}</span>
           <span className="w-full truncate text-xs text-slate-500">{p.deckTitle}</span>
@@ -211,7 +209,7 @@ function PhoneReview(p: PhoneCardsProps & { goal: Goal; waiting: number; setUndo
         >
           {item && <button className="btn btn-primary min-h-12 flex-1" onClick={() => setSession((s) => ({ ...s, summary: false, extended: true }))}>Keep going</button>}
           {!item && p.waiting > 0 && <button className="btn btn-primary min-h-12 flex-1" onClick={() => p.setTab("approve")}>Approve {p.waiting} waiting</button>}
-          {done > 0 && <Link href={p.backHref} className="btn btn-secondary min-h-12 flex-1" onClick={endSession}>Done</Link>}
+          {done > 0 && <Link to={p.backHref} className="btn btn-secondary min-h-12 flex-1" onClick={endSession}>Done</Link>}
         </Summary>
       </>
     );
