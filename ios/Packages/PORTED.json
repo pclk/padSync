@@ -53,6 +53,11 @@
       "ts": "src/lib/phone-capture.ts",
       "swift": "ios/PadSync/Capture/CaptureModel.swift",
       "sha256": "092aa3d361be6ab379b78268301dfc5765e35529f0057051d2eaebac8d577ae2"
+    },
+    {
+      "ts": "src/components/cards/remote.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Remote.swift",
+      "sha256": "a539d88ad36b1747c1251220c844ae76d2b3e6fa2cc507ad5ee612b98bd7ca8b"
     }
   ]
 }

@@ -59,6 +59,8 @@ final class AppModel {
     private(set) var importer: Importer
     private(set) var cards: CardsModel
     private(set) var today: TodayModel
+    /// The cards remote's frames over the signed-in socket (plan 9.4).
+    let remote = RemoteHub()
     @ObservationIgnored private(set) var jobs: JobCollector
     /// Why the store on disk couldn't be opened (disk full, a corrupt file): editing and sync stay
     /// off until `retryOpenDatabase()` opens it, so nothing is kept only in memory.
@@ -201,6 +203,8 @@ final class AppModel {
         socket.onRowsText = { [sync] text in sync.enqueueRows(text) }
         socket.onStatus = { [sync] status in sync.socketLive = status == .live }
         socket.onConfig = { [sync] data in sync.apply(config: data) }
+        remote.socket = socket
+        socket.onCards = { [remote] frame in remote.received(frame) }
         sync.onWake = { [socket, weak self] reason in
             if reason == "online" { socket.wake() }
             // Back online or in the foreground: questions asked offline go now (AskOutbox, FT-032).

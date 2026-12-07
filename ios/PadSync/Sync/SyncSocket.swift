@@ -40,6 +40,8 @@ final class SyncSocket {
     /// Dialogue mode's status from the device running it ({t: "dialogue"}, src/lib/dialogue.ts): the
     /// subtitle the moment it changes, ahead of the synced row.
     var onDialogue: ([String: Any]) -> Void = { _ in }
+    /// The cards remote's frames ({t: "cards"}, plan 9.4): probe/here/find/offer/act/end.
+    var onCards: ([String: Any]) -> Void = { _ in }
 
     /// Sends a frame the room passes on to the other devices (live ink). False while not live.
     @discardableResult
@@ -196,6 +198,8 @@ final class SyncSocket {
             onConfig(body)
         } else if kind == "dialogue" {
             onDialogue(msg)
+        } else if kind == "cards" {
+            onCards(msg)
         } else if kind == "sync", let id = msg["id"] as? String, let waiter = pending.removeValue(forKey: id) {
             observeClock(id: id, now: msg["now"])
             if let code = (msg["status"] as? NSNumber)?.intValue, code >= 400 {

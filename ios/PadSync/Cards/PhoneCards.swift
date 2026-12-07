@@ -58,6 +58,7 @@ struct PhoneCardsScreen: View {
     @AppStorage("padsync.cards.sessionGoal") private var goal = SessionGoal.open
     @State private var menu = false
     @State private var undo: (label: String, run: () -> Void)?
+    @State private var remote = false
 
     var body: some View {
         let cards = model.cards
@@ -97,8 +98,26 @@ struct PhoneCardsScreen: View {
                     .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 10)).padding(.horizontal)
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            // A Mac or iPad shows Cards: offer to drive it, without interrupting the card.
+            if model.remote.screenNearby {
+                Button { remote = true } label: {
+                    Label("A screen nearby shows Cards: use this phone as the remote", systemImage: "iphone.radiowaves.left.and.right").font(.footnote)
+                }
+                .buttonStyle(.bordered).padding(.bottom, 4)
+                .accessibilityIdentifier("cards.remoteOffer")
+            }
+        }
         .sheet(isPresented: $menu) {
-            CardsMenu(cards: cards, tab: $tab, goal: $goal, library: model.library).presentationDetents([.medium, .large])
+            CardsMenu(cards: cards, tab: $tab, goal: $goal, library: model.library, remote: { menu = false; remote = true }).presentationDetents([.medium, .large])
+        }
+        .fullScreenCover(isPresented: $remote) { PhoneRemoteView { remote = false } }
+        .task {
+            // useScreenNearby: ask every few seconds whether a screen shows Cards.
+            while !Task.isCancelled {
+                model.remote.probe()
+                try? await Task.sleep(for: .seconds(Remote.probeEvery))
+            }
         }
         .onAppear { cards.tick() }
     }
@@ -114,6 +133,7 @@ struct CardsMenu: View {
     @Binding var tab: PhoneCardsTab
     @Binding var goal: SessionGoal
     let library: LibraryModel
+    var remote: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -131,6 +151,10 @@ struct CardsMenu: View {
                     Text(n > 0 ? "Approve \(n)" : "Approve").tag(PhoneCardsTab.approve)
                 }
                 .pickerStyle(.segmented)
+                Section {
+                    Button("Use as remote for the Mac or iPad", systemImage: "iphone.radiowaves.left.and.right", action: remote)
+                        .accessibilityIdentifier("cards.remote")
+                }
                 Section {
                     Picker("Session", selection: $goal) {
                         ForEach(SessionGoal.allCases) { Text($0.label).tag($0) }
@@ -462,8 +486,11 @@ struct ChangeRequestSheet: View {
 
 /// A card you throw: drag it past the threshold (or flick it) left or right to choose that side;
 /// the side's label and colour grow under it as you drag. Haptics mark the threshold and the choice.
+/// One side of a swipe: its label and colour.
+struct SwipeSide { var label: String; var tone: Color }
+
 struct SwipeCard<Content: View, Footer: View>: View {
-    struct Side { var label: String; var tone: Color }
+    typealias Side = SwipeSide
     enum Direction { case left, right }
 
     var left: Side?

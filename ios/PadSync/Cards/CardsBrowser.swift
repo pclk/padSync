@@ -9,6 +9,7 @@ struct CardsBrowser: View {
     @State private var query = ""
     @State private var filter = Filter.all
     @State private var toast: UndoToast?
+    @State private var displaying = false
 
     enum Filter: String, CaseIterable, Identifiable {
         case all, due, later, new
@@ -37,6 +38,7 @@ struct CardsBrowser: View {
         .navigationTitle(cards.deck.isEmpty ? "Cards" : model.library.notebook(cards.deck)?.title ?? "Cards")
         .toolbar { toolbar(all: all) }
         .overlay(alignment: .bottom) { UndoToastView(toast: $toast) }
+        .fullScreenCover(isPresented: $displaying) { RemoteDisplayView() }
         .onAppear { cards.tick() }
     }
 
@@ -100,6 +102,11 @@ struct CardsBrowser: View {
             Menu {
                 DeckPicker(cards: cards, library: model.library)
             } label: { Label("Deck", systemImage: "square.stack") }
+        }
+        ToolbarItem(placement: .secondaryAction) {
+            // The big screen for the iPhone remote (plan 9.4): the phone grades, the iPad shows.
+            Button("Show for iPhone remote", systemImage: "iphone.and.arrow.forward") { displaying = true }
+                .accessibilityIdentifier("cards.display")
         }
         ToolbarItem(placement: .primaryAction) {
             Button("New card", systemImage: "plus") { add(all: all) }
