@@ -59,6 +59,19 @@ public enum JSRegex {
         }
     }
 
+    /// `s.split(/pattern/)` for a pattern without capture groups (or empty matches).
+    public static func split(_ s: String, _ pattern: String, _ options: NSRegularExpression.Options = []) -> [String] {
+        let ns = s as NSString
+        var out: [String] = []
+        var last = 0
+        for m in re(pattern, options).matches(in: s, range: NSRange(location: 0, length: ns.length)) where m.range.length > 0 {
+            out.append(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+            last = m.range.location + m.range.length
+        }
+        out.append(ns.substring(from: last))
+        return out
+    }
+
     /// JavaScript's `trim`/`trimStart`/`trimEnd` set: white space and line terminators, BOM included.
     static let jsSpace: CharacterSet = {
         var s = CharacterSet.whitespacesAndNewlines

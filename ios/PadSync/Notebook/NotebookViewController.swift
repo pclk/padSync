@@ -113,6 +113,10 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private let lassoEdit = FanPress()
     private let lassoColors = FanPress()
     private let recorder = VoiceRecorder()
+    /// The last prompt's reply (plan 8.2): a pill under the notes says where it is, and opens it.
+    private var reply: ReplyModel?
+    private let replyPill = UIButton(configuration: .filled())
+    private var replyWatch: Task<Void, Never>?
     private var recorderBar: RecorderBar?
     private let pencilFan = FanPress()
     private let gestureFan = FanPress()
@@ -836,6 +840,7 @@ extension NotebookViewController {
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(overlay)
         self.overlay = overlay
+        setUpReplyPill()
         overlay.onRailChange = { [weak self] in self?.settings.setRail($0) }
         settings.onChange = { [weak self] s in self?.overlay.setRail(s.rail) }
         Task { [weak self] in await self?.settings.refresh() }
@@ -985,6 +990,67 @@ extension NotebookViewController {
         t.kind = k
         setTool(t)
         note(k.label)
+    }
+
+    // MARK: Reply
+
+    private func setUpReplyPill() {
+        var c = UIButton.Configuration.filled()
+        c.cornerStyle = .capsule
+        c.baseBackgroundColor = UIColor.systemBackground.withAlphaComponent(0.95)
+        c.baseForegroundColor = .label
+        c.image = UIImage(systemName: "text.bubble")
+        c.imagePadding = 6
+        c.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 8)
+        replyPill.configuration = c
+        replyPill.layer.shadowColor = UIColor.black.cgColor
+        replyPill.layer.shadowOpacity = 0.15
+        replyPill.layer.shadowRadius = 8
+        replyPill.layer.shadowOffset = CGSize(width: 0, height: 2)
+        replyPill.isHidden = true
+        replyPill.accessibilityIdentifier = "reply.pill"
+        replyPill.addAction(UIAction { [weak self] _ in self?.openReply() }, for: .primaryActionTriggered)
+        replyPill.menu = UIMenu(children: [UIAction(title: "Dismiss", image: UIImage(systemName: "xmark")) { [weak self] _ in self?.dismissReply() }])
+        replyPill.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(replyPill)
+        NSLayoutConstraint.activate([
+            replyPill.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            replyPill.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 48),
+        ])
+    }
+
+    /// Shows the pill for a reply and keeps its line current while it streams (polling slowly
+    /// until the answer is in; the sheet polls fast while open).
+    private func showReply(_ r: ReplyModel) {
+        reply?.stop()
+        reply = r
+        r.start(fast: false)
+        replyPill.isHidden = false
+        replyWatch?.cancel()
+        replyWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let r = self.reply else { return }
+                var c = self.replyPill.configuration
+                c?.title = r.summary
+                c?.subtitle = r.status == "done" ? "View answer" : nil
+                self.replyPill.configuration = c
+                try? await Task.sleep(for: .seconds(0.7))
+            }
+        }
+    }
+
+    private func openReply() {
+        guard let reply else { return }
+        let host = UIHostingController(rootView: ReplyViewer(reply: reply))
+        host.modalPresentationStyle = .formSheet
+        present(host, animated: true)
+    }
+
+    private func dismissReply() {
+        reply?.stop()
+        reply = nil
+        replyWatch?.cancel()
+        replyPill.isHidden = true
     }
 
     private func note(_ text: String, seconds: TimeInterval = 0.9) {
@@ -1965,8 +2031,9 @@ extension NotebookViewController {
         let macOpen = macChatOpen()
         Task {
             do {
-                _ = try await sender.send(p, text: text, selection: selection, audio: audio)
+                let sent = try await sender.send(p, text: text, selection: selection, audio: audio)
                 context.sync.requestSync(reason: "chat")
+                if let thread = sent.threadId, let turn = sent.turn { showReply(ReplyModel(threadId: thread, turn: turn, label: p.label)) }
                 note(MacChat.receipt(p.label, macOpen: macOpen), seconds: macOpen ? 2.5 : 4)
             } catch {
                 note(error.localizedDescription, seconds: 3)

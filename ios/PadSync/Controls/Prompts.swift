@@ -105,8 +105,15 @@ struct PromptSender {
     /// `MAX_BUNDLE_BYTES` in src/lib/context.ts.
     static let maxBytes = 3_200_000
 
-    /// Builds and sends the turn; returns a short note of what was sent.
-    func send(_ prompt: ChatPrompt, text: String? = nil, selection: Selection? = nil, audio: Data? = nil) async throws -> String {
+    /// Where a sent prompt's reply is: its thread and turn (nil when it waits in the outbox).
+    struct Sent {
+        var note: String
+        var threadId: String?
+        var turn: Int?
+    }
+
+    /// Builds and sends the turn; returns a short note of what was sent and where the reply is.
+    func send(_ prompt: ChatPrompt, text: String? = nil, selection: Selection? = nil, audio: Data? = nil) async throws -> Sent {
         // Hint (FT-031): always the whole section (the lassoed one, else the one on screen), never
         // just what the screen shows; a lasso only adds a focus picture.
         let hint = prompt.id == "hint"
@@ -144,7 +151,7 @@ struct PromptSender {
         do {
             thread = try await targetThread()
         } catch where AskOutbox.isOffline(error) {
-            return try await queue(threadId: nil, options: [:])
+            return Sent(note: try await queue(threadId: nil, options: [:]))
         }
         var options: [String: JSONValue] = if case .object(let o)? = thread["options"] { o } else { [:] }
         // toolsOf: web search and code are on unless turned off; edits come with the bundle.
@@ -161,10 +168,11 @@ struct PromptSender {
             "trace": .object(["client.pressed": .int(Int64(Date.now.timeIntervalSince1970 * 1000)), "client.sent": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]),
         ])
         guard let id = thread["id"]?.string else { throw ChatClient.Failure.server("No chat to send to.") }
+        let made: JSONValue
         do {
-            _ = try await client.json("/api/chat/threads/\(id)/turns", method: "POST", body: body)
+            made = try await client.json("/api/chat/threads/\(id)/turns", method: "POST", body: body)
         } catch where AskOutbox.isOffline(error) {
-            return try await queue(threadId: id, options: options)
+            return Sent(note: try await queue(threadId: id, options: options), threadId: id)
         }
         // Tells a computer showing this notebook's chat to open this one (src/lib/chat-handoff.ts).
         let device = database.device
@@ -172,7 +180,8 @@ struct PromptSender {
                                        data: .object(["device": .string(device), "deviceKind": .string("chat"), "chatThreadId": .string(id),
                                                       "at": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]),
                                        hlc: "", deleted: false, dirty: true)])
-        return audio != nil ? "Sent: \(prompt.label)" : "Asked: \(prompt.label)"
+        return Sent(note: audio != nil ? "Sent: \(prompt.label)" : "Asked: \(prompt.label)", threadId: id,
+                    turn: made["turn"]?["turn"]?.jsNumber.map { Int($0) })
     }
 
     // MARK: Bundle

@@ -68,6 +68,16 @@
       "ts": "src/lib/exams.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Exam.swift",
       "sha256": "6f0f3809bcc4565e4322a8bf3159915b8960b3b9f2bc919c180e3e7dac4e81b1"
+    },
+    {
+      "ts": "src/lib/chat-api.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/ChatTurns.swift",
+      "sha256": "382d22f1567d643a00431f26aa49f920119d96e0981e5fbc49031914ab51b7e7"
+    },
+    {
+      "ts": "src/lib/hints.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/ChatTurns.swift",
+      "sha256": "0fe9955848f295cba71f4e9b68357d4fb5d466b05c0586bdec8224e9c4d603e0"
     }
   ]
 }
