@@ -58,6 +58,7 @@ final class AppModel {
     private(set) var library: LibraryModel
     private(set) var importer: Importer
     private(set) var cards: CardsModel
+    @ObservationIgnored private(set) var jobs: JobCollector
     /// Why the store on disk couldn't be opened (disk full, a corrupt file): editing and sync stay
     /// off until `retryOpenDatabase()` opens it, so nothing is kept only in memory.
     private(set) var storageError: String?
@@ -91,6 +92,7 @@ final class AppModel {
         library = LibraryModel(database: opened, sync: engine)
         importer = Importer(database: opened, sync: engine)
         cards = CardsModel(database: opened, sync: engine)
+        jobs = JobCollector(database: opened, sync: engine)
         attach(sync)
         Account.shared.onChange = { [weak self] session in
             guard let self else { return }
@@ -134,6 +136,7 @@ final class AppModel {
         if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { openNotebook = NotebookRoute(id: args[i + 1]) }
         #endif
         updateSocket()
+        updateJobs()
         // Unit tests run inside the app: keep them on the web screens.
         if isStorageDurable, openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             // The iPad goes back to the page you were writing on; the phone starts at the library.
@@ -218,6 +221,9 @@ final class AppModel {
             library = LibraryModel(database: opened, sync: sync)
             importer = Importer(database: opened, sync: sync)
             cards = CardsModel(database: opened, sync: sync)
+            jobs.stop()
+            jobs = JobCollector(database: opened, sync: sync)
+            updateJobs()
             attach(sync)
             storageError = nil
             sync.start()
@@ -372,11 +378,21 @@ final class AppModel {
         socket.active = isStorageDurable && foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     }
 
+    /// The job collectors run in the foreground with the native screens (the web screens run their own).
+    func updateJobs() {
+        if foreground && isStorageDurable && NativeShell.enabled && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            jobs.start()
+        } else {
+            jobs.stop()
+        }
+    }
+
     func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .active:
             foreground = true
             updateSocket()
+            updateJobs()
             sync.wake(reason: "foreground")
             if checkInbox() {
                 // Shared PDFs: the library imports them.
@@ -387,6 +403,7 @@ final class AppModel {
             handwriting?.update()
         case .background:
             foreground = false
+            updateJobs()
             backgroundedAt = .now
             publishRecent()
             // Push what's left before iOS suspends the app, over the socket while it's still open

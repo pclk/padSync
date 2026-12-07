@@ -21,7 +21,7 @@ import WebKit
 @MainActor
 enum LegacyMigration {
     static let receiptKey = "legacyMigration"
-    static let collectorsKey = "legacy:collectors"
+    nonisolated static let collectorsKey = "legacy:collectors"
 
     struct Export: Sendable {
         var entities: [Entity]

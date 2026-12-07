@@ -3,7 +3,7 @@ import UIKit
 /// A review card from a lassoed handwritten mistake (FT-018), as the web makes it
 /// (src/lib/mistake-cards.ts): the selected ink as a small JPEG and the page's text go to the AI as
 /// an ask job, and a pending card row carrying the picture, where it came from and the job is
-/// saved at once. Any open padSync (the Mac, or this app's web screens) fills the draft in when the
+/// saved at once. JobCollector (or any open padSync on the Mac) fills the draft in when the
 /// job is done; it waits in Cards → Approve and reaches review only when approved.
 enum MistakeCard {
     /// The crop's size limit as a data URL (MAX_CROP_SRC).
