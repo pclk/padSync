@@ -5,7 +5,7 @@ How to make the pipeline's study pages (the weekly **Overview** and **Reference*
 sooner. Each phase is ordered by the [philosophy](developer/00-philosophy.md)'s priorities, and each
 step says which principle it serves and which it trades against.
 
-Status: **in progress**. Tick a step's checklist only after recording beneath it what changed, the
+Status: **built** (December 2026). What remains needs the owner: hand-scored samples, reference trees, live runs with a real model, and the iPad passing study rows to its renderer; each is marked **pending** under its step. Tick a step's checklist only after recording beneath it what changed, the
 exact commands run and their results. A check that needs a real course, a live model or two physical
 devices is recorded as **pending** and left unticked.
 
