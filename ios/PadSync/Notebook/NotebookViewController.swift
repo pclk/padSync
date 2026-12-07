@@ -1041,7 +1041,7 @@ extension NotebookViewController {
 
     private func openReply() {
         guard let reply else { return }
-        let host = UIHostingController(rootView: ReplyViewer(reply: reply))
+        let host = UIHostingController(rootView: ReplyViewer(reply: reply, database: context.database))
         host.modalPresentationStyle = .formSheet
         present(host, animated: true)
     }

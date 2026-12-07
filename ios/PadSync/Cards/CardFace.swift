@@ -49,6 +49,8 @@ struct CardFaceView: View {
     let n: Int
     let revealed: Bool
     var fontSize: CGFloat = 19
+    @Environment(AppModel.self) private var model: AppModel?
+    @State private var citation: JSONValue?
 
     var body: some View {
         let cloze = data["type"]?.string == "cloze"
@@ -75,7 +77,17 @@ struct CardFaceView: View {
                 if let quote = data["source"]?["quote"]?.string, !quote.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(quote).font(.subheadline).foregroundStyle(.secondary)
-                        if let cite = data["source"]?["cite"]?.string ?? data["source"]?["anchor"]?["label"]?.string, !cite.isEmpty {
+                        if let anchor = Citations.parseAnchor(data["source"]?["anchor"]), model != nil {
+                            // The source opens over the card; Done comes back to it as it was (plan 9.2).
+                            Button {
+                                citation = anchor
+                            } label: {
+                                Label(data["source"]?["cite"]?.string ?? anchor["label"]?.string ?? "Source", systemImage: "quote.opening")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .buttonStyle(.bordered).controlSize(.small)
+                            .accessibilityHint("Opens the source")
+                        } else if let cite = data["source"]?["cite"]?.string ?? data["source"]?["anchor"]?["label"]?.string, !cite.isEmpty {
                             Text("— \(cite)").font(.caption).foregroundStyle(.tertiary)
                         }
                     }
@@ -85,6 +97,9 @@ struct CardFaceView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .sheet(isPresented: Binding(get: { citation != nil }, set: { if !$0 { citation = nil } })) {
+            if let citation, let model { CitationViewer(anchor: citation, database: model.database) }
+        }
     }
 }
 

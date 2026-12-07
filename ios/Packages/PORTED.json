@@ -114,6 +114,11 @@
       "ts": "src/lib/html-page.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
       "sha256": "533fbe8a1c56057a9ed151d0095177f4e97b7cf69e7bd3382d1b61a8a993e797"
+    },
+    {
+      "ts": "src/lib/citations.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Citations.swift",
+      "sha256": "085294cc4988cf3698fb0214847a6606264f931423f4b0b01f0fb213b6e8ba23"
     }
   ]
 }

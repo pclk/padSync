@@ -43,3 +43,13 @@ struct ReplyModelTests {
         #expect(server.requests.last?.hasSuffix("/api/chat/threads/t1") == true)
     }
 }
+
+/// A reply's `[cite:id]` tokens become links the citation viewer opens (CitationViewer.linked).
+@MainActor
+struct CitationLinkTests {
+    @Test func tokensWithAnAnchorBecomeLinks() {
+        let (text, anchors) = Citations.split("Reflexive [cite:c1], see also [cite:c9].\n```padsync-citations\n{\"c1\":{\"kind\":\"slide\",\"label\":\"Lecture [5], slide 4\",\"slide\":4}}\n```")
+        #expect(CitationViewer.linked(text, anchors: anchors) == "Reflexive [Lecture (5), slide 4](padsync-cite:c1), see also [cite:c9].")
+        #expect(CitationViewer.linked("No anchors [cite:c1]", anchors: [:]) == "No anchors [cite:c1]")
+    }
+}

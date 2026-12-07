@@ -107,8 +107,12 @@ extension ISO8601DateFormatter {
 
 struct ReplyViewer: View {
     let reply: ReplyModel
+    var database: AppDatabase?
     @Environment(\.dismiss) private var dismiss
     @State private var rungs = 1
+    @State private var citation: CitationItem?
+
+    struct CitationItem: Identifiable { let id: String; let anchor: JSONValue }
 
     var body: some View {
         NavigationStack {
@@ -130,14 +134,25 @@ struct ReplyViewer: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "padsync-cite" else { return .systemAction }
+            let id = url.absoluteString.replacingOccurrences(of: "padsync-cite:", with: "")
+            if let output = reply.turn?["output"]?.string, let a = Citations.split(output).anchors[id] { citation = CitationItem(id: id, anchor: a) }
+            return .handled
+        })
+        .sheet(item: $citation) { c in
+            if let database { CitationViewer(anchor: c.anchor, database: database) }
+        }
         .onAppear { reply.start(fast: true) }
         .onDisappear { reply.start(fast: false) }
     }
 
     @ViewBuilder private func content(_ t: JSONValue) -> some View {
         let question = t["question"]?.string ?? ""
-        let output = t["output"]?.string ?? ""
-        let hint = (t["context"]?["label"]?.string ?? "").hasPrefix("Hint ·") || output.contains("```" + ChatTurns.hintsFence)
+        let raw = t["output"]?.string ?? ""
+        let cited = Citations.split(raw)
+        let output = CitationViewer.linked(cited.text, anchors: cited.anchors)
+        let hint = (t["context"]?["label"]?.string ?? "").hasPrefix("Hint ·") || raw.contains("```" + ChatTurns.hintsFence)
         HStack(spacing: 8) {
             StatusChip(status: reply.status, asleep: reply.bridgeAsleep)
             if let model = t["options"]?["model"]?.string ?? t["agent"]?.string { Text(model).font(.caption).foregroundStyle(.secondary) }

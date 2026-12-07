@@ -1,0 +1,1280 @@
+{
+  "family": "citations",
+  "producer": {
+    "source": "src/lib/citations.ts"
+  },
+  "cases": [
+    {
+      "name": "parse-0",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "pdf",
+          "label": " Lecture 5 slides, p. 12 ",
+          "page": 12,
+          "documentId": "doc1",
+          "region": {
+            "x": 0.1,
+            "y": -0.2,
+            "w": 1.4,
+            "h": 0.3
+          },
+          "quote": "  reflexive  "
+        }
+      },
+      "output": {
+        "kind": "pdf",
+        "documentId": "doc1",
+        "page": 12,
+        "region": {
+          "x": 0.1,
+          "y": 0,
+          "w": 1,
+          "h": 0.3
+        },
+        "label": "Lecture 5 slides, p. 12",
+        "quote": "reflexive"
+      }
+    },
+    {
+      "name": "parse-1",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "pdf",
+          "label": "p. 3",
+          "page": "3.7",
+          "course": "CS1231S",
+          "path": "lectures/l5.pdf",
+          "sourceId": "src1"
+        }
+      },
+      "output": {
+        "kind": "pdf",
+        "sourceId": "src1",
+        "course": "CS1231S",
+        "path": "lectures/l5.pdf",
+        "page": 3,
+        "label": "p. 3"
+      }
+    },
+    {
+      "name": "parse-2",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "pdf",
+          "label": "no page",
+          "page": 0
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "parse-3",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "pdf",
+          "label": "bad region",
+          "page": 2,
+          "region": {
+            "x": 0.1,
+            "y": 0.1,
+            "w": 0,
+            "h": 0.2
+          }
+        }
+      },
+      "output": {
+        "kind": "pdf",
+        "page": 2,
+        "label": "bad region"
+      }
+    },
+    {
+      "name": "parse-4",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "slide",
+          "label": "Slide 4",
+          "slide": 4.9,
+          "documentId": "deck"
+        }
+      },
+      "output": {
+        "kind": "slide",
+        "documentId": "deck",
+        "slide": 4,
+        "label": "Slide 4"
+      }
+    },
+    {
+      "name": "parse-5",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "slide",
+          "label": "Slide 0",
+          "slide": 0
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "parse-6",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "recording",
+          "label": "Lecture 5 at 14:05",
+          "t": 845,
+          "end": 900,
+          "module": "CS1231S",
+          "recordingId": "rec5",
+          "sourceId": "s9"
+        }
+      },
+      "output": {
+        "kind": "recording",
+        "sourceId": "s9",
+        "module": "CS1231S",
+        "recordingId": "rec5",
+        "t": 845,
+        "end": 900,
+        "label": "Lecture 5 at 14:05"
+      }
+    },
+    {
+      "name": "parse-7",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "recording",
+          "label": "end before",
+          "t": 845,
+          "end": 800,
+          "module": "m",
+          "recordingId": "r"
+        }
+      },
+      "output": {
+        "kind": "recording",
+        "module": "m",
+        "recordingId": "r",
+        "t": 845,
+        "label": "end before"
+      }
+    },
+    {
+      "name": "parse-8",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "recording",
+          "label": "no module",
+          "t": 1,
+          "recordingId": "r"
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "parse-9",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "section",
+          "label": "Week 3 · Substitution",
+          "notebookId": "nb",
+          "sectionId": "s",
+          "concept": "C3.1"
+        }
+      },
+      "output": {
+        "kind": "section",
+        "notebookId": "nb",
+        "sectionId": "s",
+        "concept": "C3.1",
+        "label": "Week 3 · Substitution"
+      }
+    },
+    {
+      "name": "parse-10",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "section",
+          "label": "missing ids",
+          "notebookId": "nb"
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "parse-11",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "pdf",
+          "page": 1
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "parse-12",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "video",
+          "label": "x"
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "parse-13",
+      "input": {
+        "op": "parse",
+        "anchor": "not an object"
+      },
+      "output": null
+    },
+    {
+      "name": "parse-14",
+      "input": {
+        "op": "parse",
+        "anchor": null
+      },
+      "output": null
+    },
+    {
+      "name": "parse-15",
+      "input": {
+        "op": "parse",
+        "anchor": {
+          "kind": "pdf",
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "page": 1,
+          "quote": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+          "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+        }
+      },
+      "output": {
+        "kind": "pdf",
+        "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "page": 1,
+        "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "quote": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      }
+    },
+    {
+      "name": "split-0",
+      "input": {
+        "op": "split",
+        "output": "See [cite:c1] and [cite:c2].\n\n```padsync-citations\n{\"c1\":{\"kind\":\"slide\",\"label\":\"Slide 4\",\"slide\":4},\"c2\":{\"kind\":\"section\",\"label\":\"Page\",\"notebookId\":\"n\",\"sectionId\":\"s\"}}\n```"
+      },
+      "output": {
+        "text": "See [cite:c1] and [cite:c2].",
+        "anchors": {
+          "c1": {
+            "kind": "slide",
+            "slide": 4,
+            "label": "Slide 4"
+          },
+          "c2": {
+            "kind": "section",
+            "notebookId": "n",
+            "sectionId": "s",
+            "label": "Page"
+          }
+        }
+      }
+    },
+    {
+      "name": "split-1",
+      "input": {
+        "op": "split",
+        "output": "Array form [cite:c1]\n```padsync-citations\n[{\"kind\":\"pdf\",\"label\":\"p1\",\"page\":1},{\"id\":\"x-2\",\"kind\":\"slide\",\"label\":\"s\",\"slide\":2},{\"id\":\"bad id!\",\"kind\":\"slide\",\"label\":\"s\",\"slide\":2}]\n```\n"
+      },
+      "output": {
+        "text": "Array form [cite:c1]",
+        "anchors": {
+          "c1": {
+            "kind": "pdf",
+            "page": 1,
+            "label": "p1"
+          },
+          "x-2": {
+            "kind": "slide",
+            "slide": 2,
+            "label": "s"
+          }
+        }
+      }
+    },
+    {
+      "name": "split-2",
+      "input": {
+        "op": "split",
+        "output": "Broken\n```padsync-citations\n{not json\n```"
+      },
+      "output": {
+        "text": "Broken",
+        "anchors": {}
+      }
+    },
+    {
+      "name": "split-3",
+      "input": {
+        "op": "split",
+        "output": "Unfinished\n```padsync-citations\n{\"c1\": {\"kind\""
+      },
+      "output": {
+        "text": "Unfinished",
+        "anchors": {}
+      }
+    },
+    {
+      "name": "split-4",
+      "input": {
+        "op": "split",
+        "output": "No block at all [cite:c1]   "
+      },
+      "output": {
+        "text": "No block at all [cite:c1]   ",
+        "anchors": {}
+      }
+    },
+    {
+      "name": "resolve-0-0",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "documentId": "doc1",
+          "page": 12,
+          "region": {
+            "x": 0.1,
+            "y": 0,
+            "w": 1,
+            "h": 0.3
+          },
+          "label": "Lecture 5 slides, p. 12",
+          "quote": "reflexive"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "cached-pdf"
+      }
+    },
+    {
+      "name": "resolve-0-1",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "sourceId": "src1",
+          "course": "CS1231S",
+          "path": "lectures/l5.pdf",
+          "page": 3,
+          "label": "p. 3"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "bridge-file"
+      }
+    },
+    {
+      "name": "resolve-0-2",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "page": 2,
+          "label": "bad region"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "resolve-0-3",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "slide",
+          "documentId": "deck",
+          "slide": 4,
+          "label": "Slide 4"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The PDF isn't on this device yet: open its notebook once online, or download the course for offline study."
+      }
+    },
+    {
+      "name": "resolve-0-4",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "sourceId": "s9",
+          "module": "CS1231S",
+          "recordingId": "rec5",
+          "t": 845,
+          "end": 900,
+          "label": "Lecture 5 at 14:05"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "recording"
+      }
+    },
+    {
+      "name": "resolve-0-5",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "module": "m",
+          "recordingId": "r",
+          "t": 845,
+          "label": "end before"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "recording"
+      }
+    },
+    {
+      "name": "resolve-0-6",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "section",
+          "notebookId": "nb",
+          "sectionId": "s",
+          "concept": "C3.1",
+          "label": "Week 3 · Substitution"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "section"
+      }
+    },
+    {
+      "name": "resolve-0-7",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "page": 1,
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "quote": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        },
+        "env": {
+          "sources": {
+            "src1": "live",
+            "s9": "live"
+          },
+          "cached": [
+            "doc1"
+          ],
+          "bridge": true,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "resolve-1-0",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "documentId": "doc1",
+          "page": 12,
+          "region": {
+            "x": 0.1,
+            "y": 0,
+            "w": 1,
+            "h": 0.3
+          },
+          "label": "Lecture 5 slides, p. 12",
+          "quote": "reflexive"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The PDF isn't on this device yet: open its notebook once online, or download the course for offline study."
+      }
+    },
+    {
+      "name": "resolve-1-1",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "sourceId": "src1",
+          "course": "CS1231S",
+          "path": "lectures/l5.pdf",
+          "page": 3,
+          "label": "p. 3"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The source was removed from the course."
+      }
+    },
+    {
+      "name": "resolve-1-2",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "page": 2,
+          "label": "bad region"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "resolve-1-3",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "slide",
+          "documentId": "deck",
+          "slide": 4,
+          "label": "Slide 4"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The PDF isn't on this device yet: open its notebook once online, or download the course for offline study."
+      }
+    },
+    {
+      "name": "resolve-1-4",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "sourceId": "s9",
+          "module": "CS1231S",
+          "recordingId": "rec5",
+          "t": 845,
+          "end": 900,
+          "label": "Lecture 5 at 14:05"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The recording is on your Mac: start padSync's bridge there to play it."
+      }
+    },
+    {
+      "name": "resolve-1-5",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "module": "m",
+          "recordingId": "r",
+          "t": 845,
+          "label": "end before"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The recording is on your Mac: start padSync's bridge there to play it."
+      }
+    },
+    {
+      "name": "resolve-1-6",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "section",
+          "notebookId": "nb",
+          "sectionId": "s",
+          "concept": "C3.1",
+          "label": "Week 3 · Substitution"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "That page isn't in this notebook any more."
+      }
+    },
+    {
+      "name": "resolve-1-7",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "page": 1,
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "quote": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        },
+        "env": {
+          "sources": {
+            "src1": "deleted"
+          },
+          "cached": [],
+          "bridge": false,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "resolve-2-0",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "documentId": "doc1",
+          "page": 12,
+          "region": {
+            "x": 0.1,
+            "y": 0,
+            "w": 1,
+            "h": 0.3
+          },
+          "label": "Lecture 5 slides, p. 12",
+          "quote": "reflexive"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The PDF isn't on this device yet: open its notebook once online, or download the course for offline study."
+      }
+    },
+    {
+      "name": "resolve-2-1",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "sourceId": "src1",
+          "course": "CS1231S",
+          "path": "lectures/l5.pdf",
+          "page": 3,
+          "label": "p. 3"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The file is on your Mac: start padSync's bridge there, or download the course for offline study."
+      }
+    },
+    {
+      "name": "resolve-2-2",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "page": 2,
+          "label": "bad region"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "resolve-2-3",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "slide",
+          "documentId": "deck",
+          "slide": 4,
+          "label": "Slide 4"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "cached-pdf"
+      }
+    },
+    {
+      "name": "resolve-2-4",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "sourceId": "s9",
+          "module": "CS1231S",
+          "recordingId": "rec5",
+          "t": 845,
+          "end": 900,
+          "label": "Lecture 5 at 14:05"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The recording is on your Mac: start padSync's bridge there to play it."
+      }
+    },
+    {
+      "name": "resolve-2-5",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "module": "m",
+          "recordingId": "r",
+          "t": 845,
+          "label": "end before"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The recording is on your Mac: start padSync's bridge there to play it."
+      }
+    },
+    {
+      "name": "resolve-2-6",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "section",
+          "notebookId": "nb",
+          "sectionId": "s",
+          "concept": "C3.1",
+          "label": "Week 3 · Substitution"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "section"
+      }
+    },
+    {
+      "name": "resolve-2-7",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "page": 1,
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "quote": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        },
+        "env": {
+          "sources": {},
+          "cached": [
+            "deck"
+          ],
+          "bridge": false,
+          "sections": [
+            "nb/s"
+          ]
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "resolve-3-0",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "documentId": "doc1",
+          "page": 12,
+          "region": {
+            "x": 0.1,
+            "y": 0,
+            "w": 1,
+            "h": 0.3
+          },
+          "label": "Lecture 5 slides, p. 12",
+          "quote": "reflexive"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The PDF isn't on this device yet: open its notebook once online, or download the course for offline study."
+      }
+    },
+    {
+      "name": "resolve-3-1",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "sourceId": "src1",
+          "course": "CS1231S",
+          "path": "lectures/l5.pdf",
+          "page": 3,
+          "label": "p. 3"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "bridge-file"
+      }
+    },
+    {
+      "name": "resolve-3-2",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "page": 2,
+          "label": "bad region"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "resolve-3-3",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "slide",
+          "documentId": "deck",
+          "slide": 4,
+          "label": "Slide 4"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "The PDF isn't on this device yet: open its notebook once online, or download the course for offline study."
+      }
+    },
+    {
+      "name": "resolve-3-4",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "sourceId": "s9",
+          "module": "CS1231S",
+          "recordingId": "rec5",
+          "t": 845,
+          "end": 900,
+          "label": "Lecture 5 at 14:05"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "recording"
+      }
+    },
+    {
+      "name": "resolve-3-5",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "recording",
+          "module": "m",
+          "recordingId": "r",
+          "t": 845,
+          "label": "end before"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "ready",
+        "via": "recording"
+      }
+    },
+    {
+      "name": "resolve-3-6",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "section",
+          "notebookId": "nb",
+          "sectionId": "s",
+          "concept": "C3.1",
+          "label": "Week 3 · Substitution"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "That page isn't in this notebook any more."
+      }
+    },
+    {
+      "name": "resolve-3-7",
+      "input": {
+        "op": "resolve",
+        "anchor": {
+          "kind": "pdf",
+          "path": "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+          "page": 1,
+          "label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "quote": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+        },
+        "env": {
+          "sources": {},
+          "cached": [],
+          "bridge": true,
+          "sections": []
+        }
+      },
+      "output": {
+        "status": "unavailable",
+        "reason": "This citation doesn't say where its source is."
+      }
+    },
+    {
+      "name": "clock-0",
+      "input": {
+        "op": "clock",
+        "t": 0
+      },
+      "output": "0:00"
+    },
+    {
+      "name": "clock-5.4",
+      "input": {
+        "op": "clock",
+        "t": 5.4
+      },
+      "output": "0:05"
+    },
+    {
+      "name": "clock-59.6",
+      "input": {
+        "op": "clock",
+        "t": 59.6
+      },
+      "output": "1:00"
+    },
+    {
+      "name": "clock-61",
+      "input": {
+        "op": "clock",
+        "t": 61
+      },
+      "output": "1:01"
+    },
+    {
+      "name": "clock-3599",
+      "input": {
+        "op": "clock",
+        "t": 3599
+      },
+      "output": "59:59"
+    },
+    {
+      "name": "clock-3600",
+      "input": {
+        "op": "clock",
+        "t": 3600
+      },
+      "output": "1:00:00"
+    },
+    {
+      "name": "clock-7322",
+      "input": {
+        "op": "clock",
+        "t": 7322
+      },
+      "output": "2:02:02"
+    },
+    {
+      "name": "clock--3",
+      "input": {
+        "op": "clock",
+        "t": -3
+      },
+      "output": "0:00"
+    }
+  ]
+}
