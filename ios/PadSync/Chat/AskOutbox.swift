@@ -94,7 +94,9 @@ enum AskOutbox {
                 try remove(item.clientRequestId, in: database)
                 sent.append(item.clientRequestId)
             } catch {
-                if isOffline(error) { break }
+                // Offline, or signed out (an expired or revoked session): keep it for after sign-in
+                // rather than marking it failed (plan 2.2).
+                if isOffline(error) || (error as? ChatClient.Failure) == .signedOut { break }
                 item.status = "failed"
                 item.error = error.localizedDescription
                 try? enqueue(item, in: database)
