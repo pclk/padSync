@@ -12,7 +12,7 @@ struct SettingsScreen: View {
         Form {
             AccountSection()
             Section("Sync") {
-                SyncStatusLabel(sync: model.sync)
+                NavigationLink { SyncStatusSheet() } label: { SyncStatusLabel(sync: model.sync) }
                 Button("Sync now") { model.sync.wake(reason: "manual") }
                 if let receipt = LegacyMigration.lastReceipt(model.database), (receipt["entities"]?.int ?? 0) + (receipt["asks"]?.int ?? 0) > 0 {
                     Text("Moved \(receipt["entities"]?.int ?? 0) changes and \(receipt["asks"]?.int ?? 0) waiting questions from the old screens.")
@@ -24,8 +24,10 @@ struct SettingsScreen: View {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 if !model.isPhone {
+                    NavigationLink("Writing") { WritingSettingsScreen() }
                     NavigationLink("Gestures, lasso and prompts") { DeviceSettingsScreen() }
                 }
+                Button("Restore settings from the server copy") { Task { await model.refreshSettings() } }
             }
             CardsSettingsSection(cards: model.cards)
             Section {

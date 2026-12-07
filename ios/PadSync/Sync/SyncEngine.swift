@@ -85,6 +85,10 @@ final class SyncEngine {
     private(set) var status: Status = .idle
     private(set) var lastSyncedAt: Date?
     private(set) var config = SyncConfig()
+    /// Recent runs, for the status sheet (plan 1.5).
+    private(set) var log = SyncLog()
+    /// When the next try after a failure is due (the sheet's countdown); distantPast when none.
+    private(set) var nextRetryAt = Date.distantPast
 
     /// Poll at the visible rate (a notebook is open) or the hidden one (only web screens show,
     /// and they sync themselves).
@@ -201,6 +205,14 @@ final class SyncEngine {
     }
 
     /// Back online, back in the foreground, or just signed in: skip any backoff.
+    /// Settings → Re-download everything: the cursor goes back to 0 and everything is pulled again
+    /// (local edits not yet sent stay and go first).
+    func redownload() {
+        try? db.resetCursor()
+        retryAt = .distantPast
+        requestSync(after: 0, reason: "re-download")
+    }
+
     func wake(reason: String) {
         onWake(reason)
         retryAt = .distantPast
@@ -258,6 +270,7 @@ final class SyncEngine {
         inkHeldSince = nil
         if running { again = true; return }
         running = true
+        let began = Date.now
         await refreshConfig()
         do {
             while started {
@@ -269,6 +282,7 @@ final class SyncEngine {
             status = .error
         }
         running = false
+        log.record(at: began, reason: reason, ms: Date.now.timeIntervalSince(began) * 1000, outcome: status.rawValue, ok: status == .synced)
         if status == .synced {
             failures = 0
             retryAt = .distantPast
@@ -277,6 +291,7 @@ final class SyncEngine {
             let backoff = Double(config.retryBaseMs) / 1000 * pow(2, Double(min(failures - 1, 16)))
             retryAt = Date.now.addingTimeInterval(min(60, backoff))
         }
+        nextRetryAt = retryAt
         let pending = again
         again = false
         if pending {
