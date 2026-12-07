@@ -6,7 +6,7 @@ import SwiftUI
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @AppStorage(NativeShell.key) private var nativeShell = true
-    @State private var showWebSettings = false
+    @AppStorage(Appearance.key) private var theme = Appearance.system
 
     var body: some View {
         Form {
@@ -19,13 +19,15 @@ struct SettingsScreen: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            Section {
-                Button("Pen, gestures and prompts…") { showWebSettings = true }
-            } header: {
-                Text("This device")
-            } footer: {
-                Text("Writing settings also open from the tool circle in a notebook.")
+            Section("This device") {
+                Picker("Appearance", selection: $theme) {
+                    ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                if !model.isPhone {
+                    NavigationLink("Gestures, lasso and prompts") { DeviceSettingsScreen() }
+                }
             }
+            CardsSettingsSection(cards: model.cards)
             Section {
                 LabeledContent("AI models, sub-agents", value: "On your Mac")
                 LabeledContent("Mac bridge tokens", value: "On your Mac")
@@ -44,12 +46,31 @@ struct SettingsScreen: View {
             }
         }
         .navigationTitle("Settings")
-        .sheet(isPresented: $showWebSettings) {
-            NavigationStack {
-                WebFallbackView(path: "/settings")
-                    .navigationTitle("Device settings").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showWebSettings = false } } }
+    }
+}
+
+/// System, light or dark, for this device (the web's theme preference). Pages stay light.
+enum Appearance: String, CaseIterable {
+    case system, light, dark
+    static let key = "padsync.theme"
+    var label: String { rawValue.capitalized }
+    var scheme: ColorScheme? { self == .light ? .light : self == .dark ? .dark : nil }
+}
+
+/// How cards are scheduled: target recall and new cards a day (one allowance across decks).
+struct CardsSettingsSection: View {
+    @Bindable var cards: CardsModel
+    var body: some View {
+        Section {
+            Stepper("New cards a day: \(cards.newPerDay)", value: $cards.newPerDay, in: 0...500, step: 5)
+            VStack(alignment: .leading) {
+                Text("Target recall: \(Int((cards.retention * 100).rounded()))%")
+                Slider(value: $cards.retention, in: 0.7...0.99, step: 0.01).accessibilityLabel("Target recall")
             }
+        } header: {
+            Text("Cards")
+        } footer: {
+            Text("New cards a day is one allowance shared by every deck. Higher recall means more reviews.")
         }
     }
 }

@@ -55,4 +55,30 @@ struct DeviceSettingsStoreTests {
     @Test func retellReadsTheSectionLikeTheWeb() {
         #expect(ChatPrompt.reading.first { $0.id == "r-retell" }?.context == .section)
     }
+
+    /// Settings' editors (DeviceSettingsScreen): a change to one field keeps the others as stored,
+    /// including fields the app doesn't model (the lasso's shape), and shows at once.
+    @Test func settingsEditsKeepWhatTheyDontChange() async throws {
+        let suite = "padsync-settings-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let server = Server()
+        server.online = true
+        server.stored[DeviceSettings.lassoKey] = DeviceSettingsStore.Entry(v: #"{"shape":"rect","circle":false,"lensSize":120}"#, at: 1).json
+        let store = DeviceSettingsStore(defaults: defaults, send: server.send)
+        await store.refresh()
+        #expect(store.settings.lasso.lensSize == 120)
+        store.patch(DeviceSettings.lassoKey, ["mode": .string("enclose")])
+        let lasso = try #require(store.stored(DeviceSettings.lassoKey))
+        #expect(lasso["shape"]?.string == "rect" && lasso["circle"]?.bool == false && lasso["mode"]?.string == "enclose")
+        #expect(store.settings.lasso.mode == .enclose)
+        store.patch(DeviceSettings.gesturesKey, [GestureKind.twoTap.rawValue: .string(GestureAction.tool(.eraser).raw)])
+        #expect(store.settings.gestures[.twoTap] == .tool(.eraser) && store.settings.gestures[.threeTap] == .redo)
+        var prompts = store.settings.prompts
+        prompts[0].label = "Mark it"
+        store.set(DeviceSettings.promptsKey, .array(prompts.map(\.json)))
+        #expect(store.settings.prompts == prompts)
+        await store.flush()
+        #expect(store.pending.isEmpty && server.stored[DeviceSettings.lassoKey]?["v"]?.string?.contains("enclose") == true)
+    }
 }

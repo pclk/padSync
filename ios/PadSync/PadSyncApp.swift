@@ -499,6 +499,7 @@ struct NotebookRoute: Identifiable, Hashable {
 /// The web app (library, chat, settings) with the native notebook editor over it.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(Appearance.key) private var theme = Appearance.system
     @AppStorage(NativeShell.key) private var nativeShell = true
 
     var body: some View {
@@ -531,6 +532,7 @@ struct RootView: View {
                     // A fresh screen (state, editor, callbacks) for each notebook.
                     .id(route.id)
             }
+            .preferredColorScheme(nativeShell ? theme.scheme : nil)
             // The widget's padsync://notebook/<id> links.
             .onOpenURL { url in
                 if let id = RecentNotebook.id(from: url) { model.open(notebook: id) }

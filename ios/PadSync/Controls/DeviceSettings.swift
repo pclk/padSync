@@ -285,6 +285,13 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
         return Array(out.prefix(maxPrompts))
     }
 
+    var json: JSONValue {
+        .object(["id": .string(id), "label": .string(label), "text": .string(text), "send": .bool(send), "voice": .bool(voice),
+                 "context": .string(context.rawValue), "icon": .string(icon)])
+    }
+
+    static let icons = ["check", "bulb", "help", "sparkles", "list", "search", "edit", "layers", "code", "message", "mic"]
+
     /// The web's prompt icons (PROMPT_ICONS) as SF Symbols.
     var symbol: String {
         switch icon {
@@ -307,6 +314,29 @@ struct ChatPrompt: Equatable, Sendable, Identifiable {
 
 enum GestureKind: String, CaseIterable, Sendable {
     case twoTap, threeTap, fourTap, twoDoubleTap, fingerDoubleTap, fingerHold
+
+    /// GESTURES in touch-gestures.ts.
+    var label: String {
+        switch self {
+        case .twoTap: "Two-finger tap"
+        case .threeTap: "Three-finger tap"
+        case .fourTap: "Four-finger tap"
+        case .twoDoubleTap: "Two-finger double tap"
+        case .fingerDoubleTap: "Finger double tap"
+        case .fingerHold: "Finger press and hold"
+        }
+    }
+
+    var hint: String {
+        switch self {
+        case .twoTap: "Tap two fingers anywhere."
+        case .threeTap: "Tap three fingers anywhere."
+        case .fourTap: "Tap four fingers anywhere. Turn off iPadOS multitasking gestures if the system takes it."
+        case .twoDoubleTap: "Tap two fingers twice. While this is set, a two-finger tap waits a moment to see whether a second one follows."
+        case .fingerDoubleTap: "Tap one finger twice on the page."
+        case .fingerHold: "Hold one finger still on the page until the ring under it fills. How long and how still are under Fine-tune."
+        }
+    }
 }
 
 enum GestureAction: Equatable, Sendable {
@@ -327,6 +357,31 @@ enum GestureAction: Equatable, Sendable {
             guard raw.hasPrefix("tool:"), let k = ToolKind(rawValue: String(raw.dropFirst(5))) else { return nil }
             self = .tool(k)
         }
+    }
+
+    /// As stored (`GestureAction` in touch-gestures.ts).
+    var raw: String {
+        switch self {
+        case .none: "none"
+        case .undo: "undo"
+        case .redo: "redo"
+        case .previousTool: "previousTool"
+        case .togglePanel: "togglePanel"
+        case .resetZoom: "resetZoom"
+        case .promptMenu: "promptMenu"
+        case .lassoHold: "lassoHold"
+        case .tool(let k): "tool:\(k.rawValue)"
+        }
+    }
+
+    /// What Settings offers for each gesture (GESTURE_ACTIONS, `actionsFor`).
+    static func choices(for g: GestureKind) -> [(GestureAction, String)] {
+        var out: [(GestureAction, String)] = [(.none, "Nothing")]
+        if g == .fingerHold { out.append((.lassoHold, "Lasso while held")) }
+        out += [(.undo, "Undo"), (.redo, "Redo"), (.previousTool, "Switch to the previous tool"), (.tool(.pen), "Pen"),
+                (.tool(.highlighter), "Highlighter"), (.tool(.eraser), "Eraser"), (.tool(.lasso), "Lasso"), (.tool(.text), "Text"),
+                (.togglePanel, "Show or hide the side panel"), (.resetZoom, "Reset zoom"), (.promptMenu, "Prompt menu")]
+        return out
     }
 
     var label: String {
@@ -510,7 +565,7 @@ struct DeviceSettings: Equatable, Sendable {
 /// it, so an edit made offline survives a relaunch and is sent when the network, the foreground or
 /// a sign-in comes back. The server merges per setting by that time (worker/src/api/account.ts), so
 /// only the changed settings are sent, without reading the copy first.
-@MainActor
+@MainActor @Observable
 final class DeviceSettingsStore {
     static let shared = DeviceSettingsStore()
     nonisolated static let prefKey = "device.ipad"
@@ -528,12 +583,12 @@ final class DeviceSettingsStore {
     typealias Send = (URLRequest) async throws -> (Data, Int)
 
     private(set) var settings: DeviceSettings
-    private var backup: JSONValue?
+    @ObservationIgnored private var backup: JSONValue?
     private(set) var pending: [String: Entry] = [:]
-    private var writeTask: Task<Void, Never>?
-    private let defaults: UserDefaults
-    private let send: Send
-    var onChange: (DeviceSettings) -> Void = { _ in }
+    @ObservationIgnored private var writeTask: Task<Void, Never>?
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let send: Send
+    @ObservationIgnored var onChange: (DeviceSettings) -> Void = { _ in }
 
     init(defaults: UserDefaults = .standard, send: @escaping Send = { req in
         let (data, res) = try await URLSession.shared.data(for: req)
@@ -541,10 +596,14 @@ final class DeviceSettingsStore {
     }) {
         self.defaults = defaults
         self.send = send
+        var backup: JSONValue?
+        var pending: [String: Entry] = [:]
         if let data = defaults.data(forKey: Self.cacheKey), let json = try? JSONValue.parse(data) { backup = json }
         if let data = defaults.data(forKey: Self.pendingKey), case .object(let o)? = try? JSONValue.parse(data) {
             for (k, e) in o { if let v = e["v"]?.string, let at = e["at"]?.int { pending[k] = Entry(v: v, at: at) } }
         }
+        self.backup = backup
+        self.pending = pending
         settings = DeviceSettings(backup: Self.overlay(backup, pending))
     }
 
@@ -586,6 +645,29 @@ final class DeviceSettingsStore {
         guard span != settings.sectionSpan else { return }
         settings.sectionSpan = span
         write(DeviceSettings.sectionSpanKey, .string(span.rawValue))
+    }
+
+    /// The stored JSON of one setting (the server copy with changes not yet sent on top).
+    func stored(_ key: String) -> JSONValue? {
+        guard let v = Self.overlay(backup, pending)[key]?["v"]?.string else { return nil }
+        return try? JSONValue.parse(Data(v.utf8))
+    }
+
+    /// Writes one setting whole (Settings' editors), keeping fields this app doesn't know when the
+    /// value is an object built from `stored`.
+    func set(_ key: String, _ value: JSONValue) {
+        write(key, value)
+        let next = DeviceSettings(backup: Self.overlay(backup, pending))
+        guard next != settings else { return }
+        settings = next
+        onChange(next)
+    }
+
+    /// Changes some fields of an object setting, keeping the rest as stored.
+    func patch(_ key: String, _ changes: [String: JSONValue?]) {
+        var o = stored(key)?.object ?? [:]
+        for (k, v) in changes { o[k] = v }
+        set(key, .object(o))
     }
 
     func setRail(_ rail: RailLayout) {
