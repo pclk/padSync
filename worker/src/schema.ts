@@ -1,4 +1,5 @@
 import { AREAS } from "./api/areas";
+import { nativeAuth } from "./api/native-auth";
 import type { RoomContext } from "./api/types";
 import { REVISIONS_SCHEMA, ROOM_META_SCHEMA, SYNC_SCHEMA, type Sql } from "./core";
 
@@ -111,6 +112,15 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "entities by kind and seq",
     up(sql) {
       sql.exec("create index if not exists entities_kind_seq on entities (kind, seq)");
+    },
+  },
+  {
+    // The native app's sign-in (worker/src/api/native-auth.ts): OAuth transactions, one-time
+    // exchange codes and revocable native sessions, all stored as hashes.
+    version: 8,
+    name: "native sessions",
+    up(sql) {
+      for (const s of nativeAuth.schema ?? []) sql.exec(s);
     },
   },
 ];

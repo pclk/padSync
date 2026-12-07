@@ -2,7 +2,7 @@ import { AREAS } from "./api/areas";
 import { sweepPdfs } from "./api/files";
 import { handleApi } from "./api/router";
 import type { Env, RoomContext } from "./api/types";
-import { offeredTicket, sessionHeader, tokenLogin } from "./auth";
+import { offeredTicket, sessionHeader, ticketSession, tokenLogin } from "./auth";
 import { parseImport, parseSnapshot, parseSync, SyncStore, type Broadcast, type Sql, type SyncBody } from "./core";
 import { ensureRoomSchema, HOUSEKEEPING_INTERVAL_MS, lastHousekeeping, runHousekeeping } from "./schema";
 
@@ -11,6 +11,8 @@ import { ensureRoomSchema, HOUSEKEEPING_INTERVAL_MS, lastHousekeeping, runHousek
 // code on node:sqlite. See index.ts for the wire messages.
 
 const PRODUCTION_ORIGIN = "https://p.siew.dev";
+/** Set by the front door on a /ws upgrade from a native session (never trusted from the client). */
+export const SESSION_HEADER = "x-padsync-session";
 /** Hibernation tags: a device that syncs, or the Mac bridge waiting for jobs. */
 export const DEVICE = "device", BRIDGE = "bridge";
 /** A live ink frame carries a few dozen points; anything bigger is not one. */
@@ -30,7 +32,12 @@ export interface RoomDeps<S extends RoomSocket = RoomSocket> {
   send(tag: string, text: string, except?: S): number;
   /** A socket's hibernation tags. */
   tags(ws: S): string[];
+  /** Closes every socket with this tag (a revoked native session's); returns how many. */
+  close?(tag: string, code: number, reason: string): number;
 }
+
+/** The hibernation tag naming a native session's sockets (worker/src/api/native-auth.ts). */
+export const sessionTag = (sessionId: string) => `sid:${sessionId}`;
 
 export class RoomCore<S extends RoomSocket = RoomSocket> {
   readonly store: SyncStore;
@@ -46,6 +53,7 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
       sql: deps.sql, transaction: deps.transaction, env: deps.env, now: deps.now,
       sendDevices: f => deps.send(DEVICE, JSON.stringify(f)),
       sendBridges: f => deps.send(BRIDGE, JSON.stringify(f)),
+      closeSession: sessionId => deps.close?.(sessionTag(sessionId), 4001, "signed out") ?? 0,
     };
   }
 
@@ -184,5 +192,16 @@ export async function handleWorkerRequest(req: Request, env: Env, exec: Executio
   if (!known) return json({ error: "not found" }, 404);
   // One room per user, placed in Asia-Pacific when it is first created (the devices are in Singapore).
   const room = env.SYNC.get(env.SYNC.idFromName(login), { locationHint: "apac" });
+  if (upgrade && url.pathname === "/ws") {
+    // A native session's socket: still signed in now, and tagged so a sign-out closes it.
+    const sid = await ticketSession(ticket, env.SYNC_SECRET);
+    const headers = new Headers(req.headers);
+    headers.delete(SESSION_HEADER);
+    if (sid) {
+      if (!(await room.op("nativeAuth", "live", { sessionId: sid }))) return json({ error: "signed out" }, 401);
+      headers.set(SESSION_HEADER, sid);
+    }
+    return room.fetch(new Request(req, { headers }));
+  }
   return room.fetch(req);
 }

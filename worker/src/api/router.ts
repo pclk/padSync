@@ -1,12 +1,16 @@
 import { equal, makeToken, sign } from "../auth";
 import { AREAS } from "./areas";
 import { bearerToken, hasBearerScheme, hashToken, isWellFormedToken, type DeviceToken } from "./tokens";
+import { verifyNativeSession } from "./native-auth";
 import { error, type ApiContext, type Caller, type Env, type Route } from "./types";
 
 // padSync's HTTP API, once the Worker serves p.siew.dev (a port of the Next route handlers in
 // src/app/api). Two kinds of caller, never interchangeable:
-// - session: the GitHub-signed-in browser or iPad, by the padsync_session cookie. Everything but /api/bridge/*.
+// - session: the GitHub-signed-in browser by the padsync_session cookie, or the native app by
+//   `Authorization: Session-Token <token>` (native-auth.ts). Everything but /api/bridge/*.
 // - device: the Mac bridge's bearer token. Only /api/bridge/*.
+// Any other Authorization header never falls back to the cookie, and a native session sent with a
+// cookie is refused: one request, one credential.
 
 export const SESSION_COOKIE = "padsync_session";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -74,14 +78,23 @@ export async function handleApi(req: Request, env: Env, exec: ExecutionContext):
     if (!device) return error(401, "invalid or revoked device token");
     caller = { kind: "device", login: allowedLogin(env), deviceId: device.id, deviceName: device.name };
   } else if (route.auth !== "none") {
+    const authorization = req.headers.get("authorization");
+    const native = /^Session-Token\s+(\S+)$/i.exec(authorization ?? "");
     if (hasBearerScheme(req.headers)) {
       if (route.auth === "session") return error(403, "device tokens cannot use this endpoint");
+    } else if (native) {
+      if (cookie(req, SESSION_COOKIE) !== null) return error(400, "send either a session token or a cookie, not both");
+      const session = await verifyNativeSession({ room: (area, op, args) => room.op(area, op, args) as never }, native[1]);
+      if (session) caller = { kind: "session", login: session.login, transport: "native", sessionId: session.sessionId, sessionExpiresAt: session.expiresAt };
+      else if (route.auth === "session") return error(401, "session expired or signed out");
+    } else if (authorization !== null) {
+      if (route.auth === "session") return error(401, "unsupported authorization");
     } else {
       // CSRF: the cookie is SameSite=Lax; also refuse state changes from another origin.
       const origin = req.headers.get("origin");
       if (!SAFE_METHODS.has(req.method) && origin && origin !== url.origin) return error(403, "cross-origin request refused");
       const login = await sessionLogin(req, env);
-      if (login) caller = { kind: "session", login };
+      if (login) caller = { kind: "session", login, transport: "cookie" };
       else if (route.auth === "session") return error(401, "unauthorized");
     }
   }

@@ -34,6 +34,8 @@ export interface RoomContext {
   sendDevices(frame: unknown): number;
   /** Sends a frame to the Mac bridge's sockets; returns how many got it. */
   sendBridges(frame: unknown): number;
+  /** Closes the sockets a native session opened (it was revoked); returns how many. */
+  closeSession(sessionId: string): number;
   env: Env;
   now(): number;
 }
@@ -44,7 +46,9 @@ export type RoomOp = (room: RoomContext, args: any) => unknown;
 
 /** Who is calling. A device token is the Mac bridge: it may only use /api/bridge/*. */
 export type Caller =
-  | { kind: "session"; login: string }
+  // A browser's cookie, or the native app's `Session-Token` (worker/src/api/native-auth.ts), which
+  // also names its session.
+  | { kind: "session"; login: string; transport?: "cookie" | "native"; sessionId?: string; sessionExpiresAt?: number }
   | { kind: "device"; login: string; deviceId: string; deviceName: string };
 
 export interface ApiContext {

@@ -3,6 +3,7 @@ import { DEVICE_SETTING_KEYS } from "../../../src/lib/device-setting-keys";
 import { normalizeSyncConfig, SYNC_FIELDS, validSyncField, type SyncConfig } from "../../../src/lib/sync-policy";
 import { base64url, makeToken } from "../auth";
 import { allowedLogin, cookie, createSession, roomFor, SESSION_COOKIE } from "./router";
+import { completeNativeSignIn } from "./native-auth";
 import { hasBearerScheme } from "./tokens";
 import { error, json, type ApiContext, type Area, type RoomContext } from "./types";
 
@@ -24,6 +25,20 @@ function redirect(url: URL, path: string, ...cookies: string[]) {
   cookies.forEach(c => headers.append("set-cookie", c));
   return new Response(null, { status: 302, headers });
 }
+/** Swaps GitHub's code for a token and reads who signed in; the token is discarded. */
+async function githubLogin(ctx: ApiContext, code: string): Promise<{ login?: string; error?: string }> {
+  const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({ client_id: ctx.env.GITHUB_CLIENT_ID, client_secret: ctx.env.GITHUB_CLIENT_SECRET, code, redirect_uri: `${ctx.url.origin}/api/auth/github/callback` }),
+  });
+  const token = (await tokenRes.json().catch(() => ({}))) as { access_token?: string; error_description?: string };
+  if (!token.access_token) return { error: token.error_description ?? "GitHub did not return a token" };
+  const userRes = await fetch("https://api.github.com/user", { headers: { authorization: `Bearer ${token.access_token}`, accept: "application/vnd.github+json", "user-agent": "padSync" } });
+  const user = (await userRes.json().catch(() => ({}))) as { login?: string };
+  return user.login ? { login: user.login } : { error: "Could not read your GitHub account" };
+}
+
 const authConfigured = (ctx: ApiContext) => !!(ctx.env.GITHUB_CLIENT_ID && ctx.env.GITHUB_CLIENT_SECRET && ctx.env.SESSION_SECRET);
 
 // Prefs: same schemas as src/server/prefs.ts. The model choice repeats jobs' agent list and options.
@@ -163,27 +178,34 @@ export const account: Area = {
       method: "GET", path: "/api/auth/github/callback", auth: "none",
       async handler(ctx) {
         if (!authConfigured(ctx)) return new Response("GitHub sign-in is not configured on the server.", { status: 503 });
+        const code0 = ctx.url.searchParams.get("code"), state0 = ctx.url.searchParams.get("state");
+        // The native app's sign-in (native-auth.ts) comes back through the same registered callback.
+        if (state0?.startsWith("native.")) {
+          if (!code0) return completeNativeSignIn(ctx, state0, null, ctx.url.searchParams.get("error_description") ?? "Sign-in was cancelled");
+          const login = await githubLogin(ctx, code0);
+          return completeNativeSignIn(ctx, state0, login.login ?? null, login.error ?? null);
+        }
         const clear = setCookie(STATE_COOKIE, "", ctx.url, 0);
         const fail = (reason: string) => redirect(ctx.url, `/settings?auth_error=${encodeURIComponent(reason)}`, clear);
         let saved: { state?: string; next?: string } = {};
         try { saved = JSON.parse(atob((cookie(ctx.req, STATE_COOKIE) ?? "").replace(/-/g, "+").replace(/_/g, "/")) || "{}"); } catch { /* no state */ }
         const code = ctx.url.searchParams.get("code"), state = ctx.url.searchParams.get("state");
         if (!code || !state || !saved.state || state !== saved.state) return fail("Sign-in expired, try again");
-        const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
-          method: "POST",
-          headers: { accept: "application/json", "content-type": "application/json" },
-          body: JSON.stringify({ client_id: ctx.env.GITHUB_CLIENT_ID, client_secret: ctx.env.GITHUB_CLIENT_SECRET, code, redirect_uri: `${ctx.url.origin}/api/auth/github/callback` }),
-        });
-        const token = (await tokenRes.json().catch(() => ({}))) as { access_token?: string; error_description?: string };
-        if (!token.access_token) return fail(token.error_description ?? "GitHub did not return a token");
-        const userRes = await fetch("https://api.github.com/user", { headers: { authorization: `Bearer ${token.access_token}`, accept: "application/vnd.github+json", "user-agent": "padSync" } });
-        const user = (await userRes.json().catch(() => ({}))) as { login?: string };
-        if (!user.login) return fail("Could not read your GitHub account");
+        const user = await githubLogin(ctx, code);
+        if (user.error || !user.login) return fail(user.error ?? "Could not read your GitHub account");
         if (user.login.toLowerCase() !== allowedLogin(ctx.env)) return fail(`@${user.login} is not allowed to use this padSync`);
         return redirect(ctx.url, safeNext(saved.next ?? null), clear, setCookie(SESSION_COOKIE, await createSession(user.login, ctx.env, SESSION_DAYS), ctx.url, SESSION_DAYS * 86_400));
       },
     },
-    { method: "POST", path: "/api/auth/logout", auth: "none", handler: ctx => new Response(null, { status: 204, headers: { "set-cookie": setCookie(SESSION_COOKIE, "", ctx.url, 0) } }) },
+    {
+      method: "POST", path: "/api/auth/logout", auth: "none",
+      handler(ctx) {
+        // Another site can't sign this browser out.
+        const origin = ctx.req.headers.get("origin");
+        if (origin && origin !== ctx.url.origin) return error(403, "cross-origin request refused");
+        return new Response(null, { status: 204, headers: { "set-cookie": setCookie(SESSION_COOKIE, "", ctx.url, 0) } });
+      },
+    },
     {
       method: "GET", path: "/api/status", auth: "optional",
       async handler(ctx) {
@@ -237,7 +259,10 @@ export const account: Area = {
     {
       method: "POST", path: "/api/sync/ticket", auth: "session",
       async handler(ctx) {
-        const ticket = await makeToken({ ws: ctx.caller!.login.toLowerCase(), exp: Date.now() + 2 * 60_000 }, ctx.env.SYNC_SECRET);
+        // A native session's ticket names it (so revoking closes the socket) and never outlives it.
+        const caller = ctx.caller as { login: string; sessionId?: string; sessionExpiresAt?: number };
+        const exp = Math.min(Date.now() + 2 * 60_000, caller.sessionExpiresAt ?? Infinity);
+        const ticket = await makeToken({ ws: caller.login.toLowerCase(), exp, ...(caller.sessionId ? { sid: caller.sessionId } : {}) }, ctx.env.SYNC_SECRET);
         return json({ enabled: true, url: `${ctx.url.protocol === "https:" ? "wss" : "ws"}://${ctx.url.host}/ws`, ticket });
       },
     },

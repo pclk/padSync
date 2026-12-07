@@ -10,7 +10,7 @@ import { BRIDGE, DEVICE, handleWorkerRequest, RoomCore } from "../../worker/src/
 // call. Ops get structured-cloned arguments and results, as over RPC.
 
 /** A connected socket: what the room sent it, as parsed frames. */
-export interface TestSocket { tag: string; frames: unknown[]; send(text: string): void }
+export interface TestSocket { tag: string; frames: unknown[]; send(text: string): void; extraTags?: string[]; closed?: number }
 
 /** A Response whose json() is loosely typed (the Workers types make it unknown), for brief assertions. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -36,7 +36,7 @@ export interface TestRoom {
   /** A request through the Worker's own fetch handler (health, redirects, origins, /ws, /admin). */
   worker(path: string, init?: RequestInit): Promise<TestResponse>;
   /** Opens a device (or bridge) socket to the room. */
-  connect(tag?: typeof DEVICE | typeof BRIDGE): TestSocket;
+  connect(tag?: typeof DEVICE | typeof BRIDGE, extraTags?: string[]): TestSocket;
   /** A text frame from a socket, as the runtime hands it to the room. */
   message(ws: TestSocket, text: string): void;
 }
@@ -69,7 +69,12 @@ export function testRoom(envOverrides: Partial<Env> = {}): TestRoom {
       for (const ws of to) ws.send(text);
       return Math.max(1, to.length);
     },
-    tags: ws => [ws.tag],
+    tags: ws => [ws.tag, ...(ws.extraTags ?? [])],
+    close(tag, code) {
+      const hit = sockets.filter(ws => ws.tag === tag || ws.extraTags?.includes(tag));
+      for (const ws of hit) { ws.closed = code; sockets.splice(sockets.indexOf(ws), 1); }
+      return hit.length;
+    },
   });
   const room = core.api;
   const op = async (area: string, name: string, args?: unknown) => structuredClone(await core.op(area, name, structuredClone(args)));
@@ -80,8 +85,8 @@ export function testRoom(envOverrides: Partial<Env> = {}): TestRoom {
     op: op as TestRoom["op"],
     setNow: ms => { now = ms; },
     worker: (path, init) => handleWorkerRequest(new Request(new URL(path, "https://p.siew.dev"), init), env, exec),
-    connect(tag = DEVICE) {
-      const ws: TestSocket = { tag, frames: [], send(text) { this.frames.push(JSON.parse(text)); } };
+    connect(tag = DEVICE, extraTags?: string[]) {
+      const ws: TestSocket = { tag, extraTags, frames: [], send(text) { this.frames.push(JSON.parse(text)); } };
       sockets.push(ws);
       return ws;
     },

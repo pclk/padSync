@@ -66,7 +66,9 @@ struct HTTPTransport: SyncTransport {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let (data, res) = try await URLSession.shared.data(for: req)
-        return (data, (res as? HTTPURLResponse)?.statusCode ?? 0)
+        let status = (res as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { await Server.noteUnauthorized(req) }
+        return (data, status)
     }
 }
 

@@ -75,8 +75,22 @@ final class AppModel {
         database = opened
         sync = SyncEngine(db: opened)
         attach(sync)
-        cookieWatcher.onSessionChange = { [weak self] session in
+        Account.shared.onChange = { [weak self] session in
             guard let self else { return }
+            if session == nil {
+                // Signed out here, or revoked from the Mac: the web half goes too, and nothing
+                // syncs until a new sign-in.
+                Task { await Server.clearSessionCookie() }
+                self.socket.signOut()
+                self.sync.signedOut()
+            } else {
+                self.socket.reauthenticate()
+                self.sync.wake(reason: "signed in")
+                Task { await DeviceSettingsStore.shared.refresh() }
+            }
+        }
+        cookieWatcher.onSessionChange = { [weak self] session in
+            guard let self, !Account.shared.nativeOnly else { return }
             if session == nil {
                 // Signed out: the socket opened for that session must not carry the account's rows.
                 self.socket.signOut()

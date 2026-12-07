@@ -65,7 +65,7 @@ enum Server {
     static let sessionCookieName = "padsync_session"
 
     /// The session the user signed in with in the web view. Native requests send it as a Cookie
-    /// header, so there's one sign-in for both halves of the app.
+    /// header until the app has signed in natively (`Account.nativeOnly`).
     @MainActor
     static func sessionCookie() async -> HTTPCookie? {
         if testBase != nil, let value = testSession {
@@ -75,14 +75,35 @@ enum Server {
         return cookies.first { $0.name == sessionCookieName && host.hasSuffix($0.domain.trimmingPrefix(".")) }
     }
 
-    /// A request to the server carrying the web view's session.
+    /// A request to the server, signed in: the app's native session when it has one
+    /// (`Account`, sent as `Session-Token` and never with a cookie: the server refuses both at
+    /// once), else the web view's session cookie, so an install from before native sign-in keeps
+    /// working until it signs in natively.
     @MainActor
     static func request(_ path: String) async -> URLRequest {
         var req = URLRequest(url: url(path))
-        if let cookie = await sessionCookie() {
+        if testBase == nil, let session = Account.shared.session, !session.isExpired {
+            req.httpShouldHandleCookies = false
+            req.setValue("Session-Token \(session.token)", forHTTPHeaderField: "Authorization")
+        } else if testBase != nil || !Account.shared.nativeOnly, let cookie = await sessionCookie() {
             req.setValue("\(cookie.name)=\(cookie.value)", forHTTPHeaderField: "Cookie")
         }
         return req
+    }
+
+    /// Whether requests are signed in at all (a native session or the web view's cookie).
+    @MainActor
+    static func signedIn() async -> Bool {
+        if testBase == nil, let session = Account.shared.session, !session.isExpired { return true }
+        if testBase == nil, Account.shared.nativeOnly { return false }
+        return await sessionCookie() != nil
+    }
+
+    /// A 401 to a request that carried the native session: it was revoked (from the Mac) or expired.
+    /// The app forgets it and shows sign-in; local data stays.
+    @MainActor
+    static func noteUnauthorized(_ request: URLRequest) {
+        if request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Session-Token ") == true { Account.shared.sessionRejected() }
     }
 }
 
@@ -91,4 +112,13 @@ struct ServerStatus: Decodable {
     let authed: Bool
     let login: String?
     let db: Bool
+}
+
+extension Server {
+    /// Forgets the web view's session cookie (signing out signs both halves out).
+    @MainActor
+    static func clearSessionCookie() async {
+        let store = WKWebsiteDataStore.default().httpCookieStore
+        for c in await store.allCookies() where c.name == sessionCookieName { await store.deleteCookie(c) }
+    }
 }

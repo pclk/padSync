@@ -57,6 +57,19 @@ export async function tokenLogin(token: string | null | undefined, kind: TokenKi
   }
 }
 
+/** The native session a socket ticket names (account.ts /api/sync/ticket), once its signature checks. */
+export async function ticketSession(token: string | null | undefined, secret: string): Promise<string | null> {
+  if (!token || !secret) return null;
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig || !equal(sig, await sign(payload, secret))) return null;
+  try {
+    const sid = (JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as { sid?: unknown }).sid;
+    return typeof sid === "string" && /^ns_[A-Za-z0-9_-]{1,40}$/.test(sid) ? sid : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function makeToken(body: Record<string, unknown>, secret: string) {
   const payload = base64url(enc.encode(JSON.stringify(body)));
   return `${payload}.${await sign(payload, secret)}`;

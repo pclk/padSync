@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./api/types";
 import { PROTOCOL } from "./auth";
-import { BRIDGE, DEVICE, handleWorkerRequest, RoomCore } from "./room";
+import { BRIDGE, DEVICE, handleWorkerRequest, RoomCore, SESSION_HEADER, sessionTag } from "./room";
 // padSync's sync server. Each user's notes live in one Durable Object (SyncRoom) with its own SQLite
 // database. Devices keep a WebSocket open to it: a push goes up the socket, and the rows it wrote go
 // straight down every other socket, so nobody polls. POST /api/sync is the same exchange over HTTP,
@@ -47,6 +47,11 @@ export class SyncRoom extends DurableObject<Env> {
         return n;
       },
       tags: ws => ctx.getTags(ws),
+      close(tag, code, reason) {
+        const sockets = ctx.getWebSockets(tag);
+        for (const ws of sockets) { try { ws.close(code, reason); } catch { /* already closed */ } }
+        return sockets.length;
+      },
     });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -60,7 +65,9 @@ export class SyncRoom extends DurableObject<Env> {
     if (req.headers.get("upgrade")?.toLowerCase() === "websocket") {
       const [client, server] = Object.values(new WebSocketPair());
       // Hibernation: the room can be evicted between messages while sockets stay open.
-      this.ctx.acceptWebSocket(server, [new URL(req.url).pathname === "/bridge" ? BRIDGE : DEVICE]);
+      // A native session's socket also carries its session (set by the front door), so a sign-out closes it.
+      const sid = req.headers.get(SESSION_HEADER);
+      this.ctx.acceptWebSocket(server, [new URL(req.url).pathname === "/bridge" ? BRIDGE : DEVICE, ...(sid ? [sessionTag(sid)] : [])]);
       return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
     }
     return this.core.fetch(req);
