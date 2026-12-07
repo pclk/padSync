@@ -6,6 +6,17 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+// Floats may differ in the last bit between CPUs (arm64 Macs vs x64 CI), so a byte difference falls
+// back to comparing the JSON, with numbers equal within 1e-12 relative: the tolerance the Swift
+// tests use (Golden.swift's jsonDifference).
+const same = (x, y) => {
+  if (typeof x === "number" && typeof y === "number") return x === y || Math.abs(x - y) <= Math.max(Math.abs(x), Math.abs(y)) * 1e-12;
+  if (x === null || y === null || typeof x !== "object" || typeof y !== "object") return x === y;
+  if (Array.isArray(x) !== Array.isArray(y)) return false;
+  const kx = Object.keys(x), ky = Object.keys(y);
+  return kx.length === ky.length && kx.every((k) => Object.hasOwn(y, k) && same(x[k], y[k]));
+};
+
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const committed = path.join(root, "ios/Packages/PadModel/Tests/PadModelTests/Golden");
 const fresh = mkdtempSync(path.join(tmpdir(), "padsync-golden-"));
@@ -17,7 +28,10 @@ try {
   for (const f of new Set([...a, ...b])) {
     if (!a.includes(f)) problems.push(`${f}: produced but not committed`);
     else if (!b.includes(f)) problems.push(`${f}: committed but no longer produced`);
-    else if (!readFileSync(path.join(committed, f)).equals(readFileSync(path.join(fresh, f)))) problems.push(`${f}: stale`);
+    else {
+      const x = readFileSync(path.join(committed, f)), y = readFileSync(path.join(fresh, f));
+      if (!x.equals(y) && !same(JSON.parse(x.toString()), JSON.parse(y.toString()))) problems.push(`${f}: stale`);
+    }
   }
   if (problems.length) {
     console.error(`Golden fixtures out of date (run npm run golden:update, then update the Swift port):\n  ${problems.join("\n  ")}`);

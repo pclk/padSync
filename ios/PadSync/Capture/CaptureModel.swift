@@ -84,7 +84,7 @@ enum Capture {
         for (type, data) in tries {
             guard let data else { continue }
             let src = "data:\(type);base64,\(data.base64EncodedString())"
-            if src.utf8.count <= maxSrc { return (src, size.width, size.height) }
+            if src.utf8.count <= maxSrc { return (src, Double(size.width), Double(size.height)) }
         }
         return nil
     }

@@ -1,4 +1,5 @@
-import { deflateRawSync } from "node:zlib";
+import { existsSync, readFileSync } from "node:fs";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { it } from "vitest";
 import { bookSections, escapeMd, parseEpub, resolvePath, sanitizeSvg, xhtmlPieces } from "@/lib/epub";
 import { mathFallback, mathmlToLatex } from "@/lib/mathml";
@@ -16,13 +17,36 @@ const fingerprint = (b: Uint8Array, mime: string) => {
   return `data:${mime};n=${b.length};h=${s}`;
 };
 
+/** zlib's output differs by CPU (arm64 Macs vs x64 CI), so an entry reuses the compressed bytes
+ *  already committed in epub.json whenever they still inflate to the same text, and only new or
+ *  changed entries are freshly deflated. The goldens then come out the same on every machine. */
+const pinned = (() => {
+  const pins = new Map<string, Buffer>();
+  const committed = join(__dirname, "../../ios/Packages/PadModel/Tests/PadModelTests/Golden/epub.json");
+  if (!existsSync(committed)) return pins;
+  for (const c of JSON.parse(readFileSync(committed, "utf8")).cases as { input: { epub?: string } }[]) {
+    if (!c.input.epub) continue;
+    const b = Buffer.from(c.input.epub, "base64");
+    for (let o = 0; b.length >= o + 30 && b.readUInt32LE(o) === 0x04034b50;) {
+      const size = b.readUInt32LE(o + 18), data = o + 30 + b.readUInt16LE(o + 26) + b.readUInt16LE(o + 28);
+      if (b.readUInt16LE(o + 8) === 8) {
+        const packed = b.subarray(data, data + size);
+        try { pins.set(inflateRawSync(packed).toString("latin1"), Buffer.from(packed)); } catch { /* not ours */ }
+      }
+      o = data + size;
+    }
+  }
+  return pins;
+})();
+const deflate = (data: Uint8Array) => pinned.get(Buffer.from(data).toString("latin1")) ?? deflateRawSync(data);
+
 /** A ZIP with every entry deflated (the corpus helper stores them). */
 function deflatedZip(files: [string, string][]): Uint8Array {
   const local: number[] = [], central: number[] = [];
   const u16 = (a: number[], v: number) => a.push(v & 0xff, (v >>> 8) & 0xff);
   const u32 = (a: number[], v: number) => a.push(v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff);
   for (const [name, text] of files) {
-    const data = new TextEncoder().encode(text), packed = deflateRawSync(data), nameBytes = new TextEncoder().encode(name), offset = local.length;
+    const data = new TextEncoder().encode(text), packed = deflate(data), nameBytes = new TextEncoder().encode(name), offset = local.length;
     u32(local, 0x04034b50); u16(local, 20); u16(local, 0); u16(local, 8); u16(local, 0); u16(local, 0);
     u32(local, 0); u32(local, packed.length); u32(local, data.length); u16(local, nameBytes.length); u16(local, 0);
     local.push(...nameBytes, ...packed);
