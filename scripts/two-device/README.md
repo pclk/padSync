@@ -39,7 +39,7 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    summary, approving and a change request from the phone, the answers reaching the Mac, and a Mac
    showing Cards offered as the screen (or, with none, the remote leading back to the phone). Run it separately with `node scripts/two-device/cards.mjs`. Each check
    prints ✓ or ✗; the exit code is non-zero if any fails. `SHOTS=<dir>` keeps screenshots,
-   `HEADED=1` shows the browsers.
+   `HEADED=1` shows the browsers. `study-questions.mjs` checks the Overview's *Your questions* (docs/course-generation-plan.md 2.2): a question added in the Mac's Study tab fills the slot on the iPad's page, in the hint's own height (the line after it doesn't move), and shows answered once ticked off.
 
 `npm run check:native-web` (`native-web.mjs`, macOS with Xcode and an iPad simulator) checks the
 native app's own sync against the web's: the Mac browser imports a notebook, then the iOS unit

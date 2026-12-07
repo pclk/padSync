@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
 import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
+import type { SlotQuestion } from "@/lib/your-questions";
 
 // The iPad app's block renderer: an offscreen WKWebView loads this page from the app bundle,
 // calls `padsyncRender` with a section and snapshots the result behind the PencilKit canvas.
@@ -10,14 +11,14 @@ import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
 
 const root = createRoot(document.getElementById("root")!);
 
-function Section({ section, index }: { section: SectionEntity; index: number }) {
+function Section({ section, index, questions }: { section: SectionEntity; index: number; questions?: Map<string, SlotQuestion[]> }) {
   const margin = section.data.margin;
   const marginPx = margin ? Math.round(PAGE_WIDTH * (margin.width ?? 0.3)) : 0;
   if (section.data.html)
     return (
       <section className="paper relative" style={{ width: PAGE_WIDTH, background: "transparent" }}>
         <div id="content" className="section-content">
-          <HtmlColumn html={section.data.html} />
+          <HtmlColumn html={section.data.html} questions={questions} />
         </div>
       </section>
     );
@@ -40,9 +41,11 @@ async function settle() {
 }
 
 /** Renders a section and returns its content height (`contentH` in SectionView.tsx) and the
- *  height to snapshot, which also covers the annotation column's prompts. */
-async function padsyncRender(section: SectionEntity, index: number) {
-  flushSync(() => root.render(<Section section={section} index={index} />));
+ *  height to snapshot, which also covers the annotation column's prompts. `questions` (concept →
+ *  the questions you asked, src/lib/your-questions.ts) fills the page's "Your questions" slots; the
+ *  app passes none yet, and the slot's hint, at the same height, stays. */
+async function padsyncRender(section: SectionEntity, index: number, questions?: Record<string, SlotQuestion[]>) {
+  flushSync(() => root.render(<Section section={section} index={index} questions={questions ? new Map(Object.entries(questions)) : undefined} />));
   await settle();
   const content = document.getElementById("content")!;
   const margin = document.querySelector<HTMLElement>("[data-margin]");

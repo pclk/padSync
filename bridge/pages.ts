@@ -468,6 +468,13 @@ export function weekMadeBlock(r: WeekReport | undefined) {
   return `<details class="made" data-frame><summary>How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}</summary><p>The summary and why it matters are written by AI from the concepts' previews, which were checked against your sources; then the summary itself was checked against them.</p>${rejected}<p>Each concept's section on the Reference says how it was made, at its end.</p></details>`;
 }
 
+/**
+ * Where the questions you asked about a concept appear (plan 2.2): padSync fills the slot from your
+ * study record when the page is shown (src/lib/your-questions.ts), in the hint's own room, so it
+ * never moves ink. Elsewhere the hint stays.
+ */
+export const questionSlot = (concept: string, hint: string) => `<div class="your-questions-slot" style="display:flow-root" data-study-questions="${esc(concept)}" data-frame><p class="slot" data-frame>${esc(hint)}</p></div>`;
+
 const VIA: Record<PracticeItem["via"], string> = { concept: "uses this", related: "linked concept", earlier: "builds on" };
 
 /**
@@ -589,7 +596,7 @@ ${figs.map(picture).join("\n")}${frameHtml}
 ${w.prequestion ? `<div class="predict"><p class="label" data-frame>Guess before the lecture</p><p class="q">${inline(w.prequestion.q)}</p><p class="slot" data-frame>Write your guess on the pad. The Reference has the answer.</p></div>` : ""}
 ${w.watch ? written(w.watch, ctx.byId, "ai watchfor", '<p class="label">Watch for in the lecture</p>') : ""}
 <h3 data-frame>Your questions</h3>
-<p class="slot" data-frame>What do you want to find out? Ask in the Survey dialogue, or write them on the pad.</p>
+${questionSlot(c.id, "What do you want to find out? Ask in the Survey dialogue, or write them on the pad.")}
 </section>`;
     }
     const g = gist(units.filter((u) => u.kind === "passage"));
@@ -600,7 +607,7 @@ ${flag}${figs.map(picture).join("\n")}${frameHtml}
 ${g ? quote(g, pictures) : ""}
 ${asked.length ? `<h3 data-frame>You'll be asked</h3>\n${asked.map((u) => problem(u, pictures)).join("\n")}` : ""}
 <h3 data-frame>Your questions</h3>
-<p class="slot" data-frame>Ask them in the Survey dialogue, or write them on the pad.</p>
+${questionSlot(c.id, "Ask them in the Survey dialogue, or write them on the pad.")}
 </section>`;
   });
   const title = `${ctx.course} · ${weekTitle(ctx)} Overview`;
@@ -643,6 +650,10 @@ details.made { margin-top: 18px; font: 12px/1.5 ui-sans-serif, system-ui, sans-s
 details.made > summary { font-size: 12px; font-weight: 500; color: var(--muted); }
 details.made p { margin: 6px 0; }
 details.made ul { margin: 4px 0; padding-left: 18px; }
+.your-questions-slot { display: flow-root; }
+details.your-questions > summary { font: 500 13px ui-sans-serif, system-ui, sans-serif; color: var(--accent); }
+details.your-questions ul { margin: 6px 0 0; padding-left: 18px; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; }
+details.your-questions li.answered { color: var(--muted); }
 .gap { margin-top: 16px; padding: 8px 10px; border-radius: 8px; background: var(--warm); font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; color: var(--ink); }
 figure.fig { margin: 0 0 12px; }
 figure.fig img { display: block; max-width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }

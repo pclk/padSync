@@ -12,7 +12,7 @@ import { paintDelta, planTiles, sameVersions, tileScale } from "@/ink/tiles";
 import { renderMarkdown } from "@/lib/markdown";
 import { sectionPaperStyle } from "@/lib/paper";
 import { liveChildren, logEvent, putEntities, setDeleted, updateData } from "@/lib/store";
-import { PAGE_WIDTH, type ImageEntity, type SectionData, type SectionEntity, type StrokeEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
+import { PAGE_WIDTH, type ImageEntity, type SectionData, type SectionEntity, type StrokeEntity, type StudyEntity, type TextBoxData, type TextBoxEntity } from "@/lib/types";
 
 import type { LassoAction } from "@/lib/lasso-settings";
 import { PdfBackground } from "./PdfBackground";
@@ -22,7 +22,9 @@ import { LayerContext } from "./LayerContext";
 import { FeedbackContext } from "./ExamBar";
 import { splitByLayer } from "@/lib/layers";
 import { ResizeHandles } from "./ResizeHandles";
-import { courseOf } from "@/lib/study";
+import { courseOf, studyId } from "@/lib/study";
+import { questionsFor, slotConcepts, type SlotQuestion } from "@/lib/your-questions";
+import { db } from "@/lib/db";
 import { courseSheetProblems, matchOrigins, openOrigin, readReferenceProblems } from "@/lib/reference-practice";
 import { isTap, pageTapTarget, toggleDisclosure, type PageTap } from "@/lib/page-taps";
 import { FollowUpRecord, TransferCheck } from "./PageChecks";
@@ -90,6 +92,19 @@ export const SectionView = memo(function SectionView(p: Props) {
     return course ? (await courseSheetProblems(course.id)).filter((x) => x.notebookId !== section.notebookId) : [];
   }, [isHtml, section.notebookId]);
   const htmlBody = section.data.html?.body;
+  // The questions you asked about the page's concepts, for its "Your questions" slots (plan 2.2).
+  const slotKeys = useMemo(() => slotConcepts(htmlBody).join(" "), [htmlBody]);
+  const questions = useLiveQuery(async () => {
+    if (!slotKeys) return undefined;
+    const course = await courseOf(section.notebookId);
+    if (!course) return undefined;
+    const out = new Map<string, SlotQuestion[]>();
+    for (const c of slotKeys.split(" ")) {
+      const row = (await db.entities.get(studyId(course.id, c))) as StudyEntity | undefined;
+      if (row && !row.deleted) out.set(c, questionsFor(row.data));
+    }
+    return out;
+  }, [slotKeys, section.notebookId]);
   useEffect(() => {
     const root = contentRef.current;
     if (!root || !htmlBody || !courseSheets?.length) return;
@@ -175,7 +190,7 @@ export const SectionView = memo(function SectionView(p: Props) {
         <>
           <HtmlBackdrop html={section.data.html} />
           <div ref={contentRef} className="section-content absolute left-0 top-0">
-            <HtmlColumn html={section.data.html} />
+            <HtmlColumn html={section.data.html} questions={questions} />
           </div>
         </>
       ) : (

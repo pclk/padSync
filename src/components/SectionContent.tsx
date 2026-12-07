@@ -1,8 +1,9 @@
-import { memo, useMemo } from "react";
+import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import { htmlWidth, renderHtmlBody, scopeCss, type HtmlSide } from "@/lib/html-page";
 import { highlight, renderInline, renderMarkdown } from "@/lib/markdown";
 import { PAGE_WIDTH, SPACE_PX, type Block, type SectionData, type SectionEntity } from "@/lib/types";
 import { StudyBlock } from "./StudyBlocks";
+import { fillQuestionSlots, type SlotQuestion } from "@/lib/your-questions";
 
 // A section's printed content: header, study blocks and the annotation column. Shared by the
 // editor and the iPad app's bundled renderer (ios/renderer), so both lay blocks out the same.
@@ -61,14 +62,21 @@ export function MarginColumn({ margin, width }: { margin: NonNullable<SectionDat
 /** The width in page px of a section's HTML page side (the pad is the rest). */
 export const htmlPx = (html: HtmlSide) => Math.round(PAGE_WIDTH * htmlWidth(html));
 
-/** A padSync HTML page's side of a section: its sanitised HTML under its own scoped stylesheet. */
-export const HtmlColumn = memo(function HtmlColumn({ html }: { html: HtmlSide }) {
+/**
+ * A padSync HTML page's side of a section: its sanitised HTML under its own scoped stylesheet.
+ * `questions` (by concept) fills the page's "Your questions" slots (src/lib/your-questions.ts).
+ */
+export const HtmlColumn = memo(function HtmlColumn({ html, questions }: { html: HtmlSide; questions?: Map<string, SlotQuestion[]> }) {
   const css = useMemo(() => scopeCss(html.css), [html.css]);
   const body = useMemo(() => renderHtmlBody(html.body), [html.body]);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) fillQuestionSlots(ref.current, (c) => questions?.get(c));
+  }, [body, questions]);
   return (
     <div data-html-page className="html-page" style={{ width: htmlPx(html) }}>
       {css && <style>{css}</style>}
-      <div dangerouslySetInnerHTML={{ __html: body }} />
+      <div ref={ref} dangerouslySetInnerHTML={{ __html: body }} />
     </div>
   );
 });

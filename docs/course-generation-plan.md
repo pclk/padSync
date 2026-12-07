@@ -346,7 +346,15 @@ appears on both devices (`scripts/two-device/for-you.mjs`, with a stub agent). P
 
 - [x] 2.1 Missing roles named, with where to look. `coverageOf`, `leadsFor` (`bridge/report.ts`);
   `missingLine` (`bridge/pages.ts`). Tests: "plan 2.1" and `tests/bridge-report.test.ts`.
-- [ ] 2.2 *Your questions* live (web, iPad renderer, two-device check)
+- [x] 2.2 *Your questions* live. `src/lib/your-questions.ts`, `HtmlColumn` (`SectionContent.tsx`),
+  `SectionView.tsx`, `bridge/pages.ts` `questionSlot`; the iPad renderer takes `questions` as an
+  optional third argument of `padsyncRender`. Changed from the plan: no *You asked* on the
+  Reference, since an empty slot there would add a hint line to every section (principle 5).
+  Tests: `tests/your-questions.test.ts`; `scripts/two-device/study-questions.mjs` ✓ against a local
+  Worker (question on the Mac → the iPad's slot in 0.2 s; slot height and the next line unchanged
+  to the fraction of a pixel — the first run caught a 3.6 px shift from collapsing margins, fixed
+  with `display: flow-root`). Pending: the native app passing study rows to `padsyncRender`
+  (Swift, `BlockRenderer`), left while another session reworks `ios/`.
 - [ ] 2.3 *For you* block (pass, cache, refresh, two-device check)
 
 ---

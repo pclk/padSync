@@ -10,7 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json",
     "test:pencil": "vitest run tests/pencil-fixtures.test.ts tests/pencil-regression.test.ts tests/pencil-replay.test.ts tests/pencil-outcomes.test.ts",
-    "check:devices": "node scripts/two-device/check.mjs && node scripts/two-device/live.mjs && node scripts/two-device/ink.mjs && node scripts/two-device/subagents.mjs && node scripts/two-device/cards.mjs && node scripts/two-device/cards-phone.mjs && node scripts/two-device/cards-phone-deck.mjs && node scripts/two-device/course-offline.mjs && node scripts/two-device/citations.mjs && node scripts/two-device/resume.mjs && node scripts/two-device/capture.mjs && node scripts/two-device/problem-sheet.mjs",
+    "check:devices": "node scripts/two-device/check.mjs && node scripts/two-device/live.mjs && node scripts/two-device/ink.mjs && node scripts/two-device/subagents.mjs && node scripts/two-device/cards.mjs && node scripts/two-device/cards-phone.mjs && node scripts/two-device/cards-phone-deck.mjs && node scripts/two-device/course-offline.mjs && node scripts/two-device/citations.mjs && node scripts/two-device/resume.mjs && node scripts/two-device/capture.mjs && node scripts/two-device/problem-sheet.mjs && node scripts/two-device/study-questions.mjs",
     "serve:devices": "node scripts/two-device/serve.mjs",
     "check:native-web": "node scripts/two-device/native-web.mjs",
     "check:mac-app": "node scripts/two-device/mac-app.mjs",

@@ -61,6 +61,13 @@ bundled renderer), and the Mac whose chat the iPad handed them to records them a
 
 ### Where the record shows
 
+- **The Overview's *Your questions***: each concept's slot lists the questions you asked about it,
+  open first, then answered (`src/lib/your-questions.ts`). The page carries only the slot; padSync
+  fills it from the record when the page is shown, on any device, so a question asked on the iPad
+  appears on the Mac without the page being made again. It is one line in the hint's own height
+  (the slot is a flow root, measured to the fraction of a pixel) and opens to the list over the
+  page, so ink never moves. The iPad app's snapshot renderer takes the questions as an optional
+  argument; until the app passes them, the iPad shows the hint, at the same height.
 - **The Study tab** in the side panel: the concept on screen, its phase, *I'm satisfied*, your
   questions (add, tick off), open gaps, what's answered.
 - **Priority** (Sources → By priority): mastery blends your flashcards' recall (60%) with the
