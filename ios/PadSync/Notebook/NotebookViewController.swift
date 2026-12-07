@@ -2293,6 +2293,30 @@ extension NotebookViewController {
         present(host, animated: true)
     }
 
+    // MARK: Material
+
+    /// The current pack page's material (plan 7.2a): answers, slides, lessons and reading, or the
+    /// questions that use this page.
+    func showMaterial() {
+        overlay.closePanel()
+        overlay.closeFans()
+        guard presentedViewController == nil, let current, let doc = current.data["pdf"]?["documentId"]?.string else { return }
+        // Pack answers are in it: the exam policy decides (plan 7.4).
+        if refused(.packAnswer) { return }
+        let sections = sections, db = context.database, notebookId = context.notebookId
+        Task { [weak self] in
+            let contents = await PDFStore.shared.contents(documentId: doc) ?? PDFContents()
+            guard let self, self.presentedViewController == nil else { return }
+            let sheet = MaterialSheet(notebookId: notebookId, current: current, sections: sections, pack: contents, database: db,
+                                      jump: { [weak self] id in self?.jump(toSection: id) },
+                                      openElsewhere: { nb, s in CitationViewer.openPage(nb, s) })
+            let host = UIHostingController(rootView: sheet)
+            host.overrideUserInterfaceStyle = .light
+            host.modalPresentationStyle = .formSheet
+            self.present(host, animated: true)
+        }
+    }
+
     // MARK: Paper
 
     /// The paper sheet (plan 7.11): this page or every page, and what new pages get.
@@ -2407,6 +2431,8 @@ extension NotebookViewController {
             self?.setPasting(true)
         }
         let history = UIAction(title: "Page history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showPageHistory() }
+        let material = UIAction(title: "Material…", image: UIImage(systemName: "books.vertical"),
+                                attributes: current?.data["pdf"]?["documentId"]?.string == nil ? .disabled : []) { [weak self] _ in self?.showMaterial() }
         let paper = UIAction(title: "Paper…", image: UIImage(systemName: "doc.richtext"), attributes: context.readOnly ? .disabled : []) { [weak self] _ in self?.showPaper() }
         let layers = layersMenu()
         let delete = UIAction(title: "Delete page…", image: UIImage(systemName: "trash"),
@@ -2418,7 +2444,7 @@ extension NotebookViewController {
             self?.overlay.closePanel()
             self?.pasteImage()
         }
-        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, paper, history, delete])
+        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, material, paper, history, delete])
     }
 
     private func confirmDelete() {

@@ -13,6 +13,16 @@ struct PDFContents: Sendable, Equatable {
     var bookmarks: [Bookmark] = []
     /// `padsync-pack.json` (src/lib/pack.ts), by 0-based page; nil when the PDF has none.
     var pack: [PackPage]?
+    /// The pack's own file name (`Pack.file`): references to it point into this PDF.
+    var packFile: String?
+}
+
+/// Where a question's material is (`PackRef` in src/lib/pack.ts): a page of an imported file.
+struct PackRef: Sendable, Equatable, Hashable {
+    var kind: String
+    var label: String
+    var file: String
+    var page: Int
 }
 
 /// One page of an annotation pack's page map (`PackPage` in src/lib/pack.ts), what Contents needs of it.
@@ -21,12 +31,19 @@ struct PackPage: Sendable, Equatable {
     var title: String
     var doc: String
     var chapter: String
+    var material: [PackRef] = []
 
     var isQuestion: Bool { role == "question" }
 
     static let attachment = "padsync-pack.json"
 
-    /// `parsePack`: the pages of a page map, or nil if it isn't one. Unknown roles are plain material.
+    /// `parsePack`'s file name, for references into the pack's own PDF.
+    static func file(_ data: Data) -> String? {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["file"] as? String
+    }
+
+    /// `parsePack`: the pages of a page map, or nil if it isn't one. Unknown roles are plain material;
+    /// bad references are dropped.
     static func parse(_ data: Data) -> [PackPage]? {
         guard let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               d["format"] as? String == "padsync.pack", d["version"] as? Int == 1, d["file"] is String,
@@ -35,8 +52,15 @@ struct PackPage: Sendable, Equatable {
         return pages.map { raw in
             let p = raw as? [String: Any] ?? [:]
             let role = p["role"] as? String ?? ""
+            let kinds: Set<String> = ["answer", "sheet", "taught", "worked", "reading"]
+            let material = (p["material"] as? [Any] ?? []).compactMap { m -> PackRef? in
+                guard let m = m as? [String: Any], let kind = m["kind"] as? String, kinds.contains(kind), let label = m["label"] as? String,
+                      let file = m["file"] as? String, let n = m["page"] as? NSNumber, !CFNumberIsFloatType(n) || n.doubleValue.rounded() == n.doubleValue,
+                      n.intValue > 0 else { return nil }
+                return PackRef(kind: kind, label: label, file: file, page: n.intValue)
+            }
             return PackPage(role: roles.contains(role) ? role : "material", title: p["title"] as? String ?? "",
-                            doc: p["doc"] as? String ?? "", chapter: p["chapter"] as? String ?? "")
+                            doc: p["doc"] as? String ?? "", chapter: p["chapter"] as? String ?? "", material: material)
         }
     }
 
@@ -49,6 +73,17 @@ struct PackPage: Sendable, Equatable {
               CGPDFDictionaryGetDictionary(names, "EmbeddedFiles", &files), let files,
               let data = file(named: attachment, in: files, depth: 0) else { return nil }
         return parse(data)
+    }
+
+    /// The pack file name embedded in a PDF, with its pages.
+    static func embeddedPack(in doc: CGPDFDocument) -> (file: String, pages: [PackPage])? {
+        guard let catalog = doc.catalog else { return nil }
+        var names: CGPDFDictionaryRef?
+        var files: CGPDFDictionaryRef?
+        guard CGPDFDictionaryGetDictionary(catalog, "Names", &names), let names,
+              CGPDFDictionaryGetDictionary(names, "EmbeddedFiles", &files), let files,
+              let data = file(named: attachment, in: files, depth: 0), let pages = parse(data), let f = file(data) else { return nil }
+        return (f, pages)
     }
 
     private static func file(named target: String, in node: CGPDFDictionaryRef, depth: Int) -> Data? {

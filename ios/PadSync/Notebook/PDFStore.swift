@@ -90,7 +90,8 @@ actor PDFStore {
     func contents(documentId id: String) async -> PDFContents? {
         if let hit = contents[id] { return hit }
         guard let doc = try? await document(id) else { return nil }
-        var out = PDFContents(pack: doc.documentRef.flatMap(PackPage.embedded(in:)))
+        let pack = doc.documentRef.flatMap(PackPage.embeddedPack(in:))
+        var out = PDFContents(pack: pack?.pages, packFile: pack?.file)
         func walk(_ node: PDFOutline, depth: Int) {
             for i in 0..<node.numberOfChildren {
                 guard let child = node.child(at: i) else { continue }

@@ -108,3 +108,14 @@ struct ContentsTests {
         #expect(PackPage.embedded(in: doc) == [PackPage(role: "question", title: "Q1", doc: "D", chapter: "C")])
     }
 }
+
+/// A page map's material references (Material sheet, plan 7.2a), as parsePack keeps them.
+struct PackMaterialTests {
+    @Test func keepsGoodReferencesAndDropsBadOnes() throws {
+        let json = #"{"format":"padsync.pack","version":1,"file":"week5.pdf","pages":[{"role":"question","title":"Q1","material":[{"kind":"answer","label":"Answer","file":"week5.pdf","page":4},{"kind":"taught","label":"Slide 12","file":"lec5.pdf","page":12},{"kind":"bogus","label":"x","file":"a","page":1},{"kind":"reading","label":"no page","file":"a"},{"kind":"worked","label":"half","file":"a","page":1.5},{"kind":"sheet","label":"zero","file":"a","page":0}]},{"role":"answer"}]}"#
+        let pages = try #require(PackPage.parse(Data(json.utf8)))
+        #expect(pages[0].material == [PackRef(kind: "answer", label: "Answer", file: "week5.pdf", page: 4), PackRef(kind: "taught", label: "Slide 12", file: "lec5.pdf", page: 12)])
+        #expect(pages[1].material.isEmpty && pages[1].role == "answer")
+        #expect(PackPage.file(Data(json.utf8)) == "week5.pdf")
+    }
+}
