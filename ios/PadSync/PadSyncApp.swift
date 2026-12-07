@@ -6,7 +6,16 @@ import WidgetKit
 
 @main
 struct PadSyncApp: App {
-    @State private var model = AppModel()
+    @State private var model = AppModel(openDatabase: PadSyncApp.storeForLaunch)
+
+    /// The store on disk, or (Debug, `-uiTesting`) a fresh one in memory that never syncs, so UI
+    /// tests start from nothing and can't touch real notebooks.
+    nonisolated static func storeForLaunch() throws -> AppDatabase {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiTesting") { return try AppDatabase.inMemory() }
+        #endif
+        return try AppDatabase.openShared()
+    }
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -45,6 +54,9 @@ final class AppModel {
     /// The native store. While `storageError` is set, a stand-in that refuses every write.
     private(set) var database: AppDatabase
     private(set) var sync: SyncEngine
+    /// The native library and importer (plan 6), over the current store.
+    private(set) var library: LibraryModel
+    private(set) var importer: Importer
     /// Why the store on disk couldn't be opened (disk full, a corrupt file): editing and sync stay
     /// off until `retryOpenDatabase()` opens it, so nothing is kept only in memory.
     private(set) var storageError: String?
@@ -73,7 +85,10 @@ final class AppModel {
             opened = try! AppDatabase.unavailable()
         }
         database = opened
-        sync = SyncEngine(db: opened)
+        let engine = SyncEngine(db: opened)
+        sync = engine
+        library = LibraryModel(database: opened, sync: engine)
+        importer = Importer(database: opened, sync: engine)
         attach(sync)
         Account.shared.onChange = { [weak self] session in
             guard let self else { return }
@@ -103,19 +118,22 @@ final class AppModel {
             }
         }
         // The native-to-web check drives its own store against the local Worker: the test host app stays out of that room.
-        if isStorageDurable, Server.testBase == nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { sync.start() }
+        if isStorageDurable, !ProcessInfo.processInfo.arguments.contains("-uiTesting"),
+           Server.testBase == nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { sync.start() }
         #if DEBUG
         TestControlServer.startIfRequested(model: self)
         WorkloadProfiler.startIfRequested()
         // `-openNotebook <id>` opens a notebook at launch, for checking the editor in the simulator.
         let args = ProcessInfo.processInfo.arguments
+        // `-seedLibrary`: a few folders, notebooks and a book in an empty store, for the simulator.
+        if args.contains("-seedLibrary"), isStorageDurable { DebugSeed.library(library, database: database) }
         if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { openNotebook = NotebookRoute(id: args[i + 1]) }
         #endif
         updateSocket()
         // Unit tests run inside the app: keep them on the web screens.
         if isStorageDurable, openNotebook == nil, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             // The iPad goes back to the page you were writing on; the phone starts at the library.
-            if !isPhone { resumeNotebook(since: .now) }
+            if !isPhone && !ProcessInfo.processInfo.arguments.contains("-noResume") { resumeNotebook(since: .now) }
             Task { await SigningExpiry.schedule() }
             notifications.onOpen = { [weak self] path in self?.openWeb(path) }
             UNUserNotificationCenter.current().delegate = notifications
@@ -123,6 +141,14 @@ final class AppModel {
                 Task { [database] in
                     try? await Task.sleep(for: .seconds(5))
                     await CardReminders.schedule(database: database)
+                }
+            }
+            if NativeShell.enabled {
+                // Whatever the web screens kept only on this device comes into the native store
+                // first (plan 1.6), then shared PDFs are imported natively.
+                Task { [database] in
+                    await LegacyMigration.run(database: database)
+                    self.sync.requestSync(reason: "legacy migration")
                 }
             }
             // Reads new ink for search once the first pull has had time to land.
@@ -185,6 +211,8 @@ final class AppModel {
             openNotebook = nil
             database = opened
             sync = SyncEngine(db: opened)
+            library = LibraryModel(database: opened, sync: sync)
+            importer = Importer(database: opened, sync: sync)
             attach(sync)
             storageError = nil
             sync.start()
@@ -204,6 +232,20 @@ final class AppModel {
         webRoute = WebRoute(path: path)
     }
 
+    /// Imports files natively (plan 6.3) into a folder, or as books.
+    func importFiles(_ urls: [URL], folder: String?, asBook: Bool = false) {
+        Task {
+            let made = await importer.run(urls, folder: folder, asBook: asBook)
+            if made.count == 1 { open(notebook: made[0]) }
+        }
+    }
+
+    /// Notebooks whose handwriting contains `term` (HandwritingIndex), for library search.
+    func searchHandwriting(_ term: String) async -> Set<String> {
+        let hits = (try? await database.writer.read { db in try HandwritingIndex.search(db, query: term) }) ?? []
+        return Set(hits.map(\.notebookId))
+    }
+
     /// How long the app must have been away before coming back reopens the latest notebook.
     static let reopenAfter: TimeInterval = 10 * 60
 
@@ -220,7 +262,8 @@ final class AppModel {
     func openLibrary() {
         routedAt = .now
         openNotebook = nil
-        webRoute = WebRoute(path: "/", reloadIfCurrent: false)
+        // The native shell is underneath; the web screens need their library loaded.
+        if !NativeShell.enabled { webRoute = WebRoute(path: "/", reloadIfCurrent: false) }
     }
 
     /// Reopens the notebook last open on this iPad, at the place it was left (its saved position).
@@ -270,6 +313,15 @@ final class AppModel {
     @discardableResult
     func checkInbox(waiting: [URL] = Inbox.files()) -> Bool {
         guard !waiting.isEmpty else { return false }
+        if NativeShell.enabled {
+            // Imported natively; each file leaves the inbox once its notebook is saved.
+            routedAt = .now
+            Task {
+                let made = await importer.drainInbox()
+                if made.count == 1 { openNotebook = NotebookRoute(id: made[0]) }
+            }
+            return true
+        }
         // The library imports them: show it, wherever the web view was (Settings, Cards); already
         // there, it stays as it is and the event below starts the import.
         routedAt = .now
@@ -419,17 +471,26 @@ struct NotebookRoute: Identifiable, Hashable {
 /// The web app (library, chat, settings) with the native notebook editor over it.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(NativeShell.key) private var nativeShell = true
 
     var body: some View {
         @Bindable var model = model
-        WebScreen(database: model.database, covered: model.openNotebook != nil, route: model.webRoute,
-                  onCardsNewPerDay: { [model] n in model.cardsNewPerDay(n) },
-                  onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
-            model.openNotebook = NotebookRoute(id: id)
+        Group {
+            if nativeShell {
+                // Native screens (plan 5.2): no web view is mounted at launch.
+                Group { if model.isPhone { PhoneShell() } else { PadShell() } }
+                    .id(ObjectIdentifier(model.database))
+                    .sheet(item: $model.webRoute) { route in
+                        NavigationStack {
+                            WebFallbackView(path: route.path)
+                                .navigationBarTitleDisplayMode(.inline)
+                                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.webRoute = nil } } }
+                        }
+                    }
+            } else {
+                webRoot
+            }
         }
-            // A store reopened by Retry gets a web view (and store bridge) of its own.
-            .id(ObjectIdentifier(model.database))
-            .ignoresSafeArea()
             .safeAreaInset(edge: .top) {
                 if let message = model.storageError { StorageErrorBanner(message: message) { model.retryOpenDatabase() } }
             }
@@ -446,6 +507,19 @@ struct RootView: View {
             .onOpenURL { url in
                 if let id = RecentNotebook.id(from: url) { model.open(notebook: id) }
             }
+    }
+
+    /// The previous web screens, kept behind the Settings switch (plan 13.5).
+    @ViewBuilder private var webRoot: some View {
+        @Bindable var model = model
+        WebScreen(database: model.database, covered: model.openNotebook != nil, route: model.webRoute,
+                  onCardsNewPerDay: { [model] n in model.cardsNewPerDay(n) },
+                  onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
+            model.openNotebook = NotebookRoute(id: id)
+        }
+            // A store reopened by Retry gets a web view (and store bridge) of its own.
+            .id(ObjectIdentifier(model.database))
+            .ignoresSafeArea()
     }
 }
 

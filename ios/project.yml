@@ -169,6 +169,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/padSync.app/padSync
         BUNDLE_LOADER: $(TEST_HOST)
+  # Drives the real app's native screens (plan 5.0): launches with -uiTesting (an in-memory store,
+  # no sync) on an iPad and an iPhone simulator.
+  PadSyncUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PadSyncUITests
+    dependencies:
+      - target: PadSync
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PadSync
 schemes:
   PadSync:
     build:
@@ -180,3 +194,4 @@ schemes:
       config: Debug
       targets:
         - PadSyncTests
+        - PadSyncUITests

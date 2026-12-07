@@ -67,7 +67,9 @@ struct SyncSocketTests {
         let (socket, room) = try await live()
         let reply = Task { try await socket.request(["since": 0, "changes": [], "events": []]) }
         try await waitUntil { room.lastSync != nil }
-        room.reply(["t": "sync", "id": room.lastSync!["id"] as! String, "status": 400, "error": "bad"])
+        // As the room writes it (worker/src/room.ts): status straight after id. A dictionary
+        // serialised here would put the keys in any order, which the reply's fast path doesn't read.
+        room.onText(#"{"t":"sync","id":"\#(room.lastSync!["id"] as! String)","status":400,"error":"bad"}"#)
         await #expect(throws: SyncSocket.Refused.self) { _ = try await reply.value }
     }
 

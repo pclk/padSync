@@ -1,0 +1,233 @@
+import Foundation
+import GRDB
+import Observation
+
+/// The library as the native screens show it: folders, notebooks, books and what's been deleted,
+/// kept up to date from the store (local edits and sync alike), and the library's edits, each
+/// written the way src/lib/store.ts writes it so the web app and the Mac see the same rows.
+@MainActor @Observable
+final class LibraryModel {
+    struct Snapshot: Sendable, Equatable {
+        var folders: [LibraryFolder] = []
+        var notebooks: [LibraryNotebook] = []
+        /// When each notebook was last edited (ms): its newest row's stamp, presence and card reviews aside.
+        var edited: [String: Int64] = [:]
+        /// Live pages per notebook.
+        var pages: [String: Int] = [:]
+        /// Deleted notebooks and folders still within the 30 days Recently deleted keeps them.
+        var deleted: [Deleted] = []
+        var loaded = false
+    }
+
+    struct Deleted: Sendable, Equatable, Identifiable {
+        var id: String
+        var isFolder: Bool
+        var name: String
+        var deletedAt: Int64
+        var folderId: String?
+    }
+
+    private(set) var snapshot = Snapshot()
+    @ObservationIgnored private let database: AppDatabase
+    @ObservationIgnored private let sync: SyncEngine
+    @ObservationIgnored private var observation: Task<Void, Never>?
+
+    /// Recently deleted keeps an item this long (plan 6.7), as page history does.
+    nonisolated static let deletedRetention: Int64 = 30 * 86_400_000
+
+    init(database: AppDatabase, sync: SyncEngine) {
+        self.database = database
+        self.sync = sync
+        observation = Task { [weak self, database] in
+            let values = ValueObservation.tracking { db in try Self.read(db) }.removeDuplicates().values(in: database.writer)
+            do {
+                for try await value in values { self?.snapshot = value }
+            } catch {}
+        }
+    }
+
+    deinit { observation?.cancel() }
+
+    var folderMap: [String: LibraryFolder] { Dictionary(uniqueKeysWithValues: snapshot.folders.map { ($0.id, $0) }) }
+
+    nonisolated static func read(_ db: Database) throws -> Snapshot {
+        var s = Snapshot(loaded: true)
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        for row in try Row.fetchAll(db, sql: "SELECT id, data, deleted, hlc FROM entity WHERE kind = 'folder'") {
+            let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
+            let folder = LibraryFolder(id: row["id"], data: data)
+            if row["deleted"] as Bool {
+                let at = HLC.decode(row["hlc"] as String)?.0 ?? 0
+                if now - at < deletedRetention { s.deleted.append(Deleted(id: folder.id, isFolder: true, name: folder.name, deletedAt: at, folderId: folder.folderId)) }
+            } else {
+                s.folders.append(folder)
+            }
+        }
+        for row in try Row.fetchAll(db, sql: """
+            SELECT n.id, n.data, n.deleted, n.hlc,
+                   (SELECT max(e.hlc) FROM entity e WHERE e.notebookId = n.id AND e.kind NOT IN ('presence', 'cardstate')) AS newest,
+                   (SELECT count(*) FROM entity s WHERE s.notebookId = n.id AND s.kind = 'section' AND s.deleted = 0) AS pages
+            FROM entity n WHERE n.kind = 'notebook'
+            """) {
+            let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
+            let notebook = LibraryNotebook(id: row["id"], data: data)
+            if row["deleted"] as Bool {
+                let at = HLC.decode(row["hlc"] as String)?.0 ?? 0
+                if now - at < deletedRetention { s.deleted.append(Deleted(id: notebook.id, isFolder: false, name: notebook.title, deletedAt: at, folderId: notebook.folderId)) }
+                continue
+            }
+            s.notebooks.append(notebook)
+            if let newest = row["newest"] as String?, let wall = HLC.decode(newest)?.0 { s.edited[notebook.id] = wall }
+            s.pages[notebook.id] = row["pages"]
+        }
+        s.deleted.sort { $0.deletedAt > $1.deletedAt }
+        return s
+    }
+
+    // MARK: Reading
+
+    /// Notebooks (not books on the shelf) directly in a folder ("" = the top level).
+    func notebooks(in folder: String, query: String = "", sort: LibrarySort = .recent, alsoMatching: Set<String> = []) -> [LibraryNotebook] {
+        let folders = folderMap
+        let here = snapshot.notebooks.filter { !$0.onShelf && (query.isEmpty ? Library.folderOf($0.folderId, folders: folders) == folder : true) }
+        return Library.select(here, query: query, sort: sort, edited: snapshot.edited, alsoMatching: alsoMatching)
+    }
+
+    func folders(in parent: String) -> [LibraryFolder] {
+        let folders = folderMap
+        return Library.sortFolders(snapshot.folders.filter { Library.folderOf($0.folderId, folders: folders) == parent })
+    }
+
+    var books: [LibraryNotebook] { Library.select(snapshot.notebooks.filter(\.onShelf), query: "", sort: .recent, edited: snapshot.edited) }
+
+    /// The notebooks edited or opened last, for Continue.
+    func recent(limit: Int = 4) -> [LibraryNotebook] {
+        Array(Library.select(snapshot.notebooks.filter { !$0.onShelf }, query: "", sort: .recent, edited: snapshot.edited).prefix(limit))
+    }
+
+    func notebook(_ id: String) -> LibraryNotebook? { snapshot.notebooks.first { $0.id == id } }
+
+    // MARK: Writing
+
+    private func write(_ entities: [Entity], event: (notebookId: String, type: String, data: [String: JSONValue])? = nil) throws {
+        try database.save(entities)
+        if let event {
+            try? database.log(PadEvent(id: newId(), notebookId: event.notebookId, sectionId: nil, type: event.type,
+                                       t: Int64(Date.now.timeIntervalSince1970 * 1000), device: database.device, data: .object(event.data), synced: false))
+        }
+        sync.requestSync(reason: "library edit")
+    }
+
+    private func row(_ id: String) throws -> Entity? { try database.writer.read { try Entity.filter(key: id).fetchOne($0) } }
+
+    /// `createNotebook`: the notebook and its first page together; returns its id.
+    @discardableResult
+    func createNotebook(title: String, folder: String?, paper: JSONValue?) throws -> String {
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let id = newId()
+        var data: [String: JSONValue] = ["title": .string(title.isEmpty ? "Untitled notebook" : title), "createdAt": .int(now)]
+        if let folder, !folder.isEmpty { data["folderId"] = .string(folder) }
+        if let paper { data["paper"] = paper }
+        let notebook = Entity(id: id, kind: .notebook, notebookId: id, parentId: "", data: .object(data), hlc: "", deleted: false, dirty: true)
+        var page = Sections.newSection(notebookId: id, after: nil, sorted: [], paper: paper)
+        page.data["order"] = .int(1)
+        try write([notebook, page], event: (id, "notebook_create", ["sections": .int(1)]))
+        return id
+    }
+
+    @discardableResult
+    func createFolder(name: String, parent: String?) throws -> String {
+        let id = newId()
+        var data: [String: JSONValue] = ["name": .string(name.isEmpty ? "Untitled folder" : name), "createdAt": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]
+        if let parent, !parent.isEmpty { data["folderId"] = .string(parent) }
+        try write([Entity(id: id, kind: .folder, notebookId: id, parentId: "", data: .object(data), hlc: "", deleted: false, dirty: true)])
+        return id
+    }
+
+    func rename(_ id: String, to name: String) throws {
+        guard var e = try row(id), !name.isEmpty else { return }
+        e.data[e.kind == .folder ? "name" : "title"] = .string(name)
+        try write([e])
+    }
+
+    /// Moves notebooks and folders into `folder` ("" = the top level); a folder never into itself.
+    func move(_ ids: [String], to folder: String) throws {
+        let folders = folderMap
+        var rows: [Entity] = []
+        for id in ids {
+            guard var e = try row(id) else { continue }
+            if e.kind == .folder, !folder.isEmpty, Library.isWithin(folder, id, folders: folders) { continue }
+            e.data["folderId"] = folder.isEmpty ? nil : .string(folder)
+            if folder.isEmpty, case .object(var o) = e.data { o.removeValue(forKey: "folderId"); e.data = .object(o) }
+            rows.append(e)
+        }
+        try write(rows)
+    }
+
+    /// Moves a notebook on or off the Books shelf (`reading.shelf`).
+    func setOnShelf(_ id: String, _ on: Bool) throws {
+        guard var e = try row(id), var reading = e.data["reading"], reading.object != nil else { return }
+        reading["shelf"] = .bool(on)
+        e.data["reading"] = reading
+        try write([e])
+    }
+
+    /// Marks a book finished, or reading again (clears it and the spoiler line, `reached`).
+    func setFinished(_ id: String, _ finished: Bool) throws {
+        guard var e = try row(id), var reading = e.data["reading"], reading.object != nil else { return }
+        if finished { reading["finishedAt"] = .int(Int64(Date.now.timeIntervalSince1970 * 1000)) } else {
+            reading["finishedAt"] = nil
+            reading["reached"] = .int(0)
+        }
+        e.data["reading"] = reading
+        try write([e])
+    }
+
+    /// What a delete changed, to undo it exactly.
+    struct Deletion: Sendable {
+        var deletedIds: [String]
+        var moved: [(id: String, from: String)]
+    }
+
+    /// Soft-deletes notebooks and folders; what was inside a deleted folder moves up to the nearest
+    /// one that survives (`deleteFolders` in store.ts), so nothing is lost.
+    @discardableResult
+    func delete(_ ids: [String]) throws -> Deletion {
+        let rows = try ids.compactMap { try row($0) }
+        let gone = Set(rows.filter { $0.kind == .folder }.map(\.id))
+        var moves: [Entity] = []
+        var moved: [(id: String, from: String)] = []
+        if !gone.isEmpty {
+            let folders = folderMap
+            let items: [(id: String, folderId: String?)] = snapshot.folders.map { ($0.id, $0.folderId) } + snapshot.notebooks.map { ($0.id, $0.folderId) }
+            for m in Library.moveOutOf(deleting: gone, keep: Set(ids), items: items, folders: folders) {
+                guard var e = try row(m.id) else { continue }
+                if m.to.isEmpty, case .object(var o) = e.data { o.removeValue(forKey: "folderId"); e.data = .object(o) } else { e.data["folderId"] = .string(m.to) }
+                moves.append(e)
+                moved.append((m.id, m.from))
+            }
+        }
+        let deleted = rows.map { var e = $0; e.deleted = true; return e }
+        try write(moves + deleted, event: rows.first.map { ($0.kind == .notebook ? $0.id : "", "library_delete", ["count": .int(Int64(rows.count))]) })
+        return Deletion(deletedIds: rows.map(\.id), moved: moved)
+    }
+
+    /// Undoes a delete: the items come back and what moved out of a folder goes back in.
+    func undo(_ d: Deletion) throws {
+        var rows = try d.deletedIds.compactMap { try row($0) }.map { var e = $0; e.deleted = false; return e }
+        for m in d.moved {
+            guard var e = try row(m.id) else { continue }
+            e.data["folderId"] = .string(m.from)
+            rows.append(e)
+        }
+        try write(rows)
+    }
+
+    /// Recently deleted: brings one item back where it was (its folder, if that still exists).
+    func restore(_ id: String) throws {
+        guard var e = try row(id), e.deleted else { return }
+        e.deleted = false
+        if let f = e.data["folderId"]?.string, folderMap[f] == nil, case .object(var o) = e.data { o.removeValue(forKey: "folderId"); e.data = .object(o) }
+        try write([e])
+    }
+}
