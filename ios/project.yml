@@ -10,6 +10,10 @@ packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift
     exactVersion: 7.12.0
+  # Maths for card faces and replies (plan D3), pinned to a commit.
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    revision: fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7
   # Pure logic ported from src/lib, checked against golden fixtures (Packages/PadModel).
   PadModel:
     path: Packages/PadModel
@@ -32,6 +36,7 @@ targets:
     dependencies:
       - package: GRDB
       - package: PadModel
+      - package: SwiftMath
       - target: PadSyncWidget
       - target: PadSyncShare
     entitlements:

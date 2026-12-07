@@ -1,0 +1,543 @@
+import SwiftUI
+
+// Cards on the iPhone (plan Phase 9, device roles: the phone reviews and approves). One card at a
+// time, all by gesture: tap for the answer, swipe left for Again or right for Good; in Approve,
+// swipe right to approve, left to exclude, hold to ask for a change. Every answer is saved on the
+// phone at once (offline too) and synced; Undo takes the last one back.
+
+/// What this sitting has done; kept so coming back within half an hour carries on the same session.
+struct ReviewSession: Codable, Equatable {
+    var start: Int64
+    var last: Int64
+    var ratings: [Int]
+    var summary = false
+    var extended = false
+
+    static let key = "padsync.cards.session"
+    static let resumeMs: Int64 = 30 * 60_000
+
+    static func fresh() -> ReviewSession { let t = CardsModel.clock(); return ReviewSession(start: t, last: t, ratings: []) }
+
+    static func load() -> ReviewSession {
+        if let data = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode(ReviewSession.self, from: data),
+           CardsModel.clock() - s.last < resumeMs { return s }
+        return fresh()
+    }
+
+    func save() { if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) } }
+
+    func reached(_ goal: SessionGoal) -> Bool {
+        guard !extended else { return false }
+        switch goal {
+        case .open: return false
+        case .ten: return ratings.count >= 10
+        case .twenty: return ratings.count >= 20
+        case .fiveMinutes: return last - start >= 5 * 60_000
+        }
+    }
+}
+
+enum SessionGoal: String, CaseIterable, Identifiable {
+    case open = "none", ten = "10", twenty = "20", fiveMinutes = "5m"
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .open: "Open"
+        case .ten: "10 cards"
+        case .twenty: "20 cards"
+        case .fiveMinutes: "5 min"
+        }
+    }
+}
+
+enum PhoneCardsTab: String { case review, approve }
+
+struct PhoneCardsScreen: View {
+    @Environment(AppModel.self) private var model
+    @State private var tab = PhoneCardsTab.review
+    @AppStorage("padsync.cards.sessionGoal") private var goal = SessionGoal.open
+    @State private var menu = false
+    @State private var undo: (label: String, run: () -> Void)?
+
+    var body: some View {
+        let cards = model.cards
+        Group {
+            switch tab {
+            case .review: PhoneReview(cards: cards, goal: goal, undo: $undo) { tab = .approve }
+            case .approve: PhoneApprove(cards: cards, undo: $undo) { tab = .review }
+            }
+        }
+        .navigationTitle(tab == .review ? "Review" : "Approve")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Button { menu = true } label: {
+                    VStack(spacing: 0) {
+                        Text(tab == .review ? "Review" : "Approve").font(.headline)
+                        Text(deckTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("cards.menu")
+            }
+            if let undo {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Undo", systemImage: "arrow.uturn.backward") { undo.run() }.accessibilityLabel("Undo \(undo.label)")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Cards menu", systemImage: "ellipsis.circle") { menu = true }
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            if model.sync.status == .offline {
+                Text("Offline. Answers are saved on this phone and sync when you’re back online.")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 12).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 10)).padding(.horizontal)
+            }
+        }
+        .sheet(isPresented: $menu) {
+            CardsMenu(cards: cards, tab: $tab, goal: $goal, library: model.library).presentationDetents([.medium, .large])
+        }
+        .onAppear { cards.tick() }
+    }
+
+    private var deckTitle: String {
+        model.cards.deck.isEmpty ? "All notebooks" : model.library.notebook(model.cards.deck)?.title ?? "Notebook"
+    }
+}
+
+/// The deck, the view, the session length and the review settings.
+struct CardsMenu: View {
+    @Bindable var cards: CardsModel
+    @Binding var tab: PhoneCardsTab
+    @Binding var goal: SessionGoal
+    let library: LibraryModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Deck", selection: $cards.deck) {
+                    Text("All notebooks").tag("")
+                    ForEach(cards.deckIds, id: \.self) { id in
+                        Text(library.notebook(id)?.title ?? "Notebook").tag(id)
+                    }
+                }
+                Picker("View", selection: $tab) {
+                    Text("Review").tag(PhoneCardsTab.review)
+                    let n = cards.waiting.count
+                    Text(n > 0 ? "Approve \(n)" : "Approve").tag(PhoneCardsTab.approve)
+                }
+                .pickerStyle(.segmented)
+                Section {
+                    Picker("Session", selection: $goal) {
+                        ForEach(SessionGoal.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                } header: { Text("Session") } footer: {
+                    Text("Stop with a summary after this many. You can always stop sooner: the next card waits.")
+                }
+                Section("Scheduling") {
+                    Stepper("New cards a day: \(cards.newPerDay)", value: $cards.newPerDay, in: 0...500, step: 5)
+                    VStack(alignment: .leading) {
+                        Text("Target recall: \(Int((cards.retention * 100).rounded()))%")
+                        Slider(value: $cards.retention, in: 0.7...0.99, step: 0.01)
+                    }
+                }
+            }
+            .navigationTitle("Cards")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: Review
+
+struct PhoneReview: View {
+    let cards: CardsModel
+    let goal: SessionGoal
+    @Binding var undo: (label: String, run: () -> Void)?
+    var onApprove: () -> Void
+    @State private var session = ReviewSession.load()
+    @State private var last: CardsModel.Answered?
+    @State private var error = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let (queue, counts) = cards.queue
+        let item = queue.first
+        let done = session.ratings.count
+        VStack(spacing: 0) {
+            ProgressRow(done: done, left: queue.count)
+            if !cards.snapshot.loaded {
+                Spacer()
+            } else if cards.deckCards.isEmpty {
+                EmptyMessage(title: "No cards yet", text: "Make cards from a notebook’s Study strip or the chat on the Mac. They show up here to review.")
+            } else if session.summary || item == nil {
+                let note: String = if item != nil { "\(queue.count) still due." } else {
+                    (cards.nextDue.map { "The next card is due in \(Cards.formatInterval($0 - cards.now))." } ?? "Nothing is scheduled.")
+                        + (counts.unseen > counts.fresh ? " \(counts.unseen - counts.fresh) new waiting for tomorrow’s allowance." : "")
+                }
+                SessionSummary(title: item != nil ? "Session done" : "All caught up", session: session, now: cards.now, note: note) {
+                    if item != nil {
+                        Button("Keep going") { session.summary = false; session.extended = true }.buttonStyle(.borderedProminent)
+                    } else if !cards.waiting.isEmpty {
+                        Button("Approve \(cards.waiting.count) waiting", action: onApprove).buttonStyle(.borderedProminent)
+                    }
+                    if done > 0 {
+                        Button("Done") { session = .fresh() }.buttonStyle(.bordered)
+                    }
+                }
+            } else if let item {
+                AskingCard(item: item, cards: cards) { grade, took in grade_(item, grade, took) }
+                    .id(item.stateId)
+                    .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .identity))
+            }
+            if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .animation(.snappy(duration: 0.25), value: item?.stateId)
+        .onChange(of: session) { _, s in s.save() }
+        .onChange(of: last) { _, a in undo = a.map { a in ("answer", { takeBack(a) }) } }
+        .onDisappear { undo = nil }
+    }
+
+    private func grade_(_ item: QueueItem, _ grade: Grade, _ took: Int64) {
+        do {
+            last = try cards.answer(item, grade, tookMs: took)
+            error = ""
+            session.last = CardsModel.clock()
+            session.ratings.append(grade.rawValue)
+            session.summary = session.reached(goal)
+        } catch {
+            self.error = "Couldn’t save the answer: \(error.localizedDescription)"
+        }
+    }
+
+    private func takeBack(_ a: CardsModel.Answered) {
+        do {
+            try cards.undo(a)
+            if !session.ratings.isEmpty { session.ratings.removeLast() }
+            session.summary = false
+            last = nil
+        } catch {
+            self.error = "Couldn’t undo: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// One card, all by gesture: tap for the answer, then swipe left for Again or right for Good.
+struct AskingCard: View {
+    let item: QueueItem
+    let cards: CardsModel
+    var grade: (Grade, Int64) -> Void
+    @State private var revealed = false
+    @State private var shownAt = CardsModel.clock()
+    @State private var preview: [Grade: Int64] = [:]
+
+    var body: some View {
+        let hint = { (g: Grade) in preview[g].map(Cards.formatInterval) ?? "" }
+        SwipeCard(
+            left: revealed ? .init(label: "\(Grade.again.label) \(hint(.again))", tone: Grade.again.tone) : nil,
+            right: revealed ? .init(label: "\(Grade.good.label) \(hint(.good))", tone: Grade.good.tone) : nil,
+            tap: revealed ? nil : { withAnimation(.snappy(duration: 0.2)) { revealed = true } },
+            choose: { side in grade(side == .left ? .again : .good, CardsModel.clock() - shownAt) }
+        ) {
+            ScrollView {
+                CardFaceView(data: item.card.data, n: item.n, revealed: revealed).padding(.vertical, 4)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        } footer: {
+            if revealed {
+                HStack {
+                    Text("← Again \(hint(.again))").foregroundStyle(Grade.again.tone)
+                    Spacer()
+                    Text("Good \(hint(.good)) →").foregroundStyle(Grade.good.tone)
+                }
+                .font(.subheadline.weight(.semibold))
+            } else {
+                Text("Tap the card to show the answer").font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            }
+        }
+        .accessibilityIdentifier("phone-card")
+        .accessibilityActions {
+            if revealed {
+                Button("Again, \(hint(.again))") { grade(.again, CardsModel.clock() - shownAt) }
+                Button("Hard, \(hint(.hard))") { grade(.hard, CardsModel.clock() - shownAt) }
+                Button("Good, \(hint(.good))") { grade(.good, CardsModel.clock() - shownAt) }
+                Button("Easy, \(hint(.easy))") { grade(.easy, CardsModel.clock() - shownAt) }
+            } else {
+                Button("Show answer") { revealed = true }
+            }
+        }
+        .task(id: item.state) { preview = cards.preview(item) }
+    }
+}
+
+struct ProgressRow: View {
+    let done: Int
+    let left: Int
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView(value: done + left == 0 ? 0 : Double(done) / Double(done + left)).tint(Color.brand)
+            Text("\(left) left").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Progress: \(done) done, \(left) left")
+    }
+}
+
+struct SessionSummary<Actions: View>: View {
+    let title: String
+    let session: ReviewSession
+    let now: Int64
+    let note: String
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        let n = session.ratings.count
+        let mins = max(1, Int((Double((n > 0 ? session.last : now) - session.start) / 60_000).rounded()))
+        VStack(spacing: 16) {
+            Image(systemName: "rectangle.on.rectangle.angled").font(.largeTitle).foregroundStyle(.tertiary)
+            Text(title).font(.title2.weight(.semibold))
+            if n > 0 {
+                Text("\(n) card\(n == 1 ? "" : "s") in \(mins) min").foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    ForEach(Grade.allCases, id: \.self) { g in
+                        let k = session.ratings.filter { $0 == g.rawValue }.count
+                        if k > 0 {
+                            Text("\(g.label) \(k)").font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 3).background(g.tone, in: .capsule)
+                        }
+                    }
+                }
+            }
+            Text(note).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            HStack { actions }.controlSize(.large)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 24))
+        .shadow(color: .black.opacity(0.06), radius: 12, y: 4)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+struct EmptyMessage: View {
+    let title: String
+    let text: String
+    var body: some View {
+        ContentUnavailableView(title, systemImage: "rectangle.on.rectangle.angled", description: Text(text))
+    }
+}
+
+// MARK: Approve
+
+struct PhoneApprove: View {
+    let cards: CardsModel
+    @Binding var undo: (label: String, run: () -> Void)?
+    var onReview: () -> Void
+    @State private var asking: Entity?
+    @State private var error = ""
+
+    private static let quick = (f: "I don't understand this card: explain it better or split it.",
+                                s: "Something is broken in this card (formatting, maths or the source).")
+
+    var body: some View {
+        let list = cards.waiting
+        let requests = cards.requests.count
+        VStack(spacing: 0) {
+            HStack {
+                Text("\(list.count) waiting" + (requests > 0 ? " · \(requests) change request\(requests == 1 ? "" : "s")" : ""))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.vertical, 8)
+            if requests > 0 {
+                Text("Your Mac sends change requests to the AI; the revised cards come back here to re-check.")
+                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 6)
+            }
+            if let card = list.first {
+                SwipeCard(
+                    left: .init(label: "Exclude", tone: Grade.again.tone),
+                    right: .init(label: "Approve", tone: Grade.good.tone),
+                    hold: { asking = card },
+                    choose: { side in
+                        decide(card, side == .left ? ["status": .string("excluded"), "feedback": nil]
+                                                   : ["status": .string("approved"), "feedback": nil, "revisionOf": nil], label: side == .left ? "exclude" : "approve")
+                    }
+                ) {
+                    ScrollView { CandidateBody(data: card.data).padding(.vertical, 4) }.scrollBounceBehavior(.basedOnSize)
+                } footer: {
+                    HStack {
+                        Text("← Exclude").foregroundStyle(Grade.again.tone)
+                        Spacer()
+                        Text("Hold to change").font(.subheadline).foregroundStyle(.secondary)
+                        Spacer()
+                        Text("Approve →").foregroundStyle(Grade.good.tone)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+                .id(card.id + card.hlc)
+                .accessibilityIdentifier("phone-card")
+                .accessibilityActions {
+                    Button("Exclude") { decide(card, ["status": .string("excluded"), "feedback": nil], label: "exclude") }
+                    Button("Change…") { asking = card }
+                    Button("Approve") { decide(card, ["status": .string("approved"), "feedback": nil, "revisionOf": nil], label: "approve") }
+                }
+                .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .identity))
+            } else {
+                ContentUnavailableView {
+                    Label("Nothing waiting", systemImage: "checkmark.circle")
+                } description: {
+                    Text("New cards from your notebooks wait here for a first look before they’re scheduled.")
+                } actions: {
+                    Button("Review due cards", action: onReview)
+                }
+            }
+            if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .animation(.snappy(duration: 0.25), value: list.first?.id)
+        .sheet(item: $asking) { card in
+            ChangeRequestSheet(quick: [Self.quick.f, Self.quick.s]) { text in
+                asking = nil
+                decide(card, ["status": .string("pending"), "feedback": .string(text)], label: "request")
+            }
+            .presentationDetents([.medium])
+        }
+        .onDisappear { undo = nil }
+    }
+
+    private func decide(_ card: Entity, _ changes: [String: JSONValue?], label: String) {
+        do {
+            let before = try cards.decide(card, changes)
+            error = ""
+            undo = (label, {
+                try? cards.restore(before)
+                undo = nil
+            })
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+struct ChangeRequestSheet: View {
+    let quick: [String]
+    var send: (String) -> Void
+    @State private var text = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Button("I don’t understand this card") { send(quick[0]) }
+                    Button("Something is broken") { send(quick[1]) }
+                }
+                Section {
+                    TextField("Or say what to change", text: $text, axis: .vertical).lineLimit(3...8)
+                    Button("Request change") { send(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } footer: {
+                    Text("The AI revises it when the requests are sent; it comes back here to re-check.")
+                }
+            }
+            .navigationTitle("What should change?")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: The swipe card
+
+/// A card you throw: drag it past the threshold (or flick it) left or right to choose that side;
+/// the side's label and colour grow under it as you drag. Haptics mark the threshold and the choice.
+struct SwipeCard<Content: View, Footer: View>: View {
+    struct Side { var label: String; var tone: Color }
+    enum Direction { case left, right }
+
+    var left: Side?
+    var right: Side?
+    var tap: (() -> Void)?
+    var hold: (() -> Void)?
+    var choose: (Direction) -> Void
+    @ViewBuilder var content: Content
+    @ViewBuilder var footer: Footer
+
+    @State private var offset: CGSize = .zero
+    @State private var gone = false
+    @State private var armed = false
+
+    private let threshold: CGFloat = 110
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = offset.width < 0 ? left : right
+            let progress = min(1, abs(offset.width) / threshold)
+            VStack(spacing: 12) {
+                content.frame(maxHeight: .infinity, alignment: .top)
+                Divider()
+                footer
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(uiColor: .systemBackground), in: .rect(cornerRadius: 24))
+            .overlay {
+                if let side, offset.width != 0 {
+                    RoundedRectangle(cornerRadius: 24).stroke(side.tone.opacity(progress), lineWidth: 3)
+                    Text(side.label).font(.title3.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 6).background(side.tone, in: .capsule)
+                        .opacity(progress).scaleEffect(0.8 + 0.2 * progress)
+                }
+            }
+            .shadow(color: .black.opacity(0.08), radius: 14, y: 4)
+            .offset(x: offset.width, y: offset.height * 0.25)
+            .rotationEffect(.degrees(Double(offset.width / 22)), anchor: .bottom)
+            .contentShape(.rect(cornerRadius: 24))
+            .onTapGesture { tap?() }
+            .onLongPressGesture(minimumDuration: 0.5) { if let hold { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); hold() } }
+            .simultaneousGesture(drag(width: geo.size.width))
+            .sensoryFeedback(.selection, trigger: armed) { _, now in now }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func drag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { v in
+                guard !gone, abs(v.translation.width) > abs(v.translation.height) * 0.8 || offset != .zero else { return }
+                let allowed = v.translation.width < 0 ? left != nil : right != nil
+                offset = allowed ? v.translation : CGSize(width: v.translation.width * 0.15, height: 0)
+                armed = allowed && abs(v.translation.width) > threshold
+            }
+            .onEnded { v in
+                guard !gone else { return }
+                let projected = v.predictedEndTranslation.width
+                let dir: Direction? = (offset.width > threshold || projected > threshold * 2.4) && right != nil ? .right
+                    : (offset.width < -threshold || projected < -threshold * 2.4) && left != nil ? .left : nil
+                armed = false
+                guard let dir else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { offset = .zero }
+                    return
+                }
+                gone = true
+                UINotificationFeedbackGenerator().notificationOccurred(dir == .right ? .success : .warning)
+                withAnimation(.easeIn(duration: 0.2)) {
+                    offset = CGSize(width: (dir == .right ? 1 : -1) * (width + 200), height: offset.height + v.velocity.height * 0.05)
+                } completion: {
+                    choose(dir)
+                }
+            }
+    }
+}
+

@@ -108,3 +108,74 @@ extension ShellUITests {
         XCTAssertTrue(card(app, "Lecture 9 notes").waitForExistence(timeout: 5))
     }
 }
+
+/// Cards on the iPhone (plan Phase 9): review by tap and swipe, the session's progress, Undo, and
+/// approval by swipe.
+final class PhoneCardsUITests: XCTestCase {
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    @MainActor
+    func testReviewAndApproveBySwipe() throws {
+        try XCTSkipIf(isPad, "Review by swipe is the iPhone's")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-padsync.nativeShell", "YES"]
+        app.launch()
+        let card = app.descendants(matching: .any).matching(identifier: "phone-card").firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the first card")
+        XCTAssertTrue(app.staticTexts["Tap the card to show the answer"].exists)
+        XCTAssertTrue(app.staticTexts["3 left"].exists)
+        card.tap()
+        let good = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Good'")).firstMatch
+        XCTAssertTrue(good.waitForExistence(timeout: 3), "the answer's hints")
+        card.swipeRight(velocity: .fast)
+        XCTAssertTrue(app.staticTexts["2 left"].waitForExistence(timeout: 5), "answered Good")
+        app.buttons["Undo answer"].tap()
+        XCTAssertTrue(app.staticTexts["3 left"].waitForExistence(timeout: 5), "taken back")
+        for _ in 0..<3 {
+            card.tap()
+            card.swipeLeft(velocity: .fast)
+            _ = app.staticTexts["Tap the card to show the answer"].waitForExistence(timeout: 3)
+        }
+        // Again puts each card in its first learning step: nothing more due now.
+        XCTAssertTrue(app.staticTexts["All caught up"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Approve 2 waiting"].exists)
+        app.buttons["Approve 2 waiting"].tap()
+        XCTAssertTrue(app.staticTexts["2 waiting"].waitForExistence(timeout: 5))
+        card.swipeRight(velocity: .fast)
+        XCTAssertTrue(app.staticTexts["1 waiting"].waitForExistence(timeout: 5))
+        card.swipeLeft(velocity: .fast)
+        XCTAssertTrue(app.staticTexts["Nothing waiting"].waitForExistence(timeout: 5))
+    }
+}
+
+/// Cards on the iPad (plan 9.7): browse by where cards stand, edit with autosave, delete with undo.
+final class PadCardsUITests: XCTestCase {
+    @MainActor
+    func testBrowseAndEdit() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Browse and edit is the iPad's")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-padsync.nativeShell", "YES"]
+        app.launch()
+        // The sidebar, shown if the iPad is upright.
+        let cards = app.staticTexts["Cards"].firstMatch
+        if !cards.waitForExistence(timeout: 5) {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sidebar' OR identifier == 'ToggleSidebar'")).firstMatch.tap()
+        }
+        XCTAssertTrue(cards.waitForExistence(timeout: 5))
+        cards.tap()
+        XCTAssertTrue(app.buttons["All 5"].waitForExistence(timeout: 5), "every card in the deck")
+        XCTAssertTrue(app.buttons["New 5"].exists)
+        app.staticTexts["Euler’s identity?"].firstMatch.tap()
+        let front = app.descendants(matching: .any).matching(identifier: "card.Front").firstMatch
+        XCTAssertTrue(front.waitForExistence(timeout: 5))
+        front.tap()
+        front.typeText(" Prove it.")
+        // Saved shortly after typing stops: the list shows the new question.
+        let edited = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Prove it.'")).firstMatch
+        XCTAssertTrue(edited.waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(app.buttons["All 4"].waitForExistence(timeout: 5))
+        app.buttons["Undo"].tap()
+        XCTAssertTrue(app.buttons["All 5"].waitForExistence(timeout: 5))
+    }
+}

@@ -57,6 +57,7 @@ final class AppModel {
     /// The native library and importer (plan 6), over the current store.
     private(set) var library: LibraryModel
     private(set) var importer: Importer
+    private(set) var cards: CardsModel
     /// Why the store on disk couldn't be opened (disk full, a corrupt file): editing and sync stay
     /// off until `retryOpenDatabase()` opens it, so nothing is kept only in memory.
     private(set) var storageError: String?
@@ -89,6 +90,7 @@ final class AppModel {
         sync = engine
         library = LibraryModel(database: opened, sync: engine)
         importer = Importer(database: opened, sync: engine)
+        cards = CardsModel(database: opened, sync: engine)
         attach(sync)
         Account.shared.onChange = { [weak self] session in
             guard let self else { return }
@@ -127,6 +129,8 @@ final class AppModel {
         let args = ProcessInfo.processInfo.arguments
         // `-seedLibrary`: a few folders, notebooks and a book in an empty store, for the simulator.
         if args.contains("-seedLibrary"), isStorageDurable { DebugSeed.library(library, database: database) }
+        if args.contains("-seedCards"), isStorageDurable { DebugSeed.cards(library, database: database) }
+        if args.contains("-uiTesting") { UserDefaults.standard.removeObject(forKey: ReviewSession.key) }
         if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { openNotebook = NotebookRoute(id: args[i + 1]) }
         #endif
         updateSocket()
@@ -213,6 +217,7 @@ final class AppModel {
             sync = SyncEngine(db: opened)
             library = LibraryModel(database: opened, sync: sync)
             importer = Importer(database: opened, sync: sync)
+            cards = CardsModel(database: opened, sync: sync)
             attach(sync)
             storageError = nil
             sync.start()

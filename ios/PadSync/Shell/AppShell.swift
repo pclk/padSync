@@ -83,8 +83,7 @@ struct PadShell: View {
         case .books:
             BooksView(library: model.library).navigationTitle("Books")
         case .cards:
-            // Browse and edit cards natively is plan 9.7; until then, the web page.
-            WebFallbackView(path: "/cards").navigationTitle("Cards").navigationBarTitleDisplayMode(.inline)
+            CardsBrowser()
         case .deleted:
             RecentlyDeletedView(library: model.library)
         case .settings:
@@ -114,7 +113,7 @@ struct PhoneShell: View {
     var body: some View {
         TabView(selection: $tab) {
             Tab("Cards", systemImage: "rectangle.on.rectangle.angled", value: 0) {
-                NavigationStack { WebFallbackView(path: "/cards").navigationTitle("Cards").navigationBarTitleDisplayMode(.inline) }
+                NavigationStack { PhoneCardsScreen() }
             }
             Tab("Capture", systemImage: "camera", value: 1) {
                 NavigationStack { WebFallbackView(path: "/?capture=1").navigationTitle("Capture").navigationBarTitleDisplayMode(.inline) }
