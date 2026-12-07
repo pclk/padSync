@@ -5,6 +5,11 @@
 //   node scripts/pipeline-eval.ts CS1231S concepts --out ~/padsync-eval/cs1231s
 //   node scripts/pipeline-eval.ts CS1231S process --only 'Lecture06|Relations|tut0[56]' --out …
 //   node scripts/pipeline-eval.ts CS1231S pages --weeks 6 --out …
+//   node scripts/pipeline-eval.ts compare ~/padsync-eval/before ~/padsync-eval/after
+//
+// Each run writes metrics.json (bridge/report.ts): coverage, drop and rejection rates, reading
+// time, and every model call with its time; `compare` prints what changed and which concepts got
+// worse. Every model call is printed as it runs, with what code kept of it.
 //
 // --agent claude|codex (default claude), --model, --effort. Recordings are skipped (no
 // speech model here). Generated caches stay under --out.
@@ -17,6 +22,7 @@ import { parseArgs } from "node:util";
 import { agentCommand, agentEnv, cleanOptions, runAgent, type Agent } from "../bridge/lib.ts";
 import { extractPages, renderPdfPages, renderFigure, runPipeline, type AgentTask, type Concept, type PipelineSource, type Week } from "../bridge/pipeline.ts";
 import { COURSE_RE, defaultSourcesRoot, scanCourse } from "../bridge/sources.ts";
+import { compareMetrics, metricsOf, type EvalMetrics } from "../bridge/report.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -30,6 +36,18 @@ const { values, positionals } = parseArgs({
     effort: { type: "string" },
   },
 });
+if (positionals[0] === "compare") {
+  const [, a, b] = positionals;
+  if (!a || !b) {
+    console.error("usage: node scripts/pipeline-eval.ts compare <before dir> <after dir>");
+    process.exit(2);
+  }
+  const load = async (d: string) => JSON.parse(await readFile(join(d.replace(/^~/, homedir()), "metrics.json"), "utf8")) as EvalMetrics;
+  const { lines, worse } = compareMetrics(await load(a), await load(b));
+  console.log(lines.join("\n"));
+  console.log(worse.length ? `\nWorse in ${worse.length} place${worse.length === 1 ? "" : "s"}:\n${worse.map((w) => `  ${w}`).join("\n")}` : "\nNo concept got worse.");
+  process.exit(worse.length ? 1 : 0);
+}
 const [course, step] = positionals;
 if (!COURSE_RE.test(course ?? "") || !["concepts", "process", "pages"].includes(step ?? "")) {
   console.error("usage: node scripts/pipeline-eval.ts <course> concepts|process|pages [--only regex] [--weeks 5,6] --out <dir>");
@@ -51,10 +69,11 @@ const sources: PipelineSource[] = scan.files.map((f) => ({
 
 const started = Date.now();
 let calls = 0;
+const timings: EvalMetrics["calls"] = [];
 if (values.agent !== "codex" && values.agent !== "claude") throw new Error("Choose codex or claude.");
 const agent: Agent = values.agent;
 const o = cleanOptions(agent, { model: values.model, effort: values.effort });
-const task: AgentTask = async ({ files, prompt, outFile, label, images }) => {
+const task: AgentTask = async ({ files, prompt, outFile, label, images, phase }) => {
   const dir = await mkdtemp(join(tmpdir(), "padsync-eval-"));
   calls++;
   const t0 = Date.now();
@@ -70,6 +89,7 @@ const task: AgentTask = async ({ files, prompt, outFile, label, images }) => {
     const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
     if (text === null) throw new Error(`${label}: no ${outFile} (it said: ${r.output.slice(-300)})`);
     console.log(`  ✓ ${label} (${Math.round((Date.now() - t0) / 1000)} s)`);
+    timings.push({ label, ...(phase ? { phase } : {}), seconds: Math.round((Date.now() - t0) / 100) / 10 });
     return JSON.parse(text);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -92,6 +112,7 @@ const res = await runPipeline(
     extract: (file) => extractPages(file),
     figure: (file, page, o) => renderFigure(file, page, o),
     progress: (line) => console.log(line),
+    outcome: (label, md) => console.log(`    ${label}:\n${md.split("\n").map((l) => `      ${l}`).join("\n")}`),
   },
 );
 
@@ -109,6 +130,12 @@ for (const p of res.pages) {
   if (Object.keys(p.solutions).length) await writeFile(join(out, `${p.doc.replace(/\//g, "_")}.solutions.md`), Object.entries(p.solutions).map(([c, s]) => `## ${c}\n\n${s}`).join("\n\n"));
 }
 await writeFile(statePath, JSON.stringify(state, null, 1));
+if (res.report) {
+  const metrics: EvalMetrics = { step, at: new Date().toISOString(), metrics: metricsOf(res.report), report: res.report, calls: timings };
+  await writeFile(join(out, "metrics.json"), JSON.stringify(metrics, null, 1));
+  const m = metrics.metrics;
+  console.log(`\nmetrics: ${m.written}/${m.concepts} concepts written · coverage ${Object.entries(m.coverage).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ")} · ${Math.round(m.dropRate * 1000) / 10}% quotes dropped · ${Math.round(m.rejectRate * 1000) / 10}% claims rejected · ${m.readingMinutes.mean} min mean reading`);
+}
 await writeFile(join(out, `result-${step}.json`), JSON.stringify({ ...res, pages: res.pages.map((p) => ({ doc: p.doc, bytes: p.html.length })) }, null, 1));
 console.log(`\n${step}: ${calls} AI calls, ${Math.round((Date.now() - started) / 60_000)} min. processed ${res.processed.length}, failed ${res.failed.length}, pages ${res.pages.length}`);
 for (const f of res.failed) console.log(`  failed ${f.id}: ${f.error}`);

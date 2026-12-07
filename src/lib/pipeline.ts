@@ -40,6 +40,8 @@ export interface PipelineResult {
   calendar?: { created: number; updated: number; deleted: number } | { error: string } | { off: string };
   stats?: CourseData["stats"];
   assessments?: CourseData["assessments"];
+  /** What the run made and took out, and why (bridge/report.ts): read here for each source's line. */
+  report?: { version: 1; sources: ({ id: string; units: number; dropped: string[]; droppedCount: number; mathsPictures: number[]; ocrPages: number; skippedPages: number })[]; weeks: unknown[] };
   warnings: string[];
 }
 

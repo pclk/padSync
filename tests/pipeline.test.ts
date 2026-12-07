@@ -160,6 +160,24 @@ describe("applyResult", () => {
   });
 });
 
+describe("what the check took out of a source (plan 1.3)", () => {
+  it("keeps each processed source's units and drop reasons on its row", async () => {
+    await saveScan(course, { version: 1, course: "CS1231S", folder: "/x", found: true, files: [{ path: "a.pdf", size: 1, mtime: 1, sha256: "a", class: "readable" }], skipped: [], scannedAt: 1 });
+    const [a] = await courseSources(course);
+    const dropped = Array.from({ length: 45 }, (_, i) => `Def ${i}: quote not found in the file`);
+    const r = result({
+      processed: [{ id: a.id, fingerprint: "a", units: 3, dropped: 45, events: 0 }],
+      pages: [page(["C5.1"], [unit("C5.1", "Q.", a.id)])],
+      report: { version: 1, weeks: [], sources: [{ id: a.id, units: 3, dropped: dropped.slice(0, 40), droppedCount: 45, mathsPictures: [4, 9], ocrPages: 0, skippedPages: 0 }] },
+    });
+    await applyResult(course, "job2", r);
+    const [row] = await courseSources(course);
+    expect(row.data.processed).toMatchObject({ fingerprint: "a", units: 3, droppedCount: 45, mathsPictures: [4, 9] });
+    expect(row.data.processed!.dropped).toHaveLength(40);
+    expect(row.data.processed).not.toHaveProperty("ocrPages");
+  });
+});
+
 describe("links between concepts", () => {
   it("suggests what the dialogues keep connecting, not tree neighbours or dismissed ones, and adds approved links", async () => {
     const rows = [

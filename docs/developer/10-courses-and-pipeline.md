@@ -229,6 +229,29 @@ What the pages contain:
 Without writing (turned off, or it failed), a concept shows its sources as they are: figures, every
 passage, then its problems.
 
+### What each section says about itself
+
+Each run builds a **generation report** (`bridge/report.ts`) that the pages, the Sources page and the
+evaluation all read, so they never disagree. For each concept it records what the writing was given,
+what code and the check took out (sentences citing nothing, claims rejected with the check's
+reason), and the concept's **coverage**: whether its own sources have a definition, an intuition (a
+figure or lecture clip counts), a worked example and a problem to practise. The reasons are cached
+with the writing, so a week rendered again from the cache reports the same thing, byte for byte.
+
+On the Reference, each concept's section ends with:
+
+- **Not in your sources: …** (only when something is missing), naming what is missing and where to
+  look: one of its own sources folded under *More from your sources*, else the nearest concept that
+  has one (one its sources also need, a linked concept, its parent, then what the week builds on),
+  else the Recite dialogue. Code writes this line; the model never fills a gap.
+- **How this section was made** (folded): how many sources the writing was given and how many more
+  were folded away or merged as near-copies, how many claims the check rejected and sentences were
+  left out for citing nothing, and the reading time. What was taken out is **counted, never quoted**:
+  page text reaches the AI's context and search, and a rejected claim is one the sources don't
+  support. The words and the check's reasons are on the run's steps (see *Watching a run*).
+
+The Overview's *at a glance* section has the same fold for the week's summary.
+
 ## Step 4: back in padSync
 
 The device that asked applies the result:
@@ -241,6 +264,9 @@ The device that asked applies the result:
   it has none), and brings it back if it returns. Your own pages stay below the page they followed.
 - **Sources** the Mac processed are marked processed (unless a later scan found newer content);
   failures are marked failed with the reason, and **Process** retries them.
+- Each processed source keeps what the check against the file took out (`ProcessedInfo` on its row):
+  its units, the quotes dropped and why, maths pages shown as pictures, pages read by OCR and
+  textbook pages skipped. The Sources page shows it beside the file's name, opening to the reasons.
 - A summary line says what happened: `3 processed, 1 failed · Week 5 Reference: 2 new, 4 updated ·
   calendar: 3 added`. One result is limited to 2 MB; weeks that didn't fit get **Render weeks …**,
   and a week too big on its own leaves out pictures and says so.
@@ -390,7 +416,19 @@ node scripts/pipeline-eval.ts MA1521 process --only 'Week 05|lec_week05' --out ~
 node scripts/pipeline-eval.ts MA1521 pages --weeks 5 --out ~/padsync-eval/ma1521
 ```
 
-Render the same weeks before and after a change and compare them side by side.
+Render the same weeks before and after a change and compare them side by side. Each run also
+writes `metrics.json` (`bridge/report.ts`): the share of concepts with each part of their coverage,
+the share of quotes dropped and of claims rejected, sentences left out for citing nothing, reading
+time against the 5–8 minute target, and every model call with its time. Every model call prints as
+it runs, with what code kept of it.
+
+```bash
+node scripts/pipeline-eval.ts compare ~/padsync-eval/before ~/padsync-eval/after
+```
+
+`compare` prints each metric's change (`+` better, `−` worse) and the concepts that got worse: a part
+of their coverage lost, no longer written, more claims rejected, or reading time leaving the target.
+It exits 1 when anything got worse.
 
 ## Not done yet
 

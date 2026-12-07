@@ -129,7 +129,11 @@ less than 80% of concepts, the next step is to change the `concepts` recipe. Onl
 
 ### Phase 0 checklist
 
-- [ ] 0.1 Metrics and compare
+- [x] 0.1 Metrics and compare. `bridge/report.ts` (`GenerationReport`, `metricsOf`, `compareMetrics`);
+  `scripts/pipeline-eval.ts` writes `metrics.json`, prints every call and its outcome, and has
+  `compare`. Tests: `tests/bridge-report.test.ts` (coverage, leads, reading time, metrics, compare
+  naming a planted regression), `tests/bridge-pipeline.test.ts` (the report of a run). Pending: a
+  real baseline (e.g. MA1521 week 5) for the owner.
 - [ ] 0.2 Judge, calibrated (pending: the hand-scored sample)
 - [ ] 0.3 Tree evaluation (pending: the reference trees)
 
@@ -227,9 +231,17 @@ and opening it lists the reasons. Store the reasons, capped, on the source row's
   the Worker's step store, deltas, refusals and pruning; the step log's throttling, batching and
   fallback; the stage grouping; outcomes for breakdown, write and check steps); `npx vitest run` ✓
   (195 files, 1,694 tests). Pending: a live run watched on the Sources page with a real bridge.
-- [ ] 1.1 Reasons kept and cached
-- [ ] 1.2 Report on the page
-- [ ] 1.3 Dropped quotes on the Sources page
+- [x] 1.1 Reasons kept and cached. Each concept's writing caches its `report` (uncited sentences,
+  rejected claims with the check's reasons); a week re-rendered from the cache reports the same and
+  renders byte for byte the same (`tests/bridge-pipeline.test.ts` "plan 1.1").
+- [x] 1.2 Report on the page. Changed from the plan: the report can't sit at the page's top (content
+  outside a `<section data-concept>` is dropped on import), so each concept's section ends with a
+  folded *How this section was made*, and the Overview's *at a glance* has the week's. Rejected and
+  uncited text is counted, not quoted: page text reaches the AI's context and search (principle 1
+  over 4); the words and reasons are on the run's steps (1.0). Test: "plan 1.2".
+- [x] 1.3 Dropped quotes on the Sources page. `ProcessedInfo` on the source row (units, dropped with
+  reasons, maths pictures, OCR and skipped pages), shown beside the file's name
+  (`SourcesView.tsx` `ProcessedNote`). Test: `tests/pipeline.test.ts` "plan 1.3".
 
 ---
 
@@ -332,7 +344,8 @@ appears on both devices (`scripts/two-device/for-you.mjs`, with a stub agent). P
 
 ### Phase 2 checklist
 
-- [ ] 2.1 Missing roles named, with where to look
+- [x] 2.1 Missing roles named, with where to look. `coverageOf`, `leadsFor` (`bridge/report.ts`);
+  `missingLine` (`bridge/pages.ts`). Tests: "plan 2.1" and `tests/bridge-report.test.ts`.
 - [ ] 2.2 *Your questions* live (web, iPad renderer, two-device check)
 - [ ] 2.3 *For you* block (pass, cache, refresh, two-device check)
 

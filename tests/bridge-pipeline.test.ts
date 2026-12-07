@@ -166,8 +166,8 @@ describe("runPipeline", () => {
   // What the AI returns for each file, keyed by a line in the file it was given.
   const answers: Record<string, unknown> = {
     "Week 5 notes": { units: [
-      { kind: "passage", concepts: ["C5.1"], title: "Definition", quote: "A relation R on A is an equivalence relation if it is reflexive, symmetric and transitive." },
-      { kind: "passage", concepts: ["C5.2", "C5.1"], title: "Theorem", quote: "The equivalence classes of R partition A." },
+      { kind: "passage", concepts: ["C5.1"], title: "Definition", role: "definition", level: "core", quote: "A relation R on A is an equivalence relation if it is reflexive, symmetric and transitive." },
+      { kind: "passage", concepts: ["C5.2", "C5.1"], title: "Theorem", role: "theorem", level: "core", quote: "The equivalence classes of R partition A." },
     ] },
     "Epp 8.3": { units: [{ kind: "passage", concepts: ["C5.1"], quote: "R is an equivalence relation if and only if R is reflexive, symmetric, and transitive." }] },
     "Tutorial 5": { units: [{ kind: "problem", concepts: ["C5.1"], title: "T5 Q1", marks: 4, quote: "Show that congruence mod 3 is an equivalence relation.", solution: "reflexive since 3 | 0." }] },
@@ -358,15 +358,43 @@ describe("runPipeline", () => {
     expect(check).toContain("Not every relation is.");
   });
 
-  it("keeps the check's reasons with the writing, so a cached week reports them too", async () => {
-    await runPipeline(request(), { root, agent, extract, progress: () => {} });
-    const { writeWeek } = await import("../bridge/compose");
-    // The second run reads the writing from the cache: the same reasons come back, no model called.
+  it("keeps the check's reasons with the writing, so a cached week reports them too (plan 1.1)", async () => {
+    const first = await runPipeline(request(), { root, agent, extract, progress: () => {} });
+    const c51 = first.report!.weeks[0].concepts.find((c) => c.concept === "C5.1")!;
+    expect(c51).toMatchObject({ written: true, cached: false, rejected: [{ text: "Every relation is an equivalence relation.", why: "Not every relation is." }] });
+    expect(c51.uncited).toEqual([expect.stringContaining("Made up and uncited")]);
+    // Rendered again from the cache: no model call, the same reasons, the same page byte for byte.
     calls = [];
-    const r = await runPipeline(request({ step: "pages", weeksToRender: [5] }), { root, agent, extract, progress: () => {} });
-    expect(calls.filter((c) => c.includes("write") || c.includes("check"))).toEqual([]);
-    expect(r.pages.length).toBe(2);
-    expect(typeof writeWeek).toBe("function");
+    const again = await runPipeline(request({ step: "pages", weeksToRender: [5], sources: sources("processed").map((x) => ({ ...x, processed: x.fingerprint })) }), { root, agent, extract, progress: () => {} });
+    expect(calls).toEqual([]);
+    const cached = again.report!.weeks[0].concepts.find((c) => c.concept === "C5.1")!;
+    expect(cached).toMatchObject({ cached: true, rejected: c51.rejected, uncited: c51.uncited });
+    expect(again.pages.find((p) => p.kind === "reference")!.html).toBe(first.pages.find((p) => p.kind === "reference")!.html);
+  });
+
+  it("says on the page how each section was made, counting what was taken out without quoting it (plan 1.2)", async () => {
+    const r = await runPipeline(request(), { root, agent, extract, progress: () => {} });
+    const ref = r.pages.find((p) => p.kind === "reference")!.html;
+    const c51 = ref.slice(ref.indexOf('data-concept="C5.1"'), ref.indexOf('data-concept="C5.2"'));
+    expect(c51).toMatch(/<details class="made" data-frame><summary>How this section was made · from \d+ sources · 1 claim rejected · 1 sentence uncited<\/summary>/);
+    expect(c51).toContain("in the run's steps on the course's Sources page");
+    expect(ref).not.toContain("Every relation is an equivalence relation");
+    expect(ref).not.toContain("Made up and uncited");
+    expect(r.pages.find((p) => p.kind === "overview")!.html).toContain("How this page was made · 2 of 2 concepts written");
+  });
+
+  it("names what a concept's sources lack, and where to look (plan 2.1)", async () => {
+    const r = await runPipeline(request(), { root, agent, extract, progress: () => {} });
+    const c52 = r.report!.weeks[0].concepts.find((c) => c.concept === "C5.2")!;
+    // Partitions: one theorem passage, no intuition, no worked example, no problem of its own.
+    expect(c52.coverage).toEqual({ definition: true, intuition: false, example: false, practice: false });
+    expect(c52.missing).toEqual(["intuition", "example", "practice"]);
+    // C5.1, which its passage also needs, has practice (Tutorial 5 Q1) and a worked example (its solution).
+    expect(c52.leads.find((l) => l.role === "practice")?.concept?.id).toBe("C5.1");
+    const ref = r.pages.find((p) => p.kind === "reference")!.html;
+    expect(ref).toMatch(/<p class="gap" data-frame data-missing="intuition example practice"><b>Not in your sources:<\/b> an intuition, a worked example, a problem to practise\./);
+    expect(ref).toContain('<span class="cid">C5.1</span> Equivalence relations has one');
+    expect(r.report!.sources.find((s) => s.id === "src-notes")).toMatchObject({ units: 2, fresh: true, droppedCount: 0 });
   });
 
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.

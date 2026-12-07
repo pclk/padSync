@@ -16,7 +16,7 @@ import {
   type TraceItem,
 } from "@/lib/sources";
 import { putEntities } from "@/lib/store";
-import type { FolderEntity, SourceClass, SourceEntity, SourceState } from "@/lib/types";
+import type { FolderEntity, ProcessedInfo, SourceClass, SourceEntity, SourceState } from "@/lib/types";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
@@ -305,8 +305,9 @@ export default function SourcesView() {
                     <span className="truncate text-sm font-semibold text-slate-900" title={file.data.path}>{file.data.name}</span>
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${STATE[file.data.state][1]}`}>{STATE[file.data.state][0]}</span>
                   </span>
-                  <span className="block truncate text-xs text-slate-500">
-                    {[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}
+                  <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
+                    <span className="truncate">{[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, file.data.processed?.units !== undefined && `${file.data.processed.units} unit${file.data.processed.units === 1 ? "" : "s"}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}</span>
+                    {file.data.processed && <ProcessedNote info={file.data.processed} />}
                   </span>
                 </span>
                 <label className="shrink-0 text-xs text-slate-500 @max-md:sr-only" title="Whose word this is when sources disagree: the lecturer's convention is used by default">
@@ -769,5 +770,40 @@ function RemoveDialog({ source, onClose }: { source: SourceEntity; onClose(): vo
         </button>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * What the check against the file took out of a processed source (docs/course-generation-plan.md 1.3): quotes the
+ * AI gave that weren't in the file as given, maths pages shown as pictures, OCR'd and skipped
+ * pages. Opens over the page; nothing here changes the source.
+ */
+export function ProcessedNote({ info }: { info: ProcessedInfo }) {
+  const notes = [
+    info.droppedCount ? `${info.droppedCount} quote${info.droppedCount === 1 ? "" : "s"} didn't match` : "",
+    info.mathsPictures?.length ? `${info.mathsPictures.length} maths page${info.mathsPictures.length === 1 ? "" : "s"} as pictures` : "",
+    info.ocrPages ? `${info.ocrPages} page${info.ocrPages === 1 ? "" : "s"} by OCR` : "",
+    info.skippedPages ? `${info.skippedPages} unrelated page${info.skippedPages === 1 ? "" : "s"} skipped` : "",
+  ].filter(Boolean);
+  if (!notes.length) return null;
+  return (
+    <details className="relative shrink-0" data-processed-note>
+      <summary className="cursor-pointer list-none rounded-md px-1 text-amber-800 hover:bg-amber-50">· {notes.join(" · ")}</summary>
+      <div className="absolute left-0 top-6 z-20 w-80 max-w-[80vw] space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600 shadow-lg">
+        {!!info.dropped?.length && (
+          <div>
+            <p className="font-medium text-slate-800">Left out by the check against the file</p>
+            <p className="mb-1 text-slate-500">Each quote the AI picked must be in the file word for word; these weren&apos;t, so they&apos;re not on any page.</p>
+            <ul className="max-h-48 list-disc space-y-0.5 overflow-y-auto pl-4">
+              {info.dropped.map((d, i) => <li key={i} className="break-words">{d}</li>)}
+              {info.droppedCount! > info.dropped.length && <li>…and {info.droppedCount! - info.dropped.length} more</li>}
+            </ul>
+          </div>
+        )}
+        {!!info.mathsPictures?.length && <p>Pages {info.mathsPictures.join(", ")}: two readings of the maths didn&apos;t agree, so the pages show as pictures rather than risk a wrong sign.</p>}
+        {!!info.ocrPages && <p>{info.ocrPages} scanned page{info.ocrPages === 1 ? " was" : "s were"} read by OCR; quotes from {info.ocrPages === 1 ? "it" : "them"} may have OCR errors.</p>}
+        {!!info.skippedPages && <p>{info.skippedPages} textbook page{info.skippedPages === 1 ? " was" : "s were"} mapped as unrelated to the course and not read.</p>}
+      </div>
+    </details>
   );
 }

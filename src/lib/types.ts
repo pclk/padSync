@@ -301,6 +301,23 @@ export interface MistakeRef {
 /** One file a course's material comes from (src/lib/sources.ts). notebookId is the course's folder. */
 export type SourceClass = "video" | "readable" | "interactive" | "problem" | "admin";
 export type SourceState = "new" | "changed" | "processed" | "failed" | "deleted";
+/**
+ * When the pipeline last read a source, and what the check against the file took out of it
+ * (bridge/report.ts SourceReport; docs/course-generation-plan.md 1.3). Older rows have only the first two.
+ */
+export interface ProcessedInfo {
+  fingerprint: string;
+  at: number;
+  units?: number;
+  /** Quotes and solutions dropped because they weren't in the file as the AI gave them, with why (the first 40). */
+  dropped?: string[];
+  droppedCount?: number;
+  /** Pages shown as pictures because the maths readings didn't agree. */
+  mathsPictures?: number[];
+  ocrPages?: number;
+  skippedPages?: number;
+}
+
 export interface SourceData {
   name: string;
   /** Where it is in the course's folder on the Mac, e.g. "Week 5/L09 notes.pdf". */
@@ -317,7 +334,7 @@ export interface SourceData {
   addedAt: number;
   seenAt: number;
   /** The fingerprint the pipeline last processed, and when. */
-  processed?: { fingerprint: string; at: number };
+  processed?: ProcessedInfo;
   error?: string;
   /** Whose word it is when sources disagree (FT-029; src/lib/evidence-check.ts sourceAuthority):
    *  set on the Sources page when the guess from its path is wrong. */

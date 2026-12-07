@@ -4,7 +4,7 @@ import { patchCourse, planPage, writePagePlan, type ApplySummary, type PageChang
 import { courseNotebooks, courseSources } from "./sources";
 import { markReopened } from "./study";
 import { logEvent, putEntities } from "./store";
-import type { CardEntity, FolderEntity, SourceEntity } from "./types";
+import type { CardEntity, FolderEntity, ProcessedInfo, SourceEntity } from "./types";
 
 // Refreshing an annotated course (FT-022): what a finished pipeline job would change, worked out
 // without writing — pages added, updated (their pads and ink stay), sent to the orphan tray or
@@ -90,7 +90,7 @@ export async function applyCourseRefresh(shown: CourseRefreshPlan, r: PipelineRe
     const row = rows.get(s.id);
     if (!row) continue;
     const fp = r.processed.find((p) => p.id === s.id)?.fingerprint;
-    marks.push(s.state === "processed" && fp ? { ...row, data: { ...row.data, state: "processed", processed: { fingerprint: fp, at: now }, error: undefined } } : { ...row, data: { ...row.data, state: "failed", error: s.error } });
+    marks.push(s.state === "processed" && fp ? { ...row, data: { ...row.data, state: "processed", processed: processedInfo(fp, now, r.report?.sources.find((x) => x.id === s.id)), error: undefined } } : { ...row, data: { ...row.data, state: "failed", error: s.error } });
   }
   await putEntities(marks);
   await recordFlags(plan.courseId, plan.evidence);
@@ -104,4 +104,16 @@ export async function applyCourseRefresh(shown: CourseRefreshPlan, r: PipelineRe
   }));
   await logEvent(plan.courseId, null, "pipeline_apply", { job: plan.jobId, step: r.step, processed: r.processed.length, failed: r.failed.length, pages: pages.length, touched: r.touched.length, affectedCards: plan.cards.length });
   return { processed: marks.filter((m) => m.data.state === "processed").length, failed: plan.sources.filter((s) => s.state === "failed").length, pages, alreadyApplied: false };
+}
+
+/** A processed source's line: when, and what the check against the file took out (plan 1.3). */
+export function processedInfo(fingerprint: string, at: number, rep?: NonNullable<PipelineResult["report"]>["sources"][number]): ProcessedInfo {
+  if (!rep) return { fingerprint, at };
+  return {
+    fingerprint, at, units: rep.units,
+    ...(rep.droppedCount ? { dropped: rep.dropped.slice(0, 40).map((d) => d.slice(0, 300)), droppedCount: rep.droppedCount } : {}),
+    ...(rep.mathsPictures.length ? { mathsPictures: rep.mathsPictures.slice(0, 200) } : {}),
+    ...(rep.ocrPages ? { ocrPages: rep.ocrPages } : {}),
+    ...(rep.skippedPages ? { skippedPages: rep.skippedPages } : {}),
+  };
 }

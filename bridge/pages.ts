@@ -9,6 +9,7 @@
 import type { PracticeItem } from "./practice.ts";
 import type { Block, Composed, Said, WeekComposed } from "./compose.ts";
 import type { SourceClass } from "./sources.ts";
+import { ROLE_LABELS, type ConceptReport, type WeekReport } from "./report.ts";
 
 /** A unit (bridge/pipeline.ts) with the source it came from. */
 export interface PageUnit {
@@ -98,6 +99,8 @@ export interface PageContext {
   byId?: Map<string, PageUnit>;
   /** Each concept's place in padSync's priority order (src/lib/priority.ts): the Overview reads in it. */
   priority?: Map<string, { rank: number; level: "high" | "medium" | "low" }>;
+  /** What the run made of this week and took out (bridge/report.ts): "How this page was made", "Not in your sources". */
+  report?: WeekReport;
 }
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -401,12 +404,68 @@ ${crumbs(c, ctx.tree)}${heading(c)}
 ${w ? writtenSection(c, w, ctx) : plainSection(c, ctx)}
 ${practiceBlock(c, ctx)}
 ${alsoNeeds(units, c.id, ctx.tree)}
+${missingLine(ctx.report?.concepts.find((r) => r.concept === c.id))}
+${madeBlock(ctx.report?.concepts.find((r) => r.concept === c.id))}
 </section>`;
   });
   if (ctx.concepts.length && ctx.review !== false) sections.push(reviewSection(ctx));
   const key = ctx.writing?.composed.size ? `<p class="key" data-frame>Shaded blocks are your sources, word for word. Plain text joining them is written by AI from the sources named after it, and was checked against them.</p>\n` : "";
   const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
   return { html: `${head(title, ctx.doc ?? "", 0.55)}${key}${sections.join("\n")}\n</body>\n</html>\n`, solutions };
+}
+
+/**
+ * What a concept's sources don't have, said rather than left to wonder about (plan 2.1), with where
+ * to look: one of its own sources the page folded away, a linked or earlier concept that has it, or
+ * the Recite dialogue. Nothing here is written by the model.
+ */
+export function missingLine(r: ConceptReport | undefined) {
+  if (!r?.missing.length) return "";
+  const where = r.leads.map((l) => {
+    if (l.unit) return `${ROLE_LABELS[l.role]}: ${esc(l.unit.sourceName)}${l.unit.page ? `, p. ${l.unit.page}` : ""}, under <i>More from your sources</i>`;
+    if (l.concept) return `${ROLE_LABELS[l.role]}: <span class="cid">${esc(l.concept.id)}</span> ${esc(l.concept.label)} has one`;
+    return "";
+  }).filter(Boolean);
+  return `<p class="gap" data-frame data-missing="${r.missing.join(" ")}"><b>Not in your sources:</b> ${r.missing.map((m) => ROLE_LABELS[m]).join(", ")}.${where.length ? ` Try ${where.join("; ")}.` : ""} Or ask for one in the Recite dialogue.</p>`;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * How a concept's section was made (plan 1.2), folded at its end: what the writing was given, what
+ * code and the check took out of it and why, or why the sources are shown as they are. It opens
+ * over the page, so it never moves ink.
+ */
+export function madeBlock(r: ConceptReport | undefined) {
+  if (!r) return "";
+  const notes: string[] = [];
+  const summary: string[] = [];
+  if (r.written) {
+    summary.push(`from ${plural(r.sources, "source")}`);
+    notes.push(`Written by AI from ${plural(r.sources, "of your sources", "of your sources")}${r.problems ? ` and ${plural(r.problems, "problem")}` : ""}, then checked sentence by sentence against what each sentence cites.`);
+    if (r.rest) notes.push(`${plural(r.rest, "source")} more ${r.rest === 1 ? "was" : "were"} not given to the AI (it sees at most 36 per concept); ${r.rest === 1 ? "it is" : "they are"} under <i>More from your sources</i>.`);
+    if (r.folded) notes.push(`${plural(r.folded, "near-identical copy", "near-identical copies")} (another lecture group's slide, a summary repeating the notes) ${r.folded === 1 ? "is" : "are"} folded into the copy shown, named as <i>also in</i>.`);
+  } else {
+    summary.push("sources as they are");
+    notes.push(`Your sources are shown as they are: ${esc(r.reason ?? "there is no writing")}.`);
+  }
+  // What was taken out is counted here, not quoted: page text reaches the AI's context and search,
+  // and a rejected claim is by definition one the sources don't support (principle 1 over 4). Its
+  // words and the check's reasons are on the run's steps, on the Sources page.
+  const out = r.rejected.length + r.uncited.length;
+  if (r.rejected.length) summary.push(`${plural(r.rejected.length, "claim")} rejected`);
+  if (r.uncited.length) summary.push(`${plural(r.uncited.length, "sentence")} uncited`);
+  if (out) notes.push(`${r.rejected.length ? `The check rejected ${plural(r.rejected.length, "claim")} as not supported by ${r.rejected.length === 1 ? "its" : "their"} sources. ` : ""}${r.uncited.length ? `${plural(r.uncited.length, "sentence")} cited none of this concept's sources. ` : ""}${out === 1 ? "It is" : "They are"} left out of this page; ${out === 1 ? "its" : "their"} words and the reasons are in the run's steps on the course's Sources page.`);
+  notes.push(`About ${r.readingMinutes < 1 ? "a minute" : `${Math.max(1, Math.round(r.readingMinutes))} minute${Math.round(r.readingMinutes) === 1 ? "" : "s"}`} to read.`);
+  return `<details class="made" data-frame><summary>How this section was made · ${summary.join(" · ")}</summary>${notes.map((n) => `<p>${n}</p>`).join("")}</details>`;
+}
+
+/** The week's top: written from the concepts' checked previews; what the check took out of it. */
+export function weekMadeBlock(r: WeekReport | undefined) {
+  if (!r) return "";
+  const written = r.concepts.filter((c) => c.written).length;
+  const rejected = r.rejected.length ? `<p>The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here; ${r.rejected.length === 1 ? "its" : "their"} words and the reasons are in the run's steps on the course's Sources page.</p>` : "";
+  return `<details class="made" data-frame><summary>How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}</summary><p>The summary and why it matters are written by AI from the concepts' previews, which were checked against your sources; then the summary itself was checked against them.</p>${rejected}<p>Each concept's section on the Reference says how it was made, at its end.</p></details>`;
 }
 
 const VIA: Record<PracticeItem["via"], string> = { concept: "uses this", related: "linked concept", earlier: "builds on" };
@@ -506,6 +565,7 @@ ${wk?.why ? `<h3 data-frame>Why it matters</h3>\n${written(wk.why, undefined, "a
 ${conceptMap(ctx)}
 ${refresh.length ? `<h3 data-frame>Refresh first</h3>\n${refresh.map((b) => `<div class="recall"><p class="q"><span class="cid">${esc(b.id)} · week ${b.week}</span> ${inline(b.q!)}</p>${b.a ? `<details><summary>Answer</summary>${written({ text: b.a, cite: b.cite ?? [] }, ctx.byId, "ai")}</details>` : ""}</div>`).join("\n")}` : ""}
 ${ex?.heading ? `<h3 data-frame>Where this is heading</h3>\n<p class="slot" data-frame>A past exam question on this week. Don't try it yet: notice what it asks, and come back after the Reference.</p>\n${problem(ex.heading, pictures)}` : ""}
+${weekMadeBlock(ctx.report)}
 </section>`
     : "";
   // Most important first, when padSync sent its priorities (a concept it didn't rank keeps its place after them).
@@ -579,6 +639,11 @@ details summary { cursor: pointer; font: 600 12px ui-sans-serif, system-ui, sans
 details.solution { margin-top: 6px; }
 details.more { margin-top: 18px; }
 details.more > summary { font-size: 13px; color: var(--muted); }
+details.made { margin-top: 18px; font: 12px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--muted); }
+details.made > summary { font-size: 12px; font-weight: 500; color: var(--muted); }
+details.made p { margin: 6px 0; }
+details.made ul { margin: 4px 0; padding-left: 18px; }
+.gap { margin-top: 16px; padding: 8px 10px; border-radius: 8px; background: var(--warm); font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; color: var(--ink); }
 figure.fig { margin: 0 0 12px; }
 figure.fig img { display: block; max-width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
 figure.quote img, .problem img { display: block; max-width: 100%; height: auto; border-radius: 3px; margin: 2px 0 8px; }

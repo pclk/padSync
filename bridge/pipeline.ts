@@ -33,6 +33,7 @@ import { clock, renderOverview, renderReference, type PageUnit, type WeekExtras 
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 import { conceptPractice, type PracticeItem } from "./practice.ts";
 import type { RunPhase } from "./steps.ts";
+import { conceptReport, sourceReport, weekRejected, type GenerationReport, type SourceReport, type WeekReport } from "./report.ts";
 
 // ── What padSync sends ───────────────────────────────────────────────────────────────────────
 
@@ -135,6 +136,8 @@ export interface PipelineResult {
   stats?: Record<string, ConceptStats>;
   /** Dated assessments from the admin files (exams, quizzes, deadlines), for urgency. */
   assessments?: CalendarEvent[];
+  /** What the run made and what it took out, and why (bridge/report.ts). */
+  report?: GenerationReport;
   warnings: string[];
 }
 
@@ -1124,6 +1127,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   };
   /** Sources whose units make the pages: processed before, or now. */
   const done = new Map<string, Breakdown>();
+  const reportSources: SourceReport[] = [];
+  const reportWeeks: WeekReport[] = [];
   for (const s of req.sources) {
     if (s.state === "processed" && s.processed === s.fingerprint) {
       const b = await loadBreakdown(work, s.fingerprint);
@@ -1155,6 +1160,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const file = await fileOf(s);
         const prev = await loadBreakdown(work, s.fingerprint);
         let b = await reusable(s);
+        const extra: Parameters<typeof sourceReport>[2] = { fresh: !b };
         if (!b) {
           const video = s.class === "video";
           if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
@@ -1237,6 +1243,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             if (failed) throw firstError;
             aborted();
           }
+          extra.mathsPictures = [...originals.keys()].sort((x, y) => x - y);
+          extra.ocrPages = ocr?.length ?? 0;
+          extra.skippedPages = selected ? pages.length - selected.size : 0;
           if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
           if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
@@ -1338,6 +1347,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         touch(b.units);
         done.set(s.id, b);
         result.processed.push({ id: s.id, fingerprint: s.fingerprint, units: b.units.length, dropped: b.dropped.length, events: b.events.length });
+        reportSources.push(sourceReport(s, b, extra));
         if (b.dropped.length) result.warnings.push(`${s.name}: ${b.dropped.length} piece${b.dropped.length === 1 ? "" : "s"} left out (${b.dropped.slice(0, 3).join("; ")}${b.dropped.length > 3 ? "; …" : ""})`);
       } catch (e) {
         if (deps.signal?.aborted) throw e;
@@ -1458,9 +1468,21 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (items.length) practice[c.id] = items;
     }
     const extras: WeekExtras = { buildsOn, ...(heading ? { heading } : {}), interleave, pastPapers, practice };
+    // What this week made and took out, and where to look for what its sources lack (bridge/report.ts).
+    const near = (c: Concept) => {
+      // Nearest first: what its own sources also need, what it's linked to, its parent, then what the week builds on.
+      const uses = primary(c.id).flatMap((u) => u.concepts.slice(1));
+      const ids = [...new Set([...uses, ...(c.related ?? []), ...[...byId.values()].filter((x) => x.related?.includes(c.id)).map((x) => x.id), ...(c.parent ? [c.parent] : []), ...buildsOn.map((b) => b.id)])].filter((x) => x !== c.id && byId.has(x));
+      return ids.map((id) => ({ id, label: byId.get(id)!.label, units: byConcept.get(id) ?? [] }));
+    };
+    const weekReport: WeekReport = {
+      week,
+      concepts: concepts.map((c) => conceptReport(c, { writing: writing?.concepts.find((x) => x.concept === c.id), composed: writing?.composed.get(c.id), units: byConcept.get(c.id) ?? [], byId: unitById, near: near(c) })),
+      rejected: weekRejected(writing?.week.report),
+    };
     deps.progress(`${label}: pages`);
     const priority = req.priority?.length ? new Map(req.priority.map((p, rank) => [p.id, { rank, level: p.level }])) : undefined;
-    const ctx = { course: req.course, week, writing, extras, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
+    const ctx = { course: req.course, week, writing, extras, report: weekReport, byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
     // Pictures make pages big: a week that doesn't fit drops the Reference's pictures, then the Overview's.
     const render = (refPictures: boolean, overviewPictures: boolean): PageOut[] => {
       const ref = renderReference({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures });
@@ -1483,8 +1505,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     size += cost;
     result.pages.push(...pages);
+    reportWeeks.push(weekReport);
     for (const c of concepts) touched.add(c.id);
   }
+  result.report = { version: 1, weeks: reportWeeks, sources: reportSources };
   result.touched = sortConcepts([...touched].filter((id) => byId.has(id)).map((id) => byId.get(id)!)).map((c) => c.id);
   result.stats = conceptStats(done.values());
   const assessments = new Map<string, CalendarEvent>();
