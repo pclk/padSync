@@ -2,7 +2,7 @@
 
 import { setGuest } from "@/lib/guest";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { deviceId, deviceKind } from "@/lib/db";
 import { useStoredState, useSyncStatus } from "@/lib/hooks";
 import { DEFAULT_FOLLOW_IDLE_MS, FOLLOW_IDLE_CHOICES, FOLLOW_IDLE_KEY } from "@/lib/follow-settings";
@@ -280,6 +280,7 @@ export function AccountSettings({ status }: { status: Status | null }) {
             </div>
           </div>
         )}
+        {status?.authed && <SignedInDevices />}
         <InfoList
           items={[
             ...(!status?.guest ? [["Server", status ? (status.db ? "Connected" : "Not configured") : "Unreachable"] as [string, React.ReactNode]] : []),
@@ -288,6 +289,68 @@ export function AccountSettings({ status }: { status: Status | null }) {
         />
       </div>
     </SettingsSection>
+  );
+}
+
+type NativeSessionView = { id: string; label: string; createdAt: string; lastUsedAt: string; expiresAt: string; revokedAt: string | null };
+
+/**
+ * The iPads and iPhones signed in with the native app (docs/native-app-plan.md 2.3): a lost one is
+ * signed out from here. Its socket closes at once; download links it already had stay valid for
+ * their few minutes, nothing new is issued.
+ */
+async function fetchSessions(): Promise<{ sessions: NativeSessionView[]; at: number } | null> {
+  try {
+    const r = await fetch("/api/auth/native/sessions", { cache: "no-store" });
+    if (!r.ok) return null;
+    return { sessions: ((await r.json()) as { sessions: NativeSessionView[] }).sessions, at: Date.now() };
+  } catch {
+    return null;
+  }
+}
+
+export function SignedInDevices() {
+  const [list, setList] = useState<{ sessions: NativeSessionView[]; at: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const got = await fetchSessions();
+    if (got) setList(got);
+    setError(got ? null : "Couldn't load signed-in devices.");
+  }, []);
+  useEffect(() => {
+    let live = true;
+    void fetchSessions().then((got) => {
+      if (!live) return;
+      if (got) setList(got);
+      else setError("Couldn't load signed-in devices.");
+    });
+    return () => void (live = false);
+  }, []);
+  const sessions = list?.sessions ?? null;
+  const revoke = async (s: NativeSessionView) => {
+    if (!window.confirm(`Sign out “${s.label}”? It keeps its notebooks but stops syncing until it signs in again.`)) return;
+    const r = await fetch("/api/auth/native/revoke", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sessionId: s.id }) });
+    if (!r.ok) setError("Couldn't sign that device out.");
+    await load();
+  };
+  const live = (sessions ?? []).filter((s) => !s.revokedAt && Date.parse(s.expiresAt) > (list?.at ?? 0));
+  return (
+    <div className="space-y-2" data-signed-in-devices>
+      <h3 className="text-sm font-semibold text-slate-900">Signed-in iPads and iPhones</h3>
+      {error && <p className="text-sm text-rose-700">{error}</p>}
+      {sessions && !live.length && <p className="text-sm text-slate-500">None. The padSync app signs in from its Settings.</p>}
+      <ul className="divide-y divide-slate-100">
+        {live.map((s) => (
+          <li key={s.id} className="flex items-center gap-3 py-2">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-slate-900">{s.label}</span>
+              <span className="block text-xs text-slate-500">Last used {new Date(s.lastUsedAt).toLocaleString()} · signed in until {new Date(s.expiresAt).toLocaleDateString()}</span>
+            </span>
+            <button className="btn btn-secondary btn-sm" onClick={() => void revoke(s)}>Sign out</button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
