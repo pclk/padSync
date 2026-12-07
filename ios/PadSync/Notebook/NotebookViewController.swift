@@ -20,6 +20,16 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var laidOut: [String: CGFloat] = [:]
     /// Sections whose height came from a mounted view (with its ink), not the estimate.
     private var measured: Set<String> = []
+    /// "Questions only" (plan 7.2b, questionColumn in src/lib/pack.ts): each run of pages the pack's
+    /// page map says aren't questions folds into one bar. Folded pages keep their ids, coordinates
+    /// and ink; they just aren't laid out. Kept per notebook on this device, as the web keeps it.
+    private var questionsOnly = false
+    private var packMap: [String: PackPage] = [:]
+    private var expandedRuns: Set<String> = []
+    /// Folded section ids, and the bars (by run key) standing in for them.
+    private var folded: Set<String> = []
+    private var runBars: [String: UIButton] = [:]
+    private var questionsKey: String { "padsync.questionsOnly.\(context.notebookId)" }
     private(set) var views: [String: SectionView] = [:]
     private var observation: Task<Void, Never>?
     /// Dialogue mode (src/lib/dialogue.ts): its synced rows, whether it's on, the listening device's phase.
@@ -309,6 +319,10 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             v.removeFromSuperview()
             views[id] = nil
         }
+        if !restored, !next.isEmpty, UserDefaults.standard.bool(forKey: questionsKey) {
+            questionsOnly = true
+            loadPackMap()
+        }
         layoutColumn()
         if !restored, !next.isEmpty { restorePosition() }
         applyPendingTarget()
@@ -334,10 +348,21 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             .flatMap { id, top in top < visibleBottom && top + (heights[id] ?? 0) > visibleTop ? id : nil }
         let anchor = held ?? sections.map(\.id).filter { laidOut[$0] != nil }.last { laidOut[$0]! <= probe }
         var y: CGFloat = Self.gap
+        let runs = foldedRuns()
+        folded = Set(runs.filter { !$0.open }.flatMap(\.ids))
+        for id in folded where views[id] != nil && !context.inking.contains(ObjectIdentifier(views[id]!.canvas)) { unmount(id) }
+        var bars: [String: CGFloat] = [:]
         tops = sections.enumerated().map { i, s in
+            // A run's bar goes where its first page would be; folded pages take no room.
+            if let run = runs.first(where: { $0.ids.first == s.id }) {
+                bars[run.key] = y
+                y += Self.runBarHeight + Self.gap
+            }
+            if folded.contains(s.id) { return y }
             defer { y += (heights[s.id] ?? SectionView.baseHeight(s, index: i)) + Self.gap }
             return y
         }
+        placeRunBars(runs, at: bars)
         let addSize = addButton.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         addButton.frame = CGRect(x: (SectionView.pageWidth - addSize.width) / 2, y: y,
                                  width: addSize.width, height: Self.addButtonHeight)
@@ -374,7 +399,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         let lower = visibleTop - visibleHeight, upper = visibleTop + 2 * visibleHeight
         var wanted = Set<String>()
         var resized = false
-        for (i, s) in sections.enumerated() {
+        for (i, s) in sections.enumerated() where !folded.contains(s.id) {
             let top = tops[i], bottom = top + (heights[s.id] ?? 0)
             guard bottom >= lower, top <= upper else { continue }
             wanted.insert(s.id)
@@ -2293,6 +2318,100 @@ extension NotebookViewController {
         present(host, animated: true)
     }
 
+    // MARK: Questions only
+
+    static let runBarHeight: CGFloat = 56
+
+    struct FoldRun: Equatable { var key: String; var ids: [String]; var label: String; var open: Bool }
+
+    /// `questionColumn`: the runs of non-question pack pages, each folded unless opened.
+    private func foldedRuns() -> [FoldRun] {
+        guard questionsOnly else { return [] }
+        return Self.runs(sections: sections, packMap: packMap, expanded: expandedRuns)
+    }
+
+    /// The runs of pages the page map says aren't questions (pages outside the map always show),
+    /// keyed by their first page, labelled by their first few documents (`runLabel`).
+    nonisolated static func runs(sections: [Entity], packMap: [String: PackPage], expanded: Set<String>) -> [FoldRun] {
+        var out: [FoldRun] = []
+        var run: [Entity] = []
+        func flush() {
+            guard let first = run.first else { return }
+            let docs = run.compactMap { packMap[$0.id] }.map { $0.doc.isEmpty ? ($0.chapter.isEmpty ? "Cover" : $0.chapter) : $0.doc }
+            var seen: [String] = []
+            for d in docs where !seen.contains(d) { seen.append(d) }
+            let label = seen.count > 3 ? "\(seen.prefix(3).joined(separator: ", ")) and \(seen.count - 3) more" : seen.joined(separator: ", ")
+            out.append(FoldRun(key: first.id, ids: run.map(\.id), label: label, open: expanded.contains(first.id)))
+            run = []
+        }
+        for s in sections {
+            if let p = packMap[s.id], !p.isQuestion { run.append(s) } else { flush() }
+        }
+        flush()
+        return out
+    }
+
+    private func placeRunBars(_ runs: [FoldRun], at tops: [String: CGFloat]) {
+        let keys = Set(runs.map(\.key))
+        for (k, b) in runBars where !keys.contains(k) { b.removeFromSuperview(); runBars[k] = nil }
+        for run in runs {
+            let bar = runBars[run.key] ?? {
+                var c = UIButton.Configuration.gray()
+                c.cornerStyle = .large
+                c.imagePadding = 10
+                let b = UIButton(configuration: c)
+                b.accessibilityIdentifier = "run:\(run.key)"
+                b.addAction(UIAction { [weak self] _ in self?.toggleRun(run.key) }, for: .primaryActionTriggered)
+                column.addSubview(b)
+                runBars[run.key] = b
+                return b
+            }()
+            var c = bar.configuration
+            let n = run.ids.count
+            c?.title = run.open ? "Hide \(n) page\(n == 1 ? "" : "s") · \(run.label)" : "\(n) page\(n == 1 ? "" : "s") folded · \(run.label)"
+            c?.image = UIImage(systemName: run.open ? "chevron.up" : "chevron.down")
+            bar.configuration = c
+            bar.frame = CGRect(x: 56, y: tops[run.key] ?? 0, width: SectionView.pageWidth - 112, height: Self.runBarHeight)
+        }
+    }
+
+    private func toggleRun(_ key: String) {
+        if expandedRuns.contains(key) { expandedRuns.remove(key) } else { expandedRuns.insert(key) }
+        layoutColumn()
+    }
+
+    /// A place inside a folded run opens the run (a link, Contents, a citation).
+    private func unfold(_ sectionId: String) {
+        guard folded.contains(sectionId), let run = foldedRuns().first(where: { $0.ids.contains(sectionId) }) else { return }
+        expandedRuns.insert(run.key)
+        layoutColumn()
+    }
+
+    func setQuestionsOnly(_ on: Bool) {
+        questionsOnly = on
+        UserDefaults.standard.set(on, forKey: questionsKey)
+        if on { loadPackMap() } else { expandedRuns = []; layoutColumn() }
+        note(on ? "Questions only" : "All pages", seconds: 1.2)
+    }
+
+    /// Each PDF section's page in its document's page map (`packPages`).
+    private func loadPackMap() {
+        let docs = Set(sections.compactMap { $0.data["pdf"]?["documentId"]?.string })
+        let sections = sections
+        Task { [weak self] in
+            var pages: [String: [PackPage]] = [:]
+            for d in docs { pages[d] = await PDFStore.shared.contents(documentId: d)?.pack }
+            var map: [String: PackPage] = [:]
+            for s in sections {
+                guard let d = s.data["pdf"]?["documentId"]?.string, let p = s.data["pdf"]?["page"]?.int, let list = pages[d] ?? nil, list.indices.contains(Int(p) - 1) else { continue }
+                map[s.id] = list[Int(p) - 1]
+            }
+            guard let self else { return }
+            self.packMap = map
+            self.layoutColumn()
+        }
+    }
+
     // MARK: Material
 
     /// The current pack page's material (plan 7.2a): answers, slides, lessons and reading, or the
@@ -2399,6 +2518,7 @@ extension NotebookViewController {
 
     private func applyPendingTarget() {
         guard let (target, at) = pendingTarget else { return }
+        unfold(target.sectionId)
         guard Date.now.timeIntervalSince(at) < 15 else { pendingTarget = nil; return }
         guard let i = sections.firstIndex(where: { $0.id == target.sectionId }), tops.indices.contains(i) else { return }
         pendingTarget = nil
@@ -2410,6 +2530,7 @@ extension NotebookViewController {
 
     /// Puts a section's top at the top of the screen, at the zoom you had.
     func jump(toSection id: String) {
+        unfold(id)
         guard let i = sections.firstIndex(where: { $0.id == id }), tops.indices.contains(i) else { return }
         let y = (tops[i] - Self.gap) * scrollView.zoomScale
         let bottom = max(0, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
@@ -2433,6 +2554,9 @@ extension NotebookViewController {
         let history = UIAction(title: "Page history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showPageHistory() }
         let material = UIAction(title: "Material…", image: UIImage(systemName: "books.vertical"),
                                 attributes: current?.data["pdf"]?["documentId"]?.string == nil ? .disabled : []) { [weak self] _ in self?.showMaterial() }
+        let questions = UIAction(title: "Questions only", image: UIImage(systemName: "questionmark.square"),
+                                 attributes: current?.data["pdf"]?["documentId"]?.string == nil ? .disabled : [],
+                                 state: questionsOnly ? .on : .off) { [weak self] _ in self.map { $0.setQuestionsOnly(!$0.questionsOnly) } }
         let paper = UIAction(title: "Paper…", image: UIImage(systemName: "doc.richtext"), attributes: context.readOnly ? .disabled : []) { [weak self] _ in self?.showPaper() }
         let layers = layersMenu()
         let delete = UIAction(title: "Delete page…", image: UIImage(systemName: "trash"),
@@ -2444,7 +2568,7 @@ extension NotebookViewController {
             self?.overlay.closePanel()
             self?.pasteImage()
         }
-        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, material, paper, history, delete])
+        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, UIMenu(options: .displayInline, children: [material, questions]), paper, history, delete])
     }
 
     private func confirmDelete() {

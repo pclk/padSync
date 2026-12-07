@@ -119,3 +119,25 @@ struct PackMaterialTests {
         #expect(PackPage.file(Data(json.utf8)) == "week5.pdf")
     }
 }
+
+/// "Questions only" on the canvas (plan 7.2b), as questionColumn in src/lib/pack.ts folds.
+@MainActor
+struct QuestionsOnlyTests {
+    private func s(_ id: String) -> Entity { Entity(id: id, kind: .section, notebookId: "n", parentId: "", data: .object([:]), hlc: "", deleted: false, dirty: false) }
+    private func p(_ role: String, _ doc: String = "", _ chapter: String = "") -> PackPage { PackPage(role: role, title: "", doc: doc, chapter: chapter) }
+
+    @Test func foldsRunsOfNonQuestionPagesAndKeepsTheRest() {
+        let sections = ["cover", "q1", "a1", "a2", "s1", "q2", "blank", "m1", "m2", "m3", "m4"].map(s)
+        let map: [String: PackPage] = ["cover": p("material"), "q1": p("question"), "a1": p("answer", "Answers"), "a2": p("answer", "Answers"),
+                                       "s1": p("sheet", "Sheet"), "q2": p("question"), "m1": p("material", "L01"), "m2": p("material", "L02"),
+                                       "m3": p("material", "", "Ch 3"), "m4": p("material", "L04")]
+        let runs = NotebookViewController.runs(sections: sections, packMap: map, expanded: ["a1"])
+        #expect(runs == [
+            .init(key: "cover", ids: ["cover"], label: "Cover", open: false),
+            .init(key: "a1", ids: ["a1", "a2", "s1"], label: "Answers, Sheet", open: true),
+            .init(key: "m1", ids: ["m1", "m2", "m3", "m4"], label: "L01, L02, Ch 3 and 1 more", open: false),
+        ])
+        // "blank" isn't in the map: it always shows and ends no run of its own.
+        #expect(!runs.flatMap(\.ids).contains("blank"))
+    }
+}
