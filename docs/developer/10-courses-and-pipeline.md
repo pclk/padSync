@@ -294,7 +294,10 @@ Rules for what a page may contain:
 - **No scripts.** The page is rendered inline, not in a frame, so the lasso's *Copy image*, exports
   and the iPad renderer capture it like any other content. Scripts, frames, forms, event handlers and
   `javascript:` links are removed by [[dompurify]] on import and again on every render. Fold-out
-  `<details>` and links to a problem's sheet do respond to taps on the web.
+  `<details>` and links to a problem's sheet do respond to taps on the web. A fold opens **over** the
+  page, in a card under its summary, instead of pushing the rest down, so handwriting near it never
+  moves; one that starts open keeps its room when closed. The study blocks' Show chips (answers,
+  reasons, definitions, recall) work the same way (`src/lib/page-taps.ts`, `StudyBlocks.tsx`).
 - **CSS is scoped** to the page column with [[scope-css]] (`@scope (.html-page)`), so a page can't
   restyle padSync. `html`, `body` and `:root` selectors mean the page column; `@import` is dropped;
   `url()` takes only `data:` and `https:`. padSync's own defaults have zero specificity, so the

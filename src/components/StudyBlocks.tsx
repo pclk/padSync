@@ -9,6 +9,10 @@ import { SPACE_PX, type Block, type SpaceSize } from "@/lib/types";
 // maps, and the "write on top" blocks (blanks, recall, rewrite, prompts, checkpoints). Hidden
 // answers stay hidden, in renders too, until the Show chip is tapped. The chip sits above the ink
 // layer (z-10), so a pencil tap reveals instead of drawing.
+//
+// A reveal never moves the page (docs/native-app-plan.md §6.5): what it shows opens in a card that
+// floats under its chip, over the page, and the blanks stay where they are, so ink written on or
+// around them stays attached on every device, open or closed.
 
 export const spacePx = (size: SpaceSize | number | undefined, fallback: SpaceSize) => (typeof size === "number" ? size : SPACE_PX[size ?? fallback]);
 
@@ -25,6 +29,31 @@ function RevealChip({ shown, toggle, label = "answer" }: { shown: boolean; toggl
     >
       {shown ? `Hide ${label}` : `Show ${label}`}
     </button>
+  );
+}
+
+/** What a chip reveals, floating under it: the page's layout is the same open or closed. */
+function RevealCard({ children, label }: { children: ReactNode; label: string }) {
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      data-reveal-card
+      onPointerDown={(e) => e.stopPropagation()}
+      className="absolute right-0 top-full z-20 mt-1 max-h-[420px] w-[min(520px,90vw)] overflow-auto rounded-xl border border-slate-200 bg-white/95 p-3 text-left text-[16px] font-normal normal-case tracking-normal text-slate-800 shadow-lg"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** The chip with its card, anchored together. */
+function Reveal({ shown, toggle, label, children }: { shown: boolean; toggle: () => void; label?: string; children: ReactNode }) {
+  return (
+    <span className="relative inline-block align-middle">
+      <RevealChip shown={shown} toggle={toggle} label={label} />
+      {shown && <RevealCard label={label ?? "answer"}>{children}</RevealCard>}
+    </span>
   );
 }
 
@@ -121,7 +150,13 @@ function Steps({ block }: { block: Extract<Block, { type: "steps" }> }) {
   const [shown, toggle] = useReveal();
   const hidden = !!block.blankWhy;
   // The chip shows even without a heading, or hidden reasons could never be revealed.
-  const chip = hidden && block.steps.some((s) => s.why) ? <RevealChip shown={shown} toggle={toggle} label="reasons" /> : null;
+  const chip = hidden && block.steps.some((s) => s.why) ? (
+    <Reveal shown={shown} toggle={toggle} label="reasons">
+      <ol className="space-y-1">
+        {block.steps.map((s, i) => s.why ? <li key={i} className="flex gap-2"><span className="font-semibold text-slate-500">{i + 1}.</span><span className="prose-pad text-blue-800" dangerouslySetInnerHTML={{ __html: renderInline(s.why) }} /></li> : null)}
+      </ol>
+    </Reveal>
+  ) : null;
   return (
     <div className="my-3">
       {block.title || block.style ? (
@@ -142,7 +177,7 @@ function Steps({ block }: { block: Extract<Block, { type: "steps" }> }) {
               {hidden ? (
                 <div className="flex items-baseline gap-2 text-[17px] text-slate-500">
                   <span className="italic">why?</span>
-                  {shown && s.why ? <span className="prose-pad text-blue-800" dangerouslySetInnerHTML={{ __html: renderInline(s.why) }} /> : <span className="study-blank-line h-7 flex-1" />}
+                  <span className="study-blank-line h-7 flex-1" />
                 </div>
               ) : (
                 s.why && <div className="prose-pad text-[17px] italic text-slate-500" dangerouslySetInnerHTML={{ __html: renderInline(s.why) }} />
@@ -158,12 +193,23 @@ function Steps({ block }: { block: Extract<Block, { type: "steps" }> }) {
 
 function Glossary({ block }: { block: Extract<Block, { type: "glossary" }> }) {
   const [shown, toggle] = useReveal();
-  const hide = !!block.hideDefinitions && !shown;
+  const hide = !!block.hideDefinitions;
   return (
     <div className="my-3">
       <Heading>
         {block.title ?? "Glossary"}
-        {block.hideDefinitions && <RevealChip shown={shown} toggle={toggle} label="definitions" />}
+        {block.hideDefinitions && (
+          <Reveal shown={shown} toggle={toggle} label="definitions">
+            <dl className="space-y-1.5">
+              {block.terms.map((t, i) => (
+                <div key={i}>
+                  <dt className="prose-pad font-semibold" dangerouslySetInnerHTML={{ __html: renderInline(t.term) }} />
+                  <dd><Md text={t.definition} />{t.example && <Md text={`_e.g._ ${t.example}`} className="text-slate-500" />}</dd>
+                </div>
+              ))}
+            </dl>
+          </Reveal>
+        )}
       </Heading>
       <dl className="divide-y divide-slate-200 rounded-lg border border-slate-200">
         {block.terms.map((t, i) => (
@@ -223,14 +269,18 @@ function Cloze({ block }: { block: Extract<Block, { type: "cloze" }> }) {
     const a = answers[Number(n)];
     if (a === undefined) return "";
     const width = Math.min(22, Math.max(5, a.length * 0.75 + 2));
-    return shown ? `<span class="study-blank revealed">${renderInline(a)}</span>` : `<span class="study-blank" style="min-width:${width}em"></span>`;
+    return `<span class="study-blank" style="min-width:${width}em"></span>`;
   });
   return (
     <div className="my-3">
       <div className="prose-pad study-cloze" dangerouslySetInnerHTML={{ __html: html }} />
       <div className="flex items-center text-[15px] text-slate-500">
         {block.hint && <span className="italic">Hint: {block.hint}</span>}
-        <RevealChip shown={shown} toggle={toggle} label={answers.length === 1 ? "answer" : "answers"} />
+        <Reveal shown={shown} toggle={toggle} label={answers.length === 1 ? "answer" : "answers"}>
+          <ol className="space-y-1">
+            {answers.map((a, k) => <li key={k} className="flex gap-2"><span className="font-semibold text-slate-500">{k + 1}.</span><span className="prose-pad text-blue-800" dangerouslySetInnerHTML={{ __html: renderInline(a) }} /></li>)}
+          </ol>
+        </Reveal>
       </div>
     </div>
   );
@@ -243,9 +293,8 @@ function RecallItem({ n, item }: { n: number; item: Extract<Block, { type: "reca
       <div className="flex items-baseline gap-2">
         <span className="font-semibold text-slate-500">{n}.</span>
         <Md text={item.q} className="flex-1" />
-        {item.a && <RevealChip shown={shown} toggle={toggle} />}
+        {item.a && <Reveal shown={shown} toggle={toggle}><Md text={item.a} className="text-blue-900" /></Reveal>}
       </div>
-      {shown && item.a && <Md text={item.a} className="ml-6 rounded bg-blue-50 px-3 text-blue-900" />}
       <div data-space="1" style={{ height: spacePx(item.space, "s") }} />
     </li>
   );

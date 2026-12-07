@@ -21,9 +21,22 @@ export function pageTapTarget(pointerType: string, under: Element[], page: Eleme
 /** A press that lifted near where it went down: a tap, not a stroke. */
 export const isTap = (down: { x: number; y: number }, up: { x: number; y: number }, slop = 8) => Math.hypot(up.x - down.x, up.y - down.y) <= slop;
 
-/** Opens or closes the disclosure a summary belongs to. */
+/**
+ * Opens or closes the disclosure a summary belongs to, without moving the page (docs/native-app-plan.md
+ * §6.5): its content goes into a card that floats under the summary (`[data-reveal-card]`,
+ * globals.css), so the details element is as tall open as closed. One that started open keeps the
+ * room it took, so closing it moves nothing either. Ink above, inside and below stays attached.
+ */
 export function toggleDisclosure(summary: HTMLElement) {
   const d = summary.parentElement as HTMLDetailsElement;
+  if (!d.querySelector(":scope > [data-reveal-card]")) {
+    if (d.open) d.style.minHeight = `${d.offsetHeight}px`;
+    const card = d.ownerDocument.createElement("div");
+    card.setAttribute("data-reveal-card", "");
+    for (const c of [...d.childNodes]) if (c !== summary) card.append(c);
+    d.append(card);
+    d.setAttribute("data-fixed-reveal", "");
+  }
   d.open = !d.open;
   return d.open;
 }

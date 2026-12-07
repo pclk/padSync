@@ -300,6 +300,14 @@ pre,
 :where(.html-page) :where(ol) { list-style: decimal; padding-left: 1.4em; }
 :where(.html-page) :where(blockquote) { border-left: 3px solid var(--prose-rule); padding-left: 0.8em; color: var(--prose-muted); }
 :where(.html-page) :where(img, svg, video) { max-width: 100%; height: auto; }
+/* A disclosure opens over the page, not into it (page-taps.ts toggleDisclosure, docs/native-app-plan.md §6.5):
+   its content floats where it would start, so nothing below it moves and ink stays attached. */
+.html-page details[data-fixed-reveal] { position: relative; }
+.html-page details[data-fixed-reveal] > [data-reveal-card] {
+  position: absolute; left: 0; right: 0; z-index: 20;
+  background: #fff; border: 1px solid var(--prose-rule); border-radius: 0.75rem;
+  padding: 0.5em 0.9em; box-shadow: 0 10px 30px rgb(15 23 42 / 0.15);
+}
 :where(.html-page) :where(code) { font-size: 0.9em; background: var(--prose-code-bg); border-radius: 4px; padding: 0.05em 0.3em; }
 :where(.html-page) :where(summary) { cursor: pointer; }
 .html-page .origin-link { display: inline-block; margin: 0.2em 0 0.4em; padding: 0.15em 0.6em; border-radius: 9999px; border: 1px solid var(--prose-rule); font-size: 0.8em; color: var(--color-brand-700); background: transparent; }
