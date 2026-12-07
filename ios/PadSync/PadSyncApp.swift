@@ -149,7 +149,9 @@ final class AppModel {
             Task { await self.refreshSettings() }
             notifications.onOpen = { [weak self] path in self?.route(path) }
             UNUserNotificationCenter.current().delegate = notifications
+            CardReminders.registerCategory()
             if isPhone {
+                CardRefresh.register(database: database, sync: sync)
                 Task { [database] in
                     try? await Task.sleep(for: .seconds(5))
                     await CardReminders.schedule(database: database)
@@ -549,6 +551,11 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unc
     @MainActor var onOpen: (String) -> Void = { _ in }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        // A card reminder's Remind me later: once more in an hour, without opening the app.
+        if response.actionIdentifier == CardReminders.laterAction {
+            await CardReminders.remindLater()
+            return
+        }
         guard let path = response.notification.request.content.userInfo["path"] as? String else { return }
         await MainActor.run { onOpen(path) }
     }

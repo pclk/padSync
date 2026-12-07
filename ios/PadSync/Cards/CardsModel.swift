@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import GRDB
 import Observation
 
@@ -150,6 +151,19 @@ final class CardsModel {
 
     // MARK: Writing
 
+    @ObservationIgnored private var reminderTask: Task<Void, Never>?
+
+    /// The phone's badge and reminders after an answer or undo, a few seconds after the last one.
+    private func rescheduleReminders() {
+        guard UIDevice.current.userInterfaceIdiom == .phone, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        reminderTask?.cancel()
+        reminderTask = Task { [database] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            await CardReminders.schedule(database: database)
+        }
+    }
+
     /// What an answer replaced, so Undo can put it back.
     struct Answered: Sendable, Equatable {
         var stateId: String
@@ -180,6 +194,7 @@ final class CardsModel {
         try database.saveAndLog([row], events: [event(card.notebookId, sectionId: card.sectionId.isEmpty ? nil : card.sectionId, "card_review", data, at: at)])
         sync.requestSync(reason: "card review")
         tick()
+        rescheduleReminders()
         return Answered(stateId: id, notebookId: card.notebookId, previous: previous, grade: grade)
     }
 
@@ -195,6 +210,7 @@ final class CardsModel {
         try database.saveAndLog([row], events: [event(a.notebookId, sectionId: nil, "card_review_undo", ["state": .string(a.stateId)])])
         sync.requestSync(reason: "card review undo")
         tick()
+        rescheduleReminders()
     }
 
     struct Changed: Error, LocalizedError {

@@ -105,6 +105,11 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: Voice prompts and voice notes record a short message for the chat or a notebook page.
         NSCameraUsageDescription: Capture takes a photo of a whiteboard or handout for a notebook page.
+        # The phone's card reminders stay current when you review elsewhere (plan 9.5).
+        BGTaskSchedulerPermittedIdentifiers:
+          - padsync.cards.refresh
+        UIBackgroundModes:
+          - fetch
   # Home Screen widget: the notebooks edited last, each opening in the editor.
   PadSyncWidget:
     type: app-extension

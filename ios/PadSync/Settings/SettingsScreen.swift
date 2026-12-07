@@ -30,6 +30,7 @@ struct SettingsScreen: View {
                 Button("Restore settings from the server copy") { Task { await model.refreshSettings() } }
             }
             CardsSettingsSection(cards: model.cards)
+            if model.isPhone { RemindersSection(database: model.database) }
             Section {
                 LabeledContent("AI models, sub-agents", value: "On your Mac")
                 LabeledContent("Mac bridge tokens", value: "On your Mac")
@@ -74,6 +75,38 @@ struct CardsSettingsSection: View {
         } footer: {
             Text("New cards a day is one allowance shared by every deck. Higher recall means more reviews.")
         }
+    }
+}
+
+/// The phone's daily card reminder (plan 9.5): off until turned on here, which is the one place
+/// that asks for permission. Generic words on the Lock Screen; the badge carries the count.
+struct RemindersSection: View {
+    let database: AppDatabase
+    @State private var on = CardReminders.enabled
+    @State private var allowed: Bool?
+
+    var body: some View {
+        Section {
+            Toggle("Daily reminder at 9:00", isOn: Binding(get: { on && allowed != false }, set: { value in
+                on = value
+                Task {
+                    if value {
+                        allowed = await CardReminders.turnOn(database: database)
+                    } else {
+                        CardReminders.enabled = false
+                        await CardReminders.schedule(database: database)
+                    }
+                }
+            }))
+            if on && allowed == false {
+                Button("Allow notifications in Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+            }
+        } header: {
+            Text("Reminders")
+        } footer: {
+            Text("One reminder a day when cards are waiting, with Review now and Remind me later. The app icon’s badge shows how many.")
+        }
+        .task { allowed = await SystemReminderCenter().isAuthorized() }
     }
 }
 

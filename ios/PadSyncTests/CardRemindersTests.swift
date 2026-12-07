@@ -123,7 +123,8 @@ struct CardReminderSchedulingTests {
         // Cards waiting, but notifications denied (or turned off after reminders were queued).
         let center = FakeCenter(pending: ["padsync.cards.0", "padsync.cards.1", "padsync.signing"], badge: 0, authorized: false)
         await CardReminders.schedule(database: try store(cards: 6), center: center, newPerDay: 5)
-        #expect(center.asked == 1)
+        // Scheduling never asks: only turning the reminder on in Settings does (plan 9.5).
+        #expect(center.asked == 0)
         #expect(center.added.isEmpty)
         #expect(center.pending == ["padsync.signing"])
     }
@@ -139,11 +140,27 @@ struct CardReminderSchedulingTests {
 
     @Test func cardsAreScheduledWithTheLimit() async throws {
         let center = FakeCenter(pending: ["padsync.cards.6"], badge: 0)
-        await CardReminders.schedule(database: try store(cards: 20), center: center, newPerDay: 5)
-        #expect(center.asked == 1)
+        await CardReminders.schedule(database: try store(cards: 20), center: center, newPerDay: 5, enabled: true)
+        #expect(center.asked == 0)
         #expect(center.badge == 5)
         #expect(!center.added.isEmpty)
         #expect(center.added.allSatisfy { ($0.content.badge as? Int) == 5 })
+        // Generic words on the Lock Screen, with Review now and Remind me later.
+        #expect(center.added.allSatisfy { $0.content.body == "Some cards are waiting for you." && $0.content.categoryIdentifier == CardReminders.category })
         #expect(!center.pending.contains("padsync.cards.6") || center.added.contains { $0.identifier == "padsync.cards.6" })
+    }
+
+    @Test func turnedOffKeepsTheBadgeButSchedulesNothing() async throws {
+        let center = FakeCenter(pending: ["padsync.cards.0"], badge: 0)
+        await CardReminders.schedule(database: try store(cards: 20), center: center, newPerDay: 5, enabled: false)
+        #expect(center.added.isEmpty && center.pending.isEmpty && center.badge == 5)
+    }
+
+    @Test func turningOnAsksOnce() async throws {
+        let center = FakeCenter(authorized: true)
+        let saved = UserDefaults.standard.object(forKey: CardReminders.enabledKey)
+        defer { UserDefaults.standard.set(saved, forKey: CardReminders.enabledKey) }
+        #expect(await CardReminders.turnOn(database: try store(cards: 3), center: center))
+        #expect(center.asked == 1 && !center.added.isEmpty)
     }
 }

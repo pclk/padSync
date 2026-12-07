@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import GRDB
 import UIKit
@@ -80,10 +81,57 @@ enum CardReminders {
         }
     }
 
-    /// Replaces the reminders and the badge with what the store's cards say. Asks for permission
-    /// only once there are cards. With no cards (the last one deleted, here or elsewhere), clears
-    /// this app's reminders and the badge without asking. A store that can't be read changes nothing.
-    static func schedule(database: AppDatabase, center: any ReminderCenter = SystemReminderCenter(), newPerDay: Int? = nil, now: Date = .now) async {
+    /// The daily reminder is opt-in (plan 9.5): permission is asked only when it's turned on in
+    /// Settings, never by scheduling. On by default once allowed, so an install that already had
+    /// reminders keeps them.
+    static let enabledKey = "padsync.cards.reminders"
+    static var enabled: Bool {
+        get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
+    }
+    static let category = "padsync.cards.reminder"
+    static let reviewAction = "review"
+    static let laterAction = "later"
+    static let laterId = "padsync.cards.later"
+
+    /// The notification's actions: Review now opens the app at Cards; Remind me later asks again in an hour.
+    static func registerCategory(center: UNUserNotificationCenter = .current()) {
+        let review = UNNotificationAction(identifier: reviewAction, title: "Review now", options: [.foreground])
+        let later = UNNotificationAction(identifier: laterAction, title: "Remind me later", options: [])
+        center.setNotificationCategories([UNNotificationCategory(identifier: category, actions: [review, later], intentIdentifiers: [])])
+    }
+
+    /// The reminder's words: generic, since an exact count on the Lock Screen goes stale as soon as
+    /// another device reviews. The badge carries the count, updated whenever the app runs.
+    static func content() -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = "Cards to review"
+        content.body = "Some cards are waiting for you."
+        content.sound = .default
+        content.categoryIdentifier = category
+        content.userInfo = ["path": "/cards"]
+        return content
+    }
+
+    /// Remind me later: once more, an hour from now.
+    static func remindLater(center: any ReminderCenter = SystemReminderCenter(), now: Date = .now) async {
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(60, now.addingTimeInterval(3600).timeIntervalSinceNow), repeats: false)
+        try? await center.add(UNNotificationRequest(identifier: laterId, content: content(), trigger: trigger))
+    }
+
+    /// Turns the reminder on from Settings: asks for permission (the only place that does), then schedules.
+    static func turnOn(database: AppDatabase, center: any ReminderCenter = SystemReminderCenter()) async -> Bool {
+        enabled = true
+        let allowed = (try? await center.requestAuthorization()) == true
+        await schedule(database: database, center: center)
+        return allowed
+    }
+
+    /// Replaces the reminders and the badge with what the store's cards say. Never asks for
+    /// permission (Settings does). With no cards (the last one deleted, here or elsewhere), or the
+    /// reminder off, clears this app's reminders; the badge follows the cards when allowed. A store
+    /// that can't be read changes nothing.
+    static func schedule(database: AppDatabase, center: any ReminderCenter = SystemReminderCenter(), newPerDay: Int? = nil, now: Date = .now, enabled on: Bool? = nil) async {
         let cards: [Entity], states: [String: Entity]
         do {
             (cards, states) = try await database.writer.read { db in
@@ -102,24 +150,21 @@ enum CardReminders {
             return
         }
         let list = prompts(cards: cards, states: states)
-        guard (try? await center.requestAuthorization()) == true else {
-            // Notifications off (denied, or turned off since): ones queued while they were on can
-            // never arrive; leave nothing of ours pending.
+        guard await center.isAuthorized() else {
+            // Notifications off (never allowed, denied, or turned off since): ones queued while
+            // they were on can never arrive; leave nothing of ours pending.
             center.removePending(ours)
             return
         }
         center.removePending(ours)
+        try? await center.setBadge(waiting(list, at: now, now: now, newPerDay: limit))
+        guard on ?? enabled else { return }
         for r in plan(list, now: now, newPerDay: limit) {
-            let content = UNMutableNotificationContent()
-            content.title = "Cards to review"
-            content.body = r.count == 1 ? "1 card is waiting." : "\(r.count) cards are waiting."
-            content.sound = .default
+            let content = content()
             content.badge = r.count as NSNumber
-            content.userInfo = ["path": "/cards"]
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: r.at)
             try? await center.add(UNNotificationRequest(identifier: r.id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
         }
-        try? await center.setBadge(waiting(list, at: now, now: now, newPerDay: limit))
     }
 }
 
@@ -142,4 +187,38 @@ struct SystemReminderCenter: ReminderCenter {
     func setBadge(_ count: Int) async throws { try await center.setBadgeCount(count) }
     func isAuthorized() async -> Bool { [.authorized, .provisional, .ephemeral].contains(await center.notificationSettings().authorizationStatus) }
     func requestAuthorization() async throws -> Bool { try await center.requestAuthorization(options: [.alert, .sound, .badge]) }
+}
+
+/// Keeps the phone's badge and reminders current when cards are reviewed on another device (plan
+/// 9.5): a background app refresh pulls the changes and reschedules. iOS decides when it runs.
+@MainActor
+enum CardRefresh {
+    static let identifier = "padsync.cards.refresh"
+    private static var registered = false
+
+    static func register(database: AppDatabase, sync: SyncEngine) {
+        guard !registered else { return }
+        registered = true
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { task in
+            guard let task = task as? BGAppRefreshTask else { return }
+            MainActor.assumeIsolated {
+                submit()
+                let work = Task {
+                    sync.wake(reason: "background refresh")
+                    try? await Task.sleep(for: .seconds(8))
+                    await CardReminders.schedule(database: database)
+                    task.setTaskCompleted(success: true)
+                }
+                task.expirationHandler = { work.cancel() }
+            }
+        }
+        submit()
+    }
+
+    /// Asks for the next refresh, no sooner than a few hours from now.
+    static func submit() {
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 4 * 3600)
+        try? BGTaskScheduler.shared.submit(request)
+    }
 }
