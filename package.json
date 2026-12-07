@@ -15,7 +15,9 @@
     "check:native-harness": "node scripts/two-device/ft001-native-mac-harness.mjs && node scripts/two-device/ft002-concurrent-lasso-undo.mjs && node scripts/two-device/ft003-offline-rollback-lifecycle.mjs && node scripts/two-device/ft004-fault-injection.mjs",
     "check:native-recovery": "node scripts/two-device/ft014-history-restore.mjs && node scripts/two-device/ft037-layers.mjs",
     "build:ios-renderer": "node scripts/build-ios-renderer.mjs",
-    "check:ios-renderer": "node scripts/build-ios-renderer.mjs --check"
+    "check:ios-renderer": "node scripts/build-ios-renderer.mjs --check",
+    "golden:update": "vitest run --config vitest.golden.config.mts",
+    "check:golden": "node scripts/check-golden.mjs"
   },
   "dependencies": {
     "dexie": "^4.4.7",
