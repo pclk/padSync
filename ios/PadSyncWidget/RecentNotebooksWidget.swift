@@ -78,7 +78,6 @@ struct RecentNotebooksView: View {
     }
 }
 
-@main
 struct RecentNotebooksWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "RecentNotebooks", provider: RecentProvider()) { entry in

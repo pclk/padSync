@@ -55,8 +55,17 @@ struct CaptureScreen: View {
                 picking = false
             }
         }
+        .onChange(of: model.voiceRequested) { _, asked in
+            guard asked, recording == nil else { return }
+            model.voiceRequested = false
+            startVoice()
+        }
         .task {
             await resolve()
+            if model.voiceRequested {
+                model.voiceRequested = false
+                startVoice()
+            }
             await camera.start()
         }
         .onDisappear { camera.stop() }

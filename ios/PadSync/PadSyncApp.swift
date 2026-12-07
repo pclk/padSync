@@ -253,6 +253,8 @@ final class AppModel {
     /// A place the native shell should show (a reminder's Review, the reader's Cards button).
     enum ShellRequest: Equatable { case cards, capture, today, library }
     var shellRequest: ShellRequest?
+    /// A shortcut asked capture to start recording a voice note (CaptureScreen takes it once).
+    var voiceRequested = false
     /// Why a link can't open here (a Mac-only page): shown once, then cleared.
     var routeNotice: String?
 
@@ -271,7 +273,9 @@ final class AppModel {
                 let target = query["section"].map { RouteTarget(sectionId: $0, offsetY: Double(query["offset"] ?? "") ?? 0) }
                 return open(notebook: parts[1], at: target)
             case "cards": return route("/cards" + (query["notebook"].map { "?notebook=\($0)" } ?? ""))
-            case "capture": return route("/?capture=1")
+            case "capture":
+                if query["mode"] == "voice" { voiceRequested = true }
+                return route("/?capture=1")
             case "today": return route("/today")
             default: return route("/")
             }
