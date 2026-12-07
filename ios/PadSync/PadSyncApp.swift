@@ -58,6 +58,7 @@ final class AppModel {
     private(set) var library: LibraryModel
     private(set) var importer: Importer
     private(set) var cards: CardsModel
+    private(set) var today: TodayModel
     @ObservationIgnored private(set) var jobs: JobCollector
     /// Why the store on disk couldn't be opened (disk full, a corrupt file): editing and sync stay
     /// off until `retryOpenDatabase()` opens it, so nothing is kept only in memory.
@@ -92,6 +93,7 @@ final class AppModel {
         library = LibraryModel(database: opened, sync: engine)
         importer = Importer(database: opened, sync: engine)
         cards = CardsModel(database: opened, sync: engine)
+        today = TodayModel(database: opened, sync: engine)
         jobs = JobCollector(database: opened, sync: engine)
         attach(sync)
         Account.shared.onChange = { [weak self] session in
@@ -221,6 +223,7 @@ final class AppModel {
             library = LibraryModel(database: opened, sync: sync)
             importer = Importer(database: opened, sync: sync)
             cards = CardsModel(database: opened, sync: sync)
+            today = TodayModel(database: opened, sync: sync)
             jobs.stop()
             jobs = JobCollector(database: opened, sync: sync)
             updateJobs()
@@ -237,25 +240,55 @@ final class AppModel {
     }
 
     /// A place the native shell should show (a reminder's Review, the reader's Cards button).
-    enum ShellRequest: Equatable { case cards, capture }
+    enum ShellRequest: Equatable { case cards, capture, today, library }
     var shellRequest: ShellRequest?
+    /// Why a link can't open here (a Mac-only page): shown once, then cleared.
+    var routeNotice: String?
 
-    /// Goes to an app path (a notification's, the reader's Cards button): natively when the shell
-    /// owns it, else the web page.
+    /// The one route (plan 5.3) for every way in: padsync:// links (widget, shortcuts, Handoff),
+    /// notifications, Today and the reader's buttons. App paths (/notebook?id=…#section-…, /cards,
+    /// /today) and padsync://notebook/<id>?section=…&offset=…, padsync://cards, padsync://capture.
     func route(_ path: String) {
-        guard NativeShell.enabled, let url = URLComponents(string: path) else { return openWeb(path) }
+        guard let url = URLComponents(string: path) else { return }
+        if url.scheme == Account.callbackScheme {
+            // padsync://auth is the sign-in sheet's own callback, not a place.
+            guard url.host != "auth" else { return }
+            let parts = [url.host ?? ""] + url.path.split(separator: "/").map(String.init)
+            let query = Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+            switch parts.first {
+            case "notebook" where parts.count > 1:
+                let target = query["section"].map { RouteTarget(sectionId: $0, offsetY: Double(query["offset"] ?? "") ?? 0) }
+                return open(notebook: parts[1], at: target)
+            case "cards": return route("/cards" + (query["notebook"].map { "?notebook=\($0)" } ?? ""))
+            case "capture": return route("/?capture=1")
+            case "today": return route("/today")
+            default: return route("/")
+            }
+        }
+        guard NativeShell.enabled else { return openWeb(path) }
         let query = Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
-        if url.path == "/cards" {
+        routedAt = .now
+        switch url.path {
+        case "/notebook":
+            guard let id = query["id"] else { return }
+            let section = url.fragment.flatMap { $0.hasPrefix("section-") ? String($0.dropFirst("section-".count)) : nil }
+            open(notebook: id, at: section.map { RouteTarget(sectionId: $0) })
+        case "/cards":
             if let deck = query["notebook"] { cards.deck = deck }
-            routedAt = .now
             openNotebook = nil
             shellRequest = .cards
-        } else if query["capture"] == "1", isPhone {
-            routedAt = .now
+        case "/today":
             openNotebook = nil
-            shellRequest = .capture
-        } else {
-            openWeb(path)
+            shellRequest = isPhone ? .cards : .today
+        case "/" where query["capture"] == "1":
+            openNotebook = nil
+            shellRequest = isPhone ? .capture : .library
+        case "/", "":
+            openNotebook = nil
+            shellRequest = .library
+        default:
+            // Course sources, the chat, settings for the AI: the Mac's (plan §2.3).
+            routeNotice = "That opens on your Mac."
         }
     }
 
@@ -285,10 +318,11 @@ final class AppModel {
 
     /// A notebook chosen by a link (the widget's) or from another notebook's Recents. The one
     /// already open stays as it is.
-    func open(notebook id: String) {
+    func open(notebook id: String, at target: RouteTarget? = nil) {
         routedAt = .now
-        guard openNotebook?.id != id else { return }
-        openNotebook = NotebookRoute(id: id)
+        // An explicit place wins, even in the notebook already open (plan 5.3).
+        guard openNotebook?.id != id || target != nil else { return }
+        openNotebook = NotebookRoute(id: id, target: target)
     }
 
     /// Back to the library from a notebook: the web screen shows `/`, whatever page (Cards, say)
@@ -511,6 +545,16 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unc
 
 struct NotebookRoute: Identifiable, Hashable {
     let id: String
+    /// Where to open, when a link names a place (plan 5.3); nil opens at the saved position.
+    var target: RouteTarget?
+}
+
+/// A place inside a notebook: a section and the offset from its top, in section units. Each one is
+/// distinct (`nonce`), so asking for the same place again moves there again.
+struct RouteTarget: Hashable, Sendable {
+    let sectionId: String
+    var offsetY: Double = 0
+    let nonce = UUID()
 }
 
 /// The web app (library, chat, settings) with the native notebook editor over it.
@@ -542,6 +586,7 @@ struct RootView: View {
             }
             .fullScreenCover(item: $model.openNotebook) { route in
                 NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync, readOnly: model.isPhone || !model.isStorageDurable,
+                               target: route.target,
                                onClose: { model.openLibrary() },
                                onCards: { model.route("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") },
                                onOpenNotebook: { model.open(notebook: $0) },
@@ -552,7 +597,15 @@ struct RootView: View {
             .preferredColorScheme(nativeShell ? theme.scheme : nil)
             // The widget's padsync://notebook/<id> links.
             .onOpenURL { url in
-                if let id = RecentNotebook.id(from: url) { model.open(notebook: id) }
+                // Files opened in padSync (document types, plan 6.3) import; links route (plan 5.3).
+                if url.isFileURL {
+                    model.importFiles([url], folder: nil)
+                } else {
+                    model.route(url.absoluteString)
+                }
+            }
+            .alert(model.routeNotice ?? "", isPresented: Binding(get: { model.routeNotice != nil }, set: { if !$0 { model.routeNotice = nil } })) {
+                Button("OK") { model.routeNotice = nil }
             }
     }
 

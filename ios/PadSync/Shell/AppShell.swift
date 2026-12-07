@@ -11,6 +11,7 @@ enum NativeShell {
 /// it was (the route-to-owner map, plan 5.2).
 enum ShellRoute: Hashable {
     case library(folder: String)
+    case today
     case books
     case cards
     case deleted
@@ -19,6 +20,7 @@ enum ShellRoute: Hashable {
     var title: String {
         switch self {
         case .library: "Library"
+        case .today: "Today"
         case .books: "Books"
         case .cards: "Cards"
         case .deleted: "Recently deleted"
@@ -41,6 +43,7 @@ struct PadShell: View {
             List(selection: $route) {
                 Section {
                     Label("Library", systemImage: "books.vertical").tag(ShellRoute.library(folder: ""))
+                    Label("Today", systemImage: "sun.max").tag(ShellRoute.today)
                     Label("Books", systemImage: "book").tag(ShellRoute.books)
                     Label("Cards", systemImage: "rectangle.on.rectangle.angled").tag(ShellRoute.cards)
                 }
@@ -74,8 +77,12 @@ struct PadShell: View {
         }
         .overlay(alignment: .top) { ImportStatusBanner() }
         .onChange(of: model.shellRequest) { _, r in
-            guard r != nil else { return }
-            route = .cards
+            guard let r else { return }
+            switch r {
+            case .cards: route = .cards
+            case .today: route = .today
+            case .library, .capture: route = .library(folder: ""); path = []
+            }
             model.shellRequest = nil
         }
     }
@@ -85,6 +92,8 @@ struct PadShell: View {
         case .library(let folder):
             LibraryContentView(library: model.library, folder: folder) { path.append($0) }
                 .navigationTitle(folder.isEmpty ? "Library" : model.library.folderMap[folder]?.name ?? "Folder")
+        case .today:
+            TodayView()
         case .books:
             BooksView(library: model.library).navigationTitle("Books")
         case .cards:
@@ -130,7 +139,7 @@ struct PhoneShell: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .onChange(of: model.shellRequest) { _, r in
             guard let r else { return }
-            tab = r == .capture ? 1 : 0
+            tab = r == .capture ? 1 : r == .library ? 2 : 0
             model.shellRequest = nil
         }
     }

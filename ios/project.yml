@@ -77,6 +77,18 @@ targets:
           - $(PADSYNC_SYNC_HOST)
           - github.com
         UILaunchScreen: {}
+        # "Open in padSync" / Copy to padSync from Files and the share sheet (plan 6.3, D12): PDFs
+        # and EPUBs arrive as files the app imports, with no App Group needed. Copied, not opened in place.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF document
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: EPUB book
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.idpf.epub-container]
+        LSSupportsOpeningDocumentsInPlace: false
         # All four, and no UIRequiresFullScreen, so Split View and Stage Manager can size the window.
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationLandscapeLeft

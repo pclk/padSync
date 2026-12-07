@@ -10,6 +10,8 @@ struct NotebookScreen: View {
     let database: AppDatabase
     let sync: SyncEngine
     var readOnly = false
+    /// A place a link asked for (plan 5.3); changes while open move there.
+    var target: RouteTarget?
     let onClose: () -> Void
     /// The reader's Cards button.
     var onCards: () -> Void = {}
@@ -68,6 +70,7 @@ struct NotebookScreen: View {
                         box.controller.onClose = onClose
                         box.controller.onCards = onCards
                         box.controller.onOpenNotebook = onOpenNotebook
+                        if let target { box.controller.go(to: target) }
                         editor = box
                     }
                     if let editor {
@@ -81,6 +84,7 @@ struct NotebookScreen: View {
                 }
             } catch {}
         }
+        .onChange(of: target) { _, t in if let t { editor?.controller.go(to: t) } }
         .onDisappear { editor?.controller.stop() }
     }
 }

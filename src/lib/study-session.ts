@@ -56,10 +56,15 @@ export async function flushStudySession() {
  * app, which reports only where it is) its place in its presence row.
  */
 export async function latestRemoteSession(now = Date.now()): Promise<StudySessionData | null> {
-  const me = deviceId();
-  // Presence rows of every sort: places (PresenceData), chat hand-offs and sessions.
-  type Loose = { device?: string; deviceKind?: string; notebookId?: string; sectionId?: string | null; offsetY?: number; at?: number; chatThreadId?: string };
-  const rows = (await db.entities.where("kind").equals("presence").toArray()) as Entity<"presence", Loose>[];
+  const rows = (await db.entities.where("kind").equals("presence").toArray()) as PresenceRow[];
+  return pickRemoteSession(rows, deviceId(), now);
+}
+
+/** A presence row of any sort: a place (PresenceData), a chat hand-off or a session. */
+export type PresenceRow = Entity<"presence", { device?: string; deviceKind?: string; notebookId?: string; sectionId?: string | null; offsetY?: number; at?: number; chatThreadId?: string }>;
+
+/** The newest session another device left (pure; ported in PadModel's Today.swift). */
+export function pickRemoteSession(rows: PresenceRow[], me: string, now: number): StudySessionData | null {
   const fresh = (at?: number) => typeof at === "number" && at <= now + SKEW_MS && now - at < RESUME_WINDOW_MS;
   const sessions: StudySessionData[] = [];
   for (const r of rows) {

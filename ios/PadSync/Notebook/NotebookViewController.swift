@@ -45,6 +45,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var layoutWidth: CGFloat = 0
     private var reading = CGPoint.zero
     private var scrollToSection: String?
+    /// Where a link asked to open (plan 5.3): wins over the saved position once its section is here;
+    /// a section still syncing is waited for briefly, a missing one keeps the local bookmark.
+    private var pendingTarget: (target: RouteTarget, at: Date)?
     /// Counts the section on screen as read once it has stayed there (ReadingPosition).
     private var readTimer: Task<Void, Never>?
     private let addButton = UIButton(configuration: .plain())
@@ -293,6 +296,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         }
         layoutColumn()
         if !restored, !next.isEmpty { restorePosition() }
+        applyPendingTarget()
         if let id = scrollToSection, let i = sections.firstIndex(where: { $0.id == id }) {
             scrollToSection = nil
             let y = (tops[i] - Self.gap) * scrollView.zoomScale
@@ -628,6 +632,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     private func restorePosition() {
         restored = true
+        if let t = pendingTarget?.target, sections.contains(where: { $0.id == t.sectionId }) { return }
         let key = positionKey
         guard let saved = try? context.database.writer.read({ db in try AppDatabase.meta(db, key) }),
               let sectionId = saved["sectionId"]?.string, let i = sections.firstIndex(where: { $0.id == sectionId }) else { return }
@@ -2238,6 +2243,24 @@ extension NotebookViewController {
         }
         undoManager?.setActionName("Restore")
         return restored.count
+    }
+
+    /// Opens at a link's place: a section and an offset inside it (plan 5.3), now if it's here,
+    /// else when it syncs (for a little while).
+    func go(to target: RouteTarget) {
+        pendingTarget = (target, .now)
+        applyPendingTarget()
+    }
+
+    private func applyPendingTarget() {
+        guard let (target, at) = pendingTarget else { return }
+        guard Date.now.timeIntervalSince(at) < 15 else { pendingTarget = nil; return }
+        guard let i = sections.firstIndex(where: { $0.id == target.sectionId }), tops.indices.contains(i) else { return }
+        pendingTarget = nil
+        restored = true
+        let y = (tops[i] + CGFloat(target.offsetY) - (target.offsetY == 0 ? Self.gap : 0)) * scrollView.zoomScale
+        let bottom = max(0, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
+        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(max(0, y), bottom)), animated: false)
     }
 
     /// Puts a section's top at the top of the screen, at the zoom you had.
