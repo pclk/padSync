@@ -2293,6 +2293,44 @@ extension NotebookViewController {
         present(host, animated: true)
     }
 
+    // MARK: Paper
+
+    /// The paper sheet (plan 7.11): this page or every page, and what new pages get.
+    func showPaper() {
+        overlay.closePanel()
+        overlay.closeFans()
+        guard presentedViewController == nil, !context.readOnly, let current else { return }
+        let sheet = PaperSheet(paper: PaperChoice(section: current.data), pageCount: sections.count) { [weak self] paper, all, resize, asDefault in
+            self?.dismiss(animated: true)
+            self?.applyPaper(paper, all: all, resize: resize, asDefault: asDefault)
+        }
+        let host = UIHostingController(rootView: sheet)
+        host.modalPresentationStyle = .formSheet
+        present(host, animated: true)
+    }
+
+    /// `setPaper` in src/lib/store.ts: the pages on the paper (PDF pages keep their size) and, with
+    /// `asDefault`, the notebook's paper for new pages; one undo step.
+    func applyPaper(_ paper: PaperChoice, all: Bool, resize: Bool, asDefault: Bool) {
+        guard let current else { return }
+        let targets = all ? sections : [current]
+        var rows = targets.map { s in
+            var row = s
+            row.data = paper.apply(to: s.data, resize: resize && s.data["pdf"] == nil)
+            return row
+        }
+        if asDefault, var nb = try? context.database.writer.read({ [id = context.notebookId] db in try Entity.filter(key: id).fetchOne(db) }) {
+            nb.data["paper"] = paper.json
+            rows.append(nb)
+        }
+        write(rows, undoName: "Paper")
+        var e = event(type: "paper_change", sectionId: targets.count == 1 ? targets[0].id : nil)
+        e.data = .object(["template": .string(paper.template), "color": .string(paper.color), "weight": .string(paper.weight), "size": .string(paper.size),
+                          "pages": .int(Int64(targets.count)), "asDefault": .bool(asDefault)])
+        try? context.database.log(e)
+        note(all ? "Paper changed on every page" : "Paper changed", seconds: 1.5)
+    }
+
     // MARK: Page history
 
     /// The current page's history (FT-014): restore chosen items, with an undo step.
@@ -2369,6 +2407,7 @@ extension NotebookViewController {
             self?.setPasting(true)
         }
         let history = UIAction(title: "Page history…", image: UIImage(systemName: "clock.arrow.circlepath")) { [weak self] _ in self?.showPageHistory() }
+        let paper = UIAction(title: "Paper…", image: UIImage(systemName: "doc.richtext"), attributes: context.readOnly ? .disabled : []) { [weak self] _ in self?.showPaper() }
         let layers = layersMenu()
         let delete = UIAction(title: "Delete page…", image: UIImage(systemName: "trash"),
                               attributes: Sections.canDelete(count: count) ? .destructive : [.destructive, .disabled]) { [weak self] _ in
@@ -2379,7 +2418,7 @@ extension NotebookViewController {
             self?.overlay.closePanel()
             self?.pasteImage()
         }
-        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, history, delete])
+        return UIMenu(children: [page, UIMenu(options: .displayInline, children: [paste, pasteImage]), layers, paper, history, delete])
     }
 
     private func confirmDelete() {
