@@ -107,6 +107,8 @@ final class AppModel {
                 self.socket.signOut()
                 self.sync.signedOut()
             } else {
+                // A new session: nothing still in flight from the last one may land under it.
+                self.sync.newEpoch()
                 self.socket.reauthenticate()
                 self.sync.wake(reason: "signed in")
                 Task { await self.refreshSettings() }
@@ -201,7 +203,11 @@ final class AppModel {
     /// Wires the socket to this store's sync engine.
     private func attach(_ sync: SyncEngine) {
         sync.socket = socket
-        socket.onRows = { [sync] rows in Task { await sync.applyRows(rows) } }
+        socket.onRows = { [sync] rows in
+            var tagged = rows
+            tagged.epoch = sync.epoch
+            Task { await sync.applyRows(tagged) }
+        }
         socket.onRowsText = { [sync] text in sync.enqueueRows(text) }
         socket.onStatus = { [sync] status in sync.socketLive = status == .live }
         socket.onConfig = { [sync] data in sync.apply(config: data) }
@@ -231,6 +237,8 @@ final class AppModel {
         do {
             let opened = try openDatabase()
             openNotebook = nil
+            // The stand-in's engine stops; its late replies can't reach the store that replaces it.
+            sync.stop()
             database = opened
             sync = SyncEngine(db: opened)
             library = LibraryModel(database: opened, sync: sync)

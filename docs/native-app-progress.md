@@ -16,6 +16,7 @@ TypeScript), the app's unit and UI tests on the iPad and iPhone simulators, the 
 | 0.7 Compatibility manifests | done | `docs/native-app-compat.md`; `ios/Packages/PORTED.json` + `npm run check:ported` |
 | 0.8 / 0.9 spikes | **owner** | Need physical devices and measurements; 0.9 decides D1, D3, D4 (see Phase 4) |
 | 1.1 PadModel package | done (partial) | Pure logic in `ios/Packages/PadModel`; Store/Sync stay in the app target (a no-behaviour move, deferred) |
+| 1.3 Session/store epoch | done | `SyncEngine.epoch`: a reply, snapshot or socket rows from before a sign-out, a new sign-in or a store replacement is dropped before it applies (`SyncEpochTests`) |
 | 1.4 iPhone device kind | done | `device.phone` in all three runtimes |
 | 1.6 Legacy migration | done | `LegacyMigration.swift`, reader tested on real WebKit IndexedDB |
 | 2.1–2.3 Native sign-in | done | PKCE, revocable native sessions; the Mac lists and signs out devices |

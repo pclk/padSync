@@ -127,6 +127,13 @@ final class SyncEngine {
     @ObservationIgnored private var configCheckedAt = Date.distantPast
     /// The last local edit, request or incoming change. Polls slow down once it's old.
     @ObservationIgnored private var activeAt = Date.now
+    /// The session/store epoch (plan 1.3): bumped on sign-out, a new sign-in and stop. Work that
+    /// started under an older epoch is checked after every network wait and dropped before it
+    /// applies, so nothing fetched for one login lands under another, or in a replaced store.
+    @ObservationIgnored private(set) var epoch = 0
+    struct EpochChanged: Error {}
+
+    private func check(_ e: Int) throws { if e != epoch { throw EpochChanged() } }
     static let idleAfter: TimeInterval = 5 * 60
     static let idlePoll: TimeInterval = 10 * 60
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
@@ -161,6 +168,7 @@ final class SyncEngine {
 
     /// The session was removed: show it, and don't keep retrying until a sign-in wakes sync.
     func signedOut() {
+        newEpoch()
         status = .needsLogin
         timer?.cancel()
         timer = nil
@@ -187,6 +195,8 @@ final class SyncEngine {
             let more: Bool
             do {
                 if let step = try await snapshotOnce() { more = step } else { more = try await syncOnce() }
+            } catch is EpochChanged {
+                return
             } catch {
                 status = .error
                 return
@@ -195,7 +205,16 @@ final class SyncEngine {
         }
     }
 
+    /// A new session (signed in again, perhaps as someone else): what's in flight is dropped, and
+    /// socket rows still queued from the old session are never applied.
+    func newEpoch() {
+        epoch += 1
+        rowFrames?.finish()
+        rowFrames = nil
+    }
+
     func stop() {
+        newEpoch()
         started = false
         timer?.cancel()
         timer = nil
@@ -278,6 +297,8 @@ final class SyncEngine {
                 if let step = try await snapshotOnce() { more = step } else { more = try await syncOnce() }
                 if !more { break }
             }
+        } catch is EpochChanged {
+            // Signed out or in again mid-round: that round's result is dropped, not an error.
         } catch {
             status = .error
         }
@@ -403,6 +424,7 @@ final class SyncEngine {
     /// One push+pull round trip; true when there's more to do.
     func syncOnce() async throws -> Bool {
         let db = db
+        let e = epoch
         let push = try await Task.detached(priority: .utility) { try Self.preparePush(db) }.value
         heldRows = push.held
         if status != .synced || !push.batch.isEmpty { status = .syncing }
@@ -427,6 +449,7 @@ final class SyncEngine {
                 return false
             }
         }
+        try check(e)
         switch code {
         case 200..<300: break
         case 401: status = .needsLogin; return false
@@ -461,6 +484,7 @@ final class SyncEngine {
     /// Nil when no snapshot is under way: a store that never synced starts one here.
     func snapshotOnce() async throws -> Bool? {
         guard let progress = try db.snapshotProgress() else { return nil }
+        let e = epoch
         status = .syncing
         var path = "/api/sync/snapshot?after=\(progress.after)"
         if let upto = progress.upto { path += "&upto=\(upto)" }
@@ -473,6 +497,7 @@ final class SyncEngine {
             status = .offline
             return false
         }
+        try check(e)
         let db = db
         switch code {
         case 200..<300: break
@@ -495,22 +520,24 @@ final class SyncEngine {
     }
 
     /// Socket `rows` frames, as text, applied one after another in the order they came.
-    @ObservationIgnored private var rowFrames: AsyncStream<String>.Continuation?
+    @ObservationIgnored private var rowFrames: AsyncStream<(Int, String)>.Continuation?
 
     /// A `rows` frame from the socket, still text: decoded and applied off the main actor, strictly
     /// after the frames before it (SyncSocket.onRowsText).
     func enqueueRows(_ text: String) {
         if rowFrames == nil {
-            let (stream, continuation) = AsyncStream<String>.makeStream()
+            let (stream, continuation) = AsyncStream<(Int, String)>.makeStream()
             rowFrames = continuation
             Task { [weak self] in
-                for await frame in stream {
+                for await (e, frame) in stream {
                     guard let self else { return }
+                    // Queued under a session since ended: never applied.
+                    guard e == self.epoch else { continue }
                     await self.applyRows(text: frame)
                 }
             }
         }
-        rowFrames?.yield(text)
+        rowFrames?.yield((epoch, text))
     }
 
     /// Decodes a `rows` frame and applies it to the store; nil if it isn't one.
@@ -545,6 +572,7 @@ final class SyncEngine {
     /// from our cursor; after a gap, a normal sync fetches what's missing instead.
     func applyRows(_ rows: RoomRows) async {
         let db = db
+        guard rows.epoch == nil || rows.epoch == epoch else { return }
         do {
             let result = try await Task.detached { try db.applyRows(from: rows.from, to: rows.to, changes: rows.changes, generation: rows.generation) }.value
             switch result {

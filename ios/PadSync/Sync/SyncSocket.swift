@@ -7,6 +7,8 @@ struct RoomRows: Sendable {
     var changes: [Entity]
     /// The room's generation these seqs belong to (worker/src/core.ts Broadcast).
     var generation: String? = nil
+    /// The sync epoch when the frame arrived (plan 1.3): dropped if the session changed before it applies.
+    var epoch: Int? = nil
 }
 
 /// The socket under the sync socket: URLSession's, a fake in tests.
