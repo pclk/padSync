@@ -1,0 +1,875 @@
+{
+  "family": "epub",
+  "producer": {
+    "source": "src/lib/epub.ts, src/lib/zip.ts, src/lib/mathml.ts"
+  },
+  "cases": [
+    {
+      "name": "corpus-clean",
+      "input": {
+        "op": "book",
+        "epub": "UEsDBBQAAAAAAAAAAABvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAAAAAAAAAA++wRyN4AAADeAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWw8P3htbCB2ZXJzaW9uPSIxLjAiPz48Y29udGFpbmVyIHZlcnNpb249IjEuMCIgeG1sbnM9InVybjpvYXNpczpuYW1lczp0YzpvcGVuZG9jdW1lbnQ6eG1sbnM6Y29udGFpbmVyIj48cm9vdGZpbGVzPjxyb290ZmlsZSBmdWxsLXBhdGg9Ik9FQlBTL2NvbnRlbnQub3BmIiBtZWRpYS10eXBlPSJhcHBsaWNhdGlvbi9vZWJwcy1wYWNrYWdlK3htbCIvPjwvcm9vdGZpbGVzPjwvY29udGFpbmVyPgpQSwMEFAAAAAAAAAAAAEpsTliHAgAAhwIAABEAAABPRUJQUy9jb250ZW50Lm9wZjw/eG1sIHZlcnNpb249IjEuMCI/Pgo8cGFja2FnZSB4bWxucz0iaHR0cDovL3d3dy5pZHBmLm9yZy8yMDA3L29wZiIgdmVyc2lvbj0iMy4wIj4KICA8bWV0YWRhdGEgeG1sbnM6ZGM9Imh0dHA6Ly9wdXJsLm9yZy9kYy9lbGVtZW50cy8xLjEvIj48ZGM6dGl0bGU+U2lnbmFscyBQcmltZXI8L2RjOnRpdGxlPjxkYzpjcmVhdG9yPkEuIFJldmlld2VyPC9kYzpjcmVhdG9yPjwvbWV0YWRhdGE+CiAgPG1hbmlmZXN0PgogICAgPGl0ZW0gaWQ9Im5hdiIgaHJlZj0ibmF2LnhodG1sIiBtZWRpYS10eXBlPSJhcHBsaWNhdGlvbi94aHRtbCt4bWwiIHByb3BlcnRpZXM9Im5hdiIvPgogICAgPGl0ZW0gaWQ9ImMxIiBocmVmPSJ0ZXh0L2ZvdXJpZXIueGh0bWwiIG1lZGlhLXR5cGU9ImFwcGxpY2F0aW9uL3hodG1sK3htbCIvPgogICAgPGl0ZW0gaWQ9ImMyIiBocmVmPSJ0ZXh0L2ZpbHRlcnMueGh0bWwiIG1lZGlhLXR5cGU9ImFwcGxpY2F0aW9uL3hodG1sK3htbCIvPgogICAgPGl0ZW0gaWQ9ImZpZyIgaHJlZj0iaW1hZ2VzL3Jlc3BvbnNlLnN2ZyIgbWVkaWEtdHlwZT0iaW1hZ2Uvc3ZnK3htbCIvPgogIDwvbWFuaWZlc3Q+CiAgPHNwaW5lPjxpdGVtcmVmIGlkcmVmPSJjMSIvPjxpdGVtcmVmIGlkcmVmPSJjMiIvPjwvc3BpbmU+CjwvcGFja2FnZT4KUEsDBBQAAAAAAAAAAABFrWccmwAAAJsAAAAZAAAAT0VCUFMvaW1hZ2VzL3Jlc3BvbnNlLnN2Zzw/eG1sIHZlcnNpb249IjEuMCI/PjxzdmcgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB2aWV3Qm94PSIwIDAgMTAwIDUwIj48cGF0aCBkPSJNMCAxMCBINDAgUTUwIDEwIDYwIDQwIEgxMDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iYmxhY2siLz48L3N2Zz4KUEsDBBQAAAAAAAAAAAC7ZsFlTwEAAE8BAAAPAAAAT0VCUFMvbmF2LnhodG1sPD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiIHhtbG5zOmVwdWI9Imh0dHA6Ly93d3cuaWRwZi5vcmcvMjAwNy9vcHMiPjxoZWFkPjx0aXRsZT5Db250ZW50czwvdGl0bGU+PC9oZWFkPjxib2R5PjxuYXYgZXB1Yjp0eXBlPSJ0b2MiPjxvbD48bGk+PGEgaHJlZj0idGV4dC9mb3VyaWVyLnhodG1sIj4xLiBUaGUgRm91cmllciB0cmFuc2Zvcm08L2E+PC9saT48bGk+PGEgaHJlZj0idGV4dC9maWx0ZXJzLnhodG1sIj4yLiBGaWx0ZXJzPC9hPjwvbGk+PC9vbD48L25hdj48L2JvZHk+PC9odG1sPgpQSwMEFAAAAAAAAAAAAPnf2y1mAgAAZgIAABgAAABPRUJQUy90ZXh0L2ZpbHRlcnMueGh0bWw8P3htbCB2ZXJzaW9uPSIxLjAiIGVuY29kaW5nPSJ1dGYtOCI/Pgo8IURPQ1RZUEUgaHRtbD4KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiIHhtbG5zOmVwdWI9Imh0dHA6Ly93d3cuaWRwZi5vcmcvMjAwNy9vcHMiPjxoZWFkPjx0aXRsZT54PC90aXRsZT48L2hlYWQ+PGJvZHk+CjxoMT5GaWx0ZXJzPC9oMT4KPHA+QSBsb3ctcGFzcyBmaWx0ZXIga2VlcHMgZnJlcXVlbmNpZXMgYmVsb3cgaXRzIGN1dC1vZmYgPG1hdGg+PG1zdWI+PG1pPmY8L21pPjxtaT5jPC9taT48L21zdWI+PC9tYXRoPi48L3A+CjxpbWcgc3JjPSIuLi9pbWFnZXMvcmVzcG9uc2Uuc3ZnIiBhbHQ9Ik1hZ25pdHVkZSByZXNwb25zZSBvZiBhIGxvdy1wYXNzIGZpbHRlciIvPgo8c3ZnIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMCAwIDQwIDIwIj48dGl0bGU+UG9sZS16ZXJvIHBsb3Q8L3RpdGxlPjxjaXJjbGUgY3g9IjEwIiBjeT0iMTAiIHI9IjMiLz48cGF0aCBkPSJNMjggNyBsNiA2IE0zNCA3IGwtNiA2IiBzdHJva2U9ImJsYWNrIi8+PC9zdmc+CjxwPlNlZSBQcm9ha2lzICgyMDA3KSwgZmlndXJlIDUuMi48L3A+CjwvYm9keT48L2h0bWw+ClBLAwQUAAAAAAAAAAAAkQEkookCAACJAgAAGAAAAE9FQlBTL3RleHQvZm91cmllci54aHRtbDw/eG1sIHZlcnNpb249IjEuMCIgZW5jb2Rpbmc9InV0Zi04Ij8+CjwhRE9DVFlQRSBodG1sPgo8aHRtbCB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94aHRtbCIgeG1sbnM6ZXB1Yj0iaHR0cDovL3d3dy5pZHBmLm9yZy8yMDA3L29wcyI+PGhlYWQ+PHRpdGxlPng8L3RpdGxlPjwvaGVhZD48Ym9keT4KPGgxPlRoZSBGb3VyaWVyIHRyYW5zZm9ybTwvaDE+CjxwPkV1bGVyJ3MgaWRlbnRpdHkgPG1hdGg+PG1zdXA+PG1pPmU8L21pPjxtcm93PjxtaT5pPC9taT48bWk+z4A8L21pPjwvbXJvdz48L21zdXA+PG1vPis8L21vPjxtbj4xPC9tbj48bW8+PTwvbW8+PG1uPjA8L21uPjwvbWF0aD4gbGlua3MgdGhlIGV4cG9uZW50aWFsIHRvIHJvdGF0aW9uLjwvcD4KPG1hdGggZGlzcGxheT0iYmxvY2siPjxzZW1hbnRpY3M+PG1yb3c+PG1pPlg8L21pPjwvbXJvdz48YW5ub3RhdGlvbiBlbmNvZGluZz0iYXBwbGljYXRpb24veC10ZXgiPlgoZikgPSBcaW50X3stXGluZnR5fV57XGluZnR5fSB4KHQpXCxlXnstMlxwaSBpIGYgdH1cLGR0PC9hbm5vdGF0aW9uPjwvc2VtYW50aWNzPjwvbWF0aD4KPHA+VGhlIHRyYW5zZm9ybSBpcyBsaW5lYXIgKE9wcGVuaGVpbSAmYW1wOyBXaWxsc2t5LCAxOTk3LCDCpzQuMykuPC9wPgo8L2JvZHk+PC9odG1sPgpQSwECFAAUAAAAAAAAAAAAb2GrLBQAAAAUAAAACAAAAAAAAAAAAAAAAAAAAAAAbWltZXR5cGVQSwECFAAUAAAAAAAAAAAA++wRyN4AAADeAAAAFgAAAAAAAAAAAAAAAAA6AAAATUVUQS1JTkYvY29udGFpbmVyLnhtbFBLAQIUABQAAAAAAAAAAABKbE5YhwIAAIcCAAARAAAAAAAAAAAAAAAAAEwBAABPRUJQUy9jb250ZW50Lm9wZlBLAQIUABQAAAAAAAAAAABFrWccmwAAAJsAAAAZAAAAAAAAAAAAAAAAAAIEAABPRUJQUy9pbWFnZXMvcmVzcG9uc2Uuc3ZnUEsBAhQAFAAAAAAAAAAAALtmwWVPAQAATwEAAA8AAAAAAAAAAAAAAAAA1AQAAE9FQlBTL25hdi54aHRtbFBLAQIUABQAAAAAAAAAAAD539stZgIAAGYCAAAYAAAAAAAAAAAAAAAAAFAGAABPRUJQUy90ZXh0L2ZpbHRlcnMueGh0bWxQSwECFAAUAAAAAAAAAAAAkQEkookCAACJAgAAGAAAAAAAAAAAAAAAAADsCAAAT0VCUFMvdGV4dC9mb3VyaWVyLnhodG1sUEsFBgAAAAAHAAcAyQEAAKsLAAAAAA=="
+      },
+      "output": {
+        "title": "Signals Primer",
+        "author": "A. Reviewer",
+        "chapters": [
+          {
+            "title": "1. The Fourier transform",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## The Fourier transform"
+              },
+              {
+                "type": "markdown",
+                "text": "Euler's identity ${e}^{i\\pi}+1=0$ links the exponential to rotation."
+              },
+              {
+                "type": "markdown",
+                "text": "$$\nX(f) = \\int_{-\\infty}^{\\infty} x(t)\\,e^{-2\\pi i f t}\\,dt\n$$"
+              },
+              {
+                "type": "markdown",
+                "text": "The transform is linear (Oppenheim & Willsky, 1997, §4.3)."
+              }
+            ]
+          },
+          {
+            "title": "2. Filters",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Filters"
+              },
+              {
+                "type": "markdown",
+                "text": "A low-pass filter keeps frequencies below its cut-off ${f}_{c}$."
+              },
+              {
+                "type": "image",
+                "src": "data:image/svg+xml;n=155;h=605410916",
+                "alt": "Magnitude response of a low-pass filter",
+                "width": 0.7
+              },
+              {
+                "type": "image",
+                "src": "data:image/svg+xml;n=175;h=3674137494",
+                "alt": "Pole-zero plot",
+                "width": 0.7
+              },
+              {
+                "type": "markdown",
+                "text": "See Proakis (2007), figure 5.2."
+              }
+            ]
+          }
+        ],
+        "cover": null,
+        "warnings": [],
+        "diagnostics": [],
+        "sections": [
+          {
+            "chapter": "1. The Fourier transform",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## The Fourier transform\n\nEuler's identity ${e}^{i\\pi}+1=0$ links the exponential to rotation.\n\n$$\nX(f) = \\int_{-\\infty}^{\\infty} x(t)\\,e^{-2\\pi i f t}\\,dt\n$$\n\nThe transform is linear (Oppenheim & Willsky, 1997, §4.3)."
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          },
+          {
+            "chapter": "2. Filters",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Filters\n\nA low-pass filter keeps frequencies below its cut-off ${f}_{c}$."
+              },
+              {
+                "type": "image",
+                "src": "data:image/svg+xml;n=155;h=605410916",
+                "alt": "Magnitude response of a low-pass filter",
+                "width": 0.7
+              },
+              {
+                "type": "image",
+                "src": "data:image/svg+xml;n=175;h=3674137494",
+                "alt": "Pole-zero plot",
+                "width": 0.7
+              },
+              {
+                "type": "markdown",
+                "text": "See Proakis (2007), figure 5.2."
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "corpus-degraded",
+      "input": {
+        "op": "book",
+        "epub": "UEsDBBQAAAAAAAAAAABvYassFAAAABQAAAAIAAAAbWltZXR5cGVhcHBsaWNhdGlvbi9lcHViK3ppcFBLAwQUAAAAAAAAAAAA++wRyN4AAADeAAAAFgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWw8P3htbCB2ZXJzaW9uPSIxLjAiPz48Y29udGFpbmVyIHZlcnNpb249IjEuMCIgeG1sbnM9InVybjpvYXNpczpuYW1lczp0YzpvcGVuZG9jdW1lbnQ6eG1sbnM6Y29udGFpbmVyIj48cm9vdGZpbGVzPjxyb290ZmlsZSBmdWxsLXBhdGg9Ik9FQlBTL2NvbnRlbnQub3BmIiBtZWRpYS10eXBlPSJhcHBsaWNhdGlvbi9vZWJwcy1wYWNrYWdlK3htbCIvPjwvcm9vdGZpbGVzPjwvY29udGFpbmVyPgpQSwMEFAAAAAAAAAAAAIOzbLQ8AgAAPAIAABEAAABPRUJQUy9jb250ZW50Lm9wZjw/eG1sIHZlcnNpb249IjEuMCI/Pgo8cGFja2FnZSB4bWxucz0iaHR0cDovL3d3dy5pZHBmLm9yZy8yMDA3L29wZiIgdmVyc2lvbj0iMy4wIj4KICA8bWV0YWRhdGEgeG1sbnM6ZGM9Imh0dHA6Ly9wdXJsLm9yZy9kYy9lbGVtZW50cy8xLjEvIj48ZGM6dGl0bGU+U2lnbmFscyBQcmltZXI8L2RjOnRpdGxlPjxkYzpjcmVhdG9yPkEuIFJldmlld2VyPC9kYzpjcmVhdG9yPjwvbWV0YWRhdGE+CiAgPG1hbmlmZXN0PgogICAgPGl0ZW0gaWQ9Im5hdiIgaHJlZj0ibmF2LnhodG1sIiBtZWRpYS10eXBlPSJhcHBsaWNhdGlvbi94aHRtbCt4bWwiIHByb3BlcnRpZXM9Im5hdiIvPgogICAgPGl0ZW0gaWQ9ImMxIiBocmVmPSJ0ZXh0L2ZvdXJpZXIueGh0bWwiIG1lZGlhLXR5cGU9ImFwcGxpY2F0aW9uL3hodG1sK3htbCIvPgogICAgPGl0ZW0gaWQ9ImMyIiBocmVmPSJ0ZXh0L2ZpbHRlcnMueGh0bWwiIG1lZGlhLXR5cGU9ImFwcGxpY2F0aW9uL3hodG1sK3htbCIvPgogIDwvbWFuaWZlc3Q+CiAgPHNwaW5lPjxpdGVtcmVmIGlkcmVmPSJjMSIvPjxpdGVtcmVmIGlkcmVmPSJjMiIvPjwvc3BpbmU+CjwvcGFja2FnZT4KUEsDBBQAAAAAAAAAAAC7ZsFlTwEAAE8BAAAPAAAAT0VCUFMvbmF2LnhodG1sPD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiIHhtbG5zOmVwdWI9Imh0dHA6Ly93d3cuaWRwZi5vcmcvMjAwNy9vcHMiPjxoZWFkPjx0aXRsZT5Db250ZW50czwvdGl0bGU+PC9oZWFkPjxib2R5PjxuYXYgZXB1Yjp0eXBlPSJ0b2MiPjxvbD48bGk+PGEgaHJlZj0idGV4dC9mb3VyaWVyLnhodG1sIj4xLiBUaGUgRm91cmllciB0cmFuc2Zvcm08L2E+PC9saT48bGk+PGEgaHJlZj0idGV4dC9maWx0ZXJzLnhodG1sIj4yLiBGaWx0ZXJzPC9hPjwvbGk+PC9vbD48L25hdj48L2JvZHk+PC9odG1sPgpQSwMEFAAAAAAAAAAAADMiPES3AQAAtwEAABgAAABPRUJQUy90ZXh0L2ZpbHRlcnMueGh0bWw8P3htbCB2ZXJzaW9uPSIxLjAiIGVuY29kaW5nPSJ1dGYtOCI/Pgo8IURPQ1RZUEUgaHRtbD4KPGh0bWwgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGh0bWwiIHhtbG5zOmVwdWI9Imh0dHA6Ly93d3cuaWRwZi5vcmcvMjAwNy9vcHMiPjxoZWFkPjx0aXRsZT54PC90aXRsZT48L2hlYWQ+PGJvZHk+CjxoMT5GaWx0ZXJzPC9oMT4KPHA+QSBsb3ctcGFzcyBmaWx0ZXIga2VlcHMgZnJlcXVlbmNpZXMgYmVsb3cgaXRzIGN1dC1vZmYgPG1hdGg+PG1zdWI+PG1pPmY8L21pPjxtaT5jPC9taT48L21zdWI+PC9tYXRoPi48L3A+CjxpbWcgc3JjPSIuLi9pbWFnZXMvcmVzcG9uc2Uuc3ZnIiBhbHQ9Ik1hZ25pdHVkZSByZXNwb25zZSBvZiBhIGxvdy1wYXNzIGZpbHRlciIvPgoKPHA+U2VlIFByb2FraXMgKDIwMDcpLCBmaWd1cmUgNS4yLjwvcD4KPC9ib2R5PjwvaHRtbD4KUEsDBBQAAAAAAAAAAADGuMCnQwIAAEMCAAAYAAAAT0VCUFMvdGV4dC9mb3VyaWVyLnhodG1sPD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPCFET0NUWVBFIGh0bWw+CjxodG1sIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hodG1sIiB4bWxuczplcHViPSJodHRwOi8vd3d3LmlkcGYub3JnLzIwMDcvb3BzIj48aGVhZD48dGl0bGU+eDwvdGl0bGU+PC9oZWFkPjxib2R5Pgo8aDE+VGhlIEZvdXJpZXIgdHJhbnNmb3JtPC9oMT4KPHA+RXVsZXIncyBpZGVudGl0eSA8bWF0aD48bXN1cD48bWk+ZTwvbWk+PG1yb3c+PG1pPmk8L21pPjxtaT7PgDwvbWk+PC9tcm93PjwvbXN1cD48bW8+KzwvbW8+PG1uPjE8L21uPjxtbz49PC9tbz48bW4+MDwvbW4+PC9tYXRoPiBsaW5rcyB0aGUgZXhwb25lbnRpYWwgdG8gcm90YXRpb24uPC9wPgo8bWF0aCBkaXNwbGF5PSJibG9jayI+PGFwcGx5PjxlcS8+PGFwcGx5PjxjaT5YPC9jaT48Y2k+ZjwvY2k+PC9hcHBseT48YXBwbHk+PGludC8+PGNpPng8L2NpPjwvYXBwbHk+PC9hcHBseT48L21hdGg+CjxwPlRoZSB0cmFuc2Zvcm0gaXMgbGluZWFyIChPcHBlbmhlaW0gJmFtcDsgV2lsbHNreSwgMTk5Nywgwqc0LjMpLjwvcD4KPC9ib2R5PjwvaHRtbD4KUEsBAhQAFAAAAAAAAAAAAG9hqywUAAAAFAAAAAgAAAAAAAAAAAAAAAAAAAAAAG1pbWV0eXBlUEsBAhQAFAAAAAAAAAAAAPvsEcjeAAAA3gAAABYAAAAAAAAAAAAAAAAAOgAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAAUAAAAAAAAAAAAg7NstDwCAAA8AgAAEQAAAAAAAAAAAAAAAABMAQAAT0VCUFMvY29udGVudC5vcGZQSwECFAAUAAAAAAAAAAAAu2bBZU8BAABPAQAADwAAAAAAAAAAAAAAAAC3AwAAT0VCUFMvbmF2LnhodG1sUEsBAhQAFAAAAAAAAAAAADMiPES3AQAAtwEAABgAAAAAAAAAAAAAAAAAMwUAAE9FQlBTL3RleHQvZmlsdGVycy54aHRtbFBLAQIUABQAAAAAAAAAAADGuMCnQwIAAEMCAAAYAAAAAAAAAAAAAAAAACAHAABPRUJQUy90ZXh0L2ZvdXJpZXIueGh0bWxQSwUGAAAAAAYABgCCAQAAmQkAAAAA"
+      },
+      "output": {
+        "title": "Signals Primer",
+        "author": "A. Reviewer",
+        "chapters": [
+          {
+            "title": "1. The Fourier transform",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## The Fourier transform"
+              },
+              {
+                "type": "markdown",
+                "text": "Euler's identity ${e}^{i\\pi}+1=0$ links the exponential to rotation."
+              },
+              {
+                "type": "markdown",
+                "text": "X f x"
+              },
+              {
+                "type": "markdown",
+                "text": "The transform is linear (Oppenheim & Willsky, 1997, §4.3)."
+              }
+            ]
+          },
+          {
+            "title": "2. Filters",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Filters"
+              },
+              {
+                "type": "markdown",
+                "text": "A low-pass filter keeps frequencies below its cut-off ${f}_{c}$."
+              },
+              {
+                "type": "markdown",
+                "text": "See Proakis (2007), figure 5.2."
+              }
+            ]
+          }
+        ],
+        "cover": null,
+        "warnings": [
+          "1 equation couldn't be converted and is shown as plain text."
+        ],
+        "diagnostics": [
+          {
+            "kind": "unsupported-math",
+            "chapter": 0,
+            "detail": "1 equation shown as plain text",
+            "chapterTitle": "1. The Fourier transform"
+          },
+          {
+            "kind": "missing-illustration",
+            "chapter": 1,
+            "detail": "picture response.svg isn't in the book (\"Magnitude response of a low-pass filter\")",
+            "chapterTitle": "2. Filters"
+          }
+        ],
+        "sections": [
+          {
+            "chapter": "1. The Fourier transform",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## The Fourier transform\n\nEuler's identity ${e}^{i\\pi}+1=0$ links the exponential to rotation.\n\nX f x\n\nThe transform is linear (Oppenheim & Willsky, 1997, §4.3)."
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          },
+          {
+            "chapter": "2. Filters",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Filters\n\nA low-pass filter keeps frequencies below its cut-off ${f}_{c}$.\n\nSee Proakis (2007), figure 5.2."
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "deflated",
+      "input": {
+        "op": "book",
+        "epub": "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"
+      },
+      "output": {
+        "title": "A Deflated Book",
+        "author": "Ann Author",
+        "chapters": [
+          {
+            "title": "Chapter One",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Start"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 0 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 1 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 2 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 3 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 4 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 5 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 6 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 7 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 8 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 9 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 10 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 11 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 12 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 13 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 14 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 15 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 16 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 17 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 18 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 19 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 20 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 21 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 22 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 23 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 24 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 25 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 26 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 27 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 28 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "markdown",
+                "text": "Paragraph 29 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              },
+              {
+                "type": "image",
+                "src": "data:image/png;n=7;h=286585139",
+                "alt": "Cover",
+                "width": 0.7
+              }
+            ]
+          },
+          {
+            "title": "Two",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Heading two"
+              },
+              {
+                "type": "markdown",
+                "text": "Short."
+              },
+              {
+                "type": "image",
+                "src": "data:image/svg+xml;n=61;h=2543288356",
+                "width": 0.7
+              }
+            ]
+          }
+        ],
+        "cover": {
+          "mime": "image/png",
+          "n": 7
+        },
+        "warnings": [],
+        "diagnostics": [
+          {
+            "kind": "missing-illustration",
+            "chapter": 0,
+            "detail": "picture none.png isn't in the book (\"gone\")",
+            "chapterTitle": "Chapter One"
+          }
+        ],
+        "sections": [
+          {
+            "chapter": "Chapter One",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Start\n\nParagraph 0 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 1 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 2 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 3 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 4 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 5 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 6 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 7 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 8 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 9 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          },
+          {
+            "chapter": "Chapter One",
+            "part": 1,
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "Paragraph 10 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 11 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 12 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 13 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 14 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 15 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 16 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 17 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 18 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 19 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          },
+          {
+            "chapter": "Chapter One",
+            "part": 2,
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "Paragraph 20 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 21 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 22 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 23 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 24 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 25 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 26 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 27 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 28 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet\n\nParagraph 29 with *emphasis*, **bold** and a \\[bracket\\] \\$5 cost\\_under\\*star, long enough to fill a part of a section: lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet lorem ipsum dolor sit amet"
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          },
+          {
+            "chapter": "Chapter One",
+            "part": 3,
+            "blocks": [
+              {
+                "type": "image",
+                "src": "data:image/png;n=7;h=286585139",
+                "alt": "Cover",
+                "width": 0.7
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          },
+          {
+            "chapter": "Two",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "## Heading two\n\nShort."
+              },
+              {
+                "type": "image",
+                "src": "data:image/svg+xml;n=61;h=2543288356",
+                "width": 0.7
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "drm",
+      "input": {
+        "op": "book",
+        "epub": "UEsDBBQAAAAIAAAAAAAAAAAAFgAAABQAAAAIAAAAbWltZXR5cGVLLCjIyUxOLMnMz9NPLShN0q7KLAAAUEsDBBQAAAAIAAAAAAAAAAAAkgAAAMoAAAAWAAAATUVUQS1JTkYvY29udGFpbmVyLnhtbE2OQQ7CIBREr0L+1rTolgAeQRNP8Et/lRT4BKjR20tcVHeTzLyZ0edXDOJJpXpOBk7jEc5WO04NfaIiupuqga0kxVh9VQkjVdWc4kxpZrdFSk19Y2rHwOrC3BYfqP6kWLYQhoztYeByvcmJeR05LyAizR6H9s5kAHMO3mHrfyTTlGsn3Ip3OvQRkFbLv2q5T9oPUEsDBBQAAAAIAAAAAAAAAAAACwAAAAkAAAATAAAATUVUQS1JTkYvcmlnaHRzLnhtbLMpykzPKCnWtwMAUEsBAhQAFAAAAAgAAAAAAAAAAAAWAAAAFAAAAAgAAAAAAAAAAAAAAAAAAAAAAG1pbWV0eXBlUEsBAhQAFAAAAAgAAAAAAAAAAACSAAAAygAAABYAAAAAAAAAAAAAAAAAPAAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAAUAAAACAAAAAAAAAAAAAsAAAAJAAAAEwAAAAAAAAAAAAAAAAACAQAATUVUQS1JTkYvcmlnaHRzLnhtbFBLBQYAAAAAAwADALsAAAA+AQAAAAA="
+      },
+      "output": {
+        "error": "This EPUB is DRM-protected. Use a DRM-free copy (Standard Ebooks, Project Gutenberg, or a DRM-free store)."
+      }
+    },
+    {
+      "name": "obfuscated-fonts-ok",
+      "input": {
+        "op": "book",
+        "epub": "UEsDBBQAAAAIAAAAAAAAAAAAFgAAABQAAAAIAAAAbWltZXR5cGVLLCjIyUxOLMnMz9NPLShN0q7KLAAAUEsDBBQAAAAIAAAAAAAAAAAAkgAAAMoAAAAWAAAATUVUQS1JTkYvY29udGFpbmVyLnhtbE2OQQ7CIBREr0L+1rTolgAeQRNP8Et/lRT4BKjR20tcVHeTzLyZ0edXDOJJpXpOBk7jEc5WO04NfaIiupuqga0kxVh9VQkjVdWc4kxpZrdFSk19Y2rHwOrC3BYfqP6kWLYQhoztYeByvcmJeR05LyAizR6H9s5kAHMO3mHrfyTTlGsn3Ip3OvQRkFbLv2q5T9oPUEsDBBQAAAAIAAAAAAAAAAAAXQAAAIYAAAAXAAAATUVUQS1JTkYvZW5jcnlwdGlvbi54bWyzSc1LLqosKMnMz7OzAbKtXCH81BSXxJJEFCGgEt/Ukoz8FAXHnPT8osySjFxbpYySkgIrff3y8nK9zJSCNL38onR9IwMDC/3U3KTUlJTMvHQlfTsbfSwm6yPZDABQSwMEFAAAAAgAAAAAAAAAAAA4AQAAtQIAAAwAAABPUFMvYm9vay5vcGadkstugzAQRff9CstSVlUZIItKEThK1R+x7AGs4IfMJKF/X+M0tOyqrPyYe4/HV9McZzuyK8bJeNfyqij5UTRBqrPskaWam1o+EIUDwO12K4wOXeFjD3VZvoMPHf8175NZNBZJaknybj5otfrDJY7ZqxXgiBYdTVAVFSSXVgcyNKJgJ8Y+sRsloX5hH96fWQNrddGpiJJ8FCfn2OlCg49Z8LjODTAnLbZc+dQcZ8o7So/lMwfRwKPHJJbOdDiRaAyhZUa33MkrZ0PELm+LeSA7cmZRG/lGXyFhZQijUZLSryGXX+dFEqIPGMngdIfAH6iqHkzCmUBV/+duMPUWs6vL+knSfkvaP4nxa1jG9pADL4Lrtxxj0zTBcp3TXzOfgnHIyKcZcWrmd26CJXRGptQWQ5al9WcsxTdQSwMEFAAAAAgAAAAAAAAAAACSAAAAygAAABEAAABPUFMvdGV4dC9jMS54aHRtbFXNwQ6CMAwG4FcxvUtBDwop4+priBuwZG4NGw5ifHeHO3nqn/5fWurWpzm81Oy1sy1URQkHZR9Oaju2sITheIVO0BSSStL6FqYQuEGMMRbxXLh5xKqua1x3Axk1ipf+T2rJw8+eyvKCjj2ko+ouBQUdjBIrYQ7kw5YGvz+EORJm2Du5CWJxU8Y4Qk5FXuH+WXwBUEsBAhQAFAAAAAgAAAAAAAAAAAAWAAAAFAAAAAgAAAAAAAAAAAAAAAAAAAAAAG1pbWV0eXBlUEsBAhQAFAAAAAgAAAAAAAAAAACSAAAAygAAABYAAAAAAAAAAAAAAAAAPAAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAAUAAAACAAAAAAAAAAAAF0AAACGAAAAFwAAAAAAAAAAAAAAAAACAQAATUVUQS1JTkYvZW5jcnlwdGlvbi54bWxQSwECFAAUAAAACAAAAAAAAAAAADgBAAC1AgAADAAAAAAAAAAAAAAAAACUAQAAT1BTL2Jvb2sub3BmUEsBAhQAFAAAAAgAAAAAAAAAAACSAAAAygAAABEAAAAAAAAAAAAAAAAA9gIAAE9QUy90ZXh0L2MxLnhodG1sUEsFBgAAAAAFAAUAOAEAALcDAAAAAA=="
+      },
+      "output": {
+        "title": "A Deflated Book",
+        "author": "Ann Author",
+        "chapters": [
+          {
+            "title": "A Deflated Book",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "Hello"
+              }
+            ]
+          }
+        ],
+        "cover": null,
+        "warnings": [],
+        "diagnostics": [],
+        "sections": [
+          {
+            "chapter": "A Deflated Book",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "Hello"
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-chapters",
+      "input": {
+        "op": "book",
+        "epub": "UEsDBBQAAAAIAAAAAAAAAAAAFgAAABQAAAAIAAAAbWltZXR5cGVLLCjIyUxOLMnMz9NPLShN0q7KLAAAUEsDBBQAAAAIAAAAAAAAAAAAkgAAAMoAAAAWAAAATUVUQS1JTkYvY29udGFpbmVyLnhtbE2OQQ7CIBREr0L+1rTolgAeQRNP8Et/lRT4BKjR20tcVHeTzLyZ0edXDOJJpXpOBk7jEc5WO04NfaIiupuqga0kxVh9VQkjVdWc4kxpZrdFSk19Y2rHwOrC3BYfqP6kWLYQhoztYeByvcmJeR05LyAizR6H9s5kAHMO3mHrfyTTlGsn3Ip3OvQRkFbLv2q5T9oPUEsDBBQAAAAIAAAAAAAAAAAAOAEAALUCAAAMAAAAT1BTL2Jvb2sub3BmnZLLboMwEEX3/QrLUlZVGSCLShE4StUfsewBrOCHzCShf1/jNLTsqqz8mHuPx1fTHGc7sivGyXjX8qoo+VE0Qaqz7JGlmptaPhCFA8DtdiuMDl3hYw91Wb6DDx3/Ne+TWTQWSWpJ8m4+aLX6wyWO2asV4IgWHU1QFRUkl1YHMjSiYCfGPrEbJaF+YR/en1kDa3XRqYiSfBQn59jpQoOPWfC4zg0wJy22XPnUHGfKO0qP5TMH0cCjxySWznQ4kWgMoWVGt9zJK2dDxC5vi3kgO3JmURv5Rl8hYWUIo1GS0q8hl1/nRRKiDxjJ4HSHwB+oqh5MwplAVf/nbjD1FrOry/pJ0n5L2j+J8WtYxvaQAy+C67ccY9M0wXKd018zn4JxyMinGXFq5ndugiV0RqbUFkOWpfVnLMU3UEsBAhQAFAAAAAgAAAAAAAAAAAAWAAAAFAAAAAgAAAAAAAAAAAAAAAAAAAAAAG1pbWV0eXBlUEsBAhQAFAAAAAgAAAAAAAAAAACSAAAAygAAABYAAAAAAAAAAAAAAAAAPAAAAE1FVEEtSU5GL2NvbnRhaW5lci54bWxQSwECFAAUAAAACAAAAAAAAAAAADgBAAC1AgAADAAAAAAAAAAAAAAAAAACAQAAT1BTL2Jvb2sub3BmUEsFBgAAAAADAAMAtAAAAGQCAAAAAA=="
+      },
+      "output": {
+        "error": "This EPUB has no readable chapters."
+      }
+    },
+    {
+      "name": "no-container",
+      "input": {
+        "op": "book",
+        "epub": "UEsDBBQAAAAIAAAAAAAAAAAAFgAAABQAAAAIAAAAbWltZXR5cGVLLCjIyUxOLMnMz9NPLShN0q7KLAAAUEsBAhQAFAAAAAgAAAAAAAAAAAAWAAAAFAAAAAgAAAAAAAAAAAAAAAAAAAAAAG1pbWV0eXBlUEsFBgAAAAABAAEANgAAADwAAAAAAA=="
+      },
+      "output": {
+        "error": "Not an EPUB: META-INF/container.xml is missing."
+      }
+    },
+    {
+      "name": "ncx",
+      "input": {
+        "op": "book",
+        "epub": "UEsDBBQAAAAIAAAAAAAAAAAAFgAAABQAAAAIAAAAbWltZXR5cGVLLCjIyUxOLMnMz9NPLShN0q7KLAAAUEsDBBQAAAAIAAAAAAAAAAAAkgAAAMoAAAAWAAAATUVUQS1JTkYvY29udGFpbmVyLnhtbE2OQQ7CIBREr0L+1rTolgAeQRNP8Et/lRT4BKjR20tcVHeTzLyZ0edXDOJJpXpOBk7jEc5WO04NfaIiupuqga0kxVh9VQkjVdWc4kxpZrdFSk19Y2rHwOrC3BYfqP6kWLYQhoztYeByvcmJeR05LyAizR6H9s5kAHMO3mHrfyTTlGsn3Ip3OvQRkFbLv2q5T9oPUEsDBBQAAAAIAAAAAAAAAAAAhQAAAOIAAAAMAAAAT1BTL2Jvb2sub3BmVY9LDsMgDESvgthWCRcA7uKC01iNCWq8oLevC0o/K/9Gb8a+QrrDDaNnFMggEL37tgyFFjwkehJkQznYkpo16wOXYGVPcx8ZM8Ekz4rBQq0bJRDai2tTlqsqLo03634gcCJgXkVvfwTBJq6v3TvMJ8JRqaBR0xFi4JSixMHq+q7Sej72AlBLAwQUAAAACAAAAAAAAAAAAFEAAAByAAAACwAAAE9QUy90b2MubmN4s8lLrrCzyUss800sANMB+Zl5JWCWT2JSao6dTUlqRYmdW1F+roKfc4SNPphro4+QT87PK0nNK1EoLkq2VUrUyyjJzVHSh6iAmqUPM14fZBkAUEsDBBQAAAAIAAAAAAAAAAAAHgAAACUAAAAKAAAAT1BTL2EuaHRtbLPJKMnNsbNJyk+ptLMpsHMC0jb6BXY2+hARfbA0AFBLAQIUABQAAAAIAAAAAAAAAAAAFgAAABQAAAAIAAAAAAAAAAAAAAAAAAAAAABtaW1ldHlwZVBLAQIUABQAAAAIAAAAAAAAAAAAkgAAAMoAAAAWAAAAAAAAAAAAAAAAADwAAABNRVRBLUlORi9jb250YWluZXIueG1sUEsBAhQAFAAAAAgAAAAAAAAAAACFAAAA4gAAAAwAAAAAAAAAAAAAAAAAAgEAAE9QUy9ib29rLm9wZlBLAQIUABQAAAAIAAAAAAAAAAAAUQAAAHIAAAALAAAAAAAAAAAAAAAAALEBAABPUFMvdG9jLm5jeFBLAQIUABQAAAAIAAAAAAAAAAAAHgAAACUAAAAKAAAAAAAAAAAAAAAAACsCAABPUFMvYS5odG1sUEsFBgAAAAAFAAUAJQEAAHECAAAAAA=="
+      },
+      "output": {
+        "title": "Untitled book",
+        "author": null,
+        "chapters": [
+          {
+            "title": "From NCX",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "Body"
+              }
+            ]
+          }
+        ],
+        "cover": null,
+        "warnings": [],
+        "diagnostics": [],
+        "sections": [
+          {
+            "chapter": "From NCX",
+            "blocks": [
+              {
+                "type": "markdown",
+                "text": "Body"
+              }
+            ],
+            "template": "plain",
+            "minHeight": 360,
+            "margin": {
+              "side": "right",
+              "width": 0.32
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "pieces-0",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<h1>Title  <em>one</em></h1><p>  Leading   spaces\n and\tnewlines </p><p>1. Not a list</p><p># not heading</p><p>- dash</p><p>==</p>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "## Title *one*"
+          },
+          {
+            "md": "Leading spaces and newlines"
+          },
+          {
+            "md": "1\\. Not a list"
+          },
+          {
+            "md": "\\# not heading"
+          },
+          {
+            "md": "\\- dash"
+          },
+          {
+            "md": "\\=="
+          }
+        ],
+        "heading": "Title one",
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "pieces-1",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<blockquote><p>Quoted <i>text</i><br/>second line</p></blockquote><ul><li>one</li><li>two <b>bold </b>x</li></ul>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "> Quoted *text*  \n> second line"
+          },
+          {
+            "md": "- one"
+          },
+          {
+            "md": "- two **bold** x"
+          }
+        ],
+        "heading": null,
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "pieces-2",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<p>Inline <math><mi>x</mi><mo>=</mo><mfrac><mn>1</mn><msqrt><mi>y</mi></msqrt></mfrac></math> maths</p><math display=\"block\"><msubsup><mo>∑</mo><mi>i</mi><mi>n</mi></msubsup><msup><mi>α</mi><mn>2</mn></msup></math>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "Inline $x=\\frac{1}{\\sqrt{y}}$ maths"
+          },
+          {
+            "md": "$$\n{\\sum}_{i}^{n}{\\alpha}^{2}\n$$"
+          }
+        ],
+        "heading": null,
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "pieces-3",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<p>Unsupported <math alttext=\"a over b\"><mfoo/></math> and <math display=\"block\"><mi>x</mi><mlongdiv/></math></p>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "Unsupported a over b and"
+          },
+          {
+            "md": "x"
+          }
+        ],
+        "heading": null,
+        "mathFallbacks": 2
+      }
+    },
+    {
+      "name": "pieces-4",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<p>Pic <img src=\"../img/a.png\" alt=\"An apple\"/> and remote <img src=\"https://x/y.png\"/></p><svg><image xlink:href=\"../img/b.jpg\"/></svg><svg aria-label=\"Graph\"><title>t</title><path d=\"M0 0\"/></svg>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "Pic"
+          },
+          {
+            "image": "../img/a.png",
+            "alt": "An apple"
+          },
+          {
+            "md": "and remote"
+          },
+          {
+            "image": "../img/b.jpg",
+            "alt": ""
+          },
+          {
+            "svg": "<svg aria-label=\"Graph\"><title>t</title><path d=\"M0 0\"/></svg>",
+            "alt": "Graph"
+          }
+        ],
+        "heading": null,
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "pieces-5",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<div hidden=\"\"><p>hidden</p></div><p style=\"display: none\">gone</p><span epub:type=\"pagebreak\" title=\"12\"/><p>kept &amp; &#x2014; &#8212; &nbsp;x &bogus;</p><pre>  code\n   kept  </pre><hr/>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "kept & — —  x &bogus;"
+          },
+          {
+            "md": "code  \nkept"
+          },
+          {
+            "md": "* * *"
+          }
+        ],
+        "heading": null,
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "pieces-6",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<p><em>  </em><strong>*</strong> <cite>Book</cite><em>a<strong>b</strong>c</em></p><h3>Sub &lt;heading&gt;</h3><table><tr><td>a</td><td>b</td></tr></table>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "\\* *Book**a**b**c*"
+          },
+          {
+            "md": "### Sub \\<heading\\>"
+          },
+          {
+            "md": "ab"
+          }
+        ],
+        "heading": "Sub <heading>",
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "pieces-7",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<p>Unclosed <em>emphasis <p>next</p><![CDATA[raw <text>]]> <!-- comment --> < lone</p>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "Unclosed *emphasis*"
+          },
+          {
+            "md": "next"
+          },
+          {
+            "md": "raw \\<text\\> \\< lone"
+          }
+        ],
+        "heading": null,
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "pieces-8",
+      "input": {
+        "op": "pieces",
+        "xhtml": "<math><semantics><mrow><mi>a</mi></mrow><annotation encoding=\"application/x-tex\">$\\frac{a}{b}$</annotation></semantics></math><math><mover><mi>x</mi><mo>^</mo></mover><munder><mo>lim</mo><mi>n</mi></munder><mfenced open=\"[\" separators=\";\"><mi>a</mi><mi>b</mi><mi>c</mi></mfenced><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>2</mn></mtd></mtr></mtable><mi>sin</mi><mi>xy</mi><mtext> text_1 </mtext><menclose notation=\"box\"><mi>z</mi></menclose><mmultiscripts><mi>F</mi><mi>a</mi><none/><mprescripts/><mi>b</mi><mi>c</mi></mmultiscripts></math>"
+      },
+      "output": {
+        "pieces": [
+          {
+            "md": "$\\frac{a}{b}$$\\hat{x}\\lim_{n}[a;b;c)\\begin{matrix}1 & 2\\end{matrix}\\sin\\mathrm{xy}\\text{ text\\_1 }\\boxed{z}{}_{b}^{c}{F}_{a}^{}$"
+          }
+        ],
+        "heading": null,
+        "mathFallbacks": 0
+      }
+    },
+    {
+      "name": "svg-0",
+      "input": {
+        "op": "svg",
+        "svg": "<svg viewBox=\"0 0 10 10\"><script>alert(1)</script><a href=\"http://x\" onclick=\"x()\"><rect width=\"1\" height=\"1\" style=\"fill:url(http://evil)\"/></a><use xlink:href=\"#a\"/><image href=\"data:image/png;base64,AA\"/></svg>"
+      },
+      "output": "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\"><a><rect width=\"1\" height=\"1\" style=\"fill:none\"/></a><use xlink:href=\"#a\"/><image href=\"data:image/png;base64,AA\"/></svg>"
+    },
+    {
+      "name": "svg-1",
+      "input": {
+        "op": "svg",
+        "svg": "<svg:svg><svg:foreignObject><p>x</p></svg:foreignObject><animate attributeName=\"x\"/><style>@import \"x.css\"; a{b:url(#ok)}</style></svg:svg>"
+      },
+      "output": "<svg:svg xmlns:svg=\"http://www.w3.org/2000/svg\"><style> a{b:url(#ok)}</style></svg:svg>"
+    },
+    {
+      "name": "svg-2",
+      "input": {
+        "op": "svg",
+        "svg": "<!DOCTYPE svg [<!ENTITY x \"y\">]><svg xmlns=\"http://www.w3.org/2000/svg\"><a href=\"javascript:alert(1)\">z</a></svg>"
+      },
+      "output": "<svg xmlns=\"http://www.w3.org/2000/svg\"><a>z</a></svg>"
+    },
+    {
+      "name": "path-OPS/text/a.xhtml-../img/b%20c.png#x",
+      "input": {
+        "op": "path",
+        "base": "OPS/text/a.xhtml",
+        "href": "../img/b%20c.png#x"
+      },
+      "output": "OPS/img/b c.png"
+    },
+    {
+      "name": "path-a.opf-/abs/x.html?q",
+      "input": {
+        "op": "path",
+        "base": "a.opf",
+        "href": "/abs/x.html?q"
+      },
+      "output": "abs/x.html"
+    },
+    {
+      "name": "path-OPS/a.opf-./t/../u.html",
+      "input": {
+        "op": "path",
+        "base": "OPS/a.opf",
+        "href": "./t/../u.html"
+      },
+      "output": "OPS/u.html"
+    },
+    {
+      "name": "path-x/y.opf-%E0%A4%A",
+      "input": {
+        "op": "path",
+        "base": "x/y.opf",
+        "href": "%E0%A4%A"
+      },
+      "output": "x/%E0%A4%A"
+    },
+    {
+      "name": "escape",
+      "input": {
+        "op": "escape",
+        "text": "a\\b`c*d_e[f]g<h>i$j~k|l{m}n"
+      },
+      "output": "a\\\\b\\`c\\*d\\_e\\[f\\]g\\<h\\>i\\$j\\~k\\|l\\{m\\}n"
+    }
+  ]
+}

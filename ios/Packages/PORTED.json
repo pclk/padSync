@@ -1,0 +1,58 @@
+{
+  "about": "TypeScript files with a Swift twin (docs/native-app-plan.md §3.1). npm run check:ported fails when a listed TS file changes; review the twin, then node scripts/check-ported.mjs --update.",
+  "files": [
+    {
+      "ts": "src/lib/cards.ts",
+      "swift": [
+        "ios/Packages/PadModel/Sources/PadModel/Cards.swift",
+        "ios/Packages/PadModel/Sources/PadModel/FSRS.swift"
+      ],
+      "sha256": "69901f2530c758679eb9bb98177c9de8072ea7cc9abd72dbc02dcb77468ef12b"
+    },
+    {
+      "ts": "src/lib/library.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Library.swift",
+      "sha256": "1f001e93fd02b8ad38e52cc8881a63a477d5e4a3a4dc3acf6a94e0f3c5e03dc0"
+    },
+    {
+      "ts": "src/lib/reading.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Library.swift",
+      "sha256": "718f8d1f9bd7a9493cdd4388bcd1a041bcee2f6ef86701f95f861d61c08e8cf0"
+    },
+    {
+      "ts": "src/lib/daily-session.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
+      "sha256": "9824b8052162ac65f87a187966c3c9b65847339a168090ecb31cfc9b3aafd837"
+    },
+    {
+      "ts": "src/lib/study-session.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
+      "sha256": "241d49dbeb31ed0b3e0168f3f8c438073516c2e8ea2978001f2616d41cb66ead"
+    },
+    {
+      "ts": "src/lib/follow-ups.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
+      "sha256": "a4cc3e7802045a9648ba8cd5c864acead511e362a8a561220b6eec8dd7c0562d"
+    },
+    {
+      "ts": "src/lib/epub.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Epub.swift",
+      "sha256": "f384f838af8dd881a76a4350bca8c9763c0115e7216a1a322b9aeb08f32172a9"
+    },
+    {
+      "ts": "src/lib/zip.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Zip.swift",
+      "sha256": "876f646e9ff715039093f047e0befc0649b5bee703793dcb27993bf7658840cc"
+    },
+    {
+      "ts": "src/lib/mathml.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/MathML.swift",
+      "sha256": "8bfbe6c48556a31e534dc74e66646ae8ffb96c75ab6e65072b2b50fe06454a98"
+    },
+    {
+      "ts": "src/lib/phone-capture.ts",
+      "swift": "ios/PadSync/Capture/CaptureModel.swift",
+      "sha256": "092aa3d361be6ab379b78268301dfc5765e35529f0057051d2eaebac8d577ae2"
+    }
+  ]
+}

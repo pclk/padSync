@@ -15,7 +15,7 @@ final class Importer {
     nonisolated static let maxPages = 2000
     /// `READING_MARGIN` in src/lib/epub.ts: the notes margin's share of a book page.
     nonisolated static let readingMargin = 0.32
-    static var contentTypes: [UTType] { [.pdf, UTType(filenameExtension: "epub") ?? .data] }
+    nonisolated static var contentTypes: [UTType] { [.pdf, UTType(filenameExtension: "epub") ?? .data] }
 
     /// What the import is doing, for the library's status line; nil when idle.
     private(set) var status: String?
@@ -41,6 +41,8 @@ final class Importer {
 
     func cancel() { cancelled = true }
     func clearProblems() { problems = [] }
+    /// Something worth knowing about a file that did import (an EPUB's equations as plain text).
+    func note(_ message: String) { problems.append(message) }
 
     /// Imports each file in turn; returns the notebooks made. `afterEach` runs once a file's
     /// notebook is saved (the share inbox removes it then, never before).
@@ -215,6 +217,25 @@ final class Importer {
         let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.message(json["error"] as? String ?? "PDF upload failed.") }
         return json
+    }
+
+    /// Dropped files, copied out of their providers (whose files vanish when the load ends).
+    static func receive(_ providers: [NSItemProvider]) async -> [URL] {
+        var out: [URL] = []
+        for p in providers {
+            guard let type = contentTypes.first(where: { p.hasItemConformingToTypeIdentifier($0.identifier) }) else { continue }
+            let url: URL? = await withCheckedContinuation { done in
+                _ = p.loadFileRepresentation(forTypeIdentifier: type.identifier) { file, _ in
+                    guard let file else { return done.resume(returning: nil) }
+                    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("drop-\(UUID().uuidString)")
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    let copy = dir.appendingPathComponent(file.lastPathComponent)
+                    done.resume(returning: (try? FileManager.default.copyItem(at: file, to: copy)) != nil ? copy : nil)
+                }
+            }
+            if let url { out.append(url) }
+        }
+        return out
     }
 
     // MARK: Notebook

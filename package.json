@@ -17,7 +17,8 @@
     "build:ios-renderer": "node scripts/build-ios-renderer.mjs",
     "check:ios-renderer": "node scripts/build-ios-renderer.mjs --check",
     "golden:update": "vitest run --config vitest.golden.config.mts",
-    "check:golden": "node scripts/check-golden.mjs"
+    "check:golden": "node scripts/check-golden.mjs",
+    "check:ported": "node scripts/check-ported.mjs"
   },
   "dependencies": {
     "dexie": "^4.4.7",

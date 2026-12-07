@@ -89,6 +89,9 @@ jobs:
       - run: npm run lint
       # ios/PadSync/Renderer is generated from shared web code and committed: fail when it's stale.
       - run: npm run check:ios-renderer
+      # Swift ports: goldens regenerated from the TypeScript, and the ported-files manifest (plan §3.1).
+      - run: npm run check:golden
+      - run: npm run check:ported
       - run: npm run build
 
   devices:
@@ -172,6 +175,8 @@ jobs:
           id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((x["udid"] for r,l in sorted(d.items(), reverse=True) if "iOS" in r for x in l if x["name"].startswith("iPad")), ""))')
           test -n "$id" || { xcrun simctl list devices available; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Shared logic (PadModel goldens)
+        run: swift test --package-path ios/Packages/PadModel
       - name: Native unit tests
         working-directory: ios
         run: xcodebuild -project PadSync.xcodeproj -scheme PadSync -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" CODE_SIGNING_ALLOWED=NO test

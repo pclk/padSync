@@ -107,6 +107,12 @@ struct LibraryContentView: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: Importer.contentTypes, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { model.importFiles(urls, folder: folder) }
         }
+        // PDFs and EPUBs dragged in from Files or another app (plan 6.3), into this folder.
+        .onDrop(of: Importer.contentTypes, isTargeted: nil) { providers in
+            guard !model.isPhone else { return false }
+            Task { model.importFiles(await Importer.receive(providers), folder: folder) }
+            return true
+        }
         .alert(naming.map { if case .newFolder = $0 { "New folder" } else { "Rename" } } ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             NameField(initial: { if case .rename(_, let c) = naming { c } else { "" } }()) { name in
                 switch naming {
