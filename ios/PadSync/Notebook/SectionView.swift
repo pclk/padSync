@@ -1,3 +1,4 @@
+import SwiftUI
 import GRDB
 import PencilKit
 import UIKit
@@ -16,6 +17,8 @@ final class EditorContext {
     var textMode: Bool { !readOnly && tool.kind == .text }
     /// The iPhone's reader: the notebook as it is, nothing on it takes input.
     let readOnly: Bool
+    /// Why an answer surface is refused now (the exam policy, plan 3.12), or nil.
+    var refusal: (Exam.Action) -> String? = { _ in nil }
     /// The selection a section shows (its dashed box), and how it reports a drag of it.
     var selection: InkSelection?
     /// Waiting for a tap to paste copied ink: the Pencil doesn't draw meanwhile.
@@ -139,33 +142,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         addSubview(b)
         return b
     }()
-    /// A problem page's solution behind Reveal (FT-035): a button over the page's top right, above
-    /// the canvas, and the solution in a card floating below it. Neither moves the page or its ink;
-    /// the button takes finger taps only (the Pencil keeps writing), and revealing is never saved.
-    private lazy var solutionButton: UIButton = {
-        var config = UIButton.Configuration.tinted()
-        config.baseForegroundColor = .systemOrange
-        config.cornerStyle = .capsule
-        config.buttonSize = .small
-        let b = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.toggleSolution() })
-        b.accessibilityIdentifier = "section-solution-reveal"
-        b.isHidden = true
-        return b
-    }()
-    private lazy var solutionCard: UITextView = {
-        let v = UITextView()
-        v.isEditable = false
-        v.font = .preferredFont(forTextStyle: .callout)
-        v.backgroundColor = UIColor.systemBackground.withAlphaComponent(0.96)
-        v.layer.cornerRadius = 12
-        v.layer.borderWidth = 1
-        v.layer.borderColor = UIColor.separator.cgColor
-        v.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
-        v.accessibilityIdentifier = "section-solution"
-        v.isHidden = true
-        return v
-    }()
-    private var solutionShown = false
+    /// A problem page's controls (FT-035, FT-027): Reveal solution, Compare with an earlier
+    /// correction and a delayed check's record, floating over the page's top right above the
+    /// canvas (SolutionOverlay). Nothing there moves the page or its ink; revealing is never saved.
+    private var solutionHost: UIHostingController<SolutionOverlay>?
 
     /// The text box draft whose save failed: kept in its editor until a retry or discard.
     private var failedDraft: UIView?
@@ -259,9 +239,6 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             self.context.onSelectionResize(self, h, d, state)
         }
         addSubview(selectionView)
-        addSubview(solutionCard)
-        addSubview(solutionButton)
-        solutionButton.addInteraction(UIPointerInteraction())
 
         textTap.addTarget(self, action: #selector(addTextBox(_:)))
         textTap.delegate = self
@@ -322,30 +299,38 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         applySolution()
     }
 
-    /// The Reveal control on a problem page: "No solution paired" when the import found none.
+    /// The problem page's controls, when the page has a solution, an earlier correction or a check.
     private func applySolution() {
-        let isProblem = section.data["kind"]?.string == "problem"
-        let solution = section.data["solution"]?.string
-        solutionButton.isHidden = !isProblem || solution == nil
-        guard isProblem, let solution else { solutionCard.isHidden = true; return }
-        let has = !solution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !has { solutionShown = false }
-        solutionButton.isEnabled = has
-        solutionButton.configuration?.title = !has ? "No solution paired" : solutionShown ? "Hide solution" : "Reveal solution"
-        solutionCard.text = solution
-        solutionCard.isHidden = !solutionShown
-        solutionButton.sizeToFit()
-        solutionButton.frame.origin = CGPoint(x: Self.pageWidth - solutionButton.bounds.width - 12, y: 12)
-        let width = min(380, Self.pageWidth * 0.6)
-        let fits = solutionCard.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        solutionCard.frame = CGRect(x: Self.pageWidth - width - 12, y: solutionButton.frame.maxY + 8, width: width, height: min(480, fits.height))
-        bringSubviewToFront(solutionCard)
-        bringSubviewToFront(solutionButton)
+        let d = section.data
+        let wanted = (d["kind"]?.string == "problem" && d["solution"]?.string != nil) || (d["priorCorrection"] != nil && d["priorCorrection"] != .null)
+            || (d["followUp"] != nil && d["followUp"] != .null)
+        guard wanted, !context.readOnly || d["solution"] != nil else {
+            solutionHost?.view.removeFromSuperview()
+            solutionHost = nil
+            return
+        }
+        let overlay = SolutionOverlay(section: section, attempted: { [weak self] in
+            guard let self else { return false }
+            return !self.canvas.drawing.strokes.isEmpty || !self.textboxes.isEmpty
+        }, refusal: { [weak self] in self?.context.refusal($0) }, database: context.database) { [weak self] size in
+            self?.placeSolution(size)
+        }
+        if let host = solutionHost {
+            host.rootView = overlay
+        } else {
+            let host = UIHostingController(rootView: overlay)
+            host.view.backgroundColor = .clear
+            host.sizingOptions = [.intrinsicContentSize]
+            addSubview(host.view)
+            solutionHost = host
+        }
+        placeSolution(solutionHost!.view.intrinsicContentSize)
     }
 
-    private func toggleSolution() {
-        solutionShown.toggle()
-        applySolution()
+    private func placeSolution(_ size: CGSize) {
+        guard let v = solutionHost?.view, size.width > 0 else { return }
+        v.frame = CGRect(x: Self.pageWidth - size.width - 12, y: 12, width: size.width, height: size.height)
+        bringSubviewToFront(v)
     }
 
     /// The section's height before ink: its minimum, or the rendered content + 80 (SectionView.tsx).

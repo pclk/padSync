@@ -84,6 +84,11 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     }
 
     /// The one exam policy (plan 3.12, 7.4): says why an action is refused, and refuses it.
+    /// Hands the sections the exam policy (their Reveal solution asks it).
+    private func shareRefusal() {
+        context.refusal = { [weak self] action in Exam.refusal(action, exam: self?.notebookExam()) }
+    }
+
     private func refused(_ action: Exam.Action) -> Bool {
         guard let why = Exam.refusal(action, exam: notebookExam()) else { return false }
         note(why, seconds: 2)
@@ -866,6 +871,7 @@ extension NotebookViewController {
         view.addSubview(overlay)
         self.overlay = overlay
         setUpReplyPill()
+        shareRefusal()
         overlay.onRailChange = { [weak self] in self?.settings.setRail($0) }
         settings.onChange = { [weak self] s in self?.overlay.setRail(s.rail) }
         Task { [weak self] in await self?.settings.refresh() }
