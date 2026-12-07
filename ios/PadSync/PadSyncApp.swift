@@ -139,7 +139,7 @@ final class AppModel {
             // The iPad goes back to the page you were writing on; the phone starts at the library.
             if !isPhone && !ProcessInfo.processInfo.arguments.contains("-noResume") { resumeNotebook(since: .now) }
             Task { await SigningExpiry.schedule() }
-            notifications.onOpen = { [weak self] path in self?.openWeb(path) }
+            notifications.onOpen = { [weak self] path in self?.route(path) }
             UNUserNotificationCenter.current().delegate = notifications
             if isPhone {
                 Task { [database] in
@@ -227,6 +227,29 @@ final class AppModel {
         } catch {
             storageError = Self.describe(error)
             return false
+        }
+    }
+
+    /// A place the native shell should show (a reminder's Review, the reader's Cards button).
+    enum ShellRequest: Equatable { case cards, capture }
+    var shellRequest: ShellRequest?
+
+    /// Goes to an app path (a notification's, the reader's Cards button): natively when the shell
+    /// owns it, else the web page.
+    func route(_ path: String) {
+        guard NativeShell.enabled, let url = URLComponents(string: path) else { return openWeb(path) }
+        let query = Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
+        if url.path == "/cards" {
+            if let deck = query["notebook"] { cards.deck = deck }
+            routedAt = .now
+            openNotebook = nil
+            shellRequest = .cards
+        } else if query["capture"] == "1", isPhone {
+            routedAt = .now
+            openNotebook = nil
+            shellRequest = .capture
+        } else {
+            openWeb(path)
         }
     }
 
@@ -502,7 +525,7 @@ struct RootView: View {
             .fullScreenCover(item: $model.openNotebook) { route in
                 NotebookScreen(notebookId: route.id, database: model.database, sync: model.sync, readOnly: model.isPhone || !model.isStorageDurable,
                                onClose: { model.openLibrary() },
-                               onCards: { model.openWeb("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") },
+                               onCards: { model.route("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") },
                                onOpenNotebook: { model.open(notebook: $0) },
                                onDeleted: { model.publishRecent() })
                     // A fresh screen (state, editor, callbacks) for each notebook.

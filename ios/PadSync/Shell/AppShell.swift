@@ -73,6 +73,11 @@ struct PadShell: View {
             .id(route)
         }
         .overlay(alignment: .top) { ImportStatusBanner() }
+        .onChange(of: model.shellRequest) { _, r in
+            guard r != nil else { return }
+            route = .cards
+            model.shellRequest = nil
+        }
     }
 
     @ViewBuilder private func destination(_ r: ShellRoute) -> some View {
@@ -116,13 +121,18 @@ struct PhoneShell: View {
                 NavigationStack { PhoneCardsScreen() }
             }
             Tab("Capture", systemImage: "camera", value: 1) {
-                NavigationStack { WebFallbackView(path: "/?capture=1").navigationTitle("Capture").navigationBarTitleDisplayMode(.inline) }
+                NavigationStack { CaptureScreen() }
             }
             Tab("Library", systemImage: "books.vertical", value: 2) {
                 PhoneLibrary()
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .onChange(of: model.shellRequest) { _, r in
+            guard let r else { return }
+            tab = r == .capture ? 1 : 0
+            model.shellRequest = nil
+        }
     }
 }
 

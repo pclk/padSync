@@ -91,7 +91,8 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         ITSAppUsesNonExemptEncryption: false
-        NSMicrophoneUsageDescription: Voice prompts record a short message to send to the chat.
+        NSMicrophoneUsageDescription: Voice prompts and voice notes record a short message for the chat or a notebook page.
+        NSCameraUsageDescription: Capture takes a photo of a whiteboard or handout for a notebook page.
   # Home Screen widget: the notebooks edited last, each opening in the editor.
   PadSyncWidget:
     type: app-extension

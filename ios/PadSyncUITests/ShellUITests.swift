@@ -179,3 +179,27 @@ final class PadCardsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["All 5"].waitForExistence(timeout: 5))
     }
 }
+
+/// Capture on the iPhone (plan 10.2): no page open elsewhere, so the page is picked, then a photo
+/// (the simulator's stand-in) is saved to it.
+final class PhoneCaptureUITests: XCTestCase {
+    @MainActor
+    func testPickAPageAndSaveAPhoto() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "Capture is the iPhone's")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-captureTestPhoto", "-padsync.nativeShell", "YES"]
+        app.launch()
+        app.tabBars.buttons["Capture"].tap()
+        let shutter = app.buttons["capture.shutter"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        shutter.tap()
+        XCTAssertTrue(app.buttons["Deck"].waitForExistence(timeout: 5), "the picker, as no page is open elsewhere")
+        app.buttons["Deck"].tap()
+        XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: 5))
+        app.buttons["Page 1"].tap()
+        shutter.tap()
+        let status = app.staticTexts["capture.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.hasPrefix("Photo saved for Deck · Page 1"), status.label)
+    }
+}

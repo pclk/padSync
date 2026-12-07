@@ -33,8 +33,10 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Capture takes a photo of a whiteboard or handout for a notebook page.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Voice prompts record a short message to send to the chat.</string>
+	<string>Voice prompts and voice notes record a short message for the chat or a notebook page.</string>
 	<key>PadSyncAppGroup</key>
 	<string>$(PADSYNC_APP_GROUP)</string>
 	<key>PadSyncHost</key>
