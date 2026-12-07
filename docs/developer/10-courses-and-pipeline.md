@@ -210,7 +210,26 @@ Writing happens in passes, and the AI may only write from the sources:
    concept doesn't have. Rejected sentences are left out and counted; writing that couldn't be
    checked isn't shown.
 4. **Caching**: checked writing is cached by its inputs, so **Render all pages again** writes nothing
-   new unless a concept's sources changed.
+   new unless a concept's sources changed. Each entry is also kept under its evidence alone, whatever
+   recipe (`COMPOSE_VERSION`) wrote it, for the run's time budget below.
+
+A week's concepts are written a few calls at a time (`sources.writers` in `bridge.json`, default 2,
+at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
+first.
+
+### Pages sooner
+
+A run writes the weeks **most urgent first**: padSync sends the order (`src/lib/urgency.ts`): the
+week being taught and the ones coming up, then the weeks already taught, most recent first. After
+eight minutes of writing (`WRITE_BUDGET_MS`), the run writes nothing more. A later week renders from
+the cache if all of it is there, including writing from an earlier recipe (it was checked when
+written; the week is listed as stale), and otherwise waits. A **Process** run first returns every
+new week as **plain pages** (the sources as they are, no model) for weeks with no ink, and writes
+nothing; weeks with ink aren't rendered twice.
+
+What a run leaves (weeks past its budget, plain pages to write, stale writing) is queued as the next
+job the moment its result arrives (`chainedWeeks`, `src/lib/course-jobs.ts`), up to 20 jobs in a
+row; the Study pages panel says it's a follow-up. Past that, **Render weeks …** is there as before.
 
 **Lecture clips** read tidied: the model removes false starts and fillers and splits run-on speech
 into sentences, and code accepts the tidy-up only if it deleted words and changed punctuation, never

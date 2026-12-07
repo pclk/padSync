@@ -35,6 +35,9 @@ export interface PipelineResult {
   skipped: { id: string; reason: string }[];
   pages: { doc: string; week: number; kind: "overview" | "reference"; title: string; html: string; solutions: Record<string, string> }[];
   deferredWeeks: number[];
+  /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
+  staleWeeks?: number[];
+  writeNext?: number[];
   touched: string[];
   /** Passages of changed sources that say something different now (bridge/evidence.ts, FT-030). */
   changedPassages?: import("../../bridge/evidence").ChangedPassage[];
@@ -56,7 +59,7 @@ export interface PipelineJob {
 }
 
 /** The pipeline.json a job carries: the course's tree and every live source. */
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen> } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   return {
     version: 1 as const,
@@ -209,6 +212,18 @@ export const conceptDepth = (c: CourseConcept, byId: Map<string, CourseConcept>)
 // ── Applying a result ────────────────────────────────────────────────────────────────────────
 
 const INK = ["stroke", "textbox", "image"] as const;
+
+/** The course's weeks whose generated pages have ink (plan 3.2: their printed side changes once, not twice). */
+export async function weeksWithInk(courseId: string): Promise<number[]> {
+  const out = new Set<number>();
+  for (const nb of await courseNotebooks(courseId)) {
+    const m = /\/w(\d+)\/(?:reference|overview)$/.exec(nb.data.doc ?? "");
+    if (!m || out.has(Number(m[1]))) continue;
+    const sections = (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()).filter((s) => !s.deleted);
+    for (const s of sections) if (await inkCount(s.id)) { out.add(Number(m[1])); break; }
+  }
+  return [...out].sort((a, b) => a - b);
+}
 
 async function inkCount(sectionId: string) {
   return db.entities.where("[parentId+kind+deleted]").anyOf(INK.map((k) => [sectionId, k, 0])).count();

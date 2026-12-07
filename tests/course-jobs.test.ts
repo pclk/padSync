@@ -16,7 +16,7 @@ vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() })
 
 type ServerJob = { status: string; output: string; error: string | null; createdAt: string; resultFiles?: { path: string; text: string }[] };
 let server: Map<string, ServerJob>;
-let posted: { kind: string; notebookId: string }[];
+let posted: { kind: string; notebookId: string; pipeline?: Record<string, unknown> }[];
 let n = 0;
 
 const proposal = (concepts: { id: string; label: string }[]): PipelineResult => ({
@@ -45,7 +45,8 @@ beforeEach(async () => {
     if (url === "/api/jobs" && init?.method === "POST") {
       const body = JSON.parse(String(init.body));
       const id = `job${++n}`;
-      posted.push({ kind: body.kind, notebookId: body.notebookId });
+      const pj = (body.files ?? []).find((f: { path: string }) => f.path === "pipeline.json");
+      posted.push({ kind: body.kind, notebookId: body.notebookId, ...(pj ? { pipeline: JSON.parse(pj.text) } : {}) });
       server.set(id, { status: "queued", output: "", error: null, createdAt: new Date().toISOString() });
       return new Response(JSON.stringify({ job: { id } }), { status: 201 });
     }
@@ -65,7 +66,7 @@ describe("course jobs", () => {
     const b = await makeCourse("MA1521");
     const ja = await startPipeline(a, "concepts");
     const jb = await startPipeline(b, "concepts");
-    expect(posted).toEqual([{ kind: "pipeline", notebookId: a.id }, { kind: "pipeline", notebookId: b.id }]);
+    expect(posted.map(({ kind, notebookId }) => ({ kind, notebookId }))).toEqual([{ kind: "pipeline", notebookId: a.id }, { kind: "pipeline", notebookId: b.id }]);
     expect(inFlight().map((j) => j.id)).toEqual([ja, jb]);
 
     // B finishes first: its proposal is kept for review, A goes on.
@@ -181,4 +182,32 @@ describe("course jobs", () => {
     expect(processButtonLabel({ todoCount: 0, pickedCount: 0 })).toBe("Process sources");
     expect(processButtonLabel({ todoCount: 4, pickedCount: 2 })).toBe("Process 2 ticked");
   });
+
+  // Pages sooner (docs/course-generation-plan.md 3.1, 3.2, 3.4).
+  it("sends the weeks most urgent first and a Process run's new weeks plain first, then queues what a run left", async () => {
+    const folder = await makeCourse("CS1231S");
+    const now = Date.now();
+    const monday = (days: number) => new Date(now + days * 86_400_000).toISOString().slice(0, 10);
+    await putEntities([{ ...folder, data: { ...folder.data, course: { code: "CS1231S", concepts: [{ id: "C5", label: "R", week: 5 }], weeks: [{ n: 4, from: monday(-10) }, { n: 5, from: monday(-2) }, { n: 6, from: monday(5) }, { n: 3, from: monday(-17) }] } } }]);
+    const course = (await db.entities.get(folder.id)) as FolderEntity;
+    const id = await startPipeline(course, "process");
+    expect(posted[0].pipeline).toMatchObject({ step: "process", urgency: [5, 6, 4, 3], plainFirst: true, inkWeeks: [] });
+    finish(id, { version: 1, step: "process", course: "CS1231S", processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [7], staleWeeks: [6], writeNext: [5, 6], touched: [], warnings: [] });
+    await pollCourseJobs();
+    expect(posted[1].pipeline).toMatchObject({ step: "pages", weeksToRender: [5, 6, 7], urgency: [5, 6, 4, 3] });
+    expect(posted[1].pipeline).not.toHaveProperty("plainFirst");
+    expect(inFlight().map((j) => (j as { chain?: number }).chain)).toEqual([1]);
+  });
+
+  it("stops following on after MAX_CHAIN jobs, leaving the button", async () => {
+    const { MAX_CHAIN, chainedWeeks } = await import("@/lib/course-jobs");
+    expect(chainedWeeks({ deferredWeeks: [3], staleWeeks: [3, 4], writeNext: [5] })).toEqual([5, 3, 4]);
+    const course = await makeCourse("MA1521");
+    const id = await startPipeline(course, "pages", { weeksToRender: [1] }, { chain: MAX_CHAIN });
+    finish(id, { version: 1, step: "pages", course: "MA1521", processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [2], touched: [], warnings: [] });
+    await pollCourseJobs();
+    expect(posted).toHaveLength(1);
+    expect(stored(courseKeys(course.id).deferred)).toEqual([2]);
+  });
 });
+

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -447,6 +447,46 @@ describe("runPipeline", () => {
     const a = first.pages.find((p) => p.kind === "reference")!.html, b = again.pages.find((p) => p.kind === "reference")!.html;
     expect(b).not.toBe(a);
     expect(withoutPersonal(b)).toBe(withoutPersonal(a));
+  });
+
+  // Pages sooner (plan 3.1, 3.2, 3.4): two weeks, C5.2 moved to week 6.
+  const twoWeeks = TREE.map((c) => (c.id === "C5.2" ? { ...c, week: 6 } : c));
+  const writes = () => calls.filter((c) => / write /.test(c)).map((c) => c.split(":")[0]);
+
+  it("writes the most urgent week first, and past its time budget leaves the rest for the next job (plan 3.1)", async () => {
+    let t = 0;
+    const r = await runPipeline(request({ concepts: twoWeeks, urgency: [6, 5], budgetMs: 0 }), { root, agent, extract, progress: () => {}, now: () => (t += 1000) });
+    expect(writes()).toEqual(["Week 6", "Week 6"]);
+    expect(r.pages.map((p) => p.week)).toEqual([6, 6]);
+    expect(r.deferredWeeks).toEqual([5]);
+    // Without a budget, the same request writes both, urgent first.
+    calls = [];
+    const all = await runPipeline(request({ concepts: twoWeeks, urgency: [6, 5] }), { root, agent, extract, progress: () => {} });
+    expect(all.pages.map((p) => p.week)).toEqual([6, 6, 5, 5]);
+    expect(all.deferredWeeks).toEqual([]);
+  });
+
+  it("after a recipe change, renders the less urgent weeks from the older writing and lists them to write again (plan 3.4)", async () => {
+    const processed = sources("processed").map((x) => ({ ...x, processed: x.fingerprint }));
+    await runPipeline(request({ concepts: twoWeeks }), { root, agent, extract, progress: () => {} });
+    // A new recipe: no current entries, only the older ones.
+    const dir = join(root, "CS1231S", ".padsync", "compose");
+    for (const f of await readdir(dir)) if (f.endsWith(".json")) await rm(join(dir, f));
+    calls = [];
+    let t = 0;
+    const r = await runPipeline(request({ step: "pages", weeksToRender: [5, 6], concepts: twoWeeks, sources: processed, urgency: [5, 6], budgetMs: 0 }), { root, agent, extract, progress: () => {}, now: () => (t += 1000) });
+    expect(writes()).toEqual(["Week 5", "Week 5"]);
+    expect(r.pages.map((p) => p.week)).toEqual([5, 5, 6, 6]);
+    expect(r.staleWeeks).toEqual([6]);
+    expect(r.report!.weeks.find((w) => w.week === 6)!.concepts[0]).toMatchObject({ written: true, stale: true });
+  });
+
+  it("returns plain pages at once for weeks without ink and leaves all the writing to the next job (plan 3.2)", async () => {
+    const r = await runPipeline(request({ concepts: twoWeeks, plainFirst: true, inkWeeks: [6] }), { root, agent, extract, progress: () => {} });
+    expect(writes()).toEqual([]);
+    expect(r.pages.map((p) => p.week)).toEqual([5, 5]);
+    expect(r.pages[0].html).not.toContain('class="key"');
+    expect(r.writeNext).toEqual([5, 6]);
   });
 
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.

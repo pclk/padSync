@@ -91,6 +91,26 @@ export interface PipelineRequest {
   priority?: { id: string; level: "high" | "medium" | "low" }[];
   /** What's open in each studied concept's record (src/lib/study.ts), for its For-you block (plan 2.3). */
   study?: Record<string, StudyOpen>;
+  /** Weeks most urgent first (the next lecture, then the next exam; src/lib/urgency.ts): written in this order (plan 3.1). */
+  urgency?: number[];
+  /** Writing time before the rest of the weeks render from the cache or wait for the next job (default WRITE_BUDGET_MS). */
+  budgetMs?: number;
+  /**
+   * Plain pages first (plan 3.2): render every touched week without writing, now, except `inkWeeks`
+   * (weeks with ink, whose printed side shouldn't change twice), and list them all in `writeNext`.
+   */
+  plainFirst?: boolean;
+  inkWeeks?: number[];
+}
+
+/** Minutes of writing a run does before the rest waits for the next job (plan 3.1). */
+export const WRITE_BUDGET_MS = 8 * 60_000;
+
+/** The weeks to render, most urgent first: `urgency`'s order, then the rest in order. */
+export function urgencyOrder(weeks: number[], urgency?: number[]): number[] {
+  const set = new Set(weeks);
+  const first = (urgency ?? []).filter((w, i, all) => set.has(w) && all.indexOf(w) === i);
+  return [...first, ...weeks.filter((w) => !first.includes(w)).sort((a, b) => a - b)];
 }
 
 // ── What goes back ───────────────────────────────────────────────────────────────────────────
@@ -127,8 +147,12 @@ export interface PipelineResult {
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
   pages: PageOut[];
-  /** Weeks not rendered this time (the result's size limit): render them with the pages step. */
+  /** Weeks not rendered this time (the result's size limit, or the time budget): render them with the pages step. */
   deferredWeeks: number[];
+  /** Weeks rendered past the time budget from an older recipe's writing: to be written again (plan 3.4). */
+  staleWeeks?: number[];
+  /** plainFirst: weeks rendered plain (or left for ink) that the next job writes (plan 3.2). */
+  writeNext?: number[];
   /** Concepts whose sections changed. */
   touched: string[];
   /** Passages of changed sources that say something different now (bridge/evidence.ts). */
@@ -948,6 +972,8 @@ export interface PipelineDeps {
   now?: () => number;
   /** What code kept of each model call's output, for its card in padSync (bridge/steps.ts). */
   outcome?: StepOutcome;
+  /** A week's writing calls side by side (bridge.json sources.writers; bridge/compose.ts WRITERS). */
+  writers?: number;
 }
 
 /** What the pages may take of result.json: the job's returned files are 2 MB, counted as the UTF-8
@@ -1408,7 +1434,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   /** Writing for concepts of other weeks, read from the cache only (for the refresh questions). */
   const earlierWriting = new Map<string, Awaited<ReturnType<typeof cachedComposed>>>();
   let size = 0;
-  for (const week of [...weeksTouched].sort((a, b) => a - b)) {
+  const nowMs = deps.now ?? Date.now;
+  const writeStart = nowMs();
+  let written = 0;
+  for (const week of urgencyOrder([...weeksTouched], req.urgency)) {
     aborted();
     const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week && primary(c.id).length));
     if (!concepts.length) {
@@ -1420,10 +1449,20 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       continue;
     }
     const label = `Week ${week}`;
+    // Plain pages first (plan 3.2): no writing now; the next job writes them. Weeks with ink wait for it.
+    if (req.plainFirst && req.commentary !== false) {
+      (result.writeNext ??= []).push(week);
+      if (req.inkWeeks?.includes(week)) continue;
+    }
+    const writeNow = req.commentary !== false && !req.plainFirst;
+    // Past the time budget, a week renders only from the cache (an older recipe's included) or waits (plan 3.1, 3.4).
+    const cacheOnly = writeNow && written > 0 && nowMs() - writeStart > (req.budgetMs ?? WRITE_BUDGET_MS);
+    const missing: string[] = [];
     let writing: WeekWriting | undefined;
-    if (req.commentary !== false) {
+    if (writeNow) {
       try {
-        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome });
+        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, ...(deps.writers ? { writers: deps.writers } : {}) });
+        missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
         result.warnings.push(`${label}: showing the sources as they are (${(e as Error).message})`);
@@ -1431,8 +1470,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     // The student's own block, from what their dialogues left open (plan 2.3): its own pass, cache and check.
     let forYou: Map<string, ForYou> | undefined;
-    if (req.commentary !== false && req.study && Object.keys(req.study).length) {
-      forYou = await writeForYou({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, label, warnings: result.warnings, outcome: deps.outcome, progress: deps.progress })
+    if (writeNow && req.study && Object.keys(req.study).length) {
+      forYou = await writeForYou({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, label, warnings: result.warnings, outcome: deps.outcome, progress: deps.progress, cacheOnly, missing })
         .catch((e: Error) => (aborted(), result.warnings.push(`${label}: no For you (${e.message})`), undefined));
     }
     for (const [id, also] of writing?.alsoIn ?? []) {
@@ -1440,13 +1479,20 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (u) u.alsoIn = also;
     }
     // The week's lecture clips, tidied for reading (bridge/clips.ts); the words as heard stay behind them.
-    if (req.commentary !== false) {
+    if (writeNow) {
       const clips = concepts.flatMap((c) => primary(c.id)).filter((u) => u.t !== undefined && u.kind === "passage" && !u.readable);
       if (clips.length) {
-        const tidy = await readableClips(clips, deps.agent, work, (l) => deps.progress(`${label}: ${l}`), { where: label, outcome: deps.outcome }).catch(() => new Map<string, string>());
+        const tidy = await readableClips(clips, deps.agent, work, (l) => deps.progress(`${label}: ${l}`), { where: label, outcome: deps.outcome, cacheOnly, missing }).catch(() => new Map<string, string>());
         for (const u of clips) if (tidy.has(u.id)) u.readable = tidy.get(u.id);
       }
     }
+    if (cacheOnly && missing.length) {
+      // Not all of it is in the cache: rather than a page half written, the week waits for the next job.
+      result.deferredWeeks.push(week);
+      deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
+      continue;
+    }
+    if (writing?.stale?.length) (result.staleWeeks ??= []).push(week);
     // What the week builds on: earlier concepts its units also need, or that are linked to it.
     const here = new Set(concepts.map((c) => c.id));
     const leans = new Map<string, number>();
@@ -1514,6 +1560,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     size += cost;
     result.pages.push(...pages);
     reportWeeks.push(weekReport);
+    written++;
     for (const c of concepts) touched.add(c.id);
   }
   result.report = { version: 1, weeks: reportWeeks, sources: reportSources };

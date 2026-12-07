@@ -18,6 +18,8 @@ const MATHS_READS = 1.6;
 const VIDEO_BYTES_PER_HOUR = 300_000_000;
 /** Seconds per call, and how many run at once (maths batches, 3 at a time). */
 const SECONDS_PER_CALL = 45;
+/** A week's writing calls side by side (bridge/compose.ts WRITERS). */
+const WRITERS = 2;
 const BOOK_RE = /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i;
 
 export interface RunEstimate {
@@ -64,7 +66,8 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[]):
   const writing = Math.round(perWeek * (conceptsPerWeek * 2 + 2));
   low += writing;
   high += writing;
-  const minutes = (calls: number, parallel: number) => Math.max(1, Math.round(((calls - parallel) * SECONDS_PER_CALL + (parallel * SECONDS_PER_CALL) / 3) / 60));
+  // Maths batches run 3 at a time, a week's writing 2 at a time (bridge/compose.ts WRITERS).
+  const minutes = (calls: number, maths: number) => Math.max(1, Math.round(((calls - maths - writing) * SECONDS_PER_CALL + (maths * SECONDS_PER_CALL) / 3 + (writing * SECONDS_PER_CALL) / WRITERS) / 60));
   return { calls: [low, high], minutes: [minutes(low, 0), minutes(high, mathsHigh)], weeks: perWeek };
 }
 

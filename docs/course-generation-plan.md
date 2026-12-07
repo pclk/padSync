@@ -434,10 +434,21 @@ tests/pipeline.test.ts tests/pipeline-estimate.test.ts`, `npm test`. Pending: ti
 
 ### Phase 3 checklist
 
-- [ ] 3.1 Urgency order, time budget and chained jobs
-- [ ] 3.2 Plain pages first for new weeks
-- [ ] 3.3 Parallel writing
-- [ ] 3.4 Stale-while-rewriting on version bumps
+- [x] 3.1 Urgency order, time budget and chained jobs. `src/lib/urgency.ts`; `urgencyOrder`,
+  `WRITE_BUDGET_MS`, `budgetMs` (`bridge/pipeline.ts`); cache-only writing past the budget
+  (`writeWeek`, `writeForYou`, `readableClips`); `chainedWeeks`, `MAX_CHAIN` (20, not 10: a
+  13-week course upgraded after a recipe change needs more). Not done: ordering *files* by the
+  upcoming week in `process` (the urgency of a file isn't known before its breakdown; the weeks are
+  what's ordered). Tests: `tests/bridge-pipeline.test.ts` "plan 3.1", `tests/course-jobs.test.ts`,
+  `tests/bridge-report.test.ts` "urgency".
+- [x] 3.2 Plain pages first for new weeks. `plainFirst`, `inkWeeks`, `writeNext`;
+  `weeksWithInk` (`src/lib/pipeline.ts`). Test: "plan 3.2".
+- [x] 3.3 Parallel writing. `WRITERS`/`MAX_WRITERS`, `sources.writers` in `bridge.json` (not a
+  new `pipeline` key); the estimate divides writing time by it. Test: `tests/bridge-writers.test.ts`
+  (three batches at once; byte-identical to one at a time with the slowest batch finishing last).
+- [x] 3.4 Stale-while-rewriting on version bumps. `compose/any/` entries keyed by evidence alone;
+  read only past the budget; `staleWeeks` and `stale` on the concept report. Test: "plan 3.4".
+  Pending (all of Phase 3): timing a real course from Process to the first usable page.
 
 ---
 

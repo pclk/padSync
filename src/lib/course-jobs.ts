@@ -1,11 +1,12 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { db } from "./db";
-import { applyResult, applySummary, parseResult, requestPipeline, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
+import { applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
 import { priorities } from "./priority";
 import { studyOpen } from "./for-you";
+import { weekUrgency } from "./urgency";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
 import { keepAwake, notifyMac } from "./mac-app";
@@ -32,6 +33,16 @@ export interface CourseJob {
   at: number;
   /** Number of sources queued when kind === "process", so the UI shows what was actually queued. */
   count?: number;
+  /** A job queued by the one before it for what that one left (plan 3.1): how many links so far. */
+  chain?: number;
+}
+
+/** At most this many jobs follow each other on their own before waiting for you. */
+export const MAX_CHAIN = 20;
+
+/** What a finished run left for the next job: weeks to write after plain pages, deferred, or stale. */
+export function chainedWeeks(r: Pick<PipelineResult, "deferredWeeks" | "staleWeeks" | "writeNext">): number[] {
+  return [...new Set([...(r.writeNext ?? []), ...r.deferredWeeks, ...(r.staleWeeks ?? [])])];
 }
 
 /** Where a job is, as last polled (not kept). `waiting`: queued behind this course's other job, or the Mac's other courses. */
@@ -194,11 +205,19 @@ async function coursePriority(folder: FolderEntity) {
 }
 
 /** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}) {
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number } = {}) {
   // The pages come out in priority order (the Overview reads most important first).
   if (step !== "concepts" && !extra.priority) extra = { ...extra, priority: await coursePriority(folder).catch(() => undefined) };
   // What each studied concept has open, for its For-you block (src/lib/for-you.ts).
   if (step !== "concepts" && !extra.study) extra = { ...extra, study: studyOpen(await courseStudy(folder.id).catch(() => [])) };
+  // The urgent weeks first (plan 3.1), and a Process run's new weeks as plain pages at once (3.2).
+  if (step !== "concepts" && !extra.urgency) {
+    const urgency = folder.data.course ? weekUrgency(folder.data.course) : undefined;
+    if (urgency) extra = { ...extra, urgency };
+  }
+  if (step === "process" && extra.commentary !== false && extra.plainFirst === undefined) {
+    extra = { ...extra, plainFirst: true, inkWeeks: await weeksWithInk(folder.id).catch(() => []) };
+  }
   const id = await requestPipeline(folder, step, extra);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   let count: number | undefined;
@@ -209,7 +228,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
       (s) => (want ? want.has(s.id) : s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed") && s.data.state !== "deleted",
     ).length;
   }
-  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, at: Date.now(), ...(count !== undefined ? { count } : {}) });
+  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
   return id;
 }
 
@@ -364,6 +383,13 @@ async function finish(job: CourseJob, done: ServerJob) {
   }
   const result = parseResult(done);
   if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
+  // What the run left (weeks past its time budget, plain pages to write, stale writing) goes to the
+  // next job at once, whatever happens to this result (plan 3.1, 3.2, 3.4).
+  const next = job.kind === "concepts" ? [] : chainedWeeks(result);
+  if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
+    const folder = await course(job.courseId);
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next }, { chain: (job.chain ?? 0) + 1 }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+  }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });
     const n = result.proposal?.added.length ?? 0;

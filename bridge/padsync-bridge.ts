@@ -513,6 +513,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       }),
       progress: progress.line,
       outcome: (label, md) => steps.outcome(label, md),
+      ...(cfg.sources && cfg.sources.writers ? { writers: cfg.sources.writers } : {}),
       ...(cal && cal.refreshToken ? { calendar: (course: string, events: Parameters<typeof syncCalendar>[2]) => syncCalendar(cal, course, events) } : {}),
       calendarOff: cal === false ? "turned off on this Mac" : !cal ? "not set up on this Mac" : "not signed in on this Mac",
       signal: abort.signal,

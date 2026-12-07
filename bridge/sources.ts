@@ -15,6 +15,8 @@ import type { PanoptoReport } from "./panopto.ts";
 export interface SourcesConfig {
   /** The folder holding one folder per course (default ~/padSync/Courses). */
   root?: string;
+  /** A week's concepts written side by side (bridge/compose.ts writeWeek): default 2, at most 4. */
+  writers?: number;
 }
 
 export type SourceClass = "video" | "readable" | "interactive" | "problem" | "admin";

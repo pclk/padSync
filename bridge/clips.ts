@@ -71,7 +71,7 @@ const keyOf = (quote: string) => createHash("sha256").update(quote).digest("hex"
  * Tidied text for each clip (by unit id) that the model tidied and the check passed. Clips whose
  * tidy-up failed are cached as such, so they aren't sent again; a model error leaves them for next time.
  */
-export async function readableClips(clips: { id: string; quote: string }[], agent: AgentTask, work: string, progress?: (s: string) => void, o: { where?: string; outcome?: StepOutcome } = {}): Promise<Map<string, string>> {
+export async function readableClips(clips: { id: string; quote: string }[], agent: AgentTask, work: string, progress?: (s: string) => void, o: { where?: string; outcome?: StepOutcome; cacheOnly?: boolean; missing?: string[] } = {}): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const todo: { id: string; quote: string; file: string }[] = [];
   for (const c of clips) {
@@ -80,6 +80,11 @@ export async function readableClips(clips: { id: string; quote: string }[], agen
     if (hit) {
       if (hit.text) out.set(c.id, hit.text);
     } else todo.push({ ...c, file });
+  }
+  // Past the run's time budget: the cache only (plan 3.1); what's left waits for the next job.
+  if (o.cacheOnly && todo.length) {
+    o.missing?.push(`${todo.length} lecture clip${todo.length === 1 ? "" : "s"} to tidy`);
+    return out;
   }
   for (let k = 0; k < todo.length; k += BATCH) {
     const batch = todo.slice(k, k + BATCH);

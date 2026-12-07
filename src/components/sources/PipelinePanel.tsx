@@ -120,7 +120,9 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
                   : job.status === "running"
                     ? (job.kind === "concepts"
                       ? "The Mac is reading the syllabus…"
-                      : job.kind === "process" && job.count !== undefined
+                      : job.chain
+                        ? `The Mac is writing what the last run left (follow-up ${job.chain})…`
+                        : job.kind === "process" && job.count !== undefined
                         ? `The Mac is processing ${job.count} source${job.count === 1 ? "" : "s"}…`
                         : "The Mac is working…")
                     : "Asking the Mac…"}

@@ -70,3 +70,15 @@ describe("the report", () => {
     expect(worse.lines.find((l) => l.includes("model calls"))).toMatch(/^\+ /);
   });
 });
+
+describe("urgency (plan 3.1)", () => {
+  it("orders this week and the coming ones first, then the taught ones most recent first", async () => {
+    const { weekUrgency } = await import("../src/lib/urgency");
+    const { urgencyOrder } = await import("../bridge/pipeline");
+    const now = Date.UTC(2026, 9, 14);
+    expect(weekUrgency({ weeks: [{ n: 1, from: "2026-09-28" }, { n: 2, from: "2026-10-05" }, { n: 3, from: "2026-10-12" }, { n: 4, from: "2026-10-19" }, { n: 5 }] }, now)).toEqual([3, 4, 2, 1]);
+    expect(weekUrgency({ weeks: [{ n: 1 }] }, now)).toBeUndefined();
+    expect(urgencyOrder([1, 2, 3, 5], [3, 4, 2])).toEqual([3, 2, 1, 5]);
+    expect(urgencyOrder([2, 1])).toEqual([1, 2]);
+  });
+});

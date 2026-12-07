@@ -364,9 +364,15 @@ export interface ConceptWriting {
   rejected: { text: string; why: string }[];
   /** Read from the cache rather than written this run. */
   cached: boolean;
+  /** Read from an entry written by an earlier recipe (COMPOSE_VERSION): still checked, to be written again (plan 3.4). */
+  stale?: boolean;
 }
 
 export interface WeekWriting {
+  /** cacheOnly: concepts (or "week") with no entry at all, current or stale: the week can't be rendered from the cache. */
+  missing?: string[];
+  /** Concepts (or "week") read from an older recipe's entry. */
+  stale?: string[];
   composed: Map<string, Composed>;
   /** Every concept of the week, written or not. */
   concepts: ConceptWriting[];
@@ -382,6 +388,10 @@ export async function cachedComposed(c: Concept, units: PageUnit[], tree: Map<st
   if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) return null;
   return readCache<Composed>(join(cacheDir, "compose", `${hash([COMPOSE_VERSION, evidenceFor(c, units, tree).json])}.json`));
 }
+
+/** A week's writing calls run this many at a time by default (bridge.json sources.writers), at most MAX_WRITERS. */
+export const WRITERS = 2;
+export const MAX_WRITERS = 4;
 
 /** Concepts per call: small ones share one, so a week is a few calls, not one per concept. */
 const BATCH_CHARS = 70_000;
@@ -401,6 +411,13 @@ export async function writeWeek(o: {
   label: string;
   /** What code kept of each call, for its card in padSync (bridge/steps.ts). */
   outcome?: StepOutcome;
+  /** Batches written side by side (default WRITERS); the result is the same whatever the number. */
+  writers?: number;
+  /**
+   * Past the run's time budget (plan 3.1, 3.4): write nothing; use the cache, including an older
+   * recipe's entries, and say what's missing so the week can wait for the next job.
+   */
+  cacheOnly?: boolean;
 }): Promise<WeekWriting> {
   const composed = new Map<string, Composed>();
   const rest = new Map<string, PageUnit[]>();
@@ -410,6 +427,8 @@ export async function writeWeek(o: {
   const evs = new Map<string, Evidence>();
   const why = new Map<string, string>();
   const cachedIds = new Set<string>();
+  const staleIds: string[] = [];
+  const missing: string[] = [];
   for (const c of o.concepts) {
     const units = o.units(c.id);
     for (const u of units) byId.set(u.id, u);
@@ -426,7 +445,18 @@ export async function writeWeek(o: {
     if (cached) {
       composed.set(c.id, cached);
       cachedIds.add(c.id);
-    } else todo.push({ c, ev, key });
+      continue;
+    }
+    if (o.cacheOnly) {
+      const old = await readCache<{ version: number; composed: Composed }>(anyFile(o.cacheDir, ev.json));
+      if (old?.composed) {
+        composed.set(c.id, old.composed);
+        cachedIds.add(c.id);
+        staleIds.push(c.id);
+      } else missing.push(c.id);
+      continue;
+    }
+    todo.push({ c, ev, key });
   }
   // The model's writing, a few concepts per call.
   const fresh: { c: Concept; key: string; composed: Composed }[] = [];
@@ -438,7 +468,14 @@ export async function writeWeek(o: {
     if (last && last.length < 4 && last.reduce((n, x) => n + JSON.stringify(x.ev.json).length, 0) + size <= BATCH_CHARS) last.push(t);
     else batches.push([t]);
   }
-  for (const [i, batch] of batches.entries()) {
+  // A few batches at once (plan 3.3). Each batch's outcome lands in its own slot, and they're read
+  // back in batch order, so the result, the check's input and the cache never depend on which
+  // finished first.
+  const slots: { fresh: typeof fresh; dropped: string[] }[] = batches.map(() => ({ fresh: [], dropped: [] }));
+  const writeBatch = async (i: number) => {
+    const batch = batches[i];
+    const fresh = slots[i].fresh;
+    const dropped = slots[i].dropped;
     const ids = batch.map((t) => t.c.id).join(", ");
     o.progress(`${o.label}: writing ${ids}${batches.length > 1 ? ` (${i + 1}/${batches.length})` : ""}`);
     const label = `${o.label}: write ${ids}`;
@@ -471,6 +508,15 @@ export async function writeWeek(o: {
       for (const t of batch) why.set(t.c.id, `the writing failed (${(e as Error).message})`);
       o.warnings.push(`${ids}: not written (${(e as Error).message}); the sources are shown as they are`);
     }
+  };
+  let next = 0;
+  const writers = Math.max(1, Math.min(MAX_WRITERS, o.writers ?? WRITERS, batches.length));
+  await Promise.all(Array.from({ length: writers }, async () => {
+    while (next < batches.length) await writeBatch(next++);
+  }));
+  for (const s of slots) {
+    fresh.push(...s.fresh);
+    dropped.push(...s.dropped);
   }
   if (dropped.length) o.warnings.push(`${dropped.length} written sentence${dropped.length === 1 ? "" : "s"} cited no source and were left out`);
 
@@ -483,7 +529,14 @@ export async function writeWeek(o: {
   const weekInput = { concepts: o.concepts.filter((c) => previews.has(c.id)).map((c) => ({ id: c.id, label: c.label, ...(c.parent ? { part_of: c.parent } : {}), preview: previews.get(c.id) })) };
   const weekKey = hash([COMPOSE_VERSION, "week", weekInput]);
   let week = (await readCache<WeekComposed>(join(o.cacheDir, "compose", `week-${weekKey}.json`))) ?? null;
-  const weekFresh = !week && weekInput.concepts.length > 0;
+  if (!week && o.cacheOnly && weekInput.concepts.length) {
+    const old = await readCache<{ version: number; composed: WeekComposed }>(anyFile(o.cacheDir, ["week", weekInput]));
+    if (old?.composed) {
+      week = old.composed;
+      staleIds.push("week");
+    } else missing.push("week");
+  }
+  const weekFresh = !week && weekInput.concepts.length > 0 && !o.cacheOnly;
   if (weekFresh) {
     try {
       const raw = (await o.agent({ label: `${o.label}: write the week's summary`, phase: "summary", files: { "week.json": JSON.stringify(weekInput, null, 1) }, outFile: "week.json", prompt: (dir) => weekPrompt(join(dir, "week.json")) })) as Record<string, unknown> | null;
@@ -545,10 +598,21 @@ export async function writeWeek(o: {
   for (const f of fresh) {
     composed.set(f.c.id, f.composed);
     await writeCache(join(o.cacheDir, "compose", `${f.key}.json`), f.composed);
+    await writeCache(anyFile(o.cacheDir, evs.get(f.c.id)!.json), { version: COMPOSE_VERSION, composed: f.composed });
   }
-  if (weekFresh) await writeCache(join(o.cacheDir, "compose", `week-${weekKey}.json`), week);
-  return { composed, concepts: conceptRows(o.concepts, composed, evs, why, cachedIds), week, rest, alsoIn };
+  if (weekFresh) {
+    await writeCache(join(o.cacheDir, "compose", `week-${weekKey}.json`), week);
+    await writeCache(anyFile(o.cacheDir, ["week", weekInput]), { version: COMPOSE_VERSION, composed: week });
+  }
+  const rows = conceptRows(o.concepts, composed, evs, why, cachedIds).map((r) => (staleIds.includes(r.concept) ? { ...r, stale: true } : r));
+  return { composed, concepts: rows, week, rest, alsoIn, ...(missing.length ? { missing } : {}), ...(staleIds.length ? { stale: staleIds } : {}) };
 }
+
+/**
+ * The latest checked writing for this evidence whatever recipe wrote it (plan 3.4): read only past
+ * the time budget, so a prompt change rewrites the urgent weeks first and the rest in later jobs.
+ */
+const anyFile = (dir: string, evidence: unknown) => join(dir, "compose", "any", `${hash(evidence)}.json`);
 
 /** "4 shown, 3 said, 1 compared, 1 pitfall, 1 worked example · 3 recall" */
 function blockLine(c: Composed) {
@@ -652,6 +716,9 @@ export async function writeForYou(o: {
   warnings: string[];
   outcome?: StepOutcome;
   progress?: (s: string) => void;
+  /** Past the time budget: write nothing, and add what would need writing to `missing`. */
+  cacheOnly?: boolean;
+  missing?: string[];
 }): Promise<Map<string, ForYou>> {
   const out = new Map<string, ForYou>();
   const todo: { c: Concept; ev: Evidence; key: string; basis: ForYou["basis"] }[] = [];
@@ -669,6 +736,10 @@ export async function writeForYou(o: {
     else todo.push({ c, ev, key, basis });
   }
   if (!todo.length) return out;
+  if (o.cacheOnly) {
+    o.missing?.push(...todo.map((t) => `${t.c.id} For you`));
+    return out;
+  }
   const ids = todo.map((t) => t.c.id).join(", ");
   const label = `${o.label}: write For you for ${ids}`;
   o.progress?.(`${o.label}: writing For you (${ids})`);
