@@ -1168,8 +1168,8 @@ fifth of it.
 
 ### 10.2 From plan to work orders
 
-After sign-off, the plan becomes a numbered queue in the existing implementation-sequence format
-(`docs/implementation-sequence/native-app/README.md`, one Markdown work order per slice). Each work
+After sign-off, the plan becomes a numbered queue in the work-order format the first implementation
+sequence used (`docs/native-app/README.md`, one Markdown work order per slice). Each work
 order cites plan steps, D decisions and PS/FT rows, and has: **Deliver** (entry point, idioms,
 behaviour, migration, files, default flag state); **Acceptance** (observable invariants, expected
 results incl. failure/retry); a **verification gate** (exact commands from a clean checkout and which

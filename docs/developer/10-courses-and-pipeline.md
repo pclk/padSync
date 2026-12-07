@@ -360,6 +360,9 @@ Render the same weeks before and after a change and compare them side by side.
 
 ## Not done yet
 
+The planned improvements are in `docs/course-generation-plan.md`.
+
+
 - Cuts and pause trimming for pipeline recordings in Lectern (a pipeline recording plays in full,
   with chapters).
 - Figures from DOCX files, and shapes drawn in PowerPoint (export the slides to PDF for drawn

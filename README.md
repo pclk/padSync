@@ -19,7 +19,7 @@ Worker, the Mac bridge, the course pipeline, studying, testing and deployment.
 
 Other documents: [`ios/README.md`](ios/README.md) (building the iPad app),
 [`scripts/two-device/README.md`](scripts/two-device/README.md) (cross-device checks),
-[`docs/implementation-sequence/`](docs/implementation-sequence/) (the plan of record) and
+[`docs/course-generation-plan.md`](docs/course-generation-plan.md) (the current plan) and
 [`docs/accessibility-review-checklist.md`](docs/accessibility-review-checklist.md).
 
 ## Development

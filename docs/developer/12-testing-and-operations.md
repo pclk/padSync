@@ -236,19 +236,17 @@ fixed format.
   rebuild to keep a new kind in its native store; until then its web screens keep their own copy.
 - **The iPad app** is installed from Xcode (see [The iOS app](#md-the-ios-app)).
 
-## The implementation sequence: how work is planned
+## How work is planned
 
-`docs/implementation-sequence/` holds 46 numbered, self-contained work orders covering 112 issues
-(`project-issues.csv`, `PS-001` to `PS-112`) and 46 features (`features.csv`, `FT-001` to `FT-046`):
+Larger work is planned in a Markdown file under `docs/` (now `docs/course-generation-plan.md`, and
+`docs/native-app-plan.md` for the native app), in ordered steps. Each step names the principle it
+serves, lists what to deliver and the files involved, its acceptance checks and a verification gate
+(the exact commands to run), and ends in a checklist. An item is ticked only after recording the
+outcome, the changed files, the exact commands and their results beneath it. Checks that need a
+physical device, real credentials or a live model are recorded as **pending** and left unticked, so
+the next session knows what remains.
 
-- **Steps 01 to 29** cleared the issue backlog: test harnesses and CI first, then data-loss and
-  routing bugs, the sync core, ink, PDFs and storage, native rendering, export, the pipeline and
-  jobs, the chat, cards, navigation and documentation.
-- **Steps 30 to 44** added the approved features, verification harnesses first.
-- **Steps 45 and 46** are optional candidates, done only after explicit approval.
-
-Each step lists its issue and feature ids, a verification gate (the exact commands to run), and a
-**Handoff** checklist. An item is ticked only after recording the outcome, the changed files, the
-exact commands and their results beneath it. Checks that need a physical device or real credentials
-are recorded as pending and left unticked, so the next session knows what remains. When a step and a
-CSV row disagree, the CSV row wins.
+The first plan, `docs/implementation-sequence/` (46 work orders covering issues `PS-001` to `PS-112`
+in `project-issues.csv` and features `FT-001` to `FT-046` in `features.csv`), is complete and was
+removed. Its handoff evidence, including the device and live checks still pending for the owner, is
+in git history before its removal.

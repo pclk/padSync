@@ -550,15 +550,29 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// keeps PencilKit's undo for this canvas; a removed or changed stroke redraws it, which clears
     /// that undo (InkMerge).
     private func reload(strokes versions: [String: String]? = nil) async throws {
-        // Unsaved ink isn't in the store, so a merge against it would wipe it from the canvas.
-        if unsavedInk, !saveInk() {
+        // Setting the canvas's drawing while the Pencil is down throws away the stroke being
+        // drawn, and an erase still provisional would be undone by the merge: wait for the lift
+        // (canvasViewDidEndUsingTool and the erase reconcile reload then). Callers check this
+        // too, but a reload they queued can run after the Pencil has come down again.
+        guard !context.inking.contains(ObjectIdentifier(canvas)), provisionalErased.isEmpty else {
             pendingRemote = true
             return
         }
-        let id = section.id
-        let all = try await context.database.writer.read { db in
-            try Entity.filter(sql: "parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [id]).fetchAll(db)
+        // Ink on the canvas the store doesn't have yet (a failed save, or a stroke whose drawing
+        // change hasn't been delivered) would be wiped by the merge: save it first.
+        if !saveInk() {
+            pendingRemote = true
+            return
         }
+        // Read synchronously: nothing can change the canvas between this read and the merge
+        // below. Across an await, a stroke saved meanwhile is missing from the read, the merge
+        // takes it for one the store doesn't know and redraws without it, and a Pencil that came
+        // down meanwhile loses its stroke to that redraw.
+        let id = section.id
+        let writer = context.database.writer
+        let all = try { () throws -> [Entity] in
+            try writer.read { db in try Entity.filter(sql: "parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [id]).fetchAll(db) }
+        }()
         seenStrokes = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0.hlc) })
         // Only the active layer's ink goes on the canvas; the rest is drawn underneath, if shown.
         let rows = context.layered ? all.filter { InkLayers.layer(of: $0.data) == context.layers.activeLayerId } : all
@@ -1019,6 +1033,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// for this section, so the next drawing change diffs against it. Rows that left the section
     /// (deleted, or moved to another) are forgotten here.
     func adopt(_ drawing: PKDrawing, saved: [(Entity, StrokeCodec.Key)]) {
+        let drawing = Self.repaintable(drawing, over: canvas.drawing)
         applying = true
         canvas.drawing = drawing
         applying = false
@@ -1053,12 +1068,34 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         relayout()
     }
 
+    /// `drawing` with each stroke that `shown` also holds, but moved, resized or recoloured, made
+    /// anew. A PKStroke copy keeps the original's identity inside PencilKit, and the canvas
+    /// repaints by that identity: given the same stroke with only a new transform or ink, it can
+    /// keep painting it as it was, so a lasso move showed only after the notebook was reopened.
+    /// A stroke made anew (same path and seed, so the same StrokeCodec key) is painted afresh.
+    static func repaintable(_ drawing: PKDrawing, over shown: PKDrawing) -> PKDrawing {
+        var before: [StrokeCodec.Key: [PKStroke]] = [:]
+        for s in shown.strokes { before[StrokeCodec.key(s), default: []].append(s) }
+        var changed = false
+        let strokes = drawing.strokes.map { s -> PKStroke in
+            let key = StrokeCodec.key(s)
+            guard var olds = before[key], !olds.isEmpty else { return s }
+            let old = olds.removeFirst()
+            before[key] = olds
+            guard old.transform != s.transform || old.ink.color.hex != s.ink.color.hex || old.ink.inkType != s.ink.inkType else { return s }
+            changed = true
+            return PKStroke(ink: s.ink, path: s.path, transform: s.transform, mask: s.mask, randomSeed: s.randomSeed)
+        }
+        return changed ? PKDrawing(strokes: strokes) : drawing
+    }
+
     /// Reads this section's strokes from the store again (after an undo wrote them).
     func reloadStrokes() async {
         try? await reload()
     }
 
     func setDrawing(_ drawing: PKDrawing, save: Bool) {
+        let drawing = Self.repaintable(drawing, over: canvas.drawing)
         applying = true
         canvas.drawing = drawing
         applying = false

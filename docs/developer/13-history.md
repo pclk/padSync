@@ -106,7 +106,8 @@ for the AI agents.
 
 - `docs/developer/`: this guide's source (one Markdown file per chapter, plus `terms.json` for the
   underlined terms).
-- `docs/implementation-sequence/`: the plan of record, with each step's handoff evidence.
+- `docs/course-generation-plan.md`: the plan for improving the pipeline's study pages. (The first
+  plan, `docs/implementation-sequence/`, is complete and lives on in git history.)
 - `docs/accessibility-review-checklist.md`: the manual accessibility review.
 - `scripts/two-device/README.md` and `ios/README.md` stay next to the code they describe, with the
   practical steps; this guide explains the why.

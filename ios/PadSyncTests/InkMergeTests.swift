@@ -126,4 +126,21 @@ struct InkMergeTests {
         _ = try db.save([gone])
         try await waitFor(1)
     }
+
+    /// A lasso move or recolour shows the changed strokes made anew (so the canvas repaints them),
+    /// keeping their keys, transforms and ink; the strokes it didn't touch are left as they were.
+    @Test func changedStrokesAreMadeAnewForTheCanvas() throws {
+        let a = try stroke(1), b = try stroke(2)
+        var moved = b
+        moved.transform = b.transform.concatenating(CGAffineTransform(translationX: 40, y: 300))
+        let out = SectionView.repaintable(PKDrawing(strokes: [a, moved]), over: PKDrawing(strokes: [a, b]))
+        #expect(out.strokes.map(StrokeCodec.key) == [a, b].map(StrokeCodec.key))
+        #expect(out.strokes[0].transform == a.transform)
+        #expect(out.strokes[1].transform == moved.transform)
+        #expect(out.strokes[1].randomSeed == b.randomSeed)
+        #expect(out.strokes[1].renderBounds == moved.renderBounds)
+        // Nothing changed: the same drawing back.
+        let same = PKDrawing(strokes: [a, b])
+        #expect(SectionView.repaintable(same, over: same) == same)
+    }
 }
