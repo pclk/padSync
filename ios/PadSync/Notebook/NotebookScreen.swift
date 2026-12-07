@@ -17,6 +17,8 @@ struct NotebookScreen: View {
     var onCards: () -> Void = {}
     /// Another notebook, from Contents.
     var onOpenNotebook: (String) -> Void = { _ in }
+    /// A place in a notebook (an exam's revisit link, a citation): the one route (plan 5.3).
+    var onOpenAt: ((String, RouteTarget?) -> Void)?
     /// The notebook turned out deleted (here or on another device): the widget's list is stale.
     var onDeleted: () -> Void = {}
     @State private var meta: AppDatabase.NotebookMeta?
@@ -37,6 +39,15 @@ struct NotebookScreen: View {
                 NotebookCanvas(controller: editor.controller)
                     .id(editor.controller.context.notebookId)
                     .ignoresSafeArea()
+                    .overlay(alignment: .top) {
+                        // A practice or timed paper (plan 7.4): its clock and Submit over the page.
+                        if let exam = meta?.notebook?.data["exam"], exam.object != nil {
+                            ExamBarView(notebookId: notebookId, exam: exam, database: database, sync: sync) { id, t in
+                                if let onOpenAt { onOpenAt(id, t) } else { onOpenNotebook(id) }
+                            }
+                            .padding(.top, 8)
+                        }
+                    }
             } else {
                 VStack(spacing: 16) {
                     ProgressView()
@@ -80,6 +91,8 @@ struct NotebookScreen: View {
                         editor.controller.notebookReading = { reading }
                         let paper = next.notebook?.data["paper"]
                         editor.controller.notebookPaper = { paper }
+                        let exam = next.notebook?.data["exam"]
+                        editor.controller.notebookExam = { exam }
                     }
                 }
             } catch {}

@@ -1,0 +1,1211 @@
+{
+  "family": "exam",
+  "producer": {
+    "source": "src/lib/exam-clock.ts, src/lib/exams.ts"
+  },
+  "cases": [
+    {
+      "name": "clock-0",
+      "input": {
+        "op": "clock",
+        "exam": {
+          "courseId": "c",
+          "mode": "practice",
+          "createdAt": 1,
+          "questions": []
+        },
+        "now": 1796612400000
+      },
+      "output": {
+        "remaining": null,
+        "active": false,
+        "reveal": true
+      }
+    },
+    {
+      "name": "clock-1",
+      "input": {
+        "op": "clock",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "durationMinutes": 90,
+          "questions": []
+        },
+        "now": 1796612400000
+      },
+      "output": {
+        "remaining": null,
+        "active": false,
+        "reveal": false
+      }
+    },
+    {
+      "name": "clock-2",
+      "input": {
+        "op": "clock",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "durationMinutes": 90,
+          "startedAt": 1796610600000,
+          "questions": []
+        },
+        "now": 1796612400000
+      },
+      "output": {
+        "remaining": 3600000,
+        "active": true,
+        "reveal": false
+      }
+    },
+    {
+      "name": "clock-3",
+      "input": {
+        "op": "clock",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "durationMinutes": 90,
+          "startedAt": 1796606700000,
+          "pausedMs": 600000,
+          "questions": []
+        },
+        "now": 1796612400000
+      },
+      "output": {
+        "remaining": 300000,
+        "active": true,
+        "reveal": false
+      }
+    },
+    {
+      "name": "clock-4",
+      "input": {
+        "op": "clock",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "durationMinutes": 90,
+          "startedAt": 1796605200000,
+          "questions": []
+        },
+        "now": 1796612400000
+      },
+      "output": {
+        "remaining": 0,
+        "active": true,
+        "reveal": false
+      }
+    },
+    {
+      "name": "clock-5",
+      "input": {
+        "op": "clock",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "durationMinutes": 90,
+          "startedAt": 1796611800000,
+          "submittedAt": 1796612340000,
+          "questions": []
+        },
+        "now": 1796612400000
+      },
+      "output": {
+        "remaining": 4800000,
+        "active": false,
+        "reveal": true
+      }
+    },
+    {
+      "name": "clock-6",
+      "input": {
+        "op": "clock",
+        "exam": {
+          "courseId": "c",
+          "mode": "practice",
+          "createdAt": 1,
+          "startedAt": 1796612399000,
+          "questions": []
+        },
+        "now": 1796612400000
+      },
+      "output": {
+        "remaining": null,
+        "active": false,
+        "reveal": true
+      }
+    },
+    {
+      "name": "summary-0",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1",
+                "C3",
+                "C4"
+              ],
+              "marks": 7
+            }
+          ]
+        },
+        "grades": [],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 0,
+        "totalMarks": 7,
+        "revisit": [
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "reason": "0% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "reason": "0% of its marks"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "reason": "0% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-1",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1",
+                "C2"
+              ],
+              "marks": 9,
+              "week": 5
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C3"
+              ],
+              "marks": 3
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C1",
+                "C3"
+              ],
+              "marks": 10
+            },
+            {
+              "sectionId": "s3",
+              "conceptIds": [
+                "C2"
+              ],
+              "marks": 4,
+              "week": 9
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s2",
+            "awarded": 9
+          },
+          {
+            "sectionId": "s3",
+            "awarded": 1
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 10,
+        "totalMarks": 26,
+        "revisit": [
+          {
+            "conceptId": "C2",
+            "label": "C2",
+            "week": 5,
+            "reason": "12% of its marks"
+          },
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "week": 5,
+            "reason": "47% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "reason": "56% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-2",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1"
+              ],
+              "marks": 7,
+              "week": 8
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C3"
+              ],
+              "marks": 8,
+              "week": 6
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C3",
+                "C4",
+                "C1"
+              ],
+              "marks": 7,
+              "week": 1
+            },
+            {
+              "sectionId": "s3",
+              "conceptIds": [
+                "C2"
+              ],
+              "marks": 2
+            },
+            {
+              "sectionId": "s4",
+              "conceptIds": [
+                "C2",
+                "C3",
+                "C4"
+              ],
+              "marks": 7
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 4
+          },
+          {
+            "sectionId": "s2",
+            "awarded": 5
+          },
+          {
+            "sectionId": "s3",
+            "awarded": 2
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 11,
+        "totalMarks": 31,
+        "revisit": [
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "week": 8,
+            "reason": "47% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "week": 6,
+            "reason": "23% of its marks"
+          },
+          {
+            "conceptId": "C2",
+            "label": "C2",
+            "week": 6,
+            "reason": "29% of its marks"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "week": 1,
+            "reason": "36% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-3",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1",
+                "C2"
+              ],
+              "marks": 9
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C3"
+              ],
+              "marks": 12
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C4"
+              ],
+              "marks": 1,
+              "week": 1
+            },
+            {
+              "sectionId": "s3",
+              "conceptIds": [
+                "C3",
+                "C1"
+              ],
+              "marks": 2,
+              "week": 6
+            },
+            {
+              "sectionId": "s4",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C3"
+              ],
+              "marks": 1,
+              "week": 7
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 9
+          },
+          {
+            "sectionId": "s1",
+            "awarded": 3
+          },
+          {
+            "sectionId": "s2",
+            "awarded": 1
+          },
+          {
+            "sectionId": "s3",
+            "awarded": 1
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 14,
+        "totalMarks": 25,
+        "revisit": [
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "reason": "26% of its marks"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "week": 1,
+            "reason": "an open misconception"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-4",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C4"
+              ],
+              "marks": 2
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C1"
+              ],
+              "marks": 8
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 0
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 0,
+        "totalMarks": 10,
+        "revisit": [
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "reason": "0% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C2",
+            "label": "C2",
+            "reason": "0% of its marks"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "reason": "0% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-5",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C3",
+                "C1"
+              ],
+              "marks": 9
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 0
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 0,
+        "totalMarks": 9,
+        "revisit": [
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "reason": "0% of its marks"
+          },
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "reason": "0% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-6",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C3",
+                "C4",
+                "C1"
+              ],
+              "marks": 4,
+              "week": 2
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C2",
+                "C4",
+                "C1"
+              ],
+              "marks": 5,
+              "week": 3
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C3",
+                "C4"
+              ],
+              "marks": 4,
+              "week": 9
+            },
+            {
+              "sectionId": "s3",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C3"
+              ],
+              "marks": 4
+            },
+            {
+              "sectionId": "s4",
+              "conceptIds": [
+                "C1",
+                "C3"
+              ],
+              "marks": 12,
+              "week": 4
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 4
+          },
+          {
+            "sectionId": "s2",
+            "awarded": 1
+          },
+          {
+            "sectionId": "s3",
+            "awarded": 4
+          },
+          {
+            "sectionId": "s4",
+            "awarded": 5
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 14,
+        "totalMarks": 29,
+        "revisit": [
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "week": 2,
+            "reason": "50% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "week": 2,
+            "reason": "53% of its marks"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "week": 2,
+            "reason": "37% of its marks"
+          },
+          {
+            "conceptId": "C2",
+            "label": "C2",
+            "week": 3,
+            "reason": "44% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-7",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C3"
+              ],
+              "marks": 10
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C1",
+                "C4"
+              ],
+              "marks": 11
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s1",
+            "awarded": 2
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 2,
+        "totalMarks": 21,
+        "revisit": [
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "reason": "11% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "reason": "18% of its marks"
+          },
+          {
+            "conceptId": "C2",
+            "label": "C2",
+            "reason": "0% of its marks"
+          },
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "reason": "0% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-8",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C2",
+                "C3",
+                "C4",
+                "C1"
+              ],
+              "marks": 3,
+              "week": 6
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C1"
+              ],
+              "marks": 1
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C4"
+              ],
+              "marks": 10,
+              "week": 3
+            },
+            {
+              "sectionId": "s3",
+              "conceptIds": [
+                "C2",
+                "C3",
+                "C4"
+              ],
+              "marks": 2,
+              "week": 3
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 2
+          },
+          {
+            "sectionId": "s3",
+            "awarded": 2
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 4,
+        "totalMarks": 16,
+        "revisit": [
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "week": 6,
+            "reason": "10% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C2",
+            "label": "C2",
+            "week": 6,
+            "reason": "25% of its marks"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "week": 6,
+            "reason": "25% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-9",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C2",
+                "C4"
+              ],
+              "marks": 1,
+              "week": 9
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C3",
+                "C1"
+              ],
+              "marks": 9,
+              "week": 4
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C1",
+                "C3",
+                "C4"
+              ],
+              "marks": 2,
+              "week": 7
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 1
+          },
+          {
+            "sectionId": "s2",
+            "awarded": 0
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 1,
+        "totalMarks": 12,
+        "revisit": [
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "week": 4,
+            "reason": "0% of its marks"
+          },
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "week": 4,
+            "reason": "0% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "week": 9,
+            "reason": "43% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-10",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1",
+                "C2",
+                "C4"
+              ],
+              "marks": 8
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C2",
+                "C4",
+                "C1"
+              ],
+              "marks": 6,
+              "week": 2
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C1"
+              ],
+              "marks": 12,
+              "week": 4
+            },
+            {
+              "sectionId": "s3",
+              "conceptIds": [
+                "C3",
+                "C4",
+                "C1"
+              ],
+              "marks": 5,
+              "week": 3
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s1",
+            "awarded": 1
+          },
+          {
+            "sectionId": "s3",
+            "awarded": 2
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 3,
+        "totalMarks": 31,
+        "revisit": [
+          {
+            "conceptId": "C1",
+            "label": "Limits",
+            "reason": "5% of its marks",
+            "notebookId": "ref",
+            "sectionId": "r1"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "reason": "16% of its marks"
+          },
+          {
+            "conceptId": "C2",
+            "label": "C2",
+            "reason": "7% of its marks"
+          },
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "week": 3,
+            "reason": "40% of its marks"
+          }
+        ]
+      }
+    },
+    {
+      "name": "summary-11",
+      "input": {
+        "op": "summary",
+        "exam": {
+          "courseId": "c",
+          "mode": "timed-mock",
+          "createdAt": 1,
+          "questions": [
+            {
+              "sectionId": "s0",
+              "conceptIds": [
+                "C1"
+              ],
+              "marks": 9,
+              "week": 9
+            },
+            {
+              "sectionId": "s1",
+              "conceptIds": [
+                "C3"
+              ],
+              "marks": 8
+            },
+            {
+              "sectionId": "s2",
+              "conceptIds": [
+                "C3",
+                "C4"
+              ],
+              "marks": 1,
+              "week": 4
+            }
+          ]
+        },
+        "grades": [
+          {
+            "sectionId": "s0",
+            "awarded": 8
+          },
+          {
+            "sectionId": "s1",
+            "awarded": 4
+          }
+        ],
+        "labels": {
+          "C1": "Limits",
+          "C3": "Series"
+        },
+        "misconceived": [
+          "C4"
+        ],
+        "refs": {
+          "C1": {
+            "notebookId": "ref",
+            "sectionId": "r1"
+          }
+        }
+      },
+      "output": {
+        "totalAwarded": 12,
+        "totalMarks": 18,
+        "revisit": [
+          {
+            "conceptId": "C3",
+            "label": "Series",
+            "reason": "47% of its marks"
+          },
+          {
+            "conceptId": "C4",
+            "label": "C4",
+            "week": 4,
+            "reason": "0% of its marks"
+          }
+        ]
+      }
+    }
+  ]
+}

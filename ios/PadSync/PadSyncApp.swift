@@ -605,6 +605,7 @@ struct RootView: View {
                                onClose: { model.openLibrary() },
                                onCards: { model.route("/cards?notebook=\(route.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? route.id)") },
                                onOpenNotebook: { model.open(notebook: $0) },
+                               onOpenAt: { model.open(notebook: $0, at: $1) },
                                onDeleted: { model.publishRecent() })
                     // A fresh screen (state, editor, callbacks) for each notebook.
                     .id(route.id)

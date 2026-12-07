@@ -77,6 +77,10 @@ enum AskOutbox {
         defer { draining = false }
         var sent: [String] = []
         for var item in (try? items(in: database)) ?? [] where item.status != "failed" {
+            // A timed paper started on this notebook since it was asked (plan 7.4): it waits, not sent.
+            let notebookId = item.notebookId
+            let exam = try? await database.writer.read { try Entity.filter(key: notebookId).fetchOne($0)?.data["exam"] }
+            if Exam.refusal(.prompt, exam: exam ?? nil) != nil { continue }
             do {
                 if item.threadId == nil {
                     var body = item.newThread

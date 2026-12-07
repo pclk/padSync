@@ -64,9 +64,20 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     var notebookReading: () -> JSONValue? = { nil }
     /// The notebook's `paper` (src/lib/paper.ts): what new pages are printed on.
     var notebookPaper: () -> JSONValue? = { nil }
-    /// The prompt menu: the reading prompts for a book in reading mode, else the iPad's own.
+    /// The notebook's `exam` (src/lib/exams.ts): while a timed paper runs, AI help stays away (plan 7.4).
+    var notebookExam: () -> JSONValue? = { nil }
+    /// The prompt menu: none while a timed paper is being sat, the reading prompts for a book in
+    /// reading mode, else the iPad's own.
     private var prompts: [ChatPrompt] {
-        notebookReading()?["companion"]?.bool == true ? ChatPrompt.reading : settings.settings.prompts
+        if Exam.isActiveTimed(notebookExam()) { return [] }
+        return notebookReading()?["companion"]?.bool == true ? ChatPrompt.reading : settings.settings.prompts
+    }
+
+    /// The one exam policy (plan 3.12, 7.4): says why an action is refused, and refuses it.
+    private func refused(_ action: Exam.Action) -> Bool {
+        guard let why = Exam.refusal(action, exam: notebookExam()) else { return false }
+        note(why, seconds: 2)
+        return true
     }
     private(set) var overlay: ControlsOverlay!
     let watcher = TouchWatcher()
@@ -1254,8 +1265,10 @@ extension NotebookViewController {
             let scale = CGAffineTransform(translationX: -c.x, y: -c.y).concatenating(CGAffineTransform(scaleX: s, y: s)).concatenating(CGAffineTransform(translationX: c.x, y: c.y))
             transformSelection(scale, name: a.label)
         case .card:
+            if refused(.mistakeCard) { return }
             makeMistakeCard()
         case .ask:
+            if refused(.lassoAsk) { return }
             lassoAsk.setFan(lassoPromptFan(sticky: true))
         }
     }
@@ -1891,6 +1904,7 @@ extension NotebookViewController {
     }
 
     private func sendPrompt(_ p: ChatPrompt, fromSelection: Bool) {
+        if refused(p.voice ? .voiceAsk : fromSelection ? .lassoAsk : .prompt) { return }
         if p.voice {
             startRecording(p, fromSelection: fromSelection)
         } else if !p.send {
@@ -1938,6 +1952,8 @@ extension NotebookViewController {
     }
 
     private func deliver(_ p: ChatPrompt, text: String?, audio: Data?, fromSelection: Bool) {
+        // Checked again at send: the paper may have started on another device meanwhile.
+        if refused(audio != nil ? .voiceAsk : .prompt) { return }
         let selection = fromSelection ? selectionCrop() : nil
         let sender = PromptSender(notebookId: context.notebookId, title: notebookTitle(), sections: sections,
                                   currentSectionId: currentSection()?.id, database: context.database,
@@ -2412,6 +2428,7 @@ extension NotebookViewController {
 
     /// The circle: turn dialogue on, cut the AI off while it speaks, or turn it off (pressDialogue).
     fileprivate func pressDialogue() {
+        if !dialogue.on, refused(.dialogue) { return }
         let db = context.database
         let on = !dialogue.on || dialogue.phase == "speaking"
         var data: [String: JSONValue] = ["deviceKind": .string("dialogue"), "on": .bool(on), "by": .string(db.device),

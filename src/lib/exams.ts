@@ -166,9 +166,8 @@ export const REVISIT_BELOW = 0.75;
  * until graded), and what to revisit — concepts below 75% of their marks or with an open
  * misconception, most marks lost first, each linked to its Reference page.
  */
-export async function submitExam(notebookId: string, grades: QuestionGrade[], now = Date.now()) {
-  const nb = (await db.entities.get(notebookId)) as NotebookEntity;
-  const e = nb.data.exam!;
+/** What submitting reports (pure; ported in PadModel's Exam.swift): totals and what to revisit. */
+export function examSummary(e: ExamMeta, grades: QuestionGrade[], labels: Map<string, string>, misconceived: Set<string>, refs: Map<string, { notebookId: string; sectionId: string }>): NonNullable<ExamMeta["summary"]> {
   const byQ = new Map(grades.map((g) => [g.sectionId, g]));
   const per = new Map<string, { got: number; max: number; week?: number }>();
   for (const q of e.questions) {
@@ -180,6 +179,15 @@ export async function submitExam(notebookId: string, grades: QuestionGrade[], no
       per.set(c, x);
     }
   }
+  const revisit = [...per].filter(([c, x]) => x.got < x.max * REVISIT_BELOW || misconceived.has(c))
+    .sort((a, b) => b[1].max - b[1].got - (a[1].max - a[1].got))
+    .map(([c, x]) => ({ conceptId: c, label: labels.get(c) ?? c, ...(x.week ? { week: x.week } : {}), reason: x.got < x.max * REVISIT_BELOW ? `${Math.round((x.got / x.max) * 100)}% of its marks` : "an open misconception", ...(refs.get(c) ?? {}) }));
+  return { totalAwarded: grades.reduce((n, g) => n + g.awarded, 0), totalMarks: e.questions.reduce((n, q) => n + q.marks, 0), revisit };
+}
+
+export async function submitExam(notebookId: string, grades: QuestionGrade[], now = Date.now()) {
+  const nb = (await db.entities.get(notebookId)) as NotebookEntity;
+  const e = nb.data.exam!;
   const course = (await db.entities.get(e.courseId)) as FolderEntity;
   const labels = new Map((course.data.course?.concepts ?? []).map((c) => [c.id, c.label]));
   const misconceived = new Set((await courseStudy(e.courseId)).filter((r) => r.data.gaps.some((g) => g.misconception && !g.closedAt)).map((r) => r.data.concept));
@@ -190,11 +198,8 @@ export async function submitExam(notebookId: string, grades: QuestionGrade[], no
       if (!s.deleted && s.data.html?.concept && !refs.has(s.data.html.concept)) refs.set(s.data.html.concept, { notebookId: n.id, sectionId: s.id });
     }
   }
-  const revisit = [...per].filter(([c, x]) => x.got < x.max * REVISIT_BELOW || misconceived.has(c))
-    .sort((a, b) => b[1].max - b[1].got - (a[1].max - a[1].got))
-    .map(([c, x]) => ({ conceptId: c, label: labels.get(c) ?? c, ...(x.week ? { week: x.week } : {}), reason: x.got < x.max * REVISIT_BELOW ? `${Math.round((x.got / x.max) * 100)}% of its marks` : "an open misconception", ...(refs.get(c) ?? {}) }));
-  const summary = { totalAwarded: grades.reduce((n, g) => n + g.awarded, 0), totalMarks: e.questions.reduce((n, q) => n + q.marks, 0), revisit };
+  const summary = examSummary(e, grades, labels, misconceived, refs);
   const exam = await patchExam(notebookId, (x) => ({ ...x, submittedAt: x.submittedAt ?? now, grades, summary }));
-  await logEvent(notebookId, null, "exam_submitted", { course: e.courseId, mode: e.mode, awarded: summary.totalAwarded, of: summary.totalMarks, revisit: revisit.length });
+  await logEvent(notebookId, null, "exam_submitted", { course: e.courseId, mode: e.mode, awarded: summary.totalAwarded, of: summary.totalMarks, revisit: summary.revisit.length });
   return exam;
 }

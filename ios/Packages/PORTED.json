@@ -58,6 +58,16 @@
       "ts": "src/components/cards/remote.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Remote.swift",
       "sha256": "a539d88ad36b1747c1251220c844ae76d2b3e6fa2cc507ad5ee612b98bd7ca8b"
+    },
+    {
+      "ts": "src/lib/exam-clock.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Exam.swift",
+      "sha256": "f0cca9a16345eb063d433d8c374d136946c05879e7f70b6326b8b194b95a9303"
+    },
+    {
+      "ts": "src/lib/exams.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Exam.swift",
+      "sha256": "6f0f3809bcc4565e4322a8bf3159915b8960b3b9f2bc919c180e3e7dac4e81b1"
     }
   ]
 }
