@@ -39,7 +39,7 @@ it("writes citations goldens", () => {
     cases.push({ name: `split-${i}`, input: { op: "split", output: r }, output: { text: s.text, anchors: Object.fromEntries(s.anchors) } });
   }
 
-  const envs = [
+  const envs: { sources: Record<string, "live" | "deleted">; cached: string[]; bridge: boolean; sections: string[] }[] = [
     { sources: { src1: "live", s9: "live" }, cached: ["doc1"], bridge: true, sections: ["nb/s"] },
     { sources: { src1: "deleted" }, cached: [], bridge: false, sections: [] },
     { sources: {}, cached: ["deck"], bridge: false, sections: ["nb/s"] },
@@ -49,7 +49,7 @@ it("writes citations goldens", () => {
   for (const [e, env] of envs.entries())
     for (const [i, a] of parsed.entries())
       cases.push({ name: `resolve-${e}-${i}`, input: { op: "resolve", anchor: a, env }, output: resolveAnchor(a, {
-        sourceState: (id) => (env.sources as Record<string, "live" | "deleted">)[id],
+        sourceState: (id) => env.sources[id],
         pdfCached: (id) => env.cached.includes(id),
         bridge: env.bridge,
         sectionExists: (n, s) => env.sections.includes(`${n}/${s}`),

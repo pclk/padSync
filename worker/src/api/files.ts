@@ -163,9 +163,11 @@ export const files: Area = {
       });
     },
     /**
-     * PDFs nobody can reach: uploads abandoned for a day, notebooks deleted, or a notebook that
-     * never synced in 30 days. A room with no notebooks at all is new or not yet imported, not
-     * proof that every notebook is gone, so then only abandoned uploads count.
+     * PDFs nobody can reach: uploads abandoned for a day, notebooks deleted over 30 days ago, or a
+     * notebook that never synced in 30 days. A deleted notebook's PDF is kept for the 30 days the
+     * iPad's Recently deleted can restore it (docs/native-app-plan.md 6.7); its tombstone's hlc
+     * starts with when it was deleted (ms). A room with no notebooks at all is new or not yet
+     * imported, not proof that every notebook is gone, so then only abandoned uploads count.
      */
     unreachable(room: RoomContext, a: { limit: number }) {
       const now = room.now();
@@ -174,10 +176,11 @@ export const files: Area = {
            (p.ready = ${PDF_DELETING} and p.state_at < ?)
            or (p.ready = ${PDF_COMPLETING} and p.state_at < ?)
            or (p.ready = ${PDF_PENDING} and p.created_at < ?)
-           or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and exists (select 1 from entities e where e.id = p.notebook_id and e.kind = 'notebook' and e.deleted = 1))
+           or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and exists (select 1 from entities e where e.id = p.notebook_id and e.kind = 'notebook' and e.deleted = 1
+               and cast(substr(e.hlc, 1, 13) as integer) < ?))
            or (p.ready in (${PDF_PENDING}, ${PDF_READY}) and p.created_at < ? and not exists (select 1 from entities e where e.id = p.notebook_id)
                and exists (select 1 from entities e where e.kind = 'notebook'))
-         order by p.created_at limit ?`, now - STUCK, now - DAY, now - DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
+         order by p.created_at limit ?`, now - STUCK, now - DAY, now - DAY, now - 30 * DAY, now - 30 * DAY, a.limit).toArray().map(toPdf);
     },
     /** `unreachable`, each marked deleting in the same transaction, so nothing completes them meanwhile.
      *  Stuck deletes (a sweep or abort that stopped half way) are picked up again. */

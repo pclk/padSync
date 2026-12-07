@@ -183,6 +183,31 @@ it("sweeps PDFs of deleted notebooks, stale pending uploads and never-synced not
   expect(await sweepPdfs(r2 as unknown as R2Bucket, call)).toBe(0);
 });
 
+it("keeps a deleted notebook's PDF for the 30 days Recently deleted can restore it", async () => {
+  const { t, r2 } = setup();
+  const store = new SyncStore(t.room.sql, t.room.transaction);
+  const now = Date.now();
+  const recent = await upload(t, pdfBytes(1000), "recent");
+  await post(t, { action: "complete", id: recent });
+  const old = await upload(t, pdfBytes(1000), "old");
+  await post(t, { action: "complete", id: old });
+  const stamp = (ms: number) => `${String(ms).padStart(13, "0")}-0000-ipad`;
+  store.sync({ since: 0, events: [], changes: [
+    { id: "recent", kind: "notebook", notebookId: "recent", parentId: "", data: {}, hlc: stamp(now - 29 * 86_400_000), deleted: 1 },
+    { id: "old", kind: "notebook", notebookId: "old", parentId: "", data: {}, hlc: stamp(now - 31 * 86_400_000), deleted: 1 },
+  ] });
+  t.setNow(now);
+  const call = <T,>(op: string, args?: unknown) => t.op<T>("files", op, args);
+  expect(await sweepPdfs(r2 as unknown as R2Bucket, call)).toBe(1);
+  expect(await row(t, recent)).not.toBeNull();
+  expect(await row(t, old)).toBeNull();
+  // Restored: live again, and kept whatever its age.
+  store.sync({ since: 0, events: [], changes: [{ id: "recent", kind: "notebook", notebookId: "recent", parentId: "", data: {}, hlc: stamp(now), deleted: 0 }] });
+  t.setNow(now + 40 * 86_400_000);
+  expect(await sweepPdfs(r2 as unknown as R2Bucket, call)).toBe(0);
+  expect(await row(t, recent)).not.toBeNull();
+});
+
 it("trusts missing notebooks only once the room has notebooks", async () => {
   const { t } = setup();
   new SyncStore(t.room.sql, t.room.transaction);

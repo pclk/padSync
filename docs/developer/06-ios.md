@@ -1,62 +1,85 @@
 # The iOS app
 
-The iPad is where you study, and the native app is how you write there. It is a **hybrid**: the
-notebook editor is native Swift, drawing with Apple's [[pencilkit]] and keeping its own [[sqlite]]
-database; the library, chat, flashcards and settings are the deployed web app shown inside a
-[[wkwebview]]. The same build installs on an iPhone, where it becomes a reader and a flashcard
-reviewer.
+The iPad is where you study, and the native app is how you write there. It is **native Swift**
+throughout: the library, books, Today, flashcards, settings, capture and the notebook editor are
+SwiftUI and UIKit screens over the app's own [[sqlite]] database (through [[grdb]]), drawing ink with
+Apple's [[pencilkit]]. The same build installs on an iPhone, where it becomes a flashcard reviewer,
+a capture camera and a reader.
 
-## Why native at all
+Two pieces of web technology are still inside, each with a plan to go (docs/native-app-plan.md):
 
-padSync started as a [[pwa]] in Safari, and the web editor still works on the iPad. The native
-editor exists for three reasons:
+- **Printed page content** is still drawn by the bundled web renderer in an offscreen [[wkwebview]]
+  (see [Printed content](#md-printed-content-the-bundled-renderer)). Replacing it is the plan's
+  Phase 4, which waits on a measured choice between native layout and Mac-made page artifacts.
+- **The previous web screens** stay behind Settings → Advanced → Native screens, as a fallback until
+  the release is signed off on real devices; then they are removed (Phase 12).
 
-1. **Feel.** PencilKit draws with Apple's own low-latency path. A web page has to wait for pointer
-   events, draw on a canvas and hand the result to the browser's compositor, which adds visible lag.
-2. **Pencil Pro features.** Squeeze, barrel roll (rotating the Pencil to change the nib angle),
-   hover previews and haptic feedback are only available to native code.
-3. **Reliability.** A PWA's storage can be cleared by Safari, and it can be suspended in ways an app
-   controls better.
+## Why native
 
-Only the editor needed those things, so only the editor was rewritten. Everything else reuses the
-web app, which means one implementation of the library, chat and cards instead of two.
+padSync started as a [[pwa]] in Safari, and the web editor still works on the iPad. The app went
+native, screen by screen, for four reasons:
+
+1. **Feel.** PencilKit draws with Apple's own low-latency path, and native lists, sheets, gestures
+   and haptics respond at the system's speed. The owner's rule: if an approach can't match native
+   smoothness, it isn't used.
+2. **Pencil Pro features.** Squeeze, barrel roll, hover previews and haptic feedback are only
+   available to native code.
+3. **Reliability.** A PWA's storage can be cleared by Safari; the app's database and its offline
+   queues are its own.
+4. **Fit to the device.** The iPad writes and browses; the iPhone reviews, approves and captures; the
+   Mac manages and talks to the AI (see [Philosophy](#md-philosophy)). Native screens can be shaped
+   for each instead of one page shrinking to fit.
 
 ## How the app is put together
 
 ```
-┌──────────── padSync.app ─────────────────────────┐
-│ SwiftUI shell (PadSyncApp.swift)                  │
-│  ├─ WebScreen (WKWebView on PADSYNC_HOST)         │  library, chat, cards, settings
-│  │    └─ "openNotebook" message  ───────────────┐ │
-│  └─ NotebookScreen (native)  ◀──────────────────┘ │  pages: PKCanvasView + printed content + text boxes
-│ Store (GRDB SQLite): entity, event, meta          │
-│ SyncEngine + SyncSocket: same contract as sync.ts │
-│ StoreBridge: the web screens read/write the store │
-└───────────────────────────────────────────────────┘
+┌──────────── padSync.app ─────────────────────────────────┐
+│ SwiftUI shell (Shell/AppShell.swift)                      │
+│  ├─ iPad: sidebar (Library, Books, Today, Cards, folders) │
+│  ├─ iPhone: tabs (Cards, Capture, Library)                │
+│  └─ NotebookScreen (native editor), full screen           │
+│ PadModel package: logic shared with the web, ported       │
+│ Store (GRDB SQLite): entity, event, meta                  │
+│ SyncEngine + SyncSocket: same contract as sync.ts         │
+│ Account: native sign-in and session                       │
+└───────────────────────────────────────────────────────────┘
   + PadSyncShare (share extension: the PDF inbox)
-  + PadSyncWidget (recent notebooks on the Home Screen)
-  + Shared/ (what the app, extension and widget share through an app group)
+  + PadSyncWidget (recent notebooks, capture control)
 ```
 
-When the web library wants to open a notebook, it posts `openNotebook` to the app
-(`src/lib/native.ts`), and `WebScreen.swift` presents the native `NotebookScreen` over the web view.
-Closing the notebook reveals the web screens again, still in the state you left them.
+Every way in (a notification, a widget, an App Shortcut, a citation, a `padsync://` link) goes
+through **one route**, `AppModel.route`: `padsync://notebook/<id>?section=…&offset=…`,
+`padsync://cards`, `padsync://capture`, `padsync://today`, and the web's own paths. A path only the
+Mac has (course sources, the chat) says so instead of opening a web page.
 
 | Path | What's there |
 | --- | --- |
 | `project.yml` | The [[xcodegen]] project description. The `.xcodeproj` is generated from it, not edited by hand or committed. |
-| `Config/Base.xcconfig` | `PADSYNC_HOST` (which deployment the web view loads) and `PADSYNC_BUNDLE_ID`. Your signing team goes in `Config/Local.xcconfig`. |
-| `PadSync/Web/WebScreen.swift` | The web view; catches `/notebook?id=…` and opens the native editor instead. |
-| `PadSync/Web/StoreBridge.swift` | Lets the web screens read and write the native store. |
-| `PadSync/Notebook/` | The editor: `NotebookScreen` (entry point), `NotebookViewController` (the scrolling column, mounting pages near the screen, zoom with `ZoomFit`), `SectionView` (one page), `Sections` (adding, moving, deleting pages), `Tools`, `TextBoxes`, `StrokeCodec`, `InkMerge`, `LiveInk`, `BlockRenderer`, `PDFStore`, `Paper`, `InkLayers`, `Handwriting`, `ReadingPosition`, `PageHistorySheet`, `Contents`/`ContentsSheet`, `ReaderBar`, `AskSelection`. |
-| `PadSync/Store/` | The database: `AppDatabase`, `Records`, `Queries`, `HLC`, `JSONValue`, `History`. |
+| `Packages/PadModel/` | Pure logic shared with the web, ported to Swift and checked against the TypeScript with golden fixtures (below). |
+| `PadSync/Shell/` | The iPad sidebar and the iPhone tabs. |
+| `PadSync/Library/` | Library, Books, Recently deleted, new notebooks, PDF and EPUB import. |
+| `PadSync/Notebook/` | The editor: `NotebookViewController` (the scrolling column, folding "Questions only" runs), `SectionView` (one page), `SolutionOverlay` (reveal, earlier correction, delayed checks), `MaterialSheet`, `PaperSheet`, `ExamBar`, `Contents`, `PageHistorySheet`, `TextBoxes` (incl. voice-note playback), `BlockRenderer`, `PDFStore`, and the rest. |
+| `PadSync/Cards/` | `CardsModel` (queue, answers, approvals, edits), the iPhone's review and approval (`PhoneCards`), the iPad's browse and edit (`CardsBrowser`), `CardReminders`, `JobCollector`. |
+| `PadSync/Capture/` | The iPhone's camera and voice capture to a notebook page. |
+| `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations, mistake cards. |
+| `PadSync/Render/RichText.swift` | The flow renderer: Markdown with maths for card faces, replies and solutions. |
+| `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
+| `PadSync/Store/` | The database, history and the one-time migration from the old web screens. |
 | `PadSync/Sync/` | `SyncEngine` (a port of `src/lib/sync.ts`) and `SyncSocket` (the room socket). |
-| `PadSync/Controls/` | The tool and prompt circles and their fan, the lasso, finger gestures, Pencil hover, resizing boxes, prompts, device settings. |
-| `PadSync/Chat/` | Asking the AI from the iPad: `AskBundle`, `AskOutbox` (offline queue), `ChatClient`, `MacChat` (handing the reply to the Mac), `MistakeCard`. |
-| `PadSync/Cards/CardReminders.swift` | Daily flashcard reminders and the icon badge. |
-| `PadSync/Renderer/` | The bundled web renderer, built from `ios/renderer/`. |
-| `PadSync/Debug/` | Debug-only tools: the test control server, a latency probe, a workload profiler, a Pencil outcome recorder. |
-| `PadSyncTests/` | Unit tests, plus `NativeWebSyncTests`, which syncs against a local Worker when asked to. |
+| `PadSync/Renderer/` | The bundled web renderer for printed content, built from `ios/renderer/`. |
+| `PadSync/Web/` | The previous web screens, kept as the fallback until Phase 12. |
+
+## Shared logic: ports and golden fixtures
+
+Logic that must give the same answer on every device (scheduling a flashcard, the review queue,
+sorting the library, Today's plan, what a prompt sends to the AI, merging a streamed reply, reading a
+citation, the exam clock, EPUB import) lives in the `PadModel` Swift package as a port of the
+TypeScript. Each port is pinned by **golden fixtures**: `tests/golden/*.golden.ts` runs the
+TypeScript on fixed inputs and writes what it produced to
+`ios/Packages/PadModel/Tests/PadModelTests/Golden/`, and `swift test` replays every case against
+the Swift. `npm run golden:update` rewrites them; `npm run check:golden` fails when they are stale.
+`ios/Packages/PORTED.json` lists every TypeScript file with a Swift twin and the version it was
+checked against, so a change to one fails `npm run check:ported` until the port is reviewed.
 
 ## A stroke, end to end
 
@@ -114,8 +137,8 @@ page's undo. A private PencilKit method can keep the id but crashed a test, so i
 
 ## Printed content: the bundled renderer
 
-Pages carry Markdown, [[katex]] maths, code, study blocks and HTML study pages. Writing a native
-renderer for all of that would duplicate a great deal of web code, so the app uses the web's own:
+Pages carry Markdown, [[katex]] maths, code, study blocks and HTML study pages. Until Phase 4 of the
+plan lands, the app draws them with the web's own components:
 
 - `ios/renderer/` builds a small web bundle from the web app's rendering components.
   `npm run build:ios-renderer` writes it to `PadSync/Renderer/`, and the output is committed.
@@ -123,12 +146,16 @@ renderer for all of that would duplicate a great deal of web code, so the app us
   exact layout and height, and takes a snapshot image that sits behind the PencilKit canvas. Images
   are cached in memory and on disk by page id and stamp.
 - Because heights match the web exactly, ink lines up with the printed content on both devices.
-- The snapshot is a still image: links and fold-out solutions in an HTML page can't be tapped in the
-  app, and the snapshot blurs above 100% zoom.
+- The snapshot is a still image: links and fold-outs in an HTML page can't be tapped in the app, and
+  the snapshot blurs above 100% zoom.
 - CI fails if the committed bundle is out of date (`npm run check:ios-renderer`).
 
-The same bundle also exposes web logic the app needs, such as building an AI bundle
-(`buildBundle`) and a study file (`studyFile`), so the iPad and the Mac send identical context.
+Reveals never move a page, on the Mac or the iPad: answers, reasons, definitions and HTML fold-outs
+open in a card over the page, so ink written beside them stays attached (plan step 4.0).
+
+Everything else that isn't printed on a page (card faces, the reply viewer, solutions) uses the
+native **flow renderer**, `Render/RichText.swift`: the same Markdown dialect, with maths typeset by
+SwiftMath (pinned to a commit) and padSync's colour macros.
 
 PDF pages are drawn by PDFKit from bytes fetched through `/api/pdfs` and cached on disk
 (`PDFStore.swift`). Rasters are capped in size, since a tall page at high resolution can exhaust
@@ -168,37 +195,35 @@ recognition are size-capped to keep memory bounded.
 
 ## Asking the AI from the iPad
 
-The iPad has no chat panel: the reply is meant to be read on the Mac's big screen. Two synced
-[[presence]] rows coordinate the hand-off (`src/lib/chat-handoff.ts`, `PadSync/Chat/MacChat.swift`):
+The Mac runs the AI and has the full chat; the iPad asks from the page and can read the answer.
+Two synced [[presence]] rows coordinate the hand-off (`src/lib/chat-handoff.ts`, `PadSync/Chat/MacChat.swift`):
 
 1. The Mac, while its chat shows a notebook, publishes `chatfocus-<device>` naming that chat, and
    refreshes it regularly. A focus older than twice the refresh interval means "no Mac is open".
 2. When you pick a prompt on the iPad, the app sends the turn to that chat (else the notebook's
-   newest chat, else a new one), with a bundle built by the web's own `buildBundle` inside the
-   renderer.
+   newest chat, else a new one), with the files `AskBundles` builds: a Swift port of the web's
+   `buildBundle`, so the iPad sends exactly what the Mac would.
 3. The app then writes `chatping-<device>`, and the Mac opens that chat at once so the reply streams
    there.
+4. A pill under the notes says where the answer is (queued, waiting for the Mac, answering, ready).
+   Tapping it opens the **reply viewer**: the question, the model, folded thinking, sub-agents, the
+   answer (hints one rung at a time) and its citations, which open at their source. Returned files
+   and proposed changes are applied on the Mac.
 
-Voice prompts record an audio file and attach it. Prompts set to "don't send yet" open a text box
-first.
+**Offline**, a prompt goes to `AskOutbox`: it is frozen exactly as asked and sent when the
+connection returns, with a client request id so the server creates one turn however many times it
+is retried ([[idempotent]]).
 
-**Offline**, a prompt goes to `AskOutbox`: it is frozen exactly as asked (the question, the context
-files gathered then, the notebook and page) and sent when the connection returns. It carries a
-client request id from the first attempt, so the server creates one turn however many times it is
-retried ([[idempotent]]).
+**Structured jobs** the iPad starts (a card from a lassoed mistake) are completed by `JobCollector`,
+which polls the job while the app is in front and fills in the draft card when it's done.
 
-## The web screens and the native store
+## The old web screens
 
-For a long time, the web screens inside the app kept their own [[dexie]] copy of the data, which
-caught up with the native store only through the server. A stroke drawn natively offline didn't
-appear in the web library until both had synced, and a new device's web view could lag hours behind
-while it downloaded old ink.
-
-`StoreBridge.swift` and `src/lib/native-store.ts` fix this: the web screens can call `get`, `list`,
-`notebooks` and `put` on the native store directly, and the app fires `padsync-native-change` when
-the store changes so live queries re-run. Flashcards and the library's counts use it (bridge
-version 3 and later). The web view's own copy remains a fallback for older app builds and for plain
-browsers.
+Before the native screens, the library, cards and settings were the web app in a web view, keeping
+some things only on the device (its own [[dexie]] copy, queued questions, card jobs). On the first
+launch of a native build, `LegacyMigration` reads that copy once with a hidden, script-free web view
+and moves anything not yet synced into the native store, with a receipt so it never runs twice.
+`StoreBridge.swift` remains for the fallback screens.
 
 ## The share extension and the widget
 
@@ -210,15 +235,22 @@ browsers.
 
 ## On the iPhone
 
-The same app installs on an iPhone, for reading and reviewing rather than writing:
+The same app installs on an iPhone, for the jobs a phone is good at:
 
-- The library and `/cards` are the web screens, as on the iPad.
-- A notebook opens in a **read-only reader**: the iPad's column with every tool, gesture and the
-  Pencil turned off, fitted to the width. Pinch to zoom or turn the phone for wide pages. It doesn't
-  publish its position, so "where the iPad is" stays the iPad's.
-- **Card reminders** (`CardReminders.swift`): a local notification at 9:00 on days with cards
-  waiting, for the week ahead, and the icon's badge for what's waiting now, both counted from the
-  app's own store and rescheduled whenever the app goes to the background.
+- **Cards** first: review one card at a time by gesture (tap for the answer, swipe left for Again,
+  right for Good, with haptics and an Undo), with session goals and a summary; approve the AI's new
+  cards by swiping, or hold to ask for a change. Every answer is saved on the phone at once, offline
+  too. When the iPad shows the deck, the phone can drive it as a remote.
+- **Capture**: the camera is live as soon as the tab shows; a photo or voice note goes to the page
+  the iPad or Mac is on (or one you pick), fixed when you take it, and lands there once whenever the
+  phone syncs. Voice notes play back on the page.
+- **Library**: browse and search, and read a notebook in the read-only reader.
+- **Reminders** (`CardReminders.swift`): off until turned on in Settings, which is the only place
+  that asks for permission. One reminder a day when cards are waiting, with Review now and Remind
+  me later; the badge shows how many, kept current by a background refresh.
+
+The iPad browses and edits cards (and shows them large for the phone remote) but doesn't review:
+reviewing belongs to the phone and the Mac.
 
 ## Building and installing
 
