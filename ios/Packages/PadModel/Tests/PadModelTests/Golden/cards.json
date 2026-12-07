@@ -1,0 +1,5540 @@
+{
+  "family": "cards",
+  "producer": {
+    "source": "src/lib/cards.ts"
+  },
+  "cases": [
+    {
+      "name": "cloze-0",
+      "input": {
+        "op": "cloze",
+        "text": "What is a partition?"
+      },
+      "output": {
+        "numbers": [],
+        "prompts": [
+          0
+        ],
+        "all": {
+          "src": "What is a partition?",
+          "blanks": []
+        },
+        "one": {
+          "src": "What is a partition?",
+          "blanks": []
+        },
+        "two": {
+          "src": "What is a partition?",
+          "blanks": []
+        }
+      }
+    },
+    {
+      "name": "cloze-1",
+      "input": {
+        "op": "cloze",
+        "text": "The {{c1::equivalence classes}} of ~ partition {{c2::A::a set}}."
+      },
+      "output": {
+        "numbers": [
+          1,
+          2
+        ],
+        "prompts": [
+          1,
+          2
+        ],
+        "all": {
+          "src": "The 0 of ~ partition 1.",
+          "blanks": [
+            {
+              "answer": "equivalence classes",
+              "hint": ""
+            },
+            {
+              "answer": "A",
+              "hint": "a set"
+            }
+          ]
+        },
+        "one": {
+          "src": "The 0 of ~ partition A.",
+          "blanks": [
+            {
+              "answer": "equivalence classes",
+              "hint": ""
+            }
+          ]
+        },
+        "two": {
+          "src": "The equivalence classes of ~ partition 0.",
+          "blanks": [
+            {
+              "answer": "A",
+              "hint": "a set"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "cloze-2",
+      "input": {
+        "op": "cloze",
+        "text": "{{c2::x}} and {{c1::y}} and {{c1::z::hint }}"
+      },
+      "output": {
+        "numbers": [
+          1,
+          2
+        ],
+        "prompts": [
+          1,
+          2
+        ],
+        "all": {
+          "src": "0 and 1 and 2",
+          "blanks": [
+            {
+              "answer": "x",
+              "hint": ""
+            },
+            {
+              "answer": "y",
+              "hint": ""
+            },
+            {
+              "answer": "z",
+              "hint": "hint"
+            }
+          ]
+        },
+        "one": {
+          "src": "x and 0 and 1",
+          "blanks": [
+            {
+              "answer": "y",
+              "hint": ""
+            },
+            {
+              "answer": "z",
+              "hint": "hint"
+            }
+          ]
+        },
+        "two": {
+          "src": "0 and y and z",
+          "blanks": [
+            {
+              "answer": "x",
+              "hint": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "cloze-3",
+      "input": {
+        "op": "cloze",
+        "text": "No cloze here"
+      },
+      "output": {
+        "numbers": [],
+        "prompts": [
+          0
+        ],
+        "all": {
+          "src": "No cloze here",
+          "blanks": []
+        },
+        "one": {
+          "src": "No cloze here",
+          "blanks": []
+        },
+        "two": {
+          "src": "No cloze here",
+          "blanks": []
+        }
+      }
+    },
+    {
+      "name": "cloze-4",
+      "input": {
+        "op": "cloze",
+        "text": "{{c0::zero}} {{c3::three}}"
+      },
+      "output": {
+        "numbers": [
+          3
+        ],
+        "prompts": [
+          3
+        ],
+        "all": {
+          "src": "0 1",
+          "blanks": [
+            {
+              "answer": "zero",
+              "hint": ""
+            },
+            {
+              "answer": "three",
+              "hint": ""
+            }
+          ]
+        },
+        "one": {
+          "src": "zero three",
+          "blanks": []
+        },
+        "two": {
+          "src": "zero three",
+          "blanks": []
+        }
+      }
+    },
+    {
+      "name": "cloze-5",
+      "input": {
+        "op": "cloze",
+        "text": "Nested {{c1::a {{c2::b}}}}"
+      },
+      "output": {
+        "numbers": [
+          1
+        ],
+        "prompts": [
+          1
+        ],
+        "all": {
+          "src": "Nested 0}}",
+          "blanks": [
+            {
+              "answer": "a {{c2",
+              "hint": "b"
+            }
+          ]
+        },
+        "one": {
+          "src": "Nested 0}}",
+          "blanks": [
+            {
+              "answer": "a {{c2",
+              "hint": "b"
+            }
+          ]
+        },
+        "two": {
+          "src": "Nested a {{c2}}",
+          "blanks": []
+        }
+      }
+    },
+    {
+      "name": "cloze-6",
+      "input": {
+        "op": "cloze",
+        "text": "stray {{c1::ans}}"
+      },
+      "output": {
+        "numbers": [
+          1
+        ],
+        "prompts": [
+          1
+        ],
+        "all": {
+          "src": "stray 0",
+          "blanks": [
+            {
+              "answer": "ans",
+              "hint": ""
+            }
+          ]
+        },
+        "one": {
+          "src": "stray 0",
+          "blanks": [
+            {
+              "answer": "ans",
+              "hint": ""
+            }
+          ]
+        },
+        "two": {
+          "src": "stray ans",
+          "blanks": []
+        }
+      }
+    },
+    {
+      "name": "queue-0",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": null,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795987655347,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796608557049
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796082064394,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796561007266,
+              "status": "approved",
+              "suspended": true
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796328193018
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796181262503
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795677532269
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796049599786
+            }
+          },
+          {
+            "id": "a8",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795917334795,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b9",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795826457419,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a10",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796448962535
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796612399000,
+            "lastAt": 1796547619769,
+            "firstAt": 1796547619769,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:0": {
+            "due": 1796612399000,
+            "lastAt": 1796599126559,
+            "firstAt": 1796599126559,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796612399000,
+            "lastAt": 1796548850725,
+            "firstAt": 1796548850725,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:0": {
+            "due": 1796612399000,
+            "lastAt": 1796583643532,
+            "firstAt": 1796583643532,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:0": {
+            "due": 1796612399000,
+            "lastAt": 1796462464977,
+            "firstAt": 1796462464977,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a8:0": {
+            "due": 1796612399000,
+            "lastAt": 1796500453731,
+            "firstAt": 1796500453731,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b9:1": {
+            "due": 1796612399000,
+            "lastAt": 1796489178446,
+            "firstAt": 1796489178446,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a10:0": {
+            "due": 1796612399000,
+            "lastAt": 1796558757492,
+            "firstAt": 1796558757492,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b0:0",
+          "b1:0",
+          "a5:0",
+          "a7:0",
+          "a8:0",
+          "a10:0"
+        ],
+        "counts": {
+          "due": 6,
+          "fresh": 0,
+          "unseen": 3,
+          "later": 0,
+          "newToday": 2
+        }
+      }
+    },
+    {
+      "name": "queue-1",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": 1,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796602873614,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795904030037,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796040048335,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796276279201,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796298175565,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795699772050,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795627908959,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b7",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795796422640
+            }
+          },
+          {
+            "id": "a8",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796460805384
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796467247499
+            }
+          },
+          {
+            "id": "a10",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796043636087,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a11",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796345000104,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a12",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796543101811,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b13",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795951199473,
+              "status": "excluded"
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796745527055,
+            "lastAt": 1796385360667,
+            "firstAt": 1796385360667,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:0": {
+            "due": 1796595536512,
+            "lastAt": 1796568119811,
+            "firstAt": 1796568119811,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:1": {
+            "due": 1796617095767,
+            "lastAt": 1796484027948,
+            "firstAt": 1796484027948,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:2": {
+            "due": 1796493757942,
+            "lastAt": 1796551382504,
+            "firstAt": 1796551382504,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:1": {
+            "due": 1796728016312,
+            "lastAt": 1796572446271,
+            "firstAt": 1796572446271,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:2": {
+            "due": 1796547644407,
+            "lastAt": 1796380544041,
+            "firstAt": 1796380544041,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:1": {
+            "due": 1796674444124,
+            "lastAt": 1796393844422,
+            "firstAt": 1796393844422,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b7:1": {
+            "due": 1796612136139,
+            "lastAt": 1796391311801,
+            "firstAt": 1796391311801,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b7:2": {
+            "due": 1796732660232,
+            "lastAt": 1796496561778,
+            "firstAt": 1796496561778,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a8:0": {
+            "due": 1796390137040,
+            "lastAt": 1796607223752,
+            "firstAt": 1796607223752,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a10:1": {
+            "due": 1796437839646,
+            "lastAt": 1796408982174,
+            "firstAt": 1796408982174,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a10:2": {
+            "due": 1796555820058,
+            "lastAt": 1796497433455,
+            "firstAt": 1796497433455,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a11:0": {
+            "due": 1796542065782,
+            "lastAt": 1796444600536,
+            "firstAt": 1796444600536,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a12:1": {
+            "due": 1796395877828,
+            "lastAt": 1796482160810,
+            "firstAt": 1796482160810,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a12:2": {
+            "due": 1796452434591,
+            "lastAt": 1796516337456,
+            "firstAt": 1796516337456,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b13:0": {
+            "due": 1796580887440,
+            "lastAt": 1796403784183,
+            "firstAt": 1796403784183,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b3:2",
+          "a11:0",
+          "a5:2",
+          "b7:1",
+          "a1:1",
+          "a1:2"
+        ],
+        "counts": {
+          "due": 4,
+          "fresh": 2,
+          "unseen": 8,
+          "later": 4,
+          "newToday": 1
+        }
+      }
+    },
+    {
+      "name": "queue-2",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": 4,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795944035090,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796346146573,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795628084935
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796272752829,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "a0:1": {
+            "due": 1796524601957,
+            "lastAt": 1796606663161,
+            "firstAt": 1796606663161,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:1": {
+            "due": 1796649111621,
+            "lastAt": 1796369958145,
+            "firstAt": 1796369958145,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:2": {
+            "due": 1796566620324,
+            "lastAt": 1796531535841,
+            "firstAt": 1796531535841,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796641741439,
+            "lastAt": 1796448701216,
+            "firstAt": 1796448701216,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:0": {
+            "due": 1796728061533,
+            "lastAt": 1796452250134,
+            "firstAt": 1796452250134,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b1:2"
+        ],
+        "counts": {
+          "due": 1,
+          "fresh": 0,
+          "unseen": 0,
+          "later": 3,
+          "newToday": 4
+        }
+      }
+    },
+    {
+      "name": "queue-3",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": 4,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795874100411,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796094534079,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795784223033,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796267320506
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796093350840,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "b0:1": {
+            "due": 1796743105374,
+            "lastAt": 1796392927145,
+            "firstAt": 1796392927145,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b0:2": {
+            "due": 1796569159683,
+            "lastAt": 1796593605131,
+            "firstAt": 1796593605131,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:1": {
+            "due": 1796367374198,
+            "lastAt": 1796590432925,
+            "firstAt": 1796590432925,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:0": {
+            "due": 1796690997517,
+            "lastAt": 1796584126883,
+            "firstAt": 1796584126883,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b0:2"
+        ],
+        "counts": {
+          "due": 1,
+          "fresh": 0,
+          "unseen": 2,
+          "later": 2,
+          "newToday": 4
+        }
+      }
+    },
+    {
+      "name": "queue-4",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": null,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796372246215,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796236520283,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795742029417,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796477400807,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795851398468,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795759900736
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796127865236,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796113059873,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795711254571,
+              "status": "pending",
+              "suspended": true
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796035213048
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796243400371,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b11",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796170382225,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a12",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796550162663,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b13",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795800745829
+            }
+          },
+          {
+            "id": "a14",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795933212826,
+              "status": "pending"
+            }
+          }
+        ],
+        "states": {
+          "a0:2": {
+            "due": 1796500778097,
+            "lastAt": 1796394670784,
+            "firstAt": 1796394670784,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796428980258,
+            "lastAt": 1796365749520,
+            "firstAt": 1796365749520,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:1": {
+            "due": 1796441903166,
+            "lastAt": 1796468432412,
+            "firstAt": 1796468432412,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:2": {
+            "due": 1796374734815,
+            "lastAt": 1796419266277,
+            "firstAt": 1796419266277,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:1": {
+            "due": 1796711429402,
+            "lastAt": 1796358632645,
+            "firstAt": 1796358632645,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:2": {
+            "due": 1796461865862,
+            "lastAt": 1796501972513,
+            "firstAt": 1796501972513,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:0": {
+            "due": 1796376423308,
+            "lastAt": 1796402428393,
+            "firstAt": 1796402428393,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b10:0": {
+            "due": 1796620220907,
+            "lastAt": 1796540079249,
+            "firstAt": 1796540079249,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b11:0": {
+            "due": 1796662014715,
+            "lastAt": 1796580950802,
+            "firstAt": 1796580950802,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a12:0": {
+            "due": 1796593028036,
+            "lastAt": 1796435653798,
+            "firstAt": 1796435653798,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b13:0": {
+            "due": 1796391754923,
+            "lastAt": 1796571106237,
+            "firstAt": 1796571106237,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a14:0": {
+            "due": 1796549223348,
+            "lastAt": 1796394519316,
+            "firstAt": 1796394519316,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b3:2",
+          "b13:0",
+          "b2:0",
+          "b3:1",
+          "a7:2",
+          "a12:0",
+          "a4:0",
+          "b5:0",
+          "b6:2"
+        ],
+        "counts": {
+          "due": 6,
+          "fresh": 3,
+          "unseen": 5,
+          "later": 1,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-5",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": 2,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796474376431,
+              "status": "approved",
+              "suspended": true
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795872921866
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796231064092
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795816937100
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795904158474
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795702810928,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796610754370,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b7",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795761371570,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795689099142
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796103920868
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795623675073,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b11",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796395510264,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a12",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796436160600
+            }
+          },
+          {
+            "id": "b13",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796024333633,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a14",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795963352887,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "b2:0": {
+            "due": 1796612399000,
+            "lastAt": 1796530723961,
+            "firstAt": 1796530723961,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796612399000,
+            "lastAt": 1796457824019,
+            "firstAt": 1796457824019,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:0": {
+            "due": 1796612399000,
+            "lastAt": 1796449042183,
+            "firstAt": 1796449042183,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:1": {
+            "due": 1796612399000,
+            "lastAt": 1796398301654,
+            "firstAt": 1796398301654,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b7:0": {
+            "due": 1796612399000,
+            "lastAt": 1796459949482,
+            "firstAt": 1796459949482,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:0": {
+            "due": 1796612399000,
+            "lastAt": 1796457829706,
+            "firstAt": 1796457829706,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:0": {
+            "due": 1796612399000,
+            "lastAt": 1796573325301,
+            "firstAt": 1796573325301,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a12:0": {
+            "due": 1796612399000,
+            "lastAt": 1796441556909,
+            "firstAt": 1796441556909,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b13:0": {
+            "due": 1796612399000,
+            "lastAt": 1796506450066,
+            "firstAt": 1796506450066,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b2:0",
+          "a4:0",
+          "b8:0",
+          "a9:0",
+          "a12:0",
+          "b13:0",
+          "a1:0",
+          "a3:0",
+          "b10:0",
+          "b11:0",
+          "a14:1",
+          "a14:2"
+        ],
+        "counts": {
+          "due": 6,
+          "fresh": 6,
+          "unseen": 6,
+          "later": 0,
+          "newToday": 2
+        }
+      }
+    },
+    {
+      "name": "queue-6",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": 5,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796262424396,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795951050045
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795754951086,
+              "suspended": true
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796088014823
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796240571888
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796095692408,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796491191258,
+              "status": "excluded",
+              "suspended": true
+            }
+          },
+          {
+            "id": "b7",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796028150786,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795860070776,
+              "status": "approved",
+              "suspended": true
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796217568365,
+              "status": "approved",
+              "suspended": true
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796382655819,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b11",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796366489123
+            }
+          }
+        ],
+        "states": {
+          "b0:1": {
+            "due": 1796389618758,
+            "lastAt": 1796400913485,
+            "firstAt": 1796400913485,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a1:0": {
+            "due": 1796528274241,
+            "lastAt": 1796368666929,
+            "firstAt": 1796368666929,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:0": {
+            "due": 1796450492799,
+            "lastAt": 1796589596222,
+            "firstAt": 1796589596222,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b5:0": {
+            "due": 1796783942495,
+            "lastAt": 1796506473489,
+            "firstAt": 1796506473489,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:2": {
+            "due": 1796516959289,
+            "lastAt": 1796495392715,
+            "firstAt": 1796495392715,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:1": {
+            "due": 1796731656001,
+            "lastAt": 1796451791406,
+            "firstAt": 1796451791406,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b11:1": {
+            "due": 1796444455219,
+            "lastAt": 1796399135989,
+            "firstAt": 1796399135989,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b0:1",
+          "b11:1",
+          "b3:0",
+          "a1:0"
+        ],
+        "counts": {
+          "due": 4,
+          "fresh": 0,
+          "unseen": 5,
+          "later": 1,
+          "newToday": 5
+        }
+      }
+    },
+    {
+      "name": "queue-7",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": 0,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795979412088,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796086843733,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796572819739,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796543465949,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795988445527,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796381490720,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795962819891
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796212088241,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796115804775
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795871581935
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796355096706,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a11",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795739771942
+            }
+          },
+          {
+            "id": "a12",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795932868571,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b13",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796103995235
+            }
+          }
+        ],
+        "states": {
+          "b1:0": {
+            "due": 1796471711818,
+            "lastAt": 1796592240931,
+            "firstAt": 1796592240931,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:0": {
+            "due": 1796763394723,
+            "lastAt": 1796365526708,
+            "firstAt": 1796365526708,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796637476178,
+            "lastAt": 1796456811776,
+            "firstAt": 1796456811776,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b4:0": {
+            "due": 1796450127033,
+            "lastAt": 1796402924536,
+            "firstAt": 1796402924536,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b5:0": {
+            "due": 1796537492732,
+            "lastAt": 1796467628614,
+            "firstAt": 1796467628614,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:0": {
+            "due": 1796562974083,
+            "lastAt": 1796390877252,
+            "firstAt": 1796390877252,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:0": {
+            "due": 1796698089948,
+            "lastAt": 1796484572805,
+            "firstAt": 1796484572805,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:0": {
+            "due": 1796512236329,
+            "lastAt": 1796542982077,
+            "firstAt": 1796542982077,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b10:2": {
+            "due": 1796590598300,
+            "lastAt": 1796422319931,
+            "firstAt": 1796422319931,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a11:0": {
+            "due": 1796511970157,
+            "lastAt": 1796487605760,
+            "firstAt": 1796487605760,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a12:0": {
+            "due": 1796631635794,
+            "lastAt": 1796563232484,
+            "firstAt": 1796563232484,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b13:0": {
+            "due": 1796462077575,
+            "lastAt": 1796390765805,
+            "firstAt": 1796390765805,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a11:0",
+          "a9:0",
+          "a6:0",
+          "b0:0",
+          "b1:0",
+          "a12:0"
+        ],
+        "counts": {
+          "due": 3,
+          "fresh": 3,
+          "unseen": 4,
+          "later": 2,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-8",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": null,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796374282928,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796356689573,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795976771201,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796205037160
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796045739119,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796416030383
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795624142948,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796122570249,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a8",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795738814296,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795820471194,
+              "status": "approved",
+              "suspended": true
+            }
+          },
+          {
+            "id": "a10",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795824310836,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "b0:2": {
+            "due": 1796561150233,
+            "lastAt": 1796361242268,
+            "firstAt": 1796361242268,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:0": {
+            "due": 1796731568131,
+            "lastAt": 1796590084707,
+            "firstAt": 1796590084707,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b4:0": {
+            "due": 1796584208939,
+            "lastAt": 1796517321408,
+            "firstAt": 1796517321408,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b5:2": {
+            "due": 1796783631889,
+            "lastAt": 1796537832283,
+            "firstAt": 1796537832283,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:0": {
+            "due": 1796428865743,
+            "lastAt": 1796416992914,
+            "firstAt": 1796416992914,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:0": {
+            "due": 1796703314140,
+            "lastAt": 1796435158307,
+            "firstAt": 1796435158307,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:0": {
+            "due": 1796595246020,
+            "lastAt": 1796451765899,
+            "firstAt": 1796451765899,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a10:0": {
+            "due": 1796455731430,
+            "lastAt": 1796541855487,
+            "firstAt": 1796541855487,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a6:0",
+          "a10:0",
+          "b4:0",
+          "b1:0",
+          "a2:0",
+          "b5:1"
+        ],
+        "counts": {
+          "due": 3,
+          "fresh": 3,
+          "unseen": 3,
+          "later": 3,
+          "newToday": 1
+        }
+      }
+    },
+    {
+      "name": "queue-9",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": 1,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795882202691,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796105884201,
+              "status": "approved",
+              "suspended": true
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796096279515
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796237752179
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796591642307,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795868375255,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795916991595
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795665479541
+            }
+          },
+          {
+            "id": "a8",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796226091032,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796369474164,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796131589822,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b11",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796286125076,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b12",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796542133360,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "a0:0": {
+            "due": 1796723987777,
+            "lastAt": 1796484449795,
+            "firstAt": 1796484449795,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a1:0": {
+            "due": 1796771698632,
+            "lastAt": 1796361280575,
+            "firstAt": 1796361280575,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:0": {
+            "due": 1796676465416,
+            "lastAt": 1796415228849,
+            "firstAt": 1796415228849,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:0": {
+            "due": 1796439654289,
+            "lastAt": 1796516926965,
+            "firstAt": 1796516926965,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:1": {
+            "due": 1796531157006,
+            "lastAt": 1796545051246,
+            "firstAt": 1796545051246,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:0": {
+            "due": 1796572673592,
+            "lastAt": 1796561024900,
+            "firstAt": 1796561024900,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:0": {
+            "due": 1796568020282,
+            "lastAt": 1796509634383,
+            "firstAt": 1796509634383,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b10:0": {
+            "due": 1796739770435,
+            "lastAt": 1796596065957,
+            "firstAt": 1796596065957,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b12:1": {
+            "due": 1796363545692,
+            "lastAt": 1796577855228,
+            "firstAt": 1796577855228,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b12:1",
+          "b3:0",
+          "b6:1",
+          "a9:0",
+          "a7:0"
+        ],
+        "counts": {
+          "due": 5,
+          "fresh": 0,
+          "unseen": 7,
+          "later": 2,
+          "newToday": 2
+        }
+      }
+    },
+    {
+      "name": "queue-10",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": 3,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795695346495,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796041476884
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796275155016,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795788266665
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795843290887,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796428238938
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795738673411
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795693401157
+            }
+          },
+          {
+            "id": "a8",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795776874878,
+              "status": "pending"
+            }
+          }
+        ],
+        "states": {
+          "a3:0": {
+            "due": 1796612399000,
+            "lastAt": 1796589536857,
+            "firstAt": 1796589536857,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b4:1": {
+            "due": 1796612399000,
+            "lastAt": 1796398654973,
+            "firstAt": 1796398654973,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b4:2": {
+            "due": 1796612399000,
+            "lastAt": 1796550636214,
+            "firstAt": 1796550636214,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a8:1": {
+            "due": 1796612399000,
+            "lastAt": 1796597845631,
+            "firstAt": 1796597845631,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a3:0",
+          "b4:1"
+        ],
+        "counts": {
+          "due": 2,
+          "fresh": 0,
+          "unseen": 7,
+          "later": 0,
+          "newToday": 3
+        }
+      }
+    },
+    {
+      "name": "queue-11",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": 1,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796510058046
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796558375441
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796324748666,
+              "status": "pending",
+              "suspended": true
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796036981321,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795884024901,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796029607105,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796004743041,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "a0:0": {
+            "due": 1796592311166,
+            "lastAt": 1796411303876,
+            "firstAt": 1796411303876,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:0": {
+            "due": 1796672526992,
+            "lastAt": 1796587244853,
+            "firstAt": 1796587244853,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:1": {
+            "due": 1796528254744,
+            "lastAt": 1796557945429,
+            "firstAt": 1796557945429,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:2": {
+            "due": 1796544832927,
+            "lastAt": 1796569677098,
+            "firstAt": 1796569677098,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:0": {
+            "due": 1796531899904,
+            "lastAt": 1796503332444,
+            "firstAt": 1796503332444,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:1": {
+            "due": 1796655246152,
+            "lastAt": 1796540461166,
+            "firstAt": 1796540461166,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a0:0",
+          "a1:0",
+          "a3:0",
+          "b6:1",
+          "b6:2"
+        ],
+        "counts": {
+          "due": 1,
+          "fresh": 4,
+          "unseen": 4,
+          "later": 0,
+          "newToday": 1
+        }
+      }
+    },
+    {
+      "name": "queue-12",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": null,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796213526487,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795812159549,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795814396690
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795656031542,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796466333541,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795623406069,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796183990842,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795690399307,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796565863897,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b9",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795851667464,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796245799163,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796573674631,
+            "lastAt": 1796518366142,
+            "firstAt": 1796518366142,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a1:0": {
+            "due": 1796675817282,
+            "lastAt": 1796414388530,
+            "firstAt": 1796414388530,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796771648015,
+            "lastAt": 1796479736175,
+            "firstAt": 1796479736175,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796428360981,
+            "lastAt": 1796541939845,
+            "firstAt": 1796541939845,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:0": {
+            "due": 1796483886218,
+            "lastAt": 1796474040855,
+            "firstAt": 1796474040855,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:0": {
+            "due": 1796528545309,
+            "lastAt": 1796369338450,
+            "firstAt": 1796369338450,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:0": {
+            "due": 1796468282326,
+            "lastAt": 1796480785237,
+            "firstAt": 1796480785237,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a3:0",
+          "a7:0"
+        ],
+        "counts": {
+          "due": 2,
+          "fresh": 0,
+          "unseen": 6,
+          "later": 1,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-13",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": 5,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796403588863,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795618189696,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796308166863,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796133963949
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795882500493,
+              "suspended": true
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796409203158,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "a0:1": {
+            "due": 1796410093044,
+            "lastAt": 1796431755430,
+            "firstAt": 1796431755430,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a0:2": {
+            "due": 1796695619818,
+            "lastAt": 1796572689649,
+            "firstAt": 1796572689649,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a1:0": {
+            "due": 1796426479417,
+            "lastAt": 1796418351539,
+            "firstAt": 1796418351539,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796410199200,
+            "lastAt": 1796522567613,
+            "firstAt": 1796522567613,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796614208403,
+            "lastAt": 1796385532324,
+            "firstAt": 1796385532324,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a0:1"
+        ],
+        "counts": {
+          "due": 1,
+          "fresh": 0,
+          "unseen": 1,
+          "later": 2,
+          "newToday": 5
+        }
+      }
+    },
+    {
+      "name": "queue-14",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": 0,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795715467473,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795887487448,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795776326709
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796442633738
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795973884761,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796361602117,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795992211136
+            }
+          },
+          {
+            "id": "b7",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796379693900,
+              "status": "pending"
+            }
+          }
+        ],
+        "states": {
+          "a0:2": {
+            "due": 1796680269130,
+            "lastAt": 1796534675313,
+            "firstAt": 1796534675313,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:0": {
+            "due": 1796618828649,
+            "lastAt": 1796421899461,
+            "firstAt": 1796421899461,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:0": {
+            "due": 1796763081553,
+            "lastAt": 1796448978528,
+            "firstAt": 1796448978528,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b7:2": {
+            "due": 1796692965524,
+            "lastAt": 1796486248931,
+            "firstAt": 1796486248931,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a0:1",
+          "b1:0",
+          "a3:0",
+          "b4:1",
+          "b4:2"
+        ],
+        "counts": {
+          "due": 0,
+          "fresh": 5,
+          "unseen": 5,
+          "later": 3,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-15",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": 1,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795930449552,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796447414630
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795712901725,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796515599413,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796293194850,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796247128724
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796071196848
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796173918254,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796424704403,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795815854760,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795920823344
+            }
+          },
+          {
+            "id": "b11",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796206696011,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a12",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796435517877
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796612399000,
+            "lastAt": 1796503752714,
+            "firstAt": 1796503752714,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:1": {
+            "due": 1796612399000,
+            "lastAt": 1796401201119,
+            "firstAt": 1796401201119,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b4:2": {
+            "due": 1796612399000,
+            "lastAt": 1796425271989,
+            "firstAt": 1796425271989,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:0": {
+            "due": 1796612399000,
+            "lastAt": 1796595528634,
+            "firstAt": 1796595528634,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:0": {
+            "due": 1796612399000,
+            "lastAt": 1796573344794,
+            "firstAt": 1796573344794,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:0": {
+            "due": 1796612399000,
+            "lastAt": 1796540876443,
+            "firstAt": 1796540876443,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:0": {
+            "due": 1796612399000,
+            "lastAt": 1796437639282,
+            "firstAt": 1796437639282,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:0": {
+            "due": 1796612399000,
+            "lastAt": 1796546331870,
+            "firstAt": 1796546331870,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b10:0": {
+            "due": 1796612399000,
+            "lastAt": 1796542789995,
+            "firstAt": 1796542789995,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b11:1": {
+            "due": 1796612399000,
+            "lastAt": 1796509092461,
+            "firstAt": 1796509092461,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b11:2": {
+            "due": 1796612399000,
+            "lastAt": 1796544407226,
+            "firstAt": 1796544407226,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b1:1",
+          "b4:2",
+          "a5:0",
+          "b6:0",
+          "b8:0",
+          "a9:0",
+          "b10:0",
+          "b11:1",
+          "b11:2"
+        ],
+        "counts": {
+          "due": 9,
+          "fresh": 0,
+          "unseen": 5,
+          "later": 0,
+          "newToday": 2
+        }
+      }
+    },
+    {
+      "name": "queue-16",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": null,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795872555295,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796059358738
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795942561416,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796295491138,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795946779457,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796120976933,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796494389166,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795958357464,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a8",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796044696743,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795858476090,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a10",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796001987162
+            }
+          },
+          {
+            "id": "a11",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795631856536,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b12",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796052632695
+            }
+          },
+          {
+            "id": "b13",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796589861189,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b14",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795964856077,
+              "status": "approved",
+              "suspended": true
+            }
+          }
+        ],
+        "states": {
+          "a0:0": {
+            "due": 1796727456423,
+            "lastAt": 1796513492019,
+            "firstAt": 1796513492019,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796593068262,
+            "lastAt": 1796450319385,
+            "firstAt": 1796450319385,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b4:1": {
+            "due": 1796729532891,
+            "lastAt": 1796392309707,
+            "firstAt": 1796392309707,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:0": {
+            "due": 1796641903387,
+            "lastAt": 1796540499583,
+            "firstAt": 1796540499583,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:0": {
+            "due": 1796603516957,
+            "lastAt": 1796549823953,
+            "firstAt": 1796549823953,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:1": {
+            "due": 1796567122949,
+            "lastAt": 1796519247661,
+            "firstAt": 1796519247661,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a8:0": {
+            "due": 1796497554110,
+            "lastAt": 1796553979779,
+            "firstAt": 1796553979779,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:2": {
+            "due": 1796713351666,
+            "lastAt": 1796498284511,
+            "firstAt": 1796498284511,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a10:0": {
+            "due": 1796743751484,
+            "lastAt": 1796377987457,
+            "firstAt": 1796377987457,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a11:1": {
+            "due": 1796547178975,
+            "lastAt": 1796433904834,
+            "firstAt": 1796433904834,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b12:0": {
+            "due": 1796420929419,
+            "lastAt": 1796571977561,
+            "firstAt": 1796571977561,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b13:0": {
+            "due": 1796755087897,
+            "lastAt": 1796579998309,
+            "firstAt": 1796579998309,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b14:1": {
+            "due": 1796446228783,
+            "lastAt": 1796465192410,
+            "firstAt": 1796465192410,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b14:2": {
+            "due": 1796358475263,
+            "lastAt": 1796469606376,
+            "firstAt": 1796469606376,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a8:0",
+          "a11:1",
+          "a7:1",
+          "b2:0",
+          "a6:0",
+          "a1:0",
+          "a7:2",
+          "a9:1"
+        ],
+        "counts": {
+          "due": 5,
+          "fresh": 3,
+          "unseen": 5,
+          "later": 3,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-17",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": 0,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796513510191,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796054938787
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796345563680
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796468178607,
+              "status": "excluded",
+              "suspended": true
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795802673551,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795784037926
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796355584990,
+            "lastAt": 1796468947460,
+            "firstAt": 1796468947460,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796561916933,
+            "lastAt": 1796357847625,
+            "firstAt": 1796357847625,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796519441038,
+            "lastAt": 1796380504284,
+            "firstAt": 1796380504284,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:1": {
+            "due": 1796557831686,
+            "lastAt": 1796448818106,
+            "firstAt": 1796448818106,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b5:2": {
+            "due": 1796482337114,
+            "lastAt": 1796373584734,
+            "firstAt": 1796373584734,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b0:0",
+          "b5:2",
+          "b2:0",
+          "b1:0",
+          "b5:1"
+        ],
+        "counts": {
+          "due": 3,
+          "fresh": 2,
+          "unseen": 2,
+          "later": 0,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-18",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": 2,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796094520980
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796610218480,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796231577117,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796001084564,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795737332619,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b5",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796064452318
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796423645999,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b7",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796325638712
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796243338130,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796459646814,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796568983697
+            }
+          },
+          {
+            "id": "b11",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796074860852
+            }
+          },
+          {
+            "id": "b12",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796553876171,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796556054775,
+            "lastAt": 1796568285112,
+            "firstAt": 1796568285112,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b4:0": {
+            "due": 1796525999010,
+            "lastAt": 1796488676034,
+            "firstAt": 1796488676034,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b5:1": {
+            "due": 1796381666313,
+            "lastAt": 1796393263591,
+            "firstAt": 1796393263591,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:0": {
+            "due": 1796776229611,
+            "lastAt": 1796562734029,
+            "firstAt": 1796562734029,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:0": {
+            "due": 1796626189754,
+            "lastAt": 1796585024809,
+            "firstAt": 1796585024809,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:1": {
+            "due": 1796518396082,
+            "lastAt": 1796389446584,
+            "firstAt": 1796389446584,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:2": {
+            "due": 1796595210445,
+            "lastAt": 1796606024095,
+            "firstAt": 1796606024095,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b10:0": {
+            "due": 1796378775698,
+            "lastAt": 1796357698179,
+            "firstAt": 1796357698179,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b11:2": {
+            "due": 1796695656803,
+            "lastAt": 1796433127577,
+            "firstAt": 1796433127577,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b10:0",
+          "b5:1",
+          "b4:0",
+          "b0:0"
+        ],
+        "counts": {
+          "due": 4,
+          "fresh": 0,
+          "unseen": 7,
+          "later": 1,
+          "newToday": 2
+        }
+      }
+    },
+    {
+      "name": "queue-19",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": 0,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796300321586,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796422872557,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796045598985,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795645094409
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795681342298
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795959974717,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "a0:0": {
+            "due": 1796688835672,
+            "lastAt": 1796418288246,
+            "firstAt": 1796418288246,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:0": {
+            "due": 1796612427624,
+            "lastAt": 1796453974383,
+            "firstAt": 1796453974383,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796587435444,
+            "lastAt": 1796466730338,
+            "firstAt": 1796466730338,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:2": {
+            "due": 1796695557074,
+            "lastAt": 1796404343097,
+            "firstAt": 1796404343097,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:1": {
+            "due": 1796640976986,
+            "lastAt": 1796433048463,
+            "firstAt": 1796433048463,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:0": {
+            "due": 1796689824454,
+            "lastAt": 1796431559119,
+            "firstAt": 1796431559119,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b3:1",
+          "a4:2",
+          "a5:0"
+        ],
+        "counts": {
+          "due": 0,
+          "fresh": 3,
+          "unseen": 3,
+          "later": 4,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-20",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": null,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796080437775,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796484926287
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796537609667,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796285122630
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796264865167,
+              "suspended": true
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796528069688,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796016060436
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795648840308,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796612399000,
+            "lastAt": 1796463104029,
+            "firstAt": 1796463104029,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:0": {
+            "due": 1796612399000,
+            "lastAt": 1796505205498,
+            "firstAt": 1796505205498,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796612399000,
+            "lastAt": 1796509484955,
+            "firstAt": 1796509484955,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:0": {
+            "due": 1796612399000,
+            "lastAt": 1796464740378,
+            "firstAt": 1796464740378,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:1": {
+            "due": 1796612399000,
+            "lastAt": 1796395395035,
+            "firstAt": 1796395395035,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:2": {
+            "due": 1796612399000,
+            "lastAt": 1796356468105,
+            "firstAt": 1796356468105,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b1:0",
+          "b2:0",
+          "b6:1",
+          "b6:2",
+          "b0:0",
+          "a3:0",
+          "a7:0"
+        ],
+        "counts": {
+          "due": 4,
+          "fresh": 3,
+          "unseen": 3,
+          "later": 0,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-21",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": 4,
+        "cards": [
+          {
+            "id": "a0",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795747256383,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795764006214
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796062612726,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795948568250,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796375403423
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796306630956,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795801375404
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796086578564,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796241276606,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795862368406,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a10",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796535554912,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "a0:1": {
+            "due": 1796526838987,
+            "lastAt": 1796580907750,
+            "firstAt": 1796580907750,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a1:0": {
+            "due": 1796415670742,
+            "lastAt": 1796581746258,
+            "firstAt": 1796581746258,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:0": {
+            "due": 1796726569303,
+            "lastAt": 1796610670988,
+            "firstAt": 1796610670988,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796483623026,
+            "lastAt": 1796501785461,
+            "firstAt": 1796501785461,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:1": {
+            "due": 1796435562268,
+            "lastAt": 1796399673337,
+            "firstAt": 1796399673337,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:2": {
+            "due": 1796606407430,
+            "lastAt": 1796542205387,
+            "firstAt": 1796542205387,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:0": {
+            "due": 1796654152193,
+            "lastAt": 1796557844586,
+            "firstAt": 1796557844586,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:0": {
+            "due": 1796715511279,
+            "lastAt": 1796466682282,
+            "firstAt": 1796466682282,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:0": {
+            "due": 1796453076872,
+            "lastAt": 1796570595659,
+            "firstAt": 1796570595659,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a1:0",
+          "a5:1",
+          "a0:1",
+          "a5:2"
+        ],
+        "counts": {
+          "due": 4,
+          "fresh": 0,
+          "unseen": 4,
+          "later": 3,
+          "newToday": 4
+        }
+      }
+    },
+    {
+      "name": "queue-22",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 3,
+        "introduced": 3,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796047100029,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796292726696
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796235419390,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a3",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796547702966,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b4",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795733144702
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795780050158,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b6",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796313198577,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b7",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796223403358,
+              "status": "pending"
+            }
+          }
+        ],
+        "states": {
+          "a1:0": {
+            "due": 1796372139021,
+            "lastAt": 1796400874068,
+            "firstAt": 1796400874068,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a3:0": {
+            "due": 1796547128504,
+            "lastAt": 1796429793911,
+            "firstAt": 1796429793911,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:1": {
+            "due": 1796714132456,
+            "lastAt": 1796579262139,
+            "firstAt": 1796579262139,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:2": {
+            "due": 1796488564063,
+            "lastAt": 1796512934503,
+            "firstAt": 1796512934503,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b6:2": {
+            "due": 1796512187580,
+            "lastAt": 1796527001973,
+            "firstAt": 1796527001973,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a5:2",
+          "b6:2"
+        ],
+        "counts": {
+          "due": 2,
+          "fresh": 0,
+          "unseen": 3,
+          "later": 1,
+          "newToday": 3
+        }
+      }
+    },
+    {
+      "name": "queue-23",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 20,
+        "introduced": 0,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796317224730
+            }
+          },
+          {
+            "id": "a1",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796560528122
+            }
+          },
+          {
+            "id": "a2",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796000443778
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796582884748
+            }
+          },
+          {
+            "id": "a4",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795738430421
+            }
+          },
+          {
+            "id": "a5",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795779440919,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "a6",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796381401860,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "a7",
+            "notebookId": "nb1",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796409594904,
+              "status": "pending"
+            }
+          },
+          {
+            "id": "b8",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796221852987,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "a9",
+            "notebookId": "nb1",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795962635310,
+              "suspended": true
+            }
+          },
+          {
+            "id": "b10",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1796277638411,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b11",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795822320455,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b12",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796380125737,
+              "status": "approved"
+            }
+          }
+        ],
+        "states": {
+          "b0:0": {
+            "due": 1796740568856,
+            "lastAt": 1796377178006,
+            "firstAt": 1796377178006,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a1:0": {
+            "due": 1796437382589,
+            "lastAt": 1796507202399,
+            "firstAt": 1796507202399,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a2:0": {
+            "due": 1796357863306,
+            "lastAt": 1796417874158,
+            "firstAt": 1796417874158,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a4:0": {
+            "due": 1796575646662,
+            "lastAt": 1796509341004,
+            "firstAt": 1796509341004,
+            "reps": 0,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a5:2": {
+            "due": 1796564282693,
+            "lastAt": 1796590514065,
+            "firstAt": 1796590514065,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a6:0": {
+            "due": 1796583497364,
+            "lastAt": 1796395124505,
+            "firstAt": 1796395124505,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a7:0": {
+            "due": 1796567372631,
+            "lastAt": 1796610543476,
+            "firstAt": 1796610543476,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b8:0": {
+            "due": 1796634483030,
+            "lastAt": 1796562120905,
+            "firstAt": 1796562120905,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:1": {
+            "due": 1796490489550,
+            "lastAt": 1796584203971,
+            "firstAt": 1796584203971,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "a9:2": {
+            "due": 1796391152055,
+            "lastAt": 1796502972295,
+            "firstAt": 1796502972295,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b10:0": {
+            "due": 1796416575598,
+            "lastAt": 1796478048302,
+            "firstAt": 1796478048302,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b11:0": {
+            "due": 1796729525105,
+            "lastAt": 1796527241028,
+            "firstAt": 1796527241028,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "a2:0",
+          "b10:0",
+          "a1:0",
+          "b3:0",
+          "a4:0",
+          "b12:1",
+          "b12:2"
+        ],
+        "counts": {
+          "due": 3,
+          "fresh": 4,
+          "unseen": 4,
+          "later": 3,
+          "newToday": 0
+        }
+      }
+    },
+    {
+      "name": "queue-24",
+      "input": {
+        "op": "queue",
+        "now": 1796612400000,
+        "newPerDay": 0,
+        "introduced": null,
+        "cards": [
+          {
+            "id": "b0",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1795690288300,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b1",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796446589644,
+              "status": "approved"
+            }
+          },
+          {
+            "id": "b2",
+            "notebookId": "nb2",
+            "data": {
+              "type": "basic",
+              "front": "Q?",
+              "back": "A",
+              "createdAt": 1795998484774,
+              "status": "excluded"
+            }
+          },
+          {
+            "id": "b3",
+            "notebookId": "nb2",
+            "data": {
+              "type": "cloze",
+              "front": "{{c1::x}} {{c2::y}}",
+              "back": "A",
+              "createdAt": 1796396532104
+            }
+          }
+        ],
+        "states": {
+          "b0:1": {
+            "due": 1796631713548,
+            "lastAt": 1796443562602,
+            "firstAt": 1796443562602,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b0:2": {
+            "due": 1796633828763,
+            "lastAt": 1796522398627,
+            "firstAt": 1796522398627,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:1": {
+            "due": 1796387003042,
+            "lastAt": 1796360954030,
+            "firstAt": 1796360954030,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b1:2": {
+            "due": 1796375732685,
+            "lastAt": 1796605420360,
+            "firstAt": 1796605420360,
+            "reps": 1,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b2:0": {
+            "due": 1796373564793,
+            "lastAt": 1796561021549,
+            "firstAt": 1796561021549,
+            "reps": 4,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:1": {
+            "due": 1796578160617,
+            "lastAt": 1796426718622,
+            "firstAt": 1796426718622,
+            "reps": 3,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "b3:2": {
+            "due": 1796419422806,
+            "lastAt": 1796586353593,
+            "firstAt": 1796586353593,
+            "reps": 5,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        }
+      },
+      "output": {
+        "queue": [
+          "b1:2",
+          "b1:1",
+          "b3:2",
+          "b3:1"
+        ],
+        "counts": {
+          "due": 4,
+          "fresh": 0,
+          "unseen": 0,
+          "later": 2,
+          "newToday": 2
+        }
+      }
+    },
+    {
+      "name": "interval-0",
+      "input": {
+        "op": "interval",
+        "ms": 0
+      },
+      "output": "1m"
+    },
+    {
+      "name": "interval-30000",
+      "input": {
+        "op": "interval",
+        "ms": 30000
+      },
+      "output": "1m"
+    },
+    {
+      "name": "interval-59999",
+      "input": {
+        "op": "interval",
+        "ms": 59999
+      },
+      "output": "1m"
+    },
+    {
+      "name": "interval-90000",
+      "input": {
+        "op": "interval",
+        "ms": 90000
+      },
+      "output": "2m"
+    },
+    {
+      "name": "interval-3599999",
+      "input": {
+        "op": "interval",
+        "ms": 3599999
+      },
+      "output": "1h"
+    },
+    {
+      "name": "interval-3600000",
+      "input": {
+        "op": "interval",
+        "ms": 3600000
+      },
+      "output": "1h"
+    },
+    {
+      "name": "interval-86399999",
+      "input": {
+        "op": "interval",
+        "ms": 86399999
+      },
+      "output": "1d"
+    },
+    {
+      "name": "interval-86400000",
+      "input": {
+        "op": "interval",
+        "ms": 86400000
+      },
+      "output": "1d"
+    },
+    {
+      "name": "interval-2505600000",
+      "input": {
+        "op": "interval",
+        "ms": 2505600000
+      },
+      "output": "29d"
+    },
+    {
+      "name": "interval-2592000000",
+      "input": {
+        "op": "interval",
+        "ms": 2592000000
+      },
+      "output": "1mo"
+    },
+    {
+      "name": "interval-31449600000",
+      "input": {
+        "op": "interval",
+        "ms": 31449600000
+      },
+      "output": "12mo"
+    },
+    {
+      "name": "interval-31536000000",
+      "input": {
+        "op": "interval",
+        "ms": 31536000000
+      },
+      "output": "1y"
+    },
+    {
+      "name": "interval-39420000000",
+      "input": {
+        "op": "interval",
+        "ms": 39420000000
+      },
+      "output": "1.3y"
+    },
+    {
+      "name": "interval-86400000000",
+      "input": {
+        "op": "interval",
+        "ms": 86400000000
+      },
+      "output": "2.7y"
+    },
+    {
+      "name": "checks-0",
+      "input": {
+        "op": "checks",
+        "card": {
+          "type": "basic",
+          "front": "What? And why?",
+          "back": "",
+          "source": {
+            "quote": "q",
+            "cite": "c"
+          },
+          "why": "w"
+        }
+      },
+      "output": [
+        "The answer is empty.",
+        "It asks more than one question."
+      ]
+    },
+    {
+      "name": "checks-1",
+      "input": {
+        "op": "checks",
+        "card": {
+          "type": "cloze",
+          "front": "{{c1::a {{c2::b}}",
+          "back": "",
+          "why": ""
+        }
+      },
+      "output": [
+        "A deletion is nested in another.",
+        "No source quote: check it against the Reference.",
+        "No note on what it tests."
+      ]
+    },
+    {
+      "name": "checks-2",
+      "input": {
+        "op": "checks",
+        "card": {
+          "type": "basic",
+          "front": "(a) first (b) second",
+          "back": "x",
+          "source": {
+            "quote": " ",
+            "cite": ""
+          }
+        }
+      },
+      "output": [
+        "It asks more than one question.",
+        "No source quote: check it against the Reference.",
+        "No note on what it tests."
+      ]
+    },
+    {
+      "name": "checks-3",
+      "input": {
+        "op": "checks",
+        "card": {
+          "type": "basic",
+          "front": "Price is $5",
+          "back": "\\(x",
+          "source": {
+            "quote": "q",
+            "cite": ""
+          },
+          "why": "w"
+        }
+      },
+      "output": [
+        "The maths in the question isn't closed.",
+        "The maths in the answer isn't closed."
+      ]
+    },
+    {
+      "name": "checks-4",
+      "input": {
+        "op": "checks",
+        "card": {
+          "type": "cloze",
+          "front": "no deletion",
+          "back": ""
+        }
+      },
+      "output": [
+        "A cloze card needs a {{c1::…}} deletion.",
+        "No source quote: check it against the Reference.",
+        "No note on what it tests."
+      ]
+    },
+    {
+      "name": "checks-5",
+      "input": {
+        "op": "checks",
+        "card": {
+          "type": "basic",
+          "front": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "back": "y",
+          "source": {
+            "quote": "q",
+            "cite": ""
+          },
+          "why": "w"
+        }
+      },
+      "output": [
+        "The question is long; one idea per card reads faster."
+      ]
+    },
+    {
+      "name": "checks-6",
+      "input": {
+        "op": "checks",
+        "card": {
+          "type": "basic",
+          "front": "$a$ and \\[b\\]",
+          "back": "ok",
+          "source": {
+            "quote": "q",
+            "cite": ""
+          },
+          "why": "w"
+        }
+      },
+      "output": []
+    }
+  ]
+}

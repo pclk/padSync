@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { answer, buildQueue, cardRow, logCardEvent, restoreState, stateId, type QueueItem, type Rating } from "@/lib/cards";
+import { answer, buildQueue, cardRow, introducedToday, logCardEvent, restoreState, stateId, type QueueItem, type Rating } from "@/lib/cards";
 import type { CardEntity, CardStateEntity } from "@/lib/types";
 
 /**
@@ -15,7 +15,14 @@ export function useReview(cards: CardEntity[], states: Map<string, CardStateEnti
     const t = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(t);
   }, []);
-  const { queue, counts } = useMemo(() => buildQueue(cards, states, now, newPerDay), [cards, states, now, newPerDay]);
+  // The day's new-card allowance is shared by every deck: count what's been introduced anywhere.
+  const [global, setGlobal] = useState<number>();
+  useEffect(() => {
+    let alive = true;
+    void introducedToday(now).then((n) => { if (alive) setGlobal(n); });
+    return () => { alive = false; };
+  }, [states, now]);
+  const { queue, counts } = useMemo(() => buildQueue(cards, states, now, newPerDay, global), [cards, states, now, newPerDay, global]);
   const [last, setLast] = useState<{ id: string; previous: CardStateEntity | undefined } | null>(null);
   const item: QueueItem | undefined = queue[0];
 

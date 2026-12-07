@@ -167,6 +167,14 @@ export async function notebookIdsWithCards(): Promise<Set<string>> {
   return new Set((keys as unknown as [string, number, string][]).map((k) => k[2]).filter(Boolean));
 }
 
+/** New prompts first answered today, in every notebook (the shared daily allowance). */
+export async function introducedToday(now = Date.now()): Promise<number> {
+  const today = dayStart(now);
+  let n = 0;
+  for (const s of (await rowsOfKind("cardstate")) as CardStateEntity[]) if (!s.deleted && s.data.reps && s.data.firstAt >= today) n++;
+  return n;
+}
+
 export async function cardStates(notebookId?: string): Promise<Map<string, CardStateEntity>> {
   const rows = await rowsOfKind("cardstate", notebookId);
   return new Map((rows.filter((r) => !r.deleted) as CardStateEntity[]).map((r) => [r.id, r]));
@@ -204,8 +212,12 @@ export interface QueueCounts {
 /**
  * What to review now: due cards first (most overdue first), then new cards up to the day's
  * allowance, in the order they were made. Suspended cards never come up.
+ *
+ * The allowance is one per device per day across every notebook (docs/native-app-plan.md §11,
+ * decision 6): `introducedToday` counts new prompts first answered today in all decks, so reviewing
+ * one deck and then another doesn't double it. Without it, only `cards`' own count is known.
  */
-export function buildQueue(cards: CardEntity[], states: Map<string, CardStateEntity>, now: number, newPerDay: number): { queue: QueueItem[]; counts: QueueCounts } {
+export function buildQueue(cards: CardEntity[], states: Map<string, CardStateEntity>, now: number, newPerDay: number, introducedToday?: number): { queue: QueueItem[]; counts: QueueCounts } {
   const today = dayStart(now);
   const due: QueueItem[] = [];
   const fresh: QueueItem[] = [];
@@ -223,6 +235,7 @@ export function buildQueue(cards: CardEntity[], states: Map<string, CardStateEnt
     }
   }
   due.sort((a, b) => a.state!.due - b.state!.due);
+  if (introducedToday !== undefined) newToday = Math.max(newToday, introducedToday);
   const allowance = Math.max(0, newPerDay - newToday);
   const picked = fresh.slice(0, allowance);
   return {
