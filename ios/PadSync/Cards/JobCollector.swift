@@ -224,7 +224,9 @@ final class JobCollector {
         var lines: [String] = []
         if let pdf = s.data["pdf"], let text = pdf["text"]?.string { lines.append(text) }
         if let title = s.data["title"]?.string { lines.append("## \(title)") }
-        if let body = s.data["html"]?["body"]?.string { lines.append(htmlText(body)) }
+        // The pipeline's semantic text when it made the page (plan 4.7; html-page.ts sideText).
+        if let text = s.data["html"]?["semantic"]?["text"]?.string { lines.append(text) }
+        else if let body = s.data["html"]?["body"]?.string { lines.append(htmlText(body)) }
         for b in s.data["blocks"]?.array ?? [] {
             if let t = b["text"]?.string { lines.append(t) } else if let c = b["code"]?.string { lines.append(c) }
         }

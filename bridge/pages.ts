@@ -10,6 +10,7 @@ import type { PracticeItem } from "./practice.ts";
 import type { Block, Composed, ForYou, Said, WeekComposed } from "./compose.ts";
 import type { SourceClass } from "./sources.ts";
 import { ROLE_LABELS, type ConceptReport, type WeekReport } from "./report.ts";
+import { esc, h, joined, mark, semanticOf, toHtml, type Attrs, type ClaimRole, type Child, type PageEl, type PageNode, type PageSemantic } from "./page-tree.ts";
 
 /** A unit (bridge/pipeline.ts) with the source it came from. */
 export interface PageUnit {
@@ -105,7 +106,7 @@ export interface PageContext {
   forYou?: Map<string, ForYou>;
 }
 
-export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export { esc };
 
 /** A quote's text as paragraphs: blank lines split them; single line breaks (PDF lines) are spaces. */
 export function paragraphs(text: string) {
@@ -224,20 +225,32 @@ const head = (title: string, doc: string, width: number) => `<!doctype html>
 <body>
 `;
 
+// ---------------------------------------------------------------------------------------------
+// The page as a tree (bridge/page-tree.ts): each piece built once, marked with what it is; the
+// HTML, the AI's text and the native semantics all come from it.
+
+/** Scaffolding with its words: `<tag data-frame>`, marked as a frame. */
+const frame = (tag: string, attrs: Attrs, text: string, ...children: Child[]) =>
+  mark(h(tag, attrs, ...children), { k: "frame", text });
+
+const h3 = (text: string) => mark(h("h3", { "data-frame": true }, esc(text)), { k: "heading", level: 3, text });
+
 const crumbs = (c: ConceptNode, tree: Map<string, ConceptNode>) => {
   const path: string[] = [];
   for (let p = c.parent ? tree.get(c.parent) : undefined, seen = new Set<string>(); p && !seen.has(p.id); p = p.parent ? tree.get(p.parent) : undefined) {
     seen.add(p.id);
     path.unshift(`${p.id} ${p.label}`);
   }
-  return path.length ? `<p class="crumbs" data-frame>${esc(path.join(" › "))}</p>` : "";
+  return path.length ? frame("p", { class: "crumbs", "data-frame": true }, path.join(" › "), esc(path.join(" › "))) : "";
 };
 
-const heading = (c: ConceptNode) => `<h2 data-frame>${esc(c.label)} <span class="cid">${esc(c.id)}</span></h2>`;
+const heading = (c: ConceptNode) =>
+  mark(h("h2", { "data-frame": true }, `${esc(c.label)} `, h("span", { class: "cid" }, esc(c.id))), { k: "heading", level: 2, text: `${c.label} (${c.id})` });
 
-const problemLine = (u: PageUnit) => [u.title, u.marks ? `${u.marks} mark${u.marks === 1 ? "" : "s"}` : "", u.pastYear ? "past year" : ""].filter(Boolean).map((s) => esc(s!)).join(" · ");
+const problemTitle = (u: PageUnit) => [u.title, u.marks ? `${u.marks} mark${u.marks === 1 ? "" : "s"}` : "", u.pastYear ? "past year" : ""].filter(Boolean).join(" · ");
+const problemLine = (u: PageUnit) => esc(problemTitle(u));
 
-const img = (u: PageUnit, alt: string) => (u.image && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(u.image) ? `<img src="${u.image}" alt="${esc(alt)}">` : "");
+const img = (u: PageUnit, alt: string) => (u.image && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(u.image) ? h("img", { src: u.image, alt }) : "");
 
 /** A quote's words: Markdown for a transcribed page, plain paragraphs for extracted text, or the page's picture. */
 /** Fillers that carry no meaning in a lecture transcript, as standalone words. */
@@ -257,29 +270,52 @@ export function readable(text: string): string {
   return t.replace(/(^\s*|[.!?]\s+)([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()).trim();
 }
 
-function sourceContent(u: PageUnit, pictures: boolean) {
-  if (u.originalPage) return (pictures && img(u, plainCite(u))) || `<p>See the original on ${esc(plainCite(u))}: its maths couldn't be read reliably.</p>`;
-  if (isClip(u)) {
-    const easy = u.readable ?? readable(u.quote);
-    if (easy !== u.quote.trim()) return `<blockquote>${paragraphs(easy)}</blockquote>\n<details class="verbatim"><summary>As said</summary><blockquote>${paragraphs(u.quote)}</blockquote></details>`;
-  }
-  return `<blockquote>${u.md ? markdown(u.quote) : paragraphs(u.quote)}</blockquote>`;
+/** Plain text as `paragraphs` shows it: blank lines split paragraphs, single line breaks are spaces. */
+const asShown = (text: string) => text.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n");
+
+/** The words a quote shows (the tidied ones, for a clip that has them), for the AI's text. */
+function shownText(u: PageUnit) {
+  if (u.originalPage) return `(A picture of the page: its maths couldn't be read reliably. See the original on ${plainCite(u)}.)`;
+  if (isClip(u)) return asShown(u.readable ?? readable(u.quote));
+  return u.md ? u.quote.trim() : asShown(u.quote);
 }
 
-const alsoIn = (u: PageUnit) =>
-  u.alsoIn?.length ? ` · also in ${u.alsoIn.map((a) => esc(`${a.sourceName}${a.t !== undefined ? ` ${clock(a.t)}` : pageRef(a.sourceName, a.sourceName, a.page)}`)).join("; ")}` : "";
+function sourceContent(u: PageUnit, pictures: boolean): PageNode[] {
+  if (u.originalPage) return [(pictures && img(u, plainCite(u))) || h("p", null, `See the original on ${esc(plainCite(u))}: its maths couldn't be read reliably.`)];
+  if (isClip(u)) {
+    const easy = u.readable ?? readable(u.quote);
+    if (easy !== u.quote.trim()) {
+      return [
+        h("blockquote", null, paragraphs(easy)),
+        "\n",
+        mark(h("details", { class: "verbatim" }, h("summary", null, "As said"), h("blockquote", null, paragraphs(u.quote))), { k: "disclosure", role: "verbatim", summary: "As said", open: false, text: asShown(u.quote) }),
+      ];
+    }
+  }
+  return [h("blockquote", null, u.md ? markdown(u.quote) : paragraphs(u.quote))];
+}
+
+const alsoInList = (u: PageUnit) => (u.alsoIn ?? []).map((a) => `${a.sourceName}${a.t !== undefined ? ` ${clock(a.t)}` : pageRef(a.sourceName, a.sourceName, a.page)}`);
+const alsoIn = (u: PageUnit) => (u.alsoIn?.length ? ` · also in ${alsoInList(u).map(esc).join("; ")}` : "");
 
 /** A problem, with its solution folded under it when the files have one. */
-function problem(u: PageUnit, pictures = true, open = false, attrs = "") {
-  const from = u.solutionFrom ? esc(`${u.solutionFrom.sourceName}${pageRef(u.solutionFrom.sourceName, u.solutionFrom.sourceName, u.solutionFrom.page)}`) : cite(u);
+function problem(u: PageUnit, pictures = true, open = false, practice?: { via: string; kind: string; week?: number }) {
+  const fromPlain = u.solutionFrom ? `${u.solutionFrom.sourceName}${pageRef(u.solutionFrom.sourceName, u.solutionFrom.sourceName, u.solutionFrom.page)}` : plainCite(u);
   const sol = u.solution && !u.originalPage
-    ? `<details class="solution"${open ? " open" : ""}${u.solutionFrom ? ` data-source="${esc(u.solutionFrom.sourceId)}"` : ""}><summary>${open ? "Worked solution" : "Solution"}</summary><blockquote>${u.md ? markdown(u.solution) : paragraphs(u.solution)}</blockquote><p class="cite">${from}</p></details>`
+    ? mark(
+      h("details", { class: "solution", open: open || undefined, "data-source": u.solutionFrom?.sourceId },
+        h("summary", null, open ? "Worked solution" : "Solution"),
+        h("blockquote", null, u.md ? markdown(u.solution) : paragraphs(u.solution)),
+        h("p", { class: "cite" }, esc(fromPlain))),
+      { k: "solution", cite: fromPlain, text: u.md ? u.solution.trim() : asShown(u.solution), open, ...(u.solutionFrom ? { source: u.solutionFrom.sourceId } : {}) })
     : "";
-  return `<div class="problem" data-source="${esc(u.sourceId)}" data-unit="${u.id}"${attrs}>
-<p class="qtitle">${problemLine(u) || "Problem"}</p>
-${sourceContent(u, pictures)}
-<p class="cite">${cite(u)}${alsoIn(u)}</p>
-${sol}</div>`;
+  const attrs: Attrs = { class: "problem", "data-source": u.sourceId, "data-unit": u.id };
+  if (practice) Object.assign(attrs, { "data-practice": practice.via, "data-kind": practice.kind, "data-week": practice.week });
+  return mark(
+    h("div", attrs, "\n", h("p", { class: "qtitle" }, problemLine(u) || "Problem"), "\n", sourceContent(u, pictures), "\n", h("p", { class: "cite" }, `${cite(u)}${alsoIn(u)}`), "\n", sol),
+    { k: "problem", unit: u.id, source: u.sourceId, cite: plainCite(u), title: problemTitle(u) || "Problem", text: shownText(u),
+      ...(u.marks ? { marks: u.marks } : {}), ...(u.pastYear ? { pastYear: true } : {}), ...(practice ? { practice } : {}) },
+  );
 }
 
 /** A recording's clip says so: the words are the lecturer's, as speech recognition heard them. */
@@ -287,18 +323,31 @@ const isClip = (u: PageUnit) => u.t !== undefined;
 
 /** A figure from a source: its picture, then its caption (quoted) and where it is. */
 function picture(u: PageUnit) {
-  return `<figure class="fig" data-source="${esc(u.sourceId)}" data-unit="${u.id}">
-${img(u, u.title ?? u.quote ?? "Figure")}
-<figcaption>${u.title ? `<b>${esc(u.title)}</b> · ` : ""}${u.quote ? `“${esc(u.quote.replace(/\s+/g, " "))}” · ` : ""}${cite(u)}</figcaption>
-</figure>`;
+  const caption = [u.title ?? "", u.quote ? `“${u.quote.replace(/\s+/g, " ")}”` : ""].filter(Boolean).join(" · ");
+  return mark(
+    h("figure", { class: "fig", "data-source": u.sourceId, "data-unit": u.id },
+      "\n", img(u, u.title ?? u.quote ?? "Figure"), "\n",
+      h("figcaption", null, u.title ? [h("b", null, esc(u.title)), " · "] : "", u.quote ? `“${esc(u.quote.replace(/\s+/g, " "))}” · ` : "", cite(u)),
+      "\n"),
+    { k: "figure", unit: u.id, source: u.sourceId, cite: plainCite(u), caption },
+  );
 }
 
 function quote(u: PageUnit, pictures = true, why?: string) {
   const clip = isClip(u);
-  return `<figure class="quote${clip ? " lecture" : ""}" data-source="${esc(u.sourceId)}" data-unit="${u.id}"${clip ? ` data-t="${Math.floor(u.t!)}"` : ""}>
-${u.title || clip ? `<p class="qtitle">${clip ? '<span class="tag">Lecture</span> ' : ""}${esc(u.title ?? "")}</p>\n` : ""}${why ? `<p class="why" data-frame>${inline(why)}</p>` : ""}${clip && pictures ? img(u, `The lecture at ${clock(u.t!)}`) : ""}${sourceContent(u, pictures)}
-<figcaption>${cite(u)}${clip ? " (transcript)" : ""}${alsoIn(u)}${u.watch ? ` · <span class="watch" data-watch="${esc(u.watch)}">▶ ${esc(u.title ?? "Watch")} · ${clock(u.t!)}</span>` : ""}</figcaption>
-</figure>`;
+  const el = h("figure", { class: `quote${clip ? " lecture" : ""}`, "data-source": u.sourceId, "data-unit": u.id, "data-t": clip ? Math.floor(u.t!) : undefined },
+    "\n",
+    u.title || clip ? [h("p", { class: "qtitle" }, clip ? h("span", { class: "tag" }, "Lecture") : "", clip ? " " : "", esc(u.title ?? "")), "\n"] : "",
+    // The quote's own `why` carries these words in the semantics; the line is scaffolding.
+    why ? h("p", { class: "why", "data-frame": true }, inline(why)) : "",
+    clip && pictures ? img(u, `The lecture at ${clock(u.t!)}`) : "",
+    sourceContent(u, pictures),
+    "\n",
+    h("figcaption", null, `${cite(u)}${clip ? " (transcript)" : ""}${alsoIn(u)}`,
+      u.watch ? [" · ", h("span", { class: "watch", "data-watch": u.watch }, `▶ ${esc(u.title ?? "Watch")} · ${clock(u.t!)}`)] : ""),
+    "\n");
+  const common = { unit: u.id, source: u.sourceId, cite: plainCite(u), text: shownText(u), ...(u.title ? { title: u.title } : {}), ...(why ? { why } : {}), ...(u.alsoIn?.length ? { alsoIn: alsoInList(u) } : {}) };
+  return mark(el, clip ? { k: "clip", ...common, t: u.t!, ...(u.tEnd ? { tEnd: u.tEnd } : {}), ...(u.watch ? { watch: u.watch } : {}) } : { k: "quote", ...common });
 }
 
 const show = (u: PageUnit, pictures: boolean, why?: string) => (u.kind === "figure" ? (pictures ? picture(u) : "") : u.kind === "passage" ? quote(u, pictures, why) : problem(u, pictures, true));
@@ -307,50 +356,69 @@ const show = (u: PageUnit, pictures: boolean, why?: string) => (u.kind === "figu
  * The model's words, wrapped in the data-source of every source they cite (removing any of those
  * sources removes the sentence), with the sources named after them.
  */
-function written(s: Said, units: Map<string, PageUnit> | undefined, cls: string, label = "") {
+function written(s: Said, units: Map<string, PageUnit> | undefined, cls: string, role: ClaimRole, label?: PageNode) {
   const cited = s.cite.map((id) => units?.get(id)).filter((u): u is PageUnit => !!u);
-  const refs = [...new Set(cited.map(plainCite))].map(esc).join("; ");
-  const inner = `<div class="${cls}">${label}<p>${inline(s.text)}${refs ? ` <span class="refs">${refs}</span>` : ""}</p></div>`;
-  return [...new Set(cited.map((u) => u.sourceId))].reduce((html, id) => `<div data-source="${esc(id)}">${html}</div>`, inner);
+  const refs = [...new Set(cited.map(plainCite))];
+  const sources = [...new Set(cited.map((u) => u.sourceId))];
+  const inner = mark(
+    h("div", { class: cls }, label, h("p", null, inline(s.text), refs.length ? [" ", h("span", { class: "refs" }, refs.map(esc).join("; "))] : "")),
+    { k: "claim", role, text: s.text, sources, units: cited.map((u) => u.id), refs },
+  );
+  return sources.reduce<PageEl>((el, id) => h("div", { "data-source": id }, el), inner);
 }
 
-function block(b: Block, ctx: PageContext) {
+const label = (text: string) => h("p", { class: "label" }, text);
+
+function block(b: Block, ctx: PageContext): PageNode {
   const pictures = ctx.pictures !== false;
   const u = (id: string) => ctx.byId?.get(id);
   switch (b.t) {
     case "say":
-      return written(b, ctx.byId, "ai");
+      return written(b, ctx.byId, "ai", "say");
     case "pitfall":
-      return written(b, ctx.byId, "ai pitfall", '<p class="label">Watch out</p>');
+      return written(b, ctx.byId, "ai pitfall", "pitfall", label("Watch out"));
     case "show": {
       const unit = u(b.id);
       return unit ? show(unit, pictures, b.why) : "";
     }
     case "example": {
       const unit = u(b.id);
-      return unit ? `<div class="example"><p class="label" data-frame>Worked example</p>${problem(unit, pictures, true)}</div>` : "";
+      return unit ? h("div", { class: "example" }, frame("p", { class: "label", "data-frame": true }, "Worked example", "Worked example"), problem(unit, pictures, true)) : "";
     }
     case "compare": {
       const units = b.ids.map(u).filter((x): x is PageUnit => !!x);
-      return `<div class="compare">${written(b, ctx.byId, "ai")}<div class="cols">${units.map((x) => show(x, pictures)).join("")}</div></div>`;
+      return h("div", { class: "compare" }, written(b, ctx.byId, "ai", "say"), mark(h("div", { class: "cols" }, units.map((x) => show(x, pictures))), { k: "columns" }));
     }
   }
 }
 
 /** Other concepts this section's pieces also need: the cross-links. */
-function alsoNeeds(units: PageUnit[], self: string, tree: Map<string, ConceptNode>) {
+function alsoNeeds(units: PageUnit[], self: string, tree: Map<string, ConceptNode>): Child[] {
   const ids = [...new Set(units.filter((u) => u.concepts[0] === self).flatMap((u) => u.concepts.slice(1)))].filter((id) => id !== self && tree.has(id));
   const related = relatedTo(self, tree).filter((id) => !ids.includes(id));
-  const line = (label: string, xs: string[]) => `<p class="also" data-frame>${label}: ${xs.map((id) => `${esc(id)} ${esc(tree.get(id)!.label)}`).join("; ")}</p>`;
-  return (ids.length ? line("Also uses", ids) : "") + (related.length ? line("Related", related) : "");
+  const line = (name: string, xs: string[]) => {
+    const text = `${name}: ${xs.map((id) => `${id} ${tree.get(id)!.label}`).join("; ")}`;
+    return frame("p", { class: "also", "data-frame": true }, text, `${name}: ${xs.map((id) => `${esc(id)} ${esc(tree.get(id)!.label)}`).join("; ")}`);
+  };
+  return [ids.length ? line("Also uses", ids) : "", related.length ? line("Related", related) : ""];
 }
 
 const weekTitle = (ctx: PageContext) => (ctx.week ? `Week ${ctx.week}` : "Unscheduled") + (ctx.weekInfo?.label ? ` · ${ctx.weekInfo.label}` : "");
 
 const byPastYear = (a: PageUnit, b: PageUnit) => Number(!!b.pastYear) - Number(!!a.pastYear) || byPriority(a, b);
 
+/** A question to check yourself, its answer folded under it. */
+function recall(q: string, answer: PageNode, tagText = "", role: "recall" | "refresh" = "recall", qHtml?: Child[]) {
+  return mark(
+    h("div", { class: "recall" },
+      h("p", { class: "q" }, qHtml ?? [tagText ? [h("span", { class: "tag" }, tagText), " "] : "", inline(q)]),
+      answer ? mark(h("details", null, h("summary", null, "Answer"), answer), { k: "disclosure", role: "answer", summary: "Answer", open: false }) : ""),
+    { k: "question", role, text: q },
+  );
+}
+
 /** A concept's section as the model wrote it: the explanation, the questions to check yourself, the problems, and what's left. */
-function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext) {
+function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext): Child[] {
   const pictures = ctx.pictures !== false;
   const units = ctx.units.get(c.id) ?? [];
   const used = new Set<string>();
@@ -369,52 +437,84 @@ function writtenSection(c: ConceptNode, w: Composed, ctx: PageContext) {
     ...(w.prequestion ? [{ q: w.prequestion.q, a: w.prequestion, label: "From the Overview" }] : []),
     ...w.recall.map((r) => ({ q: r.q, a: r as Said, label: "" })),
   ];
-  return `${w.body.map((b) => block(b, ctx)).join("\n")}
-${checks.length ? `<h3 data-frame>Check yourself</h3>\n${checks.map((r) => `<div class="recall"><p class="q">${r.label ? `<span class="tag">${r.label}</span> ` : ""}${inline(r.q)}</p><details><summary>Answer</summary>${written(r.a, ctx.byId, "ai")}</details></div>`).join("\n")}` : ""}
-${problems.length ? `<h3 data-frame>Problems</h3>\n${problems.map((u) => problem(u, pictures)).join("\n")}` : ""}
-${more.length ? `<details class="more"><summary>More from your sources (${more.length})</summary>\n${more.map((u) => show(u, pictures)).join("\n")}</details>` : ""}`;
+  const moreSummary = `More from your sources (${more.length})`;
+  return [
+    joined(w.body.map((b) => block(b, ctx)), "\n"),
+    "\n",
+    checks.length ? [h3("Check yourself"), "\n", joined(checks.map((r) => recall(r.q, written(r.a, ctx.byId, "ai", "answer"), r.label)), "\n")] : "",
+    "\n",
+    problems.length ? [h3("Problems"), "\n", joined(problems.map((u) => problem(u, pictures)), "\n")] : "",
+    "\n",
+    more.length ? mark(h("details", { class: "more" }, h("summary", null, moreSummary), "\n", joined(more.map((u) => show(u, pictures)), "\n")), { k: "disclosure", role: "more", summary: moreSummary, open: false }) : "",
+  ];
 }
 
 /** A concept's section without writing: its figures and passages, then its problems. */
-function plainSection(c: ConceptNode, ctx: PageContext) {
+function plainSection(c: ConceptNode, ctx: PageContext): Child[] {
   const units = [...(ctx.units.get(c.id) ?? [])].filter((u) => u.concepts[0] === c.id).sort(byPriority);
   const passages = units.filter((u) => u.kind === "passage");
   const figures = ctx.pictures === false ? [] : units.filter((u) => u.kind === "figure" && u.image).slice(0, 4);
   const problems = units.filter((u) => u.kind === "problem").sort(byPastYear);
   const exercises = units.filter((u) => u.kind === "exercise");
-  return `${passages.length || figures.length ? `<h3 data-frame>How the sources put it</h3>\n${[...figures.map(picture), ...passages.map((u) => quote(u, ctx.pictures !== false))].join("\n")}` : ""}
-${problems.length ? `<h3 data-frame>Problems</h3>\n${problems.map((u) => problem(u, ctx.pictures !== false)).join("\n")}` : ""}
-${exercises.length ? `<h3 data-frame>Exercises</h3>\n${exercises.map((u) => problem(u, ctx.pictures !== false)).join("\n")}` : ""}`;
+  return [
+    passages.length || figures.length ? [h3("How the sources put it"), "\n", joined([...figures.map(picture), ...passages.map((u) => quote(u, ctx.pictures !== false))], "\n")] : "",
+    "\n",
+    problems.length ? [h3("Problems"), "\n", joined(problems.map((u) => problem(u, ctx.pictures !== false)), "\n")] : "",
+    "\n",
+    exercises.length ? [h3("Exercises"), "\n", joined(exercises.map((u) => problem(u, ctx.pictures !== false)), "\n")] : "",
+  ];
 }
+
+/** A concept's section element: `<section data-concept data-title>`, marked with both. */
+const section = (concept: string, title: string, ...children: Child[]) =>
+  mark(h("section", { "data-concept": concept, "data-title": title }, ...children), { k: "section", concept, title });
+
+/** A page's sections: each one's tree and the semantics a client keeps of it. */
+export interface PageSection {
+  concept: string;
+  tree: PageEl;
+  semantic: PageSemantic;
+}
+
+const sectionsOf = (trees: PageEl[]): PageSection[] =>
+  trees.map((tree) => ({ concept: tree.sem?.k === "section" ? tree.sem.concept : "", tree, semantic: semanticOf(tree) }));
 
 /**
  * ② Reference: per concept, one explanation that blends the sources (or, without writing, the
  * sources as they are), questions to check yourself, then its problems with their solutions folded.
  * The solutions also come back per concept for the section's hidden solution (the AI grades with it).
  */
-export function renderReference(ctx: PageContext & { review?: boolean }) {
+export function referencePage(ctx: PageContext & { review?: boolean }) {
   const solutions: Record<string, string> = {};
-  const sections = ctx.concepts.map((c) => {
+  const trees = ctx.concepts.map((c) => {
     const units = ctx.units.get(c.id) ?? [];
     const problems = units.filter((u) => u.kind === "problem" && u.concepts[0] === c.id).sort(byPastYear);
     const sol = problems.filter((u) => u.solution).map((u) => `**${u.title ?? "Problem"}** (${plainCite(u)})\n\n${u.solution!.split(/\n\s*\n/).map((p) => `> ${p.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
     for (const p of ctx.extras?.practice?.[c.id] ?? []) if (p.unit.solution) sol.push(`**${p.unit.title ?? "Problem"}** (${plainCite(p.unit)}, practice)\n\n${p.unit.solution.split(/\n\s*\n/).map((x) => `> ${x.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
     if (sol.length) solutions[c.id] = sol.join("\n\n");
     const w = ctx.writing?.composed.get(c.id);
-    return `<section data-concept="${esc(c.id)}" data-title="${esc(`${c.id} ${c.label}`)}">
-${crumbs(c, ctx.tree)}${heading(c)}
-${w ? writtenSection(c, w, ctx) : plainSection(c, ctx)}
-${practiceBlock(c, ctx)}
-${alsoNeeds(units, c.id, ctx.tree)}
-${missingLine(ctx.report?.concepts.find((r) => r.concept === c.id))}
-${madeBlock(ctx.report?.concepts.find((r) => r.concept === c.id))}
-${forYouBlock(ctx.forYou?.get(c.id), ctx)}
-</section>`;
+    const report = ctx.report?.concepts.find((r) => r.concept === c.id);
+    return section(c.id, `${c.id} ${c.label}`,
+      "\n", crumbs(c, ctx.tree), heading(c),
+      "\n", w ? writtenSection(c, w, ctx) : plainSection(c, ctx),
+      "\n", practiceBlock(c, ctx),
+      "\n", alsoNeeds(units, c.id, ctx.tree),
+      "\n", missingNode(report),
+      "\n", madeNode(report),
+      "\n", forYouNode(ctx.forYou?.get(c.id), ctx),
+      "\n");
   });
-  if (ctx.concepts.length && ctx.review !== false) sections.push(reviewSection(ctx));
-  const key = ctx.writing?.composed.size ? `<p class="key" data-frame>Shaded blocks are your sources, word for word. Plain text joining them is written by AI from the sources named after it, and was checked against them.</p>\n` : "";
+  if (ctx.concepts.length && ctx.review !== false) trees.push(reviewNode(ctx));
+  const keyText = "Shaded blocks are your sources, word for word. Plain text joining them is written by AI from the sources named after it, and was checked against them.";
+  const key = ctx.writing?.composed.size ? `${toHtml(frame("p", { class: "key", "data-frame": true }, keyText, keyText))}\n` : "";
   const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
-  return { html: `${head(title, ctx.doc ?? "", 0.55)}${key}${sections.join("\n")}\n</body>\n</html>\n`, solutions };
+  return { html: `${head(title, ctx.doc ?? "", 0.55)}${key}${trees.map((t) => toHtml(t)).join("\n")}\n</body>\n</html>\n`, solutions, sections: sectionsOf(trees) };
+}
+
+/** The Reference's HTML and per-concept solutions (referencePage, without the trees). */
+export function renderReference(ctx: PageContext & { review?: boolean }) {
+  const { html, solutions } = referencePage(ctx);
+  return { html, solutions };
 }
 
 /**
@@ -422,24 +522,33 @@ ${forYouBlock(ctx.forYou?.get(c.id), ctx)}
  * to look: one of its own sources the page folded away, a linked or earlier concept that has it, or
  * the Recite dialogue. Nothing here is written by the model.
  */
-export function missingLine(r: ConceptReport | undefined) {
+function missingNode(r: ConceptReport | undefined): PageNode {
   if (!r?.missing.length) return "";
   const where = r.leads.map((l) => {
-    if (l.unit) return `${ROLE_LABELS[l.role]}: ${esc(l.unit.sourceName)}${l.unit.page ? `, p. ${l.unit.page}` : ""}, under <i>More from your sources</i>`;
-    if (l.concept) return `${ROLE_LABELS[l.role]}: <span class="cid">${esc(l.concept.id)}</span> ${esc(l.concept.label)} has one`;
-    return "";
-  }).filter(Boolean);
-  return `<p class="gap" data-frame data-missing="${r.missing.join(" ")}"><b>Not in your sources:</b> ${r.missing.map((m) => ROLE_LABELS[m]).join(", ")}.${where.length ? ` Try ${where.join("; ")}.` : ""} Or ask for one in the Recite dialogue.</p>`;
+    if (l.unit) return { html: `${ROLE_LABELS[l.role]}: ${esc(l.unit.sourceName)}${l.unit.page ? `, p. ${l.unit.page}` : ""}, under <i>More from your sources</i>`, text: `${ROLE_LABELS[l.role]}: ${l.unit.sourceName}${l.unit.page ? `, p. ${l.unit.page}` : ""}, under More from your sources` };
+    if (l.concept) return { html: `${ROLE_LABELS[l.role]}: <span class="cid">${esc(l.concept.id)}</span> ${esc(l.concept.label)} has one`, text: `${ROLE_LABELS[l.role]}: ${l.concept.id} ${l.concept.label} has one` };
+    return { html: "", text: "" };
+  }).filter((x) => x.html);
+  const missing = r.missing.map((m) => ROLE_LABELS[m]).join(", ");
+  const html = `<b>Not in your sources:</b> ${missing}.${where.length ? ` Try ${where.map((x) => x.html).join("; ")}.` : ""} Or ask for one in the Recite dialogue.`;
+  const text = `Not in your sources: ${missing}.${where.length ? ` Try ${where.map((x) => x.text).join("; ")}.` : ""} Or ask for one in the Recite dialogue.`;
+  return mark(h("p", { class: "gap", "data-frame": true, "data-missing": r.missing.join(" ") }, html), { k: "frame", text, missing: [...r.missing] });
 }
+
+export const missingLine = (r: ConceptReport | undefined) => toHtml(missingNode(r));
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Folded scaffolding: how the section or page was made. It opens over the page, so it never moves ink. */
+const madeDetails = (summary: string, notes: string[]) =>
+  mark(h("details", { class: "made", "data-frame": true }, h("summary", null, summary), notes.map((n) => h("p", null, n))),
+    { k: "disclosure", role: "made", summary, open: false, text: notes.map((n) => n.replace(/<\/?i>/g, "")).join("\n\n") });
+
 /**
  * How a concept's section was made (plan 1.2), folded at its end: what the writing was given, what
- * code and the check took out of it and why, or why the sources are shown as they are. It opens
- * over the page, so it never moves ink.
+ * code and the check took out of it and why, or why the sources are shown as they are.
  */
-export function madeBlock(r: ConceptReport | undefined) {
+function madeNode(r: ConceptReport | undefined): PageNode {
   if (!r) return "";
   const notes: string[] = [];
   const summary: string[] = [];
@@ -460,23 +569,32 @@ export function madeBlock(r: ConceptReport | undefined) {
   if (r.uncited.length) summary.push(`${plural(r.uncited.length, "sentence")} uncited`);
   if (out) notes.push(`${r.rejected.length ? `The check rejected ${plural(r.rejected.length, "claim")} as not supported by ${r.rejected.length === 1 ? "its" : "their"} sources. ` : ""}${r.uncited.length ? `${plural(r.uncited.length, "sentence")} cited none of this concept's sources. ` : ""}${out === 1 ? "It is" : "They are"} left out of this page; ${out === 1 ? "its" : "their"} words and the reasons are in the run's steps on the course's Sources page.`);
   notes.push(`About ${r.readingMinutes < 1 ? "a minute" : `${Math.max(1, Math.round(r.readingMinutes))} minute${Math.round(r.readingMinutes) === 1 ? "" : "s"}`} to read.`);
-  return `<details class="made" data-frame><summary>How this section was made · ${summary.join(" · ")}</summary>${notes.map((n) => `<p>${n}</p>`).join("")}</details>`;
+  return madeDetails(`How this section was made · ${summary.join(" · ")}`, notes);
 }
 
+export const madeBlock = (r: ConceptReport | undefined) => toHtml(madeNode(r));
+
 /** The week's top: written from the concepts' checked previews; what the check took out of it. */
-export function weekMadeBlock(r: WeekReport | undefined) {
+function weekMadeNode(r: WeekReport | undefined): PageNode {
   if (!r) return "";
   const written = r.concepts.filter((c) => c.written).length;
-  const rejected = r.rejected.length ? `<p>The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here; ${r.rejected.length === 1 ? "its" : "their"} words and the reasons are in the run's steps on the course's Sources page.</p>` : "";
-  return `<details class="made" data-frame><summary>How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}</summary><p>The summary and why it matters are written by AI from the concepts' previews, which were checked against your sources; then the summary itself was checked against them.</p>${rejected}<p>Each concept's section on the Reference says how it was made, at its end.</p></details>`;
+  const notes = ["The summary and why it matters are written by AI from the concepts' previews, which were checked against your sources; then the summary itself was checked against them."];
+  if (r.rejected.length) notes.push(`The check rejected ${plural(r.rejected.length, "sentence")} of this summary, left out here; ${r.rejected.length === 1 ? "its" : "their"} words and the reasons are in the run's steps on the course's Sources page.`);
+  notes.push("Each concept's section on the Reference says how it was made, at its end.");
+  return madeDetails(`How this page was made · ${written} of ${plural(r.concepts.length, "concept")} written${r.rejected.length ? ` · ${plural(r.rejected.length, "sentence")} rejected` : ""}`, notes);
 }
+
+export const weekMadeBlock = (r: WeekReport | undefined) => toHtml(weekMadeNode(r));
 
 /**
  * Where the questions you asked about a concept appear (plan 2.2): padSync fills the slot from your
  * study record when the page is shown (src/lib/your-questions.ts), in the hint's own room, so it
  * never moves ink. Elsewhere the hint stays.
  */
-export const questionSlot = (concept: string, hint: string) => `<div class="your-questions-slot" style="display:flow-root" data-study-questions="${esc(concept)}" data-frame><p class="slot" data-frame>${esc(hint)}</p></div>`;
+const questionSlotNode = (concept: string, hint: string) =>
+  mark(h("div", { class: "your-questions-slot", style: "display:flow-root", "data-study-questions": concept, "data-frame": true }, h("p", { class: "slot", "data-frame": true }, esc(hint))), { k: "slot", concept, text: hint });
+
+export const questionSlot = (concept: string, hint: string) => toHtml(questionSlotNode(concept, hint));
 
 const BASIS: Record<ForYou["basis"][number]["kind"], string> = { gap: "You couldn't yet explain", misconception: "You thought", question: "You asked" };
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -487,16 +605,21 @@ const day = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "num
  * questions to check, all checked against the sources like the rest. `data-personal` marks it, so a
  * refresh that changes only this block applies without a preview.
  */
-export function forYouBlock(f: ForYou | undefined, ctx: PageContext) {
+function forYouNode(f: ForYou | undefined, ctx: PageContext): PageNode {
   if (!f || (!f.body.length && !f.recall.length)) return "";
   const latest = Math.max(...f.basis.map((b) => b.at).filter((x) => x > 0), 0);
-  return `<aside class="for-you" data-personal data-frame>
-<p class="label">For you${latest ? ` · from your dialogues, last on ${day(latest)}` : ""}</p>
-<ul class="basis">${f.basis.slice(0, 4).map((b) => `<li><b>${BASIS[b.kind]}:</b> ${inline(b.text)}</li>`).join("")}</ul>
-${f.body.map((b) => block(b, ctx)).join("\n")}
-${f.recall.length ? `<div class="recall-group">${f.recall.map((r) => `<div class="recall"><p class="q">${inline(r.q)}</p><details><summary>Answer</summary>${written(r, ctx.byId, "ai")}</details></div>`).join("\n")}</div>` : ""}
-</aside>`;
+  return mark(
+    h("aside", { class: "for-you", "data-personal": true, "data-frame": true },
+      "\n", label(`For you${latest ? ` · from your dialogues, last on ${day(latest)}` : ""}`),
+      "\n", h("ul", { class: "basis" }, f.basis.slice(0, 4).map((b) => h("li", null, h("b", null, `${BASIS[b.kind]}:`), " ", inline(b.text)))),
+      "\n", joined(f.body.map((b) => block(b, ctx)), "\n"),
+      "\n", f.recall.length ? h("div", { class: "recall-group" }, joined(f.recall.map((r) => recall(r.q, written(r, ctx.byId, "ai", "answer"))), "\n")) : "",
+      "\n"),
+    { k: "personal", basis: f.basis.slice(0, 4).map((b) => ({ kind: BASIS[b.kind], text: b.text })) },
+  );
 }
+
+export const forYouBlock = (f: ForYou | undefined, ctx: PageContext) => toHtml(forYouNode(f, ctx));
 
 const VIA: Record<PracticeItem["via"], string> = { concept: "uses this", related: "linked concept", earlier: "builds on" };
 
@@ -504,15 +627,21 @@ const VIA: Record<PracticeItem["via"], string> = { concept: "uses this", related
  * A concept's practice from across the course (FT-036): tutorial problems, then past-paper ones,
  * each with where it's from (its week, and why it's here) and its solution folded under it.
  */
-function practiceBlock(c: ConceptNode, ctx: PageContext) {
+function practiceBlock(c: ConceptNode, ctx: PageContext): Child[] {
   const items = ctx.extras?.practice?.[c.id] ?? [];
-  if (!items.length) return "";
+  if (!items.length) return [];
   const one = (p: PracticeItem) => {
-    const badge = `<p class="cite practice-from" data-frame>${p.unit.pastYear ? "Past paper" : "Tutorial"}${p.week !== undefined ? ` · Week ${p.week}` : ""} · ${VIA[p.via]}</p>`;
-    return `${badge}\n${problem(p.unit, ctx.pictures !== false, false, ` data-practice="${p.via}" data-kind="${p.unit.pastYear ? "past-paper" : "tutorial"}"${p.week !== undefined ? ` data-week="${p.week}"` : ""}`)}`;
+    const text = `${p.unit.pastYear ? "Past paper" : "Tutorial"}${p.week !== undefined ? ` · Week ${p.week}` : ""} · ${VIA[p.via]}`;
+    return [frame("p", { class: "cite practice-from", "data-frame": true }, text, text), "\n",
+      problem(p.unit, ctx.pictures !== false, false, { via: p.via, kind: p.unit.pastYear ? "past-paper" : "tutorial", ...(p.week !== undefined ? { week: p.week } : {}) })];
   };
-  return `<h3 data-frame>Practice from across the course</h3>\n${items.map(one).join("\n")}`;
+  return [h3("Practice from across the course"), "\n", joined(items.map(one), "\n")];
 }
+
+/** A list of concepts, as scaffolding. */
+const conceptList = (items: { id: string; label: string; extra?: string }[]) =>
+  frame("ul", { class: "review", "data-frame": true }, items.map((i) => `${i.id} ${i.label}${i.extra ?? ""}`).join("; "),
+    items.map((i) => h("li", null, h("span", { class: "cid" }, esc(i.id)), ` ${esc(i.label)}${i.extra ? esc(i.extra) : ""}`)));
 
 /**
  * ③ The Reference's last section, Consolidation & Review (plan §7): the week's one idea, its
@@ -520,25 +649,29 @@ function practiceBlock(c: ConceptNode, ctx: PageContext) {
  * past papers ask. Its id is review-wNN, so a regenerated Reference keeps its ink; the dialogue on
  * it is the week's review (src/lib/study.ts).
  */
-export function reviewSection(ctx: PageContext) {
+function reviewNode(ctx: PageContext): PageEl {
   const week = String(ctx.week).padStart(2, "0");
   const here = new Set(ctx.concepts.map((c) => c.id));
   const earlier = ctx.extras?.buildsOn.map((b) => b.id) ?? [...new Set(ctx.concepts.flatMap((c) => [...(ctx.units.get(c.id) ?? []).flatMap((u) => u.concepts.slice(1)), ...relatedTo(c.id, ctx.tree)]))].filter((id) => !here.has(id) && ctx.tree.has(id));
   const asked = ctx.concepts.flatMap((c) => (ctx.units.get(c.id) ?? []).filter((u) => u.kind === "problem" && u.concepts[0] === c.id).sort((a, b) => Number(!!b.pastYear) - Number(!!a.pastYear) || a.quote.length - b.quote.length).slice(0, 2).map((u) => ({ c, u })));
   const one = ctx.writing?.week.oneIdea;
   const papers = ctx.extras?.pastPapers.filter((p) => p.papers.length) ?? [];
-  return `<section data-concept="review-w${week}" data-title="${esc(`${weekTitle(ctx)}: Consolidation & Review`)}">
-<h2 data-frame>Consolidation &amp; Review <span class="cid">${esc(weekTitle(ctx))}</span></h2>
-${one ? `<h3 data-frame>The week in one idea</h3>\n${written(one, undefined, "ai")}` : ""}
-<p class="slot" data-frame>What is the one idea of this week? How do these concepts connect, to each other and to earlier weeks? Talk it through, then write and draw it in your own words.</p>
-<h3 data-frame>This week</h3>
-<ul class="review" data-frame>${ctx.concepts.map((c) => `<li><span class="cid">${esc(c.id)}</span> ${esc(c.label)}</li>`).join("")}</ul>
-${earlier.length ? `<h3 data-frame>It builds on</h3>\n<ul class="review" data-frame>${earlier.map((id) => `<li><span class="cid">${esc(id)}</span> ${esc(ctx.tree.get(id)?.label ?? "")}</li>`).join("")}</ul>` : ""}
-${papers.length ? `<h3 data-frame>What past papers ask</h3>\n<ul class="review" data-frame>${papers.map((p) => `<li><span class="cid">${esc(p.id)}</span> ${esc(ctx.tree.get(p.id)?.label ?? "")}: ${p.papers.length} paper${p.papers.length === 1 ? "" : "s"} (${esc(p.papers.join(", "))})</li>`).join("")}</ul>` : ""}
-${asked.length ? `<h3 data-frame>Can you do these now?</h3>\n<ul class="review" data-frame>${asked.map(({ c, u }) => `<li>${esc(problemLine(u) || "Problem")} <span class="cid">${esc(c.id)}</span></li>`).join("")}</ul>` : ""}
-${ctx.extras?.interleave.length ? `<h3 data-frame>From earlier weeks</h3>\n${ctx.extras.interleave.map((u) => problem(u, ctx.pictures !== false)).join("\n")}` : ""}
-</section>`;
+  const prompt = "What is the one idea of this week? How do these concepts connect, to each other and to earlier weeks? Talk it through, then write and draw it in your own words.";
+  const title = `${weekTitle(ctx)}: Consolidation & Review`;
+  return section(`review-w${week}`, title,
+    "\n", mark(h("h2", { "data-frame": true }, "Consolidation &amp; Review ", h("span", { class: "cid" }, esc(weekTitle(ctx)))), { k: "heading", level: 2, text: `Consolidation & Review (${weekTitle(ctx)})` }),
+    "\n", one ? [h3("The week in one idea"), "\n", written(one, undefined, "ai", "summary")] : "",
+    "\n", frame("p", { class: "slot", "data-frame": true }, prompt, prompt),
+    "\n", h3("This week"),
+    "\n", conceptList(ctx.concepts),
+    "\n", earlier.length ? [h3("It builds on"), "\n", conceptList(earlier.map((id) => ({ id, label: ctx.tree.get(id)?.label ?? "" })))] : "",
+    "\n", papers.length ? [h3("What past papers ask"), "\n", conceptList(papers.map((p) => ({ id: p.id, label: ctx.tree.get(p.id)?.label ?? "", extra: `: ${p.papers.length} paper${p.papers.length === 1 ? "" : "s"} (${p.papers.join(", ")})` })))] : "",
+    "\n", asked.length ? [h3("Can you do these now?"), "\n", frame("ul", { class: "review", "data-frame": true }, asked.map(({ c, u }) => `${problemTitle(u) || "Problem"} (${c.id})`).join("; "), asked.map(({ c, u }) => h("li", null, `${problemLine(u) || "Problem"} `, h("span", { class: "cid" }, esc(c.id)))))] : "",
+    "\n", ctx.extras?.interleave.length ? [h3("From earlier weeks"), "\n", joined(ctx.extras.interleave.map((u) => problem(u, ctx.pictures !== false)), "\n")] : "",
+    "\n");
 }
+
+export const reviewSection = (ctx: PageContext) => toHtml(reviewNode(ctx));
 
 /** The shortest passage that is still a whole thought: the Overview's one-line gist without writing. */
 function gist(passages: PageUnit[]) {
@@ -551,12 +684,12 @@ const trim = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
  * The week's concepts as a map: what they build on (left) and the week's own (right), with a line
  * where a concept uses another. Inline SVG, so it scales and needs no picture.
  */
-export function conceptMap(ctx: PageContext) {
+function conceptMapNode(ctx: PageContext): PageNode {
   const right = ctx.concepts;
   const left = (ctx.extras?.buildsOn ?? []).map((b) => ctx.tree.get(b.id)).filter((x): x is ConceptNode => !!x).slice(0, 10);
   if (right.length < 2 && !left.length) return "";
   const row = 30;
-  const h = Math.max(right.length, left.length) * row + 20;
+  const h0 = Math.max(right.length, left.length) * row + 20;
   const xl = 8, xr = left.length ? 330 : 8, w = left.length ? 640 : 330, bw = 300;
   const y = (i: number) => 14 + i * row;
   const depth = (c: ConceptNode) => c.id.split(".").length - Math.min(...right.map((r) => r.id.split(".").length));
@@ -571,70 +704,95 @@ export function conceptMap(ctx: PageContext) {
     }
   }
   const box = (c: ConceptNode, x: number, i: number, cls: string) => `<g class="${cls}"><rect x="${x}" y="${y(i)}" width="${bw - (x - (cls === "here" ? xr : xl))}" height="20" rx="5"/><text x="${x + 7}" y="${y(i) + 14}">${esc(trim(`${c.id} ${c.label}`, 44))}</text></g>`;
-  return `<figure class="map" data-frame><svg viewBox="0 0 ${w} ${h}" width="${w}" role="img" aria-label="How this week's concepts connect">
+  // The drawing stays one piece of markup: SVG's paths and boxes mean nothing apart.
+  const svg = `<svg viewBox="0 0 ${w} ${h0}" width="${w}" role="img" aria-label="How this week's concepts connect">
 <style>.map rect{fill:#fff;stroke:#c8d0da}.here rect{fill:#eef4ff;stroke:#2f6fdf}.map text{font:12px ui-sans-serif,system-ui,sans-serif;fill:#1d232b}.edge{fill:none;stroke:#9aa5b1;stroke-width:1.2}.tree{fill:none;stroke:#2f6fdf;stroke-width:1}</style>
 ${edges.join("")}${left.map((c, i) => box(c, xl, i, "before")).join("")}${right.map((c, i) => box(c, xr + depth(c) * 12, i, "here")).join("")}
-</svg><figcaption>${left.length ? "Left: earlier concepts this week builds on. " : ""}Right: this week's concepts.</figcaption></figure>`;
+</svg>`;
+  return mark(h("figure", { class: "map", "data-frame": true }, svg, h("figcaption", null, `${left.length ? "Left: earlier concepts this week builds on. " : ""}Right: this week's concepts.`)),
+    { k: "conceptMap", here: right.map((c) => `${c.id} ${c.label}`), before: left.map((c) => `${c.id} ${c.label}`) });
 }
+
+export const conceptMap = (ctx: PageContext) => toHtml(conceptMapNode(ctx));
 
 /**
  * ① Overview, read before the lecture: the week at a glance (what it's about, why it matters, a map,
  * what to refresh from earlier weeks, where it's heading), then per concept a preview, a figure, a
  * question to guess at now and what to watch for in the lecture. Readable in about ten minutes.
  */
-export function renderOverview(ctx: PageContext) {
+export function overviewPage(ctx: PageContext) {
   const pictures = ctx.pictures !== false;
   const wk = ctx.writing?.week;
   const ex = ctx.extras;
   const refresh = ex?.buildsOn.filter((b) => b.q) ?? [];
+  const glanceTitle = `${weekTitle(ctx)} at a glance`;
+  const headingNote = "A past exam question on this week. Don't try it yet: notice what it asks, and come back after the Reference.";
   const glance = ctx.concepts.length && (wk?.summary || wk?.why || ex?.heading || refresh.length || ctx.concepts.length > 1)
-    ? `<section data-concept="survey-w${String(ctx.week).padStart(2, "0")}" data-title="${esc(`${weekTitle(ctx)} at a glance`)}">
-<h2 data-frame>${esc(weekTitle(ctx))} at a glance</h2>
-${wk?.summary ? written(wk.summary, undefined, "ai lead") : ""}
-${wk?.why ? `<h3 data-frame>Why it matters</h3>\n${written(wk.why, undefined, "ai")}` : ""}
-${conceptMap(ctx)}
-${refresh.length ? `<h3 data-frame>Refresh first</h3>\n${refresh.map((b) => `<div class="recall"><p class="q"><span class="cid">${esc(b.id)} · week ${b.week}</span> ${inline(b.q!)}</p>${b.a ? `<details><summary>Answer</summary>${written({ text: b.a, cite: b.cite ?? [] }, ctx.byId, "ai")}</details>` : ""}</div>`).join("\n")}` : ""}
-${ex?.heading ? `<h3 data-frame>Where this is heading</h3>\n<p class="slot" data-frame>A past exam question on this week. Don't try it yet: notice what it asks, and come back after the Reference.</p>\n${problem(ex.heading, pictures)}` : ""}
-${weekMadeBlock(ctx.report)}
-</section>`
-    : "";
+    ? section(`survey-w${String(ctx.week).padStart(2, "0")}`, glanceTitle,
+      "\n", mark(h("h2", { "data-frame": true }, esc(glanceTitle)), { k: "heading", level: 2, text: glanceTitle }),
+      "\n", wk?.summary ? written(wk.summary, undefined, "ai lead", "summary") : "",
+      "\n", wk?.why ? [h3("Why it matters"), "\n", written(wk.why, undefined, "ai", "summary")] : "",
+      "\n", conceptMapNode(ctx),
+      "\n", refresh.length ? [h3("Refresh first"), "\n", joined(refresh.map((b) => recall(b.q!, b.a ? written({ text: b.a, cite: b.cite ?? [] }, ctx.byId, "ai", "answer") : "", "", "refresh",
+        [h("span", { class: "cid" }, `${esc(b.id)} · week ${b.week}`), " ", inline(b.q!)])), "\n")] : "",
+      "\n", ex?.heading ? [h3("Where this is heading"), "\n", frame("p", { class: "slot", "data-frame": true }, headingNote, headingNote), "\n", problem(ex.heading, pictures)] : "",
+      "\n", weekMadeNode(ctx.report),
+      "\n")
+    : null;
   // Most important first, when padSync sent its priorities (a concept it didn't rank keeps its place after them).
   const order = ctx.priority
     ? [...ctx.concepts].sort((a, b) => (ctx.priority!.get(a.id)?.rank ?? Infinity) - (ctx.priority!.get(b.id)?.rank ?? Infinity))
     : ctx.concepts;
-  const sections = order.map((c) => {
+  const trees = order.map((c) => {
     const units = (ctx.units.get(c.id) ?? []).filter((u) => u.concepts[0] === c.id);
     const w = ctx.writing?.composed.get(c.id);
     const level = ctx.priority?.get(c.id)?.level;
-    const flag = level === "high" ? `<p class="tag-line" data-frame><span class="tag pri">High priority</span> important in the course, examined soon, and not yet known well</p>\n` : "";
+    const flagText = "High priority: important in the course, examined soon, and not yet known well";
+    const flag = level === "high" ? [frame("p", { class: "tag-line", "data-frame": true }, flagText, h("span", { class: "tag pri" }, "High priority"), " important in the course, examined soon, and not yet known well"), "\n"] : "";
     // Figures first: up to two from the course's files, else a key frame from the lecture.
     const figs = !pictures ? [] : [...units.filter((u) => u.kind === "figure" && u.image)].sort(byPriority).slice(0, w ? 1 : 2);
-    const frame = !pictures || figs.length ? undefined : units.find((u) => isClip(u) && u.image);
-    const frameHtml = frame ? `<figure class="fig" data-source="${esc(frame.sourceId)}" data-unit="${frame.id}">${img(frame, `The lecture at ${clock(frame.t!)}`)}<figcaption>${frame.title ? `<b>${esc(frame.title)}</b> · ` : ""}${cite(frame)}${frame.watch ? ` · <span class="watch" data-watch="${esc(frame.watch)}">▶ ${clock(frame.t!)}</span>` : ""}</figcaption></figure>` : "";
+    const frameUnit = !pictures || figs.length ? undefined : units.find((u) => isClip(u) && u.image);
+    const keyFrame = frameUnit
+      ? mark(h("figure", { class: "fig", "data-source": frameUnit.sourceId, "data-unit": frameUnit.id },
+        img(frameUnit, `The lecture at ${clock(frameUnit.t!)}`),
+        h("figcaption", null, frameUnit.title ? [h("b", null, esc(frameUnit.title)), " · "] : "", cite(frameUnit),
+          frameUnit.watch ? [" · ", h("span", { class: "watch", "data-watch": frameUnit.watch }, `▶ ${clock(frameUnit.t!)}`)] : "")),
+      { k: "figure", unit: frameUnit.id, source: frameUnit.sourceId, cite: plainCite(frameUnit), caption: frameUnit.title ?? `The lecture at ${clock(frameUnit.t!)}` })
+      : "";
     if (w && (w.preview || w.prequestion || w.watch)) {
-      return `<section data-concept="${esc(c.id)}" data-title="${esc(`${c.id} ${c.label}`)}">
-${crumbs(c, ctx.tree)}${heading(c)}
-${flag}${w.preview ? written(w.preview, ctx.byId, "ai lead") : ""}
-${figs.map(picture).join("\n")}${frameHtml}
-${w.prequestion ? `<div class="predict"><p class="label" data-frame>Guess before the lecture</p><p class="q">${inline(w.prequestion.q)}</p><p class="slot" data-frame>Write your guess on the pad. The Reference has the answer.</p></div>` : ""}
-${w.watch ? written(w.watch, ctx.byId, "ai watchfor", '<p class="label">Watch for in the lecture</p>') : ""}
-<h3 data-frame>Your questions</h3>
-${questionSlot(c.id, "What do you want to find out? Ask in the Survey dialogue, or write them on the pad.")}
-</section>`;
+      const guess = "Write your guess on the pad. The Reference has the answer.";
+      return section(c.id, `${c.id} ${c.label}`,
+        "\n", crumbs(c, ctx.tree), heading(c),
+        "\n", flag, w.preview ? written(w.preview, ctx.byId, "ai lead", "lead") : "",
+        "\n", joined(figs.map(picture), "\n"), keyFrame,
+        "\n", w.prequestion
+          ? mark(h("div", { class: "predict" }, frame("p", { class: "label", "data-frame": true }, "Guess before the lecture", "Guess before the lecture"), h("p", { class: "q" }, inline(w.prequestion.q)), frame("p", { class: "slot", "data-frame": true }, guess, guess)),
+            { k: "question", role: "predict", text: w.prequestion.q })
+          : "",
+        "\n", w.watch ? written(w.watch, ctx.byId, "ai watchfor", "watchfor", label("Watch for in the lecture")) : "",
+        "\n", h3("Your questions"),
+        "\n", questionSlotNode(c.id, "What do you want to find out? Ask in the Survey dialogue, or write them on the pad."),
+        "\n");
     }
     const g = gist(units.filter((u) => u.kind === "passage"));
     const asked = units.filter((u) => u.kind === "problem").sort((a, b) => Number(!!b.pastYear) - Number(!!a.pastYear) || a.quote.length - b.quote.length).slice(0, 2);
-    return `<section data-concept="${esc(c.id)}" data-title="${esc(`${c.id} ${c.label}`)}">
-${crumbs(c, ctx.tree)}${heading(c)}
-${flag}${figs.map(picture).join("\n")}${frameHtml}
-${g ? quote(g, pictures) : ""}
-${asked.length ? `<h3 data-frame>You'll be asked</h3>\n${asked.map((u) => problem(u, pictures)).join("\n")}` : ""}
-<h3 data-frame>Your questions</h3>
-${questionSlot(c.id, "Ask them in the Survey dialogue, or write them on the pad.")}
-</section>`;
+    return section(c.id, `${c.id} ${c.label}`,
+      "\n", crumbs(c, ctx.tree), heading(c),
+      "\n", flag, joined(figs.map(picture), "\n"), keyFrame,
+      "\n", g ? quote(g, pictures) : "",
+      "\n", asked.length ? [h3("You'll be asked"), "\n", joined(asked.map((u) => problem(u, pictures)), "\n")] : "",
+      "\n", h3("Your questions"),
+      "\n", questionSlotNode(c.id, "Ask them in the Survey dialogue, or write them on the pad."),
+      "\n");
   });
+  const all = glance ? [glance, ...trees] : trees;
   const title = `${ctx.course} · ${weekTitle(ctx)} Overview`;
-  return `${head(title, ctx.doc ?? "", 0.5)}${glance}${sections.join("\n")}\n</body>\n</html>\n`;
+  return { html: `${head(title, ctx.doc ?? "", 0.5)}${glance ? toHtml(glance) : ""}${trees.map((t) => toHtml(t)).join("\n")}\n</body>\n</html>\n`, sections: sectionsOf(all) };
+}
+
+/** The Overview's HTML (overviewPage, without the trees). */
+export function renderOverview(ctx: PageContext) {
+  return overviewPage(ctx).html;
 }
 
 const CSS = `

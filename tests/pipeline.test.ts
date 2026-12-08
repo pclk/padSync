@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { renderReference, type PageUnit } from "../bridge/pages";
+import { referencePage, renderReference, type PageUnit } from "../bridge/pages";
 import { db } from "@/lib/db";
 import { htmlLecternLinks } from "@/lib/lectern";
 import { applyPage, applyResult, applySummary, approveConcepts, approveLink, dismissLink, suggestedLinks, type PipelineResult } from "@/lib/pipeline";
@@ -110,6 +110,47 @@ describe("applyPage", () => {
     await removeSource(src);
     expect((await liveSections(nb.id)).map((s) => s.data.html?.concept)).toEqual(["C5.2"]);
     expect((await orphans(course)).map((o) => o.section.id)).toEqual([s1.id]);
+  });
+});
+
+describe("the pages' semantic tree (plan 4.7)", () => {
+  const withTree = (concepts: string[], units: PageUnit[]): PipelineResult["pages"][number] => {
+    const byConcept = new Map<string, PageUnit[]>();
+    for (const u of units) byConcept.set(u.concepts[0], [...(byConcept.get(u.concepts[0]) ?? []), u]);
+    const r = referencePage({ course: "CS1231S", week: 5, concepts: concepts.map((id) => tree.get(id)!), tree, units: byConcept, doc: "cs1231s/w05/reference", review: false });
+    return { doc: "cs1231s/w05/reference", week: 5, kind: "reference", title: "CS1231S · Week 5 Reference", html: r.html, solutions: r.solutions,
+      semantic: Object.fromEntries(r.sections.map((x) => [x.concept, x.semantic])) };
+  };
+
+  it("keeps each section's semantics with its page", async () => {
+    await applyPage(course, withTree(["C5.1"], [unit("C5.1", "R is reflexive.")]));
+    const [nb] = await courseNotebooks(course);
+    const [s1] = await liveSections(nb.id);
+    expect(s1.data.html?.semantic).toMatchObject({ version: 1, concept: "C5.1" });
+    expect(s1.data.html?.semantic?.text).toContain("> R is reflexive.\n> — notes.pdf, p. 2");
+  });
+
+  it("gives an older section its semantics without a preview: nothing printed moves", async () => {
+    const { planCourseRefresh } = await import("@/lib/course-refresh");
+    const units = [unit("C5.1", "R is reflexive.")];
+    await applyResult(course, "j1", result({ pages: [{ ...withTree(["C5.1"], units), semantic: undefined }] }));
+    const plan = await planCourseRefresh(course, "j2", result({ pages: [withTree(["C5.1"], units)] }));
+    expect(plan.pages[0].sections.map((x) => x.action)).toEqual(["unchanged"]);
+    expect(plan.touchesExisting).toBe(false);
+    await applyResult(course, "j2", result({ pages: [withTree(["C5.1"], units)] }));
+    const [nb] = await courseNotebooks(course);
+    expect((await liveSections(nb.id))[0].data.html?.semantic?.concept).toBe("C5.1");
+  });
+
+  it("drops what a removed source fed from the semantics too", async () => {
+    await saveScan(course, { version: 1, course: "CS1231S", folder: "/x", found: true, files: [{ path: "notes.pdf", size: 1, mtime: 1, sha256: "a", class: "readable" }], skipped: [], scannedAt: 1 });
+    const [src] = await courseSources(course);
+    await applyPage(course, withTree(["C5.1"], [unit("C5.1", "From the notes.", src.id), unit("C5.1", "From the book, which is longer.", "src-epp")]));
+    const [nb] = await courseNotebooks(course);
+    await removeSource(src);
+    const text = (await liveSections(nb.id))[0].data.html?.semantic?.text ?? "";
+    expect(text).toContain("From the book");
+    expect(text).not.toContain("From the notes");
   });
 });
 

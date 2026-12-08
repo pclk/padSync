@@ -146,6 +146,11 @@ export interface HtmlSide {
   concept?: string;
   /** The page's share of the section's width, 0.3–0.8 (default 0.5); the pad takes the rest. */
   width?: number;
+  /**
+   * What the section's pieces are (plan 4.7): the pipeline's semantic tree, from which `body` was
+   * made. The AI reads its text; a page imported from a file has none.
+   */
+  semantic?: import("../../bridge/page-tree").PageSemantic;
 }
 
 /** Stable lecture references supplied by the parent provenance integration. */

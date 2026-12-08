@@ -29,7 +29,8 @@ import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, rm, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clock, renderOverview, renderReference, type PageUnit, type WeekExtras } from "./pages.ts";
+import { clock, overviewPage, referencePage, type PageSection, type PageUnit, type WeekExtras } from "./pages.ts";
+import type { PageSemantic } from "./page-tree.ts";
 import { COURSE_RE, type SourceClass } from "./sources.ts";
 import { conceptPractice, type PracticeItem } from "./practice.ts";
 import type { RunPhase } from "./steps.ts";
@@ -137,7 +138,11 @@ export interface PageOut {
   html: string;
   /** Per concept: the problems' solutions, for the section's hidden solution (the AI grades with it). */
   solutions: Record<string, string>;
+  /** Per concept: the section's semantic tree (bridge/page-tree.ts, plan 4.7), what the HTML was made from. */
+  semantic?: Record<string, PageSemantic>;
 }
+
+const semantics = (sections: PageSection[]) => Object.fromEntries(sections.filter((s) => s.concept).map((s) => [s.concept, s.semantic]));
 
 export interface PipelineResult {
   version: 1;
@@ -1446,7 +1451,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
       for (const kind of ["reference", "overview"] as const) {
         const ctx = { course: req.course, week, weekInfo: req.weeks.find((w) => w.n === week), concepts: [], tree: byId, units: byConcept, doc: docId(req.course, week, kind) };
-        result.pages.push({ doc: ctx.doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: kind === "reference" ? renderReference(ctx).html : renderOverview(ctx), solutions: {} });
+        const page = kind === "reference" ? referencePage(ctx) : overviewPage(ctx);
+        result.pages.push({ doc: ctx.doc, week, kind, title: pageTitle(req.course, week, kind, req.weeks), html: page.html, solutions: {}, semantic: semantics(page.sections) });
       }
       continue;
     }
@@ -1541,10 +1547,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const ctx = { course: req.course, week, writing, extras, report: weekReport, ...(forYou?.size ? { forYou } : {}), byId: unitById, weekInfo: req.weeks.find((w) => w.n === week), concepts, tree: byId, units: byConcept, ...(priority ? { priority } : {}) };
     // Pictures make pages big: a week that doesn't fit drops the Reference's pictures, then the Overview's.
     const render = (refPictures: boolean, overviewPictures: boolean): PageOut[] => {
-      const ref = renderReference({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures });
+      const ref = referencePage({ ...ctx, doc: docId(req.course, week, "reference"), pictures: refPictures });
+      const overview = overviewPage({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures });
       return [
-        { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions },
-        { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: renderOverview({ ...ctx, doc: docId(req.course, week, "overview"), pictures: overviewPictures }), solutions: {} },
+        { doc: docId(req.course, week, "reference"), week, kind: "reference", title: pageTitle(req.course, week, "reference", req.weeks), html: ref.html, solutions: ref.solutions, semantic: semantics(ref.sections) },
+        { doc: docId(req.course, week, "overview"), week, kind: "overview", title: pageTitle(req.course, week, "overview", req.weeks), html: overview.html, solutions: {}, semantic: semantics(overview.sections) },
       ];
     };
     let pages = render(true, true);

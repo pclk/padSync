@@ -468,7 +468,24 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         placeSheetLinks(art)
         guard let art else { return }
         var elements: [Any] = []
-        for action in art.geometry.actions where ["reveal", "link", "fold", "source", "clip"].contains(action.kind) {
+        // A pipeline page reads piece by piece from its semantic tree (plan 4.7): its words, whose
+        // they are, and its folds and sources as part of them. Its other controls follow.
+        var covered: [ArtifactGeometry.Action] = []
+        if let semantic = section.data["html"]?["semantic"], semantic["version"]?.int == 1 {
+            for piece in PageReading.pieces(semantic: semantic, geometry: art.geometry) {
+                let e = PageActionElement(accessibilityContainer: self)
+                if let r = piece.rect { e.accessibilityFrameInContainerSpace = r.insetBy(dx: -4, dy: -4) }
+                e.accessibilityLabel = piece.label
+                e.accessibilityTraits = piece.header ? .header : piece.action == nil ? .staticText : [.staticText, .button]
+                if let action = piece.action {
+                    covered.append(action)
+                    e.activate = { [weak self] in self?.perform(action) ?? false }
+                }
+                elements.append(e)
+            }
+            covered += art.geometry.actions.filter { $0.kind == "source" }
+        }
+        for action in art.geometry.actions where ["reveal", "link", "fold", "source", "clip"].contains(action.kind) && !covered.contains(action) {
             let e = PageActionElement(accessibilityContainer: self)
             e.accessibilityFrameInContainerSpace = action.rect.insetBy(dx: -6, dy: -6)
             e.accessibilityLabel = action.spokenLabel

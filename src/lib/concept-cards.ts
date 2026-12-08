@@ -107,7 +107,7 @@ async function apply(job: Job, payload: string) {
   const items: unknown = JSON.parse(payload)?.cards;
   if (!Array.isArray(items)) throw Error("The model returned no card list.");
   const sections = await liveSections(job.notebook);
-  const reference = (await Promise.all(sections.map((s) => sectionSource(s,true)))).join("\n").replace(/\s+/g," ");
+  const reference = (await Promise.all(sections.map((s) => sectionSource(s,true,true)))).join("\n").replace(/\s+/g," ");
   const rows: CardEntity[] = [];
   for (const [i,item] of items.entries()) {
     if (!item || typeof item !== "object") continue;

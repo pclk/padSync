@@ -220,6 +220,9 @@ export function clearHtmlCache() {
 }
 
 /** Plain text of a section's page, for the AI (maths keeps its LaTeX). */
+/** A page side's text for the AI: its semantic tree's (plan 4.7) when the pipeline made it, else the HTML's. */
+export const sideText = (side: { body: string; semantic?: { text: string } }) => side.semantic?.text ?? htmlText(side.body);
+
 export function htmlText(body: string): string {
   const tpl = document.createElement("template");
   tpl.innerHTML = sanitizeHtml(body);

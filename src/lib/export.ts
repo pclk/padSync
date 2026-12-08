@@ -4,7 +4,7 @@ import { strokeBox, unionBox } from "@/ink/geometry";
 import { paintStrokes } from "@/ink/render";
 import { studyBlockMarkdown } from "./blocks";
 import { db } from "./db";
-import { htmlText } from "./html-page";
+import { htmlText, sideText } from "./html-page";
 import { liveChildren } from "./store";
 import { shownStrokes } from "./layers";
 import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxEntity } from "./types";
@@ -89,13 +89,14 @@ export async function copySectionImage(section: SectionEntity, sectionEl: HTMLEl
   await navigator.clipboard.write([new ClipboardItem({ "image/png": sectionPng(section, sectionEl) })]);
 }
 
-export async function sectionSource(section: SectionEntity, includeSolution = false): Promise<string> {
+/** A section's text for the AI (`plain`: the page's words only, for checking quotes against it). */
+export async function sectionSource(section: SectionEntity, includeSolution = false, plain = false): Promise<string> {
   const d = section.data;
   const lines: string[] = [];
   const head = [d.title, d.marks != null ? `[${d.marks} marks]` : null].filter(Boolean).join(" ");
   if (d.pdf) lines.push(`PDF: ${d.pdf.name}, page ${d.pdf.page}`, d.pdf.text);
   if (head) lines.push(`## ${head}`);
-  if (d.html) lines.push(htmlText(d.html.body));
+  if (d.html) lines.push(plain ? htmlText(d.html.body) : sideText(d.html));
   for (const b of d.blocks) {
     if (b.type === "markdown") lines.push(b.text);
     else if (b.type === "code") lines.push("```" + (b.language ?? "") + "\n" + b.code + "\n```");

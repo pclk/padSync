@@ -1,6 +1,6 @@
 import type { BundleFile } from "./context";
 import { db } from "./db";
-import { htmlText } from "./html-page";
+import { sideText } from "./html-page";
 import { courseNotebooks } from "./sources";
 import { courseStudy } from "./study";
 import type { FolderEntity, SectionEntity } from "./types";
@@ -22,7 +22,7 @@ export async function retrieveCourseEvidence(courseId: string, query: string, co
   for (const nb of await courseNotebooks(courseId)) {
     for (const s of (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[]) {
       if (s.deleted || s.data.orphaned) continue;
-      const text = (s.data.html ? htmlText(s.data.html.body) : [s.data.pdf?.text ?? "", ...s.data.blocks.map((b) => ("text" in b ? b.text : ""))].join("\n")).trim();
+      const text = (s.data.html ? sideText(s.data.html) : [s.data.pdf?.text ?? "", ...s.data.blocks.map((b) => ("text" in b ? b.text : ""))].join("\n")).trim();
       if (!text) continue;
       const words = terms(text);
       const hits = words.filter((w) => want.has(w)).length;

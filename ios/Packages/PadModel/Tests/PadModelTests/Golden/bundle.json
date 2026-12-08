@@ -338,6 +338,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -355,12 +379,12 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 5 of 5 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n\n## 3. Équations élégantes — ÜBER long title that goes on and on and on\n\nPDF: lec.pdf · page 3\n\nPDF page text\n\n<!-- id: s3 -->\n\n## 4. Relations\n\n_The page on the left (concept C5.1); my writing is on the pad to its right._\n\nEquivalence relations\n\nA relation $R \\subseteq A \\times A$ is an equivalence relation when it is reflexive, symmetric and transitive.\n\n$$\\forall x \\in A,\\; xRx$$\n\nCited: Lecture 5 slides, p. 12.\n\nPartitions\n\nEach equivalence class is a block of the partition \\(A/R\\).\n\nTwo blocks of a partition.\n\nCited: Lecture 5 at 14:05.\n\n<!-- id: s4 -->\n\n![Render of section 4: the printed content plus my handwriting](renders/04-relations.png)\n\n## 5. Untitled\n\n<!-- id: s5 -->\n\nuntitled section\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 6 of 6 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n\n## 3. Équations élégantes — ÜBER long title that goes on and on and on\n\nPDF: lec.pdf · page 3\n\nPDF page text\n\n<!-- id: s3 -->\n\n## 4. Relations\n\n_The page on the left (concept C5.1); my writing is on the pad to its right._\n\nEquivalence relations\n\nA relation $R \\subseteq A \\times A$ is an equivalence relation when it is reflexive, symmetric and transitive.\n\n$$\\forall x \\in A,\\; xRx$$\n\nCited: Lecture 5 slides, p. 12.\n\nPartitions\n\nEach equivalence class is a block of the partition \\(A/R\\).\n\nTwo blocks of a partition.\n\nCited: Lecture 5 at 14:05.\n\n<!-- id: s4 -->\n\n![Render of section 4: the printed content plus my handwriting](renders/04-relations.png)\n\n## 5. Untitled\n\n<!-- id: s5 -->\n\nuntitled section\n\n## 6. Partitions\n\n_The page on the left (concept C5.2); my writing is on the pad to its right._\n\n## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint.\n\n<!-- id: s6 -->\n"
           },
           {
             "path": "notebook.json",
             "mime": "application/json",
-            "text": "{\n  \"schemaVersion\": 2,\n  \"title\": \"Discrete Maths\",\n  \"sections\": [\n    {\n      \"id\": \"s1\",\n      \"title\": \"Intro\",\n      \"blocks\": [\n        {\n          \"type\": \"markdown\",\n          \"text\": \"Some *text* with $x^2$.\"\n        },\n        {\n          \"type\": \"code\",\n          \"language\": \"python\",\n          \"code\": \"print(1)\"\n        },\n        {\n          \"type\": \"code\",\n          \"code\": \"no lang\"\n        },\n        {\n          \"type\": \"divider\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"assets/s1-7v184nnbnc.png\",\n          \"alt\": \"a dot\",\n          \"caption\": \"Figure 1\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"assets/s1-7v184nnbnc.png\",\n          \"alt\": \"same dot again\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"assets/s1-1jd87olns5m.jpg\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"https://example.com/x.png\",\n          \"alt\": \"remote\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"data:image/svg+xml;utf8,<svg/>\",\n          \"alt\": \"svg\"\n        }\n      ],\n      \"solution\": \"The answer is 42.\",\n      \"marks\": 5,\n      \"timeLimitMinutes\": 20,\n      \"tags\": [\n        \"week 1\",\n        \"sets\"\n      ],\n      \"template\": \"plain\",\n      \"kind\": \"question\",\n      \"objectives\": [\n        \"define\"\n      ]\n    },\n    {\n      \"id\": \"s2\",\n      \"title\": \"Study blocks\",\n      \"blocks\": [\n        {\n          \"type\": \"callout\",\n          \"style\": \"key-idea\",\n          \"title\": \"Remember\",\n          \"text\": \"Line 1\\nLine 2\"\n        },\n        {\n          \"type\": \"callout\",\n          \"style\": \"warning\",\n          \"text\": \"Careful\"\n        },\n        {\n          \"type\": \"steps\",\n          \"title\": \"Method\",\n          \"problem\": \"Solve x+1=2\",\n          \"steps\": [\n            {\n              \"text\": \"Subtract 1\",\n              \"why\": \"isolate x\"\n            },\n            {\n              \"text\": \"Done\"\n            }\n          ],\n          \"result\": \"x = 1\",\n          \"blankWhy\": true\n        },\n        {\n          \"type\": \"steps\",\n          \"steps\": [\n            {\n              \"text\": \"Only\",\n              \"why\": \"because\"\n            }\n          ]\n        },\n        {\n          \"type\": \"glossary\",\n          \"title\": \"Terms\",\n          \"terms\": [\n            {\n              \"term\": \"Set\",\n              \"definition\": \"A collection\",\n              \"example\": \"{1,2}\"\n            },\n            {\n              \"term\": \"Map\",\n              \"definition\": \"A rule\"\n            }\n          ],\n          \"hideDefinitions\": true\n        },\n        {\n          \"type\": \"conceptMap\",\n          \"nodes\": [\n            {\n              \"id\": \"a\",\n              \"label\": \"Sets\",\n              \"note\": \"base\"\n            },\n            {\n              \"id\": \"b\",\n              \"label\": \"Maps\"\n            }\n          ],\n          \"links\": [\n            {\n              \"from\": \"a\",\n              \"to\": \"b\",\n              \"label\": \"between\"\n            },\n            {\n              \"from\": \"b\",\n              \"to\": \"zz\"\n            }\n          ]\n        },\n        {\n          \"type\": \"cloze\",\n          \"text\": \"A {{ bijection }} is {{one-to-one}} and onto.\",\n          \"hint\": \"think inverses\"\n        },\n        {\n          \"type\": \"recall\",\n          \"title\": \"Quiz\",\n          \"items\": [\n            {\n              \"q\": \"What is a set?\",\n              \"a\": \"A collection\",\n              \"space\": 120\n            },\n            {\n              \"q\": \"Empty?\"\n            }\n          ]\n        },\n        {\n          \"type\": \"rewrite\",\n          \"text\": \"Line a\\nLine b\"\n        },\n        {\n          \"type\": \"rewrite\",\n          \"prompt\": \"Say it simply\",\n          \"text\": \"x\"\n        },\n        {\n          \"type\": \"prompt\",\n          \"text\": \"Write it out\"\n        },\n        {\n          \"type\": \"checkpoint\",\n          \"items\": [\n            \"I can define a set\",\n            \"I can draw a map\"\n          ]\n        },\n        {\n          \"type\": \"space\",\n          \"height\": 200\n        }\n      ],\n      \"template\": \"plain\"\n    },\n    {\n      \"id\": \"s3\",\n      \"title\": \"Équations élégantes — ÜBER long title that goes on and on and on\",\n      \"blocks\": [],\n      \"template\": \"plain\"\n    },\n    {\n      \"id\": \"s4\",\n      \"title\": \"Relations\",\n      \"blocks\": [],\n      \"template\": \"plain\"\n    },\n    {\n      \"id\": \"s5\",\n      \"blocks\": [\n        {\n          \"type\": \"markdown\",\n          \"text\": \"untitled section\"\n        }\n      ],\n      \"template\": \"plain\",\n      \"margin\": {\n        \"side\": \"left\",\n        \"width\": 0.3\n      }\n    }\n  ]\n}\n"
+            "text": "{\n  \"schemaVersion\": 2,\n  \"title\": \"Discrete Maths\",\n  \"sections\": [\n    {\n      \"id\": \"s1\",\n      \"title\": \"Intro\",\n      \"blocks\": [\n        {\n          \"type\": \"markdown\",\n          \"text\": \"Some *text* with $x^2$.\"\n        },\n        {\n          \"type\": \"code\",\n          \"language\": \"python\",\n          \"code\": \"print(1)\"\n        },\n        {\n          \"type\": \"code\",\n          \"code\": \"no lang\"\n        },\n        {\n          \"type\": \"divider\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"assets/s1-7v184nnbnc.png\",\n          \"alt\": \"a dot\",\n          \"caption\": \"Figure 1\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"assets/s1-7v184nnbnc.png\",\n          \"alt\": \"same dot again\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"assets/s1-1jd87olns5m.jpg\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"https://example.com/x.png\",\n          \"alt\": \"remote\"\n        },\n        {\n          \"type\": \"image\",\n          \"src\": \"data:image/svg+xml;utf8,<svg/>\",\n          \"alt\": \"svg\"\n        }\n      ],\n      \"solution\": \"The answer is 42.\",\n      \"marks\": 5,\n      \"timeLimitMinutes\": 20,\n      \"tags\": [\n        \"week 1\",\n        \"sets\"\n      ],\n      \"template\": \"plain\",\n      \"kind\": \"question\",\n      \"objectives\": [\n        \"define\"\n      ]\n    },\n    {\n      \"id\": \"s2\",\n      \"title\": \"Study blocks\",\n      \"blocks\": [\n        {\n          \"type\": \"callout\",\n          \"style\": \"key-idea\",\n          \"title\": \"Remember\",\n          \"text\": \"Line 1\\nLine 2\"\n        },\n        {\n          \"type\": \"callout\",\n          \"style\": \"warning\",\n          \"text\": \"Careful\"\n        },\n        {\n          \"type\": \"steps\",\n          \"title\": \"Method\",\n          \"problem\": \"Solve x+1=2\",\n          \"steps\": [\n            {\n              \"text\": \"Subtract 1\",\n              \"why\": \"isolate x\"\n            },\n            {\n              \"text\": \"Done\"\n            }\n          ],\n          \"result\": \"x = 1\",\n          \"blankWhy\": true\n        },\n        {\n          \"type\": \"steps\",\n          \"steps\": [\n            {\n              \"text\": \"Only\",\n              \"why\": \"because\"\n            }\n          ]\n        },\n        {\n          \"type\": \"glossary\",\n          \"title\": \"Terms\",\n          \"terms\": [\n            {\n              \"term\": \"Set\",\n              \"definition\": \"A collection\",\n              \"example\": \"{1,2}\"\n            },\n            {\n              \"term\": \"Map\",\n              \"definition\": \"A rule\"\n            }\n          ],\n          \"hideDefinitions\": true\n        },\n        {\n          \"type\": \"conceptMap\",\n          \"nodes\": [\n            {\n              \"id\": \"a\",\n              \"label\": \"Sets\",\n              \"note\": \"base\"\n            },\n            {\n              \"id\": \"b\",\n              \"label\": \"Maps\"\n            }\n          ],\n          \"links\": [\n            {\n              \"from\": \"a\",\n              \"to\": \"b\",\n              \"label\": \"between\"\n            },\n            {\n              \"from\": \"b\",\n              \"to\": \"zz\"\n            }\n          ]\n        },\n        {\n          \"type\": \"cloze\",\n          \"text\": \"A {{ bijection }} is {{one-to-one}} and onto.\",\n          \"hint\": \"think inverses\"\n        },\n        {\n          \"type\": \"recall\",\n          \"title\": \"Quiz\",\n          \"items\": [\n            {\n              \"q\": \"What is a set?\",\n              \"a\": \"A collection\",\n              \"space\": 120\n            },\n            {\n              \"q\": \"Empty?\"\n            }\n          ]\n        },\n        {\n          \"type\": \"rewrite\",\n          \"text\": \"Line a\\nLine b\"\n        },\n        {\n          \"type\": \"rewrite\",\n          \"prompt\": \"Say it simply\",\n          \"text\": \"x\"\n        },\n        {\n          \"type\": \"prompt\",\n          \"text\": \"Write it out\"\n        },\n        {\n          \"type\": \"checkpoint\",\n          \"items\": [\n            \"I can define a set\",\n            \"I can draw a map\"\n          ]\n        },\n        {\n          \"type\": \"space\",\n          \"height\": 200\n        }\n      ],\n      \"template\": \"plain\"\n    },\n    {\n      \"id\": \"s3\",\n      \"title\": \"Équations élégantes — ÜBER long title that goes on and on and on\",\n      \"blocks\": [],\n      \"template\": \"plain\"\n    },\n    {\n      \"id\": \"s4\",\n      \"title\": \"Relations\",\n      \"blocks\": [],\n      \"template\": \"plain\"\n    },\n    {\n      \"id\": \"s5\",\n      \"blocks\": [\n        {\n          \"type\": \"markdown\",\n          \"text\": \"untitled section\"\n        }\n      ],\n      \"template\": \"plain\",\n      \"margin\": {\n        \"side\": \"left\",\n        \"width\": 0.3\n      }\n    },\n    {\n      \"id\": \"s6\",\n      \"title\": \"Partitions\",\n      \"blocks\": [],\n      \"template\": \"plain\"\n    }\n  ]\n}\n"
           },
           {
             "path": "assets/s1-7v184nnbnc.png",
@@ -398,14 +422,16 @@
           "s2",
           "s3",
           "s4",
-          "s5"
+          "s5",
+          "s6"
         ],
         "skipped": [
           "render of section 3 (could not render)",
-          "render of section 5 (not on screen)"
+          "render of section 5 (not on screen)",
+          "render of section 6 (not on screen)"
         ],
-        "bytes": 8748,
-        "tokens": 9075
+        "bytes": 9120,
+        "tokens": 9159
       }
     },
     {
@@ -694,6 +720,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -711,7 +761,7 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n"
           },
           {
             "path": "notebook.json",
@@ -1028,6 +1078,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -1072,7 +1146,7 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 2 of 5 sections._\n\n_On my screen right now: section 1 (11% to 78% of the way down), section 2 (y 0–300), 65% of the page width (zoomed in). The renders show only that part; the text below covers each whole section._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 2 of 6 sections._\n\n_On my screen right now: section 1 (11% to 78% of the way down), section 2 (y 0–300), 65% of the page width (zoomed in). The renders show only that part; the text below covers each whole section._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n"
           },
           {
             "path": "notebook.json",
@@ -1400,6 +1474,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -1432,7 +1530,7 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n_On my screen right now: section 2 (y 0–10). The renders show only that part; the text below covers each whole section._\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n_On my screen right now: section 2 (y 0–10). The renders show only that part; the text below covers each whole section._\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n"
           },
           {
             "path": "notebook.json",
@@ -1744,6 +1842,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -1761,7 +1883,7 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n## 4. Relations\n\n_The page on the left (concept C5.1); my writing is on the pad to its right._\n\nEquivalence relations\n\nA relation $R \\subseteq A \\times A$ is an equivalence relation when it is reflexive, symmetric and transitive.\n\n$$\\forall x \\in A,\\; xRx$$\n\nCited: Lecture 5 slides, p. 12.\n\nPartitions\n\nEach equivalence class is a block of the partition \\(A/R\\).\n\nTwo blocks of a partition.\n\nCited: Lecture 5 at 14:05.\n\n<!-- id: s4 -->\n\n![Render of section 4: the printed content plus my handwriting](renders/04-relations.png)\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 4. Relations\n\n_The page on the left (concept C5.1); my writing is on the pad to its right._\n\nEquivalence relations\n\nA relation $R \\subseteq A \\times A$ is an equivalence relation when it is reflexive, symmetric and transitive.\n\n$$\\forall x \\in A,\\; xRx$$\n\nCited: Lecture 5 slides, p. 12.\n\nPartitions\n\nEach equivalence class is a block of the partition \\(A/R\\).\n\nTwo blocks of a partition.\n\nCited: Lecture 5 at 14:05.\n\n<!-- id: s4 -->\n\n![Render of section 4: the printed content plus my handwriting](renders/04-relations.png)\n"
           },
           {
             "path": "notebook.json",
@@ -1780,6 +1902,351 @@
         "skipped": [],
         "bytes": 1714,
         "tokens": 2007
+      }
+    },
+    {
+      "name": "bundle-section-semantic",
+      "input": {
+        "op": "bundle",
+        "input": {
+          "title": "Discrete Maths",
+          "sections": [
+            {
+              "id": "s1",
+              "data": {
+                "order": 0,
+                "blocks": [
+                  {
+                    "type": "markdown",
+                    "text": "Some *text* with $x^2$."
+                  },
+                  {
+                    "type": "code",
+                    "language": "python",
+                    "code": "print(1)"
+                  },
+                  {
+                    "type": "code",
+                    "code": "no lang"
+                  },
+                  {
+                    "type": "divider"
+                  },
+                  {
+                    "type": "image",
+                    "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                    "alt": "a dot",
+                    "caption": "Figure 1"
+                  },
+                  {
+                    "type": "image",
+                    "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                    "alt": "same dot again"
+                  },
+                  {
+                    "type": "image",
+                    "src": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ=="
+                  },
+                  {
+                    "type": "image",
+                    "src": "https://example.com/x.png",
+                    "alt": "remote"
+                  },
+                  {
+                    "type": "image",
+                    "src": "data:image/svg+xml;utf8,<svg/>",
+                    "alt": "svg"
+                  }
+                ],
+                "template": "plain",
+                "createdAt": 0,
+                "title": "Intro",
+                "tags": [
+                  "week 1",
+                  "sets"
+                ],
+                "marks": 5,
+                "timeLimitMinutes": 20,
+                "solution": "The answer is 42.",
+                "kind": "question",
+                "objectives": [
+                  "define"
+                ]
+              },
+              "notes": [
+                "first note",
+                "  ",
+                "second"
+              ],
+              "lastActivity": 0,
+              "render": {
+                "base64": "iVBORrender1",
+                "width": 1376,
+                "height": 900
+              }
+            },
+            {
+              "id": "s2",
+              "data": {
+                "order": 0,
+                "blocks": [
+                  {
+                    "type": "callout",
+                    "style": "key-idea",
+                    "title": "Remember",
+                    "text": "Line 1\nLine 2"
+                  },
+                  {
+                    "type": "callout",
+                    "style": "warning",
+                    "text": "Careful"
+                  },
+                  {
+                    "type": "steps",
+                    "title": "Method",
+                    "problem": "Solve x+1=2",
+                    "steps": [
+                      {
+                        "text": "Subtract 1",
+                        "why": "isolate x"
+                      },
+                      {
+                        "text": "Done"
+                      }
+                    ],
+                    "result": "x = 1",
+                    "blankWhy": true
+                  },
+                  {
+                    "type": "steps",
+                    "steps": [
+                      {
+                        "text": "Only",
+                        "why": "because"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "glossary",
+                    "title": "Terms",
+                    "terms": [
+                      {
+                        "term": "Set",
+                        "definition": "A collection",
+                        "example": "{1,2}"
+                      },
+                      {
+                        "term": "Map",
+                        "definition": "A rule"
+                      }
+                    ],
+                    "hideDefinitions": true
+                  },
+                  {
+                    "type": "conceptMap",
+                    "nodes": [
+                      {
+                        "id": "a",
+                        "label": "Sets",
+                        "note": "base"
+                      },
+                      {
+                        "id": "b",
+                        "label": "Maps"
+                      }
+                    ],
+                    "links": [
+                      {
+                        "from": "a",
+                        "to": "b",
+                        "label": "between"
+                      },
+                      {
+                        "from": "b",
+                        "to": "zz"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "cloze",
+                    "text": "A {{ bijection }} is {{one-to-one}} and onto.",
+                    "hint": "think inverses"
+                  },
+                  {
+                    "type": "recall",
+                    "title": "Quiz",
+                    "items": [
+                      {
+                        "q": "What is a set?",
+                        "a": "A collection",
+                        "space": 120
+                      },
+                      {
+                        "q": "Empty?"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "rewrite",
+                    "text": "Line a\nLine b"
+                  },
+                  {
+                    "type": "rewrite",
+                    "prompt": "Say it simply",
+                    "text": "x"
+                  },
+                  {
+                    "type": "prompt",
+                    "text": "Write it out"
+                  },
+                  {
+                    "type": "checkpoint",
+                    "items": [
+                      "I can define a set",
+                      "I can draw a map"
+                    ]
+                  },
+                  {
+                    "type": "space",
+                    "height": 200
+                  }
+                ],
+                "template": "plain",
+                "createdAt": 0,
+                "title": "Study blocks"
+              },
+              "notes": [],
+              "lastActivity": 0,
+              "renderParts": [
+                {
+                  "base64": "part1",
+                  "width": 1376,
+                  "height": 1800
+                },
+                {
+                  "base64": "part2",
+                  "width": 1376,
+                  "height": 400
+                }
+              ]
+            },
+            {
+              "id": "s3",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "title": "Équations élégantes — ÜBER long title that goes on and on and on",
+                "pdf": {
+                  "name": "lec.pdf",
+                  "page": 3,
+                  "text": "PDF page text"
+                }
+              },
+              "notes": [],
+              "lastActivity": 0,
+              "renderNote": "could not render"
+            },
+            {
+              "id": "s4",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.1"
+                },
+                "title": "Relations"
+              },
+              "notes": [],
+              "lastActivity": 0,
+              "render": {
+                "base64": "rel",
+                "width": 1376,
+                "height": 2000
+              }
+            },
+            {
+              "id": "s5",
+              "data": {
+                "order": 0,
+                "blocks": [
+                  {
+                    "type": "markdown",
+                    "text": "untitled section"
+                  }
+                ],
+                "template": "plain",
+                "createdAt": 0,
+                "margin": {
+                  "side": "left",
+                  "width": 0.3
+                }
+              },
+              "notes": [],
+              "lastActivity": 0,
+              "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
+            }
+          ]
+        },
+        "scope": "section",
+        "sectionId": "s6",
+        "span": null
+      },
+      "output": {
+        "files": [
+          {
+            "path": "README.md",
+            "mime": "text/markdown",
+            "text": "# padSync export\n\nFiles in this folder:\n- `notebook.md`: the chosen sections in order: printed content (Markdown + LaTeX), my typed notes, and reference solutions I have NOT seen.\n- `notebook.json`: the same sections in padSync's import format. Each section keeps its `id`.\n- `renders/`: one image per section showing the printed content plus my handwriting. Handwriting exists only in these images.\n- `assets/`: images embedded in the sections.\n\nReturning changes:\n- Do not edit these files in place. Write changed copies into `out/` under the same relative path.\n- To change notebook content, write `out/notebook.json` in the same format. Keep each section's `id`; leave `id` out for new sections; omit a field to leave it unchanged. Handwriting cannot be changed.\n- Anything else you produce (worked solutions, summaries, scripts) can also go in `out/`.\n"
+          },
+          {
+            "path": "notebook.md",
+            "mime": "text/markdown",
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 6. Partitions\n\n_The page on the left (concept C5.2); my writing is on the pad to its right._\n\n## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint.\n\n<!-- id: s6 -->\n"
+          },
+          {
+            "path": "notebook.json",
+            "mime": "application/json",
+            "text": "{\n  \"schemaVersion\": 2,\n  \"title\": \"Discrete Maths\",\n  \"sections\": [\n    {\n      \"id\": \"s6\",\n      \"title\": \"Partitions\",\n      \"blocks\": [],\n      \"template\": \"plain\"\n    }\n  ]\n}\n"
+          }
+        ],
+        "sectionIds": [
+          "s6"
+        ],
+        "skipped": [
+          "render of section 6 (not on screen)"
+        ],
+        "bytes": 1398,
+        "tokens": 332
       }
     },
     {
@@ -2068,6 +2535,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -2085,7 +2576,7 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n## 3. Équations élégantes — ÜBER long title that goes on and on and on\n\nPDF: lec.pdf · page 3\n\nPDF page text\n\n<!-- id: s3 -->\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 3. Équations élégantes — ÜBER long title that goes on and on and on\n\nPDF: lec.pdf · page 3\n\nPDF page text\n\n<!-- id: s3 -->\n"
           },
           {
             "path": "notebook.json",
@@ -2389,6 +2880,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ],
           "selection": {
@@ -2716,6 +3231,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ],
           "selection": {
@@ -3034,6 +3573,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ],
           "selection": {
@@ -3340,6 +3903,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -3368,7 +3955,7 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n"
           },
           {
             "path": "notebook.json",
@@ -3695,6 +4282,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },
@@ -3740,7 +4351,7 @@
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n"
           },
           {
             "path": "notebook.json",
@@ -4062,6 +4673,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ],
           "reading": {
@@ -4084,12 +4719,12 @@
           {
             "path": "reading.md",
             "mime": "text/markdown",
-            "text": "# Reading companion\n\nI'm reading *Discrete Maths* by Rosen in padSync, a passage at a time, writing notes by hand in the margin beside the text. My handwriting is only in the section renders and the selection image.\nI read to think more sharply and to talk about what I read: precise, vivid, natural modern English. Help me notice how the writing works, and how to say things well myself.\n\n## Where I am\n\nSection 3 of 5: PDF page 3. The text shared with you stops there.\n\n## Spoilers\n\nI have not read past this point. Do not reveal, hint at or foreshadow anything that happens later in the book (plot turns, deaths, twists, who someone turns out to be, how it ends), even though you may know the book well. If I ask about something that comes later, say it's coming and leave it there. Background on the author, the period and the language is fine.\n\n## How to help\n\n- Talk like a well-read friend, not a lecturer: direct, warm, concise. Short answers unless I ask for depth.\n- Quote the text exactly when you point to it.\n- When something is well written, say what makes it work (word choice, rhythm, contrast, setup and payoff), not just that it is good.\n- When I ask how to say something today, give natural spoken English a sharp, articulate person would use, not textbook paraphrase.\n- Read my margin notes and take them seriously: answer the question I wrote, push back where I've misread.\n- When it fits, end with one question that keeps the conversation going.\n"
+            "text": "# Reading companion\n\nI'm reading *Discrete Maths* by Rosen in padSync, a passage at a time, writing notes by hand in the margin beside the text. My handwriting is only in the section renders and the selection image.\nI read to think more sharply and to talk about what I read: precise, vivid, natural modern English. Help me notice how the writing works, and how to say things well myself.\n\n## Where I am\n\nSection 3 of 6: PDF page 3. The text shared with you stops there.\n\n## Spoilers\n\nI have not read past this point. Do not reveal, hint at or foreshadow anything that happens later in the book (plot turns, deaths, twists, who someone turns out to be, how it ends), even though you may know the book well. If I ask about something that comes later, say it's coming and leave it there. Background on the author, the period and the language is fine.\n\n## How to help\n\n- Talk like a well-read friend, not a lecturer: direct, warm, concise. Short answers unless I ask for depth.\n- Quote the text exactly when you point to it.\n- When something is well written, say what makes it work (word choice, rhythm, contrast, setup and payoff), not just that it is good.\n- When I ask how to say something today, give natural spoken English a sharp, articulate person would use, not textbook paraphrase.\n- Read my margin notes and take them seriously: answer the question I wrote, push back where I've misread.\n- When it fits, end with one question that keeps the conversation going.\n"
           },
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 3 of 5 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n\n## 3. Équations élégantes — ÜBER long title that goes on and on and on\n\nPDF: lec.pdf · page 3\n\nPDF page text\n\n<!-- id: s3 -->\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 3 of 6 sections._\n\n## 1. Intro [5 marks]\n\n<!-- id: s1 · tags: week 1, sets · time limit: 20 min -->\n\n![Render of section 1: the printed content plus my handwriting](renders/01-intro.png)\n\nSome *text* with $x^2$.\n\n```python\nprint(1)\n```\n\n```\nno lang\n```\n\n---\n\n![a dot](assets/s1-7v184nnbnc.png)\n\n_Figure 1_\n\n![same dot again](assets/s1-7v184nnbnc.png)\n\n![](assets/s1-1jd87olns5m.jpg)\n\n![remote](https://example.com/x.png)\n\n[image: svg (not included: size limit)]\n\n### My typed notes\n\nfirst note\n\nsecond\n\n### Reference solution (hidden from student)\n\nThe answer is 42.\n\n## 2. Study blocks\n\n<!-- id: s2 -->\n\n![Render of section 2, part 1 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part1.png)\n\n![Render of section 2, part 2 of 2 (top to bottom): the printed content plus my handwriting](renders/02-study-blocks-part2.png)\n\n> **Key idea: Remember**\n>\n> Line 1\n> Line 2\n\n> **Warning**\n>\n> Careful\n\n**Method**\nProblem: Solve x+1=2\n1. Subtract 1 _(why, hidden from student: isolate x)_\n2. Done _(why: ____)_\nResult: x = 1\n\n1. Only _(because)_\n\n**Terms**\n- **Set**: A collection (e.g. {1,2})\n- **Map**: A rule\n\n**Concept map**\n- Sets: base\n- Maps\n- Sets → between → Maps\n- Maps → zz\n\nA [blank, hidden from student: bijection] is [blank, hidden from student: one-to-one] and onto.\n_Hint: think inverses_\n\n**Quiz**\n1. What is a set?\n   _Answer (hidden from student): A collection_\n2. Empty?\n\n**Rewrite in your own words**\n\n> Line a\n> Line b\n\n**Say it simply**\n\n> x\n\n**✎ Write it out**\n\n**Checkpoint**\n- [ ] I can define a set\n- [ ] I can draw a map\n\n## 3. Équations élégantes — ÜBER long title that goes on and on and on\n\nPDF: lec.pdf · page 3\n\nPDF page text\n\n<!-- id: s3 -->\n"
           },
           {
             "path": "notebook.json",
@@ -4420,6 +5055,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ],
           "reading": {
@@ -4441,12 +5100,12 @@
           {
             "path": "reading.md",
             "mime": "text/markdown",
-            "text": "# Reading companion\n\nI'm reading *Discrete Maths* in padSync, a passage at a time, writing notes by hand in the margin beside the text. My handwriting is only in the section renders and the selection image.\nI read to think more sharply and to talk about what I read: precise, vivid, natural modern English. Help me notice how the writing works, and how to say things well myself.\n\n## Where I am\n\nSection 4 of 5: Relations. The text shared with you stops there.\n\n## Spoilers\n\nI have not read past this point. Do not reveal, hint at or foreshadow anything that happens later in the book (plot turns, deaths, twists, who someone turns out to be, how it ends), even though you may know the book well. If I ask about something that comes later, say it's coming and leave it there. Background on the author, the period and the language is fine.\n\n## How to help\n\n- Talk like a well-read friend, not a lecturer: direct, warm, concise. Short answers unless I ask for depth.\n- Quote the text exactly when you point to it.\n- When something is well written, say what makes it work (word choice, rhythm, contrast, setup and payoff), not just that it is good.\n- When I ask how to say something today, give natural spoken English a sharp, articulate person would use, not textbook paraphrase.\n- Read my margin notes and take them seriously: answer the question I wrote, push back where I've misread.\n- When it fits, end with one question that keeps the conversation going.\n"
+            "text": "# Reading companion\n\nI'm reading *Discrete Maths* in padSync, a passage at a time, writing notes by hand in the margin beside the text. My handwriting is only in the section renders and the selection image.\nI read to think more sharply and to talk about what I read: precise, vivid, natural modern English. Help me notice how the writing works, and how to say things well myself.\n\n## Where I am\n\nSection 4 of 6: Relations. The text shared with you stops there.\n\n## Spoilers\n\nI have not read past this point. Do not reveal, hint at or foreshadow anything that happens later in the book (plot turns, deaths, twists, who someone turns out to be, how it ends), even though you may know the book well. If I ask about something that comes later, say it's coming and leave it there. Background on the author, the period and the language is fine.\n\n## How to help\n\n- Talk like a well-read friend, not a lecturer: direct, warm, concise. Short answers unless I ask for depth.\n- Quote the text exactly when you point to it.\n- When something is well written, say what makes it work (word choice, rhythm, contrast, setup and payoff), not just that it is good.\n- When I ask how to say something today, give natural spoken English a sharp, articulate person would use, not textbook paraphrase.\n- Read my margin notes and take them seriously: answer the question I wrote, push back where I've misread.\n- When it fits, end with one question that keeps the conversation going.\n"
           },
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n## 4. Relations\n\n_The page on the left (concept C5.1); my writing is on the pad to its right._\n\nEquivalence relations\n\nA relation $R \\subseteq A \\times A$ is an equivalence relation when it is reflexive, symmetric and transitive.\n\n$$\\forall x \\in A,\\; xRx$$\n\nCited: Lecture 5 slides, p. 12.\n\nPartitions\n\nEach equivalence class is a block of the partition \\(A/R\\).\n\nTwo blocks of a partition.\n\nCited: Lecture 5 at 14:05.\n\n<!-- id: s4 -->\n\n![Render of section 4: the printed content plus my handwriting](renders/04-relations.png)\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 4. Relations\n\n_The page on the left (concept C5.1); my writing is on the pad to its right._\n\nEquivalence relations\n\nA relation $R \\subseteq A \\times A$ is an equivalence relation when it is reflexive, symmetric and transitive.\n\n$$\\forall x \\in A,\\; xRx$$\n\nCited: Lecture 5 slides, p. 12.\n\nPartitions\n\nEach equivalence class is a block of the partition \\(A/R\\).\n\nTwo blocks of a partition.\n\nCited: Lecture 5 at 14:05.\n\n<!-- id: s4 -->\n\n![Render of section 4: the printed content plus my handwriting](renders/04-relations.png)\n"
           },
           {
             "path": "notebook.json",
@@ -4753,6 +5412,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ],
           "reading": {
@@ -4773,12 +5456,12 @@
           {
             "path": "reading.md",
             "mime": "text/markdown",
-            "text": "# Reading companion\n\nI'm reading *Discrete Maths* in padSync, a passage at a time, writing notes by hand in the margin beside the text. My handwriting is only in the section renders and the selection image.\nI read to think more sharply and to talk about what I read: precise, vivid, natural modern English. Help me notice how the writing works, and how to say things well myself.\n\n## Where I am\n\nSection 5 of 5: section 5. The text shared with you stops there.\n\n## Spoilers\n\nI have not read past this point. Do not reveal, hint at or foreshadow anything that happens later in the book (plot turns, deaths, twists, who someone turns out to be, how it ends), even though you may know the book well. If I ask about something that comes later, say it's coming and leave it there. Background on the author, the period and the language is fine.\n\n## How to help\n\n- Talk like a well-read friend, not a lecturer: direct, warm, concise. Short answers unless I ask for depth.\n- Quote the text exactly when you point to it.\n- When something is well written, say what makes it work (word choice, rhythm, contrast, setup and payoff), not just that it is good.\n- When I ask how to say something today, give natural spoken English a sharp, articulate person would use, not textbook paraphrase.\n- Read my margin notes and take them seriously: answer the question I wrote, push back where I've misread.\n- When it fits, end with one question that keeps the conversation going.\n"
+            "text": "# Reading companion\n\nI'm reading *Discrete Maths* in padSync, a passage at a time, writing notes by hand in the margin beside the text. My handwriting is only in the section renders and the selection image.\nI read to think more sharply and to talk about what I read: precise, vivid, natural modern English. Help me notice how the writing works, and how to say things well myself.\n\n## Where I am\n\nSection 5 of 6: section 5. The text shared with you stops there.\n\n## Spoilers\n\nI have not read past this point. Do not reveal, hint at or foreshadow anything that happens later in the book (plot turns, deaths, twists, who someone turns out to be, how it ends), even though you may know the book well. If I ask about something that comes later, say it's coming and leave it there. Background on the author, the period and the language is fine.\n\n## How to help\n\n- Talk like a well-read friend, not a lecturer: direct, warm, concise. Short answers unless I ask for depth.\n- Quote the text exactly when you point to it.\n- When something is well written, say what makes it work (word choice, rhythm, contrast, setup and payoff), not just that it is good.\n- When I ask how to say something today, give natural spoken English a sharp, articulate person would use, not textbook paraphrase.\n- Read my margin notes and take them seriously: answer the question I wrote, push back where I've misread.\n- When it fits, end with one question that keeps the conversation going.\n"
           },
           {
             "path": "notebook.md",
             "mime": "text/markdown",
-            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 5 sections._\n\n## 5. Untitled\n\n<!-- id: s5 -->\n\nuntitled section\n"
+            "text": "# Discrete Maths\n\n_Exported from padSync: 1 of 6 sections._\n\n## 5. Untitled\n\n<!-- id: s5 -->\n\nuntitled section\n"
           },
           {
             "path": "notebook.json",
@@ -5082,6 +5765,30 @@
               "notes": [],
               "lastActivity": 0,
               "inked": false
+            },
+            {
+              "id": "s6",
+              "data": {
+                "order": 0,
+                "blocks": [],
+                "template": "plain",
+                "createdAt": 0,
+                "html": {
+                  "body": "<!doctype html>\n<html><head><title>Week 5 · Relations</title><style>.def{border-left:3px solid teal;padding-left:8px}</style></head>\n<body>\n<section data-concept=\"C5.1\" data-title=\"Equivalence relations\">\n  <h2>Equivalence relations</h2>\n  <p data-source=\"lec5-slides\">A relation <span data-math>R \\subseteq A \\times A</span> is an equivalence relation when it is reflexive, symmetric and transitive.</p>\n  <div data-math=\"display\">\\forall x \\in A,\\; xRx</div>\n  <p class=\"def\">Cited: Lecture 5 slides, p. 12.</p>\n</section>\n<section data-concept=\"C5.2\" data-title=\"Partitions\">\n  <h2>Partitions</h2>\n  <p data-source=\"lec5-clip\">Each equivalence class is a block of the partition \\(A/R\\).</p>\n  <figure><img src=\"data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 60 30%22%3E%3Ccircle cx=%2215%22 cy=%2215%22 r=%2210%22/%3E%3Ccircle cx=%2245%22 cy=%2215%22 r=%2210%22/%3E%3C/svg%3E\" alt=\"Two blocks of a partition\"/><figcaption>Two blocks of a partition.</figcaption></figure>\n  <p>Cited: Lecture 5 at 14:05.</p>\n</section>\n</body></html>\n",
+                  "css": "",
+                  "concept": "C5.2",
+                  "semantic": {
+                    "version": 1,
+                    "concept": "C5.2",
+                    "title": "C5.2 Partitions",
+                    "nodes": [],
+                    "text": "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint."
+                  }
+                },
+                "title": "Partitions"
+              },
+              "notes": [],
+              "lastActivity": 0
             }
           ]
         },

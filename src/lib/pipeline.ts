@@ -33,7 +33,7 @@ export interface PipelineResult {
   processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
-  pages: { doc: string; week: number; kind: "overview" | "reference"; title: string; html: string; solutions: Record<string, string> }[];
+  pages: { doc: string; week: number; kind: "overview" | "reference"; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
   deferredWeeks: number[];
   /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
   staleWeeks?: number[];
@@ -260,7 +260,7 @@ export const withoutPersonal = (body: string | undefined) => (body ?? "").replac
 /** Two versions of a section's data differ only in the For-you block: nothing printed above it moves. */
 export function onlyPersonal(a: SectionData, b: SectionData) {
   if (!a.html || !b.html || a.html.body === b.html.body) return false;
-  const strip = (d: SectionData) => JSON.stringify({ ...d, order: 0, html: { ...d.html, body: withoutPersonal(d.html!.body) } });
+  const strip = (d: SectionData) => JSON.stringify({ ...d, order: 0, html: { ...d.html, body: withoutPersonal(d.html!.body), semantic: undefined } });
   return strip(a) === strip(b);
 }
 
@@ -282,6 +282,8 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     .filter((s) => s.html?.concept)
     .map((s) => ({
       ...s,
+      // What the HTML was made from (plan 4.7), so the AI and the app read the pieces, not the markup.
+      ...(page.semantic?.[s.html!.concept!] ? { html: { ...s.html!, semantic: page.semantic[s.html!.concept!] } } : {}),
       sources: quotedSources(s.html!.body).map((id) => ({ attachmentId: id })),
       ...(page.solutions[s.html!.concept!] ? { solution: page.solutions[s.html!.concept!] } : {}),
     }));
@@ -332,7 +334,10 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
     void _was;
     // The pad stays yours: only the page side, its title, sources and solution are the page's.
     const data: SectionData = { ...keep, title: f.title, html: { ...f.html!, ...(old.data.html?.width && !f.html!.width ? { width: old.data.html.width } : {}) }, sources: f.sources, solution: f.solution };
-    const changed = JSON.stringify({ ...old.data, order: 0 }) !== JSON.stringify({ ...data, order: 0 });
+    // The semantics alone arriving or changing (an older section getting its tree, plan 4.7) is
+    // written without a preview: nothing printed moves.
+    const printed = (d: SectionData) => JSON.stringify({ ...d, order: 0, ...(d.html ? { html: { ...d.html, semantic: undefined } } : {}) });
+    const changed = printed(old.data) !== printed(data);
     const personal = changed && onlyPersonal(old.data, data);
     if (personal) change.personal = (change.personal ?? 0) + 1;
     else if (changed) change.updated++;

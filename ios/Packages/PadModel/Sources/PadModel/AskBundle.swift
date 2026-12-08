@@ -494,7 +494,8 @@ public enum AskBundles {
             if let html = d["html"], case .object = html {
                 let concept = html["concept"]?.string ?? ""
                 md.append("_The page on the left\(concept.isEmpty ? "" : " (concept \(concept))"); my writing is on the pad to its right._")
-                md.append(htmlText(html["body"]?.string ?? ""))
+                // The pipeline's semantic tree's text when it made the page (plan 4.7; html-page.ts sideText).
+                md.append(html["semantic"]?["text"]?.string ?? htmlText(html["body"]?.string ?? ""))
             }
             var meta = ["id: \(id)"]
             if let tags = d["tags"]?.array, !tags.isEmpty { meta.append("tags: \(tags.map { $0 == .null ? "" : interp($0) }.joined(separator: ", "))") }

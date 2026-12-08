@@ -1,3 +1,4 @@
+import { withoutSourceSemantic } from "../../bridge/page-tree";
 import { nanoid } from "nanoid";
 import { db } from "./db";
 import { sanitizeHtml } from "./html-page";
@@ -293,7 +294,10 @@ export async function removeSource(source: SourceEntity): Promise<number> {
     const t = trace.find((x) => x.sectionId === s.id)!;
     const d = { ...s.data };
     if (d.sources) d.sources = d.sources.filter((x) => x.attachmentId !== source.id);
-    if (d.html && t.pieces) d.html = { ...d.html, body: withoutSource(d.html.body, source.id).body };
+    if (d.html && t.pieces) {
+      d.html = { ...d.html, body: withoutSource(d.html.body, source.id).body };
+      if (d.html.semantic) d.html.semantic = withoutSourceSemantic(d.html.semantic, source.id);
+    }
     if (t.empties) d.orphaned = { sourceId: source.id, sourceName: source.data.name, at: now };
     return { ...s, data: d };
   });

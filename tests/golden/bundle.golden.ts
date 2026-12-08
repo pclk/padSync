@@ -93,6 +93,8 @@ it("writes bundle goldens", () => {
     section("s3", { title: "Équations élégantes — ÜBER long title that goes on and on and on", pdf: { name: "lec.pdf", page: 3, text: "PDF page text" }, blocks: [] }, { renderNote: "could not render" }),
     section("s4", { html: { body: HTML[0], css: "", concept: "C5.1" }, title: "Relations" }, { render: { base64: "rel", width: 1376, height: 2000 } }),
     section("s5", { blocks: [{ type: "markdown", text: "untitled section" }], margin: { side: "left", width: 0.3 } }, { inked: false }),
+    // A pipeline page with its semantic tree (plan 4.7): the AI reads the tree's text, not the HTML's.
+    section("s6", { html: { body: HTML[0], css: "", concept: "C5.2", semantic: { version: 1, concept: "C5.2", title: "C5.2 Partitions", nodes: [], text: "## Partitions (C5.2)\n\n> A partition.\n> — notes.pdf, p. 2\n\n[Written by AI from notes.pdf, p. 2] Blocks are disjoint." } }, title: "Partitions" }),
   ];
   const nb = { title: "Discrete Maths", sections };
   const view = { slices: [{ sectionId: "s1", y0: 100, y1: 700, h: 900 }, { sectionId: "s2", y0: 0, y1: 300 }, { sectionId: "bad", y0: 5, y1: 5 }], x0: -10, x1: 900 };
@@ -102,6 +104,7 @@ it("writes bundle goldens", () => {
     ["section-span", nb, "section", "s1", { sectionIds: ["s1", "s2"], view }],
     ["section-viewport-full-width", nb, "section", "s2", { sectionIds: ["s2"], view: { slices: [{ sectionId: "s2", y0: 0, y1: 10 }], x0: 0, x1: 1376 } }],
     ["section-html", nb, "section", "s4"],
+    ["section-semantic", nb, "section", "s6"],
     ["section-pdf", nb, "section", "s3"],
     ["selection-crop", { ...nb, selection: { sectionId: "s2", crop: { base64: "cropdata", width: 400, height: 300 } } }, "selection", "s2"],
     ["selection-text", { ...nb, selection: { sectionId: "s3", text: "  highlighted words  " } }, "selection", "s3"],

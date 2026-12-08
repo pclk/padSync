@@ -308,6 +308,20 @@ The device that asked applies the result:
   calendar: 3 added`. One result is limited to 2 MB; weeks that didn't fit get **Render weeks …**,
   and a week too big on its own leaves out pictures and says so.
 
+**The semantic tree** (`bridge/page-tree.ts`, plan 4.7). `bridge/pages.ts` builds each page as a
+tree, not a string: every piece is an element marked with what it is (a source's quote or a lecture
+clip, a claim the AI wrote with every source it rests on, a problem and where its solution came
+from, a fold, columns, a figure, the concept map, scaffolding). Everything else is derived from the
+tree in the same pass: the HTML (byte for byte what the template made before), the text the AI reads
+(`semanticText`: quotes as `> …` with their file and page, `[Written by AI from …]`, `[Folded: …]`)
+and a section's semantics, which travel in the result (`pages[].semantic`, per concept) and are kept
+as `html.semantic`. With them the AI's bundle, course retrieval, card jobs and the iPad's job
+collector read the pieces instead of stripping tags (`sideText`; the plain page text still checks a
+card's quote), removing a source drops what it fed from them too, and the iPad's VoiceOver reads a
+printed page piece by piece, saying whose words they are, where the artifact marks each one
+(`PageReading.swift`). A page imported from a file has no tree; an older pipeline section gets its
+semantics from the next pages run, written without a preview since nothing printed moves.
+
 **Refreshing an annotated course** (`src/lib/course-refresh.ts`) first shows, without writing
 anything, what a finished job would change: pages added, updated, orphaned or removed, where the ink
 on them ends up, and which flashcards rest on changed material. Nothing changes until **Apply**.
