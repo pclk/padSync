@@ -377,18 +377,24 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let section = section, index = index
         let rev = PrintedContent.revision(section, index: index)
         // The same revision already drawn from its artifact: nothing moves.
-        if artifact?.revision == rev, artifactView != nil {
+        if artifact?.revision == rev, artifactView != nil, !showingOwn {
             blocksSettled = true
             return
         }
-        if artifact != nil { dropArtifact() }
+        if artifact != nil, artifact?.revision != rev { dropArtifact() }
         // Kept on this device: drawn at once, before any await, so a page never flashes.
         if let here = LayoutArtifacts.cached(rev), show(here) { return }
+        // The native layout (no WebKit): this device's own, drawn now, until a canonical one exists.
+        if PrintedContent.native, artifact?.revision != rev, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
+            show(own, own: true)
+        }
         blocksTask = Task { [weak self] in
             if let fetched = await PrintedContent.artifact(rev) {
                 guard let self, !Task.isCancelled else { return }
-                if self.show(fetched) { return }
+                // A page already written on in this device's own layout keeps it; adopting offers it.
+                if !self.showingOwn || !self.hasInk, self.show(fetched) { return }
             }
+            guard !PrintedContent.native else { return }
             do {
                 let rendered = try await BlockRenderer.shared.render(section, index: index)
                 guard let self, !Task.isCancelled else { return }
@@ -406,13 +412,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
 
     /// Draws the revision's canonical artifact in place of this device's own layout.
     @discardableResult
-    private func show(_ art: LayoutArtifact) -> Bool {
+    private func show(_ art: LayoutArtifact, own: Bool = false) -> Bool {
         let size = CGSize(width: Self.pageWidth, height: max(1, art.geometry.snapshotHeight))
         guard let view = ArtifactView(url: art.pdf, size: size) else { return false }
         artifactView?.removeFromSuperview()
         insertSubview(view, aboveSubview: blocksView)
         artifactView = view
         artifact = art
+        showingOwn = own
         PrintedContent.noteContentHeight(art)
         blocksView.image = nil
         contentHeight = art.geometry.contentHeight
@@ -426,6 +433,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func dropArtifact() {
         artifactView?.removeFromSuperview()
         artifactView = nil
+        showingOwn = false
         if artifact != nil { artifact = nil; onArtifactChange(nil) }
     }
 
@@ -543,8 +551,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// A page drawn from this device's own layout that has ink on it makes that layout the
     /// revision's artifact (once), so the ink stays put on every device from now on.
     private func adoptIfAnnotated() {
-        guard artifact == nil, blocksView.image != nil, adoptTask == nil,
-              !entities.isEmpty || !underStrokes.isEmpty || !textboxes.isEmpty || !images.isEmpty else { return }
+        guard drawsOwnLayout, adoptTask == nil, hasInk else { return }
         let section = section, index = index
         let rev = PrintedContent.revision(section, index: index)
         guard adoptedRevision != rev else { return }
@@ -559,7 +566,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     /// Whether this page shows this device's own layout (no artifact yet).
-    var drawsOwnLayout: Bool { blocksView.image != nil && artifactView == nil }
+    var drawsOwnLayout: Bool { (blocksView.image != nil && artifactView == nil) || showingOwn }
+    /// The canonical artifact drawn, not this device's own layout.
+    var canonicalArtifact: LayoutArtifact? { showingOwn ? nil : artifact }
+    /// The artifact drawn is this device's own layout (native), not yet the page's canonical one.
+    private var showingOwn = false
+    private var hasInk: Bool { !entities.isEmpty || !underStrokes.isEmpty || !textboxes.isEmpty || !images.isEmpty }
 
     /// Memory warning: the artifact's drawn tiles go; they draw again as they're seen.
     func purgeArtifactTiles() { artifactView?.purge() }

@@ -264,7 +264,7 @@ final class TestControlServer {
             // What a section's printed content is drawn from: its canonical artifact or this device's layout.
             guard let sectionId = body["sectionId"] as? String, let v = NotebookViewController.current?.views[sectionId] else { return ["mounted": false] }
             return ["mounted": true, "revision": PrintedContent.revision(v.section, index: v.index),
-                    "artifact": v.artifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
+                    "artifact": v.canonicalArtifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
                                                   "actions": $0.geometry.actions.count, "text": $0.geometry.text.count] as [String: Any] } ?? NSNull(),
                     "ownLayout": v.drawsOwnLayout, "pending": LayoutArtifacts.pendingRevisions(),
                     "sheetLinks": v.sheetLinkFrames.map { [$0.minX, $0.minY, $0.width, $0.height] },

@@ -9,7 +9,10 @@ import path from "node:path";
 import { checker, harness, until, wait } from "./native-harness.mjs";
 
 const { check, done } = checker();
-const h = await harness();
+// NATIVE=1: the iPad lays pages out natively (as it does once WebKit leaves the app, Phase 12).
+const native = !!process.env.NATIVE;
+const h = await harness({ nativeArgs: native ? ["-nativeLayout"] : [] });
+const ipadProducer = native ? "native-ios:" : "webkit-ios:";
 const line = (y, x0 = 160) => Array.from({ length: 16 }, (_, i) => [x0 + i * 14, y + Math.sin(i / 3) * 10]);
 const blocks = [
   { type: "markdown", text: "Evaluate $\\int_0^1 x e^x\\,dx$ by parts, then check it with $\\frac{d}{dx}\\left(xe^x - e^x\\right) = xe^x$. A long paragraph wraps over several lines so the line geometry has something to record, with **bold**, *italic* and `code`." },
@@ -26,7 +29,7 @@ try {
   const before = (await until(async () => { const p = await h.ipad.action("printed", { sectionId }); return p.ownLayout ? p : null; }, 30_000))?.value;
   check(!!before && before.artifact === null, "with no ink, the page draws the iPad's own layout", JSON.stringify(before));
   const rev = before?.revision;
-  await shot("artifacts-own-layout");
+  await shot(native ? "native-own-layout" : "artifacts-own-layout");
   check(/^[a-f0-9]{32}$/.test(rev ?? ""), "the section has a layout revision", rev);
   check((await api(`/api/artifacts/${rev}`)).status === 404, "no artifact on the Worker before any ink");
 
@@ -34,7 +37,7 @@ try {
   check(stroke.saved, "a stroke on the page");
   const adopted = (await until(async () => { const p = await h.ipad.action("printed", { sectionId }); return p.artifact ? p : null; }, 30_000))?.value;
   check(!!adopted?.artifact, "the first ink makes the page's layout its artifact, drawn from now on", JSON.stringify(adopted?.artifact));
-  check(adopted?.artifact?.producer?.startsWith("webkit-ios:"), "made by the iPad's renderer", adopted?.artifact?.producer);
+  check(adopted?.artifact?.producer?.startsWith(ipadProducer), "made by the iPad's renderer", adopted?.artifact?.producer);
   check(adopted?.artifact?.actions >= 2, "with the reveal chips as tap regions", String(adopted?.artifact?.actions));
   check(adopted?.artifact?.text > 3, "and the text, line by line", String(adopted?.artifact?.text));
 
@@ -53,19 +56,19 @@ try {
   await h.ipad.action("syncNow");
   await h.mac.page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
   const drawn = await until(() => h.mac.page.evaluate((sid) => document.querySelector(`[data-section-id="${sid}"] [data-artifact]`)?.getAttribute("data-artifact-producer") ?? null, sectionId), 30_000);
-  check(drawn?.value?.startsWith("webkit-ios:"), "the Mac draws the iPad's artifact under its ink", drawn?.value ?? "live layout");
+  check(drawn?.value?.startsWith(ipadProducer), "the Mac draws the iPad's artifact under its ink", drawn?.value ?? "live layout");
   const hidden = await h.mac.page.evaluate((sid) => getComputedStyle(document.querySelector(`[data-section-id="${sid}"] .section-content`)).visibility, sectionId);
   check(hidden === "hidden", "and keeps its own layout out of sight");
   await h.mac.page.locator(`[data-section-id="${sectionId}"] [data-artifact-action="reveal"]`).first().click();
   const card = await until(() => h.mac.page.evaluate((sid) => document.querySelector(`[data-section-id="${sid}"] [data-artifact] [data-reveal-card]`)?.textContent ?? null, sectionId), 5_000);
   check(card?.value?.includes("it gets simpler"), "its reveal opens on the Mac too", card?.value ?? "no card");
-  await h.mac.page.screenshot({ path: process.env.SHOTS ? path.join(process.env.SHOTS, "artifacts-mac.png") : path.join(h.work, "mac.png") });
+  await h.mac.page.screenshot({ path: process.env.SHOTS ? path.join(process.env.SHOTS, native ? "native-mac.png" : "artifacts-mac.png") : path.join(h.work, "mac.png") });
 
   await h.ipad.action("closeNotebook");
   await h.ipad.action("openNotebook", { id: notebook });
   const reopened = (await until(async () => { const p = await h.ipad.action("printed", { sectionId }); return p.mounted ? p : null; }, 15_000))?.value;
   check(reopened?.artifact?.revision === rev && !reopened?.ownLayout, "reopened, the page draws its artifact at once", JSON.stringify(reopened));
-  await shot("artifacts-artifact");
+  await shot(native ? "native-artifact" : "artifacts-artifact");
 
   // 7.1: a finger on the steps' "Show reasons" chip opens the reasons by it; the page doesn't move.
   const chip = geometry?.actions?.find((a) => a.kind === "reveal" && a.data?.block === 1);

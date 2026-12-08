@@ -11,6 +11,8 @@ import WebKit
 @MainActor
 final class BlockRenderer: NSObject, WKNavigationDelegate {
     static let shared = BlockRenderer()
+    /// Phase 12 sets this when the WebKit renderer leaves the app; the native layout takes over.
+    static let removed = false
 
     struct Rendered {
         let image: UIImage

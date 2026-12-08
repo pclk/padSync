@@ -24,6 +24,29 @@ enum PrintedContent {
         return await LayoutArtifacts.load(rev, transport: HTTPTransport())
     }
 
+    /// How this device lays a page out when it has no artifact: WebKit's renderer while the app
+    /// ships it (the transition), the native layout after (and with `-nativeLayout`).
+    static var native: Bool = BlockRenderer.removed || ProcessInfo.processInfo.arguments.contains("-nativeLayout")
+
+    /// This device's own layout of the page, as an artifact (PDF and geometry), kept as its own.
+    static func ownLayout(_ section: Entity, index: Int, rev: String) async -> (pdf: Data, geometry: ArtifactGeometry)? {
+        if let kept = LayoutArtifacts.own(rev), let pdf = try? Data(contentsOf: kept.pdf) { return (pdf, kept.geometry) }
+        if native {
+            guard let made = NativePageLayout.make(section, index: index) else { return nil }
+            try? LayoutArtifacts.storeOwn(rev, pdf: made.pdf, geometry: made.geometry)
+            return (made.pdf, made.geometry)
+        }
+        guard let produced = try? await BlockRenderer.shared.produceArtifact(section, index: index) else { return nil }
+        return (produced.pdf, produced.geometry)
+    }
+
+    /// The native layout to draw now, when the page has no artifact (made once per revision).
+    static func nativeOwn(_ section: Entity, index: Int, rev: String) -> LayoutArtifact? {
+        if let kept = LayoutArtifacts.own(rev) { return kept }
+        guard let made = NativePageLayout.make(section, index: index) else { return nil }
+        return try? LayoutArtifacts.storeOwn(rev, pdf: made.pdf, geometry: made.geometry)
+    }
+
     /// Revisions being made into artifacts here, so two views of one section don't both make it.
     private static var making: [String: Task<LayoutArtifact?, Never>] = [:]
 
@@ -37,7 +60,7 @@ enum PrintedContent {
         if let task = making[rev] { return await task.value }
         let task = Task<LayoutArtifact?, Never> {
             if let existing = await artifact(rev) { return existing }
-            guard let produced = try? await BlockRenderer.shared.produceArtifact(section, index: index) else { return nil }
+            guard let produced = await ownLayout(section, index: index, rev: rev) else { return nil }
             // The section may have changed while it rendered: an artifact is only for what it measured.
             guard revision(section, index: index) == rev else { return nil }
             guard await Server.signedIn() else {

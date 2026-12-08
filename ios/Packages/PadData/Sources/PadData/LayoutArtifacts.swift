@@ -5,7 +5,10 @@ import PadModel
 /// printed content as its first producer drew it, and the geometry that goes with it. Every device
 /// with ink on that layout revision (PadModel.LayoutRevision) draws this one.
 public struct ArtifactGeometry: Sendable, Equatable {
-    public struct Block: Sendable, Equatable { public var i: Int; public var y: Double; public var h: Double }
+    public struct Block: Sendable, Equatable {
+        public var i: Int; public var y: Double; public var h: Double
+        public init(i: Int, y: Double, h: Double) { self.i = i; self.y = y; self.h = h }
+    }
     public struct Action: Sendable, Equatable {
         public var kind: String
         public var x: Double, y: Double, w: Double, h: Double
@@ -170,6 +173,33 @@ public enum LayoutArtifacts {
         } catch {
             return .failed(error.localizedDescription)
         }
+    }
+
+    // This device's own layouts of pages that have no canonical artifact yet (the native fallback):
+    // drawn the same way, but never taken for the canonical one. Offered as it when someone writes on
+    // the page (`upload`), until then replaced by any canonical artifact that appears.
+    private static var ownFolder: URL {
+        let dir = folder.appendingPathComponent("own", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// This device's own layout of a revision, if made.
+    public static func own(_ rev: String) -> LayoutArtifact? {
+        guard validRevision(rev), let data = try? Data(contentsOf: ownFolder.appendingPathComponent("\(rev).json")),
+              let json = try? JSONValue.parse(data), let geometry = ArtifactGeometry(json: json) else { return nil }
+        let pdf = ownFolder.appendingPathComponent("\(rev).pdf")
+        guard FileManager.default.fileExists(atPath: pdf.path) else { return nil }
+        return LayoutArtifact(revision: rev, geometry: geometry, pdf: pdf)
+    }
+
+    @discardableResult
+    public static func storeOwn(_ rev: String, pdf: Data, geometry: ArtifactGeometry) throws -> LayoutArtifact {
+        guard validRevision(rev) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let url = ownFolder.appendingPathComponent("\(rev).pdf")
+        try pdf.write(to: url, options: .atomic)
+        try geometry.json.serialized().write(to: ownFolder.appendingPathComponent("\(rev).json"), options: .atomic)
+        return LayoutArtifact(revision: rev, geometry: geometry, pdf: url)
     }
 
     // Artifacts this device made while it couldn't send them (offline, signed out): drawn from here

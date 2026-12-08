@@ -89,7 +89,7 @@ public enum AskBundles {
         return JSRegex.replace(spaced, "^\\w", global: false) { $0[0]!.uppercased() }
     }
 
-    static func clozeParts(_ text: String) -> [(text: String, blank: Bool)] {
+    public static func clozeParts(_ text: String) -> [(text: String, blank: Bool)] {
         let ns = text as NSString
         var out: [(String, Bool)] = []
         var last = 0
@@ -103,7 +103,7 @@ public enum AskBundles {
     }
 
     /// `studyBlockMarkdown`.
-    static func studyBlockMarkdown(_ b: JSONValue, answers: Bool) -> String? {
+    public static func studyBlockMarkdown(_ b: JSONValue, answers: Bool) -> String? {
         let s = { (k: String) in b[k]?.string }
         let truthy = { (k: String) in !(b[k]?.string ?? "").isEmpty }
         switch s("type") {
