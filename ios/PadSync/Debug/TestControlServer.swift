@@ -266,7 +266,9 @@ final class TestControlServer {
             return ["mounted": true, "revision": PrintedContent.revision(v.section, index: v.index),
                     "artifact": v.artifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
                                                   "actions": $0.geometry.actions.count, "text": $0.geometry.text.count] as [String: Any] } ?? NSNull(),
-                    "ownLayout": v.drawsOwnLayout, "pending": LayoutArtifacts.pendingRevisions()]
+                    "ownLayout": v.drawsOwnLayout, "pending": LayoutArtifacts.pendingRevisions(),
+                    "sheetLinks": v.sheetLinkFrames.map { [$0.minX, $0.minY, $0.width, $0.height] },
+                    "problems": v.artifact?.geometry.actions.filter { $0.kind == "problem" }.map { [$0.x, $0.y, $0.w, $0.h] } ?? []]
         case "tapPage":
             // A finger tap at a point of the page (section units), as actionTap would handle it.
             guard let sectionId = body["sectionId"] as? String, let v = NotebookViewController.current?.views[sectionId],

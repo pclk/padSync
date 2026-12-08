@@ -310,7 +310,11 @@ pre,
 }
 :where(.html-page) :where(code) { font-size: 0.9em; background: var(--prose-code-bg); border-radius: 4px; padding: 0.05em 0.3em; }
 :where(.html-page) :where(summary) { cursor: pointer; }
-.html-page .origin-link { display: inline-block; margin: 0.2em 0 0.4em; padding: 0.15em 0.6em; border-radius: 9999px; border: 1px solid var(--prose-rule); font-size: 0.8em; color: var(--color-brand-700); background: transparent; }
+/* Pinned in the problem's corner, so a sheet imported later adds the link without moving a line of
+   the page (docs/native-app-plan.md §6.5): ink written there stays put, and the page's canonical
+   artifact, made without it, keeps matching the live page. */
+.html-page .problem[data-unit] { position: relative; }
+.html-page .origin-link { position: absolute; top: 0; right: 0; margin: 0; display: inline-block; padding: 0.15em 0.6em; border-radius: 9999px; border: 1px solid var(--prose-rule); font-size: 0.8em; color: var(--color-brand-700); background: var(--color-white, #fff); z-index: 1; }
 :where(.html-page) :where(table) { border-collapse: collapse; }
 :where(.html-page) :where(th, td) { border: 1px solid var(--prose-rule); padding: 0.25em 0.5em; }
 :where(.html-page) :where(.math-block) { display: block; margin: 0.6em 0; text-align: center; overflow-x: auto; }

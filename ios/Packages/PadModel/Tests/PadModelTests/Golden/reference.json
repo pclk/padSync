@@ -1,0 +1,320 @@
+{
+  "family": "reference",
+  "producer": {
+    "source": "src/lib/reference-practice.ts, bridge/pairs.ts"
+  },
+  "cases": [
+    {
+      "name": "shingles-0",
+      "input": {
+        "op": "shingles",
+        "text": "Evaluate $\\int_0^1 x e^x\\,dx$ using integration by parts."
+      },
+      "output": [
+        "0 1 x e",
+        "1 x e x",
+        "dx using integration by",
+        "e x dx using",
+        "evaluate 0 1 x",
+        "using integration by parts",
+        "x dx using integration",
+        "x e x dx"
+      ]
+    },
+    {
+      "name": "shingles-1",
+      "input": {
+        "op": "shingles",
+        "text": "Show that the series $\\sum_{n=1}^\\infty \\frac{1}{n^2}$ converges."
+      },
+      "output": [
+        "1 1 n 2",
+        "1 n 2 converges",
+        "n 1 1 n",
+        "series n 1 1",
+        "show that the series",
+        "that the series n",
+        "the series n 1"
+      ]
+    },
+    {
+      "name": "shingles-2",
+      "input": {
+        "op": "shingles",
+        "text": "Short"
+      },
+      "output": [
+        "short"
+      ]
+    },
+    {
+      "name": "shingles-3",
+      "input": {
+        "op": "shingles",
+        "text": "Prove that every bounded monotone sequence of real numbers converges to a limit."
+      },
+      "output": [
+        "bounded monotone sequence of",
+        "converges to a limit",
+        "every bounded monotone sequence",
+        "monotone sequence of real",
+        "numbers converges to a",
+        "of real numbers converges",
+        "prove that every bounded",
+        "real numbers converges to",
+        "sequence of real numbers",
+        "that every bounded monotone"
+      ]
+    },
+    {
+      "name": "shingles-4",
+      "input": {
+        "op": "shingles",
+        "text": "Ünïcødé wörds and 漢字 with numbers 12 34 56 78"
+      },
+      "output": [
+        "12 34 56 78",
+        "and with numbers 12",
+        "c d w rds",
+        "d w rds and",
+        "n c d w",
+        "numbers 12 34 56",
+        "rds and with numbers",
+        "w rds and with",
+        "with numbers 12 34"
+      ]
+    },
+    {
+      "name": "shingles-5",
+      "input": {
+        "op": "shingles",
+        "text": ""
+      },
+      "output": []
+    },
+    {
+      "name": "overlap",
+      "input": {
+        "op": "overlap",
+        "a": "Evaluate $\\int_0^1 x e^x\\,dx$ using integration by parts.",
+        "b": "Using integration by parts, evaluate $\\int_0^1 x e^x\\,dx$ carefully."
+      },
+      "output": 0.625
+    },
+    {
+      "name": "sheet-problems",
+      "input": {
+        "op": "sheets",
+        "sections": [
+          {
+            "id": "s1",
+            "notebookId": "sheet4",
+            "kind": "section",
+            "parentId": "",
+            "hlc": "1",
+            "deleted": 0,
+            "data": {
+              "order": 0,
+              "blocks": [
+                {
+                  "type": "markdown",
+                  "text": "Evaluate $\\int_0^1 x e^x\\,dx$ using integration by parts."
+                }
+              ],
+              "template": "lines",
+              "minHeight": 0,
+              "createdAt": 0,
+              "kind": "problem",
+              "title": "Q1"
+            }
+          },
+          {
+            "id": "s2",
+            "notebookId": "sheet4",
+            "kind": "section",
+            "parentId": "",
+            "hlc": "1",
+            "deleted": 0,
+            "data": {
+              "order": 0,
+              "blocks": [
+                {
+                  "type": "markdown",
+                  "text": "Show that the series $\\sum_{n=1}^\\infty \\frac{1}{n^2}$ converges."
+                }
+              ],
+              "template": "lines",
+              "minHeight": 0,
+              "createdAt": 0,
+              "kind": "problem",
+              "title": "Q2"
+            }
+          },
+          {
+            "id": "s3",
+            "notebookId": "sheet4",
+            "kind": "section",
+            "parentId": "",
+            "hlc": "1",
+            "deleted": 0,
+            "data": {
+              "order": 0,
+              "blocks": [
+                {
+                  "type": "markdown",
+                  "text": "Prove that every bounded monotone sequence of real numbers converges to a limit."
+                }
+              ],
+              "template": "lines",
+              "minHeight": 0,
+              "createdAt": 0,
+              "kind": "explanation",
+              "title": "Notes"
+            }
+          },
+          {
+            "id": "s4",
+            "notebookId": "sheet4",
+            "kind": "section",
+            "parentId": "",
+            "hlc": "1",
+            "deleted": 1,
+            "data": {
+              "order": 0,
+              "blocks": [
+                {
+                  "type": "markdown",
+                  "text": "Prove that every bounded monotone sequence of real numbers converges to a limit."
+                }
+              ],
+              "template": "lines",
+              "minHeight": 0,
+              "createdAt": 0,
+              "kind": "problem",
+              "title": "Q3"
+            }
+          },
+          {
+            "id": "s5",
+            "notebookId": "sheet5",
+            "kind": "section",
+            "parentId": "",
+            "hlc": "1",
+            "deleted": 0,
+            "data": {
+              "order": 0,
+              "blocks": [
+                {
+                  "type": "markdown",
+                  "text": "Prove that every bounded monotone sequence of real numbers converges to a limit."
+                }
+              ],
+              "template": "lines",
+              "minHeight": 0,
+              "createdAt": 0,
+              "kind": "problem",
+              "title": "q4"
+            }
+          },
+          {
+            "id": "s6",
+            "notebookId": "sheet5",
+            "kind": "section",
+            "parentId": "",
+            "hlc": "1",
+            "deleted": 0,
+            "data": {
+              "order": 0,
+              "blocks": [],
+              "template": "lines",
+              "minHeight": 0,
+              "createdAt": 0,
+              "kind": "problem",
+              "title": "Q5"
+            }
+          }
+        ]
+      },
+      "output": [
+        {
+          "notebookId": "sheet4",
+          "sectionId": "s1",
+          "label": "1",
+          "text": "Evaluate $\\int_0^1 x e^x\\,dx$ using integration by parts."
+        },
+        {
+          "notebookId": "sheet4",
+          "sectionId": "s2",
+          "label": "2",
+          "text": "Show that the series $\\sum_{n=1}^\\infty \\frac{1}{n^2}$ converges."
+        },
+        {
+          "notebookId": "sheet5",
+          "sectionId": "s5",
+          "label": "4",
+          "text": "Prove that every bounded monotone sequence of real numbers converges to a limit."
+        }
+      ]
+    },
+    {
+      "name": "match",
+      "input": {
+        "op": "match",
+        "problems": [
+          {
+            "unitId": "u1",
+            "title": "1.",
+            "text": "Use integration by parts to evaluate $\\int_0^1 x e^x\\,dx$."
+          },
+          {
+            "unitId": "u2",
+            "title": "2.",
+            "text": "Prove: every bounded monotone sequence of real numbers converges to a limit."
+          },
+          {
+            "unitId": "u3",
+            "title": "3.",
+            "text": "Something else entirely about matrices and determinants here."
+          },
+          {
+            "unitId": "u4",
+            "title": "4.",
+            "text": "Evaluate $\\int_0^1 x e^x\\,dx$ using integration by parts."
+          }
+        ],
+        "sheets": [
+          {
+            "notebookId": "sheet4",
+            "sectionId": "s1",
+            "label": "1",
+            "text": "Evaluate $\\int_0^1 x e^x\\,dx$ using integration by parts."
+          },
+          {
+            "notebookId": "sheet4",
+            "sectionId": "s2",
+            "label": "2",
+            "text": "Show that the series $\\sum_{n=1}^\\infty \\frac{1}{n^2}$ converges."
+          },
+          {
+            "notebookId": "sheet5",
+            "sectionId": "s5",
+            "label": "4",
+            "text": "Prove that every bounded monotone sequence of real numbers converges to a limit."
+          }
+        ]
+      },
+      "output": {
+        "u1": {
+          "notebookId": "sheet4",
+          "sectionId": "s1",
+          "unitId": "u1"
+        },
+        "u2": {
+          "notebookId": "sheet5",
+          "sectionId": "s5",
+          "unitId": "u2"
+        }
+      }
+    }
+  ]
+}

@@ -1155,15 +1155,22 @@ input, textarea, pre, .prose-pad {
 :where(.html-page) :where(summary) {
   cursor: pointer;
 }
+.html-page .problem[data-unit] {
+  position: relative;
+}
 .html-page .origin-link {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
   display: inline-block;
-  margin: 0.2em 0 0.4em;
   padding: 0.15em 0.6em;
   border-radius: 9999px;
   border: 1px solid var(--prose-rule);
   font-size: 0.8em;
   color: var(--color-brand-700);
-  background: transparent;
+  background: var(--color-white, #fff);
+  z-index: 1;
 }
 :where(.html-page) :where(table) {
   border-collapse: collapse;

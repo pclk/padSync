@@ -429,9 +429,48 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if artifact != nil { artifact = nil; onArtifactChange(nil) }
     }
 
+    /// "Work on it on its sheet" on a Reference page's problems that a sheet has (plan 7.5).
+    private var sheetLinks: [UIButton] = []
+    private var sheetTask: Task<Void, Never>?
+
+    private func placeSheetLinks(_ art: LayoutArtifact?) {
+        sheetTask?.cancel()
+        sheetLinks.forEach { $0.removeFromSuperview() }
+        sheetLinks = []
+        guard let art, art.geometry.actions.contains(where: { $0.kind == "problem" }), !context.readOnly else { return }
+        let db = context.database, notebookId = context.notebookId, actions = art.geometry.actions
+        sheetTask = Task { [weak self] in
+            let found = (try? await db.writer.read { try ReferenceSheets.origins($0, notebookId: notebookId, actions: actions) }) ?? []
+            guard let self, !Task.isCancelled else { return }
+            for (action, origin) in found {
+                var config = UIButton.Configuration.bordered()
+                config.title = "Work on it on its sheet"
+                config.cornerStyle = .capsule
+                config.baseForegroundColor = UIColor(hex: "#1d4ed8")
+                config.baseBackgroundColor = .white
+                config.contentInsets = NSDirectionalEdgeInsets(top: 3, leading: 10, bottom: 3, trailing: 10)
+                config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { var a = $0; a.font = .systemFont(ofSize: 14, weight: .medium); return a }
+                let b = UIButton(configuration: config, primaryAction: UIAction { _ in
+                    // The sheet's page, through the one route (plan 5.3), even in this notebook.
+                    if let url = URL(string: "padsync://notebook/\(origin.notebookId)?section=\(origin.sectionId)") { UIApplication.shared.open(url) }
+                })
+                b.accessibilityLabel = "Work on \(action.data["title"]?.string ?? "this problem") on its sheet"
+                b.sizeToFit()
+                // In the problem's top right corner, as .origin-link sits on the web: nothing moves.
+                b.frame.origin = CGPoint(x: action.x + action.w - b.frame.width, y: action.y)
+                self.insertSubview(b, aboveSubview: self.canvas)
+                self.sheetLinks.append(b)
+            }
+        }
+    }
+
+    /// The sheet links shown, with their frames (tests).
+    var sheetLinkFrames: [CGRect] { sheetLinks.map(\.frame) }
+
     /// The artifact's tap regions and text changed.
     private func onArtifactChange(_ art: LayoutArtifact?) {
         accessibilityElements = nil
+        placeSheetLinks(art)
         guard let art else { return }
         var elements: [Any] = []
         for action in art.geometry.actions where ["reveal", "link", "fold", "source", "clip"].contains(action.kind) {

@@ -108,6 +108,12 @@ export function measureGeometry(opts: {
     const hidden = details ? [...details.childNodes].filter((n) => n !== el).map((n) => n.textContent ?? "").join(" ").replace(/\s+/g, " ").trim().slice(0, 4000) : undefined;
     actions.push({ kind, ...rel(el.getBoundingClientRect(), origin), data: { ...dataOf(el), text: (el.textContent ?? "").trim().slice(0, 300), block: blockOf(el), ...(hidden ? { body: hidden } : {}) } });
   }
+  // A Reference page's problems (FT-036): each device finds its sheet page by the wording and puts
+  // "Work on it on its sheet" in the problem's corner (src/lib/reference-practice.ts).
+  for (const el of opts.section.querySelectorAll<HTMLElement>(".problem[data-unit]")) {
+    const question = [...el.querySelectorAll(":scope > blockquote, :scope > figure blockquote, :scope > p:not(.qtitle):not(.cite)")].map((x) => x.textContent ?? "").join("\n").trim();
+    actions.push({ kind: "problem", ...rel(el.getBoundingClientRect(), origin), data: { unit: el.dataset.unit, title: el.querySelector(".qtitle")?.textContent?.trim() ?? "", text: question.slice(0, 4000), block: blockOf(el) } });
+  }
   const text: GeometryText[] = [];
   textLines(opts.content, origin, text, opts.textLimit ?? 20_000);
   return {

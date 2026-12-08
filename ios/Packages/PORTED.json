@@ -124,6 +124,16 @@
       "ts": "src/lib/layout-revision.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/LayoutRevision.swift",
       "sha256": "60809fe27e9e1547b8e7df8ad9474f5caa5d9b2e4f0fa2278b8e58deb358f7d5"
+    },
+    {
+      "ts": "src/lib/reference-practice.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/ReferencePractice.swift",
+      "sha256": "f35fd6b65fc7db6923a65a4d23b88c36d0df3e0cb3867498c6d2c4fc90354b2a"
+    },
+    {
+      "ts": "bridge/pairs.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/ReferencePractice.swift",
+      "sha256": "2a0c1337094467d59f8d1c95f0604428360f98956dc4284f58dfba91a281c85d"
     }
   ]
 }
