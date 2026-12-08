@@ -59,21 +59,23 @@ final class AccessibilityUITests: XCTestCase {
                 return (e?.frame, e.map { "\($0.elementType.rawValue) '\($0.label)' id '\($0.identifier)'" }, e?.identifier)
             }
             let element = described ?? "(no element)"
-            let line = "\(screen): \(issue.compactDescription) — \(element) — \(issue.detailedDescription)"
+            // Plain values: `||` and `&&` take their right side as a closure, which mustn't capture `issue`.
+            let summary = issue.compactDescription, detail = issue.detailedDescription
+            let line = "\(screen): \(summary) — \(element) — \(detail)"
             if let frame, chrome.contains(where: { $0.contains(CGPoint(x: frame.midX, y: frame.midY)) }) {
                 issues.note("system chrome · " + line)
             } else if let frame, !screenFrame.contains(frame) {
                 // Partly off screen (a carousel's next card): the audit can't judge what it can't see.
                 issues.note("off screen · " + line)
-            } else if identifier == "maths" || (frame == nil && issue.compactDescription.hasPrefix("Potentially inaccessible")) {
+            } else if identifier == "maths" || (frame == nil && summary.hasPrefix("Potentially inaccessible")) {
                 // Typeset maths is drawn as images (SwiftMath): the audit measures their contrast and
                 // clipping as if they were glyphs, and reads them as unlabelled text. VoiceOver reads
                 // each formula in words (MathSpeech), which MathSpeechTests checks.
                 issues.note("typeset maths · " + line)
-            } else if frame == nil, issue.compactDescription.hasPrefix("Contrast") {
+            } else if frame == nil, summary.hasPrefix("Contrast") {
                 // No element to name: text under the floating tab bar's glass, as on Settings.
                 issues.note("unattributed · " + line)
-            } else if issue.compactDescription.hasPrefix("Contrast nearly passed") {
+            } else if summary.hasPrefix("Contrast nearly passed") {
                 issues.note("nearly passed · " + line)
             } else {
                 issues.add(line)
