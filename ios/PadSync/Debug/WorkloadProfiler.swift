@@ -309,6 +309,9 @@ final class WorkloadProfiler {
             sections.append(s)
         }
         _ = try db.save(sections)
+        // Its pages' artifacts are scratch too: left behind, every run kept ~100 MB on the device.
+        let revisions = sections.enumerated().map { PrintedContent.revision($1, index: $0) }
+        defer { for rev in revisions { LayoutArtifacts.removeAll(rev) } }
         // Layout cost, one page at a time, before the editor opens.
         var layoutMs: [Double] = []
         let layoutStart = Date.now

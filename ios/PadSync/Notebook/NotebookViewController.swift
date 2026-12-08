@@ -260,6 +260,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        // An explicit shadow path keeps the pill's shadow out of an offscreen pass.
+        replyPill.layer.shadowPath = UIBezierPath(roundedRect: replyPill.bounds, cornerRadius: replyPill.bounds.height / 2).cgPath
         // Fit the page width; 1:1 on the 13" in landscape, smaller in portrait or a narrow window.
         let width = view.bounds.width
         if width > 0, !fitted {

@@ -44,6 +44,36 @@ struct LegacyMigrationTests {
         #expect(try LegacyMigration.merge(export, into: db) == LegacyMigration.Receipt())
     }
 
+    @Test func keepsTheWebsPageHistoryOnce() throws {
+        let db = try AppDatabase.inMemory()
+        let rev: JSONValue = .object(["entityId": .string("s1"), "hlc": .string("1766000000000-0001-web"), "kind": .string("stroke"),
+                                      "notebookId": .string("nb"), "parentId": .string("sec"), "data": .object(["w": .int(3)]),
+                                      "deleted": .int(0), "savedAt": .double(1766000000500)])
+        let bad: JSONValue = .object(["entityId": .string("s2"), "hlc": .string("nope"), "kind": .string("stroke")])
+        let export = LegacyMigration.Export(entities: [], events: [], asks: [], collectors: [:], databaseFound: true, revisions: [rev, bad])
+        let receipt = try LegacyMigration.merge(export, into: db)
+        #expect(receipt.revisions == 1)
+        #expect(receipt.skipped == 1)
+        let row = try #require(try db.writer.read { try Row.fetchOne($0, sql: "SELECT * FROM revision") })
+        let entityId: String = row["entityId"], parentId: String = row["parentId"], data: Data = row["data"]
+        #expect(entityId == "s1")
+        #expect(parentId == "sec")
+        let width = try JSONValue.parse(data)["w"]?.int
+        #expect(width == 3)
+        #expect(try LegacyMigration.merge(export, into: db).revisions == 0)
+    }
+
+    @Test func theSourceStampIsTheNewestChangeAndNilWithoutStorage() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("stamp-\(UUID().uuidString)")
+        #expect(LegacyMigration.sourceStamp(root: dir) == nil)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("a/b"), withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("a/b/x.sqlite3")
+        try Data("x".utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 2_000_000_000)], ofItemAtPath: file.path)
+        #expect(LegacyMigration.sourceStamp(root: dir) == 2_000_000_000)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
     @Test func turnsWebOfflineQuestionsIntoNativeOnesWithTheSameIds() throws {
         let db = try AppDatabase.inMemory()
         let ask: JSONValue = .object([
@@ -78,10 +108,15 @@ struct LegacyReaderTests {
             const e = d.createObjectStore("entities", { keyPath: "id" }); e.createIndex("dirty", "dirty");
             const v = d.createObjectStore("events", { keyPath: "id" }); v.createIndex("synced", "synced");
             d.createObjectStore("meta", { keyPath: "key" });
+            d.createObjectStore("revisions", { keyPath: ["entityId", "hlc"] });
           };
           req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
         });
-        const tx = db.transaction(["entities", "events", "meta"], "readwrite");
+        const tx = db.transaction(["entities", "events", "meta", "revisions"], "readwrite");
+        tx.objectStore("revisions").put({ entityId: "st1", hlc: "1765000000000-0001-web.abcd", kind: "stroke", notebookId: "n1", parentId: "sec1", data: { w: 2 }, deleted: 0, savedAt: 1765000000001 });
+        // 5 MB, so it crosses a chunk boundary.
+        const pdf = new Uint8Array(5 * 1024 * 1024 + 17); pdf.set(new TextEncoder().encode("%PDF-1.7 ")); pdf[pdf.length - 1] = 42;
+        tx.objectStore("meta").put({ key: "pdf-bytes:local-migr8", value: new Blob([pdf], { type: "application/pdf" }) });
         tx.objectStore("entities").put({ id: "n1", kind: "notebook", notebookId: "n1", parentId: "", data: { title: "Web only" }, hlc: "1766000000000-0001-web.abcd", deleted: 0, dirty: 1 });
         tx.objectStore("entities").put({ id: "n2", kind: "notebook", notebookId: "n2", parentId: "", data: { title: "Synced" }, hlc: "1766000000000-0002-web.abcd", deleted: 0, dirty: 0 });
         tx.objectStore("events").put({ id: "ev1", notebookId: "n1", sectionId: null, type: "rename", t: 5, device: "web", data: {}, synced: 0 });
@@ -108,6 +143,27 @@ struct LegacyReaderTests {
         #expect(export.events.map(\.id) == ["ev1"])
         #expect(export.asks.compactMap { $0["clientRequestId"]?.string } == ["ask-9"])
         #expect(export.collectors["padsync.conceptCards.job.j1"]?["id"]?.string == "j1")
+        #expect(export.revisions.first?["entityId"]?.string == "st1")
+        #expect(export.pdfs.map(\.id) == ["local-migr8"])
+
+        // The whole run: the PDF lands in the native folder, byte for byte; a second run with the
+        // storage unchanged doesn't start the reader at all.
+        let file = try #require(PDFFiles.fileURL(for: "local-migr8"))
+        try? FileManager.default.removeItem(at: file)
+        let db = try AppDatabase.inMemory()
+        let receipt = try #require(await LegacyMigration.run(database: db))
+        #expect(receipt.pdfs == 1)
+        #expect(receipt.revisions == 1)
+        let copied = try Data(contentsOf: file)
+        let expectedSize = 5 * 1024 * 1024 + 17
+        #expect(copied.count == expectedSize)
+        #expect(copied.prefix(5) == Data("%PDF-".utf8))
+        #expect(copied.last == 42)
+        let stamp = LegacyMigration.lastReceipt(db)?["sourceStamp"]?.double
+        #expect(stamp != nil)
+        let again = await LegacyMigration.run(database: db)
+        #expect(again == nil)
+        try? FileManager.default.removeItem(at: file)
 
         _ = try await view.callAsyncJavaScript("""
         localStorage.removeItem("padsync.conceptCards.job.j1");

@@ -11,7 +11,11 @@ import WebKit
 /// - entities still marked dirty (changes the server may never have received),
 /// - events not yet sent,
 /// - questions asked offline (meta `ask-outbox:…`, src/lib/offline-ask.ts),
-/// - the AI jobs the web's collectors were waiting on (concept cards, mistake drafts).
+/// - the AI jobs the web's collectors were waiting on (concept cards, mistake drafts),
+/// - page history (`revisions`, never synced, so kept nowhere else),
+/// - PDFs whose bytes only the web view kept (`pdf-bytes:…`: a Local only import before the app
+///   kept its own copy), streamed in chunks into the native PDF folder.
+/// The guest database (`padsync-guest`) is never read: guest notebooks never join an account.
 ///
 /// The native store takes each row only where it's newer than its own (same stamp: already here),
 /// keeps the web's stamp and marks it dirty, so sync sends it exactly once whichever side sends
@@ -29,6 +33,10 @@ enum LegacyMigration {
         var asks: [JSONValue]
         var collectors: [String: JSONValue]
         var databaseFound: Bool
+        /// Page history: `db.revisions` rows as the web kept them.
+        var revisions: [JSONValue] = []
+        /// PDFs the web view kept bytes for: id and size.
+        var pdfs: [(id: String, size: Int)] = []
     }
 
     struct Receipt: Equatable, Sendable {
@@ -36,13 +44,57 @@ enum LegacyMigration {
         var events = 0
         var asks = 0
         var skipped = 0
+        var revisions = 0
+        var pdfs = 0
     }
 
     /// Reads the web view's storage and merges it; returns what was taken (nil: couldn't read it).
     @discardableResult
     static func run(database: AppDatabase) async -> Receipt? {
-        guard let export = await LegacyReader().read() else { return nil }
-        return try? merge(export, into: database)
+        // Only the reader opens the web view's storage now, so if nothing in it changed since the
+        // last full run (this version), there's nothing new: no WebKit process at launch.
+        guard let before = sourceStamp() else { return nil }
+        if let last = lastReceipt(database), (last["version"]?.int ?? 0) >= receiptVersion,
+           let seen = last["sourceStamp"]?.double, before <= seen { return nil }
+        let reader = LegacyReader()
+        defer { reader.close() }
+        guard let export = await reader.read() else { return nil }
+        guard var receipt = try? merge(export, into: database) else { return nil }
+        // PDFs after the rows: each is its own atomic move into place, so a kill midway leaves the
+        // rest for the next launch, and one already here is never copied again.
+        for pdf in export.pdfs where PDFFiles.validId(pdf.id) && !PDFFiles.hasLocalFile(pdf.id) {
+            if await reader.copyPdf(id: pdf.id, size: pdf.size) { receipt.pdfs += 1 }
+        }
+        reader.close()
+        // A PDF that couldn't be copied leaves the stamp unrecorded, so the next launch tries again.
+        let complete = export.pdfs.allSatisfy { !PDFFiles.validId($0.id) || PDFFiles.hasLocalFile($0.id) }
+        try? finish(receipt, stamp: complete ? sourceStamp() : nil, in: database)
+        return receipt
+    }
+
+    /// The receipt's version: 2 also moves page history and PDFs.
+    static let receiptVersion: Int64 = 2
+
+    /// The newest change in the web view's storage (nil: there is none, a native-only install).
+    /// All of Library/WebKit: devices keep it in WebsiteData, simulators under the bundle id.
+    nonisolated static func sourceStamp(root: URL? = nil) -> Double? {
+        let dir = root ?? FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("WebKit", isDirectory: true)
+        guard let walk = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { return nil }
+        var newest: Double?
+        for case let url as URL in walk {
+            guard let t = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 else { continue }
+            newest = max(newest ?? t, t)
+        }
+        return newest
+    }
+
+    private static func finish(_ receipt: Receipt, stamp: Double?, in database: AppDatabase) throws {
+        try database.writer.write { db in
+            guard var r = try AppDatabase.meta(db, receiptKey)?.object else { return }
+            r["pdfs"] = .int(Int64(receipt.pdfs))
+            if let stamp { r["sourceStamp"] = .double(stamp) }
+            try AppDatabase.setMeta(db, receiptKey, .object(r))
+        }
     }
 
     /// Merges an export into the native store, in one transaction, and records the receipt.
@@ -71,15 +123,24 @@ enum LegacyMigration {
                     receipt.asks += 1
                 }
             }
+            for r in export.revisions {
+                guard let id = r["entityId"]?.string, let hlc = r["hlc"]?.string, HLC.isValid(hlc),
+                      let kind = r["kind"]?.string, Entity.Kind(rawValue: kind) != nil else { receipt.skipped += 1; continue }
+                try db.execute(sql: """
+                    INSERT OR IGNORE INTO revision (entityId, hlc, kind, notebookId, parentId, data, deleted, savedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, arguments: [id, hlc, kind, r["notebookId"]?.string ?? "", r["parentId"]?.string ?? "",
+                                     (r["data"] ?? .null).serialized(), (r["deleted"]?.int ?? 0) != 0, r["savedAt"]?.double ?? 0])
+                if db.changesCount > 0 { receipt.revisions += 1 }
+            }
             if !export.collectors.isEmpty {
                 var stored = try AppDatabase.meta(db, collectorsKey)?.object ?? [:]
                 for (k, v) in export.collectors { stored[k] = v }
                 try AppDatabase.setMeta(db, collectorsKey, .object(stored))
             }
             try AppDatabase.setMeta(db, receiptKey, .object([
-                "version": .int(1), "at": .int(Int64(now.timeIntervalSince1970 * 1000)), "found": .bool(export.databaseFound),
+                "version": .int(receiptVersion), "at": .int(Int64(now.timeIntervalSince1970 * 1000)), "found": .bool(export.databaseFound),
                 "entities": .int(Int64(receipt.entities)), "events": .int(Int64(receipt.events)), "asks": .int(Int64(receipt.asks)),
-                "skipped": .int(Int64(receipt.skipped)),
+                "skipped": .int(Int64(receipt.skipped)), "revisions": .int(Int64(receipt.revisions)),
             ]))
             return receipt
         }
@@ -112,6 +173,8 @@ extension AskOutbox.Item {
 final class LegacyReader {
     private var view: WKWebView?
 
+    func close() { view = nil }
+
     func read() async -> LegacyMigration.Export? {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -119,7 +182,6 @@ final class LegacyReader {
         config.limitsNavigationsToAppBoundDomains = true
         let view = WKWebView(frame: .zero, configuration: config)
         self.view = view
-        defer { self.view = nil }
         view.loadHTMLString("<!doctype html><title>padSync</title>", baseURL: Server.baseURL)
         for _ in 0..<100 where view.isLoading { try? await Task.sleep(for: .milliseconds(50)) }
         do {
@@ -131,11 +193,56 @@ final class LegacyReader {
                 events: (json["events"]?.array ?? []).compactMap { PadEvent(wire: $0.any as? [String: Any] ?? [:]) },
                 asks: json["asks"]?.array ?? [],
                 collectors: json["collectors"]?.object ?? [:],
-                databaseFound: json["found"]?.bool ?? false)
+                databaseFound: json["found"]?.bool ?? false,
+                revisions: json["revisions"]?.array ?? [],
+                pdfs: (json["pdfs"]?.array ?? []).compactMap { p in
+                    guard let id = p["id"]?.string, let size = p["size"]?.int, size > 0 else { return nil }
+                    return (id, Int(size))
+                })
         } catch {
             return nil
         }
     }
+
+    /// Copies one PDF the web view kept into the native folder, 4 MB at a time (never whole in
+    /// memory), checked for size and signature before it moves into place.
+    func copyPdf(id: String, size: Int) async -> Bool {
+        guard let view else { return false }
+        let chunk = 4 << 20
+        var offset = 0
+        do {
+            while offset < size {
+                let raw = try await view.callAsyncJavaScript(Self.pdfChunkScript, arguments: ["key": "pdf-bytes:\(id)", "start": offset, "end": min(size, offset + chunk)], contentWorld: .defaultClient)
+                guard let b64 = raw as? String, let data = Data(base64Encoded: b64), !data.isEmpty else { throw PDFFiles.Failure.unavailable("unreadable") }
+                try PDFFiles.stagePdfChunk(id: id, offset: offset, data: data, reset: offset == 0)
+                offset += data.count
+            }
+            try PDFFiles.commitPdf(id: id, size: size)
+            return true
+        } catch {
+            PDFFiles.discardPdf(id: id)
+            return false
+        }
+    }
+
+    static let pdfChunkScript = """
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open("padsync");
+      req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error);
+      req.onupgradeneeded = () => { req.transaction.abort(); };
+    });
+    const row = await new Promise((resolve) => {
+      const req = db.transaction("meta", "readonly").objectStore("meta").get(key);
+      req.onsuccess = () => resolve(req.result); req.onerror = () => resolve(null);
+    });
+    db.close();
+    const blob = row && row.value;
+    if (!(blob instanceof Blob)) return "";
+    const bytes = new Uint8Array(await blob.slice(start, end).arrayBuffer());
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+    """
 
     /// Reads without Dexie and without creating or upgrading anything: a store that isn't there is
     /// simply an empty export.
@@ -166,7 +273,11 @@ final class LegacyReader {
     });
     out.entities = (await all("entities", "dirty", 1)).filter(e => e.dirty === 1).map(({ dirty, ...e }) => e);
     out.events = (await all("events", "synced", 0)).filter(e => !e.synced).map(({ synced, ...e }) => e);
-    out.asks = (await all("meta")).filter(m => typeof m.key === "string" && m.key.startsWith("ask-outbox:")).map(m => m.value);
+    const meta = await all("meta");
+    out.asks = meta.filter(m => typeof m.key === "string" && m.key.startsWith("ask-outbox:")).map(m => m.value);
+    out.pdfs = meta.filter(m => typeof m.key === "string" && m.key.startsWith("pdf-bytes:") && m.value instanceof Blob)
+      .map(m => ({ id: m.key.slice("pdf-bytes:".length), size: m.value.size }));
+    out.revisions = await all("revisions");
     db.close();
     return JSON.stringify(out);
     """

@@ -80,6 +80,9 @@ final class ControlsOverlay: UIView {
             v.layer.shadowOpacity = 0.16
             v.layer.shadowRadius = 10
             v.layer.shadowOffset = CGSize(width: 0, height: 4)
+            // A shadow with no path is drawn from the layer's alpha in an offscreen pass, every
+            // frame the page under it moves; with one it isn't (iPhone hitches, plan 13.2).
+            v.layer.shadowPath = UIBezierPath(ovalIn: v.bounds).cgPath
             v.space = self
             addSubview(v)
         }
@@ -789,5 +792,6 @@ final class CirclePanel: UIView {
         y = max(inset.top + 8, min(container.bounds.height - inset.bottom - size.height - 8, y))
         frame = CGRect(x: x, y: y, width: width, height: size.height)
         stack.frame = bounds
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
     }
 }

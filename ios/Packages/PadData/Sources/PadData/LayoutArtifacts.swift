@@ -262,6 +262,14 @@ public enum LayoutArtifacts {
         for url in [pendingURL(rev), pdfURL(rev), geometryURL(rev)] { try? FileManager.default.removeItem(at: url) }
     }
 
+    /// Removes every copy of a revision on this device, its own layout too (profiling's scratch
+    /// pages, which no notebook refers to).
+    public static func removeAll(_ rev: String) {
+        discard(rev)
+        guard validRevision(rev) else { return }
+        for ext in ["pdf", "json"] { try? FileManager.default.removeItem(at: ownFolder.appendingPathComponent("\(rev).\(ext)")) }
+    }
+
     /// Offers each artifact made offline. Returns the revisions whose drawing changed (another
     /// producer's came first), so open pages can draw that one instead.
     public static func sendPending(transport: SyncTransport) async -> [String] {

@@ -29,6 +29,15 @@ struct PadSyncApp: App {
 /// App-wide state: navigation, the native store and its sync.
 @MainActor @Observable
 final class AppModel {
+    /// Caches only the removed web renderer wrote (plan 12.2): its block bitmaps, a few MB each,
+    /// hundreds of MB on a device that used it, and nothing reads them now. Off the main thread.
+    nonisolated static func removeRetiredCaches() {
+        Task.detached(priority: .utility) {
+            let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            try? FileManager.default.removeItem(at: caches.appendingPathComponent("blocks", isDirectory: true))
+        }
+    }
+
     /// The notebook open in the native editor; nil while the web screens show.
     var openNotebook: NotebookRoute? {
         didSet {
@@ -97,6 +106,7 @@ final class AppModel {
         today = TodayModel(database: opened, sync: engine)
         jobs = JobCollector(database: opened, sync: engine)
         attach(sync)
+        Self.removeRetiredCaches()
         Account.shared.onChange = { [weak self] session in
             guard let self else { return }
             if session == nil {
