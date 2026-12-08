@@ -15,6 +15,11 @@ targets:
     platform: macOS
     sources:
       - path: PadSyncMac
+      # The iPad app's bundled page renderer (ios/renderer, built by npm run build:ios-renderer): the
+      # Mac makes the printed pages' canonical artifacts with it (Web/ArtifactMaker.swift).
+      - path: ../ios/PadSync/Renderer
+        type: folder
+        buildPhase: resources
     entitlements:
       path: PadSyncMac/PadSyncMac.entitlements
       properties:

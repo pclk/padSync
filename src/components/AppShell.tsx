@@ -14,6 +14,7 @@ import { CourseNotices } from "./CourseNotices";
 import { UpdatePrompt } from "./UpdatePrompt";
 import { MacApp } from "./MacApp";
 import { inMacApp } from "@/lib/mac-app";
+import { startArtifactProducer } from "@/lib/artifact-producer";
 
 // What every app screen shares (src/main.tsx): the services that run whatever screen is open, and
 // the bars and overlays drawn over all of them. It stays mounted while you move between screens, so
@@ -38,6 +39,8 @@ export function AppShell() {
     startConceptCardCollector();
     startMistakeDraftCollector();
     startRecordCollector();
+    // In the Mac app: the canonical layouts of printed pages, for the iPad to draw (plan 4.3).
+    startArtifactProducer();
     if ("serviceWorker" in navigator && import.meta.env.PROD) {
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
     }

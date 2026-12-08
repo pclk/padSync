@@ -21,6 +21,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     private var focused = true
     private var titleObservation: NSKeyValueObservation?
     private var downloads: [WKDownload: URL] = [:]
+    let artifacts = ArtifactMaker()
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -34,6 +35,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         super.init()
         let scripts = config.userContentController
         scripts.add(WeakHandler(self), name: Self.handlerName)
+        // Canonical layouts of printed pages, made here for the iPad (src/lib/artifact-producer.ts).
+        scripts.addScriptMessageHandler(artifacts, contentWorld: .page, name: ArtifactMaker.handlerName)
         scripts.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.navigationDelegate = self
         web.uiDelegate = self
