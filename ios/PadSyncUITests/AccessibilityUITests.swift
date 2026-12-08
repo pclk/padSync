@@ -35,7 +35,6 @@ final class AccessibilityUITests: XCTestCase {
     /// Audits what's on screen now, as `screen`.
     @MainActor
     private func audit(_ app: XCUIApplication, _ screen: String) throws {
-        let issues = issues
         // Where the system's chrome is now: bars, and on the iPad the sidebar column (everything
         // left of the detail column's navigation bar).
         let bars = app.navigationBars.allElementsBoundByIndex.map { $0.frame } + app.tabBars.allElementsBoundByIndex.map { $0.frame }
@@ -50,13 +49,26 @@ final class AccessibilityUITests: XCTestCase {
         shot.name = screen
         shot.lifetime = .keepAlways
         add(shot)
+        // A slow simulator can run an audit past XCTest's own time limit (code -56): once more.
+        do {
+            try runAudit(app, screen, chrome: chrome, screenFrame: screenFrame)
+        } catch let error as NSError where error.code == -56 {
+            try runAudit(app, screen, chrome: chrome, screenFrame: screenFrame)
+        }
+    }
+
+    @MainActor
+    private func runAudit(_ app: XCUIApplication, _ screen: String, chrome: [CGRect], screenFrame: CGRect) throws {
+        let issues = issues
         try app.performAccessibilityAudit { issue in
             // One hop to the main actor reads what's needed of the element; `issue` itself isn't
             // Sendable, and Xcode 26's checker refuses to send it into several closures.
             nonisolated(unsafe) let audited = issue
+            // One snapshot, one query: each property of an XCUIElement queries the app again, which
+            // on a slow CI simulator ran the audit past its own time limit.
             let (frame, described, identifier) = MainActor.assumeIsolated { () -> (CGRect?, String?, String?) in
-                let e = audited.element
-                return (e?.frame, e.map { "\($0.elementType.rawValue) '\($0.label)' id '\($0.identifier)'" }, e?.identifier)
+                guard let e = try? audited.element?.snapshot() else { return (nil, nil, nil) }
+                return (e.frame, "\(e.elementType.rawValue) '\(e.label)' id '\(e.identifier)'", e.identifier)
             }
             let element = described ?? "(no element)"
             // Plain values: `||` and `&&` take their right side as a closure, which mustn't capture `issue`.
