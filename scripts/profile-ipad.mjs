@@ -2,7 +2,7 @@
 // On-device workload profiling (FT-007): runs the Debug app's WorkloadProfiler
 // (ios/PadSync/Debug/WorkloadProfiler.swift) and collects its reports.
 //
-//   node scripts/profile-ipad.mjs run [--simulator <udid> | --device <udid>] [--workloads all|a,b] [--seconds 120] [--app <PadSync.app>] [--out dir] [--trace]
+//   node scripts/profile-ipad.mjs run [--simulator <udid> | --device <udid>] [--workloads all|a,b] [--seconds 120] [--app <PadSync.app>] [--out dir] [--trace] [--app-args "-flag ..."]
 //   node scripts/profile-ipad.mjs compare <baseline dir> <candidate dir> [--tolerance 0.1]
 //
 // --simulator (default: an iPad simulator) installs a fresh Debug build there. --device installs
@@ -33,7 +33,7 @@ async function run() {
   const app = flag("app") ?? (device ? null : harness.buildApp(target));
   if (!app) throw new Error("--device needs --app: a signed Debug build for that iPad (see ios/README.md)");
   const bundle = execFileSync("plutil", ["-extract", "CFBundleIdentifier", "raw", path.join(app, "Info.plist")], { encoding: "utf8" }).trim();
-  const args = ["-profileWorkload", workloads, "-profileSeconds", seconds];
+  const args = ["-profileWorkload", workloads, "-profileSeconds", seconds, ...(flag("app-args") ? flag("app-args").split(" ") : [])];
   const budgetMs = (Number(seconds) + 300) * 1000 * (workloads === "all" ? 5 : workloads.split(",").length);
   mkdirSync(out, { recursive: true });
   if (!device) {

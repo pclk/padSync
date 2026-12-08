@@ -41,7 +41,7 @@ and iPhone simulators, the web suite (`npx vitest run`), `npx tsc`, `npm run che
 | 12.3 Web-side native hooks | done, **on branch `web-retire-hybrid`** | `native.ts`, `native-store.ts`, the share inbox's drain and `store-query.ts` gone; cards and the library read the web's own store; the Mac app's cover and navigate signals kept in `mac-app.ts`. Deploy once no hybrid build is installed: the iPhone 18 Pro Max still ran one on 2026-12-08 (a free-team install stops launching 7 days after it was made) |
 | 12.4 Docs | done | Developer guide: iOS (artifacts, no web screens), Worker (native sign-in), sync, philosophy, web app; `ios/README.md` |
 | 13.1 Accessibility | done (automated) | `AccessibilityUITests` audits every main screen on both devices: own views fixed (contrast tokens `Color.quiet`/`.warning`, Dynamic Type in `RichText` with pages pinned, wrapping titles, menu pickers at large sizes, one element per card, maths read in words). The VoiceOver walk-through with a person is in `docs/accessibility-review-checklist.md` |
-| 13.2 Performance | iPad done; iPhone **measuring** | iPad Pro: scroll and zoom meet the 1 ms/s budget (baselines; 0 and 0 ms/s again on this build). iPhone 16 Pro: Animation Hitches traced the misses to the render server (about 28 offscreen passes a frame, renders up to 11 ms against 8.3); the editor's circles drew their shadows offscreen (fixed: explicit paths), the scroll-edge blur adds the rest. Re-measuring needs the phone unlocked |
+| 13.2 Performance | iPhone done; iPad **re-run pending** | iPhone 16 Pro: 0 ms/s scrolling and zooming in every run (3 without printed content, 2 with), worst frame 8.4 ms, peak 422–552 MiB (baselines, third round). The misses were the main thread mounting pages (about 10 ms each there), not the render server: canvases are made ahead, a page's view is made and added in separate frames within the 4 ms budget, the focus event is written off the main thread. The profiler now opens notebooks as the device does (a reader on the iPhone) and drives scroll and zoom from a display link, as a finger does. iPad Pro: 0 ms/s on the old driver before these changes; the same run on this build and driver waits for the iPad to be unlocked |
 | 13.3–13.5 Release matrix, physical checks, rollback | **owner** | Below |
 
 ## Storage on the devices
@@ -71,9 +71,8 @@ reinstalling an archived hybrid build (a forward fix is the normal path). What t
 
 ## Pending for the owner (needs hardware or a decision)
 
-- **iPhone hitches (13.2)**: with Instruments attached to the iPhone 16 Pro (it showed the devices
-  offline from mid-session on), record `scripts/profile-ipad.mjs run --device <iPhone> --trace` and
-  the Animation Hitches template to tell render-server hitches from commit hitches.
+- **iPad re-run (13.2)**: unlock the iPad Pro, then `scripts/profile-ipad.mjs run --device <iPad>
+  --workloads printed-none,printed-artifact` on this build.
 - **Physical checks (13.4)**: Pencil and palm with the new overlays; camera and microphone with
   real permissions; the iPhone's card gestures and haptics; VoiceOver on a real card review;
   reminders' actions on the Lock Screen; GitHub sign-in through the system sheet; a 7-day re-sign.

@@ -67,6 +67,20 @@ final class QuietCanvasView: PKCanvasView {
     }
 }
 
+/// Fresh canvases made ahead, one at a time in frames with time to spare, so mounting a page
+/// doesn't pay for one in the frame it appears (plan 13.2: about 2 ms of a 10 ms mount on an iPhone
+/// 16 Pro). Never reused: a canvas that has shown a page keeps PencilKit state (undo, its drawing)
+/// that must not reach another page, so an unmounted page's canvas goes with it.
+@MainActor
+enum CanvasPool {
+    private static var spare: [QuietCanvasView] = []
+    static let size = 2
+    static var wantsMore: Bool { spare.count < size }
+    static func take() -> QuietCanvasView { spare.popLast() ?? QuietCanvasView() }
+    static func makeOne() { spare.append(QuietCanvasView()) }
+    static func drain() { spare.removeAll() }
+}
+
 /// One section of the notebook in section coordinates (1376 wide, like the web's PAGE_WIDTH):
 /// paper, PDF page, title, text boxes and a PencilKit canvas. Drawing changes become entity
 /// writes; rows that arrive from sync redraw the canvas.
@@ -100,7 +114,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var editor: TextBoxEditor?
     private let textTap = UITapGestureRecognizer()
     private let actionTap = UITapGestureRecognizer()
-    let canvas = QuietCanvasView()
+    let canvas: QuietCanvasView
     /// Other handwriting layers shown under the canvas (FT-037): as written, and faint for comparison.
     /// Drawn, never edited: they aren't on the canvas, so PencilKit can't erase or lasso them.
     let visibleInk = UIImageView(), faintInk = UIImageView()
@@ -198,6 +212,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         self.section = section
         self.index = index
         self.context = context
+        canvas = CanvasPool.take()
         self.height = Self.baseHeight(section, index: index)
         super.init(frame: CGRect(x: 0, y: 0, width: Self.pageWidth, height: height))
         backgroundColor = .white
@@ -1695,7 +1710,7 @@ final class PaperView: UIView {
     }
 
     private func updatePattern() {
-        pattern.backgroundColor = Paper.tileImage(template, weight: weight).map(UIColor.init(patternImage:)) ?? .clear
+        pattern.backgroundColor = Paper.patternColor(template, weight: weight) ?? .clear
         decorViews.forEach { $0.removeFromSuperview() }
         decorViews = Paper.pattern(template).decor.map { decor in
             let v = UIView()

@@ -37,10 +37,17 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     /// each shows its paper (a placeholder), so no page is ever a gap.
     private var placeholders: [String: PaperView] = [:]
     private var mountLink: CADisplayLink?
-    /// Time spent making views this run-loop pass (one frame's work); zeroed on the next pass.
+    /// Time spent mounting in this frame, counted from the frame's first step.
     private var mountSpent: CFTimeInterval = 0
-    private var mountResetScheduled = false
+    private var mountFrameStart: CFTimeInterval = 0
     static let mountBudget: CFTimeInterval = 0.004
+    /// Mounting's steps and their recent cost, to tell whether the next fits this frame. On an
+    /// iPhone 16 Pro making a page's view and putting it in the column took 4 and 2.5 ms, a removal
+    /// about 1 (plan 13.2): together they missed the frame, so each waits for room in one.
+    enum MountStep { case make, add, unmount, canvas }
+    private var mountCost: [MountStep: CFTimeInterval] = [:]
+    /// Pages whose view is made but not yet in the column (made in one frame, added in a later one).
+    private var staged: [String: SectionView] = [:]
     private var observation: Task<Void, Never>?
     /// Dialogue mode (src/lib/dialogue.ts): its synced rows, whether it's on, the listening device's phase.
     private var dialogueObservation: Task<Void, Never>?
@@ -168,6 +175,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         // Artifact tiles draw again as they're seen (plan 4.9).
         for v in views.values { v.purgeArtifactTiles() }
         LayoutArtifacts.purgeParsed()
+        CanvasPool.drain()
     }
 
     override func viewDidLoad() {
@@ -313,6 +321,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         layerObservation?.cancel()
         context.sync.socket?.onDialogue = { _ in }
         views.values.forEach { $0.teardown() }
+        staged.values.forEach { $0.teardown() }
+        staged = [:]
         mountLink?.invalidate()
         mountLink = nil
         restTimer?.invalidate()
@@ -457,52 +467,87 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         var resized = false
         var made = Set<String>()
         for m in missing.sorted(by: { $0.distance < $1.distance }) {
+            let s = m.s
+            var v: SectionView
+            if let ready = staged[s.id] {
+                v = ready
+            } else {
+                guard unbudgeted || mountFits(.make) else { break }
+                let started = CACurrentMediaTime()
+                v = SectionView(section: s, index: m.i, context: context)
+                v.onHeightChange = { [weak self, weak v] in
+                    guard let self, let v else { return }
+                    self.measured.insert(v.section.id)
+                    guard self.heights[v.section.id] != v.height else { return }
+                    self.heights[v.section.id] = v.height
+                    self.layoutColumn(holding: v.section.id)
+                }
+                // A section measured before keeps that height while its ink loads again; only an
+                // estimate is replaced by the new view's.
+                if !measured.contains(s.id) {
+                    if heights[s.id] != v.height { resized = true }
+                    heights[s.id] = v.height
+                }
+                if !unbudgeted { mountSpend(.make, since: started) }
+                staged[s.id] = v
+            }
+            // Put in the column in the same frame only if that fits too; else the next one.
+            guard unbudgeted || mountFits(.add) else { break }
             let started = CACurrentMediaTime()
-            guard unbudgeted || mountSpent < Self.mountBudget else { break }
-            let s = m.s, top = tops[m.i]
-            let v = SectionView(section: s, index: m.i, context: context)
-            v.onHeightChange = { [weak self, weak v] in
-                guard let self, let v else { return }
-                self.measured.insert(v.section.id)
-                guard self.heights[v.section.id] != v.height else { return }
-                self.heights[v.section.id] = v.height
-                self.layoutColumn(holding: v.section.id)
-            }
-            // A section measured before keeps that height while its ink loads again; only an
-            // estimate is replaced by the new view's.
-            if !measured.contains(s.id) {
-                if heights[s.id] != v.height { resized = true }
-                heights[s.id] = v.height
-            }
-            v.frame.origin = CGPoint(x: 0, y: top)
+            staged[s.id] = nil
+            v.frame.origin = CGPoint(x: 0, y: tops[m.i])
             column.addSubview(v)
             views[s.id] = v
             made.insert(s.id)
-            mountSpent += CACurrentMediaTime() - started
-            if !mountResetScheduled {
-                // The next pass of the main run loop comes after this frame's commit.
-                mountResetScheduled = true
-                DispatchQueue.main.async { [weak self] in
-                    self?.mountSpent = 0
-                    self?.mountResetScheduled = false
-                }
-            }
+            if !unbudgeted { mountSpend(.add, since: started) }
+        }
+        // A frame with no page to make and time left makes the next page's canvas ahead.
+        if missing.isEmpty, CanvasPool.wantsMore, mountFits(.canvas) {
+            let started = CACurrentMediaTime()
+            CanvasPool.makeOne()
+            mountSpend(.canvas, since: started)
         }
         // Mid-pinch, only new pages render their PDF; the rest re-render at the zoom it ends on.
         for id in kept where !scrollView.isZooming || made.contains(id) {
             views[id]?.renderPDF(zoom: zoom, displayScale: traitCollection.displayScale)
         }
+        var unmountsLeft = false
         for (id, v) in views where !kept.contains(id) && !context.inking.contains(ObjectIdentifier(v.canvas)) {
+            guard unbudgeted || mountFits(.unmount) else { unmountsLeft = true; break }
+            let started = CACurrentMediaTime()
             unmount(id)
+            if !unbudgeted { mountSpend(.unmount, since: started) }
+        }
+        for (id, v) in staged where !kept.contains(id) {
+            v.teardown()
+            staged[id] = nil
         }
         // Paper stands in only on screen's side of the range; the rest of the reach needs none.
         placePlaceholders(waiting: wanted.filter { id in
             guard views[id] == nil, let i = sections.firstIndex(where: { $0.id == id }) else { return false }
             return tops[i] + (heights[id] ?? 0) >= lower && tops[i] <= upper
-        }, more: wanted.contains { views[$0] == nil })
+        }, more: wanted.contains { views[$0] == nil } || unmountsLeft || CanvasPool.wantsMore)
         // A mounted section can be taller than its estimate; move the ones below (and the add button).
         if resized { layoutColumn() }
         placeCanvases()
+    }
+
+    /// Whether `step` is expected to fit in what's left of this frame's budget; the first step of a
+    /// frame always goes ahead, so mounting never stalls.
+    private func mountFits(_ step: MountStep) -> Bool {
+        let now = CACurrentMediaTime()
+        let frame = 1 / Double(max(view.window?.windowScene?.screen.maximumFramesPerSecond ?? 60, 1))
+        if now - mountFrameStart > frame * 0.9 {
+            mountFrameStart = now
+            mountSpent = 0
+        }
+        return mountSpent == 0 || mountSpent + (mountCost[step] ?? 0) <= Self.mountBudget
+    }
+
+    private func mountSpend(_ step: MountStep, since start: CFTimeInterval) {
+        let t = CACurrentMediaTime() - start
+        mountSpent += t
+        mountCost[step] = mountCost[step].map { $0 * 0.7 + t * 0.3 } ?? t
     }
 
     /// Paper where a page in range has no view yet, and the next frames' mounting scheduled.
@@ -700,7 +745,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         if current != lastSectionId {
             lastSectionId = current
             if let handoff { Handoff.update(handoff, notebookId: context.notebookId, sectionId: current) }
-            if let current { try? context.database.log(event(type: "focus", sectionId: current)) }
+            if let current { logLater(event(type: "focus", sectionId: current)) }
             reportPosition()
             countAsRead(current)
         }
@@ -799,6 +844,17 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         backgroundWrites = Task.detached(priority: .utility) {
             await previous?.value
             if current() { work(current) }
+        }
+    }
+
+    /// An event for the log, queued with the other background writes (in order, never skipped):
+    /// written on the main thread, each page change while scrolling cost a frame (plan 13.2).
+    private func logLater(_ e: PadEvent) {
+        let db = context.database
+        let previous = backgroundWrites
+        backgroundWrites = Task.detached(priority: .utility) {
+            await previous?.value
+            try? db.log(e)
         }
     }
 

@@ -16,7 +16,7 @@ these numbers (`node scripts/profile-ipad.mjs compare`).
   printed content a course pack has: a title, six paragraphs with inline maths, display maths, a
   code block, a steps block with a reveal and a cloze, about one screen tall. Content is unique per
   run, so nothing comes from an earlier run's caches.
-- **Statistics**: frame intervals from a `CADisplayLink` at 120 Hz; a hitch is a frame over 1.5 frame
+- **Statistics** (see the iPhone's third round for the driver used from 2026-12-08 on): frame intervals from a `CADisplayLink` at 120 Hz; a hitch is a frame over 1.5 frame
   times (12.5 ms); the **hitch-time ratio** is the time past each frame's deadline per second of
   interaction (Apple's measure; the plan's budget is under 1 ms/s). Scrolling: the whole notebook
   top to bottom in 1,440 steps of 8 ms (about 12 s). Zoom: 25% to 300% and back in 361 steps of 8 ms,
@@ -105,14 +105,47 @@ to width at 29% zoom, about three pages to a screen.
 
 - **The app ran at 60 Hz on the iPhone.** iOS holds iPhone apps to 60 Hz unless their Info.plist
   sets `CADisableMinimumFrameDurationOnPhone`; every frame took 16.7 ms. The key is set now.
-- With it, scrolling and zooming mostly run at 120 Hz, but with single missed frames: 5–41 ms/s
-  scrolling, 11–22 ms/s zooming, every miss one frame (worst 16.7–25 ms). A Time Profiler trace
-  shows the main thread only about 14% busy over the interaction, so the misses aren't app code on
-  the main thread; telling commit from render hitches needs the Animation Hitches instrument, which
-  couldn't attach to the phone at the time. **Open for 13.2.**
-- Peak memory varied widely between runs (300–980 MiB); within the plan's 1 GB but to be watched.
-  The at-rest reach no longer goes past the smallest zoom, which on the iPhone is where a notebook
-  already is.
+- With it, scrolling and zooming mostly ran at 120 Hz, but with single missed frames: 5–41 ms/s
+  scrolling, 11–22 ms/s zooming, every miss one frame (worst 16.7–25 ms).
+
+#### Third round (2026-12-08): the iPhone meets the budget
+
+Instruments couldn't attach to the phone over Wi-Fi, so the profiler got its own tools (Debug only):
+each missed frame's longest main-thread run, and `MainThreadSampler`, which samples the main
+thread's stack whenever one of its runs passes 5 ms. They showed the misses were the main thread's,
+not the render server's as first thought:
+
+- **Mounting a page took about 10 ms on the iPhone**, more than a frame (the iPad Pro does it in
+  about half). Its canvas was 2 ms of that, adding the view to the column 2.5, the rest the view
+  itself. Now canvases are made ahead in frames with time to spare (`CanvasPool`, always fresh, never
+  reused, so no PencilKit state passes between pages), and a page's view is made in one frame and put
+  in the column in a later one. Each step, and each removal, goes ahead only if its recent cost fits
+  what's left of the frame's 4 ms.
+- **A "focus" event was written to SQLite on the main thread** at every page change while
+  scrolling; it now joins the editor's other background writes, in order.
+- The paper's pattern colour is made once per paper, not per page and placeholder.
+
+Two corrections to the measurement itself:
+
+- **The iPhone is a reader** (notebooks open read-only there, `PadSyncApp`), but the profiler opened
+  them as an editor. It now opens them as the device does.
+- **The scroll and zoom were driven by an 8 ms sleep**, which moved them at any point in a frame and
+  put work in the frame's way no real scroll would: a finger or a fling moves the view at the start
+  of a frame. A display link now drives both, by time (`FrameDriver`), so a late frame moves further
+  on the next, as a fling does. Earlier numbers in this file were taken with the sleep.
+
+iPhone 16 Pro (`iPhone17,1`, iOS 27.2.1, 120 Hz, unplugged, thermal nominal), the same workloads with
+the new driver:
+
+| Build | Printed content | Scroll: hitch time | Zoom: hitch time | Worst frame | Peak memory |
+| --- | --- | --- | --- | --- | --- |
+| before this round's fixes | none | 0.66 ms/s | 0 ms/s | — | 417 MiB |
+| before this round's fixes | canonical artifacts | **1.98 ms/s** | 0 ms/s | — | 556 MiB |
+| with them (3 runs) | none | **0, 0, 0 ms/s** | **0, 0, 0 ms/s** | 8.4 ms | 422–470 MiB |
+| with them (2 runs) | canonical artifacts | **0, 0 ms/s** | **0, 0 ms/s** | 8.4 ms | 546–552 MiB |
+
+No frame missed its deadline in 1,440 frames of scrolling and 361 of zooming in any run. Peak memory
+is now well under the plan's 1 GB (it reached 1,146 MiB opened as an editor with the sleep driver).
 
 Line geometry: an artifact is the producer's own layout, byte for byte, so the parity gate (§6.3)
 holds by construction for every page drawn from one. `scripts/two-device/artifacts.mjs` and

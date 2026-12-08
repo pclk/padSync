@@ -39,6 +39,68 @@ enum ProfileStats {
     }
 }
 
+/// Calls `step` once a frame, at the frame's start (a display link), with the fraction of
+/// `seconds` gone, until it reaches 1.
+@MainActor
+final class FrameDriver: NSObject {
+    private var link: CADisplayLink?
+    private var start: CFTimeInterval = 0
+    private let seconds: Double
+    private let step: (Double) -> Void
+    private var done: CheckedContinuation<Void, Never>?
+
+    private init(seconds: Double, step: @escaping (Double) -> Void) {
+        self.seconds = seconds
+        self.step = step
+    }
+
+    struct Stalled: Error, CustomStringConvertible {
+        var description: String { "no frames for 3 s (is the screen off?)" }
+    }
+
+    static func run(seconds: Double, _ step: @escaping (Double) -> Void) async throws {
+        let d = FrameDriver(seconds: seconds, step: step)
+        // A screen that's off delivers no frames: give up instead of waiting for ever.
+        let watchdog = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak d] _ in
+            MainActor.assumeIsolated {
+                guard let d, d.done != nil, CACurrentMediaTime() - d.lastTick > 3 else { return }
+                d.link?.invalidate()
+                d.link = nil
+                d.stalled = true
+                d.done?.resume()
+                d.done = nil
+            }
+        }
+        defer { watchdog.invalidate() }
+        d.lastTick = CACurrentMediaTime()
+        await withCheckedContinuation { c in
+            d.done = c
+            let l = CADisplayLink(target: d, selector: #selector(tick(_:)))
+            let fps = Float(UIScreen.main.maximumFramesPerSecond)
+            l.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
+            l.add(to: .main, forMode: .common)
+            d.link = l
+        }
+        if d.stalled { throw Stalled() }
+    }
+
+    private var lastTick: CFTimeInterval = 0
+    private var stalled = false
+
+    @objc private func tick(_ l: CADisplayLink) {
+        lastTick = CACurrentMediaTime()
+        if start == 0 { start = l.timestamp }
+        let f = min(1, (l.timestamp - start) / seconds)
+        step(f)
+        if f >= 1 {
+            l.invalidate()
+            link = nil
+            done?.resume()
+            done = nil
+        }
+    }
+}
+
 /// Samples the app while a workload runs: every frame's interval, and once a second its memory
 /// footprint, thermal state and battery.
 @MainActor
@@ -46,6 +108,13 @@ final class Telemetry: NSObject {
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
     private(set) var intervals: [Double] = []
+    /// For each frame interval: the longest the main thread stayed busy (one run of its run loop,
+    /// from waking to waiting again) ending within it. A miss with a long one is the main thread's;
+    /// with a short one, look at when it ran (a run over the frame's start delays it too) or elsewhere.
+    private(set) var busiest: [Double] = []
+    private var observer: CFRunLoopObserver?
+    private var busySince: CFTimeInterval = 0
+    private var busiestNow: Double = 0
     private var timer: Timer?
     private(set) var peakMiB = 0.0
     private(set) var thermal: [[String: Any]] = []
@@ -64,12 +133,28 @@ final class Telemetry: NSObject {
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: Float(UIScreen.main.maximumFramesPerSecond), preferred: Float(UIScreen.main.maximumFramesPerSecond))
         l.add(to: .main, forMode: .common)
         link = l
+        let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { [weak self] _, activity in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let now = CACurrentMediaTime()
+                if activity == .afterWaiting { self.busySince = now } else if self.busySince > 0 {
+                    self.busiestNow = max(self.busiestNow, (now - self.busySince) * 1000)
+                }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+        observer = o
         sample()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.sample() } }
     }
 
     @objc private func tick(_ l: CADisplayLink) {
-        if last > 0 { intervals.append((l.timestamp - last) * 1000) }
+        if last > 0 {
+            intervals.append((l.timestamp - last) * 1000)
+            // The run in progress counts too: a tick inside a long run arrives late.
+            busiest.append(max(busiestNow, busySince > 0 ? (CACurrentMediaTime() - busySince) * 1000 : 0))
+        }
+        busiestNow = 0
         last = l.timestamp
     }
 
@@ -82,6 +167,7 @@ final class Telemetry: NSObject {
     func end() -> [String: Any] {
         link?.invalidate()
         timer?.invalidate()
+        if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
         sample()
         let device = UIDevice.current
         let charging: String = switch device.batteryState {
@@ -132,6 +218,8 @@ final class WorkloadProfiler {
         let seconds = args.firstIndex(of: "-profileSeconds").flatMap { j in j + 1 < args.count ? Double(args[j + 1]) : nil } ?? 120
         let profiler = WorkloadProfiler(names: names, seconds: seconds)
         running = profiler
+        // Frames only come while the screen is on: no auto-lock during a run.
+        UIApplication.shared.isIdleTimerDisabled = true
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
             await profiler.run()
@@ -248,7 +336,9 @@ final class WorkloadProfiler {
     }
 
     private func present(_ db: AppDatabase, notebookId: String) async throws -> (NotebookViewController, () -> Void) {
-        let vc = NotebookViewController(context: EditorContext(notebookId: notebookId, database: db, sync: SyncEngine(db: db)))
+        // As the device opens one: the iPhone is a reader (PadSyncApp's route), the iPad an editor.
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        let vc = NotebookViewController(context: EditorContext(notebookId: notebookId, database: db, sync: SyncEngine(db: db), readOnly: phone))
         vc.modalPresentationStyle = .fullScreen
         guard let root = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow?.rootViewController }).first else { throw NSError(domain: "profile", code: 1) }
         var top = root
@@ -288,6 +378,10 @@ final class WorkloadProfiler {
             ])]),
             .object(["type": .string("cloze"), "text": .string("The series converges when {{$|r| < 1$}}.")]),
         ])
+    }
+
+    nonisolated static func missMain(_ intervals: [Double], _ busiest: [Double], range: Range<Int>, frameMs: Double) -> [Double] {
+        range.filter { $0 < busiest.count && intervals[$0] > frameMs * 1.05 }.map { (busiest[$0] * 10).rounded() / 10 }
     }
 
     nonisolated static func hitchRatio(_ intervals: [Double], frameMs: Double) -> Double {
@@ -337,34 +431,40 @@ final class WorkloadProfiler {
         let (vc, close) = try await present(db, notebookId: nb)
         defer { close() }
         try await Task.sleep(for: .seconds(1))
-        // Interaction, measured on its own: scrolling the whole notebook at about 120 steps a
-        // second, then pinch-zoom from 25% to 300% and back, held near the top.
+        // Interaction, measured on its own: scrolling the whole notebook over 12 s, then pinch-zoom
+        // from 25% to 300% and back over 3 s, held near the top.
         let t = Telemetry()
+        let sampler = MainThreadSampler()
         t.begin()
         let scrollStart = CACurrentMediaTime()
+        sampler.phase = "scroll"
         var seen = Set(vc.views.keys)
-        let steps = 12 * 120
-        for i in 1...steps {
+        // Moved at the start of each frame, from a display link, as a finger or a fling moves it
+        // (UIKit delivers both there), by time: a missed frame moves further on the next. Until
+        // 2026-12-08 a sleep of 8 ms drove it, which landed anywhere in a frame and counted work no
+        // real scroll would put in the frame's way (plan 13.2).
+        try await FrameDriver.run(seconds: 12) { f in
             let height = max(0, vc.scrollView.contentSize.height - vc.scrollView.bounds.height)
-            vc.scrollView.setContentOffset(CGPoint(x: 0, y: height * Double(i) / Double(steps)), animated: false)
+            vc.scrollView.setContentOffset(CGPoint(x: 0, y: height * f), animated: false)
             seen.formUnion(vc.views.keys)
-            try await Task.sleep(for: .milliseconds(8))
         }
         let scrollSeconds = CACurrentMediaTime() - scrollStart
         // Back to the top, then a pause before the pinch, as a person's hand would make: the jump
         // isn't part of the zoom, and its frames aren't counted in either measure.
         vc.scrollView.setContentOffset(.zero, animated: false)
+        sampler.phase = "jump"
         let scrollFrames = t.intervals.count
         try await Task.sleep(for: .seconds(1))
         let zoomFrom = t.intervals.count
-        let zooms = (0...360).map { k -> CGFloat in let f = Double(k) / 360; return CGFloat(0.25 + 2.75 * (f < 0.5 ? f * 2 : (1 - f) * 2)) }
-        for z in zooms {
+        sampler.phase = "zoom"
+        try await FrameDriver.run(seconds: 3) { f in
+            let z = CGFloat(0.25 + 2.75 * (f < 0.5 ? f * 2 : (1 - f) * 2))
             vc.scrollView.setZoomScale(max(vc.scrollView.minimumZoomScale, min(vc.scrollView.maximumZoomScale, z)), animated: false)
-            try await Task.sleep(for: .milliseconds(8))
         }
         let all = t.intervals
         let frameMs = 1000 / Double(UIScreen.main.maximumFramesPerSecond)
         let report = t.end()
+        let mainSamples = sampler.report()
         let drawnFromArtifacts = vc.views.values.filter { $0.artifact != nil }.count
         return [
             "expected": count, "actual": seen.count, "ok": seen.count >= count && (!artifacts || drawnFromArtifacts > 0),
@@ -377,6 +477,12 @@ final class WorkloadProfiler {
             // Apple's hitch-time ratio: time past each frame's deadline per second of interaction.
             "scrollHitchMsPerS": Self.hitchRatio(Array(all.prefix(scrollFrames)), frameMs: frameMs),
             "zoomHitchMsPerS": Self.hitchRatio(Array(all.dropFirst(zoomFrom)), frameMs: frameMs),
+            // Each missed frame's longest main-thread run (ms): near or over a frame means the
+            // main thread; short means the miss came from elsewhere.
+            "scrollMissMainMs": Self.missMain(all, t.busiest, range: 0..<scrollFrames, frameMs: frameMs),
+            "zoomMissMainMs": Self.missMain(all, t.busiest, range: zoomFrom..<all.count, frameMs: frameMs),
+            // Where the main thread was when one of its runs went past 5 ms (MainThreadSampler).
+            "mainSamples": mainSamples,
         ]
     }
 

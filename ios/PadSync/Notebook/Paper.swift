@@ -148,6 +148,18 @@ enum Paper {
     }
 
     @MainActor private static let tiles = NSCache<NSString, UIImage>()
+    @MainActor private static let patternColors = NSCache<NSString, UIColor>()
+
+    /// The tile as a pattern fill, cached: made again for every page and placeholder that appeared
+    /// while scrolling, it was part of the main thread's work then (plan 13.2).
+    @MainActor static func patternColor(_ template: String, weight: String?) -> UIColor? {
+        let key = "\(template)|\(weight ?? "normal")" as NSString
+        if let hit = patternColors.object(forKey: key) { return hit }
+        guard let image = tileImage(template, weight: weight) else { return nil }
+        let color = UIColor(patternImage: image)
+        patternColors.setObject(color, forKey: key)
+        return color
+    }
 
     /// The tile drawn for `weight`, cached.
     @MainActor static func tileImage(_ template: String, weight: String?) -> UIImage? {
