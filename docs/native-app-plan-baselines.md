@@ -147,6 +147,37 @@ the new driver:
 No frame missed its deadline in 1,440 frames of scrolling and 361 of zooming in any run. Peak memory
 is now well under the plan's 1 GB (it reached 1,146 MiB opened as an editor with the sleep driver).
 
+#### iPad Pro on the third round's build
+
+The page mounting changes apply to the iPad too, so it was measured again on that build (`2a6b3988`,
+Debug) with the display-link driver: the iPad Pro as in **Conditions**, unplugged, thermal nominal.
+
+| Printed content | Scroll: hitch time | Zoom: hitch time | Worst frame | Peak memory |
+| --- | --- | --- | --- | --- |
+| none (3 runs) | **0, 0, 0 ms/s** | **0, 0, 0 ms/s** | 8.4 ms | 329–356 MiB |
+| canonical artifacts (3 runs) | **0, 0, 0 ms/s** | **0, 0, 0 ms/s** | 8.4 ms | 529–553 MiB |
+
+No frame missed its deadline in any of the six runs (1,440 frames of scrolling and 361 of zooming
+each). The one 16.7 ms frame of the second round is gone.
+
+## Launch time (13.2)
+
+`node scripts/measure-launch.mjs --device <udid> --app <Release padSync.app> --runs N`: the app,
+launched with `-measureLaunch`, records the time from its process's start (the kernel's clock, so
+dyld and static set-up count; the tap and process spawn before it don't) to the first frame drawn
+after the library's first read of the store, and on the iPad, which reopens the last notebook at
+launch, to the first frame with that notebook's first page in its column (its ink and tiles may
+still be loading then). Release build of `658e3d61`, each device's own
+signed-in store (35 notebooks), the app stopped before each launch (warm: the first launch after
+install is listed apart).
+
+| Device | Library (median, range) | Reopened notebook | First launch after install |
+| --- | --- | --- | --- |
+| iPad Pro 13-inch (M4) | **195 ms** (178–210, 10 launches) | **250 ms** (240–260) | 201 ms / 285 ms |
+| iPhone 18 Pro Max | **138 ms** (118–138, 6 launches) | — (the iPhone opens on the library) | 153 ms |
+
+The plan's budget is under 1 s to the library on the iPad Pro M4.
+
 Line geometry: an artifact is the producer's own layout, byte for byte, so the parity gate (§6.3)
 holds by construction for every page drawn from one. `scripts/two-device/artifacts.mjs` and
 `mac-artifacts.mjs` check it across devices: the iPad's ink drawn on the Mac's layout and the other

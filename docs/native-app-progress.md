@@ -38,11 +38,13 @@ and iPhone simulators, the web suite (`npx vitest run`), `npx tsc`, `npm run che
 | 11.x Settings | done | |
 | 12.1 Migration acceptance re-run | done | `npm run check:upgrade` (`scripts/two-device/upgrade.mjs`): builds a hybrid build from git, its web screen writes the web app's own Dexie database, the current build is installed over it in place and killed at five points of its first launches; 21 checks pass from the last hybrid build and from the first (before any migration code). The migration now also moves page history and Local only PDFs' bytes, and skips when the web storage hasn't changed (no WebKit process at launch) |
 | 12.2 Remove the web screens | done | No `WebScreen`, `StoreBridge` or `BlockRenderer`; WebKit linked only for the recovery reader (`otool -L`: extensions none); no renderer resources bundled; `check:native-harness` (75 checks) and `check:native-recovery` (46) pass on the build |
-| 12.3 Web-side native hooks | done, **on branch `web-retire-hybrid`** | `native.ts`, `native-store.ts`, the share inbox's drain and `store-query.ts` gone; cards and the library read the web's own store; the Mac app's cover and navigate signals kept in `mac-app.ts`. Deploy once no hybrid build is installed: the iPhone 18 Pro Max still ran one on 2026-12-08 (a free-team install stops launching 7 days after it was made) |
+| 12.3 Web-side native hooks | done | `native.ts`, `native-store.ts`, the share inbox's drain and `store-query.ts` gone; cards and the library read the web's own store; the Mac app's cover and navigate signals kept in `mac-app.ts`. Merged from `web-retire-hybrid` on 2026-12-08 once the last hybrid build was gone: the iPhone 18 Pro Max now runs the native build, and its web storage moved in on first launch (its receipt found the database; every row was already in the store). `check:devices` (all 13 scripts), `check:native-harness` (75) and `check:mac-app` (10 minutes parked) pass on the merge |
 | 12.4 Docs | done | Developer guide: iOS (artifacts, no web screens), Worker (native sign-in), sync, philosophy, web app; `ios/README.md` |
 | 13.1 Accessibility | done (automated) | `AccessibilityUITests` audits every main screen on both devices: own views fixed (contrast tokens `Color.quiet`/`.warning`, Dynamic Type in `RichText` with pages pinned, wrapping titles, menu pickers at large sizes, one element per card, maths read in words). The VoiceOver walk-through with a person is in `docs/accessibility-review-checklist.md` |
-| 13.2 Performance | iPhone done; iPad **re-run pending** | iPhone 16 Pro: 0 ms/s scrolling and zooming in every run (3 without printed content, 2 with), worst frame 8.4 ms, peak 422–552 MiB (baselines, third round). The misses were the main thread mounting pages (about 10 ms each there), not the render server: canvases are made ahead, a page's view is made and added in separate frames within the 4 ms budget, the focus event is written off the main thread. The profiler now opens notebooks as the device does (a reader on the iPhone) and drives scroll and zoom from a display link, as a finger does. iPad Pro: 0 ms/s on the old driver before these changes; the same run on this build and driver waits for the iPad to be unlocked |
-| 13.3–13.5 Release matrix, physical checks, rollback | **owner** | Below |
+| 13.2 Performance | done | Scrolling and zooming: 0 ms/s in every run on both devices with the display-link driver (iPhone 16 Pro: 3 runs without printed content, 2 with; iPad Pro: 3 and 3), worst frame 8.4 ms, peak memory 329–553 MiB (baselines). The misses had been the main thread mounting pages: canvases are made ahead, a page's view is made and added in separate frames within the 4 ms budget, the focus event is written off the main thread. Launch (Release, `scripts/measure-launch.mjs`): iPad Pro 195 ms to the library and 250 ms to the reopened notebook's first page; iPhone 18 Pro Max 138 ms |
+| 13.3 CI and signed-device matrix | done | On `658e3d61`: web `vitest` (1,721), `tsc`, `eslint` (no errors), `check:golden`, `check:ported`; `swift test` in `PadModel` and `PadData`; the app's unit tests on the iPad and iPhone simulators (212 each, 2 skipped); `check:native-harness` (75), `check:devices` (13 scripts), `check:mac-app`. Signed devices, all on the free team: **iPad Pro** (profiles 3+3 runs, launch, deep link), **iPhone 16 Pro** (profiles 3+2 runs on `2a6b3988`), **iPhone 18 Pro Max** (migration from the hybrid build, launch). No unexpected fallback: there is no web screen left to fall back to (12.2); the only fallback is native layout for a page with no artifact yet, by design |
+| 13.4 Physical checks | partly | Done remotely: install over an existing install keeps the data (every device, every round); a cold `padsync://notebook/<id>` link on the iPad opens that notebook (its focus event and `lastOpen` from the device's store). The rest needs a person, below |
+| 13.5 Rollback | done | Below: what an archived hybrid build sees; after Phase 12 recovery is a forward fix |
 
 ## Storage on the devices
 
@@ -71,13 +73,11 @@ reinstalling an archived hybrid build (a forward fix is the normal path). What t
 
 ## Pending for the owner (needs hardware or a decision)
 
-- **iPad re-run (13.2)**: unlock the iPad Pro, then `scripts/profile-ipad.mjs run --device <iPad>
-  --workloads printed-none,printed-artifact` on this build.
 - **Physical checks (13.4)**: Pencil and palm with the new overlays; camera and microphone with
-  real permissions; the iPhone's card gestures and haptics; VoiceOver on a real card review;
-  reminders' actions on the Lock Screen; GitHub sign-in through the system sheet; a 7-day re-sign.
-- **12.3**: merge `web-retire-hybrid` once no hybrid build is installed anywhere: install the native
-  build on the iPhone 18 Pro Max (its web storage moves in on first launch, as `check:upgrade`
-  shows), or wait until 2026-12-15, a week after its last free-team install.
+  real permissions; the iPhone's card gestures and haptics; VoiceOver on a real card review
+  (`docs/accessibility-review-checklist.md`); lock and unlock mid-stroke, airplane mode and a network
+  switch while writing; the Review widget, share sheet and reminders' actions on the Lock Screen;
+  "Open in padSync" from Files; GitHub sign-in through the system sheet; a 7-day re-sign without
+  data loss.
 - **Merge and deploy**: Worker first (native sessions, `device.phone`, 30-day PDF retention,
   artifacts), then the web, then install the app on each device.
