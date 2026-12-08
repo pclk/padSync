@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadCourseOffline, inspectCourseReadiness, type CourseReadiness, type DownloadProgress } from "@/lib/course-offline";
-import { nativeStore } from "@/lib/native-store";
 import { syncOnce } from "@/lib/sync";
 import { Icon } from "../Icons";
 
@@ -14,9 +13,8 @@ const LABEL: Record<CourseReadiness["status"], string> = {
   ready: "Ready offline",
 };
 
-/** Catches up on rows before fetching PDFs: the web's own sync (the iPad app's runs by itself). */
+/** Catches up on rows before fetching PDFs. */
 async function catchUp() {
-  if (nativeStore()) return;
   for (let i = 0; i < 20 && (await syncOnce({ trigger: "course download", queueMs: 0, timerLateMs: 0 })); i++);
 }
 

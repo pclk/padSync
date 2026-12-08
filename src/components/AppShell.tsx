@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { Outlet, useNavigate } from "react-router";
-import { exposeNativeNavigate } from "@/lib/native";
 import { startSync } from "@/lib/sync";
 import { deviceKind } from "@/lib/db";
 import { startDeviceSettings } from "@/lib/device-settings";
@@ -9,11 +8,10 @@ import { startConceptCardCollector } from "@/lib/concept-cards";
 import { startMistakeDraftCollector } from "@/lib/mistake-cards";
 import { startCourseJobs } from "@/lib/course-jobs";
 import { startRecordCollector } from "@/lib/study";
-import { startCardsPerDayBridge } from "@/lib/settings";
 import { CourseNotices } from "./CourseNotices";
 import { UpdatePrompt } from "./UpdatePrompt";
 import { MacApp } from "./MacApp";
-import { inMacApp } from "@/lib/mac-app";
+import { exposeNavigate, inMacApp } from "@/lib/mac-app";
 import { startArtifactProducer } from "@/lib/artifact-producer";
 
 // What every app screen shares (src/main.tsx): the services that run whatever screen is open, and
@@ -25,10 +23,8 @@ const noSubscribe = () => () => {};
 
 export function AppShell() {
   const navigate = useNavigate();
-  // The iPad app opens screens through this rather than reloading the page (lib/native.ts).
-  useEffect(() => exposeNativeNavigate((path) => void navigate(path)), [navigate]);
-  // The native app's reminders follow the daily new-card limit set here.
-  useEffect(() => startCardsPerDayBridge(), []);
+  // The Mac app opens screens through this rather than reloading the page (lib/mac-app.ts).
+  useEffect(() => exposeNavigate((path) => void navigate(path)), [navigate]);
   useEffect(() => {
     // Guest mode (lib/guest.ts): padSync's API is answered in this browser, and nothing syncs.
     if (isGuest()) return installGuestApi();

@@ -20,7 +20,7 @@ import {
 } from "@/lib/cards";
 import { db } from "@/lib/db";
 import { lastEditedTimes, createNotebook } from "@/lib/store";
-import type { CardStateEntity, Entity } from "@/lib/types";
+import type { CardStateEntity } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
@@ -167,47 +167,6 @@ describe("chat changes (out/cards.json)", () => {
     expect(JSON.parse(files[2].text).cards.map((c: { id: string }) => c.id)).toEqual([a.id, b.id]);
     expect(files[0].text).toContain("out/cards.json");
     expect(cardBundle({ deckTitle: "x", cards: [], current: null, allowEdits: false })[0].text).not.toContain("out/cards.json");
-  });
-});
-
-describe("inside the iOS app", () => {
-  // A fake of the app's store (StoreBridge.swift): rows by id, events in a list.
-  function fakeApp(version: number) {
-    const rows = new Map<string, Entity>();
-    const events: unknown[] = [];
-    let clock = 0;
-    const reply = async (m: Record<string, unknown>) => {
-      if (m.op === "get") return rows.get(m.id as string) ?? null;
-      if (m.op === "list") return [...rows.values()].filter((r) => r.kind === m.kind && (m.notebookId === undefined || r.notebookId === m.notebookId) && !r.deleted);
-      if (m.op === "notebooks") return [...rows.values()].filter((r) => r.kind === "notebook");
-      if (m.op === "put") return (m.entities as Entity[]).map((e) => { const row = { ...e, hlc: `${++clock}-0000-app`, dirty: 1 as const }; rows.set(row.id, row); return row; });
-      if (m.op === "log") return void events.push(...(m.events as unknown[]));
-      throw new Error(`unknown op ${m.op}`);
-    };
-    vi.stubGlobal("window", { padsyncNative: { version, store: true }, webkit: { messageHandlers: { padsyncStore: { postMessage: reply } } }, addEventListener() {}, removeEventListener() {} });
-    return { rows, events };
-  }
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("keeps cards, review states and review logs in the app's store, not the web view's", async () => {
-    const app = fakeApp(3);
-    const [card] = await saveCards([newCard("nb", "", { front: "Q", back: "A" })]);
-    await saveCards([newCard("other", "", { front: "Q2", back: "A2" })]);
-    expect((await liveCards()).map((c) => c.data.front).sort()).toEqual(["Q", "Q2"]);
-    expect((await liveCards("nb")).map((c) => c.id)).toEqual([card.id]);
-    await answer({ card, n: 0, state: null }, 3);
-    expect((await cardStates("nb")).get(stateId(card.id, 0))?.data.reps).toBe(1);
-    expect(app.events).toHaveLength(1);
-    expect(app.events[0]).toMatchObject({ type: "card_review", notebookId: "nb", synced: 0 });
-    expect(await db.entities.count()).toBe(0);
-    expect(await db.events.count()).toBe(0);
-  });
-
-  it("uses the web view's store with an app build whose bridge can't list cards", async () => {
-    const app = fakeApp(2);
-    await saveCards([newCard("nb", "", { front: "Q", back: "A" })]);
-    expect(app.rows.size).toBe(0);
-    expect(await db.entities.count()).toBe(1);
   });
 });
 

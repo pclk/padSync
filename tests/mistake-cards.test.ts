@@ -9,7 +9,6 @@ import { inView } from "@/components/cards/ApprovalQueue";
 import type { StrokeData, StrokeEntity } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
-vi.mock("@/lib/native-store", () => ({ nativeStore: () => null }));
 
 // FT-018: Make card on a lassoed mistake — the draft references the selected ink, is editable,
 // waits for approval, and enters review once.

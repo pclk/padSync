@@ -1,3 +1,4 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { courseOf, courseStudy, studyForCards } from "@/lib/study";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -5,7 +6,6 @@ import {
   cardBundle,
   cardNotebooks,
   cardRow,
-  cardsAppStore,
   clozeNumbers,
   formatInterval,
   liveCards,
@@ -21,7 +21,6 @@ import {
   type Rating,
 } from "@/lib/cards";
 import { useStoredState } from "@/lib/hooks";
-import { useStoreQuery } from "@/lib/store-query";
 import { useCardStates } from "./useCardStates";
 import { useCardRetention, useCardsPerDay } from "@/lib/settings";
 import { liveSections } from "@/lib/store";
@@ -72,14 +71,14 @@ export default function CardsView() {
   const [current, setCurrent] = useState<CardEntity | null>(null);
   const chatIntro = useMemo(() => cardsChatIntro(!!notebookId), [notebookId]);
 
-  const notebooks = useStoreQuery(cardNotebooks, [], cardsAppStore);
-  const cards = useStoreQuery(() => liveCards(notebookId || undefined), [notebookId], cardsAppStore);
+  const notebooks = useLiveQuery(cardNotebooks, []);
+  const cards = useLiveQuery(() => liveCards(notebookId || undefined), [notebookId]);
   // Patched by the rows a grade, an undo or a sync changes, not reloaded whole on each grade.
   const states = useCardStates(notebookId);
   const notebook = notebooks?.find((n) => n.id === notebookId);
   const deckTitle = notebookId ? (notebook?.data.title ?? "Notebook") : "All cards";
   // Which notebooks have cards, from the index alone (not every card read and sorted).
-  const withCards = useStoreQuery(notebookIdsWithCards, [], cardsAppStore);
+  const withCards = useLiveQuery(notebookIdsWithCards, []);
 
   // Where new cards (and cards the chat adds) go: this notebook, or the card on screen's.
   useEffect(() => {

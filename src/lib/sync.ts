@@ -3,7 +3,7 @@ import { deviceId } from "./db";
 import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming, recordRemoteApplied, recordSyncDebug, syncDebugEnabled, updateSyncDebugRequest } from "./sync-debug";
 import { setLiveInkInterval } from "./live-ink";
 import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type CursorMark, type RowsMessage, type SyncReply, type SyncSocket } from "./sync-socket";
-import { NATIVE_COVER_EVENT, pageAwake, pageShown } from "./native";
+import { COVER_EVENT, pageAwake, pageShown } from "./mac-app";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, SNAPSHOT_GAP, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
 import { hlcObserve, hlcSupersedes, hlcWall } from "./hlc";
@@ -211,7 +211,7 @@ export function startSync() {
   window.addEventListener("online", wake);
   const visible = () => { if (pageShown()) wake(); };
   document.addEventListener("visibilitychange", visible);
-  window.addEventListener(NATIVE_COVER_EVENT, visible);
+  window.addEventListener(COVER_EVENT, visible);
   stopWakeListeners = () => {
     offConfig();
     window.removeEventListener("online", wake);
@@ -220,7 +220,7 @@ export function startSync() {
     window.removeEventListener('blur', stateChanged);
     window.removeEventListener('offline', stateChanged);
     document.removeEventListener("visibilitychange", visible);
-    window.removeEventListener(NATIVE_COVER_EVENT, visible);
+    window.removeEventListener(COVER_EVENT, visible);
   };
   // A sync held for a stroke runs in the gap right after it. Re-checking on a timer instead
   // mostly landed mid-stroke during handwriting, so the iPad's uploads waited for the 3 s cap.

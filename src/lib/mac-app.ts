@@ -1,11 +1,8 @@
 // Inside the Mac app (mac/), the web app runs in a WKWebView in the app's window. The app injects
 // `window.padsyncMac` and listens on the `padsyncMac` message handler. Unlike the iPad app it adds no
 // native screens: it keeps the page working while its window is out of sight, shows notifications
-// and a Dock badge, and opens padsync:// links (docs/mac-app-plan.md).
-//
-// It uses its own handler name, not the iPad app's `padsync`, so nothing the iPad app does natively
-// (opening notebooks in the native editor, its SQLite store) switches on here. In a browser every
-// function in this file does nothing, and the page behaves exactly as it always has.
+// and a Dock badge, and opens padsync:// links (docs/mac-app-plan.md). In a browser every function
+// in this file does nothing, and the page behaves exactly as it always has.
 
 interface MacHandler { postMessage(message: unknown): void }
 
@@ -28,9 +25,53 @@ export function inMacApp(): boolean {
 }
 
 /** The app keeps this page working while its window is out of sight: sync and the chat keep
- *  listening even though WebKit says the page is hidden (pageAwake in native.ts). */
+ *  listening even though WebKit says the page is hidden (pageAwake below). */
 export function keepAwake(): boolean {
   return inMacApp() && win()?.padsyncMac?.awake === true;
+}
+
+/** The Mac app fires this when it parks its window (out of sight) or brings it back. The name is
+ *  the one the iPad's hybrid app used for the same signal; the Mac app sends it (WebController). */
+export const COVER_EVENT = "padsync-native-cover";
+
+/** The page is out of sight though WebKit says it's visible: the Mac app's parked window. */
+export function pageCovered() {
+  return typeof window !== "undefined" && (window as { padsyncCovered?: boolean }).padsyncCovered === true;
+}
+
+/** Visible, and not parked: the page should sync and listen as if in front. */
+export function pageShown() {
+  return typeof document !== "undefined" && document.visibilityState === "visible" && !pageCovered();
+}
+
+/**
+ * The page should keep its sync socket open and keep listening for changes and replies: when it's
+ * shown, and always inside the Mac app, which keeps its window working while it's out of sight.
+ * Visual work (drawing, follow animation) still goes by pageShown().
+ */
+export function pageAwake() {
+  return pageShown() || keepAwake();
+}
+
+type Navigate = (path: string) => boolean;
+
+/**
+ * Lets the Mac app move the page to another screen (a padsync:// link, Handoff) the way a link
+ * does, without loading the page again; it falls back to a load when this isn't there yet
+ * (WebController.swift). Returns the cleanup.
+ */
+export function exposeNavigate(push: (path: string) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const w = window as { padsyncNavigate?: Navigate };
+  const navigate: Navigate = (path) => {
+    if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//")) return false;
+    push(path);
+    return true;
+  };
+  w.padsyncNavigate = navigate;
+  return () => {
+    if (w.padsyncNavigate === navigate) delete w.padsyncNavigate;
+  };
 }
 
 /** Someone is looking at this page and can type into it. Outside the app, the browser's own focus. */

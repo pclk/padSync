@@ -1,5 +1,5 @@
 import { debugNow, recordSyncDebug } from "./sync-debug";
-import { NATIVE_COVER_EVENT, pageAwake } from "./native";
+import { COVER_EVENT, pageAwake } from "./mac-app";
 import type { Entity } from "./types";
 
 /** How changes reach this device: "live" over the socket, else by polling HTTP. */
@@ -7,8 +7,8 @@ export type RealtimeStatus = "connecting" | "live" | "fallback" | "disabled" | "
 
 // The socket to this user's sync room (worker/src/index.ts). A sync request goes up it with the
 // same body POST /api/sync takes and comes back with the same response; when another device pushes,
-// the room sends its rows down here directly. Open only while the page shows: a hidden tab or a
-// web view under a native notebook catches up when it comes back.
+// the room sends its rows down here directly. Open only while the page shows (or the Mac app keeps
+// it awake): a hidden tab or a parked Mac window catches up when it comes back.
 
 type Wire = Omit<Entity, "dirty">;
 /** The write at a cursor's seq, as the room gave it (worker/src/core.ts CursorMark). */
@@ -192,7 +192,7 @@ export function startSyncSocket(handlers: {
   window.addEventListener("pageshow", wake);
   window.addEventListener("pagehide", suspend);
   document.addEventListener("visibilitychange", visibility);
-  window.addEventListener(NATIVE_COVER_EVENT, visibility);
+  window.addEventListener(COVER_EVENT, visibility);
   void connect();
   const send = (text: string) => {
     if (!live || !ws || ws.readyState !== WebSocket.OPEN) return false;
@@ -228,7 +228,7 @@ export function startSyncSocket(handlers: {
       window.removeEventListener("pageshow", wake);
       window.removeEventListener("pagehide", suspend);
       document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener(NATIVE_COVER_EVENT, visibility);
+      window.removeEventListener(COVER_EVENT, visibility);
     },
   };
 }

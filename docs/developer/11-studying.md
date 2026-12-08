@@ -195,9 +195,8 @@ through the room's `cards` [[frame]]s, relayed like live ink and never stored.
 
 ### Inside the iOS app
 
-In the app, `/cards` and the library's card count read and write the app's own store through
-`padsyncStore` (`cardsAppStore` in `src/lib/cards.ts`), reviews go into the app's event log, and the
-screen re-runs its queries when the store changes. The app schedules reminders from the same store
+The app reviews and approves cards on its own native screens, from its own store, with the same
+scheduler (ported to Swift and checked against the TypeScript by golden fixtures). It schedules reminders from the same store
 (see [The iOS app](#md-the-ios-app)). A free Apple ID can't receive push notifications, so a review on
 another device moves the reminders only once the phone has synced.
 

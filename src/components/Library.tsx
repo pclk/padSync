@@ -1,6 +1,5 @@
-import PdfImport, { dragHasFiles, importBusy, whenImportIdle, type PdfImportHandle } from "./PdfImport";
+import PdfImport, { dragHasFiles, type PdfImportHandle } from "./PdfImport";
 import { Link, useNavigate } from "react-router";
-import { inboxDrain } from "@/lib/inbox";
 import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -22,9 +21,7 @@ import { NewNotebookDialog } from "./PaperPicker";
 import { blankPage, lastPaper, rememberPaper, type PaperChoice } from "@/lib/paper";
 import { NotebookThumb } from "./NotebookThumb";
 import { deferredAction } from "@/lib/deferred";
-import { inNativeApp, openNotebookNative } from "@/lib/native";
 import { COURSE_RE, suggestCode } from "@/lib/sources";
-import { NATIVE_INBOX_EVENT, nativeStore } from "@/lib/native-store";
 import { useMarquee, type MarqueeMode } from "./useMarquee";
 import { exportCheck, notebooksPdf } from "./PrintNotebook";
 import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
@@ -34,7 +31,7 @@ import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
 import { BOOKS, CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { Bookshelf } from "./Bookshelf";
 import { onShelf } from "@/lib/reading";
-import { handoffNotebookToNative, updateData } from "@/lib/store";
+import { updateData } from "@/lib/store";
 import { ResumeBanner } from "./ResumeBanner";
 import { PhoneCapture } from "./PhoneCapture";
 import { DailySession } from "./DailySession";
@@ -57,7 +54,6 @@ type View = "grid" | "list";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-const noSubscribe = () => () => {};
 /** The width at which the sidebar stays open beside the library instead of being a drawer (Tailwind's md). */
 const WIDE = "(min-width: 768px)";
 const subscribeWide = (fn: () => void) => { const m = matchMedia(WIDE); m.addEventListener("change", fn); return () => m.removeEventListener("change", fn); };
@@ -117,37 +113,10 @@ export default function Library() {
   const [capturing, setCapturing] = useState(false);
   const pending = useRef(false);
   const searchInput = useRef<HTMLInputElement>(null);
-  // In the iPad app, search also looks through handwriting the app has read (HandwritingIndex).
-  const inApp = useSyncExternalStore(noSubscribe, () => !!nativeStore(), () => false);
-  const native = useSyncExternalStore(noSubscribe, inNativeApp, () => false);
   const wide = useSyncExternalStore(subscribeWide, () => matchMedia(WIDE).matches, () => false);
   const [navOpen, setNavOpen] = useState(false);
   const [opened, setOpened] = useState<Map<string, number>>(() => readRecentOpened());
   const markOpened = (id: string) => setOpened(recordRecentOpened(id));
-  const [ink, setInk] = useState<{ term: string; hits: Map<string, string> }>();
-  const inkTerm = query.trim();
-  useEffect(() => {
-    const store = nativeStore();
-    if (!store || !inkTerm) return;
-    let live = true;
-    const t = setTimeout(() => {
-      store.searchInk(inkTerm).then((hits) => {
-        if (live) setInk({ term: inkTerm.toLocaleLowerCase(), hits: new Map(hits.map((h) => [h.notebookId, h.line])) });
-      }).catch(() => {});
-    }, 150);
-    return () => { live = false; clearTimeout(t); };
-  }, [inkTerm]);
-  // PDFs shared to the iPad app from other apps import as notebooks at the top level.
-  useEffect(() => {
-    const store = nativeStore();
-    if (!store) return;
-    // A shared PDF leaves the inbox only once its notebook is saved (src/lib/inbox.ts).
-    const { take, stop } = inboxDrain(store, () => pdf.current, importBusy, whenImportIdle);
-    const onShare = () => void take();
-    void take();
-    window.addEventListener(NATIVE_INBOX_EVENT, onShare);
-    return () => { stop(); window.removeEventListener(NATIVE_INBOX_EVENT, onShare); };
-  }, []);
   const mainRef = useRef<HTMLElement>(null);
   const pdf = useRef<PdfImportHandle>(null);
   const [error, setError] = useState("");
@@ -225,7 +194,6 @@ export default function Library() {
   // Page counts from the index alone, not every section's body.
   const counts = useLiveQuery(sectionCountsByNotebook, []);
   const ipad = useLiveQuery(async () => {
-    if (inNativeApp()) return undefined;
     const ps = (await db.entities.where("kind").equals("presence").toArray()) as PresenceEntity[];
     return ps.filter((p) => p.data.deviceKind === "ipad" && p.data.device !== deviceId()).sort((a, b) => b.data.at - a.data.at)[0];
   }, []);
@@ -255,8 +223,7 @@ export default function Library() {
   const searching = !!term;
   // A search looks through every folder; otherwise the library shows the open folder.
   const scope = searching ? live ?? [] : (live ?? []).filter((n) => folderOf(n, byId) === current);
-  const inkHits = ink?.term === term ? ink.hits : undefined;
-  const sorted = selectNotebooks(scope, query, sort, edited, inkHits && new Set(inkHits.keys()));
+  const sorted = selectNotebooks(scope, query, sort, edited);
   const folderList = (folders ?? []).filter((f) => (searching ? f.data.name.toLocaleLowerCase().includes(term) : folderOf(f, byId) === current));
   const shownFolders = sort === "newest" || sort === "oldest"
     ? [...folderList].sort((a, b) => (sort === "newest" ? b.data.createdAt - a.data.createdAt : a.data.createdAt - b.data.createdAt) || a.id.localeCompare(b.id))
@@ -300,12 +267,7 @@ export default function Library() {
     if (item.kind === "folder") return setFolder(item.id);
     markOpened(item.id);
     if (newTab) return void window.open(`/notebook?id=${item.id}`, "_blank", "noopener");
-    if (!nativeStore()) return navigate(`/notebook?id=${item.id}`);
-    // The native editor reads the app's store: a notebook only in this one goes there first.
-    void mutate(async () => {
-      await handoffNotebookToNative(item.id);
-      openNotebookNative(item.id);
-    });
+    navigate(`/notebook?id=${item.id}`);
   };
 
   // New notebook asks for its title, paper and page size first (NewNotebookDialog).
@@ -317,7 +279,7 @@ export default function Library() {
     void mutate(async () => {
       const id = await createNotebook(title, Array.from({ length: pages }, () => blankPage({ paper })), undefined, undefined, undefined, under || undefined, undefined, paper);
       markOpened(id);
-      if (!openNotebookNative(id)) navigate(`/notebook?id=${id}`);
+      navigate(`/notebook?id=${id}`);
     });
   };
 
@@ -485,8 +447,7 @@ export default function Library() {
     const range = e.shiftKey, toggle = e.metaKey || e.ctrlKey;
     if (!range && !toggle && !selecting) {
       if (item.kind === "folder") return open(item);
-      markOpened(item.id);
-      if (openNotebookNative(item.id)) e.preventDefault(); // otherwise the link opens it
+      markOpened(item.id); // the link opens it
       return;
     }
     e.preventDefault();
@@ -759,8 +720,6 @@ export default function Library() {
       ? plural(n ?? 0, "item")
       : <>{counts === undefined ? "…" : plural(n ?? 0, "section")} · <span title={`Created ${new Date(item.data.createdAt).toLocaleDateString()}`}>{edited === undefined ? "…" : formatEdited(edited.get(item.id) ?? item.data.createdAt, now)}</span></>;
     const at = searching ? where(item) : "";
-    const inkLine = !isFolder ? inkHits?.get(item.id) : undefined;
-    const found = inkLine && <span className="block truncate text-xs italic text-brand-700" title="Found in the handwriting">✎ {inkLine}</span>;
     const check = (
       <button type="button" role="checkbox" aria-checked={isSel} aria-label={`Select ${name}`} onClick={() => toggleOne(item)}
         className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs transition-opacity ${isSel ? "border-brand-600 bg-brand-600 text-on-accent" : "border-slate-300 bg-white text-transparent hover:border-brand-500"} ${selecting || isSel ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:opacity-100"}`}>
@@ -811,7 +770,6 @@ export default function Library() {
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-slate-900" title={name}>{name}</span>
             {at && <span className="block truncate text-xs text-slate-500">In {at}</span>}
-            {found}
           </span>
           <span className="hidden shrink-0 text-xs text-slate-500 sm:block">{activity || meta}</span>
         </>)}
@@ -875,7 +833,6 @@ export default function Library() {
             <div className="truncate font-medium text-slate-900" title={name}>{name}</div>
             {at && <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500"><Icon name="folder" className="shrink-0" /><span className="truncate">{at}</span></div>}
             <div className="mt-0.5 text-xs text-slate-500">{meta}</div>
-            {found && <div className="mt-0.5">{found}</div>}
           </div>
         </>)}
         <div className="absolute left-2.5 top-2.5">{check}</div>
@@ -893,8 +850,7 @@ export default function Library() {
   const recent = !current && !searching && !loading && live.length > 0 && (folders.length > 0 || live.length > 3 || opened.size > 0)
     ? continueNotebooks(live, edited, opened, 4)
     : [];
-  const follow = native ? undefined : ipadNb || undefined;
-  const openNative = (id: string) => { markOpened(id); return openNotebookNative(id); };
+  const follow = ipadNb || undefined;
   const subtitle = loading ? "" : (here
     ? [plural((live ?? []).filter((n) => folderOf(n, byId) === current).length, "notebook"), plural((folders ?? []).filter((f) => folderOf(f, byId) === current).length, "folder")]
     : [plural(live.length, "notebook"), plural(folders.filter((f) => !folderOf(f, byId) && f.data.course?.code).length, "course")]
@@ -928,7 +884,7 @@ export default function Library() {
             dropHandlers={dropHandlers}
             dropTarget={dropTarget}
             onOpen={setFolder}
-            onOpenNotebook={openNative}
+            onOpenNotebook={(id) => { markOpened(id); return false; }}
             onNewCourse={() => { setNavOpen(false); setCreatingCourse({ under: "" }); }}
             onNewFolder={() => { setNavOpen(false); setNaming({ under: "" }); }}
           />
@@ -989,7 +945,7 @@ export default function Library() {
               </button>
             )}
             {/* On a phone: a whiteboard photo or voice note to a notebook page (FT-033). */}
-            {!nothingAtAll && !loading && !native && (
+            {!nothingAtAll && !loading && (
               <button type="button" onClick={() => setCapturing(true)} className="btn btn-secondary sm:hidden" data-open-capture>
                 <Icon name="image" />Capture
               </button>
@@ -1014,10 +970,10 @@ export default function Library() {
 
         {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
         {course && <CourseBanner course={course} inside={course !== here} />}
-        {!native && !course && <ResumeBanner />}
+        {!course && <ResumeBanner />}
         {/* Wide, the sidebar has this; narrow, it's a drawer, so it shows here. */}
         {!wide && follow && (
-          <Link to={`/notebook?id=${follow.id}`} onClick={(e) => { if (openNative(follow.id)) e.preventDefault(); }} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
+          <Link to={`/notebook?id=${follow.id}`} onClick={() => markOpened(follow.id)} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-on-accent"><Icon name="tablet" /></span>
             <span className="min-w-0 break-words">Currently on <strong>{follow.data.title}</strong>. Open and follow →</span>
           </Link>
@@ -1044,7 +1000,7 @@ export default function Library() {
                   <li key={nb.id} className="group card overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px">
                     <Link
                       to={`/notebook?id=${nb.id}`}
-                      onClick={(e) => { if (openNative(nb.id)) e.preventDefault(); }}
+                      onClick={() => markOpened(nb.id)}
                       className="flex min-h-16 items-center gap-3 p-2.5 text-left"
                     >
                       <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-[#fdfdfb]">
@@ -1076,7 +1032,7 @@ export default function Library() {
             <label className="relative min-w-0 flex-1 basis-48 sm:max-w-sm">
               <span className="sr-only">Search notebooks</span>
               <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input ref={searchInput} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={inApp ? "Search titles and handwriting…" : path.length ? "Search all notebooks…" : "Search by title…"} className="field pl-9" />
+              <input ref={searchInput} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={path.length ? "Search all notebooks…" : "Search by title…"} className="field pl-9" />
             </label>
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <label>
