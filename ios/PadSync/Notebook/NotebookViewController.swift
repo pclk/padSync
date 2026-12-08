@@ -500,6 +500,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             views[s.id] = v
             made.insert(s.id)
             if !unbudgeted { mountSpend(.add, since: started) }
+            if m.distance == 0 { LaunchTimer.notebookShown() }
         }
         // A frame with no page to make and time left makes the next page's canvas ahead.
         if missing.isEmpty, CanvasPool.wantsMore, mountFits(.canvas) {

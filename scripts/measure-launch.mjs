@@ -6,7 +6,8 @@
 // --app installs that build first (a Release build to measure what ships: `xcodebuild -configuration
 // Release`, see ios/README.md); without it the app already on the device is launched. Each run stops
 // the app, launches it with -measureLaunch and pulls Documents/launch.json, which the app writes once
-// the first frame after the library's first read of the store is drawn (ios/PadSync/Shell/LaunchTimer.swift).
+// the first frame after the library's first read of the store is drawn, and on the iPad the reopened
+// notebook's first page (ios/PadSync/Shell/LaunchTimer.swift).
 // The first run after an install is reported apart: it is the cold one.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -30,6 +31,7 @@ async function once() {
   try {
     xcrun("devicectl", "device", "process", "launch", "--terminate-existing", "--device", device, bundle, "--", "-measureLaunch");
     const t0 = Date.now();
+    let library = null;
     for (;;) {
       await wait(1500);
       try {
@@ -37,8 +39,12 @@ async function once() {
         const file = path.join(pull, "launch.json");
         if (existsSync(file)) {
           const r = JSON.parse(readFileSync(file, "utf8"));
-          // A report from before this launch is the last run's; the app removes it at start.
-          if (r.at >= t0 - 5000) return r;
+          // A report from before this launch is the last run's; the app removes it at start. The
+          // iPad then reopens its last notebook: wait a few seconds for that milestone too.
+          if (r.at >= t0 - 5000) {
+            library ??= Date.now();
+            if (r.notebookMs != null || Date.now() - library > 6000) return r;
+          }
         }
       } catch { /* not yet */ }
       if (Date.now() - t0 > 60_000) throw new Error("no launch report within a minute");
@@ -52,11 +58,17 @@ const results = [];
 for (let i = 0; i < runs; i++) {
   const r = await once();
   results.push(r);
-  console.log(`run ${i + 1}: library ${r.libraryMs} ms (app model at ${r.appInitMs} ms), ${r.notebooks} notebooks, ${r.configuration}`);
+  console.log(`run ${i + 1}: library ${r.libraryMs} ms${r.notebookMs != null ? `, reopened notebook ${r.notebookMs} ms` : ""} (app model at ${r.appInitMs} ms), ${r.notebooks} notebooks, ${r.configuration}`);
   await wait(3000);
 }
-const warm = (app ? results.slice(1) : results).map((r) => r.libraryMs).sort((a, b) => a - b);
-const median = warm[Math.floor(warm.length / 2)];
-const summary = { device, runs, configuration: results[0]?.configuration, first: results[0]?.libraryMs, median, max: warm.at(-1), min: warm[0], notebooks: results[0]?.notebooks, results };
-console.log(`${app ? `first after install ${summary.first} ms; ` : ""}median ${median} ms, range ${warm[0]}–${warm.at(-1)} ms over ${warm.length} launches`);
+const warmRuns = app ? results.slice(1) : results;
+const stats = (key) => {
+  const v = warmRuns.map((r) => r[key]).filter((x) => x != null).sort((a, b) => a - b);
+  return v.length ? { median: v[Math.floor(v.length / 2)], min: v[0], max: v.at(-1), n: v.length } : null;
+};
+const summary = { device, runs, configuration: results[0]?.configuration, notebooks: results[0]?.notebooks, firstAfterInstall: app ? results[0] : null, library: stats("libraryMs"), notebook: stats("notebookMs"), results };
+for (const [name, s] of [["library", summary.library], ["reopened notebook", summary.notebook]]) {
+  if (s) console.log(`${name}: median ${s.median} ms, range ${s.min}–${s.max} ms over ${s.n} launches`);
+}
+if (app) console.log(`first after install: library ${results[0].libraryMs} ms${results[0].notebookMs != null ? `, notebook ${results[0].notebookMs} ms` : ""}`);
 if (flag("out")) writeFileSync(flag("out"), JSON.stringify(summary, null, 2));
