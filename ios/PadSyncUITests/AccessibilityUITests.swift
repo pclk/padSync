@@ -51,15 +51,21 @@ final class AccessibilityUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         try app.performAccessibilityAudit { issue in
-            let frame = MainActor.assumeIsolated { issue.element?.frame }
-            let element = MainActor.assumeIsolated { issue.element.map { "\($0.elementType.rawValue) '\($0.label)' id '\($0.identifier)'" } } ?? "(no element)"
+            // One hop to the main actor reads what's needed of the element; `issue` itself isn't
+            // Sendable, and Xcode 26's checker refuses to send it into several closures.
+            nonisolated(unsafe) let audited = issue
+            let (frame, described, identifier) = MainActor.assumeIsolated { () -> (CGRect?, String?, String?) in
+                let e = audited.element
+                return (e?.frame, e.map { "\($0.elementType.rawValue) '\($0.label)' id '\($0.identifier)'" }, e?.identifier)
+            }
+            let element = described ?? "(no element)"
             let line = "\(screen): \(issue.compactDescription) — \(element) — \(issue.detailedDescription)"
             if let frame, chrome.contains(where: { $0.contains(CGPoint(x: frame.midX, y: frame.midY)) }) {
                 issues.note("system chrome · " + line)
             } else if let frame, !screenFrame.contains(frame) {
                 // Partly off screen (a carousel's next card): the audit can't judge what it can't see.
                 issues.note("off screen · " + line)
-            } else if MainActor.assumeIsolated({ issue.element?.identifier == "maths" }) || (frame == nil && issue.compactDescription.hasPrefix("Potentially inaccessible")) {
+            } else if identifier == "maths" || (frame == nil && issue.compactDescription.hasPrefix("Potentially inaccessible")) {
                 // Typeset maths is drawn as images (SwiftMath): the audit measures their contrast and
                 // clipping as if they were glyphs, and reads them as unlabelled text. VoiceOver reads
                 // each formula in words (MathSpeech), which MathSpeechTests checks.
