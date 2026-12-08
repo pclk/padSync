@@ -164,3 +164,23 @@ struct CardReminderSchedulingTests {
         #expect(center.asked == 1 && !center.added.isEmpty)
     }
 }
+
+extension CardRemindersTests {
+    /// The Review widget's snapshot (plan 10.5): the count now and for each hour ahead, read at any
+    /// time as the last point before it.
+    @Test func theWidgetsSnapshotCountsAheadAndIsReadAtAnyTime() {
+        let snap = ReviewSnapshot(made: now, points: [.init(at: now, count: 2), .init(at: now.addingTimeInterval(3600), count: 5)])
+        #expect(snap.count(at: now.addingTimeInterval(1800)) == 2)
+        #expect(snap.count(at: now.addingTimeInterval(7200)) == 5)
+        #expect(snap.count(at: now.addingTimeInterval(-60)) == 2)
+        guard AppGroup.folder != nil else { return } // no group container in this run
+        let tomorrow = now.addingTimeInterval(12 * 3600)
+        let list = CardReminders.prompts(cards: [card("a", front: "Q")], states: ["a:0": state("a:0", due: tomorrow, first: now.addingTimeInterval(-3600))])
+        CardReminders.publishSnapshot(list, now: now, newPerDay: 10)
+        let saved = ReviewSnapshot.load()
+        #expect(saved?.points.count == 25)
+        #expect(saved?.count(at: now) == 0 && saved?.count(at: tomorrow) == 1)
+        ReviewSnapshot.clear()
+        #expect(ReviewSnapshot.load() == nil)
+    }
+}

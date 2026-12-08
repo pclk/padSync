@@ -3,6 +3,7 @@ import Foundation
 import GRDB
 import UIKit
 import UserNotifications
+import WidgetKit
 
 /// "Cards to review" reminders on the iPhone (docs/developer/11-studying.md). A free Apple ID can't receive push
 /// notifications, so the app schedules local ones from the cards in its own store: one a day at
@@ -113,6 +114,19 @@ enum CardReminders {
         return content
     }
 
+    /// The Review widget's snapshot (plan 10.5): the count now and each hour of the next day.
+    static func publishSnapshot(_ list: [Prompt], now: Date, newPerDay: Int) {
+        guard AppGroup.folder != nil else { return }
+        let points = (0...24).map { h -> ReviewSnapshot.Point in
+            let at = now.addingTimeInterval(Double(h) * 3600)
+            return .init(at: at, count: list.isEmpty ? 0 : waiting(list, at: at, now: now, newPerDay: newPerDay))
+        }
+        let snap = ReviewSnapshot(made: now, points: points)
+        guard snap != ReviewSnapshot.load() else { return }
+        snap.save()
+        WidgetCenter.shared.reloadTimelines(ofKind: "ReviewCards")
+    }
+
     /// Remind me later: once more, an hour from now.
     static func remindLater(center: any ReminderCenter = SystemReminderCenter(), now: Date = .now) async {
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(60, now.addingTimeInterval(3600).timeIntervalSinceNow), repeats: false)
@@ -144,12 +158,14 @@ enum CardReminders {
         let limit = newPerDay ?? storedNewPerDay
         let ours = await center.pendingIds().filter { $0.hasPrefix(prefix) }
         if cards.isEmpty {
+            publishSnapshot([], now: now, newPerDay: limit)
             center.removePending(ours)
             let allowed = await center.isAuthorized()
             if !ours.isEmpty || allowed { try? await center.setBadge(0) }
             return
         }
         let list = prompts(cards: cards, states: states)
+        publishSnapshot(list, now: now, newPerDay: limit)
         guard await center.isAuthorized() else {
             // Notifications off (never allowed, denied, or turned off since): ones queued while
             // they were on can never arrive; leave nothing of ours pending.

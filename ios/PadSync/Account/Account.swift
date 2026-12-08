@@ -1,3 +1,4 @@
+import WidgetKit
 import CryptoKit
 import Foundation
 import Observation
@@ -120,6 +121,9 @@ final class Account {
             _ = try? await URLSession.shared.data(for: req)
         }
         try? store(nil)
+        // The Review widget's count belongs to the account signed out of.
+        ReviewSnapshot.clear()
+        WidgetCenter.shared.reloadTimelines(ofKind: "ReviewCards")
     }
 
     /// The server refused the session (revoked from the Mac, expired): forget it. Local data stays.

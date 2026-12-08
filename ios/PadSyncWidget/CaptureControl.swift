@@ -19,6 +19,7 @@ struct CaptureControl: ControlWidget {
 struct PadSyncWidgets: WidgetBundle {
     var body: some Widget {
         RecentNotebooksWidget()
+        ReviewWidget()
         CaptureControl()
     }
 }
