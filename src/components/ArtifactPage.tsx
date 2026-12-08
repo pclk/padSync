@@ -14,12 +14,12 @@ export function useForeignArtifact(data: SectionData, index: number, annotated: 
   const [art, setArt] = useState<Artifact | null>(null);
   const wanted = annotated && hasPrintedContent(data);
   useEffect(() => {
-    if (!wanted) { setArt(null); return; }
+    if (!wanted) return;
     let live = true;
     void layoutRevision(data, index).then(loadArtifact).then((a) => { if (live) setArt(a && !isOwnLayout(a.geometry) ? a : null); }).catch(() => {});
     return () => { live = false; };
   }, [wanted, data, index]);
-  return art;
+  return wanted ? art : null;
 }
 
 export function ArtifactPage({ art, blocks, zoom }: { art: Artifact; blocks: Block[]; zoom: number }) {
