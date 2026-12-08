@@ -31,6 +31,16 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     private var runBars: [String: UIButton] = [:]
     private var questionsKey: String { "padsync.questionsOnly.\(context.notebookId)" }
     private(set) var views: [String: SectionView] = [:]
+    /// Pages in range waiting for their view (plan 13.2): a section view (its PencilKit canvas
+    /// above all) takes a few ms to make, so a zoom out or a fling that brings many pages in makes
+    /// them over several frames, nearest the screen first, within `mountBudget` a frame. Until then
+    /// each shows its paper (a placeholder), so no page is ever a gap.
+    private var placeholders: [String: PaperView] = [:]
+    private var mountLink: CADisplayLink?
+    /// Time spent making views this run-loop pass (one frame's work); zeroed on the next pass.
+    private var mountSpent: CFTimeInterval = 0
+    private var mountResetScheduled = false
+    static let mountBudget: CFTimeInterval = 0.004
     private var observation: Task<Void, Never>?
     /// Dialogue mode (src/lib/dialogue.ts): its synced rows, whether it's on, the listening device's phase.
     private var dialogueObservation: Task<Void, Never>?
@@ -157,6 +167,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         super.didReceiveMemoryWarning()
         // Artifact tiles draw again as they're seen (plan 4.9).
         for v in views.values { v.purgeArtifactTiles() }
+        LayoutArtifacts.purgeParsed()
     }
 
     override func viewDidLoad() {
@@ -283,8 +294,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         super.viewDidDisappear(animated)
         handoff?.invalidate()
         handoff = nil
-        savePosition()
-        publishPresence()
+        // Closing: written now, so whoever opens it next (here or on the Mac) reads this place.
+        savePosition(now: true)
+        publishPresence(now: true)
         presenceTimer?.invalidate()
     }
 
@@ -299,6 +311,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         layerObservation?.cancel()
         context.sync.socket?.onDialogue = { _ in }
         views.values.forEach { $0.teardown() }
+        mountLink?.invalidate()
+        mountLink = nil
+        restTimer?.invalidate()
         context.sync.isInking = { false }
     }
 
@@ -407,46 +422,140 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         scrollView.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: scrollView.bounds.height * 0.4, right: 0)
     }
 
-    /// Sections within a screen of the viewport get views; the rest are dropped.
-    private func mountVisible() {
+    /// Sections within a screen of the viewport get views; the rest are dropped. New views are made
+    /// nearest the screen first, within a time budget per frame (`mountBudget`), except when none is
+    /// mounted yet (opening) or `all` (a caller that needs every view in range now).
+    private func mountVisible(all: Bool = false) {
         guard !sections.isEmpty else { return }
         let zoom = scrollView.zoomScale
         let visibleTop = scrollView.contentOffset.y / zoom, visibleHeight = scrollView.bounds.height / zoom
+        // Mounted while moving: a screen above and two below. At rest, the same at the smallest zoom
+        // there is (plan 13.2), so a pinch out or a fling finds its pages ready; a notebook already
+        // at its smallest zoom (the iPhone, fitted to width) reaches no further. Kept: that range
+        // always, so starting to move unmounts nothing.
         let lower = visibleTop - visibleHeight, upper = visibleTop + 2 * visibleHeight
-        var wanted = Set<String>()
-        var resized = false
+        let reachHeight = max(visibleHeight, scrollView.bounds.height / max(scrollView.minimumZoomScale, 0.01))
+        let keepLower = visibleTop - reachHeight, keepUpper = visibleTop + 2 * reachHeight
+        let reach = (lower: atRest ? keepLower : lower, upper: atRest ? keepUpper : upper)
+        let unbudgeted = all || views.isEmpty
+        var wanted = Set<String>(), kept = Set<String>()
+        var missing: [(i: Int, s: Entity, distance: CGFloat)] = []
         for (i, s) in sections.enumerated() where !folded.contains(s.id) {
             let top = tops[i], bottom = top + (heights[s.id] ?? 0)
-            guard bottom >= lower, top <= upper else { continue }
+            guard bottom >= keepLower, top <= keepUpper else { continue }
+            kept.insert(s.id)
+            guard bottom >= reach.lower, top <= reach.upper else { continue }
             wanted.insert(s.id)
             if views[s.id] == nil {
-                let v = SectionView(section: s, index: i, context: context)
-                v.onHeightChange = { [weak self, weak v] in
-                    guard let self, let v else { return }
-                    self.measured.insert(v.section.id)
-                    guard self.heights[v.section.id] != v.height else { return }
-                    self.heights[v.section.id] = v.height
-                    self.layoutColumn(holding: v.section.id)
-                }
-                // A section measured before keeps that height while its ink loads again; only an
-                // estimate is replaced by the new view's.
-                if !measured.contains(s.id) {
-                    if heights[s.id] != v.height { resized = true }
-                    heights[s.id] = v.height
-                }
-                v.frame.origin = CGPoint(x: 0, y: top)
-                column.addSubview(v)
-                views[s.id] = v
+                // 0 for a page on screen; else how far off it is.
+                let distance = max(0, top - (visibleTop + visibleHeight), visibleTop - bottom)
+                missing.append((i, s, distance))
             }
-            views[s.id]?.renderPDF(zoom: zoom, displayScale: traitCollection.displayScale)
         }
-        for (id, v) in views where !wanted.contains(id) && !context.inking.contains(ObjectIdentifier(v.canvas)) {
+        var resized = false
+        var made = Set<String>()
+        for m in missing.sorted(by: { $0.distance < $1.distance }) {
+            let started = CACurrentMediaTime()
+            guard unbudgeted || mountSpent < Self.mountBudget else { break }
+            let s = m.s, top = tops[m.i]
+            let v = SectionView(section: s, index: m.i, context: context)
+            v.onHeightChange = { [weak self, weak v] in
+                guard let self, let v else { return }
+                self.measured.insert(v.section.id)
+                guard self.heights[v.section.id] != v.height else { return }
+                self.heights[v.section.id] = v.height
+                self.layoutColumn(holding: v.section.id)
+            }
+            // A section measured before keeps that height while its ink loads again; only an
+            // estimate is replaced by the new view's.
+            if !measured.contains(s.id) {
+                if heights[s.id] != v.height { resized = true }
+                heights[s.id] = v.height
+            }
+            v.frame.origin = CGPoint(x: 0, y: top)
+            column.addSubview(v)
+            views[s.id] = v
+            made.insert(s.id)
+            mountSpent += CACurrentMediaTime() - started
+            if !mountResetScheduled {
+                // The next pass of the main run loop comes after this frame's commit.
+                mountResetScheduled = true
+                DispatchQueue.main.async { [weak self] in
+                    self?.mountSpent = 0
+                    self?.mountResetScheduled = false
+                }
+            }
+        }
+        // Mid-pinch, only new pages render their PDF; the rest re-render at the zoom it ends on.
+        for id in kept where !scrollView.isZooming || made.contains(id) {
+            views[id]?.renderPDF(zoom: zoom, displayScale: traitCollection.displayScale)
+        }
+        for (id, v) in views where !kept.contains(id) && !context.inking.contains(ObjectIdentifier(v.canvas)) {
             unmount(id)
         }
+        // Paper stands in only on screen's side of the range; the rest of the reach needs none.
+        placePlaceholders(waiting: wanted.filter { id in
+            guard views[id] == nil, let i = sections.firstIndex(where: { $0.id == id }) else { return false }
+            return tops[i] + (heights[id] ?? 0) >= lower && tops[i] <= upper
+        }, more: wanted.contains { views[$0] == nil })
         // A mounted section can be taller than its estimate; move the ones below (and the add button).
         if resized { layoutColumn() }
         placeCanvases()
     }
+
+    /// Paper where a page in range has no view yet, and the next frames' mounting scheduled.
+    private func placePlaceholders(waiting: Set<String>, more: Bool) {
+        for (id, p) in placeholders where !waiting.contains(id) {
+            p.removeFromSuperview()
+            placeholders[id] = nil
+        }
+        for id in waiting {
+            guard let i = sections.firstIndex(where: { $0.id == id }) else { continue }
+            let p = placeholders[id] ?? {
+                let p = PaperView()
+                let data = sections[i].data
+                p.template = data["template"]?.string ?? "plain"
+                p.color = data["paperColor"]?.string
+                p.weight = data["lineWeight"]?.string
+                p.overrideUserInterfaceStyle = .light
+                column.insertSubview(p, at: 0)
+                placeholders[id] = p
+                return p
+            }()
+            p.frame = CGRect(x: 0, y: tops[i], width: SectionView.pageWidth, height: heights[id] ?? 0)
+        }
+        if !more {
+            mountLink?.invalidate()
+            mountLink = nil
+        } else if mountLink == nil {
+            let link = CADisplayLink(target: MountTick(self), selector: #selector(MountTick.tick))
+            link.add(to: .main, forMode: .common)
+            mountLink = link
+        }
+    }
+
+    /// The next frame's share of the waiting pages.
+    fileprivate func mountTick() { mountVisible() }
+
+    /// Still for a moment (no scroll or zoom for `restAfter`): pages within a zoom out's reach mount.
+    private var atRest = false
+    private var restTimer: Timer?
+    static let restAfter: TimeInterval = 0.3
+
+    private func moved() {
+        atRest = false
+        restTimer?.invalidate()
+        restTimer = Timer.scheduledTimer(withTimeInterval: Self.restAfter, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.scrollView.isTracking, !self.scrollView.isZooming else { return }
+                self.atRest = true
+                self.mountVisible()
+            }
+        }
+    }
+
+    /// Every page in range mounted now (tests, and callers about to use their views).
+    func mountAllInRange() { mountVisible(all: true) }
 
     /// Each mounted section's canvas over the part of it on screen (SectionView.showCanvas).
     private func placeCanvases() {
@@ -580,8 +689,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             let zoom = scrollView.zoomScale
             reading = CGPoint(x: scrollView.contentOffset.x / zoom, y: scrollView.contentOffset.y / zoom)
         }
-        // Mid-pinch, sections mount once the zoom ends (scrollViewDidEndZooming).
-        if !scrollView.isZooming { mountVisible() }
+        // Mid-pinch too: within the frame budget, so pages zoomed into view fill in as it goes.
+        moved()
+        mountVisible()
         placeLassoCircle()
         guard restored else { return }
         let current = currentSection()?.id
@@ -668,25 +778,54 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         if context.sync.socket?.sendFrame(frame) == true { lastViewSend = ProcessInfo.processInfo.systemUptime }
     }
 
-    private func publishPresence() {
+    /// The editor's writes made while scrolling (presence, the saved place), in order, off the
+    /// main thread: a SQLite write there cost a frame now and then (plan 13.2). Each kind is one
+    /// row, so a queued write a newer one of its kind has overtaken (closing writes at once) is
+    /// skipped rather than landing after it.
+    private var backgroundWrites: Task<Void, Never>?
+    private let writeOrder = WriteOrder()
+
+    private func write(_ kind: String, now: Bool, _ work: @escaping @Sendable (_ current: @Sendable () -> Bool) -> Void) {
+        let n = writeOrder.next(kind)
+        let order = writeOrder
+        let current: @Sendable () -> Bool = { order.isLatest(kind, n) }
+        if now {
+            work(current)
+            return
+        }
+        let previous = backgroundWrites
+        backgroundWrites = Task.detached(priority: .utility) {
+            await previous?.value
+            if current() { work(current) }
+        }
+    }
+
+    private func publishPresence(now: Bool = false) {
         guard let data = presenceData() else { return }
         lastPresence = .now
-        let db = context.database
+        let db = context.database, sync = context.sync
         let presence = Entity(id: "presence-\(db.device)", kind: .presence, notebookId: context.notebookId, parentId: "",
                               data: .object(data),
                               hlc: "", deleted: false, dirty: true)
-        _ = try? db.save([presence])
-        // Almost at once, so a following Mac keeps up (PRESENCE_SYNC_MS in src/lib/store.ts).
-        context.sync.requestSync(after: 0.25, reason: "presence")
+        write("presence", now: now) { _ in
+            _ = try? db.save([presence])
+            // Almost at once, so a following Mac keeps up (PRESENCE_SYNC_MS in src/lib/store.ts).
+            Task { @MainActor in sync.requestSync(after: 0.25, reason: "presence") }
+        }
     }
 
     private var positionKey: String { "position:\(context.notebookId)" }
 
-    private func savePosition() {
+    private func savePosition(now: Bool = false) {
         guard restored, let (sectionId, offsetY) = currentSection() else { return }
-        let key = positionKey
-        try? context.database.writer.write { db in
-            try AppDatabase.setMeta(db, key, .object(["sectionId": .string(sectionId), "offsetY": .double(Double(offsetY))]))
+        let key = positionKey, writer = context.database.writer
+        write("position", now: now) { current in
+            try? writer.write { db in
+                // Checked inside the write: the store takes one writer at a time, so a newer place
+                // written meanwhile is never overwritten by this one.
+                guard current() else { return }
+                try AppDatabase.setMeta(db, key, .object(["sectionId": .string(sectionId), "offsetY": .double(Double(offsetY))]))
+            }
         }
     }
 
@@ -2547,6 +2686,8 @@ extension NotebookViewController {
         let y = (tops[i] + CGFloat(target.offsetY) - (target.offsetY == 0 ? Self.gap : 0)) * scrollView.zoomScale
         let bottom = max(0, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
         scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(max(0, y), bottom)), animated: false)
+        // A jump lands on a screen of new pages: all of them at once, not over several frames.
+        mountAllInRange()
     }
 
     /// Puts a section's top at the top of the screen, at the zoom you had.
@@ -2556,6 +2697,8 @@ extension NotebookViewController {
         let y = (tops[i] - Self.gap) * scrollView.zoomScale
         let bottom = max(0, scrollView.contentSize.height + scrollView.contentInset.bottom - scrollView.bounds.height)
         scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: min(max(0, y), bottom)), animated: false)
+        // A jump lands on a screen of new pages: all of them at once, not over several frames.
+        mountAllInRange()
     }
 
     // MARK: Page menu
@@ -2958,4 +3101,20 @@ extension NotebookViewController {
         if kind == "attempt" { next.hiddenLayerIds = inkLayers.map(\.id).filter { $0 != made.id }; next.overlayLayerIds = [] }
         setLayerView(next)
     }
+}
+
+/// CADisplayLink's target for the mount queue; weak, so the link never keeps the editor alive.
+@MainActor
+private final class MountTick: NSObject {
+    weak var owner: NotebookViewController?
+    init(_ owner: NotebookViewController) { self.owner = owner }
+    @objc func tick() { owner?.mountTick() }
+}
+
+/// The newest write asked for, per kind (NotebookViewController.write).
+private final class WriteOrder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: [String: Int] = [:]
+    func next(_ kind: String) -> Int { lock.withLock { latest[kind, default: 0] += 1; return latest[kind]! } }
+    func isLatest(_ kind: String, _ n: Int) -> Bool { lock.withLock { latest[kind] == n } }
 }

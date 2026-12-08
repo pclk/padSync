@@ -1,6 +1,7 @@
 import Foundation
 import PDFKit
 import UIKit
+import os
 
 /// PDF backgrounds for imported pages. Files download once through /api/pdfs and stay in
 /// Application Support (PadData's PDFFiles); pages render with PDFKit, one at a time, into a
@@ -16,7 +17,20 @@ actor PDFStore {
     private let images = NSCache<NSString, UIImage>()
 
     init() {
-        images.totalCostLimit = 256 * 1024 * 1024
+        images.totalCostLimit = Self.imageBudget()
+        // Rendered pages draw again as they're seen (plan 4.9); NSCache is safe from any thread.
+        let images = images
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { _ in
+            images.removeAllObjects()
+        }
+    }
+
+    /// Rendered pages' byte budget (plan 4.9): a sixth of what this process may still allocate,
+    /// between 64 and 256 MB, so a smaller device or a busy moment keeps fewer pages.
+    static func imageBudget(available: Int = os_proc_available_memory()) -> Int {
+        let mb = 1024 * 1024
+        guard available > 0 else { return 256 * mb } // the simulator and macOS report 0
+        return min(256 * mb, max(64 * mb, available / 6))
     }
 
     /// The most pixels one rendered page may have (about 64 MB of RGBA), and its longest side.

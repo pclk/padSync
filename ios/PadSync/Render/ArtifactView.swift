@@ -21,6 +21,45 @@ final class ArtifactView: UIView {
             box = page.getBoxRect(.mediaBox)
         }
 
+        /// Documents already opened (plan 13.2): a page mounting while scrolling finds its PDF parsed,
+        /// opened off the main thread when the notebook opened (`prepare`). NSCache lets them go under
+        /// memory pressure; an artifact's file never changes, so a kept one is never stale.
+        nonisolated(unsafe) private static let opened: NSCache<NSURL, Document> = {
+            let cache = NSCache<NSURL, Document>()
+            cache.countLimit = 96
+            return cache
+        }()
+
+        static func open(_ url: URL) -> Document? {
+            if let hit = opened.object(forKey: url as NSURL) { return hit }
+            guard let doc = Document(url: url) else { return nil }
+            opened.setObject(doc, forKey: url as NSURL)
+            return doc
+        }
+
+        /// Opens these artifacts' PDFs and their small renders ahead (call off the main thread).
+        static func prepare(_ urls: [URL]) {
+            for url in urls.prefix(opened.countLimit) { _ = open(url)?.underlay() }
+        }
+
+        private var underlayImage: UIImage?
+
+        /// The small render, if it's made already.
+        var readyUnderlay: UIImage? { lock.withLock { underlayImage } }
+
+        /// The whole page small, for under the tiles: made once per document (any thread).
+        func underlay() -> UIImage {
+            lock.lock()
+            if let underlayImage { lock.unlock(); return underlayImage }
+            lock.unlock()
+            // About a quarter of a pixel per unit: a 1376-wide page is a ~350 px image.
+            let made = thumbnail(scale: 0.25)
+            lock.lock()
+            underlayImage = made
+            lock.unlock()
+            return made
+        }
+
         /// Draws the page into `ctx`, whose space is section units (y down) from the page's top left.
         func draw(in ctx: CGContext) {
             lock.lock()
@@ -87,7 +126,7 @@ final class ArtifactView: UIView {
 
     /// Nil when the file isn't a readable PDF.
     init?(url: URL, size: CGSize) {
-        guard let document = Document(url: url) else { return nil }
+        guard let document = Document.open(url) else { return nil }
         self.document = document
         self.url = url
         tiles = Tiles(document: document, frame: CGRect(origin: .zero, size: size))
@@ -107,10 +146,13 @@ final class ArtifactView: UIView {
         updateMask()
         tiles.onTile = { [weak self] rect in self?.tileDrew(rect) }
         let doc = document
-        Task.detached(priority: .userInitiated) {
-            // About a quarter of a pixel per unit: a 1376-wide page is a ~350 px image.
-            let thumb = doc.thumbnail(scale: 0.25)
-            await MainActor.run { [weak self] in self?.underlay.image = thumb }
+        if let ready = doc.readyUnderlay {
+            underlay.image = ready
+        } else {
+            Task.detached(priority: .userInitiated) {
+                let thumb = doc.underlay()
+                await MainActor.run { [weak self] in self?.underlay.image = thumb }
+            }
         }
     }
 

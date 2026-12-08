@@ -66,6 +66,54 @@ ink tiles synchronously when the zoom changes (`PKTiledView generateTile`) and t
 mount at 25%. Fixing that needs the editor to show still images of the ink when zoomed far out and
 to hand PencilKit fewer canvases; it's the open item of 13.2.
 
+### Second round of 13.2 fixes (2026-12-08, same device and workloads)
+
+Traces of the remaining frames showed three causes, all on the main thread:
+
+- **Pages mounting in bursts.** A zoom out, or a fast scroll, brought several pages into range in
+  one frame, and each page's view (its PencilKit canvas above all) takes about 5 ms to make. Now
+  pages mount nearest the screen first, within 4 ms a frame (the next frame's run of the main loop
+  resets it), and a page waiting its turn shows its paper, so it is never a gap. Pinching mounts as
+  it goes instead of all at the end. At rest (0.3 s without moving) the pages a zoom out to the
+  smallest zoom would show are mounted ahead, and views are kept over that wider range, so starting
+  to move unmounts nothing. A jump (a link, Contents, a citation) still mounts its whole screen at once.
+- **SQLite writes while scrolling.** The presence row and the saved place were written on the main
+  thread about once a second (about 7 ms each). They're written off it now, in order, and a queued
+  write a newer one has overtaken is skipped.
+- **Opening artifact PDFs.** Each page's `CGPDFDocument` and its small underlay render are now made
+  off the main thread when the notebook opens.
+
+The profiler also changed: after scrolling it jumps back to the top and pauses a second before the
+pinch, as a hand would, and neither measure counts the jump's frames (before, the zoom figure
+included mounting a whole new screen after a jump).
+
+Three runs of each on the final build:
+
+| Printed content | Scroll: hitch time | Scroll: worst frame | Zoom: hitch time | Zoom: worst frame | Peak memory |
+| --- | --- | --- | --- | --- | --- |
+| none (the control) | **0, 0, 0 ms/s** | 8.4 ms | **0, 0, 0 ms/s** | 8.4 ms | 347–353 MiB |
+| canonical artifacts | **0, 0.57, 0 ms/s** | 16.7 ms (one frame, one run) | **0, 0, 0 ms/s** | 8.4 ms | 527–572 MiB |
+
+Both meet Goal 4's budget (under 1 ms/s) on the iPad Pro; in five of the six runs no frame missed
+its 8.3 ms deadline while scrolling the whole notebook or zooming 50%–400% and back. Memory is up
+by about 50 MiB, the price of the pages kept mounted around the screen.
+
+### iPhone 16 Pro
+
+Same workloads on an iPhone 16 Pro (`iPhone17,1`, iOS 27.2.1, 120 Hz), where a notebook opens fitted
+to width at 29% zoom, about three pages to a screen.
+
+- **The app ran at 60 Hz on the iPhone.** iOS holds iPhone apps to 60 Hz unless their Info.plist
+  sets `CADisableMinimumFrameDurationOnPhone`; every frame took 16.7 ms. The key is set now.
+- With it, scrolling and zooming mostly run at 120 Hz, but with single missed frames: 5–41 ms/s
+  scrolling, 11–22 ms/s zooming, every miss one frame (worst 16.7–25 ms). A Time Profiler trace
+  shows the main thread only about 14% busy over the interaction, so the misses aren't app code on
+  the main thread; telling commit from render hitches needs the Animation Hitches instrument, which
+  couldn't attach to the phone at the time. **Open for 13.2.**
+- Peak memory varied widely between runs (300–980 MiB); within the plan's 1 GB but to be watched.
+  The at-rest reach no longer goes past the smallest zoom, which on the iPhone is where a notebook
+  already is.
+
 Line geometry: an artifact is the producer's own layout, byte for byte, so the parity gate (§6.3)
 holds by construction for every page drawn from one. `scripts/two-device/artifacts.mjs` and
 `mac-artifacts.mjs` check it across devices: the iPad's ink drawn on the Mac's layout and the other

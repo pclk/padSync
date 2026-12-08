@@ -34,6 +34,8 @@ enum PrintedContent {
                 made.append(("\(id)|\(hlc)|\(i)", LayoutRevision.revision(data, index: i)))
             }
             LayoutArtifacts.warm(made.map(\.1))
+            // Their PDFs parsed too, so mounting a page never opens one on the main thread.
+            ArtifactView.Document.prepare(made.compactMap { LayoutArtifacts.cached($0.1)?.pdf })
             await MainActor.run {
                 for (k, r) in made { revisions[k] = r }
                 for r in made.map(\.1) { if let a = LayoutArtifacts.cached(r) { noteContentHeight(a) } }

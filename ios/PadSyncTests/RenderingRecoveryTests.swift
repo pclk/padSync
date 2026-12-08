@@ -13,6 +13,14 @@ struct RenderingRecoveryTests {
         return Entity(id: id, kind: .section, notebookId: "n", parentId: "", data: .object(d), hlc: hlc, deleted: false, dirty: false)
     }
 
+    @Test func thePdfPageCacheScalesWithTheMemoryLeft() {
+        let mb = 1024 * 1024
+        #expect(PDFStore.imageBudget(available: 0) == 256 * mb)
+        #expect(PDFStore.imageBudget(available: 3_000 * mb) == 256 * mb)
+        #expect(PDFStore.imageBudget(available: 600 * mb) == 100 * mb)
+        #expect(PDFStore.imageBudget(available: 120 * mb) == 64 * mb)
+    }
+
     @Test func aHugePdfPageStaysWithinItsPixelBudgetAndOrdinaryOnesKeepTheirScale() async throws {
         let tall = CGSize(width: 1376, height: 11008)
         let s = PDFStore.boundedScale(size: tall, requestedScale: 4)

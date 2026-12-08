@@ -103,13 +103,30 @@ public enum LayoutArtifacts {
     /// (`warm` fills it ahead, off the main thread). Small: geometry, and a file URL.
     nonisolated(unsafe) private static var parsed: [String: LayoutArtifact] = [:]
 
+    /// At most this many parsed artifacts stay in memory (plan 4.9): a few long notebooks' worth.
+    static let parsedLimit = 2_000
+
     /// The artifact kept here, if any.
     public static func cached(_ rev: String) -> LayoutArtifact? {
         if let hit = lock.withLock({ parsed[rev] }) { return hit }
         guard let read = readCached(rev) else { return nil }
-        lock.withLock { parsed[rev] = read }
+        remember(read)
         return read
     }
+
+    private static func remember(_ art: LayoutArtifact) {
+        lock.withLock {
+            // Past the bound, start again: anything still in view is read again off its file.
+            if parsed.count >= parsedLimit, parsed[art.revision] == nil { parsed.removeAll(keepingCapacity: true) }
+            parsed[art.revision] = art
+        }
+    }
+
+    /// Forgets the parsed artifacts (a memory warning); the files stay, and are read again as needed.
+    public static func purgeParsed() { lock.withLock { parsed.removeAll() } }
+
+    /// How many parsed artifacts are in memory (tests).
+    public static var parsedCount: Int { lock.withLock { parsed.count } }
 
     /// Reads these revisions' artifacts into memory (off the main thread), so drawing them later is instant.
     public static func warm(_ revs: [String]) {
@@ -130,7 +147,7 @@ public enum LayoutArtifacts {
         try pdf.write(to: pdfURL(rev), options: .atomic)
         try geometry.json.serialized().write(to: geometryURL(rev), options: .atomic)
         let art = LayoutArtifact(revision: rev, geometry: geometry, pdf: pdfURL(rev))
-        lock.withLock { parsed[rev] = art }
+        remember(art)
         return art
     }
 

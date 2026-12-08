@@ -79,6 +79,8 @@ targets:
         WKAppBoundDomains:
           - $(PADSYNC_HOST)
         UILaunchScreen: {}
+        # ProMotion on the iPhone too (Goal 4): without it iOS holds iPhone apps to 60 Hz.
+        CADisableMinimumFrameDurationOnPhone: true
         # "Open in padSync" / Copy to padSync from Files and the share sheet (plan 6.3, D12): PDFs
         # and EPUBs arrive as files the app imports, with no App Group needed. Copied, not opened in place.
         CFBundleDocumentTypes:

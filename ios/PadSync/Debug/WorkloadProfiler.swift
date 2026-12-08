@@ -341,9 +341,13 @@ final class WorkloadProfiler {
             seen.formUnion(vc.views.keys)
             try await Task.sleep(for: .milliseconds(8))
         }
-        let scrollFrames = t.intervals.count
         let scrollSeconds = CACurrentMediaTime() - scrollStart
+        // Back to the top, then a pause before the pinch, as a person's hand would make: the jump
+        // isn't part of the zoom, and its frames aren't counted in either measure.
         vc.scrollView.setContentOffset(.zero, animated: false)
+        let scrollFrames = t.intervals.count
+        try await Task.sleep(for: .seconds(1))
+        let zoomFrom = t.intervals.count
         let zooms = (0...360).map { k -> CGFloat in let f = Double(k) / 360; return CGFloat(0.25 + 2.75 * (f < 0.5 ? f * 2 : (1 - f) * 2)) }
         for z in zooms {
             vc.scrollView.setZoomScale(max(vc.scrollView.minimumZoomScale, min(vc.scrollView.maximumZoomScale, z)), animated: false)
@@ -358,12 +362,12 @@ final class WorkloadProfiler {
             "mode": !content ? "none" : artifacts ? "artifact" : "bitmap", "sectionsMounted": seen.count, "drawnFromArtifacts": drawnFromArtifacts,
             "layoutMs": ProfileStats.frames(layoutMs, frameMs: 1000), "layoutTotalSeconds": (layoutTotal * 100).rounded() / 100,
             "scroll": ProfileStats.frames(Array(all.prefix(scrollFrames)), frameMs: frameMs), "scrollSeconds": (scrollSeconds * 100).rounded() / 100,
-            "zoom": ProfileStats.frames(Array(all.dropFirst(scrollFrames)), frameMs: frameMs),
+            "zoom": ProfileStats.frames(Array(all.dropFirst(zoomFrom)), frameMs: frameMs),
             "minZoom": vc.scrollView.minimumZoomScale, "maxZoom": vc.scrollView.maximumZoomScale,
             "interactionMemory": report["memory"] ?? NSNull(), "memoryBeforeEditorMiB": (memoryBefore * 10).rounded() / 10,
             // Apple's hitch-time ratio: time past each frame's deadline per second of interaction.
             "scrollHitchMsPerS": Self.hitchRatio(Array(all.prefix(scrollFrames)), frameMs: frameMs),
-            "zoomHitchMsPerS": Self.hitchRatio(Array(all.dropFirst(scrollFrames)), frameMs: frameMs),
+            "zoomHitchMsPerS": Self.hitchRatio(Array(all.dropFirst(zoomFrom)), frameMs: frameMs),
         ]
     }
 

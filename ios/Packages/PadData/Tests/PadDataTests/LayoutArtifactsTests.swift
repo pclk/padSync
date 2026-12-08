@@ -50,6 +50,17 @@ struct LayoutArtifactsTests {
         #expect(await LayoutArtifacts.have([r, rev()], transport: worker) == [r: "webkit-mac:1"])
     }
 
+    @Test func parsedArtifactsStayBoundedAndAPurgeKeepsTheFiles() throws {
+        let r = rev()
+        try LayoutArtifacts.store(r, pdf: pdf, geometry: geometry("webkit-mac:1"))
+        #expect(LayoutArtifacts.parsedCount <= LayoutArtifacts.parsedLimit)
+        LayoutArtifacts.purgeParsed()
+        #expect(LayoutArtifacts.parsedCount == 0)
+        // Read again from its file, unchanged.
+        #expect(LayoutArtifacts.cached(r)?.geometry == geometry("webkit-mac:1"))
+        #expect(LayoutArtifacts.parsedCount == 1)
+    }
+
     @Test func aFetchedArtifactIsKeptAndNotAskedForAgain() async throws {
         let worker = FakeWorker(), r = rev()
         worker.artifacts[r] = (geometry("webkit-mac:1").json.serialized(), pdf)
