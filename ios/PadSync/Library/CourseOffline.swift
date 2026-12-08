@@ -105,6 +105,17 @@ final class CourseOffline {
         return (notebooks, withPages, anyPages, pdfs, cards, states)
     }
 
+    /// The layout revisions of every printed page in these notebooks, as the editor numbers them.
+    nonisolated static func printedRevisions(_ db: Database, notebookIds: [String]) throws -> [String] {
+        var out: [String] = []
+        for id in notebookIds {
+            for (i, s) in try AppDatabase.liveSections(db, notebookId: id).enumerated() where LayoutRevision.hasPrintedContent(s.data) {
+                out.append(LayoutRevision.revision(s.data, index: i))
+            }
+        }
+        return out
+    }
+
     /// `inspectCourseReadiness`.
     func inspect() async {
         let courseId = courseId
@@ -161,6 +172,20 @@ final class CourseOffline {
                     failures[p.documentId] = .string(error.localizedDescription)
                 }
                 progress = (done, todo.count, nil)
+            }
+            // The printed pages' canonical layouts (plan 4.3), so an offline page draws exactly as
+            // the Mac laid it out, not this iPad's fallback layout.
+            if !Task.isCancelled, let ids = try? await database.writer.read({ db in try Self.contents(db, courseId: self.courseId).notebooks.map(\.id) }) {
+                let revs = (try? await database.writer.read { db in try Self.printedRevisions(db, notebookIds: ids) }) ?? []
+                let wanted = revs.filter { LayoutArtifacts.cached($0) == nil }
+                if !wanted.isEmpty, let have = await LayoutArtifacts.have(wanted, transport: HTTPTransport()) {
+                    let fetch = wanted.filter { have[$0] != nil }
+                    progress = (0, fetch.count, "Page layouts")
+                    for (k, rev) in fetch.enumerated() where !Task.isCancelled {
+                        _ = await LayoutArtifacts.load(rev, transport: HTTPTransport())
+                        progress = (k + 1, fetch.count, "Page layouts")
+                    }
+                }
             }
             let record: JSONValue = .object(["state": "done", "startedAt": previous?["startedAt"] ?? .int(now()), "downloadedAt": .int(now()), "failures": .object(failures)])
             try? await database.writer.write { try AppDatabase.setMeta($0, key, record) }

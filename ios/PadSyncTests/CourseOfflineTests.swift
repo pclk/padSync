@@ -64,3 +64,19 @@ struct CourseOfflineTests {
         #expect(c.readiness?.missing.map(\.documentId) == ["local-x"])
     }
 }
+
+extension CourseOfflineTests {
+    /// A download also fetches the printed pages' canonical layouts (plan 4.3): one revision per
+    /// printed page, numbered as the editor numbers them; PDF pages alone have none.
+    @Test func namesThePrintedPagesLayouts() throws {
+        let db = try AppDatabase.inMemory()
+        let printed: JSONValue = .object(["order": .int(1), "blocks": .array([.object(["type": .string("markdown"), "text": .string("x")])])])
+        try db.save([
+            Entity(id: "nb", kind: .notebook, notebookId: "nb", parentId: "", data: .object(["title": .string("N")]), hlc: "", deleted: false, dirty: true),
+            Entity(id: "p0", kind: .section, notebookId: "nb", parentId: "", data: .object(["order": .int(0), "pdf": .object(["documentId": .string("d"), "page": .int(1)])]), hlc: "", deleted: false, dirty: true),
+            Entity(id: "p1", kind: .section, notebookId: "nb", parentId: "", data: printed, hlc: "", deleted: false, dirty: true),
+        ])
+        let revs = try db.writer.read { try CourseOffline.printedRevisions($0, notebookIds: ["nb"]) }
+        #expect(revs == [LayoutRevision.revision(printed, index: 1)])
+    }
+}
