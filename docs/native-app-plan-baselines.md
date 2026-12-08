@@ -175,6 +175,7 @@ install is listed apart).
 | --- | --- | --- | --- |
 | iPad Pro 13-inch (M4) | **195 ms** (178–210, 10 launches) | **250 ms** (240–260) | 201 ms / 285 ms |
 | iPhone 18 Pro Max | **138 ms** (118–138, 6 launches) | — (the iPhone opens on the library) | 153 ms |
+| iPhone 16 Pro | **186 ms** (170–196, 6 launches) | — | 633 ms |
 
 The plan's budget is under 1 s to the library on the iPad Pro M4.
 
