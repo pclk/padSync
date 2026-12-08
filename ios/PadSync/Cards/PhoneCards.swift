@@ -195,7 +195,7 @@ struct PhoneReview: View {
         let item = queue.first
         let done = session.ratings.count
         VStack(spacing: 0) {
-            ProgressRow(done: done, left: queue.count)
+            ProgressRow(done: done, left: queue.count).accessibilityHidden(true)
             if !cards.snapshot.loaded {
                 Spacer()
             } else if cards.deckCards.isEmpty {
@@ -222,6 +222,9 @@ struct PhoneReview: View {
             }
             if !error.isEmpty { Text(error).font(.footnote).foregroundStyle(.red).padding(.horizontal) }
         }
+        // The progress bar, read once when VoiceOver enters the review (it's too thin to find).
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Review: \(done) done, \(queue.count) left")
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .animation(.snappy(duration: 0.25), value: item?.stateId)
@@ -288,6 +291,8 @@ struct AskingCard: View {
             }
         }
         .accessibilityIdentifier("phone-card")
+        .accessibilityValue(revealed ? "Answer shown" : "Question")
+        .accessibilityHint(revealed ? "Swipe left for Again, right for Good. Actions has every grade." : "Tap to show the answer.")
         .accessibilityActions {
             if revealed {
                 Button("Again, \(hint(.again))") { grade(.again, CardsModel.clock() - shownAt) }
@@ -308,10 +313,12 @@ struct ProgressRow: View {
     var body: some View {
         HStack(spacing: 8) {
             ProgressView(value: done + left == 0 ? 0 : Double(done) / Double(done + left)).tint(Color.brand)
-            Text("\(left) left").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text("\(left) left").font(.caption.monospacedDigit()).foregroundStyle(Color.quiet)
         }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
+        // Room enough to find with a finger under VoiceOver (plan 13.1).
+        .frame(minHeight: 44)
+        // Read as one line of text, not a control to adjust.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Progress: \(done) done, \(left) left")
     }
 }
@@ -410,6 +417,7 @@ struct PhoneApprove: View {
                 }
                 .id(card.id + card.hlc)
                 .accessibilityIdentifier("phone-card")
+                .accessibilityHint("Swipe right to approve, left to exclude, or hold to ask for a change.")
                 .accessibilityActions {
                     Button("Exclude") { decide(card, ["status": .string("excluded"), "feedback": nil], label: "exclude") }
                     Button("Change…") { asking = card }
@@ -514,7 +522,8 @@ struct SwipeCard<Content: View, Footer: View>: View {
             VStack(spacing: 12) {
                 content.frame(maxHeight: .infinity, alignment: .top)
                 Divider()
-                footer
+                // What the swipes do, for the eye; VoiceOver has the card's hint and actions instead.
+                footer.accessibilityHidden(true)
             }
             .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -531,6 +540,9 @@ struct SwipeCard<Content: View, Footer: View>: View {
             .offset(x: offset.width, y: offset.height * 0.25)
             .rotationEffect(.degrees(Double(offset.width / 22)), anchor: .bottom)
             .contentShape(.rect(cornerRadius: 24))
+            // One element for VoiceOver and Switch Control: the whole card, with the caller's
+            // identifier and actions; its texts are read inside it (plan 13.1).
+            .accessibilityElement(children: .contain)
             .onTapGesture { tap?() }
             .onLongPressGesture(minimumDuration: 0.5) { if let hold { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); hold() } }
             .simultaneousGesture(drag(width: geo.size.width))

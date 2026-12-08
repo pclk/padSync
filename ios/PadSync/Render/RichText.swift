@@ -169,6 +169,12 @@ enum MarkdownParser {
 /// Typeset maths, cached: an image and how far its baseline sits above its bottom.
 @MainActor
 enum MathTypesetter {
+    /// A typeset formula as an image VoiceOver reads in words (MathSpeech).
+    static func labelled(_ image: UIImage, _ latex: String) -> Image {
+        guard let cg = image.cgImage else { return Image(uiImage: image) }
+        return Image(cg, scale: image.scale, label: Text(MathSpeech.words(latex).trimmingCharacters(in: .whitespaces)))
+    }
+
     struct Rendered { let image: UIImage; let descent: CGFloat }
     private static let cache = NSCache<NSString, RenderedBox>()
     private final class RenderedBox { let value: Rendered?; init(_ v: Rendered?) { value = v } }
@@ -281,7 +287,8 @@ struct InlineText {
                 result = result + Text(attributed).foregroundStyle(Color(uiColor: c.uiColor))
             case .math(let latex):
                 if let r = MathTypesetter.render(latex, fontSize: fontSize, color: color, display: false, dark: dark) {
-                    result = result + Text(Image(uiImage: r.image)).baselineOffset(-r.descent)
+                    // Read by VoiceOver as its LaTeX, not skipped as a picture (plan 13.1).
+                    result = result + Text(MathTypesetter.labelled(r.image, latex)).baselineOffset(-r.descent)
                 } else {
                     result = result + Text(latex).font(.system(size: fontSize * 0.9, design: .monospaced))
                 }
@@ -291,16 +298,40 @@ struct InlineText {
         }
         return result
     }
+
+    /// The run as VoiceOver should read it: text as written, maths in words.
+    static func spoken(_ s: String) -> String {
+        Self.pieces(s).map { piece -> String in
+            switch piece {
+            case .text(let t), .color(let t, _):
+                let a = (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
+                return String(a.characters)
+            case .math(let latex): return MathSpeech.words(latex)
+            case .blank: return " blank "
+            }
+        }.joined()
+    }
 }
 
-/// Markdown with maths, as blocks: card faces and replies.
+/// Markdown with maths, as blocks: card faces and replies. `fontSize` is the size at the default
+/// text size; it follows the reader's Dynamic Type setting (plan 13.1). A printed page's layout
+/// (NativePageLayout) pins the environment to the default size, so ink never moves with it.
 struct RichText: View {
     let markdown: String
     var fontSize: CGFloat = 17
     var blank: ((Int) -> Text)?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// `size` scaled as body text is at this Dynamic Type size (1× at the default, `.large`).
+    static func scaled(_ size: CGFloat, _ typeSize: DynamicTypeSize) -> CGFloat {
+        guard typeSize != .large else { return size }
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+        return UIFontMetrics(forTextStyle: .body).scaledValue(for: size, compatibleWith: traits).rounded()
+    }
 
     var body: some View {
+        let fontSize = Self.scaled(self.fontSize, typeSize)
         VStack(alignment: .leading, spacing: fontSize * 0.7) {
             ForEach(Array(MarkdownParser.blocks(markdown).enumerated()), id: \.offset) { _, block in
                 BlockView(block: block, inline: InlineText(fontSize: fontSize, dark: scheme == .dark, blank: blank), fontSize: fontSize)
@@ -308,6 +339,20 @@ struct RichText: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
+    }
+}
+
+/// A run with maths isn't selectable: selectable text reads its characters to VoiceOver, which
+/// skip the formulas; otherwise each formula reads its words (MathTypesetter.labelled, plan 13.1).
+/// Marked `maths`, so the accessibility audit can tell typeset images from text.
+private struct SpokenMaths: ViewModifier {
+    let text: String
+    func body(content: Content) -> some View {
+        if InlineText.pieces(text).contains(where: { if case .math = $0 { true } else { false } }) {
+            content.textSelection(.disabled).accessibilityIdentifier("maths")
+        } else {
+            content
+        }
     }
 }
 
@@ -320,15 +365,15 @@ private struct BlockView: View {
     var body: some View {
         switch block {
         case .paragraph(let t):
-            inline.text(t).font(.system(size: fontSize))
+            inline.text(t).font(.system(size: fontSize)).modifier(SpokenMaths(text: t))
         case .heading(let level, let t):
-            inline.text(t).font(.system(size: fontSize * (level == 1 ? 1.5 : level == 2 ? 1.3 : 1.12), weight: .semibold))
+            inline.text(t).font(.system(size: fontSize * (level == 1 ? 1.5 : level == 2 ? 1.3 : 1.12), weight: .semibold)).modifier(SpokenMaths(text: t))
         case .list(let ordered, let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(ordered ? "\(i + 1)." : "•").foregroundStyle(.secondary).font(.system(size: fontSize))
-                        inline.text(item).font(.system(size: fontSize))
+                        inline.text(item).font(.system(size: fontSize)).modifier(SpokenMaths(text: item))
                     }
                 }
             }
@@ -344,8 +389,8 @@ private struct BlockView: View {
             if let r = MathTypesetter.render(latex, fontSize: fontSize * 1.1, color: .label, display: true, dark: scheme == .dark) {
                 // Centred when it fits; a long equation scrolls sideways instead of shrinking.
                 ViewThatFits(in: .horizontal) {
-                    Image(uiImage: r.image).frame(maxWidth: .infinity)
-                    ScrollView(.horizontal, showsIndicators: false) { Image(uiImage: r.image) }
+                    MathTypesetter.labelled(r.image, latex).frame(maxWidth: .infinity)
+                    ScrollView(.horizontal, showsIndicators: false) { MathTypesetter.labelled(r.image, latex) }
                 }
             } else {
                 Text(latex).font(.system(size: fontSize * 0.9, design: .monospaced))
@@ -385,5 +430,39 @@ private struct BlockView: View {
         default: .gray
         }
         return Color(uiColor: c.uiColor)
+    }
+}
+
+/// LaTeX in words, for VoiceOver: the common relations, operators and Greek letters; anything else
+/// is read as its source without backslashes and braces.
+enum MathSpeech {
+    private static let words: [(String, String)] = [
+        ("\\Rightarrow", " implies "), ("\\Leftrightarrow", " if and only if "), ("\\iff", " if and only if "),
+        ("\\implies", " implies "), ("\\to", " to "), ("\\rightarrow", " to "), ("\\mapsto", " maps to "),
+        ("\\sim", " is related to "), ("\\equiv", " is equivalent to "), ("\\approx", " is approximately "),
+        ("\\neq", " is not equal to "), ("\\ne", " is not equal to "), ("\\leq", " is at most "), ("\\le", " is at most "),
+        ("\\geq", " is at least "), ("\\ge", " is at least "), ("\\in", " in "), ("\\notin", " not in "),
+        ("\\subseteq", " is a subset of "), ("\\subset", " is a proper subset of "), ("\\cup", " union "),
+        ("\\cap", " intersect "), ("\\times", " times "), ("\\cdot", " times "), ("\\div", " divided by "),
+        ("\\pm", " plus or minus "), ("\\infty", " infinity "), ("\\sum", " the sum of "), ("\\int", " the integral of "),
+        ("\\forall", " for all "), ("\\exists", " there exists "), ("\\neg", " not "), ("\\land", " and "),
+        ("\\lor", " or "), ("\\emptyset", " the empty set "), ("\\sqrt", " the square root of "),
+        ("\\frac", " fraction "), ("\\ldots", " dot dot dot "), ("\\dots", " dot dot dot "),
+        ("\\alpha", " alpha "), ("\\beta", " beta "), ("\\gamma", " gamma "), ("\\delta", " delta "),
+        ("\\epsilon", " epsilon "), ("\\theta", " theta "), ("\\lambda", " lambda "), ("\\mu", " mu "),
+        ("\\pi", " pi "), ("\\sigma", " sigma "), ("\\phi", " phi "), ("\\omega", " omega "),
+        ("=", " equals "), ("<", " is less than "), (">", " is greater than "), ("^", " to the power "),
+    ]
+
+    static func words(_ latex: String) -> String {
+        var s = latex
+        for (pattern, word) in words {
+            // A command ends where its letters do (\in isn't the start of \infty).
+            let end = pattern.last?.isLetter == true ? "(?![A-Za-z])" : ""
+            s = s.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: pattern) + end, with: word, options: .regularExpression)
+        }
+        s = s.replacingOccurrences(of: #"\\[A-Za-z]+"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"[{}\\$_]"#, with: " ", options: .regularExpression)
+        return " " + s.split(whereSeparator: \.isWhitespace).joined(separator: " ") + " "
     }
 }

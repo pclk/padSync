@@ -8,8 +8,24 @@ import UIKit
 extension Color {
     /// `--color-brand-600` (#3651e0); a lighter step in dark mode for contrast.
     static let brand = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.486, green: 0.584, blue: 1, alpha: 1) : UIColor(red: 0.212, green: 0.318, blue: 0.878, alpha: 1) })
+    /// Small secondary text that must stay readable on any background (plan 13.1): slate-600 in
+    /// light mode (7.6:1 on white), slate-300 in dark. The system's `.secondary` only nearly passes
+    /// the contrast audit at caption sizes, and fails on tinted cards.
+    static let quiet = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1) : UIColor(red: 0.278, green: 0.333, blue: 0.412, alpha: 1) })
+    /// Warning text (a card waiting for approval, a problem to fix): amber-700 in light mode,
+    /// amber-300 in dark; plain orange fails contrast on white.
+    static let warning = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.988, green: 0.827, blue: 0.302, alpha: 1) : UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1) })
     /// The desk behind pages and cards (`--color-canvas`).
     static let canvas = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : UIColor(red: 0.914, green: 0.922, blue: 0.937, alpha: 1) })
+}
+
+extension View {
+    /// Segments at ordinary text sizes; a menu at the accessibility sizes, where segments clip
+    /// their labels (plan 13.1).
+    @ViewBuilder
+    func segmentedUnlessLarge(_ typeSize: DynamicTypeSize) -> some View {
+        if typeSize.isAccessibilitySize { pickerStyle(.menu) } else { pickerStyle(.segmented) }
+    }
 }
 
 /// A transient message with an action (Undo), shown at the bottom and gone after a few seconds.

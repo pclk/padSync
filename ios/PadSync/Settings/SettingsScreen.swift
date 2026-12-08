@@ -118,9 +118,12 @@ struct AccountSection: View {
                 Button {
                     Task { await signIn() }
                 } label: {
-                    HStack {
-                        Label("Sign in with GitHub", systemImage: "person.crop.circle.badge.checkmark")
-                        if signingIn { Spacer(); ProgressView() }
+                    // Wraps at large text sizes rather than clipping (plan 13.1).
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Image(systemName: "person.crop.circle.badge.checkmark").accessibilityHidden(true)
+                        Text("Sign in with GitHub").multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if signingIn { ProgressView() }
                     }
                 }
                 .disabled(signingIn)

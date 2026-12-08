@@ -5,7 +5,7 @@ import XCTest
 final class ShellUITests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-noResume", "-padsync.nativeShell", "YES"]
+        app.launchArguments = ["-uiTesting", "-noResume"]
         app.launch()
         return app
     }
@@ -73,7 +73,7 @@ final class ShellUITests: XCTestCase {
     @MainActor
     func testSearchFindsByTitle() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary", "-padsync.nativeShell", "YES"]
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]
         app.launch()
         if !isPad { app.tabBars.buttons["Library"].tap() }
         let search = app.searchFields.firstMatch
@@ -94,7 +94,7 @@ extension ShellUITests {
     func testPhoneBrowsesAndReads() throws {
         try XCTSkipIf(isPad, "The iPhone's library")
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary", "-padsync.nativeShell", "YES"]
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]
         app.launch()
         app.tabBars.buttons["Library"].tap()
         XCTAssertFalse(app.buttons["New"].exists, "no making notebooks on the phone")
@@ -114,19 +114,25 @@ extension ShellUITests {
 final class PhoneCardsUITests: XCTestCase {
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
+    /// Whether the card comes to say `value` (its question, or its answer shown) within a few seconds.
+    @MainActor
+    private func shows(_ card: XCUIElement, _ value: String) -> Bool {
+        let done = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: card)
+        return XCTWaiter.wait(for: [done], timeout: 3) == .completed
+    }
+
     @MainActor
     func testReviewAndApproveBySwipe() throws {
         try XCTSkipIf(isPad, "Review by swipe is the iPhone's")
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-padsync.nativeShell", "YES"]
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards"]
         app.launch()
         let card = app.descendants(matching: .any).matching(identifier: "phone-card").firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10), "the first card")
-        XCTAssertTrue(app.staticTexts["Tap the card to show the answer"].exists)
+        XCTAssertEqual(card.value as? String, "Question")
         XCTAssertTrue(app.staticTexts["3 left"].exists)
         card.tap()
-        let good = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Good'")).firstMatch
-        XCTAssertTrue(good.waitForExistence(timeout: 3), "the answer's hints")
+        XCTAssertTrue(shows(card, "Answer shown"), "the answer")
         card.swipeRight(velocity: .fast)
         XCTAssertTrue(app.staticTexts["2 left"].waitForExistence(timeout: 5), "answered Good")
         app.buttons["Undo answer"].tap()
@@ -134,7 +140,7 @@ final class PhoneCardsUITests: XCTestCase {
         for _ in 0..<3 {
             card.tap()
             card.swipeLeft(velocity: .fast)
-            _ = app.staticTexts["Tap the card to show the answer"].waitForExistence(timeout: 3)
+            _ = shows(card, "Question")
         }
         // Again puts each card in its first learning step: nothing more due now.
         XCTAssertTrue(app.staticTexts["All caught up"].waitForExistence(timeout: 5))
@@ -154,7 +160,7 @@ final class PadCardsUITests: XCTestCase {
     func testBrowseAndEdit() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Browse and edit is the iPad's")
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-padsync.nativeShell", "YES"]
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards"]
         app.launch()
         // The sidebar, shown if the iPad is upright.
         let cards = app.staticTexts["Cards"].firstMatch
@@ -187,7 +193,7 @@ final class PhoneCaptureUITests: XCTestCase {
     func testPickAPageAndSaveAPhoto() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "Capture is the iPhone's")
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-captureTestPhoto", "-padsync.nativeShell", "YES"]
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-captureTestPhoto"]
         app.launch()
         app.tabBars.buttons["Capture"].tap()
         let shutter = app.buttons["capture.shutter"]

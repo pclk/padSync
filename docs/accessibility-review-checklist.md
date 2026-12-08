@@ -1,8 +1,10 @@
 # Accessibility and study workflow review (FT-013)
 
 The automated part runs with `node scripts/two-device/a11y-workflow.mjs` (accessible names, keyboard
-tool switching and tab order, dialog focus, on the Mac) and `NativeAccessibilityTests` (every
-control the native editor shows is named). This is the human part: a person does the study loop
+tool switching and tab order, dialog focus, on the Mac), `NativeAccessibilityTests` (every
+control the native editor shows is named) and `AccessibilityUITests` (Xcode's accessibility audit
+of every main native screen on the iPad and the iPhone: labels, hit areas, contrast, clipping and
+Dynamic Type; what it reports without failing, and why, is in the test). This is the human part: a person does the study loop
 with each input method and records what happened. Repeatable failures become fixtures or tests
 (note which file in the last column), tagged with the device and input method.
 
@@ -22,6 +24,8 @@ with each input method and records what happened. Repeatable failures become fix
 | keyboard | Mac (and iPad with a keyboard) | Tab / Shift-Tab, Enter, Space, Escape, the tool shortcuts (P, H, E, L, T) |
 | pencil | iPad | Apple Pencil for writing; check the writing feel |
 | phone-remote | iPhone + Mac | Cards on the iPhone driving the Mac's review (`scripts/two-device/cards-phone.mjs` covers the mechanics) |
+| voiceover (iPhone) | iPhone (native app) | Review a card with VoiceOver: the card reads its question, "Answer shown" after a double-tap, maths in words, and the Actions rotor lists every grade |
+| large text | iPad and iPhone (native app) | Settings → Accessibility → Display & Text Size → Larger Text at the largest size: Library, Cards and Settings wrap rather than clip; printed pages keep their layout (by design, so ink stays put) |
 
 ## Record per task and method
 

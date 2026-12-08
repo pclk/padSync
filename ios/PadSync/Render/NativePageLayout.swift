@@ -49,7 +49,7 @@ enum NativePageLayout {
         var placed: [(piece: Piece, y: CGFloat, size: CGSize)] = []
         var y = padTop
         for p in pieces {
-            let r = ImageRenderer(content: p.view.frame(width: columnW, alignment: .leading).environment(\.colorScheme, .light))
+            let r = ImageRenderer(content: p.view.frame(width: columnW, alignment: .leading).environment(\.colorScheme, .light).environment(\.dynamicTypeSize, .large))
             var size = CGSize.zero
             r.render { s, _ in size = s }
             placed.append((p, y, size))
@@ -64,7 +64,7 @@ enum NativePageLayout {
                 Text("YOUR NOTES").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(white: 0.6))
                 ForEach(Array(list.enumerated()), id: \.offset) { _, p in RichText(markdown: "✎ " + p, fontSize: 15).italic().foregroundStyle(Color(white: 0.45)) }
             }.padding(.horizontal, 16).padding(.top, 32).frame(width: marginW, alignment: .leading))
-            let r = ImageRenderer(content: v)
+            let r = ImageRenderer(content: v.environment(\.dynamicTypeSize, .large))
             r.render { s, _ in prompts = s.height }
             marginView = v
         }
@@ -74,7 +74,9 @@ enum NativePageLayout {
         guard let consumer = CGDataConsumer(data: data as CFMutableData), let pdf = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
         pdf.beginPDFPage(nil)
         func draw(_ view: AnyView, x: CGFloat, top: CGFloat, w: CGFloat) {
-            let r = ImageRenderer(content: view.frame(width: w, alignment: .leading).environment(\.colorScheme, .light))
+            // The default text size, whatever this device's Dynamic Type: a page's layout is the same
+            // everywhere, or ink would move (plan §6).
+            let r = ImageRenderer(content: view.frame(width: w, alignment: .leading).environment(\.colorScheme, .light).environment(\.dynamicTypeSize, .large))
             r.render { s, render in
                 pdf.saveGState()
                 // CoreGraphics is y-up from the bottom; the page is laid out from the top.

@@ -177,6 +177,8 @@ struct ContinueRow: View {
     let library: LibraryModel
     let open: (String) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Continue").font(.headline)
@@ -187,14 +189,15 @@ struct ContinueRow: View {
                             HStack(spacing: 10) {
                                 PaperSwatch(paper: n.paper).frame(width: 34, height: 44).clipShape(.rect(cornerRadius: 6))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(n.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                    // Larger text sizes wrap instead of clipping (plan 13.1).
+                                    Text(n.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                                     if let at = library.snapshot.edited[n.id] {
-                                        Text(Library.edited(at, now: Int64(Date.now.timeIntervalSince1970 * 1000)).text).font(.caption).foregroundStyle(.secondary)
+                                        Text(Library.edited(at, now: Int64(Date.now.timeIntervalSince1970 * 1000)).text).font(.caption).foregroundStyle(Color.quiet)
                                     }
                                 }
                             }
                             .padding(10)
-                            .frame(width: 240, alignment: .leading)
+                            .frame(width: typeSize.isAccessibilitySize ? 320 : 240, alignment: .leading)
                             .background(.background, in: .rect(cornerRadius: 14))
                         }
                         .buttonStyle(.plain)
@@ -209,6 +212,8 @@ struct NotebookCard: View {
     let notebook: LibraryNotebook
     let edited: Int64?
     let pages: Int
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -226,8 +231,8 @@ struct NotebookCard: View {
             .frame(maxWidth: .infinity)
             .clipShape(.rect(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
-            Text(notebook.title).font(.subheadline.weight(.semibold)).lineLimit(2)
-            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(notebook.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            Text(subtitle).font(.caption).foregroundStyle(Color.quiet).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
@@ -252,7 +257,7 @@ struct FolderCard: View {
             .frame(height: 150)
             Text(folder.name).font(.subheadline.weight(.semibold)).lineLimit(2)
             Text([folder.courseCode, count == 1 ? "1 item" : "\(count) items"].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(Color.quiet)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)

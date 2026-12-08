@@ -5,6 +5,7 @@ import SwiftUI
 /// beside an editor that saves as you type, with a preview of the card as it is asked.
 struct CardsBrowser: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var selected: String?
     @State private var query = ""
     @State private var filter = Filter.all
@@ -59,7 +60,7 @@ struct CardsBrowser: View {
                 Text("Coming up \(count(.later))").tag(Filter.later)
                 Text("New \(count(.new))").tag(Filter.new)
             }
-            .pickerStyle(.segmented)
+            .segmentedUnlessLarge(typeSize)
             .padding(10)
             List(selection: $selected) {
                 ForEach(shown) { card in
@@ -145,9 +146,9 @@ private struct CardRow: View {
                 .foregroundStyle((card.data["front"]?.string ?? "").isEmpty ? .secondary : .primary)
             HStack(spacing: 6) {
                 Text(label).font(.caption.monospacedDigit())
-                    .foregroundStyle(label == "due" ? Color.brand : .secondary)
-                if card.data["type"]?.string == "cloze" { Text("cloze").font(.caption).foregroundStyle(.tertiary) }
-                if let status = card.data["status"]?.string, status != "approved" { Text(status).font(.caption).foregroundStyle(.orange) }
+                    .foregroundStyle(label == "due" ? Color.brand : Color.quiet)
+                if card.data["type"]?.string == "cloze" { Text("cloze").font(.caption).foregroundStyle(Color.quiet) }
+                if let status = card.data["status"]?.string, status != "approved" { Text(status).font(.caption).foregroundStyle(Color.warning) }
             }
         }
         .padding(.vertical, 2)
@@ -164,6 +165,7 @@ private struct CardRow: View {
 /// Edits save shortly after you stop typing and when you leave (the web's Editor). A change from
 /// another device shows unless you're mid-edit.
 private struct CardEditor: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let card: Entity
     let cards: CardsModel
     var onDelete: () -> Void
@@ -184,11 +186,11 @@ private struct CardEditor: View {
             Text("Basic").tag(false)
             Text("Cloze").tag(true)
         }
-        .pickerStyle(.segmented).frame(width: 180)
+        .segmentedUnlessLarge(typeSize).frame(width: typeSize.isAccessibilitySize ? nil : 180)
     }
 
     private var deleteButton: some View {
-        Button("Delete", systemImage: "trash", role: .destructive, action: onDelete).fixedSize()
+        Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
     }
 
     var body: some View {
@@ -196,20 +198,29 @@ private struct CardEditor: View {
             VStack(alignment: .leading, spacing: 18) {
                 // One row where it fits; on a narrow pane (an 11-inch iPad's detail column) the
                 // switch drops below, so Delete is never squeezed to a sliver.
-                ViewThatFits(in: .horizontal) {
-                    HStack {
+                // At the accessibility text sizes, one control to a line (plan 13.1).
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 10) {
                         typePicker
-                        Toggle("Suspended", isOn: $suspended).fixedSize()
-                        Spacer()
+                        Toggle("Suspended", isOn: $suspended)
                         deleteButton
                     }
-                    VStack(alignment: .leading, spacing: 10) {
+                } else {
+                    ViewThatFits(in: .horizontal) {
                         HStack {
                             typePicker
+                            Toggle("Suspended", isOn: $suspended).fixedSize()
                             Spacer()
-                            deleteButton
+                            deleteButton.fixedSize()
                         }
-                        Toggle("Suspended", isOn: $suspended).fixedSize()
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                typePicker
+                                Spacer()
+                                deleteButton.fixedSize()
+                            }
+                            Toggle("Suspended", isOn: $suspended).fixedSize()
+                        }
                     }
                 }
                 field(cloze ? "Text" : "Front", hint: cloze ? "Hide parts with {{c1::answer}} or {{c1::answer::hint}}. Each number is asked on its own." : "The question. Markdown and $maths$.", text: $front, lines: 6, mono: true)
@@ -235,7 +246,7 @@ private struct CardEditor: View {
                         .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 16))
                     let problems = Cards.checks(type: cloze ? "cloze" : "basic", front: front, back: back, sourceQuote: quote, why: card.data["why"]?.string)
                         .filter { !$0.hasPrefix("No note") }
-                    ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
+                    ForEach(problems, id: \.self) { Text($0).font(.footnote).foregroundStyle(Color.warning) }
                 }
             }
             .padding(24)
@@ -276,7 +287,7 @@ private struct CardEditor: View {
                 .padding(10)
                 .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 10))
                 .accessibilityIdentifier("card.\(title)")
-            Text(hint).font(.caption).foregroundStyle(.secondary)
+            Text(hint).font(.caption).foregroundStyle(Color.quiet)
         }
     }
 
