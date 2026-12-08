@@ -182,10 +182,38 @@ enum MathTypesetter {
         return s
     }
 
+    /// Rewrites what the pinned SwiftMath doesn't know into what it does (plan D3; KaTeX on the web
+    /// draws the originals): the result means the same, at close to the same size. Anything still
+    /// unknown shows as its source (the page itself is drawn from its artifact, not from this).
+    nonisolated static func normalize(_ latex: String) -> String {
+        var s = latex
+        let simple: [(String, String)] = [
+            ("\\dfrac", "\\frac"), ("\\tfrac", "\\frac"), ("\\cfrac", "\\frac"),
+            ("\\boldsymbol", "\\mathbf"), ("\\bm{", "\\mathbf{"),
+            ("\\operatorname*", "\\mathrm"), ("\\operatorname", "\\mathrm"),
+            ("\\iiint", "\\int\\!\\!\\!\\int\\!\\!\\!\\int"), ("\\iint", "\\int\\!\\!\\int"),
+            ("\\dotsc", "\\ldots"), ("\\dotsb", "\\cdots"), ("\\dots", "\\ldots"),
+            ("\\xrightarrow", "\\stackrel"), ("\\xleftarrow", "\\stackrel"),
+        ]
+        for (a, b) in simple { s = s.replacingOccurrences(of: a, with: b) }
+        // \tfrac12 and \frac12: single-character arguments without braces.
+        s = s.replacingOccurrences(of: #"\\frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])"#, with: "\\\\frac{$1}{$2}", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\\pmod\{([^{}]*)\}"#, with: "\\\\ (\\\\mathrm{mod}\\\\ $1)", options: .regularExpression)
+        // \overset{a}{b}, \stackrel{a}{b}: b with a small a above, as a superscript of b.
+        s = s.replacingOccurrences(of: #"\\(?:overset|stackrel)\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}"#, with: "{$2}^{$1}", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\\stackrel\{([^{}]*)\}"#, with: "\\\\rightarrow^{$1}", options: .regularExpression)
+        // \underbrace{x}_{n}, \overbrace{x}^{n}: the braced part, with its label as a sub/superscript.
+        s = s.replacingOccurrences(of: #"\\(?:underbrace|overbrace)\{((?:[^{}]|\{[^{}]*\})*)\}"#, with: "{$1}", options: .regularExpression)
+        // Boxes, cancels and phantoms: their contents (the space they take is close).
+        s = s.replacingOccurrences(of: #"\\(?:boxed|cancel|bcancel|xcancel)\{((?:[^{}]|\{[^{}]*\})*)\}"#, with: "{$1}", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\\phantom\{[^{}]*\}"#, with: "\\\\;", options: .regularExpression)
+        return s
+    }
+
     static func render(_ latex: String, fontSize: CGFloat, color: UIColor, display: Bool, dark: Bool) -> Rendered? {
         let key = "\(display ? "D" : "T")|\(fontSize)|\(dark)|\(latex)" as NSString
         if let hit = cache.object(forKey: key) { return hit.value }
-        var math = MathImage(latex: translate(latex, dark: dark), fontSize: fontSize, textColor: color,
+        var math = MathImage(latex: normalize(translate(latex, dark: dark)), fontSize: fontSize, textColor: color,
                              labelMode: display ? .display : .text, textAlignment: .left)
         let (error, image, info) = math.asImage()
         guard error == nil, let image, let info else {

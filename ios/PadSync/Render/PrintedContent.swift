@@ -29,7 +29,11 @@ enum PrintedContent {
 
     /// Makes this device's layout the revision's artifact (a page that has ink and none yet), offers
     /// it, and returns the artifact to draw: ours, or the producer's that came first.
+    /// Profiling: today's renderer measured alone.
+    static var adoptionPaused = false
+
     static func adopt(_ section: Entity, index: Int, rev: String) async -> LayoutArtifact? {
+        guard !adoptionPaused else { return nil }
         if let task = making[rev] { return await task.value }
         let task = Task<LayoutArtifact?, Never> {
             if let existing = await artifact(rev) { return existing }

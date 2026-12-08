@@ -201,6 +201,9 @@ final class WorkloadProfiler {
         case "sync-catchup": return try await syncCatchup()
         case "ocr-index": return try await ocrIndex()
         case "sustained-writing": return try await sustainedWriting()
+        case "printed-bitmap": return try await printed(artifacts: false)
+        case "printed-artifact": return try await printed(artifacts: true)
+        case "printed-none": return try await printed(artifacts: false, content: false)
         default: return ["expected": 1, "actual": 0, "ok": false, "error": "unknown workload \(name)"]
         }
     }
@@ -262,6 +265,109 @@ final class WorkloadProfiler {
             try await Task.sleep(for: .milliseconds(33))
         }
         return seen
+    }
+
+    // MARK: Printed pages (plan 0.9: today's renderer against canonical artifacts)
+
+    /// Printed content like a course pack's: prose with inline and display maths, a code block, a
+    /// study block with a reveal and a cloze, so each page is about a screen tall.
+    nonisolated static func printedBlocks(_ i: Int) -> JSONValue {
+        let prose = (0..<6).map { k in "Paragraph \(k + 1) of page \(i + 1): the partial sums $S_n = \\sum_{k=0}^{n} ar^k$ settle when $|r| < 1$, and the tail $\\frac{ar^{n+1}}{1-r}$ goes to zero; so the series converges to $\\frac{a}{1-r}$." }.joined(separator: "\n\n")
+        return .array([
+            .object(["type": .string("markdown"), "text": .string(prose)]),
+            .object(["type": .string("markdown"), "text": .string("$$\\int_0^1 x e^x\\,dx = \\left[x e^x - e^x\\right]_0^1 = 1$$")]),
+            .object(["type": .string("code"), "language": .string("python"), "code": .string("def partial(a, r, n):\n    return sum(a * r**k for k in range(n + 1))\n")]),
+            .object(["type": .string("steps"), "title": .string("By parts"), "blankWhy": .bool(true), "steps": .array([
+                .object(["text": .string("Choose $u = x$"), "why": .string("it gets simpler")]),
+                .object(["text": .string("Then $dv = e^x dx$"), "why": .string("it integrates to itself")]),
+            ])]),
+            .object(["type": .string("cloze"), "text": .string("The series converges when {{$|r| < 1$}}.")]),
+        ])
+    }
+
+    nonisolated static func hitchRatio(_ intervals: [Double], frameMs: Double) -> Double {
+        let seconds = intervals.reduce(0, +) / 1000
+        guard seconds > 0 else { return 0 }
+        let late = intervals.reduce(0) { $0 + max(0, $1 - frameMs * 1.05) }
+        return (late / seconds * 100).rounded() / 100
+    }
+
+    private func printed(artifacts: Bool, content: Bool = true) async throws -> [String: Any] {
+        let (db, file) = try scratchStore()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let count = 30
+        let (nb, ids) = try seed(db, sections: count, perSection: 20)
+        // Unique content per run, so no earlier render or artifact is reused.
+        let run = UUID().uuidString.prefix(6)
+        var sections: [Entity] = []
+        for (i, id) in ids.enumerated() {
+            guard var s = try await db.writer.read({ try Entity.fetchOne($0, key: id) }), case .object(var d) = s.data else { continue }
+            if content {
+                d["title"] = .string("Page \(i + 1) · \(run)")
+                d["blocks"] = Self.printedBlocks(i)
+            }
+            s.data = .object(d)
+            sections.append(s)
+        }
+        _ = try db.save(sections)
+        // Layout cost, one page at a time, before the editor opens.
+        var layoutMs: [Double] = []
+        let layoutStart = Date.now
+        for (i, s) in sections.enumerated() where content {
+            let t0 = CACurrentMediaTime()
+            if artifacts {
+                let made = try await BlockRenderer.shared.produceArtifact(s, index: i)
+                try LayoutArtifacts.store(PrintedContent.revision(s, index: i), pdf: made.pdf, geometry: made.geometry)
+            } else {
+                _ = try await BlockRenderer.shared.render(s, index: i)
+            }
+            layoutMs.append((CACurrentMediaTime() - t0) * 1000)
+        }
+        let layoutTotal = Date.now.timeIntervalSince(layoutStart)
+        // The bitmap baseline is today's renderer alone: no page makes its artifact meanwhile.
+        PrintedContent.adoptionPaused = !artifacts
+        defer { PrintedContent.adoptionPaused = false }
+        let memoryBefore = Telemetry.footprintMiB()
+        let (vc, close) = try await present(db, notebookId: nb)
+        defer { close() }
+        try await Task.sleep(for: .seconds(1))
+        // Interaction, measured on its own: scrolling the whole notebook at about 120 steps a
+        // second, then pinch-zoom from 25% to 300% and back, held near the top.
+        let t = Telemetry()
+        t.begin()
+        let scrollStart = CACurrentMediaTime()
+        var seen = Set(vc.views.keys)
+        let steps = 12 * 120
+        for i in 1...steps {
+            let height = max(0, vc.scrollView.contentSize.height - vc.scrollView.bounds.height)
+            vc.scrollView.setContentOffset(CGPoint(x: 0, y: height * Double(i) / Double(steps)), animated: false)
+            seen.formUnion(vc.views.keys)
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        let scrollFrames = t.intervals.count
+        let scrollSeconds = CACurrentMediaTime() - scrollStart
+        vc.scrollView.setContentOffset(.zero, animated: false)
+        let zooms = (0...360).map { k -> CGFloat in let f = Double(k) / 360; return CGFloat(0.25 + 2.75 * (f < 0.5 ? f * 2 : (1 - f) * 2)) }
+        for z in zooms {
+            vc.scrollView.setZoomScale(max(vc.scrollView.minimumZoomScale, min(vc.scrollView.maximumZoomScale, z)), animated: false)
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        let all = t.intervals
+        let frameMs = 1000 / Double(UIScreen.main.maximumFramesPerSecond)
+        let report = t.end()
+        let drawnFromArtifacts = vc.views.values.filter { $0.artifact != nil }.count
+        return [
+            "expected": count, "actual": seen.count, "ok": seen.count >= count && (!artifacts || drawnFromArtifacts > 0),
+            "mode": !content ? "none" : artifacts ? "artifact" : "bitmap", "sectionsMounted": seen.count, "drawnFromArtifacts": drawnFromArtifacts,
+            "layoutMs": ProfileStats.frames(layoutMs, frameMs: 1000), "layoutTotalSeconds": (layoutTotal * 100).rounded() / 100,
+            "scroll": ProfileStats.frames(Array(all.prefix(scrollFrames)), frameMs: frameMs), "scrollSeconds": (scrollSeconds * 100).rounded() / 100,
+            "zoom": ProfileStats.frames(Array(all.dropFirst(scrollFrames)), frameMs: frameMs),
+            "minZoom": vc.scrollView.minimumZoomScale, "maxZoom": vc.scrollView.maximumZoomScale,
+            "interactionMemory": report["memory"] ?? NSNull(), "memoryBeforeEditorMiB": (memoryBefore * 10).rounded() / 10,
+            // Apple's hitch-time ratio: time past each frame's deadline per second of interaction.
+            "scrollHitchMsPerS": Self.hitchRatio(Array(all.prefix(scrollFrames)), frameMs: frameMs),
+            "zoomHitchMsPerS": Self.hitchRatio(Array(all.dropFirst(scrollFrames)), frameMs: frameMs),
+        ]
     }
 
     private func longNotebook() async throws -> [String: Any] {
@@ -329,9 +435,10 @@ final class WorkloadProfiler {
             let hlc = "\(1_900_000_000_000 + i)-0000-mac"
             remote.append(Entity(id: "remote-\(i)", kind: .stroke, notebookId: nb, parentId: sections[i % sections.count], data: data, hlc: hlc, deleted: false, dirty: false))
         }
+        let rows = remote
         let applying = Task.detached(priority: .utility) {
-            for (k, page) in stride(from: 0, to: remote.count, by: 500).enumerated() {
-                _ = try db.applySync(sent: .init(since: 0, entities: [], events: []), changes: Array(remote[page..<min(page + 500, remote.count)]), cursor: Int64(k + 1))
+            for (k, page) in stride(from: 0, to: rows.count, by: 500).enumerated() {
+                _ = try db.applySync(sent: .init(since: 0, entities: [], events: []), changes: Array(rows[page..<min(page + 500, rows.count)]), cursor: Int64(k + 1))
             }
         }
         _ = try await scroll(vc, seconds: 8)

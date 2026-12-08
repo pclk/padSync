@@ -57,9 +57,11 @@ async function run() {
     if (trace) {
       execFileSync("xcrun", ["xctrace", "record", "--template", "Time Profiler", "--device", device, "--time-limit", `${Math.round(budgetMs / 1000)}s`, "--output", trace, "--launch", "--", bundle, ...args], { stdio: "inherit" });
     } else {
-      xcrun("devicectl", "device", "process", "launch", "--terminate-existing", "--device", device, bundle, ...args);
+      xcrun("devicectl", "device", "process", "launch", "--terminate-existing", "--device", device, bundle, "--", ...args);
     }
     const t0 = Date.now();
+    // The app clears the last run's reports a moment after launch; don't collect those meanwhile.
+    await wait(20_000);
     const pull = mkdtempSync(path.join(os.tmpdir(), "profile-pull-"));
     for (;;) {
       try {

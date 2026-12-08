@@ -1,6 +1,6 @@
 # Fully native iOS and iPadOS app: implementation plan
 
-Status: **draft, revision 5** (2026-12-07): nine reviews folded in, a verification pass applied, and the owner's decisions recorded (§11). Only D1, D3 and D4 remain, decided by the 0.9 spike's measurements. Owner: Wei Heng.
+Status: **revision 6** (2026-12-08): nine reviews folded in, a verification pass applied, the owner's decisions recorded (§11), and D1, D3 and D4 signed from the 0.9 spike's measurements on a physical iPad Pro (`docs/native-app-plan-baselines.md`). Owner: Wei Heng.
 
 ## 1. Goal
 
@@ -1198,7 +1198,9 @@ per slice. A slice's flag is enabled only after its signed-in acceptance passes.
 7. **Free signing team** (D12): nothing essential depends on App Groups, Keychain sharing, Universal
    Links or push.
 
-Still open: **D1, D3 and D4**, signed after the 0.9 spike with numbers.
+8. **D1, D3 and D4 signed from the 0.9 spike** (2026-12-08, numbers in `docs/native-app-plan-baselines.md`):
+   D1 (c) canonical artifacts, with native layout only where a page has none yet; D3 SwiftMath pinned,
+   normalised, main actor only; D4 no new Markdown dependency (no native Markdown on the ink path).
 
 ## 12. Review record
 
