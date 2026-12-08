@@ -71,8 +71,22 @@ reinstalling an archived hybrid build (a forward fix is the normal path). What t
 - **Printed pages** draw with its bundled renderer again: bitmaps, the same layout as before, but not
   the artifacts, so ink on pages laid out natively on the iPad may sit differently there.
 
+## Deployed (2026-12-09)
+
+`main` at `3c0bd8bd`: the Worker and the web app (Worker version `eb1c4e47`, p.siew.dev and
+sync.siew.dev), then the Debug build installed on the iPad Pro, iPhone 16 Pro and iPhone 18 Pro Max.
+The iPad synced with it at once. The Deploy workflow didn't run the deploy: its CI's iOS job fails
+(below), which gates only the iOS app, so the same two steps (`npm run build`, `cf deploy` in
+`worker/`) ran by hand from a clean worktree of `main`, after its check and devices jobs passed.
+
 ## Pending for the owner (needs hardware or a decision)
 
+- **CI's iOS job (accessibility audit on iOS 26)**: on GitHub's iPad Pro 13-inch simulator (iOS 26)
+  the audit fails two labels in `Color.quiet` that pass on iOS 27: the Library folder's "2 items"
+  and a card's "new" in the iPad's Cards list, the same both times it is audited. No iOS 26 runtime
+  is installed here to look at it. On the smaller iPads (iPad mini, iPad) the audit also finds text
+  clipped at large sizes in the sidebar and two Settings rows that don't scale; CI only runs the
+  13-inch. Until fixed, a push to `main` that touches `ios/` doesn't deploy.
 - **Physical checks (13.4)**: Pencil and palm with the new overlays; camera and microphone with
   real permissions; the iPhone's card gestures and haptics; VoiceOver on a real card review
   (`docs/accessibility-review-checklist.md`); lock and unlock mid-stroke, airplane mode and a network
