@@ -6,7 +6,7 @@ export const MAX_DEBOUNCE_MS = 10000;
 export const VISIBLE_POLL_MS = 5000;
 export const HIDDEN_POLL_MS = 60000;
 /** A device this many rows behind the room catches up from a snapshot (GET /api/sync/snapshot)
- *  instead of page by page. ios/PadSync/Sync/SyncEngine.swift keeps the same number. */
+ *  instead of page by page. ios/Packages/PadData/Sources/PadData/SyncEngine.swift keeps the same number. */
 export const SNAPSHOT_GAP = 20_000;
 export function validDebounce(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= MIN_DEBOUNCE_MS && value <= MAX_DEBOUNCE_MS;

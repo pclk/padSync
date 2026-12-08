@@ -51,7 +51,7 @@ final class CourseOffline {
         self.database = database
         self.sync = sync
         fetchPdf = { id in try await PDFStore.shared.prefetch(id) }
-        hasPdf = { id in PDFStore.hasLocalFile(id) }
+        hasPdf = { id in PDFFiles.hasLocalFile(id) }
     }
 
     nonisolated static func recordKey(_ courseId: String) -> String { "course-offline:\(courseId)" }

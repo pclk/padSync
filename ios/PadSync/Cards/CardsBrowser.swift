@@ -179,18 +179,38 @@ private struct CardEditor: View {
     @State private var answer = false
     @State private var loadedFrom: JSONValue?
 
+    private var typePicker: some View {
+        Picker("Card type", selection: $cloze) {
+            Text("Basic").tag(false)
+            Text("Cloze").tag(true)
+        }
+        .pickerStyle(.segmented).frame(width: 180)
+    }
+
+    private var deleteButton: some View {
+        Button("Delete", systemImage: "trash", role: .destructive, action: onDelete).fixedSize()
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Picker("Card type", selection: $cloze) {
-                        Text("Basic").tag(false)
-                        Text("Cloze").tag(true)
+                // One row where it fits; on a narrow pane (an 11-inch iPad's detail column) the
+                // switch drops below, so Delete is never squeezed to a sliver.
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        typePicker
+                        Toggle("Suspended", isOn: $suspended).fixedSize()
+                        Spacer()
+                        deleteButton
                     }
-                    .pickerStyle(.segmented).frame(width: 180)
-                    Toggle("Suspended", isOn: $suspended).fixedSize()
-                    Spacer()
-                    Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            typePicker
+                            Spacer()
+                            deleteButton
+                        }
+                        Toggle("Suspended", isOn: $suspended).fixedSize()
+                    }
                 }
                 field(cloze ? "Text" : "Front", hint: cloze ? "Hide parts with {{c1::answer}} or {{c1::answer::hint}}. Each number is asked on its own." : "The question. Markdown and $maths$.", text: $front, lines: 6, mono: true)
                 field(cloze ? "Extra" : "Back", hint: cloze ? "Optional, shown with the answer." : "The answer.", text: $back, lines: 5, mono: true)

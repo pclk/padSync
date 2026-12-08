@@ -287,7 +287,7 @@ final class WorkloadProfiler {
 
     private func tallPdf() async throws -> [String: Any] {
         let id = "profile-tall-\(UUID().uuidString.prefix(8))"
-        guard let url = PDFStore.fileURL(for: id) else { throw NSError(domain: "profile", code: 2) }
+        guard let url = PDFFiles.fileURL(for: id) else { throw NSError(domain: "profile", code: 2) }
         defer { try? FileManager.default.removeItem(at: url) }
         let size = CGSize(width: 1376, height: 11_008)
         let data = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: size)).pdfData { ctx in

@@ -118,7 +118,7 @@ struct CitationViewer: View {
     }
 
     private func pdfSource(_ via: String) -> URL? {
-        if via == "cached-pdf", let id = anchor["documentId"]?.string { return PDFStore.fileURL(for: id) }
+        if via == "cached-pdf", let id = anchor["documentId"]?.string { return PDFFiles.fileURL(for: id) }
         if via == "bridge-file", let host, let course = anchor["course"]?.string, let path = anchor["path"]?.string { return host.file(course: course, path: path) }
         return nil
     }
@@ -135,7 +135,7 @@ struct CitationViewer: View {
         section = sec
         let env = Citations.Env(
             sourceState: { _ in source.map { $0.deleted || $0.data["state"]?.string == "deleted" ? "deleted" : "live" } },
-            pdfCached: { PDFStore.hasLocalFile($0) },
+            pdfCached: { PDFFiles.hasLocalFile($0) },
             bridge: host != nil,
             sectionExists: { _, _ in sec.map { !$0.deleted } ?? false })
         resolution = Citations.resolve(anchor, env)

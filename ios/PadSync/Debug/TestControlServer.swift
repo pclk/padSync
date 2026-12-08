@@ -316,7 +316,7 @@ final class TestControlServer {
             // last deleted or changed, from this iPad's history and the room's.
             guard let vc = NotebookViewController.current, let sid = body["sectionId"] as? String, let id = body["id"] as? String else { throw Failure("sectionId / id") }
             let local = try model.database.localHistory(notebookId: vc.context.notebookId, sectionId: sid)
-            let remote = await RemoteHistory.fetch(notebookId: vc.context.notebookId, sectionId: sid) ?? []
+            let remote = await RemoteHistory.fetch(notebookId: vc.context.notebookId, sectionId: sid, transport: HTTPTransport()) ?? []
             let history = PageHistory(sectionId: sid, versions: local + remote)
             let mine = history.versions.filter { $0.id == id }
             guard let last = mine.last, let then = mine.dropLast().last(where: { !$0.deleted }) else { throw Failure("no earlier version of \(id)") }
@@ -434,15 +434,6 @@ final class TestControlServer {
     }
 }
 
-/// Debug builds only: failures the harness injects at the store's commit boundary (FT-004).
-enum TestFaults {
-    /// The next this many `AppDatabase.save` calls throw, as a full disk would.
-    nonisolated(unsafe) static var failSaves = 0
-    /// Launched with `-testFailOpen`: opening the store on disk fails.
-    static var failOpen: Bool { ProcessInfo.processInfo.arguments.contains("-testFailOpen") }
-
-    struct Injected: Error, CustomStringConvertible {
-        var description: String { "injected test fault (disk full)" }
-    }
-}
+/// The store's injected failures (PadData StoreFaults), under the name the harness code uses.
+typealias TestFaults = StoreFaults
 #endif

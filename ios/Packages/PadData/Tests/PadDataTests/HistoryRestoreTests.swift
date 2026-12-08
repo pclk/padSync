@@ -1,7 +1,8 @@
 import Foundation
 import GRDB
 import Testing
-@testable import padSync
+import PadModel
+@testable import PadData
 
 /// Page history on the iPad (FT-014), as tests/notebook-history.test.ts on the Mac: versions kept
 /// when rows are rewritten (bounded), and a selective restore that brings back exactly the chosen

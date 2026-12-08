@@ -5,8 +5,9 @@ entry: what landed, how it was checked, what's left. Device-only checks (physica
 Pencil, camera) are listed at the end as pending for the owner.
 
 Checks on every slice: `swift test` in `ios/Packages/PadModel` (golden fixtures against the
-TypeScript), the app's unit and UI tests on the iPad and iPhone simulators, the web suite
-(`npx vitest run`), `npx tsc`, `npm run check:golden`, `check:ported`, `check:ios-renderer`.
+TypeScript) and `ios/Packages/PadData` (store and sync), the app's unit and UI tests on the iPad
+and iPhone simulators, the web suite (`npx vitest run`), `npx tsc`, `npm run check:golden`,
+`check:ported`, `check:ios-renderer`.
 
 ## State by step
 
@@ -16,8 +17,8 @@ TypeScript), the app's unit and UI tests on the iPad and iPhone simulators, the 
 | 0.6 Contract corpus | done (stamps, last-writer-wins, row budget) | `Golden/contract.json` from the web; read by the Worker (`tests/contract-corpus.test.ts`) and the iOS store (`ContractCorpusTests`). Sync-protocol scenarios (partial batches, snapshots, generation reset) stay in the three-store harness |
 | 0.7 Compatibility manifests | done | `docs/native-app-compat.md`; `ios/Packages/PORTED.json` + `npm run check:ported` |
 | 0.8 / 0.9 spikes | **owner** | Need physical devices and measurements; 0.9 decides D1, D3, D4 (see Phase 4) |
-| 1.1 PadModel package | done (partial) | Pure logic in `ios/Packages/PadModel`; Store/Sync stay in the app target (a no-behaviour move, deferred) |
-| 1.3 Session/store epoch | done | `SyncEngine.epoch`: a reply, snapshot or socket rows from before a sign-out, a new sign-in or a store replacement is dropped before it applies (`SyncEpochTests`) |
+| 1.1 Packages | done | `PadModel`: pure logic, plus `HLC`, `Entity` and `PadEvent` as plain values. `PadData` (GRDB): the store, migrations v1–v6 and file name unchanged, queries, page history, `SyncEngine`, `SyncSocket`, `PDFFiles` (paths, staging, checked download). The app injects `HTTPTransport` and the socket ticket; `StoreFaults` replaces the app's `TestFaults`; `LegacyMigration` (WebKit) and PDF rendering stay in the app. `swift test` in `ios/Packages/PadData` (62 tests, CI too) includes opening a store written by the pre-package build (`Fixtures/store-v6.sqlite`) |
+| 1.3 Session/store epoch | done | `SyncEngine.epoch`: a reply, snapshot or socket rows from before a sign-out, a new sign-in or a store replacement is dropped before it applies (`SyncEpochTests`). Signed out, no round is scheduled or run until `signedIn()` (FT-003 caught a local edit still sent on the web view's leftover cookie) |
 | 1.4 iPhone device kind | done | `device.phone` in all three runtimes |
 | 1.6 Legacy migration | done | `LegacyMigration.swift`, reader tested on real WebKit IndexedDB |
 | 2.1–2.3 Native sign-in | done | PKCE, revocable native sessions; the Mac lists and signs out devices |
@@ -65,5 +66,15 @@ TypeScript), the app's unit and UI tests on the iPad and iPhone simulators, the 
   gestures and haptics; reminders' actions on the Lock Screen and a background refresh after
   reviewing on the Mac; signing in with GitHub through the system sheet; a 7-day re-sign.
 - **Release (Phase 13)**: then Phase 12 removes `WebScreen`, `StoreBridge` and the fallback switch.
+- **Sync protocol: a restore that keeps the room's generation** (FT-003 scenario 3, on the web
+  and native clients alike). A room put back from a copy of its files keeps its generation, and
+  the Worker resets a client only when `since > head` or the generation differs
+  (`worker/src/core.ts`). The first device to sync after the restore re-sends its rows and moves
+  the head past the other's stale cursor; that device is then never reset and misses the rows
+  between the restored head and its old cursor. Fixing it changes the contract all three runtimes
+  share (for example: the room takes a new generation whenever it starts on state older than the
+  newest head it has handed out, or replies carry a check of the row at the client's cursor), so
+  it is a decision, not a port. The Worker's own destructive restore already takes a new
+  generation and is unaffected.
 - **Merge and deploy**: the branch carries Worker changes (native sessions, `device.phone`, 30-day
   PDF retention) and web changes (reveals, the shared card allowance); deploy Worker first.

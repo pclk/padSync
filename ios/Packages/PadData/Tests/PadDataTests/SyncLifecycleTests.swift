@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-@testable import padSync
+import PadModel
+@testable import PadData
 
 /// PS-041: a sign-out closes the socket opened for that session; a new session gets a new socket.
 @MainActor

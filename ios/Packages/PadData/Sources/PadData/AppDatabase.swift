@@ -1,14 +1,15 @@
 import Foundation
+import PadModel
 import GRDB
 
 /// The native offline store: entities, the event log and a little metadata, in SQLite under
 /// Application Support (iOS never evicts it, unlike a PWA's IndexedDB). Same tables as the
 /// Dexie database in src/lib/db.ts.
-final class AppDatabase: Sendable {
-    let writer: any DatabaseWriter
-    let hlc: HLC
+public final class AppDatabase: Sendable {
+    public let writer: any DatabaseWriter
+    public let hlc: HLC
 
-    init(_ writer: any DatabaseWriter) throws {
+    public init(_ writer: any DatabaseWriter) throws {
         self.writer = writer
         try Self.migrator.migrate(writer)
         let device = try writer.write { db in
@@ -26,27 +27,35 @@ final class AppDatabase: Sendable {
         if let newest { hlc.observe(newest) }
     }
 
-    var device: String { hlc.device }
+    public var device: String { hlc.device }
 
-    static func openShared() throws -> AppDatabase {
+    public static func openShared() throws -> AppDatabase {
         #if DEBUG
-        if TestFaults.failOpen { throw TestFaults.Injected() }
+        if StoreFaults.failOpen { throw StoreFaults.Injected() }
         #endif
         let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        var config = Configuration()
-        config.label = "padsync"
-        let pool = try DatabasePool(path: folder.appendingPathComponent("padsync.sqlite").path, configuration: config)
-        return try AppDatabase(pool)
+        return try open(at: folder.appendingPathComponent(fileName))
     }
 
-    static func inMemory() throws -> AppDatabase {
+    /// The store's file in Application Support. Kept from the first native build: renaming it
+    /// would strand every install's data.
+    public static let fileName = "padsync.sqlite"
+
+    /// The store in the file at `url`, migrated in place to the current schema.
+    public static func open(at url: URL) throws -> AppDatabase {
+        var config = Configuration()
+        config.label = "padsync"
+        return try AppDatabase(try DatabasePool(path: url.path, configuration: config))
+    }
+
+    public static func inMemory() throws -> AppDatabase {
         try AppDatabase(DatabaseQueue())
     }
 
     /// Stands in when the real store can't open (AppModel.storageError): empty, and every write
     /// fails (SQLite's query_only), so nothing — the editor, the web's store bridge, a sync — can
     /// look saved while it lives only in memory.
-    static func unavailable() throws -> AppDatabase {
+    public static func unavailable() throws -> AppDatabase {
         let queue = try DatabaseQueue()
         let db = try AppDatabase(queue)
         try queue.inDatabase { try $0.execute(sql: "PRAGMA query_only = 1") }
@@ -54,7 +63,7 @@ final class AppDatabase: Sendable {
     }
 
     /// 8 base-36 characters, like deviceId() in src/lib/db.ts.
-    static func newDeviceId() -> String {
+    public static func newDeviceId() -> String {
         let alphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")
         return String((0..<8).map { _ in alphabet.randomElement()! })
     }
@@ -137,15 +146,15 @@ final class AppDatabase: Sendable {
 
     // MARK: Metadata
 
-    static func meta(_ db: Database, _ key: String) throws -> JSONValue? {
+    public static func meta(_ db: Database, _ key: String) throws -> JSONValue? {
         try Data.fetchOne(db, sql: "SELECT value FROM meta WHERE key = ?", arguments: [key]).map(JSONValue.parse)
     }
 
-    static func setMeta(_ db: Database, _ key: String, _ value: JSONValue) throws {
+    public static func setMeta(_ db: Database, _ key: String, _ value: JSONValue) throws {
         try db.execute(sql: "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", arguments: [key, value.serialized()])
     }
 
-    func cursor() throws -> Int64 {
+    public func cursor() throws -> Int64 {
         try writer.read { db in try Self.meta(db, "cursor")?.int ?? 0 }
     }
 
@@ -153,11 +162,11 @@ final class AppDatabase: Sendable {
 
     /// Stamps each entity with a fresh clock, marks it dirty and stores it. Returns what was written.
     @discardableResult
-    func save(_ entities: [Entity]) throws -> [Entity] {
+    public func save(_ entities: [Entity]) throws -> [Entity] {
         #if DEBUG
-        if TestFaults.failSaves > 0 {
-            TestFaults.failSaves -= 1
-            throw TestFaults.Injected()
+        if StoreFaults.failSaves > 0 {
+            StoreFaults.failSaves -= 1
+            throw StoreFaults.Injected()
         }
         #endif
         return try writer.write { db in
@@ -174,25 +183,28 @@ final class AppDatabase: Sendable {
         }
     }
 
-    func log(_ event: PadEvent) throws {
+    public func log(_ event: PadEvent) throws {
         try writer.write { db in try event.insert(db, onConflict: .ignore) }
     }
 
     // MARK: Sync
 
-    struct Batch: Sendable {
-        var since: Int64
-        var entities: [Entity]
-        var events: [PadEvent]
-        var isEmpty: Bool { entities.isEmpty && events.isEmpty }
+    public struct Batch: Sendable {
+        public init(since: Int64, entities: [Entity], events: [PadEvent]) {
+            self.since = since; self.entities = entities; self.events = events
+        }
+        public var since: Int64
+        public var entities: [Entity]
+        public var events: [PadEvent]
+        public var isEmpty: Bool { entities.isEmpty && events.isEmpty }
     }
 
     /// The largest row the room stores (worker/src/core.ts MAX_ROW_BYTES): a bigger one is refused.
-    static let maxRowBytes = 6_000_000
+    public static let maxRowBytes = 6_000_000
 
     /// Up to `entityLimit` unacknowledged entities and `eventLimit` unsent events, with the pull cursor.
     /// Rows in the quarantine (too large to sync) are left out, so they never hold up the others.
-    func pendingBatch(entityLimit: Int, eventLimit: Int) throws -> Batch {
+    public func pendingBatch(entityLimit: Int, eventLimit: Int) throws -> Batch {
         try writer.read { db in
             let held = try Self.quarantine(db)
             let read = try Entity.filter(sql: "dirty = 1").limit(entityLimit + held.count).fetchAll(db)
@@ -204,13 +216,13 @@ final class AppDatabase: Sendable {
 
     // Rows too large to sync wait in meta "quarantine" (id → the stamp that was too large) instead of
     // failing every push; edited again (a new stamp), a row gets another try. src/lib/sync.ts does the same.
-    static func quarantine(_ db: Database) throws -> [String: String] {
+    public static func quarantine(_ db: Database) throws -> [String: String] {
         guard case .object(let o) = try meta(db, "quarantine") ?? .object([:]) else { return [:] }
         return o.compactMapValues(\.string)
     }
 
     /// Sets rows aside as too large to sync.
-    func quarantine(_ rows: [Entity]) throws {
+    public func quarantine(_ rows: [Entity]) throws {
         guard !rows.isEmpty else { return }
         try writer.write { db in
             var held = try Self.quarantine(db)
@@ -220,7 +232,7 @@ final class AppDatabase: Sendable {
     }
 
     /// How many rows are set aside as too large to sync.
-    func quarantinedCount() throws -> Int {
+    public func quarantinedCount() throws -> Int {
         try writer.read { db in try Self.quarantine(db).count }
     }
 
@@ -233,7 +245,7 @@ final class AppDatabase: Sendable {
     ///
     /// `unacked`: rows the room didn't take this round (a conflict whose winner didn't fit the reply,
     /// or a row refused as too large): they stay dirty.
-    func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil, unacked: Set<String> = []) throws -> [Entity] {
+    public func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil, unacked: Set<String> = []) throws -> [Entity] {
         try writer.write { db in
             for e in sent.entities where !unacked.contains(e.id) {
                 try db.execute(sql: "UPDATE entity SET dirty = 0 WHERE id = ? AND hlc = ?", arguments: [e.id, e.hlc])
@@ -263,7 +275,7 @@ final class AppDatabase: Sendable {
     }
 
     /// The room generation this store's cursor belongs to.
-    func roomGeneration() throws -> String? {
+    public func roomGeneration() throws -> String? {
         try writer.read { db in try Self.meta(db, "generation")?.string }
     }
 
@@ -289,33 +301,33 @@ final class AppDatabase: Sendable {
     /// Catching up from GET /api/sync/snapshot (SyncStore.snapshot in worker/src/core.ts) instead
     /// of page by page, kept in meta "snapshot" so a relaunch resumes where it stopped. A port of
     /// snapshotOnce in src/lib/sync.ts.
-    struct SnapshotProgress: Sendable, Equatable {
+    public struct SnapshotProgress: Sendable, Equatable {
         /// What a fresh store takes before anything else (FT-042, PRIORITY_KINDS in src/lib/sync.ts):
         /// its library and cards, so a deck can be studied in seconds while the ink still arrives.
-        static let priorityKinds = ["folder", "notebook", "card", "cardstate"]
+        public static let priorityKinds = ["folder", "notebook", "card", "cardstate"]
 
         /// The first pass, of these kinds only; then the whole snapshot from 0 to the same head.
-        var kinds: [String]?
-        var after: Int64
+        public var kinds: [String]?
+        public var after: Int64
         /// The room's head when the snapshot began; set by the first reply.
-        var upto: Int64?
+        public var upto: Int64?
         /// Began with nothing from the server here, so deleted ink is left out.
-        var fresh: Bool
+        public var fresh: Bool
 
-        var json: JSONValue {
+        public var json: JSONValue {
             var o: [String: JSONValue] = ["after": .int(after), "upto": upto.map(JSONValue.int) ?? .null, "fresh": .bool(fresh)]
             if let kinds { o["kinds"] = .array(kinds.map(JSONValue.string)) }
             return .object(o)
         }
 
-        init(after: Int64, upto: Int64?, fresh: Bool, kinds: [String]? = nil) {
+        public init(after: Int64, upto: Int64?, fresh: Bool, kinds: [String]? = nil) {
             self.after = after
             self.upto = upto
             self.fresh = fresh
             self.kinds = kinds
         }
 
-        init?(json: JSONValue) {
+        public init?(json: JSONValue) {
             guard case .object(let o) = json, let after = o["after"]?.int else { return nil }
             var kinds: [String]?
             if case .array(let xs)? = o["kinds"] { kinds = xs.compactMap(\.string) }
@@ -324,7 +336,7 @@ final class AppDatabase: Sendable {
     }
 
     /// The snapshot under way; a new one if this device never synced; else nil.
-    func snapshotProgress() throws -> SnapshotProgress? {
+    public func snapshotProgress() throws -> SnapshotProgress? {
         try writer.write { db in
             if let saved = try Self.meta(db, "snapshot").flatMap(SnapshotProgress.init(json:)) { return saved }
             guard try Self.meta(db, "cursor") == nil else { return nil }
@@ -338,7 +350,7 @@ final class AppDatabase: Sendable {
     }
 
     /// Far behind the room (a long time away): starts a snapshot from the cursor. True if it did.
-    func startSnapshot(ifBehind head: Int64, by gap: Int64) throws -> Bool {
+    public func startSnapshot(ifBehind head: Int64, by gap: Int64) throws -> Bool {
         try writer.write { db in
             let cursor = try Self.meta(db, "cursor")?.int ?? 0
             guard head - cursor > gap, try Self.meta(db, "snapshot") == nil else { return false }
@@ -351,7 +363,7 @@ final class AppDatabase: Sendable {
     /// at the snapshot's head.
     /// A reply from another room generation (restored mid-snapshot) starts it again from 0 instead.
     @discardableResult
-    func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool, kinds: [String]? = nil, generation: String? = nil) throws -> [Entity] {
+    public func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool, kinds: [String]? = nil, generation: String? = nil) throws -> [Entity] {
         try writer.write { db in
             let known = try Self.meta(db, "generation")?.string
             if let generation, let known, generation != known {
@@ -377,18 +389,18 @@ final class AppDatabase: Sendable {
     }
 
     /// A server from before snapshots: back to the ordinary pull, from wherever this store got to.
-    func abandonSnapshot() throws {
+    public func abandonSnapshot() throws {
         try writer.write { db in
             try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
             try Self.setMeta(db, "cursor", .int(try Self.meta(db, "cursor")?.int ?? 0))
         }
     }
 
-    enum RowsResult: Sendable { case applied([Entity]), stale, gap }
+    public enum RowsResult: Sendable { case applied([Entity]), stale, gap }
 
     /// Rows another device pushed, everything in (from, to]: stored where newer than ours, and the
     /// cursor moved to `to`, only when they continue straight on from the cursor.
-    func applyRows(from: Int64, to: Int64, changes: [Entity], generation: String? = nil) throws -> RowsResult {
+    public func applyRows(from: Int64, to: Int64, changes: [Entity], generation: String? = nil) throws -> RowsResult {
         try writer.write { db in
             // Rows from another generation of the room: our cursor can't place them; a sync reconciles.
             if let generation, let known = try Self.meta(db, "generation")?.string, generation != known { return .gap }
@@ -410,7 +422,7 @@ final class AppDatabase: Sendable {
     }
 
     /// Pulls everything again on the next sync (Settings → re-download).
-    func resetCursor() throws {
+    public func resetCursor() throws {
         try writer.write { db in try Self.setMeta(db, "cursor", .int(0)) }
     }
 }

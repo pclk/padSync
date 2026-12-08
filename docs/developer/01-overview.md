@@ -134,7 +134,7 @@ There is one more rule that follows from the first: **three runtimes, one schema
 Worker and the iOS app each have their own copy of the entity format. A new entity kind or a new
 field that has to travel between devices must be added to all three together: the web app
 (`src/lib/types.ts`, `src/lib/db.ts`, `src/lib/sync.ts`), the Worker (`worker/src/core.ts`) and iOS
-(`ios/PadSync/Store/Records.swift`, `AppDatabase.swift`, `Sync/SyncEngine.swift`). The Worker
+(`ios/Packages/PadData`: `Records.swift`, `AppDatabase.swift`, `SyncEngine.swift`). The Worker
 rejects a whole upload if it contains a kind it doesn't recognise, so the Worker has to be deployed
 first.
 
@@ -163,7 +163,7 @@ The roles are deliberate, and they shape many decisions:
 | `worker/src/` | The server: `index.ts` (entry point and the socket message format), `room.ts` (routing and sockets), `core.ts` (the sync store), `schema.ts` (database migrations), and `api/` with one module per area of the API. |
 | `bridge/` | The Mac bridge: `padsync-bridge.ts` (the command-line tool and job loop), `lib.ts` (running agents), `harness*.ts` (sub-agents), `pipeline.ts` and its helpers (courses), `speech*.ts` (voice), `lectern*.ts` (lectures). |
 | `mac/` | The Mac app: `PadSyncMac/` with `App`, `Web`, `Window`, `Bridge` and `Debug`, plus unit tests. |
-| `ios/` | The native app: `PadSync/` with `Notebook`, `Store`, `Sync`, `Web`, `Controls`, `Chat` and `Cards`, plus the share extension, the widget, unit tests and the bundled web renderer. |
+| `ios/` | The native app: `PadSync/` with `Notebook`, `Store`, `Sync`, `Web`, `Controls`, `Chat` and `Cards`, the `PadModel` and `PadData` packages in `Packages/`, plus the share extension, the widget, unit tests and the bundled web renderer. |
 | `scripts/` | Build helpers, the two-device and native test harnesses, the pipeline evaluator, the staging check, Pencil latency and profiling tools. |
 | `tests/` | About 190 [[vitest]] test files: the app's logic, the bridge end to end with fake AI tools, and the Worker's API running in-process. |
 | `docs/` | This guide's source (`docs/developer/`), the implementation sequence (the plan of record for fixes and features), and a manual accessibility checklist. |

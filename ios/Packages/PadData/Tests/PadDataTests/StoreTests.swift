@@ -1,7 +1,8 @@
 import Foundation
 import GRDB
 import Testing
-@testable import padSync
+import PadModel
+@testable import PadData
 
 struct HLCTests {
     @Test func encodesLikeTheWebClock() {

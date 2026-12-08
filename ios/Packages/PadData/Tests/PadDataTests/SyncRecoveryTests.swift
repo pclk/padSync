@@ -1,7 +1,8 @@
 import Foundation
 import GRDB
 import Testing
-@testable import padSync
+import PadModel
+@testable import PadData
 
 /// PS-011, PS-042, PS-040 on the native store: malformed stamps, a clash on one stamp, and a room
 /// restored behind this store's cursor.

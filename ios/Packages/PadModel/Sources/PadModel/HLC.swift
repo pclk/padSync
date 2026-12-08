@@ -3,19 +3,19 @@ import Synchronization
 
 /// Hybrid logical clock, the same encoding as src/lib/hlc.ts:
 /// `<13-digit wall ms>-<4-digit counter>-<device id>`. Comparing strings compares clocks.
-final class HLC: Sendable {
-    let device: String
+public final class HLC: Sendable {
+    public let device: String
     private let state = Mutex<(wall: Int64, counter: Int)>((0, 0))
     private let clock: @Sendable () -> Int64
 
     private static let maxCounter = 9999 // four digits; a fifth would break string order
 
-    init(device: String, clock: @escaping @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970 * 1000) }) {
+    public init(device: String, clock: @escaping @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970 * 1000) }) {
         self.device = device
         self.clock = clock
     }
 
-    func now() -> String {
+    public func now() -> String {
         let now = clock()
         let (wall, counter) = state.withLock { s in
             if now > s.wall {
@@ -32,19 +32,19 @@ final class HLC: Sendable {
     }
 
     /// Advances the clock past a remote stamp so the next local write sorts after it.
-    func observe(_ remote: String) {
+    public func observe(_ remote: String) {
         guard let (wall, counter) = Self.decode(remote) else { return }
         state.withLock { s in
             if wall > s.wall || (wall == s.wall && counter > s.counter) { s = (wall, counter) }
         }
     }
 
-    static func encode(wall: Int64, counter: Int, device: String) -> String {
+    public static func encode(wall: Int64, counter: Int, device: String) -> String {
         let w = String(wall), c = String(counter)
         return String(repeating: "0", count: max(0, 13 - w.count)) + w + "-" + String(repeating: "0", count: max(0, 4 - c.count)) + c + "-" + device
     }
 
-    static func decode(_ hlc: String) -> (wall: Int64, counter: Int)? {
+    public static func decode(_ hlc: String) -> (wall: Int64, counter: Int)? {
         let parts = hlc.split(separator: "-", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0].count == 13, parts[1].count == 4, !parts[2].isEmpty,
               parts[0].allSatisfy(\.isASCIIDigit), parts[1].allSatisfy(\.isASCIIDigit),
@@ -53,16 +53,16 @@ final class HLC: Sendable {
     }
 
     /// Wall-clock ms of a stamp, or nil for a malformed one.
-    static func wall(_ hlc: String) -> Int64? { decode(hlc)?.wall }
+    public static func wall(_ hlc: String) -> Int64? { decode(hlc)?.wall }
 
     /// The device that wrote a stamp.
-    static func device(_ hlc: String) -> String {
+    public static func device(_ hlc: String) -> String {
         hlc.split(separator: "-", maxSplits: 2).dropFirst(2).first.map(String.init) ?? ""
     }
 
     /// A stamp as every client writes it (worker/src/core.ts HLC_RE): 13 digits, 4 digits, and a
     /// writer id of letters, digits and `._:-`, at most 80 long.
-    static func isValid(_ hlc: String) -> Bool {
+    public static func isValid(_ hlc: String) -> Bool {
         guard decode(hlc) != nil else { return false }
         let writer = hlc.utf8.dropFirst(19)
         return (1...80).contains(writer.count) && writer.allSatisfy { b in
@@ -72,16 +72,16 @@ final class HLC: Sendable {
 
     /// Whether `incoming` replaces `stored`: newer, or valid over a malformed historic stamp, which
     /// would otherwise sort above every real clock and strand the entity.
-    static func supersedes(_ incoming: String, _ stored: String) -> Bool {
+    public static func supersedes(_ incoming: String, _ stored: String) -> Bool {
         isValid(incoming) && (!isValid(stored) || isNewer(incoming, than: stored))
     }
 
     /// Byte order, like the server's `collate "C"` (and JS string comparison for these ASCII stamps).
-    static func isNewer(_ a: String, than b: String) -> Bool {
+    public static func isNewer(_ a: String, than b: String) -> Bool {
         b.utf8.lexicographicallyPrecedes(a.utf8)
     }
 }
 
 private extension Character {
-    var isASCIIDigit: Bool { isASCII && isNumber }
+    public var isASCIIDigit: Bool { isASCII && isNumber }
 }

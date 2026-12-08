@@ -17,6 +17,9 @@ packages:
   # Pure logic ported from src/lib, checked against golden fixtures (Packages/PadModel).
   PadModel:
     path: Packages/PadModel
+  # The store, its sync and the PDF files on disk (Packages/PadData), tested on macOS.
+  PadData:
+    path: Packages/PadData
 configFiles:
   Debug: Config/Base.xcconfig
   Release: Config/Base.xcconfig
@@ -36,6 +39,7 @@ targets:
     dependencies:
       - package: GRDB
       - package: PadModel
+      - package: PadData
       - package: SwiftMath
       - target: PadSyncWidget
       - target: PadSyncShare

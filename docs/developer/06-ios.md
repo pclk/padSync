@@ -39,8 +39,9 @@ native, screen by screen, for four reasons:
 │  ├─ iPhone: tabs (Cards, Capture, Library)                │
 │  └─ NotebookScreen (native editor), full screen           │
 │ PadModel package: logic shared with the web, ported       │
-│ Store (GRDB SQLite): entity, event, meta                  │
-│ SyncEngine + SyncSocket: same contract as sync.ts         │
+│ PadData package: the store (GRDB SQLite: entity, event,   │
+│   meta), SyncEngine + SyncSocket (same contract as        │
+│   sync.ts), page history, PDF files on disk               │
 │ Account: native sign-in and session                       │
 └───────────────────────────────────────────────────────────┘
   + PadSyncShare (share extension: the PDF inbox)
@@ -56,6 +57,7 @@ Mac has (course sources, the chat) says so instead of opening a web page.
 | --- | --- |
 | `project.yml` | The [[xcodegen]] project description. The `.xcodeproj` is generated from it, not edited by hand or committed. |
 | `Packages/PadModel/` | Pure logic shared with the web, ported to Swift and checked against the TypeScript with golden fixtures (below). |
+| `Packages/PadData/` | The store (`AppDatabase`, `Entity`, `HLC`, queries, page history), `SyncEngine` (a port of `src/lib/sync.ts`), `SyncSocket` (the room socket) and `PDFFiles` (where PDFs live, their checked download). No UIKit, WebKit or app code: the app passes in how to reach the server (`HTTPTransport`, the socket ticket), so `swift test` runs it on macOS, including the upgrade of a store written before the package existed (`Tests/PadDataTests/Fixtures/store-v6.sqlite`). |
 | `PadSync/Shell/` | The iPad sidebar and the iPhone tabs. |
 | `PadSync/Library/` | Library, Books, Recently deleted, new notebooks, PDF and EPUB import. |
 | `PadSync/Notebook/` | The editor: `NotebookViewController` (the scrolling column, folding "Questions only" runs), `SectionView` (one page), `SolutionOverlay` (reveal, earlier correction, delayed checks), `MaterialSheet`, `PaperSheet`, `ExamBar`, `Contents`, `PageHistorySheet`, `TextBoxes` (incl. voice-note playback), `BlockRenderer`, `PDFStore`, and the rest. |
@@ -64,8 +66,8 @@ Mac has (course sources, the chat) says so instead of opening a web page.
 | `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations, mistake cards. |
 | `PadSync/Render/RichText.swift` | The flow renderer: Markdown with maths for card faces, replies and solutions. |
 | `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
-| `PadSync/Store/` | The database, history and the one-time migration from the old web screens. |
-| `PadSync/Sync/` | `SyncEngine` (a port of `src/lib/sync.ts`) and `SyncSocket` (the room socket). |
+| `PadSync/Store/` | The one-time migration from the old web screens (it reads WebKit storage, so it stays in the app). |
+| `PadSync/Sync/` | `HTTPTransport`: PadData's requests with the app's session, and the engine and socket built on it. |
 | `PadSync/Renderer/` | The bundled web renderer for printed content, built from `ios/renderer/`. |
 | `PadSync/Web/` | The previous web screens, kept as the fallback until Phase 12. |
 
@@ -158,7 +160,7 @@ native **flow renderer**, `Render/RichText.swift`: the same Markdown dialect, wi
 SwiftMath (pinned to a commit) and padSync's colour macros.
 
 PDF pages are drawn by PDFKit from bytes fetched through `/api/pdfs` and cached on disk
-(`PDFStore.swift`). Rasters are capped in size, since a tall page at high resolution can exhaust
+(`PDFStore.swift`; the files themselves, `PDFFiles` in PadData). Rasters are capped in size, since a tall page at high resolution can exhaust
 memory.
 
 ## The controls

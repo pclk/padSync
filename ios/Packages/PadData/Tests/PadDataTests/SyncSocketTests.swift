@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-@testable import padSync
+import PadModel
+@testable import PadData
 
 /// Plays the sync room: records what the socket sends and replies on cue.
 @MainActor

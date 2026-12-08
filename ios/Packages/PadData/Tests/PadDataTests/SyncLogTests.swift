@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-@testable import padSync
+import PadModel
+@testable import PadData
 
 /// The sync status sheet's history (Sync/SyncLog.swift, plan 1.5): averages over successful runs,
 /// failures in the last few, and the oldest runs rolled off past the capacity.

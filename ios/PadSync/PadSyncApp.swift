@@ -109,6 +109,7 @@ final class AppModel {
             } else {
                 // A new session: nothing still in flight from the last one may land under it.
                 self.sync.newEpoch()
+                self.sync.signedIn()
                 self.socket.reauthenticate()
                 self.sync.wake(reason: "signed in")
                 Task { await self.refreshSettings() }
@@ -122,6 +123,7 @@ final class AppModel {
                 self.sync.signedOut()
             } else {
                 // Signed in, or another session: a fresh socket for it, and settings changed meanwhile go.
+                self.sync.signedIn()
                 self.socket.reauthenticate()
                 self.sync.wake(reason: "signed in")
                 Task { await self.refreshSettings() }
@@ -239,8 +241,10 @@ final class AppModel {
             openNotebook = nil
             // The stand-in's engine stops; its late replies can't reach the store that replaces it.
             sync.stop()
+            let wasSignedIn = sync.isSignedIn
             database = opened
             sync = SyncEngine(db: opened)
+            if !wasSignedIn { sync.signedOut() }
             library = LibraryModel(database: opened, sync: sync)
             importer = Importer(database: opened, sync: sync)
             cards = CardsModel(database: opened, sync: sync)

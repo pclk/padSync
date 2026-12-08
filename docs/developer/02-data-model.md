@@ -124,7 +124,7 @@ given stroke the same way. See [Ink and the notebook editor](#md-ink-and-the-not
 ## Timestamps: the hybrid logical clock
 
 Every write is stamped with an [[hlc]] (`src/lib/hlc.ts`, `worker/src/core.ts`,
-`ios/PadSync/Store/HLC.swift`). A stamp looks like this:
+`ios/Packages/PadData/Sources/PadData/HLC.swift`). A stamp looks like this:
 
 ```
 1764998400123-0007-k3j9x2ab.q8z1
@@ -221,7 +221,7 @@ whenever the rows they depend on change, whether the change came from this devic
 
 ### The iPad app: GRDB
 
-`ios/PadSync/Store/AppDatabase.swift` mirrors Dexie with `entity`, `event` and `meta` tables.
+`ios/Packages/PadData/Sources/PadData/AppDatabase.swift` mirrors Dexie with `entity`, `event` and `meta` tables.
 `Records.swift` gives typed views of each kind, `Queries.swift` the observations the screens use,
 `HLC.swift` the clock, and `History.swift` page history. Writes go through `AppDatabase.save`,
 which stamps, marks dirty and commits in one transaction.

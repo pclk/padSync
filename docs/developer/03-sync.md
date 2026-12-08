@@ -6,7 +6,7 @@ of its subtle bugs have lived here, so this chapter goes into detail.
 Code: `src/lib/sync.ts` (the web's sync engine), `src/lib/sync-socket.ts` (its connection to the
 room), `src/lib/sync-policy.ts` (timings), `worker/src/core.ts` (the server's store),
 `worker/src/room.ts` and `worker/src/index.ts` (sockets), and the Swift port in
-`ios/PadSync/Sync/SyncEngine.swift` and `SyncSocket.swift`.
+`ios/Packages/PadData/Sources/PadData/SyncEngine.swift` and `SyncSocket.swift`.
 
 ## The big picture
 

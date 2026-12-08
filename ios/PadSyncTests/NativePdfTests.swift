@@ -10,13 +10,13 @@ struct NativePdfTests {
     @Test func chunksAreWrittenCheckedAndMovedIntoPlace() throws {
         let id = "local-\(UUID().uuidString.prefix(8))"
         let bytes = Data("%PDF-1.7\n".utf8) + Data(repeating: 7, count: 9_000)
-        defer { if let url = PDFStore.fileURL(for: id) { try? FileManager.default.removeItem(at: url) } }
+        defer { if let url = PDFFiles.fileURL(for: id) { try? FileManager.default.removeItem(at: url) } }
         for (i, start) in stride(from: 0, to: bytes.count, by: 4_000).enumerated() {
             let chunk = bytes.subdata(in: start..<min(start + 4_000, bytes.count))
             try send(["op": "savePdfChunk", "id": id, "offset": start, "base64": chunk.base64EncodedString(), "reset": i == 0])
         }
         try send(["op": "commitPdf", "id": id, "size": bytes.count])
-        let file = try #require(PDFStore.fileURL(for: id))
+        let file = try #require(PDFFiles.fileURL(for: id))
         #expect(try Data(contentsOf: file) == bytes)
     }
 
@@ -24,7 +24,7 @@ struct NativePdfTests {
         let id = "local-\(UUID().uuidString.prefix(8))"
         try send(["op": "savePdfChunk", "id": id, "offset": 0, "base64": Data("hello".utf8).base64EncodedString(), "reset": true])
         #expect(throws: (any Error).self) { try send(["op": "commitPdf", "id": id, "size": 5]) }
-        #expect(!FileManager.default.fileExists(atPath: PDFStore.fileURL(for: id)!.path))
+        #expect(!FileManager.default.fileExists(atPath: PDFFiles.fileURL(for: id)!.path))
 
         try send(["op": "savePdfChunk", "id": id, "offset": 0, "base64": Data("%PDF-x".utf8).base64EncodedString(), "reset": true])
         #expect(throws: (any Error).self) { try send(["op": "commitPdf", "id": id, "size": 100]) }

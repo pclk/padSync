@@ -96,7 +96,7 @@ struct PageHistorySheet: View {
     private func load() async {
         try? database.pruneRevisions()
         let local = (try? database.localHistory(notebookId: notebookId, sectionId: sectionId)) ?? []
-        let remote = await RemoteHistory.fetch(notebookId: notebookId, sectionId: sectionId) ?? []
+        let remote = await RemoteHistory.fetch(notebookId: notebookId, sectionId: sectionId, transport: HTTPTransport()) ?? []
         history = PageHistory(sectionId: sectionId, versions: local + remote.filter { $0.notebookId == notebookId })
         deletedPages = (try? database.deletedSections(notebookId: notebookId)) ?? []
     }

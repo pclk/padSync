@@ -1,19 +1,24 @@
 import Foundation
+import PadModel
 
 /// Rows another device pushed, as the sync room sends them: everything with a seq in (from, to].
-struct RoomRows: Sendable {
-    var from: Int64
-    var to: Int64
-    var changes: [Entity]
+public struct RoomRows: Sendable {
+    public init(from: Int64, to: Int64, changes: [Entity], generation: String? = nil, epoch: Int? = nil) {
+        self.from = from; self.to = to; self.changes = changes; self.generation = generation; self.epoch = epoch
+    }
+
+    public var from: Int64
+    public var to: Int64
+    public var changes: [Entity]
     /// The room's generation these seqs belong to (worker/src/core.ts Broadcast).
-    var generation: String? = nil
+    public var generation: String? = nil
     /// The sync epoch when the frame arrived (plan 1.3): dropped if the session changed before it applies.
-    var epoch: Int? = nil
+    public var epoch: Int? = nil
 }
 
 /// The socket under the sync socket: URLSession's, a fake in tests.
 @MainActor
-protocol RoomConnection: AnyObject {
+public protocol RoomConnection: AnyObject {
     var onText: (String) -> Void { get set }
     var onClose: (String) -> Void { get set }
     func open(_ request: URLRequest)
@@ -25,29 +30,32 @@ protocol RoomConnection: AnyObject {
 /// `request` sends one sync — the same body POST /api/sync takes — and returns the room's reply;
 /// `onRows` gets the rows other devices push. Open while the app is in the foreground.
 @MainActor
-final class SyncSocket {
-    enum Status: String, Sendable { case connecting, live, fallback, suspended }
+public final class SyncSocket {
+    public enum Status: String, Sendable { case connecting, live, fallback, suspended }
 
-    struct Refused: Error { var status: Int }
-    struct Dropped: Error {}
+    public struct Refused: Error {
+        public var status: Int
+        public init(status: Int) { self.status = status }
+    }
+    public struct Dropped: Error { public init() {} }
 
-    private(set) var status: Status = .suspended
-    var onStatus: (Status) -> Void = { _ in }
-    var onRows: (RoomRows) -> Void = { _ in }
+    public private(set) var status: Status = .suspended
+    public var onStatus: (Status) -> Void = { _ in }
+    public var onRows: (RoomRows) -> Void = { _ in }
     /// When set, `rows` frames go here as text instead, undecoded: SyncEngine decodes them off the
     /// main actor, in order (enqueueRows).
-    var onRowsText: ((String) -> Void)?
+    public var onRowsText: ((String) -> Void)?
     /// A new sync config from the room ({t: "config"}), as JSON.
-    var onConfig: (Data) -> Void = { _ in }
+    public var onConfig: (Data) -> Void = { _ in }
     /// Dialogue mode's status from the device running it ({t: "dialogue"}, src/lib/dialogue.ts): the
     /// subtitle the moment it changes, ahead of the synced row.
-    var onDialogue: ([String: Any]) -> Void = { _ in }
+    public var onDialogue: ([String: Any]) -> Void = { _ in }
     /// The cards remote's frames ({t: "cards"}, plan 9.4): probe/here/find/offer/act/end.
-    var onCards: ([String: Any]) -> Void = { _ in }
+    public var onCards: ([String: Any]) -> Void = { _ in }
 
     /// Sends a frame the room passes on to the other devices (live ink). False while not live.
     @discardableResult
-    func sendFrame(_ frame: [String: Any]) -> Bool {
+    public func sendFrame(_ frame: [String: Any]) -> Bool {
         guard status == .live, let connection,
               let data = try? JSONSerialization.data(withJSONObject: frame), let text = String(data: data, encoding: .utf8) else { return false }
         connection.send(text)
@@ -55,20 +63,20 @@ final class SyncSocket {
     }
 
     /// In the foreground. Turning it on connects; off closes the socket.
-    var active = false {
+    public var active = false {
         didSet {
             guard active != oldValue else { return }
             if active { connect() } else { suspend() }
         }
     }
 
-    var isLive: Bool { status == .live }
+    public var isLive: Bool { status == .live }
 
-    static let pingInterval: TimeInterval = 25
-    static let pongTimeout: TimeInterval = 10
-    static let requestTimeout: TimeInterval = 15
+    public static let pingInterval: TimeInterval = 25
+    public static let pongTimeout: TimeInterval = 10
+    public static let requestTimeout: TimeInterval = 15
     /// Each try asks the server for a ticket, so a long sign-out doesn't keep calling it.
-    static let ticketRetryMax: TimeInterval = 5 * 60
+    public static let ticketRetryMax: TimeInterval = 5 * 60
 
     private let makeConnection: () -> RoomConnection
     private let makeRequest: () async -> URLRequest?
@@ -88,7 +96,7 @@ final class SyncSocket {
     private var clockAt: Date?
 
     /// This device's time on the room's clock, in ms; nil until a sync over the socket has answered.
-    func serverNow() -> Int64? {
+    public func serverNow() -> Int64? {
         guard clockAt != nil else { return nil }
         return Int64(((Date.now.timeIntervalSince1970 + clockOffset) * 1000).rounded())
     }
@@ -104,25 +112,26 @@ final class SyncSocket {
         }
     }
 
-    init(makeConnection: @escaping () -> RoomConnection = { URLSessionRoomConnection() },
-         makeRequest: @escaping () async -> URLRequest? = { await Server.syncSocketRequest() }) {
+    /// `makeRequest`: the socket's URL with a fresh ticket, or nil (offline, signed out).
+    public init(makeConnection: @escaping () -> RoomConnection = { URLSessionRoomConnection() },
+         makeRequest: @escaping () async -> URLRequest?) {
         self.makeConnection = makeConnection
         self.makeRequest = makeRequest
     }
 
     /// Back online or signed in: reconnect now instead of waiting out the backoff.
-    func wake() {
+    public func wake() {
         guard active else { return }
         failures = 0
         if connection == nil { connect() }
     }
 
     /// False after a sign-out: no socket, and no ticket requests, until `reauthenticate()`.
-    private(set) var signedIn = true
+    public private(set) var signedIn = true
 
     /// Signed out: the socket authenticated for that session closes now, pending requests fail
     /// (their rows stay dirty), and nothing reconnects until a sign-in.
-    func signOut() {
+    public func signOut() {
         signedIn = false
         failures = 0
         teardown(.suspended)
@@ -130,7 +139,7 @@ final class SyncSocket {
 
     /// Signed in, or a different session: never keep a socket opened for the old one. Closes it and,
     /// while active, opens a new one with a fresh ticket.
-    func reauthenticate() {
+    public func reauthenticate() {
         signedIn = true
         failures = 0
         teardown(.suspended)
@@ -138,7 +147,7 @@ final class SyncSocket {
     }
 
     /// The wait after `failures` failures: 1 s doubling to 30 s (before jitter).
-    nonisolated static func backoff(failures: Int) -> TimeInterval {
+    public nonisolated static func backoff(failures: Int) -> TimeInterval {
         min(30, pow(2, Double(min(failures, 5))))
     }
 
@@ -268,7 +277,7 @@ final class SyncSocket {
     }
 
     /// While it is connecting, waits up to `seconds` for it to open, so a sync on start or wake can use it.
-    func ready(within seconds: TimeInterval) async {
+    public func ready(within seconds: TimeInterval) async {
         let deadline = Date.now.addingTimeInterval(seconds)
         while status == .connecting, Date.now < deadline {
             try? await Task.sleep(for: .milliseconds(50))
@@ -278,7 +287,7 @@ final class SyncSocket {
     /// A sync reply's id, status and room time, read from the front and back of the frame the room
     /// writes (`{"t":"sync","id":…,…,"now":…}`, worker/src/room.ts) without parsing its rows. Nil
     /// for anything else, which is then parsed whole.
-    nonisolated static func peekSync(_ text: String) -> (id: String, status: Int?, now: Double?)? {
+    public nonisolated static func peekSync(_ text: String) -> (id: String, status: Int?, now: Double?)? {
         let head = #"{"t":"sync","id":""#
         guard text.hasPrefix(head) else { return nil }
         let rest = text.utf8.dropFirst(head.utf8.count)
@@ -298,13 +307,13 @@ final class SyncSocket {
 
     /// One sync over the socket: the reply's JSON, or nil when the socket isn't live (use HTTP).
     /// Throws `Refused` when the room rejected the batch, `Dropped` when the socket went away.
-    func request(_ body: [String: Any]) async throws -> Data? {
+    public func request(_ body: [String: Any]) async throws -> Data? {
         guard let encoded = try? JSONSerialization.data(withJSONObject: body) else { return nil }
         return try await request(encoded: encoded)
     }
 
     /// The same, with the body already encoded (off the main actor, SyncEngine.preparePush).
-    func request(encoded body: Data) async throws -> Data? {
+    public func request(encoded body: Data) async throws -> Data? {
         guard isLive, let connection else { return nil }
         nextId += 1
         let id = "r\(nextId)"
@@ -328,12 +337,13 @@ final class SyncSocket {
 
 /// URLSession's WebSocket.
 @MainActor
-final class URLSessionRoomConnection: RoomConnection {
-    var onText: (String) -> Void = { _ in }
-    var onClose: (String) -> Void = { _ in }
+public final class URLSessionRoomConnection: RoomConnection {
+    public init() {}
+    public var onText: (String) -> Void = { _ in }
+    public var onClose: (String) -> Void = { _ in }
     private var task: URLSessionWebSocketTask?
 
-    func open(_ request: URLRequest) {
+    public func open(_ request: URLRequest) {
         let task = URLSession.shared.webSocketTask(with: request)
         self.task = task
         task.resume()
@@ -360,7 +370,7 @@ final class URLSessionRoomConnection: RoomConnection {
         }
     }
 
-    func send(_ text: String) {
+    public func send(_ text: String) {
         guard let task else { return }
         task.send(.string(text)) { [weak self] error in
             guard let error else { return }
@@ -373,7 +383,7 @@ final class URLSessionRoomConnection: RoomConnection {
         }
     }
 
-    func close() {
+    public func close() {
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
     }

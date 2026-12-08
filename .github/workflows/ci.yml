@@ -180,6 +180,8 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
       - name: Shared logic (PadModel goldens)
         run: swift test --package-path ios/Packages/PadModel
+      - name: Store and sync (PadData)
+        run: swift test --package-path ios/Packages/PadData
       - name: Native unit tests
         working-directory: ios
         run: xcodebuild -project PadSync.xcodeproj -scheme PadSync -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.id }}" CODE_SIGNING_ALLOWED=NO test

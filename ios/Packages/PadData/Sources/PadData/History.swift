@@ -1,4 +1,5 @@
 import Foundation
+import PadModel
 import GRDB
 
 // A page's history (FT-014), as src/lib/history.ts: every version known of a page and what's on
@@ -8,45 +9,45 @@ import GRDB
 // with new stamps, so nothing else on the page is touched.
 
 /// One version of a row.
-struct HistoryVersion: Sendable, Hashable {
-    var id: String
-    var kind: Entity.Kind
-    var notebookId: String
-    var parentId: String
-    var data: JSONValue
-    var hlc: String
-    var deleted: Bool
+public struct HistoryVersion: Sendable, Hashable {
+    public var id: String
+    public var kind: Entity.Kind
+    public var notebookId: String
+    public var parentId: String
+    public var data: JSONValue
+    public var hlc: String
+    public var deleted: Bool
 
-    init(id: String, kind: Entity.Kind, notebookId: String, parentId: String, data: JSONValue, hlc: String, deleted: Bool) {
+    public init(id: String, kind: Entity.Kind, notebookId: String, parentId: String, data: JSONValue, hlc: String, deleted: Bool) {
         self.id = id; self.kind = kind; self.notebookId = notebookId; self.parentId = parentId
         self.data = data; self.hlc = hlc; self.deleted = deleted
     }
 
-    init(_ e: Entity) {
+    public init(_ e: Entity) {
         self.init(id: e.id, kind: e.kind, notebookId: e.notebookId, parentId: e.parentId, data: e.data, hlc: e.hlc, deleted: e.deleted)
     }
 
     /// A row as the room's history reply sends it (worker/src/api/history.ts).
-    init?(wire: [String: Any]) {
+    public init?(wire: [String: Any]) {
         guard let e = Entity(wire: wire) else { return nil }
         self.init(e)
     }
 
     /// The wall-clock ms of its stamp.
-    var wall: Double { Double(hlc.prefix(13)) ?? 0 }
+    public var wall: Double { Double(hlc.prefix(13)) ?? 0 }
 }
 
 /// Everything known about one page's past.
-struct PageHistory: Sendable {
-    let sectionId: String
+public struct PageHistory: Sendable {
+    public let sectionId: String
     /// Oldest first; one per row and stamp.
-    let versions: [HistoryVersion]
+    public let versions: [HistoryVersion]
     /// Each row's newest version: the page as it is.
-    let current: [String: HistoryVersion]
+    public let current: [String: HistoryVersion]
     /// The moments the page changed (wall ms), oldest first.
-    let moments: [Double]
+    public let moments: [Double]
 
-    init(sectionId: String, versions: [HistoryVersion]) {
+    public init(sectionId: String, versions: [HistoryVersion]) {
         var byKey: [String: HistoryVersion] = [:]
         for v in versions where !v.hlc.isEmpty { byKey["\(v.id)@\(v.hlc)"] = v }
         let sorted = byKey.values.sorted { $0.hlc < $1.hlc }
@@ -59,23 +60,26 @@ struct PageHistory: Sendable {
     }
 
     /// Each row as it was at `at`: its newest version stamped then or before.
-    func state(at: Double) -> [String: HistoryVersion] {
+    public func state(at: Double) -> [String: HistoryVersion] {
         var out: [String: HistoryVersion] = [:]
         for v in versions where v.wall <= at { out[v.id] = v }
         return out
     }
 
     /// What was on the page at `at` (erased ink and deleted notes left out).
-    func live(at: Double) -> [HistoryVersion] {
+    public func live(at: Double) -> [HistoryVersion] {
         state(at: at).values.filter { !$0.deleted }.sorted { $0.hlc < $1.hlc }
     }
 
-    struct Restorable: Sendable, Hashable, Identifiable {
-        enum Change: String, Sendable { case deleted, changed }
-        var id: String { version.id }
-        let version: HistoryVersion
-        let change: Change
-        var label: String {
+    public struct Restorable: Sendable, Hashable, Identifiable {
+        public init(version: HistoryVersion, change: Change) {
+            self.version = version; self.change = change
+        }
+        public enum Change: String, Sendable { case deleted, changed }
+        public var id: String { version.id }
+        public let version: HistoryVersion
+        public let change: Change
+        public var label: String {
             switch version.kind {
             case .textbox:
                 let line = version.data["text"]?.string?.split(separator: "\n").first.map(String.init) ?? ""
@@ -89,7 +93,7 @@ struct PageHistory: Sendable {
     }
 
     /// What was there at `at` and isn't the same now.
-    func restorable(at: Double) -> [Restorable] {
+    public func restorable(at: Double) -> [Restorable] {
         let order: [Entity.Kind] = [.section, .textbox, .image, .stroke]
         return state(at: at).values.compactMap { then -> Restorable? in
             guard !then.deleted, let now = current[then.id] else { return nil }
@@ -103,13 +107,13 @@ struct PageHistory: Sendable {
 }
 
 extension AppDatabase {
-    static let historyKinds: Set<Entity.Kind> = [.stroke, .textbox, .image, .section]
-    static let revisionCoalesceMs: Double = 5_000
-    static let maxRevisionsPerEntity = 50
-    static let revisionRetentionMs: Double = 30 * 24 * 60 * 60_000
+    public static let historyKinds: Set<Entity.Kind> = [.stroke, .textbox, .image, .section]
+    public static let revisionCoalesceMs: Double = 5_000
+    public static let maxRevisionsPerEntity = 50
+    public static let revisionRetentionMs: Double = 30 * 24 * 60 * 60_000
 
     /// Keeps the stored version of `id` (about to be rewritten), unless one was kept moments ago.
-    static func keepRevision(_ db: Database, id: String, now: Double) throws {
+    public static func keepRevision(_ db: Database, id: String, now: Double) throws {
         guard let row = try Entity.fetchOne(db, key: id), !row.hlc.isEmpty else { return }
         let recent = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM revision WHERE entityId = ? AND savedAt > ?)", arguments: [id, now - revisionCoalesceMs]) ?? false
         if recent { return }
@@ -122,12 +126,12 @@ extension AppDatabase {
     }
 
     /// Forgets kept versions older than the retention.
-    func pruneRevisions(now: Double = Date().timeIntervalSince1970 * 1000) throws {
+    public func pruneRevisions(now: Double = Date().timeIntervalSince1970 * 1000) throws {
         try writer.write { db in try db.execute(sql: "DELETE FROM revision WHERE savedAt < ?", arguments: [now - Self.revisionRetentionMs]) }
     }
 
     /// The page's versions on this iPad: its rows (deleted too) and the versions kept here.
-    func localHistory(notebookId: String, sectionId: String) throws -> [HistoryVersion] {
+    public func localHistory(notebookId: String, sectionId: String) throws -> [HistoryVersion] {
         try writer.read { db in
             let rows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE notebookId = ? AND (id = ? OR parentId = ?)", arguments: [notebookId, sectionId, sectionId])
                 .filter { Self.historyKinds.contains($0.kind) }
@@ -141,7 +145,7 @@ extension AppDatabase {
     }
 
     /// The notebook's deleted pages.
-    func deletedSections(notebookId: String) throws -> [Entity] {
+    public func deletedSections(notebookId: String) throws -> [Entity] {
         try writer.read { db in
             try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE notebookId = ? AND kind = 'section' AND deleted = 1", arguments: [notebookId])
         }
@@ -150,7 +154,7 @@ extension AppDatabase {
     /// Writes each chosen version again under its own id: live, its data and page as then, a new
     /// stamp. Only those rows are written. Returns the rows as they were before (for undo).
     @discardableResult
-    func restore(_ versions: [HistoryVersion]) throws -> (restored: [Entity], before: [Entity]) {
+    public func restore(_ versions: [HistoryVersion]) throws -> (restored: [Entity], before: [Entity]) {
         guard !versions.isEmpty else { return ([], []) }
         let before = try writer.read { db in try Entity.fetchAll(db, keys: versions.map(\.id)) }
         // A stamp from the room this store never saw must still be passed.
@@ -162,21 +166,19 @@ extension AppDatabase {
     }
 
     /// Undoes a restore: the rows as they were, written again (a row that wasn't here goes back to deleted).
-    func unrestore(before: [Entity], restoredIds: [String]) throws {
+    public func unrestore(before: [Entity], restoredIds: [String]) throws {
         let had = Set(before.map(\.id))
         let now = try writer.read { db in try Entity.fetchAll(db, keys: restoredIds) }
         try save(before + now.filter { !had.contains($0.id) }.map { var e = $0; e.deleted = true; return e })
     }
 }
 
-enum RemoteHistory {
+public enum RemoteHistory {
     /// The room's copy of a page's history; nil when it can't be asked (signed out, offline).
-    @MainActor
-    static func fetch(notebookId: String, sectionId: String) async -> [HistoryVersion]? {
+    public static func fetch(notebookId: String, sectionId: String, transport: SyncTransport) async -> [HistoryVersion]? {
         let nb = notebookId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? notebookId
         let sec = sectionId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? sectionId
-        let req = await Server.request("/api/notebooks/\(nb)/history?sectionId=\(sec)")
-        guard let (data, res) = try? await URLSession.shared.data(for: req), (res as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, code) = try? await transport.send("GET", "/api/notebooks/\(nb)/history?sectionId=\(sec)", body: nil), code == 200,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let rows = ((body["current"] as? [[String: Any]]) ?? []) + ((body["revisions"] as? [[String: Any]]) ?? [])
         return rows.compactMap(HistoryVersion.init(wire:)).filter { AppDatabase.historyKinds.contains($0.kind) }

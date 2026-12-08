@@ -87,7 +87,7 @@ enum StoreBridge {
         case "pdfStatus":
             // FT-015: which of these PDFs the app keeps.
             guard let ids = body["ids"] as? [String] else { throw BridgeError(message: "pdfStatus needs ids") }
-            return (ids.filter(PDFStore.hasLocalFile), false)
+            return (ids.filter(PDFFiles.hasLocalFile), false)
         case "clearInbox":
             guard let ids = body["ids"] as? [String] else { throw BridgeError(message: "clearInbox needs ids") }
             Inbox.remove(ids)
@@ -166,7 +166,7 @@ enum Inbox {
 extension StoreBridge {
     /// The PDF ops (bridge version 5): a chunk appended, the file committed, or the staging discarded.
     nonisolated static func pdf(_ body: [String: Any]) throws -> Any {
-        guard let op = body["op"] as? String, let id = body["id"] as? String, PDFStore.validId(id) else {
+        guard let op = body["op"] as? String, let id = body["id"] as? String, PDFFiles.validId(id) else {
             throw BridgeError(message: "PDF ops need a valid id")
         }
         switch op {
@@ -174,12 +174,12 @@ extension StoreBridge {
             guard let base64 = body["base64"] as? String, let data = Data(base64Encoded: base64), let offset = (body["offset"] as? NSNumber)?.intValue else {
                 throw BridgeError(message: "savePdfChunk needs offset and base64")
             }
-            try PDFStore.stagePdfChunk(id: id, offset: offset, data: data, reset: body["reset"] as? Bool ?? false)
+            try PDFFiles.stagePdfChunk(id: id, offset: offset, data: data, reset: body["reset"] as? Bool ?? false)
         case "commitPdf":
             guard let size = (body["size"] as? NSNumber)?.intValue else { throw BridgeError(message: "commitPdf needs a size") }
-            try PDFStore.commitPdf(id: id, size: size)
+            try PDFFiles.commitPdf(id: id, size: size)
         default:
-            PDFStore.discardPdf(id: id)
+            PDFFiles.discardPdf(id: id)
         }
         return NSNull()
     }

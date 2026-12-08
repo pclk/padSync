@@ -1,24 +1,25 @@
 import Foundation
+import PadModel
 import Network
 import Observation
 
 /// Sync timing from /api/sync-config, in ms (src/lib/sync-policy.ts). A field the server leaves
 /// out keeps its default, so an older or newer server still decodes.
-struct SyncConfig: Decodable, Sendable, Equatable {
-    var debounceMs = 2000
-    var visiblePollMs = 5000
-    var hiddenPollMs = 60000
-    var retryBaseMs = 2000
+public struct SyncConfig: Decodable, Sendable, Equatable {
+    public var debounceMs = 2000
+    public var visiblePollMs = 5000
+    public var hiddenPollMs = 60000
+    public var retryBaseMs = 2000
     /// How often a stroke in progress goes to other devices; 0 is off (LiveInk).
-    var liveInkMs = 0
+    public var liveInkMs = 0
     /// How soon erasing, lasso moves, recolouring and text are sent (Settings → Performance "Erase and move").
-    var editSyncMs = 2000
+    public var editSyncMs = 2000
     /// How often the place goes to a following Mac while scrolling; 0 sends only the saved place.
-    var followMs = 0
+    public var followMs = 0
 
-    init() {}
+    public init() {}
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = SyncConfig()
         debounceMs = try c.decodeIfPresent(Int.self, forKey: .debounceMs) ?? d.debounceMs
@@ -34,7 +35,7 @@ struct SyncConfig: Decodable, Sendable, Equatable {
 }
 
 /// How the engine reaches the server; a stub in tests.
-protocol SyncTransport: Sendable {
+public protocol SyncTransport: Sendable {
     /// Returns the body and HTTP status. Throws only when the server can't be reached.
     func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int)
     /// A GET that may take longer than a sync round trip: a snapshot reply.
@@ -42,33 +43,8 @@ protocol SyncTransport: Sendable {
 }
 
 extension SyncTransport {
-    func get(_ path: String, timeout: TimeInterval) async throws -> (Data, Int) {
+    public func get(_ path: String, timeout: TimeInterval) async throws -> (Data, Int) {
         try await send("GET", path, body: nil)
-    }
-}
-
-struct HTTPTransport: SyncTransport {
-    func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
-        try await perform(method, path, body: body, timeout: 15)
-    }
-
-    func get(_ path: String, timeout: TimeInterval) async throws -> (Data, Int) {
-        try await perform("GET", path, body: nil, timeout: timeout)
-    }
-
-    private func perform(_ method: String, _ path: String, body: Data?, timeout: TimeInterval) async throws -> (Data, Int) {
-        var req = await Server.request(path)
-        req.httpMethod = method
-        req.timeoutInterval = timeout
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        if let body {
-            req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let (data, res) = try await URLSession.shared.data(for: req)
-        let status = (res as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 { await Server.noteUnauthorized(req) }
-        return (data, status)
     }
 }
 
@@ -77,27 +53,27 @@ struct HTTPTransport: SyncTransport {
 /// one round trip: over the socket to the sync room when it's open (SyncSocket), else POST /api/sync.
 /// The room also sends other devices' rows down the socket (`applyRows`), so polling is a safety net.
 @MainActor @Observable
-final class SyncEngine {
-    enum Status: String, Sendable {
+public final class SyncEngine {
+    public enum Status: String, Sendable {
         case idle, syncing, synced, offline, localOnly, needsLogin, error
     }
 
-    private(set) var status: Status = .idle
-    private(set) var lastSyncedAt: Date?
-    private(set) var config = SyncConfig()
+    public private(set) var status: Status = .idle
+    public private(set) var lastSyncedAt: Date?
+    public private(set) var config = SyncConfig()
     /// Recent runs, for the status sheet (plan 1.5).
-    private(set) var log = SyncLog()
+    public private(set) var log = SyncLog()
     /// When the next try after a failure is due (the sheet's countdown); distantPast when none.
-    private(set) var nextRetryAt = Date.distantPast
+    public private(set) var nextRetryAt = Date.distantPast
 
     /// Poll at the visible rate (a notebook is open) or the hidden one (only web screens show,
     /// and they sync themselves).
-    var active = false {
+    public var active = false {
         didSet { if active != oldValue, started { schedule(after: pollDelay, reason: "activity") } }
     }
 
     /// While the socket is live it delivers every change, and polling only guards against a bug.
-    var socketLive = false {
+    public var socketLive = false {
         didSet {
             guard started, socketLive != oldValue else { return }
             // A fresh socket catches up at once: rows sent while it was closed were not delivered.
@@ -106,17 +82,17 @@ final class SyncEngine {
     }
 
     /// The sync room's socket; requests go over it while it's live.
-    @ObservationIgnored var socket: SyncSocket?
+    @ObservationIgnored public var socket: SyncSocket?
 
     /// Called on every wake, so the socket can reconnect when the network comes back.
-    @ObservationIgnored var onWake: (String) -> Void = { _ in }
+    @ObservationIgnored public var onWake: (String) -> Void = { _ in }
 
     /// True while the Pencil is down; a sync waits (at most 3 s) for the stroke to end.
-    @ObservationIgnored var isInking: () -> Bool = { false }
+    @ObservationIgnored public var isInking: () -> Bool = { false }
 
     @ObservationIgnored private let db: AppDatabase
     @ObservationIgnored private let transport: SyncTransport
-    @ObservationIgnored private(set) var started = false
+    @ObservationIgnored public private(set) var started = false
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var dueAt = Date.distantFuture
     @ObservationIgnored private var running = false
@@ -130,30 +106,30 @@ final class SyncEngine {
     /// The session/store epoch (plan 1.3): bumped on sign-out, a new sign-in and stop. Work that
     /// started under an older epoch is checked after every network wait and dropped before it
     /// applies, so nothing fetched for one login lands under another, or in a replaced store.
-    @ObservationIgnored private(set) var epoch = 0
-    struct EpochChanged: Error {}
+    @ObservationIgnored public private(set) var epoch = 0
+    public struct EpochChanged: Error { public init() {} }
 
     private func check(_ e: Int) throws { if e != epoch { throw EpochChanged() } }
-    static let idleAfter: TimeInterval = 5 * 60
-    static let idlePoll: TimeInterval = 10 * 60
+    public static let idleAfter: TimeInterval = 5 * 60
+    public static let idlePoll: TimeInterval = 10 * 60
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
 
-    nonisolated static let entityBatch = 100 // strokes are a few KB; keep a push well under 4.5 MB
+    public nonisolated static let entityBatch = 100 // strokes are a few KB; keep a push well under 4.5 MB
     /// Pasted images ride in their rows: a push also stops once its rows pass this size.
-    nonisolated static let pushBytes = 2_500_000
-    nonisolated static let eventBatch = 500
-    static let inkHoldMax: TimeInterval = 3
+    public nonisolated static let pushBytes = 2_500_000
+    public nonisolated static let eventBatch = 500
+    public static let inkHoldMax: TimeInterval = 3
     /// A store this many rows behind the room catches up from a snapshot (SNAPSHOT_GAP in src/lib/sync-policy.ts).
-    nonisolated static let snapshotGap: Int64 = 20_000
+    public nonisolated static let snapshotGap: Int64 = 20_000
     /// A snapshot reply is up to 16 MB before gzip.
-    static let snapshotTimeout: TimeInterval = 120
+    public static let snapshotTimeout: TimeInterval = 120
 
-    init(db: AppDatabase, transport: SyncTransport = HTTPTransport()) {
+    public init(db: AppDatabase, transport: SyncTransport) {
         self.db = db
         self.transport = transport
     }
 
-    func start() {
+    public func start() {
         guard !started else { return }
         started = true
         let monitor = NWPathMonitor()
@@ -166,8 +142,13 @@ final class SyncEngine {
         requestSync(after: 0, reason: "start")
     }
 
-    /// The session was removed: show it, and don't keep retrying until a sign-in wakes sync.
-    func signedOut() {
+    /// False from a sign-out until `signedIn()`: no round is scheduled or run, so a local edit, a
+    /// poll or coming online can't send this account's rows on whatever credential is left (FT-003).
+    @ObservationIgnored public private(set) var isSignedIn = true
+
+    /// The session was removed: show it, and nothing syncs until `signedIn()`.
+    public func signedOut() {
+        isSignedIn = false
         newEpoch()
         status = .needsLogin
         timer?.cancel()
@@ -178,7 +159,8 @@ final class SyncEngine {
     /// Pushes everything waiting before iOS suspends the app: rounds until nothing is left, the
     /// network or session fails, or the task is cancelled (the background time ran out). Never
     /// alongside another round: it waits for one under way, then takes its place.
-    func flushForBackground() async {
+    public func flushForBackground() async {
+        guard isSignedIn else { return }
         while running {
             if Task.isCancelled { return }
             try? await Task.sleep(for: .milliseconds(50))
@@ -191,7 +173,7 @@ final class SyncEngine {
                 schedule(after: 0, reason: "follow-up")
             }
         }
-        while !Task.isCancelled {
+        while !Task.isCancelled, isSignedIn {
             let more: Bool
             do {
                 if let step = try await snapshotOnce() { more = step } else { more = try await syncOnce() }
@@ -205,15 +187,20 @@ final class SyncEngine {
         }
     }
 
+    /// Signed in (again): rounds may run once more. Call `wake` after it to sync at once.
+    public func signedIn() {
+        isSignedIn = true
+    }
+
     /// A new session (signed in again, perhaps as someone else): what's in flight is dropped, and
     /// socket rows still queued from the old session are never applied.
-    func newEpoch() {
+    public func newEpoch() {
         epoch += 1
         rowFrames?.finish()
         rowFrames = nil
     }
 
-    func stop() {
+    public func stop() {
         newEpoch()
         started = false
         timer?.cancel()
@@ -226,13 +213,13 @@ final class SyncEngine {
     /// Back online, back in the foreground, or just signed in: skip any backoff.
     /// Settings → Re-download everything: the cursor goes back to 0 and everything is pulled again
     /// (local edits not yet sent stay and go first).
-    func redownload() {
+    public func redownload() {
         try? db.resetCursor()
         retryAt = .distantPast
         requestSync(after: 0, reason: "re-download")
     }
 
-    func wake(reason: String) {
+    public func wake(reason: String) {
         onWake(reason)
         retryAt = .distantPast
         configCheckedAt = .distantPast
@@ -240,23 +227,23 @@ final class SyncEngine {
     }
 
     /// A local edit (default delay: the send delay) or an explicit request.
-    func requestSync(after delay: TimeInterval? = nil, reason: String = "local edit") {
+    public func requestSync(after delay: TimeInterval? = nil, reason: String = "local edit") {
         activeAt = .now
         schedule(after: delay ?? Double(config.debounceMs) / 1000, reason: reason)
     }
 
     /// An erase, a lasso move, a recolour or text: after the "Erase and move" delay, which may be
     /// sooner than the send delay new strokes wait (requestEditSync in sync.ts).
-    func requestEditSync(reason: String = "edit") {
+    public func requestEditSync(reason: String = "edit") {
         requestSync(after: Double(min(config.editSyncMs, config.debounceMs)) / 1000, reason: reason)
     }
 
     /// The poll while the socket is live (SOCKET_POLL_MS in sync.ts): it costs one socket message.
-    static let socketPoll: TimeInterval = 10 * 60
+    public static let socketPoll: TimeInterval = 10 * 60
     /// How long a sync waits for a connecting socket before using HTTP (SOCKET_WAIT_MS in sync.ts).
-    static let socketWait: TimeInterval = 2
+    public static let socketWait: TimeInterval = 2
 
-    var pollDelay: TimeInterval {
+    public var pollDelay: TimeInterval {
         let configured = Double(active ? config.visiblePollMs : config.hiddenPollMs) / 1000
         let delay = socketLive ? max(Self.socketPoll, configured) : configured
         return Date.now.timeIntervalSince(activeAt) > Self.idleAfter ? max(delay, Self.idlePoll) : delay
@@ -264,7 +251,7 @@ final class SyncEngine {
 
     /// A later request never postpones an earlier deadline, which bounds latency while writing.
     private func schedule(after delay: TimeInterval, reason: String) {
-        guard started else { return }
+        guard started, isSignedIn else { return }
         let due = max(Date.now.addingTimeInterval(delay), retryAt)
         if timer != nil, due >= dueAt { return }
         timer?.cancel()
@@ -279,6 +266,7 @@ final class SyncEngine {
     }
 
     private func run(reason: String) async {
+        guard isSignedIn else { return }
         if Date.now < retryAt { return schedule(after: retryAt.timeIntervalSinceNow, reason: reason) }
         if isInking() {
             let since = inkHeldSince ?? .now
@@ -292,7 +280,7 @@ final class SyncEngine {
         let began = Date.now
         await refreshConfig()
         do {
-            while started {
+            while started, isSignedIn {
                 let more: Bool
                 if let step = try await snapshotOnce() { more = step } else { more = try await syncOnce() }
                 if !more { break }
@@ -332,37 +320,40 @@ final class SyncEngine {
     }
 
     /// An admin changed the timing (a performance preset), sent down the socket: take it now.
-    func apply(config data: Data) {
+    public func apply(config data: Data) {
         guard let next = try? JSONDecoder().decode(SyncConfig.self, from: data) else { return }
         config = next
         configCheckedAt = .now
     }
 
     /// Rows set aside as too large to sync (AppDatabase.quarantine); shown with the sync badge.
-    private(set) var heldRows = 0
+    public private(set) var heldRows = 0
 
     /// A row's UTF-8 bytes on the wire: its data, its other fields, the JSON around them and a comma.
-    nonisolated static func wireBytes(_ e: Entity) -> Int {
+    public nonisolated static func wireBytes(_ e: Entity) -> Int {
         e.data.serialized().count + e.id.utf8.count + e.kind.rawValue.utf8.count + e.notebookId.utf8.count
             + e.parentId.utf8.count + e.hlc.utf8.count + 80
     }
 
     /// A push read and encoded off the main actor.
-    struct PreparedPush: Sendable {
-        var batch: AppDatabase.Batch
+    public struct PreparedPush: Sendable {
+        public init(batch: AppDatabase.Batch, read: Int, body: Data, held: Int) {
+            self.batch = batch; self.read = read; self.body = body; self.held = held
+        }
+        public var batch: AppDatabase.Batch
         /// Dirty rows read (before the byte budget), to tell whether more wait.
-        var read: Int
+        public var read: Int
         /// The request body, JSON: `{since, generation?, changes, events}`.
-        var body: Data
-        var held: Int
+        public var body: Data
+        public var held: Int
     }
 
     /// Tests: called with `Thread.isMainThread` from the work that must stay off the main thread.
-    nonisolated(unsafe) static var workProbe: ((Bool) -> Void)?
+    public nonisolated(unsafe) static var workProbe: ((Bool) -> Void)?
 
     /// Reads the next batch, sets aside rows too large to sync, keeps it within `pushBytes` (UTF-8,
     /// envelope included) and encodes it. Off the main actor: a full batch is megabytes of JSON.
-    nonisolated static func preparePush(_ db: AppDatabase) throws -> PreparedPush {
+    public nonisolated static func preparePush(_ db: AppDatabase) throws -> PreparedPush {
         workProbe?(Thread.isMainThread)
         var batch = try db.pendingBatch(entityLimit: entityBatch, eventLimit: eventBatch)
         let read = batch.entities.count
@@ -387,15 +378,18 @@ final class SyncEngine {
     }
 
     /// A reply applied: whether more is to do, and what the main actor shows.
-    struct AppliedReply: Sendable {
-        var more: Bool
-        var applied: Int
-        var held: Int?
+    public struct AppliedReply: Sendable {
+        public init(more: Bool, applied: Int, held: Int?) {
+            self.more = more; self.applied = applied; self.held = held
+        }
+        public var more: Bool
+        public var applied: Int
+        public var held: Int?
     }
 
     /// Decodes a sync reply and applies it (acknowledgements, rows, cursor, generation, set-aside
     /// rows, a snapshot start), all off the main actor. Nil for a reply that isn't one.
-    nonisolated static func applyReply(_ db: AppDatabase, _ data: Data, sent: PreparedPush) throws -> AppliedReply? {
+    public nonisolated static func applyReply(_ db: AppDatabase, _ data: Data, sent: PreparedPush) throws -> AppliedReply? {
         workProbe?(Thread.isMainThread)
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let changes = json["changes"] as? [[String: Any]],
@@ -422,7 +416,7 @@ final class SyncEngine {
     }
 
     /// One push+pull round trip; true when there's more to do.
-    func syncOnce() async throws -> Bool {
+    public func syncOnce() async throws -> Bool {
         let db = db
         let e = epoch
         let push = try await Task.detached(priority: .utility) { try Self.preparePush(db) }.value
@@ -469,7 +463,7 @@ final class SyncEngine {
     }
 
     /// Decodes a snapshot reply (up to 16 MB) and applies it off the main actor; nil if it was cut off.
-    nonisolated static func applySnapshotReply(_ db: AppDatabase, _ data: Data, fresh: Bool, kinds: [String]? = nil) throws -> Int? {
+    public nonisolated static func applySnapshotReply(_ db: AppDatabase, _ data: Data, fresh: Bool, kinds: [String]? = nil) throws -> Int? {
         workProbe?(Thread.isMainThread)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let changes = json["changes"] as? [[String: Any]],
@@ -482,7 +476,7 @@ final class SyncEngine {
 
     /// One snapshot reply, applied (AppDatabase.SnapshotProgress); true when there's more to do.
     /// Nil when no snapshot is under way: a store that never synced starts one here.
-    func snapshotOnce() async throws -> Bool? {
+    public func snapshotOnce() async throws -> Bool? {
         guard let progress = try db.snapshotProgress() else { return nil }
         let e = epoch
         status = .syncing
@@ -524,7 +518,7 @@ final class SyncEngine {
 
     /// A `rows` frame from the socket, still text: decoded and applied off the main actor, strictly
     /// after the frames before it (SyncSocket.onRowsText).
-    func enqueueRows(_ text: String) {
+    public func enqueueRows(_ text: String) {
         if rowFrames == nil {
             let (stream, continuation) = AsyncStream<(Int, String)>.makeStream()
             rowFrames = continuation
@@ -541,7 +535,7 @@ final class SyncEngine {
     }
 
     /// Decodes a `rows` frame and applies it to the store; nil if it isn't one.
-    nonisolated static func applyRowsFrame(_ db: AppDatabase, _ text: String) throws -> AppDatabase.RowsResult? {
+    public nonisolated static func applyRowsFrame(_ db: AppDatabase, _ text: String) throws -> AppDatabase.RowsResult? {
         workProbe?(Thread.isMainThread)
         guard let msg = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
@@ -570,7 +564,7 @@ final class SyncEngine {
 
     /// Another device's push, sent down the socket. Applied only when it continues straight on
     /// from our cursor; after a gap, a normal sync fetches what's missing instead.
-    func applyRows(_ rows: RoomRows) async {
+    public func applyRows(_ rows: RoomRows) async {
         let db = db
         guard rows.epoch == nil || rows.epoch == epoch else { return }
         do {

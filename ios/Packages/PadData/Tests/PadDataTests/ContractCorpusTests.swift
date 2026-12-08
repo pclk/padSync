@@ -1,13 +1,16 @@
 import Foundation
 import Testing
-@testable import padSync
+import PadModel
+@testable import PadData
 
 /// The iOS store against the contract corpus (docs/native-app-plan.md 0.6): the same stamps,
 /// last-writer-wins and row budget as the web (which writes the file) and the Worker.
 struct ContractCorpusTests {
     static func corpus() throws -> [JSONValue] {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Packages/PadModel/Tests/PadModelTests/Golden/contract.json")
+        // Packages/PadData/Tests/PadDataTests/ → the corpus beside PadModel's goldens.
+        let packages = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let url = packages.appendingPathComponent("PadModel/Tests/PadModelTests/Golden/contract.json")
         return try #require(try JSONValue.parse(Data(contentsOf: url))["cases"]?.array)
     }
 

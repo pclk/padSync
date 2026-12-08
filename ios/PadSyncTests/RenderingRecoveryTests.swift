@@ -39,7 +39,7 @@ struct RenderingRecoveryTests {
 
         // A real one-page PDF that tall, rendered at 4×.
         let id = "test-tall-\(UUID().uuidString.prefix(8))"
-        let file = try #require(PDFStore.fileURL(for: id))
+        let file = try #require(PDFFiles.fileURL(for: id))
         let data = NSMutableData()
         UIGraphicsBeginPDFContextToData(data, CGRect(origin: .zero, size: tall), nil)
         UIGraphicsBeginPDFPage()
@@ -110,7 +110,7 @@ struct RenderingRecoveryTests {
 
     @Test func reapplyingTheSamePdfPageKeepsItsImageAndAnotherPageRendersAgain() async throws {
         let id = "test-page-\(UUID().uuidString.prefix(8))"
-        let file = try #require(PDFStore.fileURL(for: id))
+        let file = try #require(PDFFiles.fileURL(for: id))
         let data = NSMutableData()
         UIGraphicsBeginPDFContextToData(data, CGRect(x: 0, y: 0, width: 600, height: 800), nil)
         for _ in 0..<2 { UIGraphicsBeginPDFPage() }

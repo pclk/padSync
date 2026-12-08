@@ -166,7 +166,7 @@ final class Importer {
         }
         say("Saving notebook…")
         // The editor draws from the app's own copy: saved before the notebook exists.
-        guard let target = PDFStore.fileURL(for: documentId) else { throw Failure.message("Invalid document id.") }
+        guard let target = PDFFiles.fileURL(for: documentId) else { throw Failure.message("Invalid document id.") }
         try? FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
         try FileManager.default.copyItem(at: url, to: target)
