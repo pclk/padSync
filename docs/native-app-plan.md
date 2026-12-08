@@ -1,6 +1,6 @@
 # Fully native iOS and iPadOS app: implementation plan
 
-Status: **revision 6** (2026-12-08): nine reviews folded in, a verification pass applied, the owner's decisions recorded (§11), and D1, D3 and D4 signed from the 0.9 spike's measurements on a physical iPad Pro (`docs/native-app-plan-baselines.md`). Implementation state per step: `docs/native-app-progress.md` (everything but 4.7, 12.1's upgrade harness, 12.3, the iPhone's remaining hitches and the physical-device checks is done). Owner: Wei Heng.
+Status: **revision 6** (2026-12-08): nine reviews folded in, a verification pass applied, the owner's decisions recorded (§11), and D1, D3 and D4 signed from the 0.9 spike's measurements on a physical iPad Pro (`docs/native-app-plan-baselines.md`). Implementation state per step: `docs/native-app-progress.md` (everything is done but the physical-device checks, the iPhone's re-measurement, and deploying 12.3, which is on its own branch until no hybrid build is installed). Owner: Wei Heng.
 
 ## 1. Goal
 

@@ -133,7 +133,9 @@ try {
   await h.ipad.action("drawStroke", { sectionId: s2, points: line(11), width: 2 });
   const macWhileOut = await macStroke(notebook, s2, 0.8);
   await wait(6000);
-  const exchanged = h.ipadProxy.log.slice(mark).filter((e) => (e.sync && e.status === 200) || (e.ws === "up" && e.t === "sync") || (e.ws === "down" && (e.t === "rows" || e.t === "sync")));
+  // A sync already in flight when the session ended may still come back (its result is dropped:
+  // the store's epoch moved on); one sent after it must not have happened at all.
+  const exchanged = h.ipadProxy.log.slice(mark).filter((e) => (e.sync && e.status === 200 && !(e.startedAt < outAt)) || (e.ws === "up" && e.t === "sync") || (e.ws === "down" && (e.t === "rows" || e.t === "sync")));
   check(exchanged.length === 0, "nothing of the account goes either way while signed out", `${exchanged.length} exchanges: ${JSON.stringify(exchanged.slice(0, 3))}`);
   check(!(await h.ipad.rows(notebook)).some((r) => r.id === macWhileOut?.id), "the Mac's edit doesn't reach the signed-out iPad");
   await h.ipad.action("setSession", { session: h.session });

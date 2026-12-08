@@ -208,6 +208,12 @@ final class WorkloadProfiler {
     }
 
     /// A store of its own in a temporary file: the app's notebooks are never touched.
+    /// Removes a scratch store's file and its WAL and shared-memory files (left behind, each run
+    /// kept a few MB in tmp).
+    nonisolated static func removeStore(_ file: URL) {
+        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(at: URL(fileURLWithPath: file.path + suffix)) }
+    }
+
     private func scratchStore() throws -> (AppDatabase, URL) {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("profile-\(UUID().uuidString).sqlite")
         return (try AppDatabase(DatabasePool(path: file.path)), file)
@@ -293,7 +299,7 @@ final class WorkloadProfiler {
 
     private func printed(artifacts: Bool, content: Bool = true) async throws -> [String: Any] {
         let (db, file) = try scratchStore()
-        defer { try? FileManager.default.removeItem(at: file) }
+        defer { Self.removeStore(file) }
         let count = 30
         let (nb, ids) = try seed(db, sections: count, perSection: 20)
         // Unique content per run, so no earlier render or artifact is reused.
@@ -376,7 +382,7 @@ final class WorkloadProfiler {
 
     private func longNotebook() async throws -> [String: Any] {
         let (db, file) = try scratchStore()
-        defer { try? FileManager.default.removeItem(at: file) }
+        defer { Self.removeStore(file) }
         let (nb, sections) = try seed(db, sections: 50, perSection: 200)
         let (vc, close) = try await present(db, notebookId: nb)
         defer { close() }
@@ -427,7 +433,7 @@ final class WorkloadProfiler {
 
     private func syncCatchup() async throws -> [String: Any] {
         let (db, file) = try scratchStore()
-        defer { try? FileManager.default.removeItem(at: file) }
+        defer { Self.removeStore(file) }
         let (nb, sections) = try seed(db, sections: 30, perSection: 20)
         let (vc, close) = try await present(db, notebookId: nb)
         defer { close() }
@@ -453,7 +459,7 @@ final class WorkloadProfiler {
 
     private func ocrIndex() async throws -> [String: Any] {
         let (db, file) = try scratchStore()
-        defer { try? FileManager.default.removeItem(at: file) }
+        defer { Self.removeStore(file) }
         _ = try seed(db, sections: 50, perSection: 12)
         await HandwritingIndex.pass(db)
         let indexed = try await db.writer.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM inkText") ?? 0 }
@@ -462,7 +468,7 @@ final class WorkloadProfiler {
 
     private func sustainedWriting() async throws -> [String: Any] {
         let (db, file) = try scratchStore()
-        defer { try? FileManager.default.removeItem(at: file) }
+        defer { Self.removeStore(file) }
         let (nb, _) = try seed(db, sections: 6, perSection: 0)
         let (vc, close) = try await present(db, notebookId: nb)
         defer { close() }

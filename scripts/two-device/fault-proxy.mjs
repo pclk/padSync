@@ -20,6 +20,8 @@ export async function faultProxy({ name, target, port = 0, cookie = null }) {
 
   const faults = [];
   const server = http.createServer((req, res) => {
+    // When the request arrived: a response logged later may belong to a request made before.
+    const startedAt = Date.now();
     const fault = faults.find((f) => f.times > 0 && f.method === req.method && f.path.test(req.url));
     if (fault) {
       fault.times--;
@@ -39,7 +41,7 @@ export async function faultProxy({ name, target, port = 0, cookie = null }) {
     req.on("end", () => {
       const body = Buffer.concat(chunks);
       const out = http.request({ host: "localhost", port: upstream, path: req.url, method: req.method, headers: withCookie(req.headers) }, (r) => {
-        note({ method: req.method, path: req.url, status: r.statusCode, bytes: body.length, ...syncSummary(req.url, body) });
+        note({ method: req.method, path: req.url, status: r.statusCode, bytes: body.length, startedAt, ...syncSummary(req.url, body) });
         res.writeHead(r.statusCode ?? 502, r.headers);
         r.pipe(res);
       });
