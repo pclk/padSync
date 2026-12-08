@@ -374,6 +374,9 @@ public final class SyncEngine {
         var request: [String: Any] = ["since": batch.since, "changes": batch.entities.map(\.wire), "events": batch.events.map(\.wire)]
         // The room checks our cursor belongs to it (a restored room starts its numbers again).
         if let generation = try db.roomGeneration() { request["generation"] = generation }
+        // …and that the write at our cursor is still the one it gave us there (a room put back from
+        // an older copy, then pushed past our cursor, has another).
+        if let mark = batch.mark { request["mark"] = mark.wire }
         return PreparedPush(batch: batch, read: read, body: try JSONSerialization.data(withJSONObject: request), held: try db.quarantinedCount())
     }
 
@@ -399,7 +402,7 @@ public final class SyncEngine {
         let deferred = Set(json["deferred"] as? [String] ?? [])
         let rejected = Set(json["rejected"] as? [String] ?? [])
         _ = try db.applySync(sent: sent.batch, changes: remote, cursor: cursor, reset: reset, generation: json["generation"] as? String,
-                             unacked: deferred.union(rejected))
+                             mark: CursorMark(json: json["mark"]), unacked: deferred.union(rejected))
         var held: Int?
         if !rejected.isEmpty {
             try db.quarantine(sent.batch.entities.filter { rejected.contains($0.id) })
@@ -471,7 +474,8 @@ public final class SyncEngine {
               let after = (json["after"] as? NSNumber)?.int64Value,
               let done = json["done"] as? Bool else { return nil }
         let remote = changes.compactMap(Entity.init(wire:))
-        return try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: fresh, kinds: kinds, generation: json["generation"] as? String).count
+        return try db.applySnapshot(remote, upto: upto, after: after, done: done, fresh: fresh, kinds: kinds, generation: json["generation"] as? String,
+                                    mark: CursorMark(json: json["mark"])).count
     }
 
     /// One snapshot reply, applied (AppDatabase.SnapshotProgress); true when there's more to do.
@@ -540,7 +544,8 @@ public final class SyncEngine {
         guard let msg = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
               let changes = msg["changes"] as? [[String: Any]] else { return nil }
-        return try db.applyRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:)), generation: msg["generation"] as? String)
+        return try db.applyRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:)), generation: msg["generation"] as? String,
+                                mark: CursorMark(json: msg["mark"]))
     }
 
     private func applyRows(text: String) async {
@@ -568,7 +573,7 @@ public final class SyncEngine {
         let db = db
         guard rows.epoch == nil || rows.epoch == epoch else { return }
         do {
-            let result = try await Task.detached { try db.applyRows(from: rows.from, to: rows.to, changes: rows.changes, generation: rows.generation) }.value
+            let result = try await Task.detached { try db.applyRows(from: rows.from, to: rows.to, changes: rows.changes, generation: rows.generation, mark: rows.mark) }.value
             switch result {
             case .gap: requestSync(after: 0, reason: "socket gap")
             case .applied(let applied):

@@ -11,10 +11,14 @@ export type RealtimeStatus = "connecting" | "live" | "fallback" | "disabled" | "
 // web view under a native notebook catches up when it comes back.
 
 type Wire = Omit<Entity, "dirty">;
-export interface RowsMessage { from: number; to: number; changes: Wire[]; generation?: string }
+/** The write at a cursor's seq, as the room gave it (worker/src/core.ts CursorMark). */
+export interface CursorMark { id: string; hlc: string }
+export interface RowsMessage { from: number; to: number; changes: Wire[]; generation?: string; mark?: CursorMark }
 /** The room's answer, as POST /api/sync gives it (worker/src/core.ts SyncResult). */
 export interface SyncReply {
   changes: Wire[]; cursor: number; more: boolean; head?: number; generation?: string; reset?: boolean;
+  /** The write at `cursor`, sent back with the next `since` (CursorMark). */
+  mark?: CursorMark;
   /** Conflicts whose winners didn't fit the reply, and rows refused as too large (worker/src/core.ts). */
   deferred?: string[]; rejected?: string[];
 }

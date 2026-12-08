@@ -89,8 +89,8 @@ it("issues a same-host socket ticket and syncs over HTTP in the same room", asyn
   expect(await tokenLogin(ticket, "ticket", t.env.SYNC_SECRET, "pclk")).toBe("pclk");
   const row = { id: "a", kind: "stroke", notebookId: "nb", parentId: "s", data: {}, hlc: "1700000000000-0001-dev", deleted: 0 };
   const res = await (await t.fetch("/api/sync", { method: "POST", as: "session", body: JSON.stringify({ since: 0, changes: [row], events: [] }) })).json();
-  expect(res).toEqual({ changes: [], cursor: 1, more: false, head: 1, generation: expect.any(String) });
-  expect(t.sent.devices).toEqual([{ t: "rows", from: 0, to: 1, generation: res.generation, changes: [row] }]);
+  expect(res).toEqual({ changes: [], cursor: 1, more: false, head: 1, generation: expect.any(String), mark: expect.objectContaining({ hlc: expect.any(String) }) });
+  expect(t.sent.devices).toEqual([{ t: "rows", from: 0, to: 1, generation: res.generation, changes: [row], mark: { id: "a", hlc: row.hlc } }]);
   expect(await (await t.fetch("/api/sync/live", { method: "POST", as: "session" })).json()).toEqual({ enabled: false });
 });
 
@@ -103,7 +103,7 @@ it("serves a gzipped snapshot of the room to a signed-in device", async () => {
   await t.fetch("/api/sync", { method: "POST", as: "session", body: JSON.stringify({ since: 0, changes: rows, events: [] }) });
   const res = await t.fetch("/api/sync/snapshot?after=0&fresh=1", { as: "session" });
   expect(res.headers.get("content-encoding")).toBe("gzip");
-  expect(await res.json()).toEqual({ upto: 2, after: 2, done: true, generation: expect.any(String), changes: [rows[0]] });
+  expect(await res.json()).toEqual({ upto: 2, after: 2, done: true, generation: expect.any(String), mark: expect.objectContaining({ hlc: expect.any(String) }), changes: [rows[0]] });
   expect((await t.fetch("/api/sync/snapshot?after=-1", { as: "session" })).status).toBe(400);
   expect((await t.fetch("/api/sync/snapshot")).status).toBe(401);
 });

@@ -47,11 +47,19 @@ const event = z.object({
   data: z.record(z.string(), z.unknown()),
 });
 
+/** Which write sits at a cursor's seq: its id and stamp. */
+export const cursorMark = z.object({ id: z.string().min(1).max(100), hlc: z.string().min(1).max(100) });
+export type CursorMark = z.infer<typeof cursorMark>;
+
 export const syncBody = z.object({
   since: z.number().int().nonnegative(),
   /** The room generation the device's cursor belongs to (SyncResult.generation); a different one, or
    *  a cursor past the head, means the room was restored or recreated and the device pulls from 0. */
   generation: z.string().min(1).max(100).optional(),
+  /** The row the device's cursor points at, as the room said when it gave that cursor (SyncResult.mark).
+   *  If that seq now holds another write, the room was put back from an older copy and pushed past the
+   *  cursor since: the device pulls from 0, as for a new generation. Old clients send none. */
+  mark: cursorMark.optional(),
   changes: z.array(entity).max(1000),
   events: z.array(event).max(2000),
 });
@@ -76,6 +84,8 @@ export interface SyncResult {
   head: number;
   /** This room's generation: cursors only mean something within one. */
   generation: string;
+  /** The write at `cursor` (absent at 0): sent back as `mark` with the next `since`. */
+  mark?: CursorMark;
   /** Conflict winners that didn't fit this reply: keep those rows unacknowledged, and ask again. */
   deferred?: string[];
   /** Rows bigger than MAX_ROW_BYTES, refused (nothing else in the push is). */
@@ -105,6 +115,8 @@ export interface Broadcast {
   to: number;
   changes: WireEntity[];
   generation: string;
+  /** The write at `to`, for a device that moves its cursor there. */
+  mark?: CursorMark;
 }
 
 /** The slice of a Durable Object's `ctx.storage.sql` this uses; tests pass node:sqlite. */
@@ -279,7 +291,26 @@ export class SyncStore {
   }
 
   /** One push and pull, as POST /api/sync always did. `broadcast` is null when nothing changed. */
-  sync({ since, changes, events, generation: theirs }: SyncBody): { result: SyncResult; broadcast: Broadcast | null } {
+  /** The write at a seq, or undefined if none is there (0, or the row was rewritten to a later seq). */
+  markAt(seq: number): CursorMark | undefined {
+    if (seq <= 0) return undefined;
+    const r = this.sql.exec<{ id: string; hlc: string }>("select id, hlc from entities where seq = ?", seq).toArray()[0];
+    return r ? { id: r.id, hlc: r.hlc } : undefined;
+  }
+
+  /** Whether a device's cursor still points into this room's history. The write it was given at that
+   *  seq is still there, or it moved on to a later seq under a newer stamp (rewritten). The same write
+   *  at another seq, another write at that seq, or the write gone means the room was put back from an
+   *  older copy and has taken writes past the cursor since (it never reuses a seq otherwise). */
+  cursorHolds(since: number, mark: CursorMark): boolean {
+    if (since <= 0) return true;
+    const at = this.markAt(since);
+    if (at) return at.id === mark.id && at.hlc === mark.hlc;
+    const moved = this.storedRow(mark.id);
+    return !!moved && moved.seq > since && hlcSupersedes(moved.hlc, mark.hlc);
+  }
+
+  sync({ since, changes, events, generation: theirs, mark }: SyncBody): { result: SyncResult; broadcast: Broadcast | null } {
     // One row per id, the newest. hlc strings are ASCII, so JS ordering matches the bytewise
     // ordering every client uses.
     const latest = new Map<string, WireEntity>();
@@ -291,10 +322,14 @@ export class SyncStore {
 
     return this.transaction(() => {
       const from = this.head();
-      const generation = this.generation();
+      let generation = this.generation();
+      // A cursor of this generation past the head: the room was put back from an older copy. Every
+      // other device's cursor may be just as wrong, and once a push moves the head past them nothing
+      // would show it, so the room starts a new generation and they all pull again.
+      if (theirs === generation && since > from) generation = this.rotateGeneration();
       // A cursor from another generation, or past the head, belongs to a room that is gone: pull
       // everything (the device's own pending edits below still land).
-      const reset = since > from || (theirs !== undefined && theirs !== generation);
+      const reset = since > from || (theirs !== undefined && theirs !== generation) || (mark !== undefined && !this.cursorHolds(since, mark));
       const pullFrom = reset ? 0 : since;
       let seq = from;
       const accepted: WireEntity[] = [];
@@ -369,13 +404,16 @@ export class SyncStore {
         const r = this.storedRow(id);
         if (r) out.push(toWire(r));
       }
+      const cursor = pageSeqs.length ? last : pullFrom;
+      const atCursor = this.markAt(cursor);
+      const toMark = seq !== from ? this.markAt(seq) : undefined;
       return {
         result: {
-          changes: out, cursor: pageSeqs.length ? last : pullFrom, more: more || deferred.length > 0, head: this.head(),
-          generation, ...(reset ? { reset: true as const } : {}),
+          changes: out, cursor, more: more || deferred.length > 0, head: this.head(),
+          generation, ...(atCursor ? { mark: atCursor } : {}), ...(reset ? { reset: true as const } : {}),
           ...(deferred.length ? { deferred } : {}), ...(rejected.length ? { rejected } : {}),
         },
-        broadcast: accepted.length ? { from, to: seq, generation, changes: accepted } : null,
+        broadcast: accepted.length ? { from, to: seq, generation, changes: accepted, ...(toMark ? { mark: toMark } : {}) } : null,
       };
     });
   }
@@ -409,7 +447,8 @@ export class SyncStore {
         }
       }
     }
-    return `{"upto":${top},"after":${done ? top : last},"done":${done},"generation":${JSON.stringify(this.generation())},"changes":[${parts.join(",")}]}`;
+    const mark = done ? this.markAt(top) : undefined;
+    return `{"upto":${top},"after":${done ? top : last},"done":${done},"generation":${JSON.stringify(this.generation())}${mark ? `,"mark":${JSON.stringify(mark)}` : ""},"changes":[${parts.join(",")}]}`;
   }
 
   /** The one-time copy from Postgres. Keeps each row's seq; a row already here with a newer hlc

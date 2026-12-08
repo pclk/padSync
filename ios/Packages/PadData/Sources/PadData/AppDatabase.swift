@@ -158,6 +158,21 @@ public final class AppDatabase: Sendable {
         try writer.read { db in try Self.meta(db, "cursor")?.int ?? 0 }
     }
 
+    /// The room's mark for the stored cursor (worker/src/core.ts CursorMark), if it gave one for that
+    /// very seq. Sent with `since`: a room put back from an older copy, then pushed past the cursor,
+    /// no longer has that write there, and answers with a reset.
+    static func cursorMark(_ db: Database, cursor: Int64) throws -> CursorMark? {
+        guard case .object(let o) = try meta(db, "cursorMark"), o["seq"]?.int == cursor,
+              let id = o["id"]?.string, let hlc = o["hlc"]?.string else { return nil }
+        return CursorMark(id: id, hlc: hlc)
+    }
+
+    /// Keeps the room's mark for `given` when the cursor was set to that seq.
+    static func keepMark(_ db: Database, cursor: Int64, given: Int64, _ mark: CursorMark?) throws {
+        guard let mark, cursor == given else { return }
+        try setMeta(db, "cursorMark", .object(["seq": .int(given), "id": .string(mark.id), "hlc": .string(mark.hlc)]))
+    }
+
     // MARK: Local writes
 
     /// Stamps each entity with a fresh clock, marks it dirty and stores it. Returns what was written.
@@ -190,10 +205,12 @@ public final class AppDatabase: Sendable {
     // MARK: Sync
 
     public struct Batch: Sendable {
-        public init(since: Int64, entities: [Entity], events: [PadEvent]) {
-            self.since = since; self.entities = entities; self.events = events
+        public init(since: Int64, entities: [Entity], events: [PadEvent], mark: CursorMark? = nil) {
+            self.since = since; self.entities = entities; self.events = events; self.mark = mark
         }
         public var since: Int64
+        /// The room's mark for `since`, when it gave one.
+        public var mark: CursorMark?
         public var entities: [Entity]
         public var events: [PadEvent]
         public var isEmpty: Bool { entities.isEmpty && events.isEmpty }
@@ -208,9 +225,11 @@ public final class AppDatabase: Sendable {
         try writer.read { db in
             let held = try Self.quarantine(db)
             let read = try Entity.filter(sql: "dirty = 1").limit(entityLimit + held.count).fetchAll(db)
-            return Batch(since: try Self.meta(db, "cursor")?.int ?? 0,
+            let since = try Self.meta(db, "cursor")?.int ?? 0
+            return Batch(since: since,
                          entities: Array(read.filter { held[$0.id] != $0.hlc }.prefix(entityLimit)),
-                         events: try PadEvent.filter(sql: "synced = 0").limit(eventLimit).fetchAll(db))
+                         events: try PadEvent.filter(sql: "synced = 0").limit(eventLimit).fetchAll(db),
+                         mark: try Self.cursorMark(db, cursor: since))
         }
     }
 
@@ -245,7 +264,7 @@ public final class AppDatabase: Sendable {
     ///
     /// `unacked`: rows the room didn't take this round (a conflict whose winner didn't fit the reply,
     /// or a row refused as too large): they stay dirty.
-    public func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil, unacked: Set<String> = []) throws -> [Entity] {
+    public func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil, mark: CursorMark? = nil, unacked: Set<String> = []) throws -> [Entity] {
         try writer.write { db in
             for e in sent.entities where !unacked.contains(e.id) {
                 try db.execute(sql: "UPDATE entity SET dirty = 0 WHERE id = ? AND hlc = ?", arguments: [e.id, e.hlc])
@@ -269,6 +288,7 @@ public final class AppDatabase: Sendable {
                 let stored = try Self.meta(db, "cursor")?.int ?? 0
                 try Self.setMeta(db, "cursor", .int(max(stored, cursor)))
             }
+            try Self.keepMark(db, cursor: try Self.meta(db, "cursor")?.int ?? 0, given: cursor, mark)
             if let generation { try Self.setMeta(db, "generation", .string(generation)) }
             return applied
         }
@@ -363,7 +383,7 @@ public final class AppDatabase: Sendable {
     /// at the snapshot's head.
     /// A reply from another room generation (restored mid-snapshot) starts it again from 0 instead.
     @discardableResult
-    public func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool, kinds: [String]? = nil, generation: String? = nil) throws -> [Entity] {
+    public func applySnapshot(_ changes: [Entity], upto: Int64, after: Int64, done: Bool, fresh: Bool, kinds: [String]? = nil, generation: String? = nil, mark: CursorMark? = nil) throws -> [Entity] {
         try writer.write { db in
             let known = try Self.meta(db, "generation")?.string
             if let generation, let known, generation != known {
@@ -381,6 +401,7 @@ public final class AppDatabase: Sendable {
                 try db.execute(sql: "DELETE FROM meta WHERE key = 'snapshot'")
                 let stored = try Self.meta(db, "cursor")?.int ?? 0
                 try Self.setMeta(db, "cursor", .int(max(stored, upto)))
+                try Self.keepMark(db, cursor: max(stored, upto), given: upto, mark)
             } else {
                 try Self.setMeta(db, "snapshot", SnapshotProgress(after: after, upto: upto, fresh: fresh, kinds: kinds).json)
             }
@@ -400,7 +421,7 @@ public final class AppDatabase: Sendable {
 
     /// Rows another device pushed, everything in (from, to]: stored where newer than ours, and the
     /// cursor moved to `to`, only when they continue straight on from the cursor.
-    public func applyRows(from: Int64, to: Int64, changes: [Entity], generation: String? = nil) throws -> RowsResult {
+    public func applyRows(from: Int64, to: Int64, changes: [Entity], generation: String? = nil, mark: CursorMark? = nil) throws -> RowsResult {
         try writer.write { db in
             // Rows from another generation of the room: our cursor can't place them; a sync reconciles.
             if let generation, let known = try Self.meta(db, "generation")?.string, generation != known { return .gap }
@@ -417,6 +438,7 @@ public final class AppDatabase: Sendable {
                 applied.append(remote)
             }
             try Self.setMeta(db, "cursor", .int(to))
+            try Self.keepMark(db, cursor: to, given: to, mark)
             return .applied(applied)
         }
     }

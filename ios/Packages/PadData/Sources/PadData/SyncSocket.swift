@@ -1,10 +1,22 @@
 import Foundation
 import PadModel
 
+/// Which write sits at a cursor's seq, as the room gave it with that cursor (worker/src/core.ts CursorMark).
+public struct CursorMark: Sendable, Equatable {
+    public init(id: String, hlc: String) { self.id = id; self.hlc = hlc }
+    public init?(json: Any?) {
+        guard let o = json as? [String: Any], let id = o["id"] as? String, let hlc = o["hlc"] as? String else { return nil }
+        self.init(id: id, hlc: hlc)
+    }
+    public var id: String
+    public var hlc: String
+    var wire: [String: String] { ["id": id, "hlc": hlc] }
+}
+
 /// Rows another device pushed, as the sync room sends them: everything with a seq in (from, to].
 public struct RoomRows: Sendable {
-    public init(from: Int64, to: Int64, changes: [Entity], generation: String? = nil, epoch: Int? = nil) {
-        self.from = from; self.to = to; self.changes = changes; self.generation = generation; self.epoch = epoch
+    public init(from: Int64, to: Int64, changes: [Entity], generation: String? = nil, mark: CursorMark? = nil, epoch: Int? = nil) {
+        self.from = from; self.to = to; self.changes = changes; self.generation = generation; self.mark = mark; self.epoch = epoch
     }
 
     public var from: Int64
@@ -12,6 +24,8 @@ public struct RoomRows: Sendable {
     public var changes: [Entity]
     /// The room's generation these seqs belong to (worker/src/core.ts Broadcast).
     public var generation: String? = nil
+    /// The write at `to`.
+    public var mark: CursorMark? = nil
     /// The sync epoch when the frame arrived (plan 1.3): dropped if the session changed before it applies.
     public var epoch: Int? = nil
 }
@@ -204,7 +218,7 @@ public final class SyncSocket {
         if kind == "rows" {
             guard let from = (msg["from"] as? NSNumber)?.int64Value, let to = (msg["to"] as? NSNumber)?.int64Value,
                   let changes = msg["changes"] as? [[String: Any]] else { return }
-            onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:)), generation: msg["generation"] as? String))
+            onRows(RoomRows(from: from, to: to, changes: changes.compactMap(Entity.init(wire:)), generation: msg["generation"] as? String, mark: CursorMark(json: msg["mark"])))
         } else if kind == "config", let config = msg["config"], let body = try? JSONSerialization.data(withJSONObject: config) {
             onConfig(body)
         } else if kind == "dialogue" {

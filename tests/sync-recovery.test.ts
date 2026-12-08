@@ -124,6 +124,55 @@ it("sends a restored room what it lost: rows it took after its copy, already syn
   expect((await db.db.entities.toArray()).filter(e => e.dirty && e.kind !== "presence")).toEqual([]);
 });
 
+it("notices a room put back from an older copy that kept its generation, once another device pushed past its cursor (FT-003)", async () => {
+  // The room before: four rows; this device is synced to the head and holds the room's mark for it.
+  store.sync({ since: 0, changes: ["a", "b", "c", "d"].map((id, i) => row(id, stamp(i + 1))), events: [] });
+  while (await sync.syncOnce()) { /* pull to the head */ }
+  expect(await db.getMeta("cursor")).toBe(4);
+  expect(await db.getMeta("cursorMark")).toMatchObject({ seq: 4, id: "d" });
+
+  // Put back from a copy taken at head 2, generation and all; then another device, reset by the
+  // restore, pushes three rows, so the head passes this device's cursor again.
+  const generation = store.generation();
+  store = room();
+  store.raw.exec("insert into room_meta (key, value) values ('generation', ?)", generation);
+  store.sync({ since: 0, changes: ["a", "b"].map((id, i) => row(id, stamp(i + 1))), events: [] });
+  store.sync({ since: 0, changes: ["x", "y", "z"].map((id, i) => row(id, stamp(20 + i, "ipad"))), events: [] });
+  expect(store.head()).toBe(5);
+
+  while (await sync.syncOnce()) { /* reset, then the re-push */ }
+  const here = (await db.db.entities.toArray()).map(e => e.id).sort();
+  expect(here).toEqual(["a", "b", "c", "d", "x", "y", "z"]);
+  // What the copy lost ("c", "d") went back up.
+  expect(store.sync({ since: 0, changes: [], events: [] }).result.changes.map(c => c.id).sort()).toEqual(["a", "b", "c", "d", "x", "y", "z"]);
+});
+
+it("starts a new generation when a device of this one shows the room went back, so the others pull again too", () => {
+  store.sync({ since: 0, changes: ["a", "b"].map((id, i) => row(id, stamp(i + 1))), events: [] });
+  const before = store.generation();
+  // A device of another generation past the head is from another room: only it resets.
+  expect(store.sync({ since: 9, generation: "elsewhere", changes: [], events: [] }).result.generation).toBe(before);
+  const { result } = store.sync({ since: 9, generation: before, changes: [], events: [] });
+  expect(result.reset).toBe(true);
+  expect(result.generation).not.toBe(before);
+  // A device behind the head, of the old generation, resets on its next sync.
+  expect(store.sync({ since: 1, generation: before, changes: [], events: [] }).result.reset).toBe(true);
+});
+
+it("keeps its cursor when the row at it was only rewritten later, and when no mark is sent", async () => {
+  store.sync({ since: 0, changes: ["a", "b"].map((id, i) => row(id, stamp(i + 1))), events: [] });
+  const mark = store.markAt(2)!;
+  // "b" (seq 2) rewritten: it moves to seq 3 under a newer stamp. Not a restore.
+  store.sync({ since: 2, changes: [row("b", stamp(9))], events: [] });
+  expect(store.sync({ since: 2, mark, changes: [], events: [] }).result.reset).toBeUndefined();
+  // The same write at another seq is a restore that re-sent it.
+  expect(store.cursorHolds(2, { id: "b", hlc: stamp(9) })).toBe(false);
+  // Another write at that seq.
+  expect(store.sync({ since: 1, mark: { id: "zz", hlc: stamp(1) }, changes: [], events: [] }).result.reset).toBe(true);
+  // An old client, without a mark, is treated as before.
+  expect(store.sync({ since: 2, changes: [], events: [] }).result.reset).toBeUndefined();
+});
+
 it("doesn't apply socket rows from another generation; it syncs instead", async () => {
   await db.setMeta("cursor", 10);
   await db.setMeta("generation", "gen-a");

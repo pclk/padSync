@@ -31,8 +31,8 @@ then the later rename wins.
 Every sync is a single request that both sends and receives, so one round trip does everything:
 
 ```
-request   { since: <cursor>, changes: [dirty entities…], events: [unsent events…], generation }
-reply     { changes: [rows after since…], cursor, more, head, generation, deferred?, rejected?, reset? }
+request   { since: <cursor>, changes: [dirty entities…], events: [unsent events…], generation, mark }
+reply     { changes: [rows after since…], cursor, more, head, generation, mark, deferred?, rejected?, reset? }
 ```
 
 Step by step:
@@ -159,6 +159,19 @@ Every exchange includes the generation the device's cursor belongs to. When the 
 different generation (or a cursor beyond its newest `seq`), it marks the reply `reset`: the reply
 starts from the beginning and its `cursor` replaces the device's rather than adding to it. The
 device's dirty rows stay dirty and are sent as usual, so nothing written on the device is lost.
+
+A room put back from a copy of its own files keeps its generation, so two more checks catch it:
+
+- A cursor **of this generation** beyond the newest `seq` proves the room went back. The room then
+  takes a new generation, so every other device resets on its next exchange too, even one whose
+  cursor the head has since passed again.
+- Every reply that gives a cursor also gives its **[[mark]]**: the id and stamp of the write at that
+  `seq` (sync replies, socket `rows` frames and a finished snapshot). The device keeps it with that
+  cursor (meta `cursorMark`) and sends it back with `since`. If that `seq` now holds another write,
+  or the same write sits at another `seq`, the room was put back and pushed past the cursor: the
+  reply is a reset. A write that was only rewritten (moved to a later `seq` under a newer stamp)
+  passes. Old clients send no mark and are treated as before.
+
 Two other reply fields handle edge cases:
 
 - `deferred`: some conflict winners didn't fit in this reply. The device keeps those rows dirty and

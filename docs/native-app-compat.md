@@ -29,3 +29,15 @@ then producers) and how far it can be rolled back.
 - Consumer: Worker prefs schema (strict per key: an older Worker refuses the whole backup with these
   keys, so the Worker deploys first).
 - The new-card allowance is one across notebooks per device per local day (§11 decision 6), in both runtimes.
+
+## Sync: cursor marks and a new generation on a proven restore (FT-003 scenario 3)
+
+- Producer: `worker/src/core.ts` (`SyncResult.mark`, `Broadcast.mark`, the snapshot's `mark`; a
+  new generation when a cursor of this generation is past the head).
+- Consumers: `src/lib/sync.ts` and `ios/Packages/PadData` (`AppDatabase.keepMark`, `SyncEngine.preparePush`),
+  which keep the mark with its cursor and send it back with `since`.
+- Old shapes: a request without `mark` is checked as before (generation and `since > head` only); an
+  old client ignores `mark` in replies and frames. An old client of the same generation past the
+  head now also rotates the generation, which only makes other devices pull again.
+- Order: Worker first (it accepts and sends `mark`), then the web and app builds that send it.
+- Rollback: an older Worker ignores the unknown `mark` field (zod strips it) and answers as before.

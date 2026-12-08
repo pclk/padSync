@@ -2,7 +2,7 @@ import { emitActivity, hlcDevice, isInking, onInkEnd, type ActivityKind } from "
 import { deviceId } from "./db";
 import { beginSyncDebugRequest, debugNow, parseServerTiming, recordNetworkTiming, recordRemoteApplied, recordSyncDebug, syncDebugEnabled, updateSyncDebugRequest } from "./sync-debug";
 import { setLiveInkInterval } from "./live-ink";
-import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type RowsMessage, type SyncReply, type SyncSocket } from "./sync-socket";
+import { onRoomFrame, SocketSyncError, startSyncSocket, type RealtimeStatus, type CursorMark, type RowsMessage, type SyncReply, type SyncSocket } from "./sync-socket";
 import { NATIVE_COVER_EVENT, pageAwake, pageShown } from "./native";
 import { DEFAULT_DEBOUNCE_MS, validDebounce, DEFAULT_SYNC_CONFIG, normalizeSyncConfig, SNAPSHOT_GAP, type SyncConfig } from "./sync-policy";
 import { db, getMeta, setMeta } from "./db";
@@ -337,13 +337,15 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     }
     const held = await quarantinedRows();
     heldCount = Object.keys(held).length;
-    const [read, events, since, roomGeneration] = await Promise.all([
+    const [read, events, since, roomGeneration, storedMark] = await Promise.all([
       // Held rows are dirty too: read past them, so they never take the batch's places.
       db.entities.where("dirty").equals(1).limit(ENTITY_BATCH + heldCount).toArray(),
       db.events.where("synced").equals(0).limit(EVENT_BATCH).toArray(),
       getMeta<number>("cursor").then((c) => c ?? 0),
       getMeta<string>("generation"),
+      getMeta<StoredMark>("cursorMark"),
     ]);
+    const mark = storedMark && storedMark.seq === since ? { id: storedMark.id, hlc: storedMark.hlc } : undefined;
     const candidates = (heldCount ? read.filter(e => held[e.id] !== e.hlc) : read).slice(0, ENTITY_BATCH);
     // A row too large for the room would fail the whole push, every time: hold it back instead.
     const tooLarge = candidates.filter(e => utf8Bytes(JSON.stringify(e.data)) > MAX_ROW_BYTES);
@@ -356,7 +358,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     if (status !== "synced" || dirty.length || events.length) setStatus("syncing");
     phaseStart = debugNow();
     const request = {
-      since, ...(roomGeneration ? { generation: roomGeneration } : {}),
+      since, ...(roomGeneration ? { generation: roomGeneration } : {}), ...(mark ? { mark } : {}),
       changes: dirty,
       events: events.map(e => ({ ...e, synced: undefined })),
     };
@@ -445,6 +447,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
         cursor = Math.max((await getMeta<number>("cursor")) ?? 0, reply.cursor);
       }
       await db.meta.put({ key: "cursor", value: cursor });
+      await keepMark(cursor, reply.cursor, reply.mark);
       if (reply.generation) await db.meta.put({ key: "generation", value: reply.generation });
       // Far behind (a long time away): the rest comes from a snapshot, not page by page.
       farBehind = (reply.head ?? 0) - cursor > SNAPSHOT_GAP && !(await db.meta.get("snapshot"));
@@ -555,7 +558,7 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
     return true;
   }
   if (!res.ok) { setStatus("error"); return false; }
-  let reply: { upto: number; after: number; done: boolean; generation?: string; changes: Omit<Entity, "dirty">[] };
+  let reply: { upto: number; after: number; done: boolean; generation?: string; mark?: CursorMark; changes: Omit<Entity, "dirty">[] };
   try {
     reply = await res.json();
   } catch {
@@ -583,7 +586,9 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
       await db.meta.put({ key: "snapshot", value: { after: 0, upto: reply.upto, fresh: progress.fresh } satisfies SnapshotProgress });
     } else if (reply.done) {
       await db.meta.delete("snapshot");
-      await db.meta.put({ key: "cursor", value: Math.max((await getMeta<number>("cursor")) ?? 0, reply.upto) });
+      const cursor = Math.max((await getMeta<number>("cursor")) ?? 0, reply.upto);
+      await db.meta.put({ key: "cursor", value: cursor });
+      await keepMark(cursor, reply.upto, reply.mark);
     } else {
       await db.meta.put({ key: "snapshot", value: { after: reply.after, upto: reply.upto, fresh: progress.fresh, ...(progress.kinds ? { kinds: progress.kinds } : {}) } satisfies SnapshotProgress });
     }
@@ -597,6 +602,13 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
 /** Another device's push, sent down the socket: every row in (from, to]. Applied only when it
  * continues straight on from our cursor; after a gap (a closed socket, a lost frame) a normal
  * sync fetches what's missing instead. Exported for tests. */
+/** The room's mark for the cursor it was given with (CursorMark), kept with that seq: it's sent with
+ *  `since` only while the cursor is still that seq. A cursor moved without one sends none. */
+interface StoredMark extends CursorMark { seq: number }
+async function keepMark(cursor: number, given: number, mark: CursorMark | undefined) {
+  if (mark && cursor === given) await db.meta.put({ key: "cursorMark", value: { seq: given, ...mark } satisfies StoredMark });
+}
+
 export async function applyRows(msg: RowsMessage) {
   let applied: RowsMessage["changes"] = [];
   let gap = false;
@@ -616,6 +628,7 @@ export async function applyRows(msg: RowsMessage) {
       });
       if (applied.length) await db.entities.bulkPut(applied.map(r => ({ ...r, dirty: 0 as const })));
       await db.meta.put({ key: "cursor", value: msg.to });
+      await keepMark(msg.to, msg.to, msg.mark);
     });
   } catch {
     requestSync(0, "socket rows failed to apply");

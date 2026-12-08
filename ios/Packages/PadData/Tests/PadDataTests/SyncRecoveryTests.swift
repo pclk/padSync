@@ -100,6 +100,31 @@ struct SyncRecoveryTests {
         #expect(dirty == ["a", "later", "theirs"])
     }
 
+    @Test func theRoomsMarkTravelsWithTheCursorItWasGivenFor() throws {
+        let db = try AppDatabase.inMemory()
+        let mark = CursorMark(id: "a", hlc: "1700000000001-0000-mac")
+        _ = try db.applySync(sent: none, changes: [stroke("a", hlc: mark.hlc)], cursor: 1, generation: "gen", mark: mark)
+        #expect(try db.pendingBatch(entityLimit: 10, eventLimit: 10).mark == mark)
+        // Socket rows move the cursor on, with their own mark.
+        let next = CursorMark(id: "b", hlc: "1700000000002-0000-mac")
+        _ = try db.applyRows(from: 1, to: 2, changes: [stroke("b", hlc: next.hlc)], generation: "gen", mark: next)
+        #expect(try db.pendingBatch(entityLimit: 10, eventLimit: 10).mark == next)
+        // …and without one (an older room) the cursor goes on but no mark is sent for it.
+        _ = try db.applyRows(from: 2, to: 3, changes: [stroke("c", hlc: "1700000000003-0000-mac")], generation: "gen")
+        let batch = try db.pendingBatch(entityLimit: 10, eventLimit: 10)
+        #expect(batch.since == 3 && batch.mark == nil)
+        // A reply behind a cursor socket rows already moved keeps the cursor and sends no stale mark.
+        _ = try db.applySync(sent: none, changes: [], cursor: 2, generation: "gen", mark: next)
+        #expect(try db.pendingBatch(entityLimit: 10, eventLimit: 10).mark == nil)
+        // A finished snapshot gives the cursor at its head, and the mark for it.
+        let head = CursorMark(id: "z", hlc: "1700000000009-0000-mac")
+        _ = try db.applySnapshot([], upto: 9, after: 9, done: true, fresh: false, generation: "gen", mark: head)
+        #expect(try db.pendingBatch(entityLimit: 10, eventLimit: 10).mark == head)
+        let prepared = try SyncEngine.preparePush(db)
+        let body = try JSONSerialization.jsonObject(with: prepared.body) as? [String: Any]
+        #expect((body?["mark"] as? [String: String]) == ["id": "z", "hlc": head.hlc])
+    }
+
     @Test func socketRowsFromAnotherGenerationAreAGap() throws {
         let db = try AppDatabase.inMemory()
         _ = try db.applySync(sent: none, changes: [], cursor: 10, generation: "gen-a")

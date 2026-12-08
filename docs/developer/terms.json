@@ -228,6 +228,11 @@
     "tip": "A conflict rule: when two devices change the same item, the change with the newer timestamp is kept everywhere and the other is discarded.",
     "label": "last writer wins"
   },
+  "mark": {
+    "term": "Cursor mark",
+    "tip": "The id and stamp of the write at a device's cursor, as the room gave it. Sent back with the cursor, it lets the room notice it was put back from an older copy even when its generation didn't change.",
+    "label": "mark"
+  },
   "mcp": {
     "term": "MCP",
     "tip": "Model Context Protocol: a standard way to give an AI command-line tool extra tools. padSync gives the lead model its sub-agent tools this way, for one run only."

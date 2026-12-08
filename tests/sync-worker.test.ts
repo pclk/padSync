@@ -39,7 +39,7 @@ describe("sync store", () => {
   it("gives each accepted write the next seq and pulls everything after a cursor", () => {
     const s = store();
     const a = push(s, 0, [row("a", "001"), row("b", "002")]);
-    expect(a.result).toEqual({ changes: [], cursor: 2, more: false, head: 2, generation: expect.any(String) });
+    expect(a.result).toEqual({ changes: [], cursor: 2, more: false, head: 2, generation: expect.any(String), mark: { id: "b", hlc: expect.any(String) } });
     expect(a.broadcast).toMatchObject({ from: 0, to: 2 });
     const other = push(s, 0, []);
     expect(other.result.changes.map(c => c.id)).toEqual(["a", "b"]);
@@ -61,7 +61,7 @@ describe("sync store", () => {
     push(s, 0, [row("a", "001")]);
     const retry = push(s, 0, [row("a", "001")]);
     expect(retry.broadcast).toBeNull();
-    expect(retry.result).toEqual({ changes: [], cursor: 1, more: false, head: 1, generation: expect.any(String) });
+    expect(retry.result).toEqual({ changes: [], cursor: 1, more: false, head: 1, generation: expect.any(String), mark: expect.objectContaining({ hlc: expect.any(String) }) });
     expect(s.head()).toBe(1);
   });
 
@@ -255,9 +255,13 @@ describe("restored rooms (PS-040)", () => {
   it("resets a cursor past the head, still storing the device's own edits", () => {
     const s = store();
     push(s, 0, [row("a", "001"), row("b", "002"), row("c", "003")]);
+    const old = s.generation();
+    const r = s.sync({ since: 100, generation: old, changes: [row("mine", "004")], events: [] });
+    // A cursor of this generation past the head proves the room went back: a new generation, so
+    // every other device pulls again too.
     const generation = s.generation();
-    const r = s.sync({ since: 100, generation, changes: [row("mine", "004")], events: [] });
-    expect(r.result).toMatchObject({ reset: true, generation, head: 4, cursor: 4, more: false });
+    expect(generation).not.toBe(old);
+    expect(r.result).toMatchObject({ reset: true, generation, head: 4, cursor: 4, more: false, mark: { id: "mine" } });
     expect(r.result.changes.map(c => c.id)).toEqual(["a", "b", "c"]);
     expect(r.broadcast).toMatchObject({ from: 3, to: 4, generation });
     // From there on, ordinary pulls.
