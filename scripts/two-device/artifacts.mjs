@@ -54,6 +54,17 @@ try {
   const reopened = (await until(async () => { const p = await h.ipad.action("printed", { sectionId }); return p.mounted ? p : null; }, 15_000))?.value;
   check(reopened?.artifact?.revision === rev && !reopened?.ownLayout, "reopened, the page draws its artifact at once", JSON.stringify(reopened));
   await shot("artifacts-artifact");
+
+  // 7.1: a finger on the steps' "Show reasons" chip opens the reasons by it; the page doesn't move.
+  const chip = geometry?.actions?.find((a) => a.kind === "reveal" && a.data?.block === 1);
+  const tapped = chip ? await h.ipad.action("tapPage", { sectionId, x: chip.x + chip.w / 2, y: chip.y + chip.h / 2 }) : null;
+  check(tapped?.performed && tapped?.shown === "Reasons", "a finger on the chip shows the reasons", JSON.stringify(tapped));
+  await shot("artifacts-reveal");
+  await h.ipad.action("dismissPresented");
+  const after = await h.ipad.action("printed", { sectionId });
+  check(after.artifact?.contentHeight === reopened?.artifact?.contentHeight, "the page keeps its layout with the card open and closed");
+  const blank = await h.ipad.action("tapPage", { sectionId, x: 900, y: 700 });
+  check(blank.action === null, "a tap away from the controls is no action (it stays the canvas's)");
 } catch (e) {
   check(false, "the scenario ran", e.stack ?? String(e));
 } finally {

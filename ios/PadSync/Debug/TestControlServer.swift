@@ -267,6 +267,20 @@ final class TestControlServer {
                     "artifact": v.artifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
                                                   "actions": $0.geometry.actions.count, "text": $0.geometry.text.count] as [String: Any] } ?? NSNull(),
                     "ownLayout": v.drawsOwnLayout, "pending": LayoutArtifacts.pendingRevisions()]
+        case "tapPage":
+            // A finger tap at a point of the page (section units), as actionTap would handle it.
+            guard let sectionId = body["sectionId"] as? String, let v = NotebookViewController.current?.views[sectionId],
+                  let x = (body["x"] as? NSNumber)?.doubleValue, let y = (body["y"] as? NSNumber)?.doubleValue else { throw Failure("sectionId, x, y") }
+            guard let action = v.action(at: CGPoint(x: x, y: y)) else { return ["action": NSNull()] }
+            let done = v.perform(action)
+            try? await Task.sleep(for: .milliseconds(600))
+            return ["action": action.kind, "performed": done, "shown": v.lastPresentedAction ?? NSNull()]
+        case "dismissPresented":
+            // Only the topmost card: dismissing from the root would take the notebook with it.
+            var top = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
+            while let next = top?.presentedViewController { top = next }
+            if top?.presentingViewController != nil, top is UIHostingController<PageActionCard> { top?.dismiss(animated: false) }
+            return [:]
         case "closeNotebook":
             model.openNotebook = nil
             return [:]

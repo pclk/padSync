@@ -103,7 +103,10 @@ export function measureGeometry(opts: {
   // HTML pages: folds, sources, clips and other marked controls keep their data for the device.
   for (const el of opts.section.querySelectorAll("summary, [data-source], [data-clip], [data-cite], [data-sheet], [data-concept]")) {
     const kind = el.tagName === "SUMMARY" ? "fold" : el.hasAttribute("data-clip") ? "clip" : el.hasAttribute("data-cite") || el.hasAttribute("data-source") ? "source" : el.hasAttribute("data-sheet") ? "sheet" : "concept";
-    actions.push({ kind, ...rel(el.getBoundingClientRect(), origin), data: { ...dataOf(el), text: (el.textContent ?? "").trim().slice(0, 300), block: blockOf(el) } });
+    // A fold's hidden part isn't in the PDF (it's drawn closed): its text travels with the action.
+    const details = el.tagName === "SUMMARY" ? el.parentElement : null;
+    const hidden = details ? [...details.childNodes].filter((n) => n !== el).map((n) => n.textContent ?? "").join(" ").replace(/\s+/g, " ").trim().slice(0, 4000) : undefined;
+    actions.push({ kind, ...rel(el.getBoundingClientRect(), origin), data: { ...dataOf(el), text: (el.textContent ?? "").trim().slice(0, 300), block: blockOf(el), ...(hidden ? { body: hidden } : {}) } });
   }
   const text: GeometryText[] = [];
   textLines(opts.content, origin, text, opts.textLimit ?? 20_000);

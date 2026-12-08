@@ -99,6 +99,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private var textViews: [TextBoxView] = []
     private var editor: TextBoxEditor?
     private let textTap = UITapGestureRecognizer()
+    private let actionTap = UITapGestureRecognizer()
     let canvas = QuietCanvasView()
     /// Other handwriting layers shown under the canvas (FT-037): as written, and faint for comparison.
     /// Drawn, never edited: they aren't on the canvas, so PencilKit can't erase or lasso them.
@@ -258,6 +259,11 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         textTap.addTarget(self, action: #selector(addTextBox(_:)))
         textTap.delegate = self
         addGestureRecognizer(textTap)
+        // A finger on a reveal, link or fold of the printed page (plan 7.1); the Pencil keeps writing.
+        actionTap.addTarget(self, action: #selector(tapAction(_:)))
+        actionTap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        actionTap.delegate = self
+        addGestureRecognizer(actionTap)
         applyTool()
 
         apply(section: section)
@@ -423,8 +429,77 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if artifact != nil { artifact = nil; onArtifactChange(nil) }
     }
 
-    /// The artifact's tap regions and text changed (7.1 reads them).
-    var onArtifactChange: (LayoutArtifact?) -> Void = { _ in }
+    /// The artifact's tap regions and text changed.
+    private func onArtifactChange(_ art: LayoutArtifact?) {
+        accessibilityElements = nil
+        guard let art else { return }
+        var elements: [Any] = []
+        for action in art.geometry.actions where ["reveal", "link", "fold", "source", "clip"].contains(action.kind) {
+            let e = PageActionElement(accessibilityContainer: self)
+            e.accessibilityFrameInContainerSpace = action.rect.insetBy(dx: -6, dy: -6)
+            e.accessibilityLabel = action.spokenLabel
+            e.accessibilityTraits = action.kind == "link" ? .link : .button
+            e.activate = { [weak self] in self?.perform(action) ?? false }
+            elements.append(e)
+        }
+        // The canvas and text boxes stay reachable after the page's own controls.
+        accessibilityElements = elements.isEmpty ? nil : elements + subviews.filter { !$0.isHidden && $0.isAccessibilityElement }
+    }
+
+    /// The tap region under a finger at `p` (section units), with a little slack: chips are small.
+    func action(at p: CGPoint) -> ArtifactGeometry.Action? {
+        guard let actions = artifact?.geometry.actions else { return nil }
+        return actions.filter { ["reveal", "link", "fold", "source", "clip"].contains($0.kind) }
+            .first { $0.rect.insetBy(dx: -8, dy: -8).contains(p) }
+    }
+
+    @objc private func tapAction(_ g: UITapGestureRecognizer) {
+        guard let action = action(at: g.location(in: self)) else { return }
+        _ = perform(action)
+    }
+
+    /// Does what a tap region does. Answers are asked of the exam policy first (7.4).
+    @discardableResult
+    func perform(_ action: ArtifactGeometry.Action) -> Bool {
+        switch action.kind {
+        case "reveal":
+            if let why = context.refusal(.gatedBlock) { present(title: "Not now", markdown: why, at: action.rect); return true }
+            let blocks = section.data["blocks"]?.array ?? []
+            guard let block = action.data["block"]?.int, let n = action.data["n"]?.int,
+                  let content = PageReveal.content(blocks: blocks, block: Int(block), n: Int(n)) else { return false }
+            present(title: content.title, markdown: content.markdown, at: action.rect)
+        case "fold":
+            present(title: action.data["text"]?.string ?? "", markdown: action.data["body"]?.string ?? "", at: action.rect)
+        case "source", "clip":
+            if let why = context.refusal(.citation) { present(title: "Not now", markdown: why, at: action.rect); return true }
+            present(title: action.kind == "clip" ? "Recording" : "Source", markdown: action.data["text"]?.string ?? "", at: action.rect)
+        case "link":
+            guard let href = action.data["href"]?.string, let url = URL(string: href, relativeTo: Server.url("/")) else { return false }
+            if url.scheme == "padsync" || url.scheme == "https" || url.scheme == "http" { UIApplication.shared.open(url.absoluteURL) }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// The card by the chip; the page under it stays as it is.
+    private func present(title: String, markdown: String, at rect: CGRect) {
+        guard let host = window?.rootViewController.map({ top($0) }) else { return }
+        let card = UIHostingController(rootView: PageActionCard(title: title, markdown: markdown))
+        card.modalPresentationStyle = .popover
+        card.preferredContentSize = CGSize(width: 480, height: 260)
+        card.sizingOptions = [.preferredContentSize]
+        card.popoverPresentationController?.sourceView = self
+        card.popoverPresentationController?.sourceRect = rect
+        card.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        host.present(card, animated: true)
+        lastPresentedAction = title
+    }
+
+    private func top(_ vc: UIViewController) -> UIViewController { vc.presentedViewController.map(top) ?? vc }
+
+    /// The last card shown (tests).
+    private(set) var lastPresentedAction: String?
 
     /// A page drawn from this device's own layout that has ink on it makes that layout the
     /// revision's artifact (once), so the ink stays put on every device from now on.
@@ -1303,6 +1378,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     }
 
     /// Taps on a box or the editor are theirs; only taps on the paper add a box.
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g === actionTap { return action(at: g.location(in: self)) != nil }
+        // A tap on a page control opens it, never a text box under it.
+        if g === textTap, action(at: g.location(in: self)) != nil { return false }
+        return super.gestureRecognizerShouldBegin(g)
+    }
+
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         !(touch.view is TextBoxView || touch.view?.superview is TextBoxView || touch.view is TextBoxEditor)
     }
