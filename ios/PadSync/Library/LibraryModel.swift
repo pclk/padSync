@@ -41,7 +41,10 @@ final class LibraryModel {
         observation = Task { [weak self, database] in
             let values = ValueObservation.tracking { db in try Self.read(db) }.removeDuplicates().values(in: database.writer)
             do {
-                for try await value in values { self?.snapshot = value }
+                for try await value in values {
+                    self?.snapshot = value
+                    LaunchTimer.libraryLoaded(notebooks: value.notebooks.count)
+                }
             } catch {}
         }
     }

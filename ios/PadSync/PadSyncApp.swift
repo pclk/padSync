@@ -88,6 +88,7 @@ final class AppModel {
     @ObservationIgnored private var testSessionChanged: (String?) -> Void = { _ in }
 
     init(openDatabase: @escaping () throws -> AppDatabase = AppDatabase.openShared) {
+        LaunchTimer.appStarted()
         self.openDatabase = openDatabase
         let opened: AppDatabase
         do {
