@@ -31,11 +31,9 @@ targets:
       - path: Shared
       - path: PadSync
         excludes:
+          # The page renderer (built from ios/renderer) is the Mac app's now, which makes the printed
+          # pages' canonical artifacts with it (mac/project.yml); no web engine draws pages here (12.2).
           - Renderer
-      # The bundled block renderer keeps its folder layout (KaTeX fonts are referenced as fonts/…).
-      - path: PadSync/Renderer
-        type: folder
-        buildPhase: resources
     dependencies:
       - package: GRDB
       - package: PadModel
@@ -76,13 +74,10 @@ targets:
           - CFBundleURLName: $(PADSYNC_BUNDLE_ID)
             CFBundleURLSchemes:
               - padsync
-        # Lets the web app's service worker run, so the web screens open offline. Navigation is
-        # limited to these domains; github.com is the sign-in page, and the web screens open their sync
-        # socket to the sync host.
+        # Only for the recovery-only legacy reader (plan 1.6): it reads what an earlier build's web
+        # screens stored at this origin. No web screen ships (plan 12.2), so nothing else is listed.
         WKAppBoundDomains:
           - $(PADSYNC_HOST)
-          - $(PADSYNC_SYNC_HOST)
-          - github.com
         UILaunchScreen: {}
         # "Open in padSync" / Copy to padSync from Files and the share sheet (plan 6.3, D12): PDFs
         # and EPUBs arrive as files the app imports, with no App Group needed. Copied, not opened in place.

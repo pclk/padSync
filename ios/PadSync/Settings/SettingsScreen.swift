@@ -5,7 +5,6 @@ import SwiftUI
 /// that only make sense on the Mac (AI models, tokens, sync timing, Canvas) are listed as such.
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(NativeShell.key) private var nativeShell = true
     @AppStorage(Appearance.key) private var theme = Appearance.system
 
     var body: some View {
@@ -39,13 +38,6 @@ struct SettingsScreen: View {
                 Text("On your Mac")
             } footer: {
                 Text("These belong to the Mac, which runs the AI. Open padSync's Settings there.")
-            }
-            Section {
-                Toggle("Native screens", isOn: $nativeShell)
-            } header: {
-                Text("Advanced")
-            } footer: {
-                Text("Off shows the previous web screens, if something you need isn't here yet.")
             }
         }
         .navigationTitle("Settings")
@@ -115,7 +107,6 @@ struct AccountSection: View {
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     @State private var account = Account.shared
     @State private var signingIn = false
-    @State private var legacySignedIn = false
 
     var body: some View {
         Section {
@@ -124,10 +115,6 @@ struct AccountSection: View {
                 LabeledContent("Session ends", value: session.expiresAt.formatted(date: .abbreviated, time: .omitted))
                 Button("Sign out", role: .destructive) { Task { await account.signOut() } }
             } else {
-                if legacySignedIn {
-                    Text("Signed in through the old screens. Sign in again to keep syncing after they go.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
                 Button {
                     Task { await signIn() }
                 } label: {
@@ -143,10 +130,6 @@ struct AccountSection: View {
             Text("Account")
         } footer: {
             Text(account.session == nil ? "Without signing in, everything stays on this device." : "Your Mac can sign this device out from its Settings.")
-        }
-        .task {
-            let cookie = await Server.sessionCookie()
-            legacySignedIn = account.session == nil && !account.nativeOnly && cookie != nil
         }
     }
 

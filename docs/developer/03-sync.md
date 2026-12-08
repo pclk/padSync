@@ -264,8 +264,9 @@ paging, acknowledging only rows not changed during the request, newest stamp win
 from `/api/sync-config`, the 3-second wait for an open stroke, and the same snapshot threshold.
 `SyncSocket.swift` keeps the room socket. The engine wakes when the app comes to the foreground, when
 the network returns and when you sign in, and sends once more when the app goes to the background.
-The app signs in through the web view, so the engine copies the [[session-cookie]] from the web
-view's cookie store into the connection it uses.
+The app signs in natively (see [The Worker](#md-the-worker)): the engine sends the native session
+from the Keychain as `Authorization: Session-Token …`, and stops sending anything, and stops
+syncing, the moment it is signed out or revoked.
 
 ## The rules sync must never break
 

@@ -4,30 +4,13 @@ import Testing
 import UIKit
 @testable import padSync
 
-/// PS-012, PS-053, PS-057, PS-058, PS-059: the native renderer's cache key, huge PDF pages, PDF
-/// sections reapplied, a renderer that dies while starting, and pages without ink.
+/// PS-053, PS-058, PS-059: huge PDF pages, PDF sections reapplied, and pages without ink.
 @MainActor
 struct RenderingRecoveryTests {
     private func section(_ data: [String: JSONValue], id: String = "s0", hlc: String = UUID().uuidString) -> Entity {
         var d: [String: JSONValue] = ["template": .string("plain"), "minHeight": .int(400), "blocks": .array([]), "order": .double(1)]
         d.merge(data) { $1 }
         return Entity(id: id, kind: .section, notebookId: "n", parentId: "", data: .object(d), hlc: hlc, deleted: false, dirty: false)
-    }
-
-    @Test func theRendererDigestNoticesAnyChangedFile() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("renderer-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir.appendingPathComponent("fonts"), withIntermediateDirectories: true)
-        try Data("<html></html>".utf8).write(to: dir.appendingPathComponent("index.html"))
-        try Data("console.log(1)".utf8).write(to: dir.appendingPathComponent("renderer.js"))
-        try Data("body{}".utf8).write(to: dir.appendingPathComponent("renderer.css"))
-        try Data([1, 2, 3]).write(to: dir.appendingPathComponent("fonts/a.woff2"))
-        let first = BlockRenderer.resourceDigest(in: dir)
-        #expect(BlockRenderer.resourceDigest(in: dir) == first)
-        try Data("console.log(2)".utf8).write(to: dir.appendingPathComponent("renderer.js")) // same length
-        let second = BlockRenderer.resourceDigest(in: dir)
-        #expect(second != first)
-        try Data("body{x}".utf8).write(to: dir.appendingPathComponent("renderer.css"))
-        #expect(BlockRenderer.resourceDigest(in: dir) != second)
     }
 
     @Test func aHugePdfPageStaysWithinItsPixelBudgetAndOrdinaryOnesKeepTheirScale() async throws {
@@ -50,24 +33,6 @@ struct RenderingRecoveryTests {
         let cg = try #require(image.cgImage)
         #expect(CGFloat(cg.width * cg.height) <= PDFStore.maxRasterPixels * 1.01)
         #expect(image.size == tall)
-    }
-
-    @Test func aRendererThatDiesWhileStartingFailsItsJobAndTheNextOneStartsAfresh() async throws {
-        let renderer = BlockRenderer()
-        let page = section(["title": .string("Hi")])
-        let first = Task { try await renderer.render(page, index: 0) }
-        for _ in 0..<200 where renderer.currentWebView == nil { try await Task.sleep(for: .milliseconds(5)) }
-        let dying = try #require(renderer.currentWebView)
-        renderer.webViewWebContentProcessDidTerminate(dying)
-        await #expect(throws: (any Error).self) { _ = try await first.value }
-        #expect(renderer.currentWebView == nil)
-
-        let second = try await renderer.render(section(["title": .string("Again")]), index: 0)
-        #expect(second.contentHeight > 0)
-        // A stale web view's death says nothing about the one now in use.
-        let current = try #require(renderer.currentWebView)
-        renderer.webViewWebContentProcessDidTerminate(dying)
-        #expect(renderer.currentWebView === current)
     }
 
     private func host(_ sections: [Entity], strokes: [Entity] = []) throws -> (AppDatabase, NotebookViewController, UIWindow) {

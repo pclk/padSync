@@ -201,7 +201,6 @@ final class WorkloadProfiler {
         case "sync-catchup": return try await syncCatchup()
         case "ocr-index": return try await ocrIndex()
         case "sustained-writing": return try await sustainedWriting()
-        case "printed-bitmap": return try await printed(artifacts: false)
         case "printed-artifact": return try await printed(artifacts: true)
         case "printed-none": return try await printed(artifacts: false, content: false)
         default: return ["expected": 1, "actual": 0, "ok": false, "error": "unknown workload \(name)"]
@@ -315,12 +314,10 @@ final class WorkloadProfiler {
         let layoutStart = Date.now
         for (i, s) in sections.enumerated() where content {
             let t0 = CACurrentMediaTime()
-            if artifacts {
-                let made = try await BlockRenderer.shared.produceArtifact(s, index: i)
-                try LayoutArtifacts.store(PrintedContent.revision(s, index: i), pdf: made.pdf, geometry: made.geometry)
-            } else {
-                _ = try await BlockRenderer.shared.render(s, index: i)
-            }
+            // The page's canonical artifact, as the Mac app or this iPad's first ink would make it
+            // (here the native layout's; the bitmap renderer it was measured against is gone, 12.2).
+            guard let made = NativePageLayout.make(s, index: i) else { continue }
+            try LayoutArtifacts.store(PrintedContent.revision(s, index: i), pdf: made.pdf, geometry: made.geometry)
             layoutMs.append((CACurrentMediaTime() - t0) * 1000)
         }
         let layoutTotal = Date.now.timeIntervalSince(layoutStart)

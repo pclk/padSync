@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// Whether the native screens are on (plan 5.2's `nativeShell` flag). On by default; Settings can
-/// switch back to the web screens while a screen you need isn't native yet (plan 13.5).
-enum NativeShell {
-    static let key = "padsync.nativeShell"
-    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-}
-
 /// Where the shell is. Each destination is native, or for a screen not yet ported, the web page
 /// it was (the route-to-owner map, plan 5.2).
 enum ShellRoute: Hashable {

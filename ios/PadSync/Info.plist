@@ -107,8 +107,6 @@
 	<key>WKAppBoundDomains</key>
 	<array>
 		<string>$(PADSYNC_HOST)</string>
-		<string>$(PADSYNC_SYNC_HOST)</string>
-		<string>github.com</string>
 	</array>
 </dict>
 </plist>

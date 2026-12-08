@@ -80,18 +80,3 @@ struct SyncStatusLabel: View {
     }
 }
 
-/// A page of the web app shown inside the native shell for a screen not ported yet (plan 5.2's
-/// route-to-owner map). Only mounted when such a screen is opened, never at launch.
-struct WebFallbackView: View {
-    @Environment(AppModel.self) private var model
-    let path: String
-
-    var body: some View {
-        WebScreen(database: model.database, covered: model.openNotebook != nil, route: WebRoute(path: path),
-                  onCardsNewPerDay: { [model] n in model.cardsNewPerDay(n) },
-                  onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
-            model.open(notebook: id)
-        }
-        .ignoresSafeArea(edges: .bottom)
-    }
-}

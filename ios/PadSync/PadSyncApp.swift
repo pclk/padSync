@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 import UserNotifications
-import WebKit
 import WidgetKit
 
 @main
@@ -47,7 +46,6 @@ final class AppModel {
     }
 
     /// A web page to show (the reader's Cards button, a cards reminder), with the notebook closed.
-    var webRoute: WebRoute?
     /// The iPhone: notebooks open read-only, and cards reminders are scheduled (CardReminders).
     let isPhone = UIDevice.current.userInterfaceIdiom == .phone
 
@@ -71,13 +69,14 @@ final class AppModel {
     @ObservationIgnored private let socket = SyncSocket()
     @ObservationIgnored private var foreground = true
     @ObservationIgnored private var backgroundedAt: Date?
-    @ObservationIgnored private let cookieWatcher = CookieWatcher()
     @ObservationIgnored private var handwriting: HandwritingIndex?
     /// When a widget link, a notification or the Share inbox last chose what to show: resuming
     /// started before then gives way to it.
     @ObservationIgnored private var routedAt = Date.distantPast
     /// The push before suspension, cancelled if iOS's background time runs out.
     @ObservationIgnored private var backgroundFlush: Task<Void, Never>?
+    /// The harness's session changed (Debug): signed in or out, as Account.onChange is for the app.
+    @ObservationIgnored private var testSessionChanged: (String?) -> Void = { _ in }
 
     init(openDatabase: @escaping () throws -> AppDatabase = AppDatabase.openShared) {
         self.openDatabase = openDatabase
@@ -101,9 +100,7 @@ final class AppModel {
         Account.shared.onChange = { [weak self] session in
             guard let self else { return }
             if session == nil {
-                // Signed out here, or revoked from the Mac: the web half goes too, and nothing
-                // syncs until a new sign-in.
-                Task { await Server.clearSessionCookie() }
+                // Signed out here, or revoked from the Mac: nothing syncs until a new sign-in.
                 self.socket.signOut()
                 self.sync.signedOut()
             } else {
@@ -115,8 +112,8 @@ final class AppModel {
                 Task { await self.refreshSettings() }
             }
         }
-        cookieWatcher.onSessionChange = { [weak self] session in
-            guard let self, !Account.shared.nativeOnly else { return }
+        testSessionChanged = { [weak self] session in
+            guard let self else { return }
             if session == nil {
                 // Signed out: the socket opened for that session must not carry the account's rows.
                 self.socket.signOut()
@@ -161,13 +158,11 @@ final class AppModel {
                     await CardReminders.schedule(database: database)
                 }
             }
-            if NativeShell.enabled {
-                // Whatever the web screens kept only on this device comes into the native store
-                // first (plan 1.6), then shared PDFs are imported natively.
-                Task { [database] in
-                    await LegacyMigration.run(database: database)
-                    self.sync.requestSync(reason: "legacy migration")
-                }
+            // Whatever the web screens of an earlier build kept only on this device comes into the
+            // native store first (plan 1.6, the recovery-only reader), then shared PDFs import.
+            Task { [database] in
+                await LegacyMigration.run(database: database)
+                self.sync.requestSync(reason: "legacy migration")
             }
             // Reads new ink for search once the first pull has had time to land.
             let index = HandwritingIndex(database: database)
@@ -188,11 +183,11 @@ final class AppModel {
     /// The web app's daily new-card limit: kept for the next launch, and on the iPhone the
     /// reminders and badge are counted again with it at once.
     #if DEBUG
-    /// The harness signs out (nil) and in again: the session the native requests carry changes,
-    /// and the cookie watcher reacts as it does to the web view's cookie.
+    /// The harness signs out (nil) and in again: the session the requests carry changes, and sync
+    /// and the socket follow, as they do for a native sign-in.
     func testSetSession(_ session: String?) {
         Server.testSession = session
-        cookieWatcher.cookiesDidChange(in: WKWebsiteDataStore.default().httpCookieStore)
+        testSessionChanged(session)
     }
     #endif
 
@@ -294,7 +289,6 @@ final class AppModel {
             default: return route("/")
             }
         }
-        guard NativeShell.enabled else { return openWeb(path) }
         let query = Dictionary((url.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         routedAt = .now
         switch url.path {
@@ -319,13 +313,6 @@ final class AppModel {
             // Course sources, the chat, settings for the AI: the Mac's (plan §2.3).
             routeNotice = "That opens on your Mac."
         }
-    }
-
-    /// Shows a page of the web app (a path such as /cards?notebook=…), closing the notebook.
-    func openWeb(_ path: String) {
-        routedAt = .now
-        openNotebook = nil
-        webRoute = WebRoute(path: path)
     }
 
     /// Imports files natively (plan 6.3) into a folder, or as books.
@@ -359,8 +346,6 @@ final class AppModel {
     func openLibrary() {
         routedAt = .now
         openNotebook = nil
-        // The native shell is underneath; the web screens need their library loaded.
-        if !NativeShell.enabled { webRoute = WebRoute(path: "/", reloadIfCurrent: false) }
     }
 
     /// Reopens the notebook last open on this iPad, at the place it was left (its saved position).
@@ -410,22 +395,12 @@ final class AppModel {
     @discardableResult
     func checkInbox(waiting: [URL] = Inbox.files()) -> Bool {
         guard !waiting.isEmpty else { return false }
-        if NativeShell.enabled {
-            // Imported natively; each file leaves the inbox once its notebook is saved.
-            routedAt = .now
-            Task {
-                let made = await importer.drainInbox()
-                if made.count == 1 { openNotebook = NotebookRoute(id: made[0]) }
-            }
-            return true
-        }
-        // The library imports them: show it, wherever the web view was (Settings, Cards); already
-        // there, it stays as it is and the event below starts the import.
+        // Imported natively; each file leaves the inbox once its notebook is saved.
         routedAt = .now
-        openNotebook = nil
-        webRoute = WebRoute(path: "/", reloadIfCurrent: false)
-        // The web view may still be loading; the library also checks when it mounts.
-        NotificationCenter.default.post(name: Inbox.waiting, object: nil)
+        Task {
+            let made = await importer.drainInbox()
+            if made.count == 1 { openNotebook = NotebookRoute(id: made[0]) }
+        }
         return true
     }
 
@@ -441,9 +416,9 @@ final class AppModel {
         socket.active = isStorageDurable && foreground && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
     }
 
-    /// The job collectors run in the foreground with the native screens (the web screens run their own).
+    /// The job collectors run in the foreground.
     func updateJobs() {
-        if foreground && isStorageDurable && NativeShell.enabled && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+        if foreground && isStorageDurable && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             jobs.start()
         } else {
             jobs.stop()
@@ -516,50 +491,6 @@ final class BackgroundTask {
     }
 }
 
-/// Tells the app when the web view's sign-in cookie changes: signed in, signed out (nil) or replaced.
-@MainActor
-final class CookieWatcher: NSObject, WKHTTPCookieStoreObserver {
-    var onSessionChange: (String?) -> Void = { _ in }
-    private var lastSession: String?
-    /// The session at launch is known (or a change has been seen), so a sign-out is a change from it.
-    private var seeded = false
-
-    override init() {
-        super.init()
-        WKWebsiteDataStore.default().httpCookieStore.add(self)
-        Task { @MainActor in
-            let session = await Server.sessionCookie()?.value
-            guard !seeded else { return }
-            seeded = true
-            lastSession = session
-        }
-    }
-
-    nonisolated func cookiesDidChange(in store: WKHTTPCookieStore) {
-        Task { @MainActor in
-            let session = await Server.sessionCookie()?.value
-            seeded = true
-            guard session != lastSession else { return }
-            lastSession = session
-            onSessionChange(session)
-        }
-    }
-}
-
-/// A page of the web app to load; a new id loads it again even if the path is the same, unless
-/// `reloadIfCurrent` is false and the web view is already there.
-struct WebRoute: Identifiable, Hashable {
-    let id = UUID()
-    let path: String
-    var reloadIfCurrent = true
-
-    /// Whether the web view, showing `current`, must load this route.
-    func needsLoad(from current: URL?) -> Bool {
-        guard !reloadIfCurrent, let current, let target = URL(string: path, relativeTo: Server.baseURL) else { return true }
-        return current.host != target.host || current.path != target.path || (current.query ?? "") != (target.query ?? "")
-    }
-}
-
 /// A tapped notification opens the page it names (a cards reminder: /cards).
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     @MainActor var onOpen: (String) -> Void = { _ in }
@@ -593,30 +524,16 @@ struct RouteTarget: Hashable, Sendable {
     let nonce = UUID()
 }
 
-/// The web app (library, chat, settings) with the native notebook editor over it.
+/// The native shell, with the notebook editor over it.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Appearance.key) private var theme = Appearance.system
-    @AppStorage(NativeShell.key) private var nativeShell = true
 
     var body: some View {
         @Bindable var model = model
-        Group {
-            if nativeShell {
-                // Native screens (plan 5.2): no web view is mounted at launch.
-                Group { if model.isPhone { PhoneShell() } else { PadShell() } }
-                    .id(ObjectIdentifier(model.database))
-                    .sheet(item: $model.webRoute) { route in
-                        NavigationStack {
-                            WebFallbackView(path: route.path)
-                                .navigationBarTitleDisplayMode(.inline)
-                                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.webRoute = nil } } }
-                        }
-                    }
-            } else {
-                webRoot
-            }
-        }
+        // Native screens (plan 5.2); no web view anywhere (plan 12.2).
+        Group { if model.isPhone { PhoneShell() } else { PadShell() } }
+            .id(ObjectIdentifier(model.database))
             .safeAreaInset(edge: .top) {
                 if let message = model.storageError { StorageErrorBanner(message: message) { model.retryOpenDatabase() } }
             }
@@ -631,7 +548,7 @@ struct RootView: View {
                     // A fresh screen (state, editor, callbacks) for each notebook.
                     .id(route.id)
             }
-            .preferredColorScheme(nativeShell ? theme.scheme : nil)
+            .preferredColorScheme(theme.scheme)
             // The widget's padsync://notebook/<id> links.
             .onOpenURL { url in
                 // Files opened in padSync (document types, plan 6.3) import; links route (plan 5.3).
@@ -646,18 +563,6 @@ struct RootView: View {
             }
     }
 
-    /// The previous web screens, kept behind the Settings switch (plan 13.5).
-    @ViewBuilder private var webRoot: some View {
-        @Bindable var model = model
-        WebScreen(database: model.database, covered: model.openNotebook != nil, route: model.webRoute,
-                  onCardsNewPerDay: { [model] n in model.cardsNewPerDay(n) },
-                  onStoreWrite: { [sync = model.sync] in sync.requestSync(reason: "web store write") }) { id in
-            model.openNotebook = NotebookRoute(id: id)
-        }
-            // A store reopened by Retry gets a web view (and store bridge) of its own.
-            .id(ObjectIdentifier(model.database))
-            .ignoresSafeArea()
-    }
 }
 
 /// Shown while the store on disk can't be opened: why, and a way to try again. Not dismissible:

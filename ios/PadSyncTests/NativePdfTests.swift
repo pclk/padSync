@@ -2,10 +2,24 @@ import Foundation
 import Testing
 @testable import padSync
 
-/// PS-056: a PDF imported in the web view reaches the native reader in chunks; a Local only PDF
-/// from another device is reported, not downloaded.
+/// PS-056: a PDF handed over in chunks (the legacy migration's PDFs from the old web screens) is
+/// checked and moved into place; a Local only PDF from another device is reported, not downloaded.
 struct NativePdfTests {
-    private func send(_ body: [String: Any]) throws { _ = try StoreBridge.pdf(body) }
+    private struct Refused: Error {}
+    /// The chunked hand-over (PDFFiles), as the old store bridge exposed it.
+    private func send(_ body: [String: Any]) throws {
+        guard let op = body["op"] as? String, let id = body["id"] as? String, PDFFiles.validId(id) else { throw Refused() }
+        switch op {
+        case "savePdfChunk":
+            guard let b = body["base64"] as? String, let data = Data(base64Encoded: b), let offset = body["offset"] as? Int else { throw Refused() }
+            try PDFFiles.stagePdfChunk(id: id, offset: offset, data: data, reset: body["reset"] as? Bool ?? false)
+        case "commitPdf":
+            guard let size = body["size"] as? Int else { throw Refused() }
+            try PDFFiles.commitPdf(id: id, size: size)
+        default:
+            PDFFiles.discardPdf(id: id)
+        }
+    }
 
     @Test func chunksAreWrittenCheckedAndMovedIntoPlace() throws {
         let id = "local-\(UUID().uuidString.prefix(8))"

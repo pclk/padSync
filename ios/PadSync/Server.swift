@@ -1,5 +1,4 @@
 import Foundation
-import WebKit
 
 /// The padSync deployment the app talks to (PADSYNC_HOST in Config/Base.xcconfig).
 enum Server {
@@ -64,15 +63,13 @@ enum Server {
     /// Same name as SESSION_COOKIE in worker/src/api/router.ts.
     static let sessionCookieName = "padsync_session"
 
-    /// The session the user signed in with in the web view. Native requests send it as a Cookie
-    /// header until the app has signed in natively (`Account.nativeOnly`).
+    /// The harness's session against a local Worker (Debug only, `PADSYNC_TEST_SESSION`), sent as
+    /// the browser's cookie. The app itself signs in natively (`Account`); the web view's cookie went
+    /// with the web screens (plan 12.2).
     @MainActor
     static func sessionCookie() async -> HTTPCookie? {
-        if testBase != nil, let value = testSession {
-            return HTTPCookie(properties: [.name: sessionCookieName, .value: value, .domain: host, .path: "/"])
-        }
-        let cookies = await WKWebsiteDataStore.default().httpCookieStore.allCookies()
-        return cookies.first { $0.name == sessionCookieName && host.hasSuffix($0.domain.trimmingPrefix(".")) }
+        guard testBase != nil, let value = testSession else { return nil }
+        return HTTPCookie(properties: [.name: sessionCookieName, .value: value, .domain: host, .path: "/"])
     }
 
     /// A request to the server, signed in: the app's native session when it has one
@@ -114,11 +111,4 @@ struct ServerStatus: Decodable {
     let db: Bool
 }
 
-extension Server {
-    /// Forgets the web view's session cookie (signing out signs both halves out).
-    @MainActor
-    static func clearSessionCookie() async {
-        let store = WKWebsiteDataStore.default().httpCookieStore
-        for c in await store.allCookies() where c.name == sessionCookieName { await store.deleteCookie(c) }
-    }
-}
+

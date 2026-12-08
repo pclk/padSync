@@ -6,7 +6,6 @@ import PencilKit
 import SwiftUI
 import UIKit
 import UserNotifications
-import WebKit
 
 /// Debug builds only: a JSON control surface for the three-store harness
 /// (scripts/two-device/native-harness.mjs, FT-001–FT-004). It starts only when the app is launched
@@ -193,12 +192,11 @@ final class TestControlServer {
         return [
             "inboxFiles": Inbox.entries().map { ["id": $0.id, "name": $0.name, "size": $0.size] },
             "recentNotebooks": RecentNotebook.load().map { ["id": $0.id, "title": $0.title] },
-            "activeRoute": model.openNotebook.map { "notebook:\($0.id)" } ?? model.webRoute.map { "web:\($0.path)" } ?? "web",
+            "activeRoute": model.openNotebook.map { "notebook:\($0.id)" } ?? "shell",
             "notificationAuthStatus": auth,
             "pendingReminders": pending.map(\.identifier).filter { $0.hasPrefix("padsync.cards.") }.sorted(),
             "badgeCount": UIApplication.shared.applicationIconBadgeNumber,
             "notebooks": notebooks.map { ["id": $0.id, "title": $0.data["title"]?.string ?? ""] },
-            "webCookies": await WKWebsiteDataStore.default().httpCookieStore.allCookies().map { "\($0.name)@\($0.domain)\($0.path)" },
         ]
     }
 
@@ -237,7 +235,8 @@ final class TestControlServer {
             let ids = saved.dropFirst().map(\.id)
             return ["id": id, "sectionId": ids[0], "sectionIds": ids]
         case "openWeb":
-            model.openWeb(body["path"] as? String ?? "/")
+            // The web screens left the app (plan 12.2): the path goes through the one route instead.
+            model.route(body["path"] as? String ?? "/")
             return [:]
         case "openURL":
             // As a tap on the widget or a notification link would (padsync://notebook/<id>).

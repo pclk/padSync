@@ -122,7 +122,8 @@ Much of padSync only exists because of this principle:
 
 - a **native iPad editor** alongside the web one, purely for Pencil feel and speed;
 - a **Swift port of the sync engine**, kept in step with the web's;
-- a **bundled web renderer** inside the iOS app so printed pages line up exactly with the web's;
+- **canonical layout artifacts**, printed pages laid out once by the Mac app and drawn as vectors on
+  the iPad, so ink stays exactly where it was written on every device;
 - **every quote checked by code** and **maths transcribed twice** in the pipeline, rather than trusting
   the AI;
 - a **Pencil recording and replay harness**, a **two-device harness** and a **three-store harness**

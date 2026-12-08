@@ -52,7 +52,7 @@ async function verify() {
   const h = await harness();
   try {
     const state = () => fetch(`http://127.0.0.1:${h.ipad.port}/apple-state`).then((r) => r.json());
-    // The web half signed in and showing Settings.
+    // Settings open (the native shell; "openWeb" routes the path natively since plan 12.2).
     await h.ipad.action("openWeb", { path: "/settings" });
     await wait(4000);
     const before = (await h.ipad.state()).rows.filter((r) => r.kind === "notebook" && !r.deleted).length;
@@ -69,8 +69,9 @@ async function verify() {
       check(new Set(seeded.names).size === 3, `three shares with two same names stored apart (from ${park})`, seeded.names.join(", "));
       broken++;
       await h.ipad.action("checkInbox");
-      const routed = await until(async () => (await state()).activeRoute === "web:/", 10_000);
-      check(!!routed, `the app shows the Library when files wait (from ${park})`);
+      // Two files make two notebooks, so none opens: the shell stays where it was (plan 6.3).
+      const routed = await until(async () => (await state()).activeRoute === "shell", 10_000);
+      check(!!routed, `the app imports natively and stays in the shell when files wait (from ${park})`);
       const imported = await until(async () => {
         const s = await state();
         // Every broken PDF so far stays, to retry; the valid ones are gone into notebooks.

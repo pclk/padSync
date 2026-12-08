@@ -358,7 +358,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// Before the first render, room for the title.
     static func baseHeight(_ section: Entity, index: Int) -> CGFloat {
         let content = PrintedContent.hasContent(section)
-            ? (PrintedContent.cachedContentHeight(section, index: index) ?? BlockRenderer.shared.cachedContentHeight(section, index: index)).map { $0 + 80 } ?? 136
+            ? PrintedContent.cachedContentHeight(section, index: index).map { $0 + 80 } ?? 136
             : 136
         return CGFloat(max(section.data["minHeight"]?.double ?? 0, content))
     }
@@ -385,7 +385,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         // Kept on this device: drawn at once, before any await, so a page never flashes.
         if let here = LayoutArtifacts.cached(rev), show(here) { return }
         // The native layout (no WebKit): this device's own, drawn now, until a canonical one exists.
-        if PrintedContent.native, artifact?.revision != rev, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
+        if artifact?.revision != rev, let own = PrintedContent.nativeOwn(section, index: index, rev: rev) {
             show(own, own: true)
         }
         blocksTask = Task { [weak self] in
@@ -393,19 +393,6 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                 guard let self, !Task.isCancelled else { return }
                 // A page already written on in this device's own layout keeps it; adopting offers it.
                 if !self.showingOwn || !self.hasInk, self.show(fetched) { return }
-            }
-            guard !PrintedContent.native else { return }
-            do {
-                let rendered = try await BlockRenderer.shared.render(section, index: index)
-                guard let self, !Task.isCancelled else { return }
-                self.blocksView.image = rendered.image
-                self.contentHeight = rendered.contentHeight
-                self.titleLabel.isHidden = true
-                self.blocksSettled = true
-                self.relayout()
-            } catch {
-                self?.blocksSettled = true
-                print("padSync: block render failed for \(section.id): \(error)")
             }
         }
     }

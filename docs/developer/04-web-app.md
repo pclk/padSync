@@ -212,8 +212,9 @@ paper of a page stays light in both themes.
 
 ## Talking to the native iOS app
 
-Inside the iOS app, the web screens can tell they are in the app and cooperate with it
-(`src/lib/native.ts`). The app injects `window.padsyncNative` and listens on a message handler named
+The current iOS app has no web screens. Builds from before the native screens (the hybrid app)
+showed these pages in a web view, and the pages still cooperate with such a build until every
+supported one has retired (docs/native-app-plan.md, step 12.3) (`src/lib/native.ts`). The app injects `window.padsyncNative` and listens on a message handler named
 `padsync`:
 
 - **Opening a notebook** posts `{ type: "openNotebook", id }` to the app instead of navigating, and

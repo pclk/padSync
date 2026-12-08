@@ -30,7 +30,7 @@ hand-off, synced settings) must be checked with two signed-in devices against a 
 | **Pencil regression** | `npm run test:pencil` | Replays recorded and synthetic Pencil input through the real ink engine and compares the result with stored [[baseline]]s. |
 | **iOS unit tests** | `xcodebuild test -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M4)' CODE_SIGNING_ALLOWED=NO` | The store, the stroke codec, ink merging, the sync engine, PencilKit widths, accessibility labels. Use any installed iPad simulator. |
 | **Mac app unit tests** | `xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS'` | Links and Handoff, the bridge's status and location, notices from the page, download names (`mac/PadSyncMacTests`). |
-| **Renderer freshness** | `npm run check:ios-renderer` | The committed iOS renderer bundle matches the web source. |
+| **Renderer freshness** | `npm run check:ios-renderer` | The committed page-renderer bundle (the Mac app makes artifacts with it) matches the web source. |
 | **Content fidelity** | in `npm test` | A corpus (`tests/fixtures/corpus`) with a scoring rubric: import and export quality across formats. |
 | **Two-device** | `npm run check:devices` | Real sync between two signed-in browsers (below). |
 | **Native harness** | `npm run check:native-harness`, `check:native-recovery`, `check:native-web` | The real iOS app in a simulator beside a Mac browser (below). |

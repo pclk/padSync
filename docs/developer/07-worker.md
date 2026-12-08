@@ -123,7 +123,13 @@ Sign-in uses GitHub [[oauth]]:
 3. It sets `padsync_session`, valid for a year, signed with `SESSION_SECRET` using [[hmac]]. The
    cookie is `HttpOnly` (scripts can't read it), `SameSite=Lax` and `Secure`.
 
-The iOS app signs in inside its web view and copies the cookie to its own network connections.
+**The native app** can't read the browser's cookie, so it signs in its own way
+(`worker/src/api/native-auth.ts`): `ASWebAuthenticationSession` opens `/api/auth/native/start` with a
+[[pkce]] challenge; the usual GitHub callback hands the app a one-time code at `padsync://auth`
+(never a GitHub code or a session); and `POST /api/auth/native/exchange` swaps the code and its
+verifier for a **native session**: a random token, only its hash stored, 30 days, revocable. The
+app keeps it in the Keychain (this device only) and sends it as `Authorization: Session-Token …`.
+The Mac's Settings list these sessions and can sign one out, which closes its sockets at once.
 
 **[[csrf]] protection**: any request that changes something (anything but GET) with a session
 cookie is refused if its `Origin` header names another site. A token sent to a session endpoint is

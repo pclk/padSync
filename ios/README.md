@@ -1,9 +1,10 @@
 # padSync for iPad (native)
 
-A native shell around padSync for the 13" iPad Pro with Apple Pencil Pro. The notebook editor is
-native (PencilKit canvases, one per section, with the app's own SQLite store and sync); library,
-AI import, chat and settings are the deployed web app in a WKWebView. How it works inside (the
-layout of the code, a stroke end to end, PencilKit details, the bundled renderer, the iPhone mode):
+padSync for the 13" iPad Pro with Apple Pencil Pro, and the iPhone. Native Swift throughout: the
+notebook editor (PencilKit canvases, one per section), library, books, Today, cards, capture and
+settings, over the app's own SQLite store and sync; printed pages are drawn from the Mac app's
+canonical layout artifacts. No web screen ships. How it works inside (the layout of the code, a
+stroke end to end, PencilKit details, printed pages, the iPhone mode):
 [The iOS app](../docs/developer/06-ios.md) in the developer guide, also at `/doc` in the app.
 
 ## One-time setup (free Apple ID)
@@ -41,6 +42,6 @@ xcrun devicectl device install app --device '<iPad name>' build/Build/Products/D
 
 ## Debugging
 
-Debug the web half from the Mac: Safari → Develop → (iPad) → padSync. The native tests run with
+The native tests run with
 `xcodebuild test` on an iPad simulator; the cross-device harnesses that drive the app are described
 in [Testing and operations](../docs/developer/12-testing-and-operations.md).

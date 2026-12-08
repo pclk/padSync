@@ -5,8 +5,8 @@ import UIKit
 ///
 /// 1. the revision's **canonical artifact** if there is one, here or on the Worker: the vector PDF
 ///    of the layout every device with ink on this revision draws;
-/// 2. otherwise this device's own layout (`BlockRenderer` until Phase 12 removes WebKit, then the
-///    native layout), and, once the page has ink, that layout becomes the revision's artifact:
+/// 2. otherwise this device's own layout (NativePageLayout), and, once the page has ink, that
+///    layout becomes the revision's artifact:
 ///    made here and offered to the Worker (kept and offered later when offline). If another
 ///    producer's arrived first, the page draws theirs.
 @MainActor
@@ -50,20 +50,13 @@ enum PrintedContent {
         return await LayoutArtifacts.load(rev, transport: HTTPTransport())
     }
 
-    /// How this device lays a page out when it has no artifact: WebKit's renderer while the app
-    /// ships it (the transition), the native layout after (and with `-nativeLayout`).
-    static var native: Bool = BlockRenderer.removed || ProcessInfo.processInfo.arguments.contains("-nativeLayout")
 
     /// This device's own layout of the page, as an artifact (PDF and geometry), kept as its own.
     static func ownLayout(_ section: Entity, index: Int, rev: String) async -> (pdf: Data, geometry: ArtifactGeometry)? {
         if let kept = LayoutArtifacts.own(rev), let pdf = try? Data(contentsOf: kept.pdf) { return (pdf, kept.geometry) }
-        if native {
-            guard let made = NativePageLayout.make(section, index: index) else { return nil }
-            try? LayoutArtifacts.storeOwn(rev, pdf: made.pdf, geometry: made.geometry)
-            return (made.pdf, made.geometry)
-        }
-        guard let produced = try? await BlockRenderer.shared.produceArtifact(section, index: index) else { return nil }
-        return (produced.pdf, produced.geometry)
+        guard let made = NativePageLayout.make(section, index: index) else { return nil }
+        try? LayoutArtifacts.storeOwn(rev, pdf: made.pdf, geometry: made.geometry)
+        return (made.pdf, made.geometry)
     }
 
     /// The native layout to draw now, when the page has no artifact (made once per revision).

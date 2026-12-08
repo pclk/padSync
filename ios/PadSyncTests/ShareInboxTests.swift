@@ -52,34 +52,10 @@ struct ShareInboxTests {
         #expect(InboxNames.status(saved: 0, attempted: 2) == "Couldn't save those PDFs to padSync.")
     }
 
-    @Test func pendingSharesShowTheLibraryWhereverTheWebViewWas() throws {
-        // The previous web screens (Settings → Native screens off): the web library imports them.
-        UserDefaults.standard.set(false, forKey: NativeShell.key)
-        defer { UserDefaults.standard.removeObject(forKey: NativeShell.key) }
+    @Test func sharesAreImportedNatively() async throws {
         let model = AppModel(openDatabase: { try AppDatabase.inMemory() })
-        model.openWeb("/settings")
         #expect(!model.checkInbox(waiting: []))
-        #expect(model.webRoute?.path == "/settings")
-        model.open(notebook: "nb")
         #expect(model.checkInbox(waiting: [URL(fileURLWithPath: "/tmp/1-a.pdf")]))
-        #expect(model.openNotebook == nil)
-        let route = try #require(model.webRoute)
-        #expect(route.path == "/")
-        #expect(route.needsLoad(from: Server.url("/settings")))
-        #expect(route.needsLoad(from: Server.url("/cards")))
-        #expect(!route.needsLoad(from: Server.url("/")))
-        model.sync.stop()
-    }
-
-    @Test func nativeScreensImportSharesThemselves() async throws {
-        UserDefaults.standard.set(true, forKey: NativeShell.key)
-        defer { UserDefaults.standard.removeObject(forKey: NativeShell.key) }
-        let model = AppModel(openDatabase: { try AppDatabase.inMemory() })
-        model.openWeb("/settings")
-        let route = model.webRoute
-        #expect(model.checkInbox(waiting: [URL(fileURLWithPath: "/tmp/1-a.pdf")]))
-        // No web library is loaded for it: the native importer takes it.
-        #expect(model.webRoute == route)
         model.sync.stop()
     }
 }

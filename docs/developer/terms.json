@@ -288,6 +288,11 @@
     "term": "perfect-freehand",
     "tip": "A library that turns a line of points with pressure into a filled outline that looks like a pen stroke."
   },
+  "pkce": {
+    "term": "PKCE",
+    "tip": "Proof Key for Code Exchange: the app makes a secret, sends only its hash when sign-in starts, and must show the secret to redeem the code it gets back, so a code intercepted on the way is useless to anyone else.",
+    "label": "PKCE"
+  },
   "playwright": {
     "term": "Playwright",
     "tip": "A tool that drives real browsers from a script, used here to act as a Mac and an iPad in the two-device checks."

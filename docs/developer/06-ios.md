@@ -6,13 +6,11 @@ SwiftUI and UIKit screens over the app's own [[sqlite]] database (through [[grdb
 Apple's [[pencilkit]]. The same build installs on an iPhone, where it becomes a flashcard reviewer,
 a capture camera and a reader.
 
-Two pieces of web technology are still inside, each with a plan to go (docs/native-app-plan.md):
-
-- **Printed page content** is still drawn by the bundled web renderer in an offscreen [[wkwebview]]
-  (see [Printed content](#md-printed-content-the-bundled-renderer)). Replacing it is the plan's
-  Phase 4, which waits on a measured choice between native layout and Mac-made page artifacts.
-- **The previous web screens** stay behind Settings → Advanced → Native screens, as a fallback until
-  the release is signed off on real devices; then they are removed (Phase 12).
+No web engine runs in the app while you use it (docs/native-app-plan.md, Goal 1). Printed page
+content is drawn from **canonical layout artifacts**, vector PDFs the Mac app lays out (see
+[Printed content](#md-printed-content-canonical-artifacts)). The one piece of WebKit left is the
+recovery-only reader that moves what an earlier build's web screens kept on the device into the
+native store, once (see [The old web screens](#md-the-old-web-screens)).
 
 ## Why native
 
@@ -60,16 +58,15 @@ Mac has (course sources, the chat) says so instead of opening a web page.
 | `Packages/PadData/` | The store (`AppDatabase`, `Entity`, `HLC`, queries, page history), `SyncEngine` (a port of `src/lib/sync.ts`), `SyncSocket` (the room socket) and `PDFFiles` (where PDFs live, their checked download). No UIKit, WebKit or app code: the app passes in how to reach the server (`HTTPTransport`, the socket ticket), so `swift test` runs it on macOS, including the upgrade of a store written before the package existed (`Tests/PadDataTests/Fixtures/store-v6.sqlite`). |
 | `PadSync/Shell/` | The iPad sidebar and the iPhone tabs. |
 | `PadSync/Library/` | Library, Books, Recently deleted, new notebooks, PDF and EPUB import. |
-| `PadSync/Notebook/` | The editor: `NotebookViewController` (the scrolling column, folding "Questions only" runs), `SectionView` (one page), `SolutionOverlay` (reveal, earlier correction, delayed checks), `MaterialSheet`, `PaperSheet`, `ExamBar`, `Contents`, `PageHistorySheet`, `TextBoxes` (incl. voice-note playback), `BlockRenderer`, `PDFStore`, and the rest. |
+| `PadSync/Notebook/` | The editor: `NotebookViewController` (the scrolling column, folding "Questions only" runs), `SectionView` (one page), `SolutionOverlay` (reveal, earlier correction, delayed checks), `MaterialSheet`, `PaperSheet`, `ExamBar`, `Contents`, `PageHistorySheet`, `TextBoxes` (incl. voice-note playback), `PDFStore`, and the rest. |
 | `PadSync/Cards/` | `CardsModel` (queue, answers, approvals, edits), the iPhone's review and approval (`PhoneCards`), the iPad's browse and edit (`CardsBrowser`), `CardReminders`, `JobCollector`. |
 | `PadSync/Capture/` | The iPhone's camera and voice capture to a notebook page. |
 | `PadSync/Chat/` | Prompts' outbox and client, the reply viewer, citations, mistake cards. |
-| `PadSync/Render/RichText.swift` | The flow renderer: Markdown with maths for card faces, replies and solutions. |
+| `PadSync/Render/` | Printed pages: `PrintedContent` (which layout a page draws), `ArtifactView` (an artifact as tiles), `NativePageLayout` (this device's own layout of a page with no artifact yet), `PageActionsView` (its tap regions); and `RichText`, the flow renderer: Markdown with maths for card faces, replies and solutions. |
 | `PadSync/Settings/` | Account, sync, appearance, writing, gestures, lasso, prompts, cards, reminders. |
 | `PadSync/Store/` | The one-time migration from the old web screens (it reads WebKit storage, so it stays in the app). |
 | `PadSync/Sync/` | `HTTPTransport`: PadData's requests with the app's session, and the engine and socket built on it. |
-| `PadSync/Renderer/` | The bundled web renderer for printed content, built from `ios/renderer/`. |
-| `PadSync/Web/` | The previous web screens, kept as the fallback until Phase 12. |
+| `PadSync/Renderer/` | Not built into the iOS app: the web page renderer (from `ios/renderer/`) the **Mac app** bundles to make artifacts (`mac/project.yml`). |
 
 ## Shared logic: ports and golden fixtures
 
@@ -137,20 +134,31 @@ existing drawing, which keeps its id, so undo keeps working. A remote *delete* o
 to rebuild the drawing (there is no public way to remove one stroke in place), which clears that
 page's undo. A private PencilKit method can keep the id but crashed a test, so it isn't used.
 
-## Printed content: the bundled renderer
+## Printed content: canonical artifacts
 
-Pages carry Markdown, [[katex]] maths, code, study blocks and HTML study pages. Until Phase 4 of the
-plan lands, the app draws them with the web's own components:
+Pages carry Markdown, [[katex]] maths, code, study blocks and HTML study pages, and ink written
+beside them must stay where it was written on every device. So a page's printed content has one
+layout per **layout revision** (its content, the renderer's version and the page width, hashed in
+`LayoutRevision`, PadModel), and every device with ink on it draws that same layout:
 
-- `ios/renderer/` builds a small web bundle from the web app's rendering components.
-  `npm run build:ios-renderer` writes it to `PadSync/Renderer/`, and the output is committed.
-- `BlockRenderer.swift` loads it in an offscreen WKWebView, renders a page's content at the web's
-  exact layout and height, and takes a snapshot image that sits behind the PencilKit canvas. Images
-  are cached in memory and on disk by page id and stamp.
-- Because heights match the web exactly, ink lines up with the printed content on both devices.
-- The snapshot is a still image: links and fold-outs in an HTML page can't be tapped in the app, and
-  the snapshot blurs above 100% zoom.
-- CI fails if the committed bundle is out of date (`npm run check:ios-renderer`).
+- **The Mac app makes the artifacts.** It renders each page with the web's own components at the
+  page's real width (`mac/PadSyncMac/Web/ArtifactMaker.swift`, using the bundle built from
+  `ios/renderer/` by `npm run build:ios-renderer`) and keeps the result on the Worker
+  (`/api/artifacts/<rev>`): a vector PDF, plus its geometry (block tops, tap regions for reveals,
+  citations and "Work on it on its sheet", and the text runs for search and the AI).
+- **The iPad draws them** (`Render/ArtifactView.swift`): the PDF as `CATiledLayer` tiles, sharp at
+  every zoom, with memory bounded by the tiles in view, over a small render of the whole page so
+  scrolling never shows a blank one. `PageActionsView` turns the geometry's tap regions into
+  controls; the Pencil still writes through them.
+- **A page with no artifact yet** (made on the iPad, or before the Mac has seen it) is laid out
+  natively (`Render/NativePageLayout.swift`, with the flow renderer and SwiftMath). The moment ink
+  goes on it, that layout becomes the revision's artifact and is offered to the Worker; if another
+  device's arrived first, the page draws that one.
+- Artifacts are kept in Application Support (not Caches), so annotated pages draw offline; a course
+  downloaded for offline brings its pages' artifacts with it.
+- Measured on the iPad Pro (docs/native-app-plan-baselines.md): drawing artifacts costs nothing
+  measurable over the editor itself while scrolling and zooming, where the snapshot bitmaps the app
+  used before cost eight times the hitch time and three times the memory.
 
 Reveals never move a page, on the Mac or the iPad: answers, reasons, definitions and HTML fold-outs
 open in a card over the page, so ink written beside them stays attached (plan step 4.0).
@@ -225,13 +233,15 @@ Before the native screens, the library, cards and settings were the web app in a
 some things only on the device (its own [[dexie]] copy, queued questions, card jobs). On the first
 launch of a native build, `LegacyMigration` reads that copy once with a hidden, script-free web view
 and moves anything not yet synced into the native store, with a receipt so it never runs twice.
-`StoreBridge.swift` remains for the fallback screens.
+The web screens themselves are gone (plan 12.2); this reader is the only WebKit in the app, and it
+stays until every install has a migration receipt.
 
 ## The share extension and the widget
 
 - **Share sheet** (`PadSyncShare/`): share a PDF from any app to padSync. The extension writes it to
-  an inbox in the [[app-group]] folder with a collision-free name; the web library imports it the
-  next time it runs (see [The web app](#md-the-web-app)).
+  an inbox in the [[app-group]] folder with a collision-free name; the app imports it natively the
+  next time it comes to the front, and each file leaves the inbox only once its notebook is saved.
+  PDFs and EPUBs also arrive without the extension, through "Open in padSync" from Files.
 - **Widget** (`PadSyncWidget/`): the notebooks edited last, from a list the app keeps in the app
   group. Tapping one opens it in the editor.
 

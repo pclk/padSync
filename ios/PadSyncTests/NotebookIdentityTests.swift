@@ -22,17 +22,6 @@ struct NotebookIdentityTests {
         beta.controller.stop()
     }
 
-    @Test func libraryLoadsTheRootOnlyWhenTheWebViewIsElsewhere() {
-        let library = WebRoute(path: "/", reloadIfCurrent: false)
-        #expect(library.needsLoad(from: Server.url("/cards?notebook=abc")))
-        #expect(library.needsLoad(from: Server.url("/settings")))
-        #expect(library.needsLoad(from: Server.url("/?q=old")))
-        #expect(!library.needsLoad(from: Server.url("/")))
-        #expect(library.needsLoad(from: nil))
-        // An explicit route (Cards from a notebook, a reminder) always loads, even on the same page.
-        #expect(WebRoute(path: "/cards").needsLoad(from: Server.url("/cards")))
-    }
-
     @Test func summaryTellsMissingFromDeleted() throws {
         let db = try AppDatabase.inMemory()
         _ = try db.applySync(sent: .init(since: 0, entities: [], events: []), changes: [
