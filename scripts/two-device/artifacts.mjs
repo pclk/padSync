@@ -49,6 +49,18 @@ try {
   const later = await api(`/api/artifacts/${rev}`, { method: "PUT", body: JSON.stringify({ geometry: { ...geometry, producer: "webkit-mac:test" }, pdf: Buffer.from(bytes).toString("base64") }) });
   check(later.status === 409, "a later producer is refused: the first layout stays", later.status);
 
+  // The Mac's browser (another engine) draws the iPad's layout under the iPad's ink, not its own.
+  await h.ipad.action("syncNow");
+  await h.mac.page.goto(`${h.macBase}/notebook?id=${notebook}`, { waitUntil: "load" });
+  const drawn = await until(() => h.mac.page.evaluate((sid) => document.querySelector(`[data-section-id="${sid}"] [data-artifact]`)?.getAttribute("data-artifact-producer") ?? null, sectionId), 30_000);
+  check(drawn?.value?.startsWith("webkit-ios:"), "the Mac draws the iPad's artifact under its ink", drawn?.value ?? "live layout");
+  const hidden = await h.mac.page.evaluate((sid) => getComputedStyle(document.querySelector(`[data-section-id="${sid}"] .section-content`)).visibility, sectionId);
+  check(hidden === "hidden", "and keeps its own layout out of sight");
+  await h.mac.page.locator(`[data-section-id="${sectionId}"] [data-artifact-action="reveal"]`).first().click();
+  const card = await until(() => h.mac.page.evaluate((sid) => document.querySelector(`[data-section-id="${sid}"] [data-artifact] [data-reveal-card]`)?.textContent ?? null, sectionId), 5_000);
+  check(card?.value?.includes("it gets simpler"), "its reveal opens on the Mac too", card?.value ?? "no card");
+  await h.mac.page.screenshot({ path: process.env.SHOTS ? path.join(process.env.SHOTS, "artifacts-mac.png") : path.join(h.work, "mac.png") });
+
   await h.ipad.action("closeNotebook");
   await h.ipad.action("openNotebook", { id: notebook });
   const reopened = (await until(async () => { const p = await h.ipad.action("printed", { sectionId }); return p.mounted ? p : null; }, 15_000))?.value;

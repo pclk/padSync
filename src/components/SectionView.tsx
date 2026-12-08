@@ -16,6 +16,7 @@ import { PAGE_WIDTH, type ImageEntity, type SectionData, type SectionEntity, typ
 
 import type { LassoAction } from "@/lib/lasso-settings";
 import { PdfBackground } from "./PdfBackground";
+import { ArtifactPage, useForeignArtifact } from "./ArtifactPage";
 import { Blocks, HtmlBackdrop, HtmlColumn, MarginColumn, SectionHeader } from "./SectionContent";
 import { CropFrame } from "./CropFrame";
 import { LayerContext } from "./LayerContext";
@@ -137,10 +138,13 @@ export const SectionView = memo(function SectionView(p: Props) {
   }, []);
 
   const inkBottom = useMemo(() => unionBox([...strokes, ...under].map(strokeBox))?.maxY ?? 0, [strokes, under]);
+  // Ink on a page laid out elsewhere (an iPad): drawn from that layout's artifact, so it stays put.
+  const foreign = useForeignArtifact(section.data, p.index, strokes.length + under.length + textboxes.length + images.length > 0);
+  const printedH = foreign ? foreign.geometry.contentHeight : contentH;
   const textBottom = textboxes.reduce((m, t) => Math.max(m, t.data.y + 120), 0);
   const imageBottom = images.reduce((m, t) => Math.max(m, t.data.y + t.data.h), 0);
   // Sections grow as you write near the bottom, so there is always room below your ink.
-  const height = Math.ceil(Math.max(section.data.minHeight, contentH + 80, inkBottom + 360, textBottom + 200, imageBottom + 200));
+  const height = Math.ceil(Math.max(section.data.minHeight, printedH + 80, inkBottom + 360, textBottom + 200, imageBottom + 200));
 
   const handle = useMemo<SectionHandle>(
     () => ({
@@ -189,16 +193,17 @@ export const SectionView = memo(function SectionView(p: Props) {
         // A padSync HTML page: the page on the left, the pad (the rest of the section) on the right.
         <>
           <HtmlBackdrop html={section.data.html} />
-          <div ref={contentRef} className="section-content absolute left-0 top-0">
+          <div ref={contentRef} className="section-content absolute left-0 top-0" style={{ visibility: foreign ? "hidden" : undefined }}>
             <HtmlColumn html={section.data.html} questions={questions} />
           </div>
         </>
       ) : (
-        <div ref={contentRef} className={`section-content absolute top-0 px-14 pt-8 pb-6${section.data.chapter ? " book-prose" : ""}`} style={{ left: margin?.side === "left" ? marginPx : 0, right: margin && margin.side !== "left" ? marginPx : 0 }}>
+        <div ref={contentRef} className={`section-content absolute top-0 px-14 pt-8 pb-6${section.data.chapter ? " book-prose" : ""}`} style={{ left: margin?.side === "left" ? marginPx : 0, right: margin && margin.side !== "left" ? marginPx : 0, visibility: foreign ? "hidden" : undefined }}>
           {!section.data.pdf && <SectionHeader section={section} index={p.index} />}
           <Blocks blocks={section.data.blocks} />
         </div>
       )}
+      {foreign && <ArtifactPage art={foreign} blocks={section.data.blocks} zoom={p.zoom} />}
 
       {/* Pictures sit under the ink, so they can be written on. */}
       {images.map((im) => (
