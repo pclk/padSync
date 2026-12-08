@@ -7,8 +7,6 @@ import { createNotebook } from '@/lib/store';
 import { isHtmlFile, parseHtmlPage } from '@/lib/html-page';
 import { bookSections, epubSignature, MAX_EPUB_BYTES, parseEpub, READING_MARGIN } from '@/lib/epub';
 import { encodeCover, encodeImage } from '@/lib/page-images';
-import { openNotebookNative } from '@/lib/native';
-import { nativeStore } from '@/lib/native-store';
 import { showNotice } from '@/lib/course-jobs';
 import { bookReport, htmlReport, pdfReport, type ConversionReport } from '@/lib/fidelity';
 import { FidelityPreviewDialog } from './FidelityPreviewDialog';
@@ -111,7 +109,6 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
   try {
     if (file.size > MAX_PDF_BYTES || !pdfSignature(new Uint8Array(await file.slice(0,5).arrayBuffer()))) throw new Error('Choose a PDF up to 100 MiB.');
     if (!local && !navigator.onLine) throw new Error('Offline. Choose Local only or reconnect.');
-    if (local && (nativeStore()?.version ?? 5) < 5) throw new Error('This version of the app can’t keep a Local only PDF. Update padSync, or import it uploaded.');
     say('Reading PDF pages…');
     const bytes = await file.arrayBuffer();
     const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), b => b.toString(16).padStart(2,'0')).join('');
@@ -143,10 +140,6 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     }
     signal.throwIfAborted(); say('Saving notebook…');
     await cachePdf(documentId,file);
-    // In the iPad app the native reader draws the pages from its own copy: a Local only PDF has no
-    // other, and an uploaded one would otherwise download again straight away.
-    const store = nativeStore();
-    if (store && store.version >= 5) await store.savePdf(documentId, file, signal);
     await createNotebook(file.name.replace(/\.pdf$/i,''),pdfSections(documentId,file.name,pages,margin),local ? 'PDF stored on this device only.' : undefined,undefined,notebookId,asBook ? undefined : into || undefined,asBook ? { format: 'pdf', companion: true, reached: 0, shelf: true } : undefined);
     committed = true; return notebookId;
   } finally { if (remoteId && !committed) await api({ action: 'abort', id: remoteId }).catch(() => {}); }
@@ -199,7 +192,6 @@ function report(files: ImportItem[], made: string[], errors: { name: string; err
   // One PDF opens straight away; a batch stays in the library so all the new notebooks are in view.
   // Away from the library (it went on without you), a notice offers it instead of taking you there.
   if (files.length === 1 && made.length === 1) {
-    if (openNotebookNative(made[0])) { set({ status: '' }); return; }
     if (opener) { set({ status: 'Saving notebook…' }); opener(made[0]); return; }
     set({ status: '' });
     showNotice({ tone: 'done', message: `Imported “${files[0].name.replace(/\.(pdf|epub|x?html?)$/i,'')}”`, href: `/notebook?id=${made[0]}`, action: 'Open' });

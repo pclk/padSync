@@ -84,20 +84,19 @@ just brings the window back, still on that chat.
 
 Two changes keep the page working out of sight.
 
-**In the page**, `pageAwake()` (`src/lib/native.ts`) is `pageShown() || keepAwake()`, where
+**In the page**, `pageAwake()` (`src/lib/mac-app.ts`) is `pageShown() || keepAwake()`, where
 `keepAwake()` is true only in the Mac app. The sync socket (`sync-socket.ts`), the sync engine's
 polling (`sync.ts`), the course-job poll and the chat's polls and live updates (`useChat.ts`) go by
 `pageAwake()`; drawing work and follow animation still go by `pageShown()`. Telling the iPad that
 this chat is on screen (`publishChatFocus`) still needs the page to be really visible, so the iPad
-doesn't say "reply on your Mac" to a Mac nobody is looking at. In a browser and in the iPad app
-`keepAwake()` is false, so nothing changes there.
+doesn't say "reply on your Mac" to a Mac nobody is looking at. In a browser `keepAwake()` is false,
+so nothing changes there.
 
 **In the app**, the window is never really minimised, hidden or closed: those **park** it
 (`MainWindowController.park`). A parked window is fully transparent and click-through
 (`alphaValue = 0`, `ignoresMouseEvents`), out of Mission Control, the window cycle and the Window
 menu, and sent behind other windows; the page is told it's covered (`padsyncCovered` and the
-`padsync-native-cover` event, the same signal the iPad app sends when a native notebook covers its
-web screens). WebKit still counts the window as on screen, so the page isn't throttled. The Dock
+`padsync-native-cover` event, named for the hybrid iPad app that first sent it). WebKit still counts the window as on screen, so the page isn't throttled. The Dock
 icon, the menu-bar item, a notification, a link or Handoff brings it back at once.
 
 What does what:

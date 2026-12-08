@@ -1,24 +1,19 @@
 import { useEffect, useState } from "react";
 import type { Transaction } from "dexie";
-import { cardStates, cardsAppStore } from "@/lib/cards";
+import { cardStates } from "@/lib/cards";
 import { db } from "@/lib/db";
-import { useStoreQuery } from "@/lib/store-query";
 import type { CardStateEntity, Entity } from "@/lib/types";
 
 /**
  * The review states of a deck (all decks for ""), kept up to date by the rows that change instead
  * of reloading them all: a grade, an undo or a synced change patches one entry. Read once per deck.
  * The web store's table hooks see every write in this tab (grading, undo, and sync, which runs in
- * each tab), and the rows are read back once their transaction commits. Inside the iOS app the
- * cards live in its own store, which says when it changed: there the deck is read again.
+ * each tab), and the rows are read back once their transaction commits.
  */
 export function useCardStates(notebookId: string): Map<string, CardStateEntity> | undefined {
-  const [app] = useState(cardsAppStore);
-  const fromApp = useStoreQuery(() => (app ? cardStates(notebookId || undefined) : Promise.resolve(undefined)), [notebookId], () => app);
   const [states, setStates] = useState<{ notebookId: string; map: Map<string, CardStateEntity> }>();
 
   useEffect(() => {
-    if (app) return;
     let alive = true;
     let current: Map<string, CardStateEntity> | undefined;
     const changed = new Set<string>();
@@ -76,9 +71,8 @@ export function useCardStates(notebookId: string): Map<string, CardStateEntity> 
       db.entities.hook("updating").unsubscribe(updating);
       db.entities.hook("deleting").unsubscribe(deleting);
     };
-  }, [app, notebookId]);
+  }, [notebookId]);
 
-  if (app) return fromApp ?? undefined;
   // Another deck's states while the new one loads: none yet.
   return states?.notebookId === notebookId ? states.map : undefined;
 }

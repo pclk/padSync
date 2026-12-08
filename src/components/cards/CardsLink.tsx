@@ -1,7 +1,7 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { useSyncExternalStore } from "react";
 import { Link } from "react-router";
-import { buildQueue, cardsAppStore, cardStates, liveCards } from "@/lib/cards";
-import { useStoreQuery } from "@/lib/store-query";
+import { buildQueue, cardStates, liveCards } from "@/lib/cards";
 import { useCardsPerDay } from "@/lib/settings";
 import { Icon } from "../Icons";
 import { formatCardsBadge } from "./format";
@@ -28,10 +28,10 @@ export function CardsBadge() {
 
 function Waiting() {
   const [newPerDay] = useCardsPerDay();
-  const counts = useStoreQuery(async () => {
+  const counts = useLiveQuery(async () => {
     const [cards, states] = await Promise.all([liveCards(), cardStates()]);
     return cards.length ? buildQueue(cards, states, Date.now(), newPerDay).counts : null;
-  }, [newPerDay], cardsAppStore);
+  }, [newPerDay]);
   const badge = formatCardsBadge(counts);
   if (!badge) return null;
   return (

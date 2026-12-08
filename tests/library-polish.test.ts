@@ -100,13 +100,4 @@ describe("independent library rendering regressions", () => {
     expect(empty).toContain('id="pdf-import"');
     expect(empty).not.toContain(">Import</button>");
   });
-  it("hides the Open and follow banner inside the native iPad app", async () => {
-    vi.stubGlobal("window", { webkit: { messageHandlers: { padsync: { postMessage() {} } } } });
-    try {
-      const { inNativeApp } = await import("@/lib/native");
-      expect(inNativeApp()).toBe(true);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 });

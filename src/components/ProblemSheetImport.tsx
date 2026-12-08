@@ -1,6 +1,5 @@
 import { nanoid } from "nanoid";
 import { useMemo, useState } from "react";
-import { openNotebookNative } from "@/lib/native";
 import { readRevisedPdf, storeRevisedPdf, type RevisedPdf } from "@/lib/pdf-revise";
 import { pairQuestionSolutions, scratchpadSections, splitProblemSheet, splitSolutions, type ScratchpadDraft } from "@/lib/problem-sheet";
 import { createNotebook } from "@/lib/store";
@@ -52,7 +51,7 @@ export function ProblemSheetImport({ folderId, local, onClose, onOpen }: { folde
       const title = sheet.file.name.replace(/\.pdf$/i, "");
       await createNotebook(title, scratchpadSections(drafts, { attachmentId, name: sheet.file.name }), `Problem sheet · ${drafts.length} questions`, undefined, id, folderId);
       onClose();
-      if (!openNotebookNative(id)) onOpen(id);
+      onOpen(id);
     } catch (e) {
       setStatus((e as Error).message);
       setBusy(false);

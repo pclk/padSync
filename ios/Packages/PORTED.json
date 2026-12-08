@@ -7,7 +7,7 @@
         "ios/Packages/PadModel/Sources/PadModel/Cards.swift",
         "ios/Packages/PadModel/Sources/PadModel/FSRS.swift"
       ],
-      "sha256": "69901f2530c758679eb9bb98177c9de8072ea7cc9abd72dbc02dcb77468ef12b"
+      "sha256": "49e6fa0078e9b9a9c57730dc4140b1df88250d2b1a24d9cacfe34e49dedbec53"
     },
     {
       "ts": "src/lib/library.ts",

@@ -149,7 +149,7 @@ it('slows polling right down once nothing has happened for five minutes, ',async
  sync.requestSync();
  expect(sync.getSyncTiming().effectivePollMs).toBe(5000);
 });
-it('syncs as if hidden while a native notebook covers the page',async()=>{
+it('syncs as if hidden while the Mac app parks its window',async()=>{
  sync.startSync(); await vi.advanceTimersByTimeAsync(0);
  expect(sync.getSyncTiming().effectivePollMs).toBe(5000);
  (window as unknown as {padsyncCovered:boolean}).padsyncCovered=true; window.dispatchEvent(new Event('padsync-native-cover'));

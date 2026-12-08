@@ -41,7 +41,7 @@ The consequences show up throughout the code:
 | Route | Screen | What it's for |
 | --- | --- | --- |
 | `/` | `Library.tsx` | Folders, notebooks, the books shelf, courses, importing, search, *Continue*, *Recently deleted*. |
-| `/notebook?id=…` | `NotebookEditor.tsx` | Writing, the toolbar, and on the Mac the side panel. In the iOS app, the native editor opens instead. |
+| `/notebook?id=…` | `NotebookEditor.tsx` | Writing, the toolbar, and on the Mac the side panel. |
 | `/cards?notebook=…` | `cards/CardsView.tsx` | Reviewing, approving and browsing flashcards, with the cards chat beside them. |
 | `/sources?…` | `sources/SourcesView.tsx` | A course: its files, the pipeline that turns them into pages, the orphan tray. |
 | `/settings` | `SettingsView.tsx` | Device and account settings, AI models, device tokens, diagnostics. |
@@ -95,7 +95,7 @@ a library with tens of thousands of strokes would otherwise be slow to open.
 | **Markdown, notebook JSON** | Drop the file; parsed into blocks. AI output is normalised and validated section by section, so one bad section doesn't sink the rest. | `src/lib/schema.ts`, `src/lib/roundtrip.ts` |
 | **EPUB** | Drop the file; it goes to the books shelf. | `src/lib/epub.ts`, `src/lib/zip.ts` |
 | **Problem sheet** | Imported as questions to write on, each matched to its worked solution. | `ProblemSheetImport.tsx`, `src/lib/problem-sheet.ts` |
-| **Share sheet (iPad app)** | Share a PDF to padSync from any app. | `src/lib/inbox.ts`, `ios/PadSyncShare` |
+| **Share sheet (iPad app)** | Share a PDF to padSync from any app. | `ios/PadSyncShare`, imported by the native library |
 
 Before converting, a **fidelity preview** (`src/lib/fidelity.ts`, `FidelityPreviewDialog.tsx`) shows
 what will survive the conversion and what won't (for example, unsupported maths or pictures), so
@@ -210,31 +210,21 @@ others per account (stored in the room). The colour theme (`src/lib/theme.ts`) i
 script in the page head before anything paints, so a dark-mode user never sees a white flash; the
 paper of a page stays light in both themes.
 
-## Talking to the native iOS app
+## The iOS app
 
-The current iOS app has no web screens. Builds from before the native screens (the hybrid app)
-showed these pages in a web view, and the pages still cooperate with such a build until every
-supported one has retired (docs/native-app-plan.md, step 12.3) (`src/lib/native.ts`). The app injects `window.padsyncNative` and listens on a message handler named
-`padsync`:
-
-- **Opening a notebook** posts `{ type: "openNotebook", id }` to the app instead of navigating, and
-  the native editor opens over the web view.
-- **Moving between web screens** without a reload: the app calls the function
-  `exposeNativeNavigate` registers. A full reload would restart the whole web app, its database and
-  sync, and flash a blank screen.
-- **Being covered.** The app fires an event when a native notebook covers the web screens. The web
-  page still reports itself as visible, so the app tells it, and the page syncs as if hidden.
-- **Sharing the app's database.** `src/lib/native-store.ts` reads and writes the app's own SQLite
-  store through a second handler, `padsyncStore`: flashcards, notebooks made in the web library,
-  handwriting search and the share inbox. This avoids waiting for the server to carry native ink
-  into the web view's own copy of the data.
-- **Telling the app things**: the daily new-card limit, for its reminders and badge.
+The iOS app has no web screens and loads none of these pages: it has its own native screens and
+store, and meets the web app only through the Worker. The hooks the hybrid builds used (opening
+notebooks in the app, sharing its SQLite store, the share inbox, the new-card limit) left the web
+app once no hybrid build was installed anywhere (docs/native-app-plan.md, step 12.3). An old hybrid
+build that still loads the site gets the plain web app, in its web view; what it keeps there moves
+into the native store when the native build is installed over it (`LegacyMigration.swift`).
 
 ## Talking to the Mac app
 
 Inside the Mac app ([The Mac app](#md-the-mac-app)) the page sees `window.padsyncMac` and posts to a
-message handler of its own, `padsyncMac` (`src/lib/mac-app.ts`), never the iPad app's `padsync`, so
-nothing the iPad app does natively switches on. The page keeps its socket and keeps listening while
-the window is out of sight (`pageAwake()` in `src/lib/native.ts`), asks for notifications while
+message handler of its own, `padsyncMac` (`src/lib/mac-app.ts`). The page keeps its socket and keeps
+listening while the window is out of sight (`pageAwake()`), syncs as if hidden while the app parks
+the window (`padsyncCovered` and the `padsync-native-cover` event), moves between screens without a
+reload when the app opens a link (`exposeNavigate`), asks for notifications while
 nobody looks at it (`notifyMac`), and sets the Dock badge to the cards waiting for approval
 (`src/components/MacApp.tsx`). In a browser all of this does nothing.

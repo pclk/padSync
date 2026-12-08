@@ -30,8 +30,6 @@ vi.mock("@/lib/store", () => ({
 }));
 vi.mock("@/lib/page-images", () => ({ encodeImage: async () => ({ src: "data:image/png;base64,AA==" }), encodeCover: async () => null }));
 vi.mock("@/lib/pdf", () => ({ cachePdf: vi.fn(), pdfEngine: vi.fn(), sweepStoredPdfs: vi.fn() }));
-vi.mock("@/lib/native", async (original) => ({ ...(await original<typeof import("@/lib/native")>()), openNotebookNative: () => false }));
-vi.mock("@/lib/native-store", () => ({ nativeStore: () => null }));
 vi.mock("@/lib/course-jobs", async (original) => ({ ...(await original<typeof import("@/lib/course-jobs")>()), showNotice: vi.fn() }));
 vi.mock("@/lib/download", () => ({ downloadFile: (name: string) => void downloads.push(name) }));
 vi.mock("@/components/PrintNotebook", () => ({

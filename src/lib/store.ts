@@ -1,7 +1,6 @@
 import Dexie from "dexie";
 import { nanoid } from "nanoid";
 import { db, deviceId, writerId } from "./db";
-import { nativeStore } from "./native-store";
 import { blankPage, withPaper, type PaperChoice } from "./paper";
 import { hlcNow, hlcObserve, hlcWall } from "./hlc";
 import { HISTORY_KINDS, keepRevisions } from "./revisions";
@@ -79,34 +78,11 @@ export async function createNotebook(title: string, sections: Omit<SectionData, 
     newEntity<"section", SectionData>("section", nb.id, "", { ...s, order: i + 1, createdAt: now }),
   );
   // A failed event write must not leave a notebook behind when the UI offers retry.
-  let ev: PadEvent | undefined;
   await db.transaction("rw", db.entities, db.events, async () => {
     await putEntities([nb, ...secs]);
-    ev = await logEvent(nb.id, null, "notebook_create", { sections: secs.length });
+    await logEvent(nb.id, null, "notebook_create", { sections: secs.length });
   });
-  // In the iPad app the notebook opens in the native editor, which reads the app's own store, not
-  // this one: it goes there now, rather than whenever (offline, a guest: never) sync brings it.
-  const store = nativeStore();
-  if (store) {
-    await store.put([nb, ...secs]);
-    if (ev && store.version >= 3) await store.log([ev]).catch(() => {});
-  }
   return nb.id;
-}
-
-/**
- * A notebook made in this browser store but missing from the iPad app's (made offline before the
- * app took new notebooks at once, or a handoff that failed): its live rows go to the app's store.
- * False outside the app.
- */
-export async function handoffNotebookToNative(notebookId: string) {
-  const store = nativeStore();
-  if (!store) return false;
-  if (await store.get(notebookId)) return true;
-  const rows = (await db.entities.where("notebookId").equals(notebookId).toArray()).filter((e) => !e.deleted);
-  if (!rows.some((r) => r.id === notebookId)) return false;
-  await store.put(rows);
-  return true;
 }
 
 export function blankSection(): Omit<SectionData, "order" | "createdAt"> {

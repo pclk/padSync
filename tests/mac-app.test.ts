@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cardsNotice, cardsWaiting, finishedReplies, inMacApp, keepAwake, notifyMac, resetMacAppState, safePath, setMacBadge, windowFocused } from "@/lib/mac-app";
-import { inNativeApp, nativeCovered, pageAwake, pageShown } from "@/lib/native";
+import { cardsNotice, cardsWaiting, finishedReplies, inMacApp, keepAwake, notifyMac, pageAwake, pageCovered, pageShown, resetMacAppState, safePath, setMacBadge, windowFocused } from "@/lib/mac-app";
 
 // A page in a browser, in the Mac app (its own `padsyncMac` handler) or in the iPad app (`padsync`).
 let posted: unknown[] = [];
@@ -33,16 +32,14 @@ describe("telling the Mac app apart", () => {
     expect(posted).toEqual([]);
   });
 
-  it("is on in the Mac app, which is never taken for the iPad app", () => {
+  it("is on in the Mac app", () => {
     page({ mac: true });
     expect(inMacApp()).toBe(true);
-    expect(inNativeApp()).toBe(false);
   });
 
-  it("is off in the iPad app", () => {
+  it("is off in an old iPad app's web view (its own handler)", () => {
     page({ ios: true });
     expect(inMacApp()).toBe(false);
-    expect(inNativeApp()).toBe(true);
   });
 });
 
@@ -58,14 +55,9 @@ describe("keeping the page awake", () => {
     expect(pageAwake()).toBe(false);
   });
 
-  it("the iPad app's covered web screens sleep, as before", () => {
-    page({ ios: true, covered: true });
-    expect(nativeCovered()).toBe(true);
-    expect(pageAwake()).toBe(false);
-  });
-
   it("the Mac app's parked window stays awake but isn't shown", () => {
     page({ mac: true, visible: false, covered: true });
+    expect(pageCovered()).toBe(true);
     expect(pageShown()).toBe(false);
     expect(pageAwake()).toBe(true);
   });

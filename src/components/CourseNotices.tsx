@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
 import { dismissNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "@/lib/course-jobs";
-import { openNotebookNative } from "@/lib/native";
 import { Icon } from "./Icons";
 
 // Course jobs finish wherever you are (src/lib/course-jobs.ts): a notice says so, on every screen,
@@ -21,24 +20,11 @@ export function CourseNotices() {
   );
 }
 
-function notebookIdFromHref(href: string): string | null {
-  try {
-    const url = new URL(href, "http://local");
-    return url.pathname === "/notebook" ? url.searchParams.get("id") : null;
-  } catch {
-    return null;
-  }
-}
-
 function NoticeAction({ noticeId, link }: { noticeId: number; link: NoticeLink }) {
-  const nbId = link.notebookId ?? notebookIdFromHref(link.href);
   return (
     <Link
       to={link.href}
-      onClick={(e) => {
-        dismissNotice(noticeId);
-        if (nbId && openNotebookNative(nbId)) e.preventDefault();
-      }}
+      onClick={() => dismissNotice(noticeId)}
       className="btn btn-ghost btn-sm shrink-0 font-semibold !text-brand-700 pointer-coarse:min-h-11"
     >
       {link.label}

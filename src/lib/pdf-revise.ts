@@ -1,7 +1,6 @@
 import { nanoid } from "nanoid";
 import { cachePdf, pdfEngine } from "./pdf";
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSignature } from "./pdf-meta";
-import { nativeStore } from "./native-store";
 
 // A revised PDF read and stored as an import would (src/components/PdfImport.tsx): its pages' text
 // for matching (src/lib/pdf-migration.ts), then uploaded, kept in this browser and handed to the
@@ -79,7 +78,5 @@ export async function storeRevisedPdf(r: RevisedPdf, notebookId: string, o: { lo
     }
   }
   await cachePdf(id, r.file);
-  const store = nativeStore();
-  if (store && store.version >= 5) await store.savePdf(id, r.file, o.signal);
   return id;
 }

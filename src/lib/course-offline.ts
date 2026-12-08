@@ -1,5 +1,4 @@
 import { db, getMeta, setMeta } from "./db";
-import { nativeStore, type NativeStore } from "./native-store";
 import { downloadPdf, storedPdfs } from "./pdf";
 import { onShelf } from "./reading";
 import type { Entity, FolderEntity, NotebookEntity, SectionEntity } from "./types";
@@ -62,22 +61,11 @@ export function webPdfs(): PdfStoreAdapter {
   return { has: storedPdfs, fetch: async (id, signal) => void (await downloadPdf(id, signal)) };
 }
 
-/** The app keeps PDFs itself (bridge version 6): the web view never holds their bytes. */
-export function nativePdfs(store: NativeStore): PdfStoreAdapter {
-  return {
-    has: async (ids) => new Set(await store.pdfStatus!(ids)),
-    fetch: (id, signal) => store.prefetchPdf!(id, signal),
-  };
-}
-
 export function defaultPdfs(): PdfStoreAdapter {
-  const store = nativeStore();
-  return store && store.version >= 6 && store.pdfStatus && store.prefetchPdf ? nativePdfs(store) : webPdfs();
+  return webPdfs();
 }
 
 export function defaultRows(): RowSource {
-  const store = nativeStore();
-  if (store && store.version >= 3) return { rows: (kind) => store.list(undefined, { kind }) };
   return { rows: (kind) => db.entities.where("kind").equals(kind).toArray() };
 }
 

@@ -1,7 +1,6 @@
 import Dexie from "dexie";
 import { nanoid } from "nanoid";
-import { db, deviceId, getMeta, setMeta } from "./db";
-import { nativeStore, type NativeStore } from "./native-store";
+import { db, getMeta, setMeta } from "./db";
 import { listNotebooks, logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
 import type { CardData, CardEntity, CardStateData, CardStateEntity, Entity, EntityKind, NotebookEntity, SectionEntity } from "./types";
@@ -63,45 +62,29 @@ export function clozeText(text: string, n: number | null): { src: string; blanks
 }
 
 // ── Rows ─────────────────────────────────────────────────────────────────────────────────────
-// Inside the iOS app (bridge version 3) cards are read from and written to the app's own store.
-// The web view's copy only meets it through the server, and on a new device it lags hours behind
-// while the whole ink history downloads, cards last. Elsewhere, the web store as usual.
-
-/** The app's store when it can hold the cards, else null (a browser, or an older app build). */
-export function cardsAppStore(): NativeStore | null {
-  const store = nativeStore();
-  return store && store.version >= 3 ? store : null;
-}
 
 async function rowsOfKind(kind: EntityKind, notebookId?: string): Promise<Entity[]> {
-  const app = cardsAppStore();
-  if (app) return app.list(notebookId, { kind });
   return notebookId
     ? db.entities.where("[notebookId+kind]").equals([notebookId, kind]).toArray()
     : db.entities.where("kind").equals(kind).toArray();
 }
 
 export async function cardRow(id: string): Promise<Entity | undefined> {
-  const app = cardsAppStore();
-  return app ? app.get(id) : db.entities.get(id);
+  return db.entities.get(id);
 }
 
-/** Saves card and card state rows (a fresh hlc, then sync), wherever the cards live. */
+/** Saves card and card state rows (a fresh hlc, then sync). */
 export async function putCardRows<E extends Entity>(rows: E[]): Promise<E[]> {
-  const app = cardsAppStore();
-  return app ? ((await app.put(rows)) as E[]) : putEntities(rows);
+  return putEntities(rows);
 }
 
 export async function logCardEvent(notebookId: string, sectionId: string | null, type: string, data: Record<string, unknown> = {}) {
-  const app = cardsAppStore();
-  if (!app) return logEvent(notebookId, sectionId, type, data);
-  await app.log([{ id: nanoid(), notebookId, sectionId, type, t: Date.now(), device: deviceId(), data, synced: 0 }]);
+  return logEvent(notebookId, sectionId, type, data);
 }
 
 /** Live notebooks, for the cards screen's picker. Books on the shelf are kept apart from cards. */
 export async function cardNotebooks(): Promise<NotebookEntity[]> {
-  const app = cardsAppStore();
-  const all = app ? ((await app.notebooks()).filter((n) => !n.deleted) as NotebookEntity[]) : await listNotebooks();
+  const all = await listNotebooks();
   return all.filter((n) => !onShelf(n.data));
 }
 
@@ -161,8 +144,6 @@ export async function liveCards(notebookId?: string): Promise<CardEntity[]> {
 
 /** The notebooks with at least one live card: index keys only in the web store (no card is read). */
 export async function notebookIdsWithCards(): Promise<Set<string>> {
-  const app = cardsAppStore();
-  if (app) return new Set((await app.list(undefined, { kind: "card" })).filter((r) => !r.deleted).map((r) => r.notebookId));
   const keys = await db.entities.where("[kind+deleted+notebookId]").between(["card", 0, Dexie.minKey], ["card", 0, Dexie.maxKey]).uniqueKeys();
   return new Set((keys as unknown as [string, number, string][]).map((k) => k[2]).filter(Boolean));
 }
