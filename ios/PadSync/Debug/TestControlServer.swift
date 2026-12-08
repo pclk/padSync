@@ -226,6 +226,12 @@ final class TestControlServer {
             for _ in 0..<max(1, body["sections"] as? Int ?? 1) {
                 sections.append(Sections.newSection(notebookId: id, after: sections.last, sorted: sections))
             }
+            // Printed content on the first section (`blocks`, `title`), as an import would give it.
+            if let blocks = body["blocks"] as? [Any], case .object(var d) = sections[0].data {
+                d["blocks"] = JSONValue(any: blocks)
+                if let t = body["sectionTitle"] as? String { d["title"] = .string(t) }
+                sections[0].data = .object(d)
+            }
             let saved = try model.database.save([notebook] + sections)
             model.sync.requestEditSync(reason: "harness notebook")
             let ids = saved.dropFirst().map(\.id)
@@ -254,6 +260,13 @@ final class TestControlServer {
         case "scheduleReminders":
             await CardReminders.schedule(database: model.database)
             return [:]
+        case "printed":
+            // What a section's printed content is drawn from: its canonical artifact or this device's layout.
+            guard let sectionId = body["sectionId"] as? String, let v = NotebookViewController.current?.views[sectionId] else { return ["mounted": false] }
+            return ["mounted": true, "revision": PrintedContent.revision(v.section, index: v.index),
+                    "artifact": v.artifact.map { ["revision": $0.revision, "producer": $0.geometry.producer, "contentHeight": $0.geometry.contentHeight,
+                                                  "actions": $0.geometry.actions.count, "text": $0.geometry.text.count] as [String: Any] } ?? NSNull(),
+                    "ownLayout": v.drawsOwnLayout, "pending": LayoutArtifacts.pendingRevisions()]
         case "closeNotebook":
             model.openNotebook = nil
             return [:]

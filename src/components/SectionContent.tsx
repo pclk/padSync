@@ -23,7 +23,7 @@ export function SectionHeader({ section, index }: { section: SectionEntity; inde
   if (!d.title && d.marks == null && d.timeLimitMinutes == null && !d.kind && !d.objectives?.length && !d.sources?.length) return null;
   const kind = d.kind ? KIND_LABEL[d.kind] : null;
   return (
-    <div className="mb-3 border-b border-slate-200 pb-2 text-slate-500">
+    <div data-section-header className="mb-3 border-b border-slate-200 pb-2 text-slate-500">
       <div className="flex items-baseline gap-3">
         <span className="text-[15px] font-semibold tracking-wide text-slate-800">{d.title ?? `Section ${index + 1}`}</span>
         {kind && <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${kind[1]}`}>{kind[0]}</span>}

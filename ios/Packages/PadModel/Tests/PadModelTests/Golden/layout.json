@@ -1,0 +1,347 @@
+{
+  "family": "layout",
+  "producer": {
+    "source": "src/lib/layout-revision.ts"
+  },
+  "cases": [
+    {
+      "name": "corpus-0",
+      "input": {
+        "data": {
+          "order": 0,
+          "title": "Question 1",
+          "blocks": [
+            {
+              "type": "markdown",
+              "text": "Evaluate $\\int_0^1 x e^x\\,dx$. [Problem sheet 4, Q1]"
+            }
+          ],
+          "template": "lines",
+          "createdAt": 0,
+          "minHeight": 900
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"text\":\"Evaluate $\\\\int_0^1 x e^x\\\\,dx$. [Problem sheet 4, Q1]\",\"type\":\"markdown\"}],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":[],\"tags\":null,\"timeLimitMinutes\":null,\"title\":\"Question 1\",\"v\":1,\"width\":1376}",
+        "revision": "722cd9a9484cb2990b661117e0844652",
+        "printed": true
+      }
+    },
+    {
+      "name": "corpus-1",
+      "input": {
+        "data": {
+          "order": 1,
+          "title": "Answer 1",
+          "blocks": [
+            {
+              "type": "markdown",
+              "text": "$\\int_0^1 x e^x\\,dx = 1$"
+            }
+          ],
+          "template": "lines",
+          "createdAt": 0,
+          "minHeight": 900
+        },
+        "index": 1
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"text\":\"$\\\\int_0^1 x e^x\\\\,dx = 1$\",\"type\":\"markdown\"}],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":[],\"tags\":null,\"timeLimitMinutes\":null,\"title\":\"Answer 1\",\"v\":1,\"width\":1376}",
+        "revision": "1baaff360140f12d54c6862a3852adb0",
+        "printed": true
+      }
+    },
+    {
+      "name": "corpus-2",
+      "input": {
+        "data": {
+          "order": 2,
+          "title": "Reference",
+          "blocks": [],
+          "template": "lines",
+          "createdAt": 0,
+          "html": {
+            "body": "<p>Integration by parts: <span data-math>\\int u\\,dv = uv - \\int v\\,du</span></p>",
+            "css": ""
+          },
+          "minHeight": 900
+        },
+        "index": 2
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":{\"body\":\"<p>Integration by parts: <span data-math>\\\\int u\\\\,dv = uv - \\\\int v\\\\,du</span></p>\",\"css\":\"\"},\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":[],\"tags\":null,\"timeLimitMinutes\":null,\"title\":\"Reference\",\"v\":1,\"width\":1376}",
+        "revision": "54bbeda985b6f8a59f73c4d806e6d79a",
+        "printed": true
+      }
+    },
+    {
+      "name": "untitled-header",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "kind": "problem",
+          "marks": 4,
+          "blocks": []
+        },
+        "index": 6
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":null,\"index\":6,\"kind\":\"problem\",\"margin\":null,\"marks\":4,\"objectives\":null,\"pdf\":false,\"sources\":[],\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "2f4ba8e9c5ad58deeb649cba583dec79",
+        "printed": true
+      }
+    },
+    {
+      "name": "untitled-no-header",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [
+            {
+              "type": "markdown",
+              "text": "Hello"
+            }
+          ]
+        },
+        "index": 6
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"text\":\"Hello\",\"type\":\"markdown\"}],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "87b12dd47923fc9da36f9e0b82800834",
+        "printed": true
+      }
+    },
+    {
+      "name": "titled-index-ignored",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "title": "Q",
+          "blocks": []
+        },
+        "index": 9
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":[],\"tags\":null,\"timeLimitMinutes\":null,\"title\":\"Q\",\"v\":1,\"width\":1376}",
+        "revision": "7d42280132fce1d038cbe2c79f8b3a4e",
+        "printed": true
+      }
+    },
+    {
+      "name": "pdf-page",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "pdf": {
+            "documentId": "d",
+            "page": 3
+          },
+          "blocks": []
+        },
+        "index": 2
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":true,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "b98b06ded4ec068b0cd2ab044abb2e09",
+        "printed": false
+      }
+    },
+    {
+      "name": "pdf-with-margin",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "pdf": {
+            "documentId": "d",
+            "page": 3
+          },
+          "blocks": [],
+          "margin": {
+            "side": "right",
+            "width": 0.3,
+            "prompts": [
+              "Why?"
+            ]
+          }
+        },
+        "index": 2
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":{\"prompts\":[\"Why?\"],\"side\":\"right\",\"width\":0.3},\"marks\":null,\"objectives\":null,\"pdf\":true,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "a990eea649f0f44b4f14c31dec57e7de",
+        "printed": true
+      }
+    },
+    {
+      "name": "html",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [],
+          "html": {
+            "body": "<h1>Ünïcødé — “quotes” 漢字 😀</h1><p>a\tb\nc</p>",
+            "css": "h1{color:red}",
+            "width": 0.62
+          }
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[],\"book\":false,\"html\":{\"body\":\"<h1>Ünïcødé — “quotes” 漢字 😀</h1><p>a\\tb\\nc</p>\",\"css\":\"h1{color:red}\",\"width\":0.62},\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "7ca24fbbfed306caf9aa55f34174f778",
+        "printed": true
+      }
+    },
+    {
+      "name": "book",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "chapter": "ch1",
+          "part": 2,
+          "blocks": [
+            {
+              "type": "markdown",
+              "text": "Prose."
+            }
+          ]
+        },
+        "index": 4
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"text\":\"Prose.\",\"type\":\"markdown\"}],\"book\":true,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "306ec459366badfdd085d7673ae822d0",
+        "printed": true
+      }
+    },
+    {
+      "name": "numbers",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [
+            {
+              "type": "space",
+              "size": 120
+            },
+            {
+              "type": "image",
+              "src": "data:x",
+              "width": 0.35,
+              "alt": ""
+            },
+            {
+              "type": "space",
+              "size": "md"
+            }
+          ]
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"size\":120,\"type\":\"space\"},{\"alt\":\"\",\"src\":\"data:x\",\"type\":\"image\",\"width\":0.35},{\"size\":\"md\",\"type\":\"space\"}],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "f7174d82cb35878ac23e00ffa618dc39",
+        "printed": true
+      }
+    },
+    {
+      "name": "study-blocks",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "title": "Steps",
+          "sources": [
+            {
+              "attachmentId": "a",
+              "name": "L1.pdf",
+              "pages": [
+                1,
+                2
+              ]
+            }
+          ],
+          "objectives": [
+            "Know $x$"
+          ],
+          "blocks": [
+            {
+              "type": "steps",
+              "steps": [
+                {
+                  "text": "A",
+                  "reason": "because"
+                }
+              ]
+            },
+            {
+              "type": "cloze",
+              "text": "The {{c1::answer}}"
+            }
+          ]
+        },
+        "index": 1
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"steps\":[{\"reason\":\"because\",\"text\":\"A\"}],\"type\":\"steps\"},{\"text\":\"The {{c1::answer}}\",\"type\":\"cloze\"}],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":[\"Know $x$\"],\"pdf\":false,\"sources\":[{\"name\":\"L1.pdf\",\"pages\":[1,2]}],\"tags\":null,\"timeLimitMinutes\":null,\"title\":\"Steps\",\"v\":1,\"width\":1376}",
+        "revision": "e8e11c87e40a5efa3adb0af19f62e906",
+        "printed": true
+      }
+    },
+    {
+      "name": "nested-null",
+      "input": {
+        "data": {
+          "order": 0,
+          "template": "lines",
+          "createdAt": 1,
+          "minHeight": 900,
+          "blocks": [
+            {
+              "type": "glossary",
+              "terms": [
+                {
+                  "term": "x",
+                  "definition": null
+                }
+              ]
+            }
+          ]
+        },
+        "index": 0
+      },
+      "output": {
+        "canonical": "{\"blocks\":[{\"terms\":[{\"definition\":null,\"term\":\"x\"}],\"type\":\"glossary\"}],\"book\":false,\"html\":null,\"index\":null,\"kind\":null,\"margin\":null,\"marks\":null,\"objectives\":null,\"pdf\":false,\"sources\":null,\"tags\":null,\"timeLimitMinutes\":null,\"title\":null,\"v\":1,\"width\":1376}",
+        "revision": "2695139009a4d05b3a7d34e2ced95247",
+        "printed": true
+      }
+    }
+  ]
+}

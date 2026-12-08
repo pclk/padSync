@@ -1,4 +1,5 @@
 import { AREAS } from "./api/areas";
+import { artifacts } from "./api/artifacts";
 import { nativeAuth } from "./api/native-auth";
 import type { RoomContext } from "./api/types";
 import { REVISIONS_SCHEMA, ROOM_META_SCHEMA, SYNC_SCHEMA, type Sql } from "./core";
@@ -121,6 +122,14 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "native sessions",
     up(sql) {
       for (const s of nativeAuth.schema ?? []) sql.exec(s);
+    },
+  },
+  {
+    // Canonical layout artifacts (worker/src/api/artifacts.ts): which revisions have one, and whose.
+    version: 9,
+    name: "layout artifacts",
+    up(sql) {
+      for (const s of artifacts.schema ?? []) sql.exec(s);
     },
   },
 ];

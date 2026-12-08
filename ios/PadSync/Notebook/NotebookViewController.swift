@@ -153,6 +153,12 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        // Artifact tiles draw again as they're seen (plan 4.9).
+        for v in views.values { v.purgeArtifactTiles() }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0xf1 / 255, green: 0xf5 / 255, blue: 0xf9 / 255, alpha: 1)

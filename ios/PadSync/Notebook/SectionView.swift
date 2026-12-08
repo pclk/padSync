@@ -83,10 +83,17 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private let pdfView = UIImageView()
     private let pdfStatus = UILabel()
     private let titleLabel = UILabel()
-    /// The header and blocks, rendered by the web's components (BlockRenderer).
+    /// The header and blocks, rendered by the web's components (BlockRenderer), until the page
+    /// has its canonical artifact (plan 4.3), which `artifactView` draws instead.
     private let blocksView = UIImageView()
     private var blocksTask: Task<Void, Never>?
     private var contentHeight: CGFloat = 0
+    /// The canonical artifact drawn for this layout revision, and the revision it's for.
+    private var artifactView: ArtifactView?
+    private(set) var artifact: LayoutArtifact?
+    private var adoptTask: Task<Void, Never>?
+    /// The revision this device's layout was offered for (once per revision).
+    private var adoptedRevision: String?
     /// Position in the notebook, for the "Section N" fallback title.
     let index: Int
     private var textViews: [TextBoxView] = []
@@ -210,6 +217,14 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         addSubview(titleLabel)
         addSubview(blocksView)
         imageLayer.isUserInteractionEnabled = false
+        NotificationCenter.default.addObserver(forName: PrintedContent.replaced_, object: nil, queue: .main) { [weak self] note in
+            let revs = note.userInfo?["revisions"] as? [String] ?? []
+            MainActor.assumeIsolated {
+                guard let self, let rev = self.artifact?.revision, revs.contains(rev) else { return }
+                self.dropArtifact()
+                self.renderBlocks()
+            }
+        }
         addSubview(imageLayer)
 
         canvas.backgroundColor = .clear
@@ -336,7 +351,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// The section's height before ink: its minimum, or the rendered content + 80 (SectionView.tsx).
     /// Before the first render, room for the title.
     static func baseHeight(_ section: Entity, index: Int) -> CGFloat {
-        let content = BlockRenderer.hasContent(section) ? BlockRenderer.shared.cachedContentHeight(section, index: index).map { $0 + 80 } ?? 136 : 136
+        let content = PrintedContent.hasContent(section)
+            ? (PrintedContent.cachedContentHeight(section, index: index) ?? BlockRenderer.shared.cachedContentHeight(section, index: index)).map { $0 + 80 } ?? 136
+            : 136
         return CGFloat(max(section.data["minHeight"]?.double ?? 0, content))
     }
 
@@ -344,14 +361,28 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     /// first render, and stays if the renderer fails.
     private func renderBlocks() {
         blocksTask?.cancel()
-        guard BlockRenderer.hasContent(section) else {
+        guard PrintedContent.hasContent(section) else {
             blocksView.image = nil
+            dropArtifact()
             contentHeight = 0
             blocksSettled = true
             return
         }
         let section = section, index = index
+        let rev = PrintedContent.revision(section, index: index)
+        // The same revision already drawn from its artifact: nothing moves.
+        if artifact?.revision == rev, artifactView != nil {
+            blocksSettled = true
+            return
+        }
+        if artifact != nil { dropArtifact() }
+        // Kept on this device: drawn at once, before any await, so a page never flashes.
+        if let here = LayoutArtifacts.cached(rev), show(here) { return }
         blocksTask = Task { [weak self] in
+            if let fetched = await PrintedContent.artifact(rev) {
+                guard let self, !Task.isCancelled else { return }
+                if self.show(fetched) { return }
+            }
             do {
                 let rendered = try await BlockRenderer.shared.render(section, index: index)
                 guard let self, !Task.isCancelled else { return }
@@ -366,6 +397,58 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             }
         }
     }
+
+    /// Draws the revision's canonical artifact in place of this device's own layout.
+    @discardableResult
+    private func show(_ art: LayoutArtifact) -> Bool {
+        let size = CGSize(width: Self.pageWidth, height: max(1, art.geometry.snapshotHeight))
+        guard let view = ArtifactView(url: art.pdf, size: size) else { return false }
+        artifactView?.removeFromSuperview()
+        insertSubview(view, aboveSubview: blocksView)
+        artifactView = view
+        artifact = art
+        PrintedContent.noteContentHeight(art)
+        blocksView.image = nil
+        contentHeight = art.geometry.contentHeight
+        titleLabel.isHidden = true
+        blocksSettled = true
+        relayout()
+        onArtifactChange(art)
+        return true
+    }
+
+    private func dropArtifact() {
+        artifactView?.removeFromSuperview()
+        artifactView = nil
+        if artifact != nil { artifact = nil; onArtifactChange(nil) }
+    }
+
+    /// The artifact's tap regions and text changed (7.1 reads them).
+    var onArtifactChange: (LayoutArtifact?) -> Void = { _ in }
+
+    /// A page drawn from this device's own layout that has ink on it makes that layout the
+    /// revision's artifact (once), so the ink stays put on every device from now on.
+    private func adoptIfAnnotated() {
+        guard artifact == nil, blocksView.image != nil, adoptTask == nil,
+              !entities.isEmpty || !underStrokes.isEmpty || !textboxes.isEmpty || !images.isEmpty else { return }
+        let section = section, index = index
+        let rev = PrintedContent.revision(section, index: index)
+        guard adoptedRevision != rev else { return }
+        adoptedRevision = rev
+        adoptTask = Task { [weak self] in
+            let art = await PrintedContent.adopt(section, index: index, rev: rev)
+            guard let self else { return }
+            self.adoptTask = nil
+            guard let art, PrintedContent.revision(self.section, index: self.index) == rev else { return }
+            self.show(art)
+        }
+    }
+
+    /// Whether this page shows this device's own layout (no artifact yet).
+    var drawsOwnLayout: Bool { blocksView.image != nil && artifactView == nil }
+
+    /// Memory warning: the artifact's drawn tiles go; they draw again as they're seen.
+    func purgeArtifactTiles() { artifactView?.purge() }
 
     // The canvas is a window onto the page, not the whole page: about two and a half screens
     // tall, sliding along the section as it scrolls, with the page's ink as its content.
@@ -419,7 +502,8 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         let textBottom = textboxes.map { ($0.data["y"]?.double ?? 0) + 120 }.max() ?? 0
         let imageBottom = images.map { Self.frame(ofImage: $0).maxY + 200 }.max() ?? 0
         // Sections grow as you write near the bottom, so there's always room below the ink (SectionView.tsx).
-        let content = blocksView.image == nil ? Self.baseHeight(section, index: index) : max(CGFloat(section.data["minHeight"]?.double ?? 0), contentHeight + 80)
+        let printed = blocksView.image != nil || artifactView != nil
+        let content = !printed ? Self.baseHeight(section, index: index) : max(CGFloat(section.data["minHeight"]?.double ?? 0), contentHeight + 80)
         let next = ceil(max(content, inkBottom + 360, textBottom + 200, imageBottom))
         let pdfHeight = CGFloat(section.data["pdf"]?["height"]?.double ?? 0)
         paper.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: next)
@@ -432,6 +516,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         if let image = blocksView.image {
             blocksView.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: image.size.height * Self.pageWidth / max(image.size.width, 1))
         }
+        if let artifactView, let art = artifact {
+            artifactView.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: max(1, art.geometry.snapshotHeight))
+        }
         canvas.contentSize = CGSize(width: Self.pageWidth, height: max(next, canvas.frame.maxY))
         imageLayer.frame = CGRect(x: 0, y: 0, width: Self.pageWidth, height: next)
         if next != height {
@@ -441,6 +528,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             frame.size.height = next
             onHeightChange()
         }
+        adoptIfAnnotated()
     }
 
     // MARK: PDF page

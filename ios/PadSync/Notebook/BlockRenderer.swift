@@ -1,4 +1,6 @@
 import CryptoKit
+import PadData
+import PadModel
 import UIKit
 import WebKit
 
@@ -110,6 +112,51 @@ final class BlockRenderer: NSObject, WKNavigationDelegate {
             try? JSONEncoder().encode(Meta(contentHeight: rendered.contentHeight)).write(to: directory.appendingPathComponent("\(k).json"))
         }
         return rendered
+    }
+
+    /// A section's printed content as a canonical artifact (plan 4.3): the vector PDF of this very
+    /// layout and its geometry. The iPad's WebKit makes one for a page with ink that has none yet, so
+    /// the layout the ink was written on becomes the one every device draws (the backfill, until
+    /// Phase 12 removes this renderer; the Mac app makes the rest).
+    struct Produced {
+        let pdf: Data
+        let geometry: ArtifactGeometry
+    }
+
+    /// Who lays out with this renderer: the engine and the bundle's digest.
+    static var producer: String { "webkit-ios:\(version)" }
+
+    func produceArtifact(_ section: Entity, index: Int) async throws -> Produced {
+        let previous = queue
+        let task = Task { () throws -> Produced in
+            await previous?.value
+            return try await self.produceNow(section, index: index)
+        }
+        queue = Task { _ = try? await task.value }
+        return try await task.value
+    }
+
+    private func produceNow(_ section: Entity, index: Int) async throws -> Produced {
+        let web = try await prepare()
+        let entity = String(decoding: JSONValue.object(["id": .string(section.id), "kind": .string("section"), "hlc": .string(section.hlc), "data": section.data]).serialized(), as: UTF8.self)
+        let result = try await web.callAsyncJavaScript("return await padsyncRender(JSON.parse(entity), index)",
+                                                        arguments: ["entity": entity, "index": index], contentWorld: .page)
+        guard let dict = result as? [String: Any], let snap = (dict["snapshotHeight"] as? NSNumber)?.doubleValue else {
+            throw CocoaError(.coderReadCorrupt)
+        }
+        let height = max(1, CGFloat(snap))
+        web.frame.size.height = height
+        web.layoutIfNeeded()
+        _ = try? await web.callAsyncJavaScript("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))", contentWorld: .page)
+        let measured = try await web.callAsyncJavaScript("return JSON.stringify(padsyncGeometry(producer, snap))",
+                                                          arguments: ["producer": Self.producer, "snap": snap], contentWorld: .page)
+        guard let text = measured as? String, let json = try? JSONValue.parse(Data(text.utf8)), let geometry = ArtifactGeometry(json: json) else {
+            throw CocoaError(.coderReadCorrupt)
+        }
+        let config = WKPDFConfiguration()
+        config.rect = CGRect(x: 0, y: 0, width: SectionView.pageWidth, height: height)
+        let pdf = try await web.pdf(configuration: config)
+        return Produced(pdf: pdf, geometry: geometry)
     }
 
     private func renderNow(_ section: Entity, index: Int) async throws -> Rendered {

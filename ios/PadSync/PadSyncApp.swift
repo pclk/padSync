@@ -457,6 +457,8 @@ final class AppModel {
             updateSocket()
             updateJobs()
             sync.wake(reason: "foreground")
+            // Canonical layouts made here while offline go to the Worker (plan 4.3).
+            Task { await PrintedContent.sendPending() }
             if checkInbox() {
                 // Shared PDFs: the library imports them.
             } else if !isPhone, let away = backgroundedAt, Date.now.timeIntervalSince(away) >= Self.reopenAfter, openNotebook == nil {

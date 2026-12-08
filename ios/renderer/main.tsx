@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Blocks, HtmlColumn, MarginColumn, SectionHeader } from "@/components/SectionContent";
 import { PAGE_WIDTH, type SectionEntity } from "@/lib/types";
 import type { SlotQuestion } from "@/lib/your-questions";
+import { measureGeometry } from "@/lib/artifact-geometry";
 
 // The iPad app's block renderer: an offscreen WKWebView loads this page from the app bundle,
 // calls `padsyncRender` with a section and snapshots the result behind the PencilKit canvas.
@@ -53,4 +54,10 @@ async function padsyncRender(section: SectionEntity, index: number, questions?: 
   return { contentHeight: content.offsetHeight, snapshotHeight: Math.ceil(Math.max(content.offsetHeight, marginBottom)) };
 }
 
-Object.assign(window, { padsyncRender });
+/** After padsyncRender: the rendered section's geometry for its canonical artifact (src/lib/artifact-geometry.ts). */
+function padsyncGeometry(producer: string, snapshotHeight: number) {
+  const content = document.getElementById("content")!;
+  return measureGeometry({ producer, section: content.closest("section")!, content, blocksRoot: content, snapshotHeight });
+}
+
+Object.assign(window, { padsyncRender, padsyncGeometry });

@@ -119,6 +119,11 @@
       "ts": "src/lib/citations.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Citations.swift",
       "sha256": "085294cc4988cf3698fb0214847a6606264f931423f4b0b01f0fb213b6e8ba23"
+    },
+    {
+      "ts": "src/lib/layout-revision.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/LayoutRevision.swift",
+      "sha256": "60809fe27e9e1547b8e7df8ad9474f5caa5d9b2e4f0fa2278b8e58deb358f7d5"
     }
   ]
 }
