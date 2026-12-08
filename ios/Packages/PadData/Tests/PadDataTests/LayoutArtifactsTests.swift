@@ -6,6 +6,8 @@ import PadModel
 /// The device side of canonical artifacts (plan 4.3): fetched once and kept, offered write-once,
 /// and another producer's taken when it came first. The fake below answers as the Worker does
 /// (worker/src/api/artifacts.ts; tests/worker-api-artifacts.test.ts holds the Worker to it).
+/// One at a time: they share LayoutArtifacts' process-wide cache, which one test counts.
+@Suite(.serialized)
 struct LayoutArtifactsTests {
     final class FakeWorker: SyncTransport, @unchecked Sendable {
         var artifacts: [String: (geometry: Data, pdf: Data)] = [:]
