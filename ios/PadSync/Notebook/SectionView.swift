@@ -778,6 +778,44 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             pendingRemote = true
             return
         }
+        // A page mounting with an empty canvas (scrolling into it): its ink is read and decoded
+        // off the main thread, so mounting doesn't hold up a frame (13.2: this was the main cost of
+        // scrolling, measured on the iPad Pro). It applies only if the canvas is still empty and
+        // no Pencil is down after the wait: then there is no ink of its own the merge could lose.
+        if canvas.drawing.strokes.isEmpty, known.isEmpty, idsByKey.isEmpty {
+            let id = section.id, writer = context.database.writer
+            let layered = context.layered, layers = context.layers
+            let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (all: [Entity], rows: [Entity], under: [Entity], strokes: [(String, PKStroke)]) in
+                let all = try writer.read { db in try Entity.filter(sql: "parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [id]).fetchAll(db) }
+                let rows = layered ? all.filter { InkLayers.layer(of: $0.data) == layers.activeLayerId } : all
+                let under = layered ? all.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: layers) != .active } : []
+                let ordered = rows.sorted { a, b in
+                    let ah = a.data["tool"]?.string == "highlighter", bh = b.data["tool"]?.string == "highlighter"
+                    return ah != bh ? ah : (a.data["t0"]?.double ?? 0) < (b.data["t0"]?.double ?? 0)
+                }
+                return (all, rows, under, ordered.compactMap { r in StrokeCodec.stroke(id: r.id, data: r.data).map { (r.id, $0) } })
+            }.value
+            if canvas.drawing.strokes.isEmpty, known.isEmpty, idsByKey.isEmpty, context.layers == layers, context.layered == layered,
+               !context.inking.contains(ObjectIdentifier(canvas)), provisionalErased.isEmpty {
+                seenStrokes = Dictionary(uniqueKeysWithValues: prepared.all.map { ($0.id, $0.hlc) })
+                underStrokes = prepared.under
+                entities = Dictionary(uniqueKeysWithValues: prepared.rows.map { ($0.id, $0) })
+                known = entities.mapValues(\.hlc)
+                transforms = [:]
+                colors = [:]
+                for (id, stroke) in prepared.strokes { track(stroke, id: id) }
+                if !prepared.strokes.isEmpty {
+                    applying = true
+                    canvas.drawing = PKDrawing(strokes: prepared.strokes.map(\.1))
+                    applying = false
+                }
+                pendingRemote = false
+                strokesLoaded = true
+                relayout()
+                drawUnderLayers()
+                return
+            }
+        }
         // Read synchronously: nothing can change the canvas between this read and the merge
         // below. Across an await, a stroke saved meanwhile is missing from the read, the merge
         // takes it for one the store doesn't know and redraws without it, and a Pencil that came

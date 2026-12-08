@@ -53,13 +53,15 @@ public final class AppDatabase: Sendable {
     }
 
     /// Stands in when the real store can't open (AppModel.storageError): empty, and every write
-    /// fails (SQLite's query_only), so nothing — the editor, the web's store bridge, a sync — can
-    /// look saved while it lives only in memory.
+    /// fails, so nothing — the editor, the web's store bridge, a sync — can look saved while it lives
+    /// only in memory. An empty schema in a temporary file, opened read-only: `PRAGMA query_only`
+    /// isn't enough, since GRDB turns it off again after each read on a queue.
     public static func unavailable() throws -> AppDatabase {
-        let queue = try DatabaseQueue()
-        let db = try AppDatabase(queue)
-        try queue.inDatabase { try $0.execute(sql: "PRAGMA query_only = 1") }
-        return db
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("padsync-unavailable-\(UUID().uuidString).sqlite")
+        _ = try AppDatabase(DatabaseQueue(path: file.path))
+        var config = Configuration()
+        config.readonly = true
+        return try AppDatabase(DatabaseQueue(path: file.path, configuration: config))
     }
 
     /// 8 base-36 characters, like deviceId() in src/lib/db.ts.

@@ -321,6 +321,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
 
     private func update(sections next: [Entity]) {
         sections = next
+        PrintedContent.warm(next)
         for (i, s) in next.enumerated() {
             if let v = views[s.id] {
                 if v.section != s { v.apply(section: s) }

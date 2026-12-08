@@ -46,6 +46,26 @@ Findings:
   mounting sections and their PencilKit canvases as they scroll in, which predates this plan. It is
   a release finding for 13.2, not a property of either renderer.
 
+### After the 13.2 fixes (same device, same workloads)
+
+Time Profiler on the device (`--trace`) showed where the editor's own hitches came from: a page
+mounting while scrolling read its ink from SQLite and decoded every stroke **on the main thread**
+(`SectionView.reload(strokes:)`), and an artifact page parsed its geometry JSON there too. Now a page
+mounting with an empty canvas reads and decodes off the main thread (applied only if the canvas is
+still empty and no Pencil is down), parsed artifacts are kept in memory, and opening a notebook warms
+every page's revision and artifact off the main thread.
+
+| Printed content | Scroll: hitch time | Scroll: hitches | Scroll: worst frame | Zoom: hitch time | Peak memory |
+| --- | --- | --- | --- | --- | --- |
+| none (the control) | **0 ms/s** (was 11.9) | 0 (was 20) | 8.4 ms | 4.6 ms/s (was 16.6) | 289 MiB |
+| canonical artifacts | **1.2 ms/s** (was 10.4) | 2 (was 18) | 16.7 ms | 7.1 ms/s (was 14.1) | 499 MiB |
+
+Scrolling now meets Goal 4's budget (under 1 ms/s for the editor; 1.2 ms/s with printed pages, two
+frames over the deadline in 1,650). **Zoom still misses it**: what's left is PencilKit generating its
+ink tiles synchronously when the zoom changes (`PKTiledView generateTile`) and the many pages that
+mount at 25%. Fixing that needs the editor to show still images of the ink when zoomed far out and
+to hand PencilKit fewer canvases; it's the open item of 13.2.
+
 Line geometry: an artifact is the producer's own layout, byte for byte, so the parity gate (§6.3)
 holds by construction for every page drawn from one. `scripts/two-device/artifacts.mjs` and
 `mac-artifacts.mjs` check it across devices: the iPad's ink drawn on the Mac's layout and the other

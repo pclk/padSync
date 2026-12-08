@@ -99,8 +99,24 @@ public enum LayoutArtifacts {
     private static func pdfURL(_ rev: String) -> URL { folder.appendingPathComponent("\(rev).pdf") }
     private static func geometryURL(_ rev: String) -> URL { folder.appendingPathComponent("\(rev).json") }
 
+    /// Parsed artifacts, so a page mounting while scrolling never parses geometry on the main thread
+    /// (`warm` fills it ahead, off the main thread). Small: geometry, and a file URL.
+    nonisolated(unsafe) private static var parsed: [String: LayoutArtifact] = [:]
+
     /// The artifact kept here, if any.
     public static func cached(_ rev: String) -> LayoutArtifact? {
+        if let hit = lock.withLock({ parsed[rev] }) { return hit }
+        guard let read = readCached(rev) else { return nil }
+        lock.withLock { parsed[rev] = read }
+        return read
+    }
+
+    /// Reads these revisions' artifacts into memory (off the main thread), so drawing them later is instant.
+    public static func warm(_ revs: [String]) {
+        for rev in revs where lock.withLock({ parsed[rev] }) == nil { _ = cached(rev) }
+    }
+
+    private static func readCached(_ rev: String) -> LayoutArtifact? {
         guard validRevision(rev), FileManager.default.fileExists(atPath: pdfURL(rev).path),
               let data = try? Data(contentsOf: geometryURL(rev)), let json = try? JSONValue.parse(data),
               let geometry = ArtifactGeometry(json: json) else { return nil }
@@ -113,7 +129,9 @@ public enum LayoutArtifacts {
         guard validRevision(rev) else { throw CocoaError(.fileWriteInvalidFileName) }
         try pdf.write(to: pdfURL(rev), options: .atomic)
         try geometry.json.serialized().write(to: geometryURL(rev), options: .atomic)
-        return LayoutArtifact(revision: rev, geometry: geometry, pdf: pdfURL(rev))
+        let art = LayoutArtifact(revision: rev, geometry: geometry, pdf: pdfURL(rev))
+        lock.withLock { parsed[rev] = art }
+        return art
     }
 
     /// Revisions asked for and not found, so a page scrolled past again doesn't ask again at once.
@@ -223,6 +241,7 @@ public enum LayoutArtifacts {
 
     /// Drops this device's copy (another producer's came first): the next `load` fetches theirs.
     public static func discard(_ rev: String) {
+        lock.withLock { _ = parsed.removeValue(forKey: rev) }
         for url in [pendingURL(rev), pdfURL(rev), geometryURL(rev)] { try? FileManager.default.removeItem(at: url) }
     }
 

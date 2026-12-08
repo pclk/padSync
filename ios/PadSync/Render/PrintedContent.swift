@@ -11,8 +11,34 @@ import UIKit
 ///    producer's arrived first, the page draws theirs.
 @MainActor
 enum PrintedContent {
+    /// By row stamp and place: a revision is a SHA-256 of canonical JSON, too much to redo for every
+    /// page each time the column lays out.
+    private static var revisions: [String: String] = [:]
+
     static func revision(_ section: Entity, index: Int) -> String {
-        LayoutRevision.revision(section.data, index: index)
+        let key = "\(section.id)|\(section.hlc)|\(index)"
+        if let hit = revisions[key] { return hit }
+        let rev = LayoutRevision.revision(section.data, index: index)
+        if revisions.count > 20_000 { revisions.removeAll() }
+        revisions[key] = rev
+        return rev
+    }
+
+    /// A notebook opened: its pages' revisions worked out and their artifacts read off the main thread,
+    /// so scrolling to any page draws it at once.
+    static func warm(_ sections: [Entity]) {
+        let items = sections.enumerated().map { (i, s) in (s.id, s.hlc, i, s.data) }
+        Task.detached(priority: .utility) {
+            var made: [(String, String)] = []
+            for (id, hlc, i, data) in items where LayoutRevision.hasPrintedContent(data) {
+                made.append(("\(id)|\(hlc)|\(i)", LayoutRevision.revision(data, index: i)))
+            }
+            LayoutArtifacts.warm(made.map(\.1))
+            await MainActor.run {
+                for (k, r) in made { revisions[k] = r }
+                for r in made.map(\.1) { if let a = LayoutArtifacts.cached(r) { noteContentHeight(a) } }
+            }
+        }
     }
 
     static func hasContent(_ section: Entity) -> Bool { LayoutRevision.hasPrintedContent(section.data) }
