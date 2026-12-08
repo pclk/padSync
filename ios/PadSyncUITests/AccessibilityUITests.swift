@@ -11,6 +11,8 @@ import XCTest
 /// - **Typeset maths**: formulas are images; VoiceOver reads them in words (MathSpeechTests).
 /// - **"Contrast nearly passed"**: the system's secondary text style on grouped backgrounds, which
 ///   passes at large sizes. padSync's own small text uses `Color.quiet`, which passes outright.
+/// - **Gone when audited again**: a screen with issues is audited again two seconds later, and only
+///   what's found both times fails (text measured mid-animation isn't a finding).
 final class AccessibilityUITests: XCTestCase {
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     /// The issues found, filled from the audit's handler.
@@ -49,17 +51,35 @@ final class AccessibilityUITests: XCTestCase {
         shot.name = screen
         shot.lifetime = .keepAlways
         add(shot)
-        // A slow simulator can run an audit past XCTest's own time limit (code -56): once more.
+        let first = try auditOnce(app, screen, chrome: chrome, screenFrame: screenFrame)
+        first.noted.forEach(issues.note)
+        var failing = first.all
+        // An issue only counts if it's still there two seconds later: the audit also measures text
+        // mid-animation (rows fading in as the store's first read arrives), and the labels it flagged
+        // that way changed from run to run while a real contrast or label problem stays put.
+        if !failing.isEmpty {
+            sleep(2)
+            let again = Set(try auditOnce(app, screen, chrome: chrome, screenFrame: screenFrame).all)
+            for line in failing where !again.contains(line) { issues.note("passed when audited again · " + line) }
+            failing = failing.filter(again.contains)
+        }
+        failing.forEach(issues.add)
+    }
+
+    /// One audit of the screen as it is now; a slow simulator can run one past XCTest's own time
+    /// limit (code -56), so that one is tried once more.
+    @MainActor
+    private func auditOnce(_ app: XCUIApplication, _ screen: String, chrome: [CGRect], screenFrame: CGRect) throws -> Issues {
         do {
-            try runAudit(app, screen, chrome: chrome, screenFrame: screenFrame)
+            return try runAudit(app, screen, chrome: chrome, screenFrame: screenFrame)
         } catch let error as NSError where error.code == -56 {
-            try runAudit(app, screen, chrome: chrome, screenFrame: screenFrame)
+            return try runAudit(app, screen, chrome: chrome, screenFrame: screenFrame)
         }
     }
 
     @MainActor
-    private func runAudit(_ app: XCUIApplication, _ screen: String, chrome: [CGRect], screenFrame: CGRect) throws {
-        let issues = issues
+    private func runAudit(_ app: XCUIApplication, _ screen: String, chrome: [CGRect], screenFrame: CGRect) throws -> Issues {
+        let issues = Issues()
         try app.performAccessibilityAudit { issue in
             // One hop to the main actor reads what's needed of the element; `issue` itself isn't
             // Sendable, and Xcode 26's checker refuses to send it into several closures.
@@ -94,6 +114,7 @@ final class AccessibilityUITests: XCTestCase {
             }
             return true
         }
+        return issues
     }
 
     private func finish() {
