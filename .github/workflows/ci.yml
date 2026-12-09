@@ -4,6 +4,9 @@
 #            (web, Worker, bridge)
 #   devices  the two-device checks (scripts/two-device) against a local Worker, test secrets only
 #   ios      the native unit tests on an iPad simulator
+#   mac      the Mac app's unit tests
+# deploy.yml calls it with skip_native, so a Worker deploy waits only for the web checks; iOS and
+# Mac pushes to main still run ios and mac here, through the push trigger below.
 # No repository secrets are used, so pull requests from forks run it as is.
 name: CI
 
@@ -18,6 +21,15 @@ on:
       - "mac/**"
       - ".github/workflows/ci.yml"
   workflow_call:
+    inputs:
+      skip_native:
+        description: Skip the ios and mac jobs (the Worker deploy doesn't need them).
+        type: boolean
+        default: false
+      upload_build:
+        description: Upload the static build (out/) as the "web-build" artifact for the deploy.
+        type: boolean
+        default: false
   workflow_dispatch:
 
 concurrency:
@@ -96,6 +108,13 @@ jobs:
       - run: npm run check:golden
       - run: npm run check:ported
       - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: inputs.upload_build
+        with:
+          name: web-build
+          path: out
+          include-hidden-files: true
+          retention-days: 1
 
   devices:
     needs: changes
@@ -162,7 +181,7 @@ jobs:
 
   ios:
     needs: changes
-    if: needs.changes.outputs.ios == 'true'
+    if: needs.changes.outputs.ios == 'true' && inputs.skip_native != true
     # iOS 26 deployment target (ios/project.yml) needs Xcode 26.
     runs-on: macos-26
     timeout-minutes: 60
@@ -178,6 +197,9 @@ jobs:
           id=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((x["udid"] for r,l in sorted(d.items(), reverse=True) if "iOS" in r for x in l if x["name"].startswith("iPad")), ""))')
           test -n "$id" || { xcrun simctl list devices available; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
+          # Boot it now, in the background: a cold boot takes minutes on a hosted runner, and this
+          # overlaps it with the Swift package tests and the app build. xcodebuild waits for it.
+          (xcrun simctl boot "$id" || true) > /dev/null 2>&1 &
       - name: Shared logic (PadModel goldens)
         run: swift test --package-path ios/Packages/PadModel
       - name: Store and sync (PadData)
@@ -188,7 +210,7 @@ jobs:
 
   mac:
     needs: changes
-    if: needs.changes.outputs.mac == 'true'
+    if: needs.changes.outputs.mac == 'true' && inputs.skip_native != true
     runs-on: macos-26
     timeout-minutes: 30
     steps:

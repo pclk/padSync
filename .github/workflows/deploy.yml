@@ -1,5 +1,6 @@
-# Every push to main runs the CI checks (ci.yml: the same ones pull requests run), then builds the frontend
-# (out/, the Worker's static assets) and deploys the Worker with the cf CLI (worker/cloudflare.config.ts).
+# Every push to main runs the web CI checks (ci.yml without its ios and mac jobs, which the Worker doesn't
+# need and which take 5-15 minutes on macOS runners), then deploys the frontend that ci.yml's check job built
+# (out/, the Worker's static assets) and the Worker with the cf CLI (worker/cloudflare.config.ts).
 # A failing check stops the deploy. iOS-only and docs-only pushes don't deploy (except the developer guide,
 # docs/developer/, which is part of the frontend); ci.yml tests iOS on its own.
 # Needs the repository secret CLOUDFLARE_API_TOKEN (an "Edit Cloudflare Workers" token for the account and the
@@ -31,6 +32,9 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    with:
+      skip_native: true
+      upload_build: true
 
   deploy:
     needs: ci
@@ -52,7 +56,17 @@ jobs:
           npm ci
           npm --prefix worker ci
 
+      # The frontend ci.yml's check job built; build it here only when that job didn't run.
+      - name: Download the frontend
+        id: web
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: web-build
+          path: out
+
       - name: Build the frontend
+        if: steps.web.outcome != 'success'
         run: npm run build
 
       - name: Deploy the Worker
