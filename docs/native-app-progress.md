@@ -81,12 +81,11 @@ The iPad synced with it at once. The Deploy workflow didn't run the deploy: its 
 
 ## Pending for the owner (needs hardware or a decision)
 
-- **CI's iOS job (accessibility audit on iOS 26)**: on GitHub's iPad Pro 13-inch simulator (iOS 26)
-  the audit fails two labels in `Color.quiet` that pass on iOS 27: the Library folder's "2 items"
-  and a card's "new" in the iPad's Cards list, the same both times it is audited. No iOS 26 runtime
-  is installed here to look at it. On the smaller iPads (iPad mini, iPad) the audit also finds text
-  clipped at large sizes in the sidebar and two Settings rows that don't scale; CI only runs the
-  13-inch. Until fixed, a push to `main` that touches `ios/` doesn't deploy.
+- **CI's iOS job** now runs on GitHub's Xcode 27 image (`xcode-27`) on the iPad Pro 13-inch,
+  iOS 27, as checked here. On iOS 26 its audit failed two `Color.quiet` labels that pass on iOS 27
+  (the Library folder's "2 items", a card's "new"); iOS 26 stays the deployment target but isn't
+  tested. Smaller iPads' audit findings (clipped sidebar text at large sizes, two Settings rows that
+  don't scale) are out of scope: only the 13-inch is supported for now.
 - **Physical checks (13.4)**: Pencil and palm with the new overlays; camera and microphone with
   real permissions; the iPhone's card gestures and haptics; VoiceOver on a real card review
   (`docs/accessibility-review-checklist.md`); lock and unlock mid-stroke, airplane mode and a network
