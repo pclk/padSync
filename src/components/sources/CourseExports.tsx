@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { downloadFile } from "@/lib/download";
-import { addItem, columnWidth, computeAutoFit, estimate, formulaError, layoutSheet, moveItem, newSheet, removeItem, saveSheet, SheetOverflow, type Measure, type ReferenceSheetConfig } from "@/lib/reference-sheet";
+import { addItem, columnWidth, computeAutoFit, estimate, exportReferenceSheetPdf, formulaError, layoutSheet, moveItem, newSheet, removeItem, saveSheet, SheetOverflow, type Measure, type ReferenceSheetConfig } from "@/lib/reference-sheet";
 import type { FolderEntity } from "@/lib/types";
-import { DEFAULT_WORKBOOK, type WorkbookOptions } from "@/lib/workbook-export";
+import { DEFAULT_WORKBOOK, exportWorkbook, type WorkbookOptions } from "@/lib/workbook-export";
 import { Dialog } from "../Dialog";
 
 // Paper study on the course page: a printable self-test workbook with its answer key (FT-038), and
@@ -10,16 +10,17 @@ import { Dialog } from "../Dialog";
 
 const safe = (s: string) => s.replace(/[\\/:*?"<>|]/g, "_");
 
-/** Measures an item as it will print: rendered at the column's width, its height read. */
+/** Reusable off-screen host so measuring many items avoids repeated body append/remove churn. */
+let measureHost: HTMLDivElement | null = null;
 const domMeasure: Measure = (item, c) => {
   if (typeof document === "undefined") return estimate(item, c);
-  const host = document.createElement("div");
-  host.style.cssText = `position:fixed;left:-100000px;top:0;width:${columnWidth(c)}px;font:${c.fontSizePt}pt system-ui,sans-serif`;
-  // Same markup as the export (reference-sheet.ts sheetPagesHtml), measured off screen.
-  host.innerHTML = item.kind === "figure" ? `<div style="height:${estimate(item, c)}px"></div>` : `<div>${item.title ? `<b>${item.title}</b>` : ""}${item.kind === "text" ? item.markdown.replace(/</g, "&lt;").replace(/\n/g, "<br>") : item.latex}</div>`;
-  document.body.append(host);
-  const h = host.offsetHeight || estimate(item, c);
-  host.remove();
+  if (!measureHost || !measureHost.isConnected) {
+    measureHost = document.createElement("div");
+    document.body.append(measureHost);
+  }
+  measureHost.style.cssText = `position:fixed;left:-100000px;top:0;width:${columnWidth(c)}px;font:${c.fontSizePt}pt system-ui,sans-serif;pointer-events:none;visibility:hidden`;
+  measureHost.innerHTML = item.kind === "figure" ? `<div style="height:${estimate(item, c)}px"></div>` : `<div>${item.title ? `<b>${item.title}</b>` : ""}${item.kind === "text" ? item.markdown.replace(/</g, "&lt;").replace(/\n/g, "<br>") : item.latex}</div>`;
+  const h = measureHost.offsetHeight || estimate(item, c);
   return Math.max(h, estimate(item, c) * 0.6);
 };
 
@@ -39,14 +40,17 @@ export function CourseExports({ course }: { course: FolderEntity }) {
 function WorkbookDialog({ course, onClose }: { course: FolderEntity; onClose(): void }) {
   const [o, setO] = useState<WorkbookOptions>(DEFAULT_WORKBOOK);
   const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
   const run = async () => {
-    setStatus("Laying out the pages…");
+    if (busy) return;
+    setBusy(true);
+    setStatus("Laying out and rendering pages…");
     try {
-      const { exportWorkbook } = await import("@/lib/workbook-export");
       const r = await exportWorkbook(course, o);
       downloadFile(`${safe(course.data.name)} self-test.pdf`, r.pdf, "application/pdf");
       setStatus(`${r.questions.length} questions on ${r.pages.questionPages.length} pages${o.includeAnswerKey ? `, answer key on ${r.pages.answerPages.length}` : ""}.${r.weakFound ? "" : " No weak areas recorded yet: the course's problems in order."}`);
     } catch (e) { setStatus((e as Error).message); }
+    finally { setBusy(false); }
   };
   return (
     <Dialog title="Printable workbook" onClose={onClose} onSubmit={() => void run()} size="max-w-md">
@@ -57,7 +61,7 @@ function WorkbookDialog({ course, onClose }: { course: FolderEntity; onClose(): 
         <label className="flex items-center gap-2"><input type="checkbox" checked={o.includeAnswerKey} onChange={(e) => setO({ ...o, includeAnswerKey: e.target.checked })} /> Answer key after the questions</label>
         {status && <p role="status" className="text-xs text-slate-600">{status}</p>}
       </div>
-      <div className="mt-4 flex justify-end gap-2"><button type="button" className="btn btn-secondary" onClick={onClose} data-autofocus>Close</button><button type="submit" className="btn btn-primary">Export PDF</button></div>
+      <div className="mt-4 flex justify-end gap-2"><button type="button" className="btn btn-secondary" onClick={onClose} data-autofocus>Close</button><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Exporting…" : "Export PDF"}</button></div>
     </Dialog>
   );
 }
@@ -67,6 +71,7 @@ function SheetBuilder({ course, onClose }: { course: FolderEntity; onClose(): vo
   const [formula, setFormula] = useState("");
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
   const layout = useMemo(() => layoutSheet(c, domMeasure), [c]);
   const update = (next: ReferenceSheetConfig) => { setC(next); void saveSheet(next); };
   const addFigure = async (file: File) => {
@@ -75,11 +80,14 @@ function SheetBuilder({ course, onClose }: { course: FolderEntity; onClose(): vo
     if (img) update(addItem(c, { kind: "figure", src: img.src, width: img.width, height: img.height, caption: file.name.replace(/\.\w+$/, "") }));
   };
   const exportPdf = async () => {
+    if (busy) return;
+    setBusy(true);
+    setStatus(`Rendering ${layout.pages.length} page${layout.pages.length === 1 ? "" : "s"}…`);
     try {
-      const { exportReferenceSheetPdf } = await import("@/lib/reference-sheet");
       downloadFile(`${safe(c.title)}.pdf`, await exportReferenceSheetPdf(c, domMeasure), "application/pdf");
       setStatus(`Exported ${layout.pages.length} / ${c.maxPages} pages.`);
     } catch (e) { setStatus(e instanceof SheetOverflow ? e.message : (e as Error).message); }
+    finally { setBusy(false); }
   };
   return (
     <Dialog title="Reference sheet" onClose={onClose} onSubmit={() => void exportPdf()} size="max-w-2xl">
@@ -111,7 +119,7 @@ function SheetBuilder({ course, onClose }: { course: FolderEntity; onClose(): vo
         <label className="btn btn-ghost btn-sm">Add a figure (image)<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void addFigure(f); e.target.value = ""; }} /></label>
         {status && <p role="status" className="text-xs text-slate-600">{status}</p>}
       </div>
-      <div className="mt-4 flex justify-end gap-2"><button type="button" className="btn btn-secondary" onClick={onClose} data-autofocus>Close</button><button type="submit" className="btn btn-primary" disabled={!layout.fits}>Export PDF</button></div>
+      <div className="mt-4 flex justify-end gap-2"><button type="button" className="btn btn-secondary" onClick={onClose} data-autofocus>Close</button><button type="submit" className="btn btn-primary" disabled={!layout.fits || busy}>{busy ? "Exporting…" : "Export PDF"}</button></div>
     </Dialog>
   );
 }

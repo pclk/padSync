@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadCourseOffline, inspectCourseReadiness, type CourseReadiness, type DownloadProgress } from "@/lib/course-offline";
-import { syncOnce } from "@/lib/sync";
+import { getSyncState, subscribeSync, syncOnce } from "@/lib/sync";
 import { Icon } from "../Icons";
 
 // A course downloaded for offline study on this device (FT-015): what's here, what isn't (by name),
@@ -26,7 +26,17 @@ export function CourseOffline({ courseId }: { courseId: string }) {
   const abort = useRef<AbortController | null>(null);
 
   const check = useCallback(() => inspectCourseReadiness(courseId).then(setR, (e) => setError((e as Error).message)), [courseId]);
-  useEffect(() => { void check(); }, [check]);
+  useEffect(() => {
+    void check();
+    let lastSynced = getSyncState().lastSyncedAt;
+    return subscribeSync(() => {
+      const s = getSyncState();
+      if (s.lastSyncedAt !== lastSynced) {
+        lastSynced = s.lastSyncedAt;
+        void check();
+      }
+    });
+  }, [check]);
 
   const run = async () => {
     const controller = new AbortController();

@@ -25,6 +25,26 @@ async function buildThumb(notebookId: string): Promise<Thumb> {
   return { pdf, strokes: thumbnailStrokes(strokes), partial: !!first.data.pdf && !pdf };
 }
 
+// Shared IntersectionObserver across all visible library cards instead of one observer per card.
+const thumbCallbacks = new WeakMap<Element, (visible: boolean) => void>();
+let sharedObserver: IntersectionObserver | null = null;
+function observeThumb(el: Element, cb: (visible: boolean) => void) {
+  if (!sharedObserver && typeof IntersectionObserver !== "undefined") {
+    sharedObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) thumbCallbacks.get(entry.target)?.(entry.isIntersecting);
+      },
+      { rootMargin: "200px 0px" },
+    );
+  }
+  thumbCallbacks.set(el, cb);
+  sharedObserver?.observe(el);
+  return () => {
+    thumbCallbacks.delete(el);
+    sharedObserver?.unobserve(el);
+  };
+}
+
 /**
  * A card preview of the notebook's first page: PDF page 1 (if this device has the file) under
  * its ink. Work starts only once the card is near the viewport and is redone when `stamp` (the
@@ -35,11 +55,7 @@ export function NotebookThumb({ notebookId, stamp }: { notebookId: string; stamp
   const [visible, setVisible] = useState(false);
   const [thumb, setThumb] = useState<Thumb | null>(() => built.get(notebookId)?.thumb ?? null);
 
-  useEffect(() => {
-    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "200px 0px" });
-    io.observe(ref.current!);
-    return () => io.disconnect();
-  }, []);
+  useEffect(() => observeThumb(ref.current!, setVisible), []);
 
   useEffect(() => {
     if (!visible || stamp === undefined) return;

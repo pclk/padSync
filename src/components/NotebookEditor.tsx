@@ -1,3 +1,4 @@
+import "@/lib/rich-styles";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -1148,7 +1149,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   // iPad again after"). Opening the notebook doesn't: it should go to the iPad's place at once.
   // The side panel doesn't: picking a tab, playing a clip or chatting is what the Mac is for while it
   // follows. Moving the pointer alone doesn't either, so reading with the mouse resting still follows.
-  const lastInput = useRef(0);
+  const lastInput = useRef(-Infinity);
   const [idleAt, setIdleAt] = useState(0);
   useEffect(() => {
     if (isIpad) return;

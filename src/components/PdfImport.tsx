@@ -4,10 +4,11 @@ import { nanoid } from 'nanoid';
 import { cachePdf, pdfEngine } from '@/lib/pdf';
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/pdf-meta';
 import { createNotebook } from '@/lib/store';
-import { isHtmlFile, parseHtmlPage } from '@/lib/html-page';
 import { bookSections, epubSignature, MAX_EPUB_BYTES, parseEpub, READING_MARGIN } from '@/lib/epub';
 import { encodeCover, encodeImage } from '@/lib/page-images';
-import { showNotice } from '@/lib/course-jobs';
+import { showNotice } from '@/lib/course-notices';
+
+const isHtmlFile = (f: { name: string; type: string }) => f.type === "text/html" || /\.x?html?$/i.test(f.name);
 import { bookReport, htmlReport, pdfReport, type ConversionReport } from '@/lib/fidelity';
 import { FidelityPreviewDialog } from './FidelityPreviewDialog';
 import { Dialog } from './Dialog';
@@ -147,6 +148,7 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
 /** A padSync HTML page (src/lib/html-page.ts): one section per concept, the page beside the pad. */
 async function importPage(file: File, signal: AbortSignal, say: (s: string) => void, into: string, options: ImportOptions) {
   say('Reading page…');
+  const { parseHtmlPage } = await import('@/lib/html-page');
   const page = parseHtmlPage(await file.text(), file.name);
   await checkConversion(htmlReport(file.name, page), options, signal, say);
   say('Saving notebook…');

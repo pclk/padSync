@@ -1,0 +1,151 @@
+# padSync Performance & Responsiveness Plan
+
+## 1. Benchmark Summary (Before vs After)
+
+Measured end-to-end with Playwright Chromium against a production build served by an isolated local Worker (`scripts/benchmark-app.mjs`) seeded with **40 notebooks, 6 folders, 160 sections, ~2,355 ink strokes, and 200 flashcards + review states (~2,938 entities)**, plus subsystem microbenchmarks (`scripts/benchmark-subsystems.test.ts`).
+
+### End-to-End Browser Actions (Budget: <= 500 ms)
+
+| Action | Baseline | Optimized | Speedup | Status |
+|---|---:|---:|---:|:---:|
+| Cold load + initial sync (3,000 entities) | 977.3 ms | 370.2 ms | 2.6× | PASS |
+| Warm reload Library (40 notebooks) | 833.9 ms | 115.0–132.5 ms | 6.3–7.3× | PASS |
+| Library search filter (40 → 1) | 27.3 ms | 23.5 ms | 1.2× | FAST |
+| Library switch Grid → List | 69.8 ms | 58.5 ms | 1.2× | FAST |
+| Open heavy notebook (20 secs, 600 strokes) | 826.1 ms | 129.6 ms | 6.4× | PASS |
+| Scroll 5× through heavy notebook | 201.0 ms | 197.1 ms | 1.0× | PASS |
+| Draw & commit pen stroke | 212.2 ms | 213.1 ms | 1.0× | PASS |
+| API `GET /notebooks/:id/history` | 7.0 ms | 5.4–7.9 ms | — | FAST |
+| API `GET /chat/threads` | 4.4 ms | 3.8–5.0 ms | — | FAST |
+| Open `/cards` (200 cards + states) | 837.3 ms | 71.2 ms | 11.8× | FAST |
+| Open `/sources` (course) | 833.9 ms | 82.4 ms | 10.1× | FAST |
+| Open `/settings` | 832.3 ms | 66.6 ms | 12.5× | FAST |
+| SPA navigate Settings → Library | 116.7 ms | 100.7 ms | 1.2× | PASS |
+| SPA open heavy notebook (click from Library) | 116.6 ms | 104.0 ms | 1.1× | PASS |
+
+### Subsystem Microbenchmarks
+
+| Subsystem | Baseline | Optimized | Speedup |
+|---|---:|---:|---:|
+| `renderStreaming` (40 chunks, 6 KB md + untagged code + math) | 150.7 ms | 24.7 ms | 6.1× |
+| `lastEditedTimes` (40 notebooks) | 10.8 ms | 5.1 ms | 2.1× |
+| `putEntities` rewrite 200 strokes (with `keepRevisions`) | 41.4 ms | 33.7 ms | 1.2× (batched IDB tx) |
+| `Worker DO GET /api/notebooks/:id/history` (10k entities, 10 calls) | 12.0 ms | 9.3 ms | 1.3× (O(log N) index) |
+| Entry HTML modulepreloads (`out/index.html`) | 23 chunks (incl. 516 KB `html-page`) | 2 chunks | -91% upfront preloads |
+| Entry CSS on `/` (`out/assets/index-*.css`) | 150 KB (incl. KaTeX + hljs) | 120 KB | -20% CSS on `/` |
+
+---
+
+## 2. Actions That Inherently Exceed 500 ms
+
+Some actions are bounded by external compute (LLM inference, speech transcription/TTS), network bandwidth (large textbooks/PDF uploads), or multi-page rasterization/encoding and **cannot** finish in under 500 ms. Below is every such action, why it exceeds 500 ms, what feedback exists today, and concrete UI elements to stream or show progress so the app always feels immediate.
+
+### 2.1 AI Chat Turns & Sub-Agents
+- **Where:** `src/components/chat/ChatPanel.tsx`, `src/components/chat/useChat.ts`, `src/components/chat/Message.tsx`
+- **Why > 500 ms:** Remote Mac bridge + LLM time-to-first-token (typically 1–5 s) and full generation (5–60 s), plus optional sub-agent fan-out.
+- **Current UI:** Streams thinking (collapsible + elapsed seconds), streamed markdown/widgets, sub-agent cards, queued/running status, and latency trace.
+- **Recommended UI Enhancements:**
+  1. **Immediate optimistic turn bubble (< 16 ms):** Append the user message and a pulsing assistant skeleton immediately on send before the `/api/chat/threads/:id/turns` POST returns, transitioning cleanly to `Queued on Mac → Thinking → Streaming`.
+  2. **Stage pill with bridge heartbeat:** Show explicit sub-states (`Uploading context (X KB)` → `Waiting for Mac bridge` → `Reading notes` → `Thinking (Ns)` → `Writing…`) so a 3 s cold start never feels frozen.
+  3. **Token/step cancel button always reachable:** Keep a single-click `Stop` control inline beside the streaming indicator.
+
+### 2.2 Course Pipeline (`Scan`, `Propose Concepts`, `Process Sources`, `Render Pages`)
+- **Where:** `src/components/sources/PipelinePanel.tsx`, `src/components/sources/PipelineRun.tsx`, `src/lib/course-jobs.ts`
+- **Why > 500 ms:** Runs on the Mac bridge for 10 seconds to tens of minutes (extracting PDFs, calling LLMs per concept/week, generating HTML pages).
+- **Current UI:** Stage groups, step counts, elapsed timer, streamed output lines, sub-agent cards, and global `CourseNotices`. Currently polls HTTP every 1 s (`PipelineRun.tsx`).
+- **Recommended UI Enhancements:**
+  1. **WebSocket push for pipeline steps:** Broadcast step deltas over the existing sync WebSocket (`t: "job"`) instead of 1 s HTTP polling so stage transitions appear instantaneously.
+  2. **Determinate overall progress bar + ETA:** Compute `completedSteps / totalSteps` (and `completedWeeks / totalWeeks` for chained runs) with a smooth top progress bar on the course card in Library and in `PipelineRun`.
+  3. **Incremental week availability:** Surface a `"Week N ready — Open"` chip as each week finishes instead of making the user wait for the full chained run to end.
+
+### 2.3 PDF / EPUB / HTML / Problem-Sheet Import & Replace PDF
+- **Where:** `src/components/PdfImport.tsx`, `src/components/ProblemSheetImport.tsx`, `src/components/UpdatePdfDialog.tsx`, `src/lib/pdf.ts`, `src/lib/epub.ts`
+- **Why > 500 ms:** Parsing multi-hundred-page PDFs (page dimensions + text extraction), multipart R2 upload of large files (10–200 MB), and EPUB ZIP/HTML parsing.
+- **Current UI:** `PdfImport` has a determinate 0–100% progress bar + status text + cancel button. `ProblemSheetImport` and `UpdatePdfDialog` only show static text status without a determinate bar.
+- **Recommended UI Enhancements:**
+  1. **Unified determinate `ProgressBar` component** across `PdfImport`, `ProblemSheetImport`, and `UpdatePdfDialog`, showing phase + count + bytes (`Extracting text: page 14 / 80` → `Uploading PDF: 12.4 / 28.0 MB` → `Saving notebook`).
+  2. **Off-main-thread PDF worker:** Re-enable `pdfjs-dist` Web Worker rendering (remove `disableWorkerRendering: true` in `src/lib/pdf.ts` where supported, with main-thread fallback) so the progress bar and Cancel button stay 60 fps during heavy PDFs.
+  3. **Streamed first-page preview:** Render page 1 as soon as metadata loads so the user sees the document immediately while remaining pages index/upload in the background.
+
+### 2.4 Multi-Page PDF Exports (Notebooks, Printable Workbook, Reference Sheet)
+- **Where:** `src/components/PrintNotebook.tsx`, `src/components/sources/CourseExports.tsx`, `src/lib/pdf-export.ts`, `src/lib/workbook-export.ts`, `src/lib/reference-sheet.ts`
+- **Why > 500 ms:** Rasterizing each section via `html-to-image` + canvas compositing + JPEG encoding scales linearly with page count (~150–400 ms/page; a 20-page notebook takes 3–8 s).
+- **Current UI:** `Library` shows `"Exporting X / Y…"` text; `CourseExports` now disables buttons and shows `"Exporting…"` / `"Rendering N pages…"` (added in this pass).
+- **Recommended UI Enhancements:**
+  1. **Per-page determinate progress bar + Cancel:** Wire an `onProgress(done, total)` + `AbortSignal` callback through `exportWorkbook` and `exportReferenceSheetPdf` (matching `notebooksPdf`) and render a determinate bar (`Page 4 of 12`) with a `Cancel` button.
+  2. **Yield between pages:** Insert `await new Promise(r => requestAnimationFrame(r))` between pages in `sectionPages()` so the progress bar animates smoothly without main-thread stalls.
+
+### 2.5 Course Offline PDF Download
+- **Where:** `src/components/sources/CourseOffline.tsx`, `src/lib/course-offline.ts`
+- **Why > 500 ms:** Downloading multiple textbook/slide PDFs (tens to hundreds of MB) from R2 into local cache.
+- **Current UI:** Shows `"X of Y PDFs — filename"` with a Cancel button.
+- **Recommended UI Enhancements:**
+  1. **Dual-level progress bar (file count + streamed bytes):** Read `Response.body.getReader()` against `Content-Length` to show per-file MB progress (`18.2 / 45.0 MB`) alongside overall course progress (`3 / 7 PDFs`), so a single 80 MB textbook never looks stuck.
+
+### 2.6 Exam Generation, Method-Mark Grading, Transfer Practice & Card Drafting
+- **Where:** `src/components/ExamBar.tsx`, `src/components/PageChecks.tsx`, `src/components/sources/StudyTools.tsx`, `src/lib/mistake-cards.ts`, `src/lib/concept-cards.ts`
+- **Why > 500 ms:** Capturing section ink PNGs + uploading + remote AI grading/generation on the Mac bridge (5–30 s).
+- **Current UI:** `ExamBar` shows `"Marking on the Mac…"` and polls every 4 s; `MistakeCardDraft` shows a toast and pending card.
+- **Recommended UI Enhancements:**
+  1. **Immediate submit busy state:** Disable `Submit paper` immediately on click with a two-phase indicator (`Capturing pages (2 / 5)…` → `Marking on the Mac…`) before the server `jobId` returns.
+  2. **Streaming per-question marks:** Stream question-by-question grades as the bridge finishes each rubric item so marks populate live instead of appearing all at once after 20 s.
+  3. **WebSocket completion push:** Replace 4 s HTTP polling with WebSocket job completion events so results land within < 50 ms of the bridge finishing.
+
+### 2.7 Voice Recording, Transcription & Spoken Dialogue (TTS)
+- **Where:** `src/components/chat/useVoice.ts`, `src/components/chat/useDialogue.ts`, `src/components/DialogueControl.tsx`, `src/components/DialogueSubtitles.tsx`
+- **Why > 500 ms:** Audio upload, Whisper/ASR transcription (0.5–3 s), LLM response, and TTS audio synthesis.
+- **Current UI:** Live subtitles, phase indicator (`listening` / `thinking` / `speaking`), and recording timer.
+- **Recommended UI Enhancements:**
+  1. **Waveform + upload progress ring:** Show an audio-level waveform while recording and a subtle indeterminate progress ring during `Transcribing…` so the handoff from stop-recording to text is unambiguous.
+  2. **Sentence-level TTS streaming:** Begin audio playback on the first complete sentence while subsequent sentences continue synthesizing.
+
+### 2.8 Lasso Copy Image / Crop PNG on Dense or PDF Pages
+- **Where:** `src/components/NotebookEditor.tsx`, `src/lib/export.ts`, `src/lib/ask-bundle.ts`
+- **Why > 500 ms:** On dense HTML or high-DPI PDF pages, `html-to-image` + PDF rasterization can take 300–900 ms.
+- **Current UI:** Toast appears only after completion.
+- **Recommended UI Enhancements:**
+  1. **Immediate inline spinner on the lasso action button / pill** (`Copying…`) as soon as the user taps Copy Image / Crop, replaced by a brief `"Copied"` checkmark toast on completion.
+
+### 2.9 First-Time Cold Sync on Very Large Accounts (> 10,000 Entities)
+- **Where:** `src/lib/sync.ts`, `worker/src/core.ts` (`/api/sync/snapshot`)
+- **Why > 500 ms:** Downloading and bulk-writing tens of thousands of historical strokes + images into a fresh browser's IndexedDB takes 1–5 s depending on network speed.
+- **Current UI:** Two-phase snapshot already pulls `folder,notebook,card,cardstate` first so the Library paints quickly (370 ms for 3,000 entities), followed by the full snapshot in the background.
+- **Recommended UI Enhancements:**
+  1. **Non-blocking Library sync progress pill:** While the second-phase background snapshot is still hydrating strokes/sections, show a subtle `"Syncing pages (1,200 / 8,400)…"` badge in `SyncBadge` so users opening a notebook mid-sync know strokes are still arriving.
+
+---
+
+## 3. Steps
+
+Each section of §2 is one step: deliver its *Recommended UI Enhancements* (or record under the step why one
+was changed or already exists). Step 1.1 commits the measured optimisations of §1. Every step's gate is
+`npm run typecheck`, `npm run lint`, `npm test`, plus whatever `node .claude/skills/verify/scripts/verify.mjs`
+selects for the files it changes (two-device checks against a private Worker). Anything that needs the
+iPad, a live model or the Mac bridge with real credentials is recorded as **Pending** for the owner.
+
+### 1.1 Commit the measured optimisations
+
+**Deliver.** The changes behind §1's tables (`scripts/benchmark-app.mjs`, the sync, store, history and
+render changes), verified and committed as they are.
+
+**Gate.** `node .claude/skills/verify/scripts/verify.mjs --run`
+
+## Checklist
+
+- [x] 1.1 Commit the measured optimisations. `node .claude/skills/verify/scripts/verify.mjs --run --keep-going`:
+  typecheck, lint, pencil, golden, unit, swift-packages, build, dev:check, dev:live, dev:ink, dev:course-offline,
+  dev:study-questions, dev:a11y, dev:cards, native-web ✓. Fixed on the way: `subscribeSync`'s cleanup returned
+  `Set.delete`'s boolean (typecheck in `CourseOffline.tsx`); `ported` needed `node scripts/check-ported.mjs --update`
+  (the `exams.ts` and `html-page.ts` changes are a parallel query and a cache, so `Exam.swift` and `AskBundle.swift`
+  still match); lint now ignores `.next/`, `mac/build/` and SwiftPM `.build/` output. `dev:resume` failed once and
+  passed on `--only dev:resume` (timing). `dev:citations` and `dev:subagents` fail the same way on HEAD 61d3b1ee
+  with these changes stashed, so they were already failing: not caused by this step, left for a separate fix.
+- [ ] 2.1 AI chat turns: optimistic bubble, stage pill, reachable Stop.
+- [ ] 2.2 Course pipeline: WebSocket step push, determinate progress + ETA, "Week N ready" chips.
+- [ ] 2.3 Imports: shared determinate progress bar, PDF worker, first-page preview.
+- [ ] 2.4 PDF exports: per-page progress + Cancel, yield between pages.
+- [ ] 2.5 Course offline download: per-file byte progress.
+- [ ] 2.6 Exams and grading: immediate two-phase submit state, streamed marks, WebSocket completion.
+- [ ] 2.7 Voice: level meter + transcribing indicator, sentence-level TTS.
+- [ ] 2.8 Lasso copy/crop: immediate inline busy state.
+- [ ] 2.9 Cold sync: background hydration progress badge.

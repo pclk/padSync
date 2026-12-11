@@ -99,10 +99,12 @@ export const SectionView = memo(function SectionView(p: Props) {
     if (!slotKeys) return undefined;
     const course = await courseOf(section.notebookId);
     if (!course) return undefined;
+    const concepts = slotKeys.split(" ");
+    const rows = (await db.entities.bulkGet(concepts.map((c) => studyId(course.id, c)))) as (StudyEntity | undefined)[];
     const out = new Map<string, SlotQuestion[]>();
-    for (const c of slotKeys.split(" ")) {
-      const row = (await db.entities.get(studyId(course.id, c))) as StudyEntity | undefined;
-      if (row && !row.deleted) out.set(c, questionsFor(row.data));
+    for (let i = 0; i < concepts.length; i++) {
+      const row = rows[i];
+      if (row && !row.deleted) out.set(concepts[i], questionsFor(row.data));
     }
     return out;
   }, [slotKeys, section.notebookId]);

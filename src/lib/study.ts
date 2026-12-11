@@ -1,6 +1,5 @@
 import { db } from "./db";
 import { taskModel } from "./task-models";
-import { htmlText } from "./html-page";
 import { newEntity, putEntities } from "./store";
 import type { BundleFile } from "./context";
 import { onShelf } from "./reading";
@@ -215,6 +214,7 @@ export async function sendRecordJob(course: FolderEntity, section: SectionEntity
     summary: d.summary ?? null,
   };
   const model = taskModel("studyRecord");
+  const sectionBody = section.data.html ? (await import("./html-page")).htmlText(section.data.html.body).slice(0, 30_000) : "";
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -225,7 +225,7 @@ export async function sendRecordJob(course: FolderEntity, section: SectionEntity
       files: [
         { path: "record.json", mime: "application/json", text: JSON.stringify(record, null, 1) },
         { path: "transcript.md", mime: "text/markdown", text: transcript },
-        { path: "section.md", mime: "text/markdown", text: `# ${section.data.title ?? concept}\n\n${section.data.html ? htmlText(section.data.html.body).slice(0, 30_000) : ""}` },
+        { path: "section.md", mime: "text/markdown", text: `# ${section.data.title ?? concept}\n\n${sectionBody}` },
       ],
     }),
   });

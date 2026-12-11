@@ -85,11 +85,23 @@ function Thinking({ turn: t, live }: { turn: Turn; live: boolean }) {
   );
 }
 
+function sameCost(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const ka = Object.keys(a as Record<string, unknown>);
+  const kb = Object.keys(b as Record<string, unknown>);
+  if (ka.length !== kb.length) return false;
+  for (const k of ka) {
+    if ((a as Record<string, unknown>)[k] !== (b as Record<string, unknown>)[k]) return false;
+  }
+  return true;
+}
+
 /** A turn re-renders only when something it shows changed: not on each keystroke in the composer. */
 export const Message = memo(MessageView, (a, b) =>
   a.turn === b.turn && a.notebookId === b.notebookId && a.sections === b.sections && a.last === b.last && a.action === b.action &&
   a.edit === b.edit && a.fork === b.fork && a.queued === b.queued && a.modelLabel === b.modelLabel && a.accounts === b.accounts &&
-  JSON.stringify(a.cost) === JSON.stringify(b.cost));
+  sameCost(a.cost, b.cost));
 
 function MessageView({
   turn: t,

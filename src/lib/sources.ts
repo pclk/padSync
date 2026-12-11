@@ -1,7 +1,6 @@
 import { withoutSourceSemantic } from "../../bridge/page-tree";
 import { nanoid } from "nanoid";
 import { db } from "./db";
-import { sanitizeHtml } from "./html-page";
 import { logEvent, newEntity, putEntities } from "./store";
 import { onShelf } from "./reading";
 import type { Entity, FolderEntity, ImageEntity, NotebookEntity, SectionEntity, SourceClass, SourceData, SourceEntity, StrokeEntity, TextBoxEntity } from "./types";
@@ -235,7 +234,8 @@ export interface TraceItem {
 const attr = (id: string) => `[data-source="${CSS.escape(id)}"]`;
 
 /** The section's page without the source's pieces, and how many there were. */
-function withoutSource(body: string, id: string): { body: string; pieces: number } {
+async function withoutSource(body: string, id: string): Promise<{ body: string; pieces: number }> {
+  const { sanitizeHtml } = await import("./html-page");
   const tpl = document.createElement("template");
   tpl.innerHTML = sanitizeHtml(body);
   const found = [...tpl.content.querySelectorAll(attr(id))];
@@ -260,7 +260,7 @@ export async function sourceTrace(source: SourceEntity): Promise<TraceItem[]> {
   for (const s of sections) {
     const d = s.data;
     const listed = !!d.sources?.some((x) => x.attachmentId === source.id);
-    const after = d.html ? withoutSource(d.html.body, source.id) : { body: "", pieces: 0 };
+    const after = d.html ? await withoutSource(d.html.body, source.id) : { body: "", pieces: 0 };
     if (!listed && !after.pieces) continue;
     const others = (d.sources ?? []).some((x) => x.attachmentId !== source.id);
     // Emptied: its page had only this source's pieces, and nothing else gives it content.
@@ -290,17 +290,17 @@ export async function removeSource(source: SourceEntity): Promise<number> {
   const trace = await sourceTrace(source);
   const rows = (await db.entities.bulkGet(trace.map((t) => t.sectionId))).filter(Boolean) as SectionEntity[];
   const now = Date.now();
-  const out: Entity[] = rows.map((s) => {
+  const out: Entity[] = await Promise.all(rows.map(async (s) => {
     const t = trace.find((x) => x.sectionId === s.id)!;
     const d = { ...s.data };
     if (d.sources) d.sources = d.sources.filter((x) => x.attachmentId !== source.id);
     if (d.html && t.pieces) {
-      d.html = { ...d.html, body: withoutSource(d.html.body, source.id).body };
+      d.html = { ...d.html, body: (await withoutSource(d.html.body, source.id)).body };
       if (d.html.semantic) d.html.semantic = withoutSourceSemantic(d.html.semantic, source.id);
     }
     if (t.empties) d.orphaned = { sourceId: source.id, sourceName: source.data.name, at: now };
     return { ...s, data: d };
-  });
+  }));
   out.push({ ...source, deleted: 1 });
   await putEntities(out);
   await logEvent(source.notebookId, null, "source_remove", { source: source.id, name: source.data.name, sections: trace.length, orphaned: trace.filter((t) => t.empties).length });

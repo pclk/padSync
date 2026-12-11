@@ -132,6 +132,15 @@ export const MIGRATIONS: readonly Migration[] = [
       for (const s of artifacts.schema ?? []) sql.exec(s);
     },
   },
+  {
+    // Indexes for page history queries (notebook_id + parent_id) and revision coalesce lookups (entity_id + saved_at).
+    version: 10,
+    name: "history and revision indexes",
+    up(sql) {
+      sql.exec("create index if not exists idx_entities_nb_parent on entities (notebook_id, parent_id)");
+      sql.exec("create index if not exists idx_entity_revisions_entity_saved on entity_revisions (entity_id, saved_at)");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

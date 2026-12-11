@@ -254,11 +254,8 @@ export async function deleteFolder(folder: FolderEntity) {
   return deleteFolders([folder]);
 }
 
-/** The kinds whose changes count as editing a notebook: not presence, nor review states. */
-const EDIT_KIND_SET: Record<Exclude<EntityKind, "presence" | "cardstate">, true> = {
-  notebook: true, section: true, stroke: true, textbox: true, image: true, folder: true, card: true, source: true, study: true,
-};
-const EDIT_KINDS = Object.keys(EDIT_KIND_SET) as EntityKind[];
+/** The child kinds that live under a notebookId and count as editing it (not presence or cardstate). */
+const NOTEBOOK_EDIT_KINDS: readonly EntityKind[] = ["section", "stroke", "textbox", "image", "card"];
 
 /**
  * When each live notebook was last edited: the newest clock stamp among the notebook and every
@@ -274,11 +271,12 @@ export async function lastEditedTimes(): Promise<Map<string, number>> {
   await Promise.all(notebooks.map(async (nb) => {
     // The newest stamp of each kind, from index keys alone: a notebook reviewed a thousand times
     // since it was last written in doesn't walk past those reviews.
-    const newest = await Promise.all(EDIT_KINDS.map(async (kind) => {
+    const newest = await Promise.all(NOTEBOOK_EDIT_KINDS.map(async (kind) => {
       const keys = await db.entities.where("[notebookId+kind+hlc]").between([nb.id, kind, Dexie.minKey], [nb.id, kind, Dexie.maxKey]).reverse().limit(1).keys();
       return (keys[0] as unknown as [string, string, string] | undefined)?.[2];
     }));
-    const hlc = newest.filter((h): h is string => !!h).sort().at(-1);
+    let hlc = nb.hlc || "";
+    for (const h of newest) if (h && h > hlc) hlc = h;
     times.set(nb.id, (hlc ? hlcWall(hlc) : undefined) ?? nb.data.createdAt);
   }));
   return times;

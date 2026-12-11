@@ -70,7 +70,7 @@
     {
       "ts": "src/lib/exams.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Exam.swift",
-      "sha256": "6f0f3809bcc4565e4322a8bf3159915b8960b3b9f2bc919c180e3e7dac4e81b1"
+      "sha256": "1122069304ce124553cc51f01a225a27b9ce7f12e82dfae7c429808e2153ef2a"
     },
     {
       "ts": "src/lib/chat-api.ts",
@@ -113,7 +113,7 @@
     {
       "ts": "src/lib/html-page.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
-      "sha256": "6a744c7c68ec3daf2d9800ddda3a60c46e1c6429ceb26ef0436355d11f8296ad"
+      "sha256": "51564b12007712c4a34e12d1a3745e022fde5f9c96253e04c4b9ab428f0c5162"
     },
     {
       "ts": "src/lib/citations.ts",

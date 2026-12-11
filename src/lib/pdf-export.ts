@@ -1,4 +1,4 @@
-import { sectionPng } from "./export";
+import { sectionCanvas } from "./export";
 import type { SectionEntity } from "./types";
 
 // CSS px to PDF points.
@@ -28,24 +28,15 @@ export async function sectionPages(sections: SectionEntity[], sectionEl: (id: st
   return pages;
 }
 
-/** One section as a JPEG page. The bitmap and canvas are let go at once, so Safari frees them. */
+/** One section as a JPEG page, encoded directly from the composited canvas without a PNG round-trip. */
 export async function sectionPage(s: SectionEntity, el: HTMLElement): Promise<PdfPage> {
-  const bmp = await createImageBitmap(await sectionPng(s, el, 2));
-  const canvas = document.createElement("canvas");
+  const canvas = await sectionCanvas(s, el, 2);
   try {
-    canvas.width = bmp.width;
-    canvas.height = bmp.height;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bmp, 0, 0);
-    bmp.close();
     const jpeg = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("toBlob failed"))), "image/jpeg", 0.9));
     // The renderer caps a side at 16,384 px, so size the page from the section, not the bitmap.
     const cssW = el.offsetWidth || canvas.width / 2;
     return { jpeg: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height, cssW, cssH: (cssW * canvas.height) / canvas.width };
   } finally {
-    bmp.close();
     canvas.width = 0;
     canvas.height = 0;
   }

@@ -15,15 +15,27 @@ export const REVISION_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export async function keepRevisions(ids: string[], now = Date.now()) {
   const rows = (await db.entities.bulkGet(ids)).filter((r): r is Entity => !!r && !!r.hlc);
   if (!rows.length) return;
+  const coalesceAfter = now - REVISION_COALESCE_MS;
   await db.transaction("rw", db.revisions, async () => {
-    for (const r of rows) {
-      const latest = await db.revisions.where("[entityId+savedAt]").between([r.id, now - REVISION_COALESCE_MS], [r.id, Infinity]).first();
-      if (latest) continue;
-      const kept: Revision = { entityId: r.id, kind: r.kind, notebookId: r.notebookId, parentId: r.parentId, data: r.data, hlc: r.hlc, deleted: r.deleted, savedAt: now };
-      await db.revisions.put(kept);
-      const all = await db.revisions.where("[entityId+savedAt]").between([r.id, -Infinity], [r.id, Infinity]).primaryKeys();
-      if (all.length > MAX_REVISIONS_PER_ENTITY) await db.revisions.bulkDelete(all.slice(0, all.length - MAX_REVISIONS_PER_ENTITY));
+    const recent = await Promise.all(
+      rows.map((r) => db.revisions.where("[entityId+savedAt]").between([r.id, coalesceAfter], [r.id, Infinity]).first()),
+    );
+    const toPut: Revision[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (recent[i]) continue;
+      const r = rows[i];
+      toPut.push({ entityId: r.id, kind: r.kind, notebookId: r.notebookId, parentId: r.parentId, data: r.data, hlc: r.hlc, deleted: r.deleted, savedAt: now });
     }
+    if (!toPut.length) return;
+    await db.revisions.bulkPut(toPut);
+    const keyLists = await Promise.all(
+      toPut.map((r) => db.revisions.where("[entityId+savedAt]").between([r.entityId, -Infinity], [r.entityId, Infinity]).primaryKeys()),
+    );
+    const toDelete: [string, string][] = [];
+    for (const all of keyLists) {
+      if (all.length > MAX_REVISIONS_PER_ENTITY) toDelete.push(...(all.slice(0, all.length - MAX_REVISIONS_PER_ENTITY) as [string, string][]));
+    }
+    if (toDelete.length) await db.revisions.bulkDelete(toDelete);
   });
 }
 

@@ -23,7 +23,6 @@ import { NotebookThumb } from "./NotebookThumb";
 import { deferredAction } from "@/lib/deferred";
 import { COURSE_RE, suggestCode } from "@/lib/sources";
 import { useMarquee, type MarqueeMode } from "./useMarquee";
-import { exportCheck, notebooksPdf } from "./PrintNotebook";
 import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
 import type { ConversionReport } from "@/lib/fidelity";
 import { downloadFile } from "@/lib/download";
@@ -668,7 +667,7 @@ export default function Library() {
     const nbs = (shelf ? ids : order.filter((id) => ids.includes(id))).filter((id) => items.get(id)?.kind === "notebook");
     if (exporting || !nbs.length) return;
     setExporting("Checking…");
-    exportCheck(exportName(nbs), nbs).then(
+    import("./PrintNotebook").then(({ exportCheck }) => exportCheck(exportName(nbs), nbs)).then(
       (report) => {
         if (report.issues.length) { setExporting(null); setCheckedExport({ report, nbs }); }
         else renderPdf(nbs);
@@ -680,7 +679,8 @@ export default function Library() {
   const renderPdf = (nbs: string[]) => {
     setCheckedExport(null);
     setExporting("Preparing…");
-    notebooksPdf(nbs, (done, total) => setExporting(`Exporting ${Math.min(total, Math.floor(done) + 1)} / ${total}…`))
+    import("./PrintNotebook")
+      .then(({ notebooksPdf }) => notebooksPdf(nbs, (done, total) => setExporting(`Exporting ${Math.min(total, Math.floor(done) + 1)} / ${total}…`)))
       .then(
         (pdf) => downloadFile(exportName(nbs), pdf, "application/pdf"),
         (e) => setToast({ key: Date.now(), message: `Export failed: ${(e as Error).message}` }),

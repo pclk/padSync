@@ -9,7 +9,9 @@ import { studyOpen } from "./for-you";
 import { weekUrgency } from "./urgency";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
-import { keepAwake, notifyMac } from "./mac-app";
+import { keepAwake } from "./mac-app";
+import { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "./course-notices";
+export { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink };
 
 // Course jobs (docs/developer/10-courses-and-pipeline.md): Update sources and the pipeline's steps (proposing a course's
 // concepts, processing its sources, rendering its pages) run on the Mac for minutes to an hour.
@@ -51,23 +53,6 @@ export interface CourseJobProgress {
   /** The Mac's latest progress lines. */
   output?: string;
   error?: string;
-}
-
-export interface NoticeLink {
-  label: string;
-  href: string;
-  /** Set when the link opens a notebook (so the native iPad app can intercept it). */
-  notebookId?: string;
-}
-
-export interface CourseNotice {
-  id: number;
-  message: string;
-  tone: "done" | "error";
-  href?: string;
-  action?: string;
-  /** Multiple destinations (e.g. a week's Overview and Reference notebooks). */
-  links?: NoticeLink[];
 }
 
 const JOBS_KEY = "padsync.courseJobs";
@@ -247,31 +232,6 @@ export async function cancelCourseJob(id: string) {
   setJobs(jobs().filter((j) => j.id !== id));
   progress.delete(id);
   await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
-}
-
-// ── Notices ──────────────────────────────────────────────────────────────────────────────────
-
-let notices: CourseNotice[] = [];
-let noticeId = 0;
-/** A notice on every screen; other background work (imports) uses it too. */
-export function showNotice(n: Omit<CourseNotice, "id">) {
-  notices = [...notices, { ...n, id: ++noticeId }].slice(-4);
-  notify();
-  // Work that finished in the background: inside the Mac app, a notification too when nobody is
-  // looking at the window (lib/mac-app.ts). Clicking it opens what the notice links to.
-  notifyMac({ kind: "notice", id: `notice-${noticeId}`, title: n.tone === "error" ? "Couldn't finish" : "Finished", body: n.message, path: n.href ?? n.links?.[0]?.href });
-}
-export function dismissNotice(id: number) {
-  notices = notices.filter((n) => n.id !== id);
-  notify();
-}
-export const useCourseNotices = () => useSyncExternalStore(subscribe, () => notices, () => notices);
-/** Current notices snapshot, exported for tests. */
-export const currentNotices = (): readonly CourseNotice[] => notices;
-/** Clears active notices, exported for tests. */
-export function clearNotices() {
-  notices = [];
-  notify();
 }
 
 // ── Polling and applying ─────────────────────────────────────────────────────────────────────
