@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { tex } from "./markdown";
+import { tex } from "./tex";
 import { SCREEN_HEIGHT, type HtmlSide, type SectionData } from "./types";
 
 export type { HtmlSide };

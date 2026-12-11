@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { htmlLecternLinks, lecternApi, parseWatch, pdfLecternLinks, useLecternHost, type LecternHost, type LecternLink, type WatchTarget } from "@/lib/lectern";
 import { fmt } from "@/lib/lectern/edl";
 import { startProgressSync, useResume } from "@/lib/lectern/progress";
 import type { Library, SearchHit, SourceSummary } from "@/lib/lectern/types";
 import type { SectionEntity } from "@/lib/types";
 import { Icon } from "../Icons";
-import { LecturePlayer, type PlayRequest } from "./LecturePlayer";
+import type { PlayRequest } from "./LecturePlayer";
+const LecturePlayer = lazy(() => import("./LecturePlayer").then((m) => ({ default: m.LecturePlayer })));
 
 /**
  * The Lecture tab: the lecture library on the Mac, played through the padSync bridge (bridge/lectern.ts) from any
@@ -63,7 +64,9 @@ export function LecturePanel({ links, visible, request }: {
             </button>
           </div>
           <PageLinks links={links} onPlay={(l) => { const t = parseWatch(l.path); if (t) play(t); }} compact />
-          <LecturePlayer host={host} target={playing} order={order} onOpen={play} />
+          <Suspense fallback={<p className="p-3 text-sm text-slate-500">Loading player…</p>}>
+            <LecturePlayer host={host} target={playing} order={order} onOpen={play} />
+          </Suspense>
         </div>
       )}
       {!(playing && host && showPlayer) && (

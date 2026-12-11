@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { anchorPage, clock, resolveAnchor, type CitationAnchor, type Region, type Resolution } from "@/lib/citations";
 import { db } from "@/lib/db";
@@ -7,7 +7,7 @@ import { openPdf, pdfEngine, storedPdfs } from "@/lib/pdf";
 import { sourceFileUrl } from "@/lib/source-files";
 import type { SectionEntity, SourceEntity } from "@/lib/types";
 import { Icon } from "./Icons";
-import { LecturePlayer } from "./lecture/LecturePlayer";
+const LecturePlayer = lazy(() => import("./lecture/LecturePlayer").then((m) => ({ default: m.LecturePlayer })));
 
 // The source a citation names, opened beside the answer or card that cited it (FT-017): the cited
 // page of a PDF or slide deck with its region marked, a recording at the cited moment, or a
@@ -129,7 +129,9 @@ export function CitationViewer({ anchor, onBack, backLabel }: { anchor: Citation
               <p className="text-xs text-slate-600">{resolution.reason}</p>
             </div>
           ) : anchor.kind === "recording" && host ? (
-            <LecturePlayer host={host} target={{ module: anchor.module, id: anchor.recordingId, t: anchor.t, n: 1 }} order={[]} onOpen={() => {}} />
+            <Suspense fallback={<p className="text-sm text-slate-500">Loading player…</p>}>
+              <LecturePlayer host={host} target={{ module: anchor.module, id: anchor.recordingId, t: anchor.t, n: 1 }} order={[]} onOpen={() => {}} />
+            </Suspense>
           ) : anchor.kind === "section" ? (
             <SectionView notebookId={anchor.notebookId} sectionId={anchor.sectionId} />
           ) : load ? (

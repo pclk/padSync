@@ -1,16 +1,16 @@
 import hljs from "highlight.js/lib/common";
-import katex from "katex";
 import { Marked, type MarkedExtension, type Token, type TokenizerAndRendererExtension } from "marked";
 import { DASH_COLUMNS, dedent, parseDashTable, parseGridTable, preformattedLines } from "./pandoc-blocks";
+import { MD_COLORS, tex } from "./tex";
 import { widgetDocument } from "./widget";
+
+export { MD_COLORS, tex };
 
 // Markdown for AI answers and notebook blocks, with LaTeX and the colour vocabulary the AI is
 // taught (bridge/lib.ts FORMAT_GUIDE): coloured text `[text]{.red}`, highlighter `[text]{.hl-yellow}`,
 // coloured maths `\red{x}`, and callout boxes `:::tip Title … :::`. Colours are theme-aware classes
 // (globals.css), never inline styles. The chat also runs ```interactive blocks (renderChatMarkdown).
 
-/** The colours an answer may use; each is a class (md-c-*, md-hl-*) with light and dark values. */
-export const MD_COLORS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"] as const;
 const COLOR_SET = new Set<string>(MD_COLORS);
 /** Callout kinds, with the title shown when none is given. */
 export const CALLOUTS: Record<string, string> = {
@@ -22,11 +22,6 @@ export const CALLOUTS: Record<string, string> = {
   warn: "Watch out",
   mistake: "Common mistake",
 };
-
-// `\red{x}` and friends colour maths with the same classes as text, so a term keeps its colour
-// in prose and in equations. Only that class may be set: KaTeX trusts nothing else.
-const COLOR_MACROS = Object.fromEntries(MD_COLORS.map((c) => [`\\${c}`, `\\htmlClass{md-c-${c}}{#1}`]));
-const trustColour = (ctx: { command: string; class?: string }) => ctx.command === "\\htmlClass" && /^md-c-[a-z]+$/.test(ctx.class ?? "");
 
 /** A cache that forgets its least recently used entry, never everything at once. */
 class Lru {
@@ -52,19 +47,6 @@ class Lru {
   has(key: string) {
     return this.map.has(key);
   }
-}
-
-const texCache = new Lru(1000);
-
-/** LaTeX to KaTeX HTML, with the same colour macros as Markdown (also used by padSync HTML pages). */
-export function tex(src: string, displayMode: boolean) {
-  const key = (displayMode ? "D\u0000" : "I\u0000") + src;
-  let out = texCache.get(key);
-  if (out === undefined) {
-    out = katex.renderToString(src, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...COLOR_MACROS } });
-    texCache.set(key, out);
-  }
-  return out;
 }
 
 const blockMath: TokenizerAndRendererExtension = {

@@ -1,21 +1,22 @@
-import { useEffect, useImperativeHandle, useState, useSyncExternalStore, type Ref } from 'react';
+import { lazy, Suspense, useEffect, useImperativeHandle, useState, useSyncExternalStore, type Ref } from 'react';
 import { useNavigate } from "react-router";
 import { nanoid } from 'nanoid';
 import { cachePdf, pdfDocumentOptions, pdfEngine } from '@/lib/pdf';
 import { nativeExtractPdf } from '@/lib/mac-native';
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/pdf-meta';
 import { createNotebook } from '@/lib/store';
-import { bookSections, epubSignature, MAX_EPUB_BYTES, parseEpub, READING_MARGIN } from '@/lib/epub';
 import { encodeCover, encodeImage } from '@/lib/page-images';
 import { showNotice } from '@/lib/course-notices';
 
+const READING_MARGIN = 0.32;
+const epubSignature = (bytes: Uint8Array) => bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
 const isHtmlFile = (f: { name: string; type: string }) => f.type === "text/html" || /\.x?html?$/i.test(f.name);
 import { bookReport, htmlReport, pdfReport, type ConversionReport } from '@/lib/fidelity';
 import { FidelityPreviewDialog } from './FidelityPreviewDialog';
 import { Dialog } from './Dialog';
-import { ProblemSheetImport } from './ProblemSheetImport';
 import { Icon } from './Icons';
 import { mb, ProgressBar } from './ProgressBar';
+const ProblemSheetImport = lazy(() => import('./ProblemSheetImport').then(m => ({ default: m.ProblemSheetImport })));
 async function api(body: unknown, signal?: AbortSignal) {
   const r = await fetch('/api/pdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
   const d = await r.json(); if (!r.ok) throw new Error(d.error || 'PDF upload failed'); return d;
@@ -102,6 +103,7 @@ async function checkConversion(report: ConversionReport, options: ImportOptions,
 
 /** Imports one EPUB as a book on the shelf (never in a folder): its text and pictures become the sections, so nothing is uploaded. */
 async function importBook(file: File, signal: AbortSignal, say: (s: string) => void, options: ImportOptions) {
+  const { bookSections, MAX_EPUB_BYTES, parseEpub } = await import('@/lib/epub');
   if (file.size > MAX_EPUB_BYTES) throw new Error('Choose an EPUB up to 100 MiB.');
   say('Reading the book…');
   const bytes = new Uint8Array(await file.arrayBuffer()); signal.throwIfAborted();
@@ -294,7 +296,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   if (!inline) {
     return <>
       {statusBlock}
-      {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} />}
+      {sheetOpen && <Suspense fallback={null}><ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} /></Suspense>}
       {previewDialog}
       {dialogOpen && (
         <Dialog title={`Import ${noun}`} onClose={() => setDialogOpen(false)} onSubmit={() => {}}>
@@ -357,6 +359,6 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
     {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
     {statusBlock}
     {previewDialog}
-    {sheetOpen && <ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} />}
+    {sheetOpen && <Suspense fallback={null}><ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} /></Suspense>}
   </div>;
 }

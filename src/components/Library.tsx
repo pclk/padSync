@@ -2,7 +2,7 @@ import PdfImport, { dragHasFiles, type PdfImportHandle } from "./PdfImport";
 import { Link, useNavigate } from "react-router";
 import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   folderOf, folderPath, formatEdited, isWithin, itemName, movable, parentFolder, rangeIds, selectNotebooks, sortFolders,
   type LibraryItem, type LibrarySort,
@@ -32,7 +32,7 @@ import { Bookshelf } from "./Bookshelf";
 import { onShelf } from "@/lib/reading";
 import { updateData } from "@/lib/store";
 import { ResumeBanner } from "./ResumeBanner";
-import { PhoneCapture } from "./PhoneCapture";
+const PhoneCapture = lazy(() => import("./PhoneCapture").then((m) => ({ default: m.PhoneCapture })));
 import { DailySession } from "./DailySession";
 
 /** How long the "Undo" toast stays; a notebook delete is only written after it. */
@@ -954,7 +954,7 @@ export default function Library() {
                 <Icon name="image" />Capture
               </button>
             )}
-            {capturing && <PhoneCapture onClose={() => setCapturing(false)} />}
+            {capturing && <Suspense fallback={null}><PhoneCapture onClose={() => setCapturing(false)} /></Suspense>}
             <button
               type="button"
               disabled={busy}
