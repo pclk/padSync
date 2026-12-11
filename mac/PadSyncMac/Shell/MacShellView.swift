@@ -31,15 +31,16 @@ struct MacShellView: View {
                 .transition(.move(edge: .leading))
             }
             VStack(spacing: 0) {
-                if !isLibraryGroup {
-                    // The library reaches the top like the web page; other screens keep a strip to drag the window by.
+                if case .web = app.route {
+                    // A web page has no native bar to drag the window by.
                     WindowDragArea().frame(height: 28).background(Pad.chrome)
                 }
                 detailView
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .overlay(alignment: .top) {
-                if isLibraryGroup { WindowDragArea().frame(height: 28) }
+                // Pages with open space at the top drag from there; screens with a top bar drag from the bar.
+                if isLibraryGroup || app.route == .settings { WindowDragArea().frame(height: 28) }
             }
         }
         .background(Pad.chrome)

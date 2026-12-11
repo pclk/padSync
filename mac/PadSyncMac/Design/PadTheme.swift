@@ -448,3 +448,148 @@ struct WindowDragArea: NSViewRepresentable {
     func makeNSView(context: Context) -> DragView { DragView() }
     func updateNSView(_ nsView: DragView, context: Context) {}
 }
+
+// MARK: - Screen chrome
+
+/// A screen's top bar (the web's sticky `h-[52px] border-b bg-[var(--chrome-bg)]` headers): black,
+/// a hairline underneath, its own content left to right.
+struct PadTopBar<Content: View>: View {
+    var height: CGFloat = 52
+    @ViewBuilder let content: Content
+    var body: some View {
+        HStack(spacing: 10) { content }
+            .padding(.horizontal, 16)
+            .frame(height: height)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Empty parts of the bar drag the window, as a title bar would.
+            .background { WindowDragArea() }
+            .background(Pad.chrome)
+            .overlay(alignment: .bottom) { Rectangle().fill(Pad.border).frame(height: 1) }
+    }
+}
+
+/// `<kbd>`: a key hint inside a button or a line of help.
+struct PadKbd: View {
+    let key: String
+    var body: some View {
+        Text(key)
+            .font(Pad.font(11, .medium).monospaced())
+            .padding(.horizontal, 4)
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.foreground.opacity(0.6), lineWidth: 1))
+            .opacity(0.7)
+    }
+}
+
+/// A `<select class="field">`: a bordered field that opens a menu of choices.
+struct PadSelect<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(value: Value, label: String)]
+    var width: CGFloat?
+    var small = false
+
+    var body: some View {
+        Menu {
+            ForEach(options.indices, id: \.self) { i in
+                Button {
+                    selection = options[i].value
+                } label: {
+                    if options[i].value == selection { Label(options[i].label, systemImage: "checkmark") } else { Text(options[i].label) }
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(options.first { $0.value == selection }?.label ?? "")
+                    .lineLimit(1)
+                    .frame(maxWidth: width == nil ? nil : .infinity, alignment: .leading)
+                Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
+            }
+            .font(small ? Pad.font(13) : Pad.sm)
+            .foregroundStyle(Pad.text)
+            .padding(.horizontal, 12)
+            .frame(width: width, height: small ? 30 : 36)
+            .background(Pad.surface, in: RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous).strokeBorder(Pad.borderStrong))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+/// A multi-line `.field` (a `<textarea>`).
+struct PadTextArea: View {
+    let placeholder: String
+    @Binding var text: String
+    var minHeight: CGFloat = 96
+    var font: Font = Pad.sm
+    @FocusState private var focused: Bool
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if text.isEmpty {
+                Text(placeholder).font(font).foregroundStyle(Pad.textFaint).padding(.horizontal, 12).padding(.vertical, 9).allowsHitTesting(false)
+            }
+            TextEditor(text: $text)
+                .font(font)
+                .foregroundStyle(Pad.text)
+                .scrollContentBackground(.hidden)
+                .focused($focused)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 8)
+        }
+        .frame(minHeight: minHeight)
+        .background(Pad.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(focused ? Pad.brand500 : Pad.borderStrong))
+    }
+}
+
+/// The web's empty states (`Empty`): a centred title and a line or two of help, with actions.
+struct PadEmpty<Actions: View>: View {
+    let icon: String
+    let title: String
+    let message: String
+    var tint: Color = Pad.brand600
+    var fill: Color = Pad.brand50
+    @ViewBuilder var actions: Actions
+    var body: some View {
+        VStack(spacing: 8) {
+            PadIconTile(icon: icon, tint: tint, fill: fill, size: 48).padding(.bottom, 8)
+            Text(title).font(Pad.font(18, .semibold)).foregroundStyle(Pad.text)
+            Text(message).font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 420)
+            HStack(spacing: 8) { actions }.padding(.top, 12)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+extension PadEmpty where Actions == EmptyView {
+    init(icon: String, title: String, message: String, tint: Color = Pad.brand600, fill: Color = Pad.brand50) {
+        self.init(icon: icon, title: title, message: message, tint: tint, fill: fill) { EmptyView() }
+    }
+}
+
+/// A filter chip with a count (`To review 1`), raised when chosen.
+struct PadFilterChip: View {
+    let label: String
+    let count: Int?
+    let on: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(label)
+                if let count { Text("\(count)").monospacedDigit().opacity(0.6) }
+            }
+            .font(Pad.font(13, .medium))
+            .foregroundStyle(on ? Pad.surface : Pad.textBody)
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(on ? Pad.text : Pad.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? .clear : Pad.border))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
