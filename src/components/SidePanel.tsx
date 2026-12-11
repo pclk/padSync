@@ -1,6 +1,5 @@
-import { UpdatePdfDialog } from "./UpdatePdfDialog";
+import { lazy, memo, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { PaperDialog } from "./PaperPicker";
 import { paperOf } from "@/lib/paper";
 import { EvidenceFlags } from "./EvidenceFlags";
 import { RESUME_EVENT, type ResumeDetail } from "@/lib/study-session";
@@ -8,7 +7,6 @@ import { notebookTabs, selectedNotebookTab } from "@/lib/layout-mode";
 import { usePopover } from "./chat/Popover";
 import { StudyPanel, StudyStrip, useSectionStudy } from "./StudyPanel";
 import { useLiveQuery } from "dexie-react-hooks";
-import { memo, useEffect, useRef, useState } from "react";
 import { copySectionImage, sectionSource, sectionStats } from "@/lib/export";
 import { placeOf } from "@/lib/reading";
 import { downloadFile } from "@/lib/download";
@@ -35,11 +33,13 @@ import type { PackPage } from "@/lib/pack";
 import type { PanelMode } from "@/lib/chat-types";
 import { PROMPT_EVENT } from "@/lib/prompts";
 import { CHAT_PING_EVENT, type ChatPingDetail } from "@/lib/chat-handoff";
-import { exportCheck, sectionsPdf } from "./PrintNotebook";
-import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
-import { PageHistory } from "./PageHistory";
 import type { UndoStack } from "@/ink/undo";
 import type { ConversionReport } from "@/lib/fidelity";
+
+const UpdatePdfDialog = lazy(() => import("./UpdatePdfDialog").then((m) => ({ default: m.UpdatePdfDialog })));
+const PaperDialog = lazy(() => import("./PaperPicker").then((m) => ({ default: m.PaperDialog })));
+const PageHistory = lazy(() => import("./PageHistory").then((m) => ({ default: m.PageHistory })));
+const FidelityPreviewDialog = lazy(() => import("./FidelityPreviewDialog").then((m) => ({ default: m.FidelityPreviewDialog })));
 
 interface Props {
   desktop?: boolean;
@@ -186,20 +186,23 @@ export function SidePanel(p: Props) {
   const exportPdf = (preview = false) => {
     if (exporting) return;
     setExporting("Checking…");
-    exportCheck(fileName, [p.notebookId], p.hiddenSections).then(
-      (report) => {
-        if (report.issues.length || preview) { setExporting(null); setChecked(report); }
-        else renderPdf(p.sections);
-      },
-      (e) => { setExporting(null); flash(`Export failed: ${(e as Error).message}`); },
-    );
+    void import("./PrintNotebook")
+      .then(({ exportCheck }) => exportCheck(fileName, [p.notebookId], p.hiddenSections))
+      .then(
+        (report) => {
+          if (report.issues.length || preview) { setExporting(null); setChecked(report); }
+          else renderPdf(p.sections);
+        },
+        (e) => { setExporting(null); flash(`Export failed: ${(e as Error).message}`); },
+      );
   };
   const renderPdf = (sections: SectionEntity[]) => {
     setChecked(null);
     setExporting("Preparing…");
     // Off screen, every section: what Questions only folds away or the editor hasn't mounted is still exported.
     const ctl = (exportAbort.current = new AbortController());
-    sectionsPdf(sections, (done, total) => setExporting(`Page ${done} of ${total}…`), ctl.signal)
+    void import("./PrintNotebook")
+      .then(({ sectionsPdf }) => sectionsPdf(sections, (done, total) => setExporting(`Page ${done} of ${total}…`), ctl.signal))
       .then(
         (pdf) => downloadFile(fileName, pdf, "application/pdf"),
         (e) => flash(ctl.signal.aborted ? "Export cancelled" : `Export failed: ${(e as Error).message}`),
@@ -304,30 +307,34 @@ export function SidePanel(p: Props) {
               Update the PDF…
             </button>
           )}
-          {updating && <UpdatePdfDialog notebookId={p.notebookId} onClose={() => setUpdating(false)} />}
+          {updating && <Suspense fallback={null}><UpdatePdfDialog notebookId={p.notebookId} onClose={() => setUpdating(false)} /></Suspense>}
           {paperOpen && current && (
-            <PaperDialog
-              initial={paperOf(current.data)}
-              pageCount={p.sections.length}
-              onCancel={() => setPaperOpen(false)}
-              onApply={(paper, o) => {
-                setPaperOpen(false);
-                void setPaper(p.notebookId, o.all ? p.sections.map((s) => s.id) : [current.id], paper, o).then(() => flash(o.all ? "Paper changed on every page" : "Paper changed"));
-              }}
-            />
+            <Suspense fallback={null}>
+              <PaperDialog
+                initial={paperOf(current.data)}
+                pageCount={p.sections.length}
+                onCancel={() => setPaperOpen(false)}
+                onApply={(paper, o) => {
+                  setPaperOpen(false);
+                  void setPaper(p.notebookId, o.all ? p.sections.map((s) => s.id) : [current.id], paper, o).then(() => flash(o.all ? "Paper changed on every page" : "Paper changed"));
+                }}
+              />
+            </Suspense>
           )}
           <button className="btn btn-secondary w-full" onClick={() => setHistoryOpen(true)} data-open-history>
             <Icon name="clock" />
             Page history
           </button>
-          {historyOpen && <PageHistory notebookId={p.notebookId} section={current} undo={p.undo} onClose={() => setHistoryOpen(false)} />}
+          {historyOpen && <Suspense fallback={null}><PageHistory notebookId={p.notebookId} section={current} undo={p.undo} onClose={() => setHistoryOpen(false)} /></Suspense>}
           {checked && (
-            <FidelityPreviewDialog
-              report={checked}
-              onCancel={() => setChecked(null)}
-              onContinue={() => renderPdf(p.sections)}
-              alternative={p.hiddenSections?.size ? { label: "Export shown pages only", onChoose: () => renderPdf(p.sections.filter((s) => !p.hiddenSections!.has(s.id))) } : undefined}
-            />
+            <Suspense fallback={null}>
+              <FidelityPreviewDialog
+                report={checked}
+                onCancel={() => setChecked(null)}
+                onContinue={() => renderPdf(p.sections)}
+                alternative={p.hiddenSections?.size ? { label: "Export shown pages only", onChoose: () => renderPdf(p.sections.filter((s) => !p.hiddenSections!.has(s.id))) } : undefined}
+              />
+            </Suspense>
           )}
           <EvidenceFlags notebookId={p.notebookId} sectionId={current.id} />
           <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
