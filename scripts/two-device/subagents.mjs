@@ -46,8 +46,9 @@ try {
   check(job?.id === turn.jobId && job.kind === "chat" && "subagents" in job, "the bridge's claim of a chat turn carries the sub-agent setting");
 
   // Both devices open the chat on that thread: the side panel (the iPad's is closed at first), its
-  // Chat tab, then the thread from the switcher.
-  for (const d of [mac, ipad]) {
+  // Chat tab, then the thread from the switcher. Open the iPad first so its presence points at this
+  // notebook before the Mac opens it (otherwise the Mac can follow a previous test's iPad presence).
+  for (const d of [ipad, mac]) {
     await d.page.goto(`${BASE}/notebook?id=${id}`, { waitUntil: "load" });
     await until(() => d.page.$("[data-section-id]"), 20_000);
     const tab = d.page.getByRole("tab", { name: /^chat$/i });
