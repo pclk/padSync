@@ -135,9 +135,28 @@ it("writes bundle goldens", () => {
     ["review", { notebook: nbRef, section: { data: { html: { body: "", css: "", concept: "review-w5" } } }, course, record: { ...record, summary: undefined, interpretation: undefined, satisfied: undefined, reopened: undefined } }],
     ["no-concept", { notebook: nbRef, section: { data: { title: "x" } }, course, record: null }],
   ];
+  // The Concept Context: prerequisites (parent, earlier-week related), mastery from cards and dialogues.
+  const tree = { data: { name: "CS1231S", course: { code: "CS1231S", concepts: [
+    { id: "C2", label: "Sets", week: 2 }, { id: "C3", label: "Functions", week: 3 }, { id: "C4", label: "Logic", week: 4 }, { id: "C5", label: "Relations", week: 5 },
+    { id: "C5.1", label: "Equivalence relations", parent: "C5", related: ["C2", "C3", "C4", "C9", "C5.1", "missing"] }, { id: "C9", label: "Graphs", week: 9 },
+  ] } } };
+  const solid = { concept: "C3", questions: [], gaps: [], conversations: [], recorded: [], updatedAt: 0, phases: { recite: 5, review: 6 }, satisfied: { user: 7, ai: true } };
+  const shaky = { concept: "C2", questions: [], gaps: [{ id: "g1", text: "subset vs element", at: 1 }, { id: "g2", text: "closed", at: 1, closedAt: 2 }], conversations: [], recorded: [], updatedAt: 0, phases: { recite: 5 } };
+  const own = { ...record, phases: { recite: 3 }, satisfied: { ai: true } };
+  const refSec = { data: { title: "Eq", html: { body: "", css: "", concept: "C5.1" } } };
+  studies.push(
+    ["context-cold", { notebook: nbRef, section: refSec, course: tree, record: null }],
+    ["context-studies-recall", { notebook: nbRef, section: refSec, course: tree, record: own, studies: [shaky, solid, { ...own, summary: "stale" }], recall: { "C5.1": 0.8125, C5: 0.8125, C4: 0.9, C2: 0.7 } }],
+    ["context-solid", { notebook: nbRef, section: refSec, course: tree, record: { ...own, gaps: [], satisfied: { user: 9, ai: true }, phases: { recite: 1, review: 2 } }, studies: [solid], recall: { "C5.1": 0.95, C5: 0.95 } }],
+    ["problem-transfer", { notebook: { data: { title: "Practice" } }, section: { data: { kind: "problem", title: "Q", transferMeta: { conceptId: "C5.1" }, tags: ["transfer", "C5.1"] } }, course: tree, record: null }],
+    ["problem-tag", { notebook: { data: { title: "Diag" } }, section: { data: { kind: "problem", title: "Q", tags: ["diagnostic", "C3"] } }, course: tree, record: solid, studies: [shaky] }],
+    ["problem-follow-up", { notebook: { data: { title: "Follow" } }, section: { data: { kind: "problem", title: "Q", followUp: { courseId: "x", concept: "C9", checkId: "k" } } }, course: tree, record: null }],
+    ["problem-no-concept", { notebook: { data: { title: "P" } }, section: { data: { kind: "problem", title: "Q", tags: ["practice", "c5.1x"] } }, course: tree, record: null }],
+    ["notes-with-tag", { notebook: { data: { title: "P" } }, section: { data: { title: "Q", tags: ["C3"] } }, course: tree, record: null }],
+  );
   for (const [name, input] of studies) {
-    const i = input as { notebook: never; section: never; course: never; record: never };
-    cases.push({ name: `study-${name}`, input: { op: "study", input }, output: i.section && (i.section as { data: { html?: unknown } }).data.html ? studyFile(i.notebook, i.section, i.course, i.record) : null });
+    const i = input as { notebook: never; section: never; course: never; record: never; studies?: never; recall?: never };
+    cases.push({ name: `study-${name}`, input: { op: "study", input }, output: studyFile(i.notebook, i.section, i.course, i.record, { studies: i.studies, recall: i.recall }) });
   }
   writeGolden("bundle", { source: "src/lib/context.ts, blocks.ts, section-span.ts, reading.ts, hints.ts, study-file.ts, html-page.ts htmlText" }, cases);
 });

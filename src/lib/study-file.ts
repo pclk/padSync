@@ -1,4 +1,5 @@
 import type { BundleFile } from "./context";
+import { conceptContextBlock, getConceptContextSummary, masteryFrom } from "./concept-context";
 import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyPhase } from "./types";
 
 // The parts of the study record (study.ts) that need no database: the phases and `study.md`. The
@@ -16,10 +17,21 @@ export const STUDY_PHASES: Record<StudyPhase, { name: string; guide: string }> =
   recite: {
     name: "Read & Recite",
     guide: [
-      "The student is reading the Reference for this concept and explaining it in their own words (the Feynman technique).",
-      "Be a curious, slightly naive student: ask them to explain, then ask \"why?\", ask for an example, catch jargon they haven't unpacked, wrong claims and gaps.",
-      "Never explain the concept yourself: point to the exact quoted passage or lecture clip on the page that answers it, and let them try again.",
+      "The student is reading the Reference for this concept and learning to explain it in their own words.",
+      "Check the Concept Context first. If the concept is cold or low, a prerequisite is weak, or gaps are open, start with one or two quick spoken questions to find what they solidly know before asking for a full explanation.",
+      "When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Reference page, then ask a quick check question before going on.",
+      "Once the foundations click (or if the concept is already solid), fade into Feynman recitation: ask them to explain it in their own words, press on the warrants (\"why does that step hold?\"), catch jargon they haven't unpacked, and point to the exact passage or lecture clip on the page for small recall slips.",
+      "Listen to how they say it: if they land on a right answer while hedging or guessing vaguely, ask why it holds before moving on.",
       "Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.",
+    ].join(" "),
+  },
+  problem: {
+    name: "Problem Coaching",
+    guide: [
+      "The student is working a problem on this concept (a problem set, a diagnostic exercise or a practice problem), writing on the iPad as they talk.",
+      "Be a coach, not a solver: ask what they are trying to show and what their next move is, and check each step or two they write or say against the page.",
+      "When a step is wrong, ask about it rather than correcting it; when they are stuck, give the smallest useful nudge (which idea or result applies), and walk through a step only if a prerequisite is missing or they ask.",
+      "Never give away the rest of the solution unless they ask to see it. When they finish, ask them to say in one sentence why the key step works.",
     ].join(" "),
   },
   review: {
@@ -32,10 +44,21 @@ export const STUDY_PHASES: Record<StudyPhase, { name: string; guide: string }> =
   },
 };
 
-/** The phase a section is studied in: the Overview surveys, the Reference recites, its last section reviews. */
+const CONCEPT_ID = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
+
+/** The course concept a section is about: a generated page's, or a problem's (its practice meta, follow-up or tag). */
+export function conceptOf(section: Pick<SectionEntity, "data">): string | null {
+  const d = section.data;
+  if (d.html?.concept) return d.html.concept;
+  if (d.kind !== "problem") return null;
+  return d.transferMeta?.conceptId || d.followUp?.concept || d.tags?.find((t) => CONCEPT_ID.test(t)) || null;
+}
+
+/** The phase a section is studied in: the Overview surveys, the Reference recites, its last section reviews, a problem is coached. */
 export function phaseOf(nb: Pick<NotebookEntity, "data">, section: Pick<SectionEntity, "data">): StudyPhase | null {
-  const concept = section.data.html?.concept;
+  const concept = conceptOf(section);
   if (!concept) return null;
+  if (!section.data.html?.concept) return "problem";
   if (concept.startsWith("review-")) return "review";
   if (nb.data.doc?.endsWith("/overview")) return "survey";
   return "recite";
@@ -45,16 +68,31 @@ export const emptyStudy = (concept: string): StudyData => ({ concept, questions:
 
 export const open = <T extends { closedAt?: number }>(xs: T[]) => xs.filter((x) => !x.closedAt);
 
-/** `study.md` from rows already in hand: the iPad app's renderer calls this with what its own store has. */
-export function studyFile(nb: Pick<NotebookEntity, "data">, section: Pick<SectionEntity, "data">, course: Pick<FolderEntity, "data">, record: StudyData | null): BundleFile | null {
+/** What else study.md's Concept Context reads: the course's other study records and its cards' recall by concept. */
+export interface StudyExtras {
+  studies?: StudyData[];
+  /** Mean FSRS recall of each concept's cards now (src/lib/priority.ts mastery). */
+  recall?: Record<string, number>;
+}
+
+/** `study.md` from rows already in hand (ported in PadModel/AskBundle.swift padsyncStudy). */
+export function studyFile(nb: Pick<NotebookEntity, "data">, section: Pick<SectionEntity, "data">, course: Pick<FolderEntity, "data">, record: StudyData | null, extras: StudyExtras = {}): BundleFile | null {
   const phase = phaseOf(nb, section);
   if (!phase) return null;
-  const concept = section.data.html!.concept!;
-  const label = course.data.course?.concepts?.find((c) => c.id === concept)?.label ?? section.data.title ?? concept;
+  const concept = conceptOf(section)!;
+  const concepts = course.data.course?.concepts ?? [];
+  const label = concepts.find((c) => c.id === concept)?.label ?? section.data.title ?? concept;
   const d = record ?? emptyStudy(concept);
+  // The record in hand is the newest for its concept, whatever the list says.
+  const studies = new Map<string, StudyData>();
+  for (const r of extras.studies ?? []) if (r?.concept) studies.set(r.concept, r);
+  if (record) studies.set(concept, record);
+  const context = conceptContextBlock(getConceptContextSummary(concept, concepts, studies, masteryFrom(studies, extras.recall)));
   const list = (title: string, items: string[]) => (items.length ? `\n## ${title}\n${items.map((t) => `- ${t}`).join("\n")}\n` : "");
   const text = [
     `# Studying ${concept} ${label}: ${STUDY_PHASES[phase].name}`,
+    "",
+    context,
     "",
     STUDY_PHASES[phase].guide,
     "Speak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.",

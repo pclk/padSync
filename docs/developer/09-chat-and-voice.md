@@ -211,6 +211,10 @@ All speech runs on the Mac (`bridge/speech.ts`, driving `bridge/transcribe.py` a
 worker so the models stay loaded):
 
 - **Your voice** → text with [[whisper]] ([[stt]]), given a hint of the words you're studying.
+  The transcript is kept verbatim, hesitations and self-corrections included, so the tutor can hear
+  a hedged guess: the hint is wrapped in a short prompt that sounds like someone thinking aloud
+  (Whisper copies its prompt's style), capped near 120 tokens; each turn is decoded on its own
+  (`condition_on_previous_text=False`) and, when it fits one 30-second window, without timestamps.
 - **Lecture recordings** → text with [[parakeet]], which also gives word timings. This runs on a
   separate worker so transcribing an hour of lecture never delays a conversation.
 - **The AI's reply** → voice with [[kokoro]] ([[tts]]).

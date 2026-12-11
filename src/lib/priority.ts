@@ -1,5 +1,5 @@
 import { promptsOf, scheduler } from "./cards";
-import { dialogueMastery } from "./study";
+import { blendMastery, dialogueMastery } from "./concept-context";
 import type { CardEntity, CardStateEntity, CourseConcept, CourseData, StudyEntity } from "./types";
 
 // Priority (plan §4.3): which concepts to study next.
@@ -15,6 +15,9 @@ import type { CardEntity, CardStateEntity, CourseConcept, CourseData, StudyEntit
 //   priority(c)   = importance × urgency × (1 − mastery)
 //
 // Priority never hides anything: it orders the concepts and labels them.
+
+// The study partner's view of one concept (study.md's Concept Context) shares these mastery rules.
+export { getConceptContextSummary, conceptContextBlock, masteryFrom, statusOf, SOLID, type ConceptContextSummary } from "./concept-context";
 
 const DAY = 86_400_000;
 
@@ -156,7 +159,7 @@ export async function priorities(course: CourseData, cards: CardEntity[], states
     const d = talk.get(c.id);
     const said = dialogueMastery(d);
     // Cards say what you recall; the dialogues, whether you could explain it.
-    const both = m && said !== null ? 0.6 * m.mastery + 0.4 * said : (m?.mastery ?? said);
+    const both = blendMastery(m?.mastery, said);
     const importanceOf = imp.get(c.id) ?? 0;
     return {
       id: c.id, label: c.label, importance: importanceOf, urgency: u.urgency, next: u.next,

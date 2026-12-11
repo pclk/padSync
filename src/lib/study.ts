@@ -3,7 +3,7 @@ import { taskModel } from "./task-models";
 import { newEntity, putEntities } from "./store";
 import type { BundleFile } from "./context";
 import { onShelf } from "./reading";
-import { STUDY_PHASES, emptyStudy, open, phaseOf, studyFile } from "./study-file";
+import { STUDY_PHASES, conceptOf, emptyStudy, open, phaseOf, studyFile, type StudyExtras } from "./study-file";
 import type { FolderEntity, NotebookEntity, SectionEntity, StudyData, StudyEntity, StudyPhase } from "./types";
 import { reconcileFollowUps } from "./follow-up-schedule";
 
@@ -57,17 +57,46 @@ export async function saveStudy(courseId: string, concept: string, patch: (d: St
 }
 
 
-/** What the AI gets with each turn about a concept's section: the phase and the record. */
+/** The course's card recall by concept (priority.ts mastery), kept a minute: every turn reads it. */
+const recallCache = new Map<string, { at: number; recall: Promise<Record<string, number>> }>();
+const RECALL_TTL_MS = 60_000;
+
+async function courseRecall(course: FolderEntity, now = Date.now()): Promise<Record<string, number>> {
+  const hit = recallCache.get(course.id);
+  if (hit && now - hit.at < RECALL_TTL_MS) return hit.recall;
+  const recall = (async () => {
+    if (!course.data.course?.concepts?.length) return {};
+    // Imported here: priority.ts and cards.ts load the scheduler, which a plain record doesn't need.
+    const [{ mastery }, { cardStates, liveCards }, { courseNotebooks }] = await Promise.all([import("./priority"), import("./cards"), import("./sources")]);
+    const nbs = new Set([course.id, ...(await courseNotebooks(course.id)).map((n) => n.id)]);
+    const cards = (await liveCards()).filter((c) => nbs.has(c.notebookId));
+    if (!cards.length) return {};
+    const m = await mastery(course.data.course, cards, await cardStates(), now);
+    return Object.fromEntries([...m].map(([id, v]) => [id, v.mastery]));
+  })();
+  recallCache.set(course.id, { at: now, recall });
+  recall.catch(() => recallCache.delete(course.id));
+  return recall;
+}
+
+/** What study.md's Concept Context reads besides the record: the course's records and its card recall. */
+export async function studyExtras(course: FolderEntity): Promise<StudyExtras> {
+  const [rows, recall] = await Promise.all([courseStudy(course.id), courseRecall(course).catch(() => ({}))]);
+  return { studies: rows.map((r) => r.data), recall };
+}
+
+/** What the AI gets with each turn about a concept's section: the phase, the student's standing and the record. */
 export async function studyContext(notebookId: string, sectionId: string): Promise<BundleFile | null> {
   const [nb, section] = (await db.entities.bulkGet([notebookId, sectionId])) as [NotebookEntity | undefined, SectionEntity | undefined];
   if (!nb || !section || !phaseOf(nb, section)) return null;
   const course = await courseOf(notebookId);
   if (!course) return null;
-  return studyFile(nb, section, course, (await getStudy(course.id, section.data.html!.concept!))?.data ?? null);
+  const record = (await getStudy(course.id, conceptOf(section)!))?.data ?? null;
+  return studyFile(nb, section, course, record, await studyExtras(course));
 }
 
 
-export { STUDY_PHASES, emptyStudy, phaseOf, studyFile };
+export { STUDY_PHASES, conceptOf, emptyStudy, phaseOf, studyFile };
 
 // ── Recording ──────────────────────────────────────────────────────────────────────────────
 
@@ -95,6 +124,7 @@ export const RECORD_PROMPT = [
   '  "summary": "at most 4 sentences: what this student now understands about the concept and what they still don\'t, written to the next study partner",',
   '  "links": ["concept ids from record.json\'s tree they kept relating this to"] }',
   "Rules: judge only from what the student said, not the AI. Keep each item one short sentence in plain words. Don't repeat items already in record.json. Leave out a key with nothing to say. Write nothing else.",
+  "Never set satisfied to true when the student's final explanation leaned on heavy hedging (\"I think maybe…\", \"sort of\"), vague hand-waving, or the study partner having to prompt them for the core logical warrant (why the key step holds); use false, or null if it didn't get that far.",
 ].join("\n");
 
 const LOCAL_PENDING = "padsync.study.pending";
@@ -201,7 +231,7 @@ async function recordQuietOnce(now: number, force: boolean, send: typeof sendRec
 
 /** Queues the Mac's reading of one concept's conversation. */
 export async function sendRecordJob(course: FolderEntity, section: SectionEntity, phase: StudyPhase, turns: PendingTurn[]) {
-  const concept = section.data.html!.concept!;
+  const concept = conceptOf(section)!;
   const d = (await getStudy(course.id, concept))?.data ?? emptyStudy(concept);
   let transcript = turns.map((t) => `## Student\n${t.question}\n\n## Study partner\n${t.output}\n`).join("\n");
   if (transcript.length > MAX_TRANSCRIPT) transcript = transcript.slice(-MAX_TRANSCRIPT);
@@ -214,7 +244,8 @@ export async function sendRecordJob(course: FolderEntity, section: SectionEntity
     summary: d.summary ?? null,
   };
   const model = taskModel("studyRecord");
-  const sectionBody = section.data.html ? (await import("./html-page")).htmlText(section.data.html.body).slice(0, 30_000) : "";
+  // A problem page is blocks, not a generated page.
+  const sectionBody = (section.data.html ? (await import("./html-page")).htmlText(section.data.html.body) : section.data.blocks.map((b) => ("text" in b && typeof b.text === "string" ? b.text : "")).filter(Boolean).join("\n\n")).slice(0, 30_000);
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -375,16 +406,7 @@ export async function markReopened(courseId: string, concepts: string[], what: s
 
 // ── Mastery and the office-hours list ───────────────────────────────────────────────────────
 
-/** 0–1 from the dialogues: satisfied (yours and the AI's), recited, fewer open gaps; null if never discussed. */
-export function dialogueMastery(d: StudyData | undefined): number | null {
-  if (!d || (!d.phases?.recite && !d.phases?.review && !d.satisfied?.user)) return null;
-  let m = 0.3;
-  if (d.satisfied?.user) m += 0.3;
-  if (d.satisfied?.ai) m += 0.3;
-  if (d.phases?.review) m += 0.1;
-  m -= 0.15 * open(d.gaps).length;
-  return Math.max(0, Math.min(1, m));
-}
+export { dialogueMastery } from "./concept-context";
 
 /**
  * What the dialogues recorded, for making cards (plan §7.3): misconceptions you corrected and gaps

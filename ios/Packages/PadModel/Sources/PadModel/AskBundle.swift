@@ -660,10 +660,18 @@ public enum AskBundles {
             "Don't answer the material yet: when they ask a real question about it, say it's a good one and that the Reference will answer it. Their questions are recorded and shown on the section until answered.",
         ].joined(separator: " ")),
         "recite": ("Read & Recite", [
-            "The student is reading the Reference for this concept and explaining it in their own words (the Feynman technique).",
-            "Be a curious, slightly naive student: ask them to explain, then ask \"why?\", ask for an example, catch jargon they haven't unpacked, wrong claims and gaps.",
-            "Never explain the concept yourself: point to the exact quoted passage or lecture clip on the page that answers it, and let them try again.",
+            "The student is reading the Reference for this concept and learning to explain it in their own words.",
+            "Check the Concept Context first. If the concept is cold or low, a prerequisite is weak, or gaps are open, start with one or two quick spoken questions to find what they solidly know before asking for a full explanation.",
+            "When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Reference page, then ask a quick check question before going on.",
+            "Once the foundations click (or if the concept is already solid), fade into Feynman recitation: ask them to explain it in their own words, press on the warrants (\"why does that step hold?\"), catch jargon they haven't unpacked, and point to the exact passage or lecture clip on the page for small recall slips.",
+            "Listen to how they say it: if they land on a right answer while hedging or guessing vaguely, ask why it holds before moving on.",
             "Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.",
+        ].joined(separator: " ")),
+        "problem": ("Problem Coaching", [
+            "The student is working a problem on this concept (a problem set, a diagnostic exercise or a practice problem), writing on the iPad as they talk.",
+            "Be a coach, not a solver: ask what they are trying to show and what their next move is, and check each step or two they write or say against the page.",
+            "When a step is wrong, ask about it rather than correcting it; when they are stuck, give the smallest useful nudge (which idea or result applies), and walk through a step only if a prerequisite is missing or they ask.",
+            "Never give away the rest of the solution unless they ask to see it. When they finish, ask them to say in one sentence why the key step works.",
         ].joined(separator: " ")),
         "review": ("Consolidation & Review", [
             "The student has finished the week's Reference and is consolidating.",
@@ -672,14 +680,21 @@ public enum AskBundles {
         ].joined(separator: " ")),
     ]
 
-    /// `padsyncStudy(input)`: `study.md` for a concept section, or null.
+    /// `padsyncStudy(input)`: `study.md` for a concept section, or null. `input.studies` (the course's
+    /// study rows' data) and `input.recall` (card recall by concept) feed the Concept Context.
     public static func padsyncStudy(_ input: JSONValue, zone: TimeZone = .current) -> JSONValue {
         let section = input["section"]?["data"]
-        guard let concept = section?["html"]?["concept"]?.string, !concept.isEmpty else { return .null }
-        let phase = concept.hasPrefix("review-") ? "review" : (input["notebook"]?["data"]?["doc"]?.string ?? "").hasSuffix("/overview") ? "survey" : "recite"
+        guard let concept = ConceptContext.conceptOf(section) else { return .null }
+        let generated = (section?["html"]?["concept"]?.string ?? "").isEmpty == false
+        let phase = !generated ? "problem" : concept.hasPrefix("review-") ? "review" : (input["notebook"]?["data"]?["doc"]?.string ?? "").hasSuffix("/overview") ? "survey" : "recite"
         let concepts = input["course"]?["data"]?["course"]?["concepts"]?.array ?? []
         let label = concepts.first { $0["id"]?.string == concept }?["label"]?.string ?? section?["title"]?.string ?? concept
         let d = input["record"].flatMap { present($0) ? $0 : nil } ?? .object([:])
+        var studies: [String: JSONValue] = [:]
+        for r in input["studies"]?.array ?? [] { if let c = r["concept"]?.string, !c.isEmpty { studies[c] = r } }
+        if let r = input["record"], present(r) { studies[concept] = r }
+        let context = ConceptContext.block(ConceptContext.summary(concept, concepts: concepts, studies: studies,
+                                                                  mastery: ConceptContext.masteryFrom(studies, input["recall"]?.object ?? [:])))
         func open(_ k: String) -> [JSONValue] { (d[k]?.array ?? []).filter { !present($0["closedAt"]) || $0["closedAt"] == .int(0) } }
         func list(_ title: String, _ items: [String]) -> String { items.isEmpty ? "" : "\n## \(title)\n" + items.map { "- \($0)" }.joined(separator: "\n") + "\n" }
         let summary = d["summary"]?.string ?? ""
@@ -695,6 +710,8 @@ public enum AskBundles {
         let reopened = d["reopened"].flatMap { present($0) ? $0 : nil }
         let text = [
             "# Studying \(concept) \(label): \(phases[phase]!.name)",
+            "",
+            context,
             "",
             phases[phase]!.guide,
             "Speak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.",

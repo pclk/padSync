@@ -6146,7 +6146,7 @@
       "output": {
         "path": "study.md",
         "mime": "text/markdown",
-        "text": "# Studying C5.1 Equivalence relations: Read & Recite\n\nThe student is reading the Reference for this concept and explaining it in their own words (the Feynman technique). Be a curious, slightly naive student: ask them to explain, then ask \"why?\", ask for an example, catch jargon they haven't unpacked, wrong claims and gaps. Never explain the concept yourself: point to the exact quoted passage or lecture clip on the page that answers it, and let them try again. Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n## What they understood last time\nGot reflexive\n\n\n## Their open questions (from the Survey)\n- Why symmetric?\n\n\n## Open gaps\n- Misconception: transitivity\n- plain gap\n\n\n## Misconceptions they've corrected\n- old\n\n\nThe explanation that clicked for them: arrows.\n\n\nThey said they were satisfied with this concept on Fri Dec 04 2026.\n\n\nNew material arrived for it since (new slides): ask a short question about that rather than redoing everything.\n"
+        "text": "# Studying C5.1 Equivalence relations: Read & Recite\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: low, mastery 30% (dialogues 30%)\n- Weak prerequisites: none known\n- Open gaps on it: 2 (listed under Open gaps)\n\nThe student is reading the Reference for this concept and learning to explain it in their own words. Check the Concept Context first. If the concept is cold or low, a prerequisite is weak, or gaps are open, start with one or two quick spoken questions to find what they solidly know before asking for a full explanation. When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Reference page, then ask a quick check question before going on. Once the foundations click (or if the concept is already solid), fade into Feynman recitation: ask them to explain it in their own words, press on the warrants (\"why does that step hold?\"), catch jargon they haven't unpacked, and point to the exact passage or lecture clip on the page for small recall slips. Listen to how they say it: if they land on a right answer while hedging or guessing vaguely, ask why it holds before moving on. Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n## What they understood last time\nGot reflexive\n\n\n## Their open questions (from the Survey)\n- Why symmetric?\n\n\n## Open gaps\n- Misconception: transitivity\n- plain gap\n\n\n## Misconceptions they've corrected\n- old\n\n\nThe explanation that clicked for them: arrows.\n\n\nThey said they were satisfied with this concept on Fri Dec 04 2026.\n\n\nNew material arrived for it since (new slides): ask a short question about that rather than redoing everything.\n"
       }
     },
     {
@@ -6190,7 +6190,7 @@
       "output": {
         "path": "study.md",
         "mime": "text/markdown",
-        "text": "# Studying C9.9 Eq: Survey & Question\n\nThe student is surveying this week's Overview: figures, the gist and the questions they'll be asked. Be a guide. Ask what they think a figure shows, what they already know, and what they would want to know. Don't answer the material yet: when they ask a real question about it, say it's a good one and that the Reference will answer it. Their questions are recorded and shown on the section until answered.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n\n\n\n\n"
+        "text": "# Studying C9.9 Eq: Survey & Question\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: cold (no cards or dialogues on it yet)\n- Weak prerequisites: none known\n- Open gaps on it: none\n\nThe student is surveying this week's Overview: figures, the gist and the questions they'll be asked. Be a guide. Ask what they think a figure shows, what they already know, and what they would want to know. Don't answer the material yet: when they ask a real question about it, say it's a good one and that the Reference will answer it. Their questions are recorded and shown on the section until answered.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n\n\n\n\n"
       }
     },
     {
@@ -6273,7 +6273,7 @@
       "output": {
         "path": "study.md",
         "mime": "text/markdown",
-        "text": "# Studying review-w5 review-w5: Consolidation & Review\n\nThe student has finished the week's Reference and is consolidating. Be an examiner and a peer: what is the one idea of this week? How do the concepts connect to each other and to earlier weeks? Which of the Overview's preview questions can they now do, and how would they start it? Bring up their open gaps from the week, one at a time. Don't lecture; ask.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n## Their open questions (from the Survey)\n- Why symmetric?\n\n\n## Open gaps\n- Misconception: transitivity\n- plain gap\n\n\n## Misconceptions they've corrected\n- old\n\n\n\n"
+        "text": "# Studying review-w5 review-w5: Consolidation & Review\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: cold (no cards or dialogues on it yet)\n- Weak prerequisites: none known\n- Open gaps on it: 2 (listed under Open gaps)\n\nThe student has finished the week's Reference and is consolidating. Be an examiner and a peer: what is the one idea of this week? How do the concepts connect to each other and to earlier weeks? Which of the Overview's preview questions can they now do, and how would they start it? Bring up their open gaps from the week, one at a time. Don't lecture; ask.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n## Their open questions (from the Survey)\n- Why symmetric?\n\n\n## Open gaps\n- Misconception: transitivity\n- plain gap\n\n\n## Misconceptions they've corrected\n- old\n\n\n\n"
       }
     },
     {
@@ -6301,6 +6301,868 @@
                   {
                     "id": "C5.1",
                     "label": "Equivalence relations"
+                  }
+                ]
+              }
+            }
+          },
+          "record": null
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "study-context-cold",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "Reference",
+              "doc": "x/reference"
+            }
+          },
+          "section": {
+            "data": {
+              "title": "Eq",
+              "html": {
+                "body": "",
+                "css": "",
+                "concept": "C5.1"
+              }
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
+                  }
+                ]
+              }
+            }
+          },
+          "record": null
+        }
+      },
+      "output": {
+        "path": "study.md",
+        "mime": "text/markdown",
+        "text": "# Studying C5.1 Equivalence relations: Read & Recite\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: cold (no cards or dialogues on it yet)\n- Weak prerequisites: C5 Relations (not studied yet); C2 Sets (not studied yet); C3 Functions (not studied yet); C4 Logic (not studied yet)\n- Open gaps on it: none\n\nThe student is reading the Reference for this concept and learning to explain it in their own words. Check the Concept Context first. If the concept is cold or low, a prerequisite is weak, or gaps are open, start with one or two quick spoken questions to find what they solidly know before asking for a full explanation. When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Reference page, then ask a quick check question before going on. Once the foundations click (or if the concept is already solid), fade into Feynman recitation: ask them to explain it in their own words, press on the warrants (\"why does that step hold?\"), catch jargon they haven't unpacked, and point to the exact passage or lecture clip on the page for small recall slips. Listen to how they say it: if they land on a right answer while hedging or guessing vaguely, ask why it holds before moving on. Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n\n\n\n\n"
+      }
+    },
+    {
+      "name": "study-context-studies-recall",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "Reference",
+              "doc": "x/reference"
+            }
+          },
+          "section": {
+            "data": {
+              "title": "Eq",
+              "html": {
+                "body": "",
+                "css": "",
+                "concept": "C5.1"
+              }
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
+                  }
+                ]
+              }
+            }
+          },
+          "record": {
+            "concept": "C5.1",
+            "summary": "Got reflexive",
+            "questions": [
+              {
+                "id": "q",
+                "text": "Why symmetric?",
+                "at": 1,
+                "phase": "survey"
+              },
+              {
+                "id": "q2",
+                "text": "Closed",
+                "at": 1,
+                "phase": "survey",
+                "closedAt": 2
+              }
+            ],
+            "gaps": [
+              {
+                "id": "g",
+                "text": "transitivity",
+                "at": 1,
+                "misconception": true
+              },
+              {
+                "id": "g2",
+                "text": "old",
+                "at": 1,
+                "misconception": true,
+                "closedAt": 3
+              },
+              {
+                "id": "g3",
+                "text": "plain gap",
+                "at": 1
+              }
+            ],
+            "conversations": [],
+            "recorded": [],
+            "updatedAt": 0,
+            "interpretation": "arrows",
+            "satisfied": {
+              "ai": true
+            },
+            "reopened": {
+              "what": "new slides",
+              "at": 1
+            },
+            "phases": {
+              "recite": 3
+            }
+          },
+          "studies": [
+            {
+              "concept": "C2",
+              "questions": [],
+              "gaps": [
+                {
+                  "id": "g1",
+                  "text": "subset vs element",
+                  "at": 1
+                },
+                {
+                  "id": "g2",
+                  "text": "closed",
+                  "at": 1,
+                  "closedAt": 2
+                }
+              ],
+              "conversations": [],
+              "recorded": [],
+              "updatedAt": 0,
+              "phases": {
+                "recite": 5
+              }
+            },
+            {
+              "concept": "C3",
+              "questions": [],
+              "gaps": [],
+              "conversations": [],
+              "recorded": [],
+              "updatedAt": 0,
+              "phases": {
+                "recite": 5,
+                "review": 6
+              },
+              "satisfied": {
+                "user": 7,
+                "ai": true
+              }
+            },
+            {
+              "concept": "C5.1",
+              "summary": "stale",
+              "questions": [
+                {
+                  "id": "q",
+                  "text": "Why symmetric?",
+                  "at": 1,
+                  "phase": "survey"
+                },
+                {
+                  "id": "q2",
+                  "text": "Closed",
+                  "at": 1,
+                  "phase": "survey",
+                  "closedAt": 2
+                }
+              ],
+              "gaps": [
+                {
+                  "id": "g",
+                  "text": "transitivity",
+                  "at": 1,
+                  "misconception": true
+                },
+                {
+                  "id": "g2",
+                  "text": "old",
+                  "at": 1,
+                  "misconception": true,
+                  "closedAt": 3
+                },
+                {
+                  "id": "g3",
+                  "text": "plain gap",
+                  "at": 1
+                }
+              ],
+              "conversations": [],
+              "recorded": [],
+              "updatedAt": 0,
+              "interpretation": "arrows",
+              "satisfied": {
+                "ai": true
+              },
+              "reopened": {
+                "what": "new slides",
+                "at": 1
+              },
+              "phases": {
+                "recite": 3
+              }
+            }
+          ],
+          "recall": {
+            "C5.1": 0.8125,
+            "C5": 0.8125,
+            "C4": 0.9,
+            "C2": 0.7
+          }
+        }
+      },
+      "output": {
+        "path": "study.md",
+        "mime": "text/markdown",
+        "text": "# Studying C5.1 Equivalence relations: Read & Recite\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: low, mastery 61% (cards 81%, dialogues 30%)\n- Weak prerequisites: C2 Sets (mastery 48%, 1 open gap)\n- Open gaps on it: 2 (listed under Open gaps)\n\nThe student is reading the Reference for this concept and learning to explain it in their own words. Check the Concept Context first. If the concept is cold or low, a prerequisite is weak, or gaps are open, start with one or two quick spoken questions to find what they solidly know before asking for a full explanation. When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Reference page, then ask a quick check question before going on. Once the foundations click (or if the concept is already solid), fade into Feynman recitation: ask them to explain it in their own words, press on the warrants (\"why does that step hold?\"), catch jargon they haven't unpacked, and point to the exact passage or lecture clip on the page for small recall slips. Listen to how they say it: if they land on a right answer while hedging or guessing vaguely, ask why it holds before moving on. Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n## What they understood last time\nGot reflexive\n\n\n## Their open questions (from the Survey)\n- Why symmetric?\n\n\n## Open gaps\n- Misconception: transitivity\n- plain gap\n\n\n## Misconceptions they've corrected\n- old\n\n\nThe explanation that clicked for them: arrows.\n\n\n\nNew material arrived for it since (new slides): ask a short question about that rather than redoing everything.\n"
+      }
+    },
+    {
+      "name": "study-context-solid",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "Reference",
+              "doc": "x/reference"
+            }
+          },
+          "section": {
+            "data": {
+              "title": "Eq",
+              "html": {
+                "body": "",
+                "css": "",
+                "concept": "C5.1"
+              }
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
+                  }
+                ]
+              }
+            }
+          },
+          "record": {
+            "concept": "C5.1",
+            "summary": "Got reflexive",
+            "questions": [
+              {
+                "id": "q",
+                "text": "Why symmetric?",
+                "at": 1,
+                "phase": "survey"
+              },
+              {
+                "id": "q2",
+                "text": "Closed",
+                "at": 1,
+                "phase": "survey",
+                "closedAt": 2
+              }
+            ],
+            "gaps": [],
+            "conversations": [],
+            "recorded": [],
+            "updatedAt": 0,
+            "interpretation": "arrows",
+            "satisfied": {
+              "user": 9,
+              "ai": true
+            },
+            "reopened": {
+              "what": "new slides",
+              "at": 1
+            },
+            "phases": {
+              "recite": 1,
+              "review": 2
+            }
+          },
+          "studies": [
+            {
+              "concept": "C3",
+              "questions": [],
+              "gaps": [],
+              "conversations": [],
+              "recorded": [],
+              "updatedAt": 0,
+              "phases": {
+                "recite": 5,
+                "review": 6
+              },
+              "satisfied": {
+                "user": 7,
+                "ai": true
+              }
+            }
+          ],
+          "recall": {
+            "C5.1": 0.95,
+            "C5": 0.95
+          }
+        }
+      },
+      "output": {
+        "path": "study.md",
+        "mime": "text/markdown",
+        "text": "# Studying C5.1 Equivalence relations: Read & Recite\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: solid, mastery 97% (cards 95%, dialogues 100%)\n- Weak prerequisites: C2 Sets (not studied yet); C4 Logic (not studied yet)\n- Open gaps on it: none\n\nThe student is reading the Reference for this concept and learning to explain it in their own words. Check the Concept Context first. If the concept is cold or low, a prerequisite is weak, or gaps are open, start with one or two quick spoken questions to find what they solidly know before asking for a full explanation. When a prerequisite is missing, or they ask you to walk them through it, explain one small step clearly in plain spoken words grounded in the Reference page, then ask a quick check question before going on. Once the foundations click (or if the concept is already solid), fade into Feynman recitation: ask them to explain it in their own words, press on the warrants (\"why does that step hold?\"), catch jargon they haven't unpacked, and point to the exact passage or lecture clip on the page for small recall slips. Listen to how they say it: if they land on a right answer while hedging or guessing vaguely, ask why it holds before moving on. Check off, out loud and briefly, what's still missing: the key ideas named, no open misconceptions, one problem attempted. When they say they're done, accept it; what's missing is recorded and they move on.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n## What they understood last time\nGot reflexive\n\n\n## Their open questions (from the Survey)\n- Why symmetric?\n\n\n\n\nThe explanation that clicked for them: arrows.\n\n\nThey said they were satisfied with this concept on Thu Jan 01 1970.\n\n\nNew material arrived for it since (new slides): ask a short question about that rather than redoing everything.\n"
+      }
+    },
+    {
+      "name": "study-problem-transfer",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "Practice"
+            }
+          },
+          "section": {
+            "data": {
+              "kind": "problem",
+              "title": "Q",
+              "transferMeta": {
+                "conceptId": "C5.1"
+              },
+              "tags": [
+                "transfer",
+                "C5.1"
+              ]
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
+                  }
+                ]
+              }
+            }
+          },
+          "record": null
+        }
+      },
+      "output": {
+        "path": "study.md",
+        "mime": "text/markdown",
+        "text": "# Studying C5.1 Equivalence relations: Problem Coaching\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: cold (no cards or dialogues on it yet)\n- Weak prerequisites: C5 Relations (not studied yet); C2 Sets (not studied yet); C3 Functions (not studied yet); C4 Logic (not studied yet)\n- Open gaps on it: none\n\nThe student is working a problem on this concept (a problem set, a diagnostic exercise or a practice problem), writing on the iPad as they talk. Be a coach, not a solver: ask what they are trying to show and what their next move is, and check each step or two they write or say against the page. When a step is wrong, ask about it rather than correcting it; when they are stuck, give the smallest useful nudge (which idea or result applies), and walk through a step only if a prerequisite is missing or they ask. Never give away the rest of the solution unless they ask to see it. When they finish, ask them to say in one sentence why the key step works.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n\n\n\n\n"
+      }
+    },
+    {
+      "name": "study-problem-tag",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "Diag"
+            }
+          },
+          "section": {
+            "data": {
+              "kind": "problem",
+              "title": "Q",
+              "tags": [
+                "diagnostic",
+                "C3"
+              ]
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
+                  }
+                ]
+              }
+            }
+          },
+          "record": {
+            "concept": "C3",
+            "questions": [],
+            "gaps": [],
+            "conversations": [],
+            "recorded": [],
+            "updatedAt": 0,
+            "phases": {
+              "recite": 5,
+              "review": 6
+            },
+            "satisfied": {
+              "user": 7,
+              "ai": true
+            }
+          },
+          "studies": [
+            {
+              "concept": "C2",
+              "questions": [],
+              "gaps": [
+                {
+                  "id": "g1",
+                  "text": "subset vs element",
+                  "at": 1
+                },
+                {
+                  "id": "g2",
+                  "text": "closed",
+                  "at": 1,
+                  "closedAt": 2
+                }
+              ],
+              "conversations": [],
+              "recorded": [],
+              "updatedAt": 0,
+              "phases": {
+                "recite": 5
+              }
+            }
+          ]
+        }
+      },
+      "output": {
+        "path": "study.md",
+        "mime": "text/markdown",
+        "text": "# Studying C3 Functions: Problem Coaching\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: solid, mastery 100% (dialogues 100%)\n- Weak prerequisites: none known\n- Open gaps on it: none\n\nThe student is working a problem on this concept (a problem set, a diagnostic exercise or a practice problem), writing on the iPad as they talk. Be a coach, not a solver: ask what they are trying to show and what their next move is, and check each step or two they write or say against the page. When a step is wrong, ask about it rather than correcting it; when they are stuck, give the smallest useful nudge (which idea or result applies), and walk through a step only if a prerequisite is missing or they ask. Never give away the rest of the solution unless they ask to see it. When they finish, ask them to say in one sentence why the key step works.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n\n\n\n\nThey said they were satisfied with this concept on Thu Jan 01 1970.\n\n"
+      }
+    },
+    {
+      "name": "study-problem-follow-up",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "Follow"
+            }
+          },
+          "section": {
+            "data": {
+              "kind": "problem",
+              "title": "Q",
+              "followUp": {
+                "courseId": "x",
+                "concept": "C9",
+                "checkId": "k"
+              }
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
+                  }
+                ]
+              }
+            }
+          },
+          "record": null
+        }
+      },
+      "output": {
+        "path": "study.md",
+        "mime": "text/markdown",
+        "text": "# Studying C9 Graphs: Problem Coaching\n\n## Concept Context\nRead-only, for you: where this student stands now. Use it to choose where to start; don't read it out.\n- This concept: cold (no cards or dialogues on it yet)\n- Weak prerequisites: none known\n- Open gaps on it: none\n\nThe student is working a problem on this concept (a problem set, a diagnostic exercise or a practice problem), writing on the iPad as they talk. Be a coach, not a solver: ask what they are trying to show and what their next move is, and check each step or two they write or say against the page. When a step is wrong, ask about it rather than correcting it; when they are stuck, give the smallest useful nudge (which idea or result applies), and walk through a step only if a prerequisite is missing or they ask. Never give away the rest of the solution unless they ask to see it. When they finish, ask them to say in one sentence why the key step works.\nSpeak about the student's own record below when it helps (\"last time you weren't sure why…\"), but don't read it out.\n\n\n\n\n\n\n"
+      }
+    },
+    {
+      "name": "study-problem-no-concept",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "P"
+            }
+          },
+          "section": {
+            "data": {
+              "kind": "problem",
+              "title": "Q",
+              "tags": [
+                "practice",
+                "c5.1x"
+              ]
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
+                  }
+                ]
+              }
+            }
+          },
+          "record": null
+        }
+      },
+      "output": null
+    },
+    {
+      "name": "study-notes-with-tag",
+      "input": {
+        "op": "study",
+        "input": {
+          "notebook": {
+            "data": {
+              "title": "P"
+            }
+          },
+          "section": {
+            "data": {
+              "title": "Q",
+              "tags": [
+                "C3"
+              ]
+            }
+          },
+          "course": {
+            "data": {
+              "name": "CS1231S",
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C2",
+                    "label": "Sets",
+                    "week": 2
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Functions",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Logic",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Relations",
+                    "week": 5
+                  },
+                  {
+                    "id": "C5.1",
+                    "label": "Equivalence relations",
+                    "parent": "C5",
+                    "related": [
+                      "C2",
+                      "C3",
+                      "C4",
+                      "C9",
+                      "C5.1",
+                      "missing"
+                    ]
+                  },
+                  {
+                    "id": "C9",
+                    "label": "Graphs",
+                    "week": 9
                   }
                 ]
               }

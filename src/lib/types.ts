@@ -381,7 +381,7 @@ export type SourceEntity = Entity<"source", SourceData>;
 export type StudyEntity = Entity<"study", StudyData>;
 
 /** Survey (the Overview), Read & Recite (the Reference), Consolidation & Review (its last section). */
-export type StudyPhase = "survey" | "recite" | "review";
+export type StudyPhase = "survey" | "recite" | "review" | "problem";
 
 /** A course concept's study record (src/lib/study.ts): notebookId is the course folder, id study-<course>-<concept>. */
 export interface StudyData {

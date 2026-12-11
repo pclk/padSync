@@ -70,10 +70,22 @@ class Models:
         if not self.whisper:
             return self.parakeet().transcribe(path).text.strip()
         import mlx_whisper
-        r = mlx_whisper.transcribe(
-            path, path_or_hf_repo=VOICE_MODEL, language="en", initial_prompt=prompt or None,
+        from mlx_whisper.audio import SAMPLE_RATE, load_audio
+        audio = load_audio(path)
+        options = dict(
+            path_or_hf_repo=VOICE_MODEL, language="en", initial_prompt=voice_prompt(prompt),
+            # Each turn is its own utterance: conditioning on the last window only repeats it.
             condition_on_previous_text=False, temperature=0.0,
         )
+        # A held-mic turn fits in one 30 s window, so timestamp tokens buy nothing but drift.
+        if len(audio) <= 30 * SAMPLE_RATE:
+            options["without_timestamps"] = True
+        try:
+            r = mlx_whisper.transcribe(audio, **options)
+        except TypeError:
+            options.pop("without_timestamps", None)
+            r = mlx_whisper.transcribe(audio, **options)
+        # Verbatim: hesitations and repairs ("um, no, I mean…") are kept for the tutor to hear.
         return r["text"].strip()
 
     def speak(self, text, voice=None):
@@ -104,6 +116,22 @@ class Models:
                 self.speak("Ready.")
             except Exception as e:  # noqa: BLE001 - no voice is reported per request, not fatal
                 sys.stderr.write(f"tts warm-up failed: {e}\n")
+
+
+# Whisper copies the style of its prompt: a prompt that sounds like someone thinking aloud (fillers,
+# a self-correction) keeps the student's own hesitations in the transcript instead of tidying them
+# away, and the course words (bridge/lib.ts vocabularyHint) get spelled right. Kept well under
+# Whisper's 224-token prompt window (~120 tokens): a long keyword list makes it hallucinate lists.
+PROMPT_TERMS_MAX = 320
+
+
+def voice_prompt(hint):
+    terms = (hint or "").strip()
+    if len(terms) > PROMPT_TERMS_MAX:
+        cut = terms.rfind(",", 0, PROMPT_TERMS_MAX)
+        terms = terms[: cut if cut > 0 else PROMPT_TERMS_MAX].strip()
+    lead = "Um, okay, so, uh, I think, hmm, no wait, I mean"
+    return f"{lead}... we're on {terms}. Right, so, um," if terms else f"{lead}... right, so, um,"
 
 
 def words_of(result):

@@ -13,16 +13,29 @@ phase decides how the AI behaves:
 | Page | Phase | The AI is |
 | --- | --- | --- |
 | The week's **Overview** | Survey and Question | a guide: asks what you think a figure shows and what you'd want to know, and doesn't teach the material yet |
-| A concept's section on the **Reference** | Read and Recite | a naive student: you explain, it asks "why?", catches jargon and gaps, and points to the quote or clip that answers, never explaining itself |
+| A concept's section on the **Reference** | Read and Recite | a tutor that fades into a naive student: it checks the foundations first when the concept is cold or low or a prerequisite is weak, explains one small step (grounded in the page) when one is missing or you ask, then has you explain it in your own words, asks "why?", catches jargon and hedged guesses |
 | **Consolidation and Review** (`review-wNN`) | Consolidation and Review | an examiner and peer: the week's one idea, how the concepts connect, which preview questions you can now do |
+| A **problem** page about a concept (a problem set, diagnostic exercise, practice or follow-up check) | Problem Coaching | a coach, not a solver: asks for your next move, checks each step or two you write or say, nudges when you're stuck, and keeps the rest of the solution hidden unless you ask |
 
-Explaining to a naive student is deliberate: you learn by explaining, and an AI that explains for you
-takes that away.
+You still learn by explaining: the AI explains only the one missing step, then hands the floor back
+with a check question. How much it scaffolds is its judgement, made from the Concept Context below;
+there is no mode switch or turn counter.
+
+A problem page's concept comes from its practice metadata, its follow-up check or a concept-id tag
+(`conceptOf` in `src/lib/study-file.ts`).
 
 Every chat or dialogue turn about one of these sections (the chat's *This section*, or the section
 dialogue mode follows) sends `study.md` with it: the phase's way of talking, what you understood last
 time, your open questions and gaps, misconceptions you've corrected, and whether new material arrived
 since. The bridge needs no special handling; it's one more file in the [[bundle]].
+
+`study.md` opens with a read-only **Concept Context** (`src/lib/concept-context.ts`, re-exported by
+`src/lib/priority.ts` as `getConceptContextSummary`): the concept's mastery (its cards' recall blended
+with the dialogues' verdict, as the concept priority blends them) labelled *cold* (unknown), *low* (under 0.65)
+or *solid*, its **weak prerequisites** (its parent and related concepts taught in an earlier week whose
+mastery is unknown or low, or that have open gaps) and how many gaps are open. Nothing new is stored:
+it's worked out from the study records and cards on hand each turn; the iPad builds the same block
+(`PadModel/ConceptContext.swift`, card recall in `Priority.swift`).
 
 ## The study record
 
@@ -54,10 +67,11 @@ The AI never edits the record directly. Instead:
 3. The AI writes `out/study.json` with only what changed: new questions and gaps, the ids of ones
    answered or resolved, its "satisfied" verdict, the new summary.
 4. padSync applies that in code, skipping repeats, and never applies one reading twice. Judgements
-   come from what you said, not from what the AI thinks you know.
+   come from what you said, not from what the AI thinks you know: an explanation that leaned on
+   heavy hedging, hand-waving, or being prompted for the key step's warrant is not "satisfied".
 
-Turns sent from the iPad app carry the same `study.md` (built by `src/lib/study-file.ts` through the
-bundled renderer), and the Mac whose chat the iPad handed them to records them as if it had sent them.
+Turns sent from the iPad app carry the same `study.md` (`padsyncStudy` in
+`PadModel/AskBundle.swift`, the Swift twin of `src/lib/study-file.ts`, checked against its goldens), and the Mac whose chat the iPad handed them to records them as if it had sent them.
 
 ### Where the record shows
 

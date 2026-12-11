@@ -31,7 +31,7 @@ struct AskBundleTests {
 
     @Test func matchesTheTypeScript() throws {
         let cases = try GoldenFamily.load("bundle").cases
-        #expect(cases.count == 30)
+        #expect(cases.count == 38)
         for c in cases {
             let input = c.input
             switch input["op"]?.string {

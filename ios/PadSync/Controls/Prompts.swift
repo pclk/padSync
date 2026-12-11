@@ -302,15 +302,17 @@ struct PromptSender {
     }
 
     /// `study.md` for a prompt about one course concept's section, as the web's chat adds it
-    /// (ContextPicker.tsx, src/lib/study-file.ts): the phase's way of talking and the concept's record,
-    /// from this store's notebook, course folder and study row. Nil for any other section.
+    /// (ContextPicker.tsx, src/lib/study-file.ts): the phase's way of talking, the student's standing
+    /// (the course's study rows and card recall, for the Concept Context) and the concept's record,
+    /// from this store. Nil for any other section.
     private func studyFile(_ context: JSONValue) async -> JSONValue? {
         guard let scope = context["scope"]?.string, scope == "section" || scope == "selection",
               let ids = context["sectionIds"]?.array, ids.count == 1, let sectionId = ids.first?.string,
               let section = sections.first(where: { $0.id == sectionId }),
-              let concept = section.data["html"]?["concept"]?.string else { return nil }
+              let concept = ConceptContext.conceptOf(section.data) else { return nil }
         let notebookId = notebookId
-        let rows = try? await database.writer.read { db -> (notebook: Entity, course: Entity, record: Entity?)? in
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let rows = try? await database.writer.read { db -> (notebook: Entity, course: Entity, record: Entity?, studies: [JSONValue], recall: JSONValue)? in
             guard let notebook = try Entity.fetchOne(db, key: notebookId) else { return nil }
             // The course is the nearest folder up the tree with a `course` (courseOf in src/lib/study.ts).
             var folderId = notebook.data["folderId"]?.string
@@ -320,7 +322,8 @@ struct PromptSender {
                 guard let folder = try Entity.fetchOne(db, key: id), !folder.deleted, folder.kind == .folder else { return nil }
                 if case .object? = folder.data["course"] {
                     let record = try Entity.fetchOne(db, key: String("study-\(folder.id)-\(concept)".prefix(100)))
-                    return (notebook, folder, record?.deleted == false ? record : nil)
+                    let studies = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'study' AND deleted = 0 AND notebookId = ? ORDER BY id", arguments: [folder.id]).map(\.data)
+                    return (notebook, folder, record?.deleted == false ? record : nil, studies, try Self.courseRecall(db, course: folder, now: now))
                 }
                 folderId = folder.data["folderId"]?.string
             }
@@ -332,10 +335,42 @@ struct PromptSender {
             "section": .object(["data": section.data]),
             "course": .object(["data": rows.course.data]),
             "record": rows.record?.data ?? .null,
+            "studies": .array(rows.studies),
+            "recall": rows.recall,
         ])
         let file = AskBundles.padsyncStudy(input)
         guard file["path"]?.string == "study.md" else { return nil }
         return file
+    }
+
+    /// The course's card recall by concept now (Priority.cardMastery): its notebooks' cards, at any depth.
+    nonisolated private static func courseRecall(_ db: Database, course: Entity, now: Int64) throws -> JSONValue {
+        let concepts = course.data["course"]?["concepts"]?.array ?? []
+        guard !concepts.isEmpty else { return .object([:]) }
+        var parent: [String: String] = [:]
+        for row in try Row.fetchAll(db, sql: "SELECT id, json_extract(data, '$.folderId') AS folderId FROM entity WHERE kind IN ('folder', 'notebook') AND deleted = 0") {
+            if let f = row["folderId"] as String? { parent[row["id"]] = f }
+        }
+        func inCourse(_ id: String) -> Bool {
+            var at: String? = id
+            var seen = Set<String>()
+            while let x = at, !seen.contains(x) {
+                if x == course.id { return true }
+                seen.insert(x)
+                at = parent[x]
+            }
+            return false
+        }
+        let cards = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'card' AND deleted = 0 ORDER BY id")
+            .filter { inCourse($0.notebookId) }
+            .map { ReviewCard(id: $0.id, notebookId: $0.notebookId, sectionId: $0.parentId, data: $0.data) }
+        guard !cards.isEmpty else { return .object([:]) }
+        let ids = Set(cards.map(\.id))
+        var states: [String: CardSchedule] = [:]
+        for e in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'cardstate' AND deleted = 0") where ids.contains(e.parentId) {
+            if let st = CardSchedule(json: e.data) { states[e.id] = st }
+        }
+        return Priority.recall(concepts: concepts, cards: cards, states: states, now: now)
     }
 
     /// A render cut down to a part of its section, in page units.

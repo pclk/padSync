@@ -108,7 +108,7 @@
     {
       "ts": "src/lib/study-file.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/AskBundle.swift",
-      "sha256": "40993e6508183c153993c26607a2f87b9f041bbc3c69c581d7d7c9fc8ed01365"
+      "sha256": "fe2fedda23a4bc0c626d7360699e24d46be6da22cfdd5d85d9ebb10dd8a87a3f"
     },
     {
       "ts": "src/lib/html-page.ts",
@@ -134,6 +134,16 @@
       "ts": "bridge/pairs.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/ReferencePractice.swift",
       "sha256": "2a0c1337094467d59f8d1c95f0604428360f98956dc4284f58dfba91a281c85d"
+    },
+    {
+      "ts": "src/lib/concept-context.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/ConceptContext.swift",
+      "sha256": "3710d8bea4efaf1d4301230b9bfa395eddc4e529f69c06af36d392f674279684"
+    },
+    {
+      "ts": "src/lib/priority.ts",
+      "swift": "ios/Packages/PadModel/Sources/PadModel/Priority.swift",
+      "sha256": "0e9246df5e0b2083d0ce3591b1758ec63c1bb805d0ef234b5b9f17660c2a6904"
     }
   ]
 }

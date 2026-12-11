@@ -60,7 +60,8 @@ describe("phases and context", () => {
     const f = await studyContext(reference, c51.id);
     expect(f?.path).toBe("study.md");
     expect(f?.text).toContain("Studying C5.1 Equivalence relations: Read & Recite");
-    expect(f?.text).toContain("naive student");
+    expect(f?.text).toContain("## Concept Context");
+    expect(f?.text).toContain("in their own words");
     expect(f?.text).toContain("Misconception: thinks symmetric means reflexive");
     expect(f?.text).toContain("Knows the three properties by name.");
     expect(await studyContext(reference, mine.id)).toBeNull();
@@ -74,7 +75,8 @@ describe("phases and context", () => {
     const record = (await getStudy(course, "C5.1"))!.data;
     // Only plain data crosses into the app's renderer.
     const plain = JSON.parse(JSON.stringify({ nb: { data: nb.data }, c51: { data: c51.data }, folder: { data: folder.data }, record }));
-    expect(studyFile(plain.nb, plain.c51, plain.folder, plain.record)).toEqual(await studyContext(reference, c51.id));
+    const studies = (await courseStudy(course)).map((r) => r.data);
+    expect(studyFile(plain.nb, plain.c51, plain.folder, plain.record, { studies, recall: {} })).toEqual(await studyContext(reference, c51.id));
     expect(studyFile(plain.nb, plain.c51, plain.folder, null)?.text).toContain("Read & Recite");
     expect(studyFile(plain.nb, { data: mine.data }, plain.folder, null)).toBeNull();
   });

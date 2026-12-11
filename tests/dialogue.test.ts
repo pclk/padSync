@@ -147,6 +147,10 @@ describe("the bridge's dialogue turns", () => {
     const files = [{ path: "notebook.md", mime: "text/markdown" as const, text: "# Page" }];
     const spoken = buildBundlePrompt("why reflexive", { dir: "/tmp/job", files, out: undefined }, "claude", { dialogue: true });
     expect(spoken).toContain(DIALOGUE_GUIDE);
+    // Explains one step when a prerequisite is missing, and never praises generically.
+    expect(DIALOGUE_GUIDE).not.toMatch(/Don't explain the concept/);
+    expect(DIALOGUE_GUIDE).toMatch(/explain one clear step grounded in the page, then immediately hand the floor back/);
+    expect(DIALOGUE_GUIDE).toMatch(/Never give generic praise/);
     expect(spoken).toMatch(/What I just said:\nwhy reflexive$/);
     expect(spoken).not.toMatch(/Format with Markdown/);
     expect(buildBundlePrompt("why", { dir: "/tmp/job", files, out: undefined }, "claude")).toMatch(/Format with Markdown/);

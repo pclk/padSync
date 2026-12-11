@@ -3,7 +3,7 @@ import { TaskModelPicker } from "./TaskModelPicker";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import { db } from "@/lib/db";
-import { STUDY_PHASES, addQuestion, closeItem, courseOf, emptyStudy, getStudy, phaseOf, setSatisfied } from "@/lib/study";
+import { STUDY_PHASES, addQuestion, closeItem, conceptOf, courseOf, emptyStudy, getStudy, phaseOf, setSatisfied } from "@/lib/study";
 import type { NotebookEntity, SectionEntity, StudyData } from "@/lib/types";
 import { Icon } from "./Icons";
 
@@ -12,7 +12,7 @@ import { Icon } from "./Icons";
 // time. The dialogues fill it in; you can tick things off, add a question, or say you're done.
 
 export function useSectionStudy(notebookId: string, current: SectionEntity | null, enabled: boolean) {
-  const concept = current?.data.html?.concept;
+  const concept = current ? conceptOf(current) : null;
   const info = useLiveQuery(async () => {
     if (!enabled || !current || !concept) return null;
     const nb = (await db.entities.get(notebookId)) as NotebookEntity | undefined;
