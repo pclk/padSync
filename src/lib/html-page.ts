@@ -38,9 +38,14 @@ const SAFE_LINK = /^(?:https:|data:image\/(?:png|jpe?g|gif|webp|svg\+xml)[;,]|#)
 
 let purifier: ReturnType<typeof DOMPurify> | null = null;
 
-/** The body HTML with anything that runs code or loads a page removed (DOMPurify, html + svg + MathML).
- *  Fails closed: without a DOM to sanitise with, nothing is let through. */
-export function sanitizeHtml(html: string): string {
+const PURIFY_CONFIG = {
+  FORBID_TAGS,
+  FORBID_ATTR,
+  // DOMPurify's own default, with https: and data:image/ the only schemes (it checks every attribute value).
+  ALLOWED_URI_REGEXP: /^(?:https:|data:image\/(?:png|jpe?g|gif|webp|svg\+xml)[;,]|#|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+};
+
+function getPurifier() {
   if (!purifier) {
     purifier = DOMPurify(globalThis.window);
     // Links and pictures only from https:, inline image data or the page itself (#id): nothing
@@ -49,13 +54,22 @@ export function sanitizeHtml(html: string): string {
       if (LINK_ATTRS.has(data.attrName) && !SAFE_LINK.test(data.attrValue.trim())) data.keepAttr = false;
     });
   }
-  if (!purifier.isSupported) return "";
-  return purifier.sanitize(html, {
-    FORBID_TAGS,
-    FORBID_ATTR,
-    // DOMPurify's own default, with https: and data:image/ the only schemes (it checks every attribute value).
-    ALLOWED_URI_REGEXP: /^(?:https:|data:image\/(?:png|jpe?g|gif|webp|svg\+xml)[;,]|#|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
-  });
+  return purifier;
+}
+
+/** The body HTML with anything that runs code or loads a page removed (DOMPurify, html + svg + MathML).
+ *  Fails closed: without a DOM to sanitise with, nothing is let through. */
+export function sanitizeHtml(html: string): string {
+  const p = getPurifier();
+  if (!p.isSupported) return "";
+  return p.sanitize(html, PURIFY_CONFIG);
+}
+
+/** Sanitises directly to a DocumentFragment, avoiding a redundant HTML serialize + innerHTML re-parse. */
+function sanitizeFragment(html: string): DocumentFragment | null {
+  const p = getPurifier();
+  if (!p.isSupported) return null;
+  return p.sanitize(html, { ...PURIFY_CONFIG, RETURN_DOM_FRAGMENT: true });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -160,14 +174,20 @@ export function scopeCss(css: string, scope = ".html-page"): string {
 
 const DELIMS = /\\\(([\s\S]+?)\\\)|\\\[([\s\S]+?)\\\]/g;
 
-function renderMathIn(root: ParentNode) {
+function renderMathIn(root: ParentNode, rawHint?: string) {
   const doc = (root as Node).ownerDocument ?? (root as Document);
-  for (const el of root.querySelectorAll<HTMLElement>("[data-math]")) {
-    const display = el.dataset.math === "display" || el.tagName === "DIV";
-    el.innerHTML = tex(el.textContent ?? "", display);
-    el.removeAttribute("data-math");
-    el.classList.add(display ? "math-block" : "math-inline");
+  const mayHaveAttr = rawHint === undefined || rawHint.includes("data-math");
+  const mayHaveDelim = rawHint === undefined || rawHint.includes("\\(") || rawHint.includes("\\[");
+  if (!mayHaveAttr && !mayHaveDelim) return;
+  if (mayHaveAttr) {
+    for (const el of root.querySelectorAll<HTMLElement>("[data-math]")) {
+      const display = el.dataset.math === "display" || el.tagName === "DIV";
+      el.innerHTML = tex(el.textContent ?? "", display);
+      el.removeAttribute("data-math");
+      el.classList.add(display ? "math-block" : "math-inline");
+    }
   }
+  if (!mayHaveDelim) return;
   const walker = doc.createTreeWalker(root as Node, 4 /* NodeFilter.SHOW_TEXT */);
   const texts: Text[] = [];
   for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/\\[([]/.test(n.nodeValue ?? "") && !(n.parentElement?.closest("code, pre, .katex"))) texts.push(n as Text);
@@ -209,12 +229,19 @@ export function renderHtmlBody(body: string): string {
     return hit;
   }
   htmlCacheStats.misses++;
-  const tpl = document.createElement("template");
-  tpl.innerHTML = sanitizeHtml(body);
-  renderMathIn(tpl.content);
-  const div = document.createElement("div");
-  div.append(tpl.content);
-  const out = div.innerHTML;
+  const hasMath = body.includes("data-math") || body.includes("\\(") || body.includes("\\[");
+  let out = "";
+  if (!hasMath) {
+    out = sanitizeHtml(body);
+  } else {
+    const frag = sanitizeFragment(body);
+    if (frag) {
+      renderMathIn(frag, body);
+      const div = document.createElement("div");
+      div.append(frag);
+      out = div.innerHTML;
+    }
+  }
   rendered.set(body, out);
   renderedChars += body.length + out.length;
   while (rendered.size > MAX_HTML_CACHE_ENTRIES || (renderedChars > MAX_HTML_CACHE_CHARS && rendered.size > 1)) {
@@ -237,12 +264,12 @@ export function clearHtmlCache() {
 export const sideText = (side: { body: string; semantic?: { text: string } }) => side.semantic?.text ?? htmlText(side.body);
 
 export function htmlText(body: string): string {
-  const tpl = document.createElement("template");
-  tpl.innerHTML = sanitizeHtml(body);
-  for (const el of tpl.content.querySelectorAll("[data-math]")) el.textContent = el.getAttribute("data-math") === "display" ? `$$${el.textContent}$$` : `$${el.textContent}$`;
-  for (const el of tpl.content.querySelectorAll("br, li, tr")) el.append("\n");
-  for (const el of tpl.content.querySelectorAll("p, div, h1, h2, h3, h4, h5, h6, figure, blockquote, section, ul, ol, table")) el.append("\n\n");
-  return (tpl.content.textContent ?? "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+  const frag = sanitizeFragment(body);
+  if (!frag) return "";
+  for (const el of frag.querySelectorAll("[data-math]")) el.textContent = el.getAttribute("data-math") === "display" ? `$$${el.textContent}$$` : `$${el.textContent}$`;
+  for (const el of frag.querySelectorAll("br, li, tr")) el.append("\n");
+  for (const el of frag.querySelectorAll("p, div, h1, h2, h3, h4, h5, h6, figure, blockquote, section, ul, ol, table")) el.append("\n\n");
+  return (frag.textContent ?? "").replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
 }
 
 // ---------------------------------------------------------------------------------------------
