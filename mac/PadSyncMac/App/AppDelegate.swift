@@ -14,57 +14,115 @@ enum Main {
     }
 }
 
-/// The Mac app (docs/mac-app-plan.md): the web app in one window that stays working while it's out
-/// of sight, with notifications, a Dock badge, the bridge in the menu bar, and padsync:// links and
-/// Handoff from the iPad.
+/// The Mac app (`docs/mac-app-plan.md`, `docs/mac-native-plan.md`):
+/// Hybrid Native Shell over GRDB `PadData` + `PadModel` (Library, Books, Cards/Approve, PDFKit/Artifact
+/// Notebook Canvas) paired with a lazy scoped `WKWebView` for Chat, Course Sources, Settings, and
+/// canonical artifact production.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     static var shared: AppDelegate?
 
     let web = WebController()
+    let store = MacStore()
     let notifier = Notifier()
+    private(set) var appModel: MacAppModel!
     private(set) var window: MainWindowController!
     private(set) var bridge: BridgeMenu?
-    /// Links that arrived before the page's first load started; opened right after it.
     private var pending: [String] = []
     private var started = false
-    /// Kept while padSync runs, so macOS doesn't nap the app's own timers (the bridge menu, links).
     private var activity: NSObjectProtocol?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build(target: self)
     }
 
-    /// Unit tests run inside the app: no window, page or bridge then.
+    /// Unit tests run inside the app: no window, page, store sync or bridge then.
     static let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    /// Default launch mode: Hybrid Native Shell.
+    /// Legacy web E2E harness (`-testControlPort` without `-nativeShell`) or explicit `-webShell`
+    /// boots directly into full Web Mode so `scripts/two-device/mac-app.mjs` stays 100% compatible.
+    static func initialShellMode(arguments: [String] = ProcessInfo.processInfo.arguments) -> MainWindowController.ShellMode {
+        if arguments.contains("-nativeShell") { return .native }
+        if arguments.contains("-webShell") { return .web }
+        if arguments.contains("-testControlPort") { return .web }
+        return .native
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !Self.underTest else { return }
-        window = MainWindowController(webController: web)
+
+        appModel = MacAppModel(store: store, webController: web)
+        let mode = Self.initialShellMode()
+        window = MainWindowController(webController: web, appModel: appModel, initialMode: mode)
+        window.onSignIn = { [weak self] in
+            guard let self else { return }
+            Task { await MacAccount.shared.signIn(anchor: self.window.window) }
+        }
+
+        // Notifications & Dock badge: in Native mode, GRDB MacStore drives badge & card notices
+        // directly; in Web mode (or scoped web views), WebController messages also forward cleanly.
         web.onNotify = { [weak self] in self?.notifier.post($0) }
-        web.onBadge = { [weak self] in self?.notifier.setBadge($0) }
+        web.onBadge = { [weak self] count in
+            guard let self, self.window.shellMode == .web else { return }
+            self.notifier.setBadge(count)
+        }
+        store.onBadgeCount = { [weak self] count in
+            guard let self, self.window.shellMode == .native else { return }
+            self.notifier.setBadge(count)
+        }
+        store.onPendingCardsAdded = { [weak self] added, total in
+            guard let self, self.window.shellMode == .native else { return }
+            if self.window.window?.isKeyWindow == true && !self.window.parked { return }
+            if let notice = PageNotice([
+                "kind": "cards",
+                "id": "cards-\(total)",
+                "title": "Cards to review",
+                "body": "\(added) new card\(added == 1 ? "" : "s") waiting for approval (\(total) in all).",
+                "path": "/cards?tab=approve",
+            ]) {
+                self.notifier.post(notice)
+            }
+        }
+        MacAccount.shared.onChange = { [weak self] _ in
+            self?.store.restartForSessionChange()
+        }
+
         notifier.onOpen = { [weak self] path in self?.window.present(path: path) }
-        activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "padSync keeps listening for the iPad and the AI")
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep],
+            reason: "padSync keeps listening for the iPad and the AI"
+        )
+
         if !ProcessInfo.processInfo.arguments.contains("-noBridgeMenu") {
             let bridge = BridgeMenu()
             bridge.showApp = { [weak self] in self?.window.present() }
             bridge.makeToken = { [weak self] in try await self?.makeToken() ?? "" }
             self.bridge = bridge
         }
+
         #if DEBUG
         TestControlServer.startIfRequested(app: self)
         #endif
-        Task {
-            await web.start()
+
+        // Native GRDB store starts immediately in native mode (<5 ms); WebKit loads eagerly only in web mode.
+        if mode == .native {
+            store.start()
             started = true
             for path in pending { window.present(path: path) }
             pending = []
+        } else {
+            Task {
+                await web.start()
+                started = true
+                for path in pending { window.present(path: path) }
+                pending = []
+            }
         }
         window.showWindow(nil)
         NSApp.activate()
     }
 
-    /// Clicking the Dock icon brings the parked window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         window?.present()
         return false
@@ -104,40 +162,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let path = sender.representedObject as? String { window.present(path: path) }
     }
 
-    @objc func reloadPage(_ sender: Any?) { web.reload() }
+    @objc func toggleShellMode(_ sender: Any?) {
+        window?.toggleShellMode()
+        if window?.shellMode == .native { store.start() }
+    }
+
+    @objc func reloadPage(_ sender: Any?) {
+        if window?.shellMode == .native {
+            store.sync.requestSync(after: 0, reason: "reload")
+        }
+        if web.hasStarted { web.reload() }
+    }
 
     @objc func goBack(_ sender: Any?) { web.web.goBack() }
 
     @objc func goForward(_ sender: Any?) { web.web.goForward() }
 
-    /// ⌘H parks the window, like minimising: hiding the app would put the page to sleep.
     @objc func hidePadSync(_ sender: Any?) { window.park() }
 
     @objc func showPadSync(_ sender: Any?) { window.present() }
 
     @objc func setUpBridge(_ sender: Any?) { bridge?.setUp() }
 
-    @objc func zoomIn(_ sender: Any?) { web.web.pageZoom = min(3, web.web.pageZoom + 0.1) }
+    @objc func zoomIn(_ sender: Any?) {
+        if window?.shellMode == .native, case .notebook(let id, _) = appModel.route {
+            let nb = appModel.notebookModel(for: id)
+            nb.zoom = min(3, nb.zoom + 0.1)
+        } else {
+            web.web.pageZoom = min(3, web.web.pageZoom + 0.1)
+        }
+    }
 
-    @objc func zoomOut(_ sender: Any?) { web.web.pageZoom = max(0.5, web.web.pageZoom - 0.1) }
+    @objc func zoomOut(_ sender: Any?) {
+        if window?.shellMode == .native, case .notebook(let id, _) = appModel.route {
+            let nb = appModel.notebookModel(for: id)
+            nb.zoom = max(0.25, nb.zoom - 0.1)
+        } else {
+            web.web.pageZoom = max(0.5, web.web.pageZoom - 0.1)
+        }
+    }
 
-    @objc func actualSize(_ sender: Any?) { web.web.pageZoom = 1 }
+    @objc func actualSize(_ sender: Any?) {
+        if window?.shellMode == .native, case .notebook(let id, _) = appModel.route {
+            appModel.notebookModel(for: id).zoom = 1
+        } else {
+            web.web.pageZoom = 1
+        }
+    }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(goBack(_:)): return web.web.canGoBack
-        case #selector(goForward(_:)): return web.web.canGoForward
+        case #selector(goBack(_:)): return web.hasStarted && web.web.canGoBack
+        case #selector(goForward(_:)): return web.hasStarted && web.web.canGoForward
         case #selector(setUpBridge(_:)): return bridge != nil
+        case #selector(toggleShellMode(_:)):
+            item.title = window?.shellMode == .native ? "Switch to Web Mode" : "Switch to Native Mode"
+            return true
         default: return true
         }
     }
 
     // MARK: Bridge set-up
 
-    /// A new device token for this Mac's bridge, made by the signed-in page with the same API as
-    /// Settings → Mac bridge tokens (src/components/DeviceTokens.tsx).
+    /// Creates a new device token for this Mac's bridge using either native `Server.request`
+    /// (when signed in natively) or the WebView session fallback.
     func makeToken() async throws -> String {
         let name = "\(Host.current().localizedName ?? "Mac") bridge"
+        if await Server.signedIn() {
+            var req = await Server.request("/api/tokens")
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: ["name": name])
+            let (data, res) = try await URLSession.shared.data(for: req)
+            let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            if (res as? HTTPURLResponse)?.statusCode == 200,
+               let token = obj["token"] as? String, token.hasPrefix("psd_") {
+                return token
+            }
+        }
         let result = try await web.web.callAsyncJavaScript("""
             const res = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
             const data = await res.json().catch(() => ({}));

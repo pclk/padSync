@@ -24,7 +24,7 @@ Two-device checks run against a **private Worker**: a fresh room on a free port,
 ## Rules
 
 - Never say "done" or "fixed" for a change that crosses devices without the two-device checks passing (AGENTS.md). Guest mode syncs nothing, so it proves nothing.
-- `--quick` is for iterating. Run the full `--run` before committing, shipping or ticking a plan step.
+- `--quick` is for iterating, and for ticking a plan step (plan-loop runs the full check once at the end). Run the full `--run` before shipping, and before committing a change outside a plan loop.
 - `mac-app` opens a real window on the user's Mac and parks it for 10 minutes. Mention that before running it while the user is working.
 - `dev:live` is timing-sensitive (CI doesn't gate on it either). A failure there alone counts as `skipped` with a note. Rerun it once before treating it as real.
 - Read `warnings` and answer them in your summary. App-only behaviour needs a fallback in the browser tab, or a stated reason. A new entity kind means ship the Worker first. Changed sync defaults mean users must press a preset.

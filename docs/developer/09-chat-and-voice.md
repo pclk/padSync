@@ -139,7 +139,7 @@ CLI starts), `bridge/subagent-policy.ts` (the setting, shared with the app as
 | `list_agents` | The models the setting allows, their effort levels, and each login's plan usage. |
 | `usage_limits` | Claude and Codex 5-hour and weekly usage with reset times. |
 | `spawn_agent` | Starts a sub-agent with a model, effort, title, task, context and files. Returns an id at once. |
-| `wait` | Waits up to 240 seconds for some or all sub-agents and returns their answers. |
+| `wait` | Waits up to 240 seconds for some or all sub-agents and returns their answers, plus the minutes left in the lead's run. |
 | `check_task`, `cancel_task` | Progress without waiting; stop one. |
 | `verify_quotes` | Code checks that quotes appear word for word in a file. |
 
@@ -147,7 +147,8 @@ The lead's prompt includes a short guide: when to consult (proofs, calculations,
 ambiguous questions, large work, or when you ask), to brief sub-agents fully because they don't see
 the chat, to prefer a different model family, to check quotes, and to say in its reply whom it asked
 and why it decided as it did. In dialogue mode it only consults when asked, since silence is costly
-there.
+there. Every typed reply's prompt also says when the run is stopped (after 15 minutes; a course step's
+after 20), so the AI can plan its work to fit instead of being cut off partway.
 
 The tools are attached per run and never saved into the CLIs' own settings: Claude gets
 `--mcp-config`; Codex gets `-c mcp_servers.padsync.*` overrides; Antigravity, which has no per-run
@@ -164,7 +165,9 @@ option, gets a configuration file written into the lead's own job folder plus a 
 - **One level, read-only**: sub-agents run with editing and code off, in a fresh folder holding
   copies of only the files the lead passed, with no harness tools of their own.
 - **Endings**: when the lead's reply ends, sub-agents it didn't wait for are stopped; stopping the
-  turn stops all of them; each times out after 20 minutes.
+  turn stops all of them; each times out after 20 minutes. A sub-agent the lead waits for (not a
+  background one) is stopped a minute before the lead's own run ends, so it can't outlive the reply
+  that needs its answer.
 
 ### Cards, stops and background answers
 

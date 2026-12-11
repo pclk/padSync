@@ -105,6 +105,11 @@ export interface SessionOpts {
   /** A turn that is itself background answers: its sub-agents can't go to the background, so the chain ends. */
   noBackground?: boolean;
   /**
+   * When the lead's run is stopped (ms since the epoch). A sub-agent the lead waits for is stopped by
+   * then too, so it can't outlive the turn that wants its answer, and `wait` reports the time left.
+   */
+  deadline?: number;
+  /**
    * Put before each card's id: a course run's step (bridge/steps.ts), so the sub-agents of its many
    * steps (a3t1, a9t1) don't share ids within the one job.
    */
@@ -403,7 +408,8 @@ export class HarnessHub {
       // Stopped while it was setting up: its CLI never starts.
       if (abort.signal.aborted) throw new Error("cancelled before it started");
       let lastTouch = 0;
-      const timeout = AbortSignal.timeout(SUB_TIMEOUT_MS);
+      const limitMs = subLimitMs(session.opts.deadline, !!sub.background);
+      const timeout = AbortSignal.timeout(limitMs);
       const r = await this.deps.run({
         agent: a.agent, account: a.account, model: a.model, effort: sub.effort, cwd: dir, webSearch: session.opts.webSearch,
         prompt: subPrompt({ lead: session.opts.leadAgent, task: input.task, context: input.context, files: copied, dir }),
@@ -423,7 +429,7 @@ export class HarnessHub {
         sub.output = t.full.slice(0, CARD_OUTPUT);
       } else if (r.status === "cancelled" || abort.signal.aborted) {
         sub.status = "cancelled";
-        sub.error ??= timeout.aborted ? `timed out after ${SUB_TIMEOUT_MS / 60_000} minutes` : "cancelled";
+        sub.error ??= timeout.aborted ? `${limitMs < SUB_TIMEOUT_MS ? "stopped when the lead's run ended, after" : "timed out after"} ${Math.round(limitMs / 60_000)} minutes` : "cancelled";
         if (timeout.aborted) sub.status = "error";
       } else {
         sub.status = "error";
@@ -508,8 +514,18 @@ export class HarnessHub {
         };
       }),
       ...(unknown.length ? { unknown_ids: unknown } : {}),
+      ...(session.opts.deadline ? { run_minutes_left: Math.max(0, Math.round((session.opts.deadline - Date.now()) / 60_000)) } : {}),
     };
   }
+}
+
+/**
+ * How long a sub-agent may run: SUB_TIMEOUT_MS, but one the lead waits for (not background) also stops
+ * a little before the lead's own run does, so its answer can still be used. At least a minute.
+ */
+export function subLimitMs(deadline: number | undefined, background: boolean, now = Date.now()) {
+  if (background || !deadline) return SUB_TIMEOUT_MS;
+  return Math.max(60_000, Math.min(SUB_TIMEOUT_MS, deadline - now - 60_000));
 }
 
 const refOf = (s: Subtask) => `${s.account}/${s.model}`;

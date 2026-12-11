@@ -1,4 +1,5 @@
-import { pdfImage } from "./pdf";
+import { ensureNativePdfCached, pdfImage } from "./pdf";
+import { canUseMacNative, nativeRenderSectionPng, type NativeVectorPageSpec } from "./mac-native";
 import { pdfWidth } from "./pdf-meta";
 import { strokeBox, unionBox } from "@/ink/geometry";
 import { paintStrokes } from "@/ink/render";
@@ -84,8 +85,60 @@ export async function sectionCanvas(section: SectionEntity, sectionEl: HTMLEleme
   return canvas;
 }
 
+/** True when a section can be drawn purely in Quartz (PDF page or blank/ruled/grid/dots + ink/text/images, no HTML/Markdown blocks). */
+export function isPureQuartzSection(section: SectionEntity): boolean {
+  const d = section.data;
+  if (d.html) return false;
+  if (d.blocks.length > 0) return false;
+  if (!d.pdf && d.title) return false;
+  return true;
+}
+
+/** Builds a native Quartz page spec for a pure-PDF or pure-ink section; returns null if ineligible or PDF cache fails. */
+export async function buildNativeSectionSpec(
+  section: SectionEntity,
+  omit: RenderOmit = {},
+  signal?: AbortSignal,
+): Promise<NativeVectorPageSpec | null> {
+  if (!canUseMacNative() || !isPureQuartzSection(section)) return null;
+  const pdf = section.data.pdf;
+  if (pdf) {
+    const ok = await ensureNativePdfCached(pdf.documentId, signal).catch(() => false);
+    if (!ok) return null;
+  }
+  const [shown, texts, images] = await Promise.all([
+    shownStrokes(section),
+    omit.notes ? Promise.resolve([] as TextBoxEntity[]) : liveChildren<TextBoxEntity>(section.id, "textbox"),
+    liveChildren<ImageEntity>(section.id, "image"),
+  ]);
+  const allStrokes = [...shown.faint, ...shown.solid];
+  const inkBottom = unionBox(allStrokes.map(strokeBox))?.maxY ?? 0;
+  const textBottom = texts.reduce((m, t) => Math.max(m, t.data.y + 80), 0);
+  const imageBottom = images.reduce((m, t) => Math.max(m, t.data.y + t.data.h), 0);
+  const height = Math.ceil(Math.max(section.data.minHeight, pdf?.height ?? 0, inkBottom + 48, textBottom + 48, imageBottom + 48));
+  return {
+    width: PAGE_WIDTH,
+    height,
+    template: section.data.template,
+    ...(pdf ? { pdf: { documentId: pdf.documentId, page: pdf.page, pdfWidth: pdfWidth(pdf), height: pdf.height } } : {}),
+    strokes: [
+      ...shown.faint.map((s) => ({ tool: s.data.tool, color: s.data.color, size: s.data.size, opacity: shown.opacity, pts: s.data.pts, input: s.data.input })),
+      ...shown.solid.map((s) => ({ tool: s.data.tool, color: s.data.color, size: s.data.size, opacity: 1, pts: s.data.pts, input: s.data.input })),
+    ],
+    texts: texts.map((t) => ({ x: t.data.x, y: t.data.y, w: t.data.w, text: t.data.text, fontSize: t.data.fontSize, color: t.data.color })),
+    images: images.map((im) => ({ x: im.data.x, y: im.data.y, w: im.data.w, h: im.data.h, src: im.data.src })),
+  };
+}
+
 // Renders a section (content + typed text + ink) to a PNG, cropped to what is actually on it.
 export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement, scale = 2, omit: RenderOmit = {}): Promise<Blob> {
+  if (canUseMacNative() && isPureQuartzSection(section)) {
+    const spec = await buildNativeSectionSpec(section, omit);
+    if (spec) {
+      const native = await nativeRenderSectionPng(spec, scale);
+      if (native) return native;
+    }
+  }
   const canvas = await sectionCanvas(section, sectionEl, scale, omit);
   try {
     return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"));

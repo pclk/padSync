@@ -4,6 +4,7 @@
 // The deployment the app shows. HTTPS only (a local Worker is for Debug builds, through
 // PADSYNC_TEST_BASE_URL; see Server.swift).
 PADSYNC_HOST = p.siew.dev
+PADSYNC_SYNC_HOST = sync.siew.dev
 
 // The iPad app is com.weiheng.padsync; the Mac app is its own app with its own id.
 PADSYNC_MAC_BUNDLE_ID = com.weiheng.padsync.mac

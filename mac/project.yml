@@ -9,6 +9,14 @@ options:
 configFiles:
   Debug: Config/Base.xcconfig
   Release: Config/Base.xcconfig
+packages:
+  GRDB:
+    url: https://github.com/groue/GRDB.swift
+    exactVersion: 7.12.0
+  PadModel:
+    path: ../ios/Packages/PadModel
+  PadData:
+    path: ../ios/Packages/PadData
 targets:
   PadSyncMac:
     type: application
@@ -20,6 +28,10 @@ targets:
       - path: ../ios/PadSync/Renderer
         type: folder
         buildPhase: resources
+    dependencies:
+      - package: GRDB
+      - package: PadModel
+      - package: PadData
     entitlements:
       path: PadSyncMac/PadSyncMac.entitlements
       properties:
@@ -46,6 +58,7 @@ targets:
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: ""
         PadSyncHost: $(PADSYNC_HOST)
+        PadSyncSyncHost: $(PADSYNC_SYNC_HOST)
         # Dialogue mode speaks with the AI through the microphone (docs/developer/09-chat-and-voice.md).
         NSMicrophoneUsageDescription: padSync listens while you talk to the AI in dialogue mode, and records voice notes.
         # padsync://notebook/<id>, the same links the iPad app's widget uses, and a few screens.
@@ -63,6 +76,9 @@ targets:
       - path: PadSyncMacTests
     dependencies:
       - target: PadSyncMac
+      - package: GRDB
+      - package: PadModel
+      - package: PadData
     settings:
       base:
         SWIFT_VERSION: "6.0"

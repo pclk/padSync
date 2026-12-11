@@ -1,36 +1,74 @@
-import { db, getMeta, setMeta } from './db';
+import { db, deviceKind, getMeta, setMeta } from './db';
 import { pdfSignature, pdfWidth, type PdfPage } from './pdf-meta';
+import { canUseMacNative, nativeCachePdf, nativeForgetPdf, nativeRenderPdfPage } from './mac-native';
 import { registerDebugProbe } from './sync-debug';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+
 let engine: Promise<typeof import('pdfjs-dist')> | undefined;
 export function pdfEngine() {
-  return engine ??= import('pdfjs-dist').then(pdf => { pdf.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString(); return pdf; });
+  return engine ??= import('pdfjs-dist').then(pdf => {
+    pdf.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+    return pdf;
+  });
 }
+
+/** True on desktop browsers / Mac app where worker rendering and ImageBitmap blitting are safe. */
+export function isDesktopPdfHost(): boolean {
+  return deviceKind() === 'desktop';
+}
+
+/** Options passed to pdfjs getDocument: keep worker rendering off only on iOS/iPadOS. */
+export function pdfDocumentOptions(data: Uint8Array) {
+  return isDesktopPdfHost() ? { data } : { data, disableWorkerRendering: true };
+}
+
 export const cachePdf = (id: string, blob: Blob) => setMeta(`pdf-bytes:${id}`, blob);
+
 const documents = new Map<string, Promise<PDFDocumentProxy>>();
-/** Drops a deleted notebook's PDF from this device: cached bytes, open document and rasters. */
+const nativeCaching = new Map<string, Promise<boolean>>();
+
+/** Drops a deleted notebook's PDF from this device: cached bytes, open document, native cache and rasters. */
 export async function forgetPdf(id: string) {
-  void documents.get(id)?.then(doc => doc.loadingTask.destroy()).catch(() => {}); documents.delete(id);
+  void documents.get(id)?.then(doc => doc.loadingTask.destroy()).catch(() => {});
+  documents.delete(id);
+  nativeCaching.delete(id);
+  nativeForgetPdf(id);
   for (const key of [...renders.keys()]) if (key.startsWith(`${id}:`)) renders.delete(key);
-  for (const key of [...thumbs.keys()]) if (key.startsWith(`${id}:`)) { void thumbs.get(key)!.then(url => url && URL.revokeObjectURL(url)); thumbs.delete(key); }
+  for (const key of [...bitmaps.keys()]) {
+    if (key.startsWith(`${id}:`)) {
+      bitmaps.get(key)?.bitmap.close();
+      bitmaps.delete(key);
+    }
+  }
+  for (const key of [...thumbs.keys()]) {
+    if (key.startsWith(`${id}:`)) {
+      void thumbs.get(key)!.then(url => url && URL.revokeObjectURL(url));
+      thumbs.delete(key);
+    }
+  }
   await db.meta.delete(`pdf-bytes:${id}`);
 }
+
 /** Asks the server to remove stored PDFs no notebook can reach (deleted elsewhere, abandoned uploads). */
 export function sweepStoredPdfs() {
   return fetch('/api/pdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sweep' }) }).then(() => {}, () => {});
 }
+
 /** Downloads a stored PDF, checks it (size, signature, SHA-256) and keeps it on this device. */
 export async function downloadPdf(id: string, signal?: AbortSignal, onBytes?: (loaded: number, total: number) => void): Promise<Blob> {
   const res = await fetch(`/api/pdfs?id=${encodeURIComponent(id)}`, { cache: 'no-store', signal });
-  const data = await res.json(); if (!res.ok) throw new Error(data.error || 'PDF unavailable');
-  const download = await fetch(data.url, { signal }); if (!download.ok) throw new Error('PDF download failed');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'PDF unavailable');
+  const download = await fetch(data.url, { signal });
+  if (!download.ok) throw new Error('PDF download failed');
   const blob = onBytes && download.body ? await readWithProgress(download.body, data.size, onBytes) : await download.blob();
   const bytes = await blob.arrayBuffer();
-  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), b => b.toString(16).padStart(2,'0')).join('');
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
   if (blob.size !== data.size || !pdfSignature(new Uint8Array(bytes)) || hash !== data.sha256) throw new Error('PDF integrity check failed');
   await cachePdf(id, blob);
   return blob;
 }
+
 /** A body read in chunks, saying how much has arrived (`total` is the stored size), so a big PDF never looks stuck. */
 async function readWithProgress(body: ReadableStream<Uint8Array>, total: number, onBytes: (loaded: number, total: number) => void): Promise<Blob> {
   const reader = body.getReader(), chunks: Uint8Array[] = [];
@@ -39,28 +77,52 @@ async function readWithProgress(body: ReadableStream<Uint8Array>, total: number,
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value); loaded += value.length;
+    chunks.push(value);
+    loaded += value.length;
     // At most every 256 KiB, so a fast connection doesn't re-render per chunk.
     if (loaded - said >= 262_144 || loaded >= total) { said = loaded; onBytes(loaded, total); }
   }
   return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
 }
+
 /** Whether this device keeps these PDFs' bytes. */
 export async function storedPdfs(ids: string[]): Promise<Set<string>> {
   const keys = await db.meta.where('key').anyOf(ids.map(id => `pdf-bytes:${id}`)).primaryKeys();
   return new Set(keys.map(k => String(k).slice('pdf-bytes:'.length)));
 }
+
+/** Fetches the stored PDF bytes (downloading once if missing). */
+export async function loadPdfBlob(id: string, signal?: AbortSignal): Promise<Blob> {
+  return (await getMeta<Blob>(`pdf-bytes:${id}`)) ?? (await downloadPdf(id, signal));
+}
+
+/** Ensures a PDF document's bytes are cached in the Mac app's native PDFKit pool. */
+export function ensureNativePdfCached(id: string, signal?: AbortSignal): Promise<boolean> {
+  if (!canUseMacNative()) return Promise.resolve(false);
+  let task = nativeCaching.get(id);
+  if (!task) {
+    task = (async () => {
+      const blob = await loadPdfBlob(id, signal);
+      return nativeCachePdf(id, new Uint8Array(await blob.arrayBuffer()), signal);
+    })();
+    task.catch(() => nativeCaching.delete(id));
+    nativeCaching.set(id, task);
+  }
+  return task;
+}
+
 export async function openPdf(id: string) {
   let task = documents.get(id);
   if (!task) {
     task = (async () => {
-      const blob = (await getMeta<Blob>(`pdf-bytes:${id}`)) ?? (await downloadPdf(id));
-      return (await pdfEngine()).getDocument({ data: new Uint8Array(await blob.arrayBuffer()), disableWorkerRendering: true }).promise;
+      const blob = await loadPdfBlob(id);
+      return (await pdfEngine()).getDocument(pdfDocumentOptions(new Uint8Array(await blob.arrayBuffer()))).promise;
     })();
-    // Rendering is serialized; evict idle workers when moving between notebooks.
+    // Evict idle workers when moving between notebooks.
     if (documents.size >= 2) {
       const oldest = documents.keys().next().value!;
-      const stale = documents.get(oldest)!; documents.delete(oldest);
+      const stale = documents.get(oldest)!;
+      documents.delete(oldest);
       void stale.then(doc => doc.loadingTask.destroy()).catch(() => {});
     }
     documents.set(id, task);
@@ -68,6 +130,7 @@ export async function openPdf(id: string) {
   }
   return task;
 }
+
 // iOS Safari refuses canvases above ~16.7 MP; stay under it even for tall pages.
 const MAX_RASTER_PIXELS = 16_000_000;
 /** Device pixels per CSS pixel for a page: the screen's density (≤ 2), in quarter steps so the cache stays small. */
@@ -75,19 +138,84 @@ export function rasterScale(page: Pick<PdfPage, 'height' | 'width'>, density = t
   const fit = Math.sqrt(MAX_RASTER_PIXELS / (pdfWidth(page) * page.height));
   return Math.max(0.25, Math.floor(Math.min(density, 2, fit) * 4) / 4);
 }
-// An LRU of compressed rasters, shared by the viewport and exports, kept to a byte budget rather
-// than a count: a zoom through a long PDF asks for every page in view at the new density, and
-// going back to the old zoom should find them still here. No 149-page canvas set.
+
+// Bounded concurrency limiter: 2 concurrent PDF renders on desktop, strictly serial (1) on iOS/iPadOS.
+let activeRenders = 0;
+const renderWaiters: (() => void)[] = [];
+function renderConcurrency(): number {
+  return isDesktopPdfHost() ? 2 : 1;
+}
+async function withRenderSlot<T>(signal: AbortSignal | undefined, fn: () => Promise<T>): Promise<T> {
+  signal?.throwIfAborted();
+  while (activeRenders >= renderConcurrency()) {
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        const idx = renderWaiters.indexOf(wake);
+        if (idx >= 0) renderWaiters.splice(idx, 1);
+        reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+      };
+      const wake = () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      renderWaiters.push(wake);
+    });
+    signal?.throwIfAborted();
+  }
+  activeRenders++;
+  try {
+    return await fn();
+  } finally {
+    activeRenders--;
+    renderWaiters.shift()?.();
+  }
+}
+
+// An LRU of compressed rasters (Blob), shared by mobile viewport and Blob callers.
 const renders = new Map<string, Blob>();
 const RENDER_BUDGET = 48 * 1024 * 1024;
-let renderQueue: Promise<unknown> = Promise.resolve();
-registerDebugProbe('PDF cache', () => ({ openDocuments: documents.size, cachedRasters: renders.size, rasterMB: Math.round([...renders.values()].reduce((a, b) => a + b.size, 0) / 10485.76) / 100 }));
+
+// An LRU of GPU-ready ImageBitmaps on desktop: skips PNG toBlob compression & <img> decode completely.
+interface CachedBitmap { bitmap: ImageBitmap; bytes: number }
+const bitmaps = new Map<string, CachedBitmap>();
+const BITMAP_BUDGET = 96 * 1024 * 1024;
+
+registerDebugProbe('PDF cache', () => ({
+  openDocuments: documents.size,
+  cachedRasters: renders.size,
+  rasterMB: Math.round([...renders.values()].reduce((a, b) => a + b.size, 0) / 10485.76) / 100,
+  cachedBitmaps: bitmaps.size,
+  bitmapMB: Math.round([...bitmaps.values()].reduce((a, b) => a + b.bytes, 0) / 10485.76) / 100,
+}));
+
 function remember(key: string, blob: Blob) {
   renders.set(key, blob);
   let total = 0;
   for (const b of renders.values()) total += b.size;
-  for (const [k, b] of renders) { if (total <= RENDER_BUDGET || renders.size <= 1) break; renders.delete(k); total -= b.size; }
+  for (const [k, b] of renders) {
+    if (total <= RENDER_BUDGET || renders.size <= 1) break;
+    renders.delete(k);
+    total -= b.size;
+  }
 }
+
+function rememberBitmap(key: string, bitmap: ImageBitmap) {
+  const prev = bitmaps.get(key);
+  if (prev && prev.bitmap !== bitmap) prev.bitmap.close();
+  const bytes = Math.max(1, bitmap.width * bitmap.height * 4);
+  bitmaps.set(key, { bitmap, bytes });
+  let total = 0;
+  for (const b of bitmaps.values()) total += b.bytes;
+  for (const [k, entry] of bitmaps) {
+    if (total <= BITMAP_BUDGET || bitmaps.size <= 1) break;
+    if (k === key) continue;
+    entry.bitmap.close();
+    bitmaps.delete(k);
+    total -= entry.bytes;
+  }
+}
+
 /** Any raster of the page already cached, sharpest first, to show while the wanted one renders. */
 export function cachedPdfRaster(page: PdfPage): Blob | null {
   let best: Blob | null = null, bestScale = 0;
@@ -99,34 +227,143 @@ export function cachedPdfRaster(page: PdfPage): Blob | null {
   }
   return best;
 }
+
+/** Any GPU-ready ImageBitmap of the page already cached, sharpest first. */
+export function cachedPdfBitmap(page: PdfPage): ImageBitmap | null {
+  let best: ImageBitmap | null = null, bestScale = 0;
+  for (const [key, entry] of bitmaps) {
+    const at = key.lastIndexOf(':');
+    if (key.slice(0, at) !== `${page.documentId}:${page.page}`) continue;
+    const scale = Number(key.slice(at + 1));
+    if (scale > bestScale) { best = entry.bitmap; bestScale = scale; }
+  }
+  return best;
+}
+
+/** True when this host should render PDF backgrounds through direct ImageBitmap blitting. */
+export function canUsePdfBitmap(): boolean {
+  return isDesktopPdfHost() && typeof createImageBitmap === 'function';
+}
+
+async function renderPageToCanvas(page: PdfPage, scale: number, signal?: AbortSignal): Promise<HTMLCanvasElement> {
+  const doc = await openPdf(page.documentId);
+  signal?.throwIfAborted();
+  const p = await doc.getPage(page.page);
+  const viewport = p.getViewport({ scale: scale * pdfWidth(page) / p.getViewport({ scale: 1 }).width });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  try {
+    await p.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
+    return canvas;
+  } catch (err) {
+    canvas.width = 0;
+    canvas.height = 0;
+    throw err;
+  } finally {
+    p.cleanup();
+  }
+}
+
 /**
- * Renders are serialized, so a request whose `signal` aborts before its turn (the page scrolled
- * away, or the zoom moved on) is skipped rather than holding up the pages in view.
+ * Renders a PDF page directly to a cached ImageBitmap on desktop:
+ * - Inside padSync.app: uses native PDFKit via padsyncMacNative when available.
+ * - In desktop browsers: uses pdf.js worker + createImageBitmap(canvas), avoiding PNG compression.
+ */
+export function pdfBitmap(page: PdfPage, density?: number, signal?: AbortSignal): Promise<ImageBitmap> {
+  const scale = rasterScale(page, density);
+  const key = `${page.documentId}:${page.page}:${scale}`;
+  const cached = bitmaps.get(key);
+  if (cached) {
+    bitmaps.delete(key);
+    bitmaps.set(key, cached);
+    return Promise.resolve(cached.bitmap);
+  }
+  return withRenderSlot(signal, async () => {
+    const existing = bitmaps.get(key);
+    if (existing) return existing.bitmap;
+    signal?.throwIfAborted();
+    if (canUseMacNative()) {
+      const ok = await ensureNativePdfCached(page.documentId, signal).catch(() => false);
+      if (ok) {
+        const rendered = await nativeRenderPdfPage(page.documentId, page.page, pdfWidth(page), page.height, scale, signal);
+        if (rendered) {
+          const blob = new Blob([rendered.bytes.buffer as ArrayBuffer], { type: rendered.mime });
+          const bmp = await createImageBitmap(blob);
+          rememberBitmap(key, bmp);
+          return bmp;
+        }
+      }
+    }
+    const canvas = await renderPageToCanvas(page, scale, signal);
+    try {
+      const bmp = await createImageBitmap(canvas);
+      rememberBitmap(key, bmp);
+      return bmp;
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  });
+}
+
+/**
+ * Renders a PDF page as a cached Blob (used on iOS/iPadOS and by Blob-expecting callers).
+ * Requests whose `signal` aborts before their slot are skipped cleanly.
  */
 export function pdfRaster(page: PdfPage, density?: number, signal?: AbortSignal): Promise<Blob> {
   const scale = rasterScale(page, density);
   const key = `${page.documentId}:${page.page}:${scale}`;
   const cached = renders.get(key);
-  if (cached) { renders.delete(key); renders.set(key,cached); return Promise.resolve(cached); }
-  const job = renderQueue.catch(() => {}).then(async () => {
-    const existing = renders.get(key); if (existing) return existing;
+  if (cached) {
+    renders.delete(key);
+    renders.set(key, cached);
+    return Promise.resolve(cached);
+  }
+  return withRenderSlot(signal, async () => {
+    const existing = renders.get(key);
+    if (existing) return existing;
     signal?.throwIfAborted();
-    const doc = await openPdf(page.documentId), p = await doc.getPage(page.page);
-    const viewport = p.getViewport({ scale: scale * pdfWidth(page) / p.getViewport({ scale: 1 }).width });
-    const canvas = document.createElement('canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+    if (canUseMacNative()) {
+      const ok = await ensureNativePdfCached(page.documentId, signal).catch(() => false);
+      if (ok) {
+        const rendered = await nativeRenderPdfPage(page.documentId, page.page, pdfWidth(page), page.height, scale, signal);
+        if (rendered) {
+          const blob = new Blob([rendered.bytes.buffer as ArrayBuffer], { type: rendered.mime });
+          remember(key, blob);
+          return blob;
+        }
+      }
+    }
+    const canvas = await renderPageToCanvas(page, scale, signal);
     try {
-      await p.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
-      const blob = await new Promise<Blob>((resolve,reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('PDF render failed')), 'image/png'));
+      const blob = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(b => (b ? resolve(b) : reject(new Error('PDF render failed'))), 'image/png'),
+      );
       remember(key, blob);
       return blob;
-    } finally { canvas.width = canvas.height = 0; p.cleanup(); }
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
   });
-  renderQueue = job; return job;
 }
-export async function pdfImage(page: PdfPage, density?: number) {
+
+export async function pdfImage(page: PdfPage, density?: number): Promise<CanvasImageSource> {
+  if (canUsePdfBitmap()) {
+    return pdfBitmap(page, density);
+  }
   const url = URL.createObjectURL(await pdfRaster(page, density));
-  try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { URL.revokeObjectURL(url); }
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
+
 // Library thumbnails: page rasters at a low density, kept as object URLs for the session.
 const thumbs = new Map<string, Promise<string | null>>();
 /**

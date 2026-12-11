@@ -3,8 +3,9 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { followUpText, HarnessHub, insideDir, subPrompt, verifyQuotes, type HarnessDeps, type SubRun, type Subtask } from "../bridge/harness";
+import { followUpText, HarnessHub, insideDir, subLimitMs, subPrompt, verifyQuotes, type HarnessDeps, type SubRun, type Subtask } from "../bridge/harness";
 import { harnessGuide, HARNESS_TOOLS } from "../bridge/harness-tools";
+import { problemLines, runLimitNote } from "../bridge/lib";
 import { clampEffort, defaultModels, effortsIn, findAgent, resolvePolicy, type PolicyAccount, type SubagentPolicy } from "../bridge/subagent-policy";
 import type { AccountUsage } from "../bridge/usage";
 
@@ -60,6 +61,35 @@ describe("the lead's tools", () => {
     expect(g).toContain("codex_personal/gpt");
     expect(g).toContain("At most 4 per turn");
     expect(harnessGuide({ toolPrefix: "", agents: [], maxPerTurn: 1, voice: true })).toContain("spoken conversation");
+  });
+
+  it("tell the lead its run's real time limit, and leave out background work where it isn't allowed", () => {
+    const g = harnessGuide({ toolPrefix: "", agents: [], maxPerTurn: 2, runMinutes: 15 });
+    expect(g).toContain("stopped after 15 minutes");
+    expect(g).toContain("run_minutes_left");
+    expect(g).toContain("background: true");
+    const step = harnessGuide({ toolPrefix: "", agents: [], maxPerTurn: 2, runMinutes: 20, background: false });
+    expect(step).toContain("stopped after 20 minutes");
+    expect(step).not.toContain("background: true");
+  });
+
+  it("runs are told when they stop, and a pipeline step's reported problems become short lines", () => {
+    expect(runLimitNote(15 * 60_000, new Date(2026, 0, 1, 9, 50))).toContain("stopped after 15 minutes (at 10:05, this Mac's time)");
+    expect(problemLines("- notes.pdf is missing\n\n2. the tree has no week 3\n  * " + "x".repeat(400))).toEqual([
+      "notes.pdf is missing",
+      "the tree has no week 3",
+      `${"x".repeat(299)}…`,
+    ]);
+    expect(problemLines("")).toEqual([]);
+  });
+
+  it("stop a sub-agent the lead waits for before the lead's own run ends; background ones keep the full limit", () => {
+    const now = 1_000_000;
+    expect(subLimitMs(now + 15 * 60_000, false, now)).toBe(14 * 60_000);
+    expect(subLimitMs(now + 15 * 60_000, true, now)).toBe(20 * 60_000);
+    expect(subLimitMs(undefined, false, now)).toBe(20 * 60_000);
+    expect(subLimitMs(now + 30 * 60_000, false, now)).toBe(20 * 60_000);
+    expect(subLimitMs(now + 10_000, false, now)).toBe(60_000);
   });
 
   it("keep paths inside the lead's folder", () => {

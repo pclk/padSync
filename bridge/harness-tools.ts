@@ -93,7 +93,7 @@ export const HARNESS_TOOLS: ToolDef[] = [
 ];
 
 /** What the lead is told about the tools, added to its prompt. */
-export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; efforts: string[] }[]; maxPerTurn: number; voice?: boolean }): string {
+export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; efforts: string[] }[]; maxPerTurn: number; voice?: boolean; runMinutes?: number; background?: boolean }): string {
   const t = (name: string) => `${o.toolPrefix}${name}`;
   return [
     "## Sub-agents",
@@ -103,10 +103,13 @@ export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; eff
     `- ${t("list_agents")} shows who you may use (${o.agents.map((a) => a.ref).join(", ")}) and how much of each login's plan is left. Prefer a different model family from your own for independence, and logins with room left.`,
     "- Brief each sub-agent fully: it doesn't see this conversation. For an independent check, give it the problem, not your answer, unless the task is to review your answer.",
     `- Start the ones you need with ${t("spawn_agent")} (they run in parallel), then ${t("wait")}. At most ${o.maxPerTurn} per turn.`,
+    ...(o.runMinutes
+      ? [`- Your run is stopped after ${o.runMinutes} minutes, and a sub-agent you wait for is stopped a minute before that; ${t("wait")} reports \`run_minutes_left\`. Give each one work it can finish in the time left${o.background === false ? "" : ", or start longer work with background: true"}.`]
+      : []),
     `- Read what they return. Where they cite the student's files, check the quotes with ${t("verify_quotes")}. Their agreement is weaker evidence than a quote that's really in the student's sources.`,
     "- Then decide, and say briefly in your reply what you asked whom, where they agreed or differed, and why you went the way you did.",
     '- Where a sub-agent disagreed with you or another on a point that matters, end your reply with a block the student\'s app shows as marks on those sentences: ```padsync-differences, then a JSON list of { "claim": the sentence of your reply it\'s about, copied word for word; "positions": [{ "who": "lead" for you or the task id ("t1"), "says": what that side said, briefly }]; "decided": what you went with and why; "support": "sources" if a quote in the student\'s files settles it (checked with verify_quotes), "models" if most models agree, else "unchecked" }, then ``` to close. Leave it out when they all agreed.',
-    "- A long check the student needn't wait for can run with background: true; you'll get its answer in a new turn.",
+    ...(o.background === false ? [] : ["- A long check the student needn't wait for can run with background: true; you'll get its answer in a new turn."]),
     "## Citations",
     '- When you rely on the student\'s course material (a PDF page, a slide, a moment of a lecture recording, a notebook page), cite it in the sentence as `[cite:c1]`, `[cite:c2]`… and end your reply with ```padsync-citations, then a JSON object mapping each id to where it points, then ``` to close. Each is `{ "kind": "pdf", "page", "label" }`, `{ "kind": "slide", "slide", "label" }`, `{ "kind": "recording", "module", "recordingId", "t" (seconds), "label" }` or `{ "kind": "section", "notebookId", "sectionId", "label" }`, plus `"quote"` (the words you rely on, copied exactly) and, where your files give them, `"sourceId"`, `"documentId"`, `"course"` and `"path"` copied exactly. The label is what the student reads ("L09 notes.pdf, p. 14", "Lecture 9 at 12:34"). Never invent an id: leave out what you weren\'t given, and the student still sees the label.',
     ...(o.voice ? ["This is a spoken conversation: only consult sub-agents if the student asks, and keep the reply short."] : []),

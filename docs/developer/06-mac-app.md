@@ -2,9 +2,13 @@
 
 The Mac is the hub: it follows the iPad, holds the conversation with the AI and runs the long work
 in the background ([Philosophy](#md-philosophy), "The role of each device"). The **Mac app**
-(`mac/`) is how padSync runs there day to day: the web app in a native window that keeps working
-while it's out of sight. It adds no screens of its own; every screen is still the web app, and the
-browser tab stays supported for everything the web app does.
+(`mac/`) is a **hybrid native macOS shell**: it runs the core study screens (Library, Books,
+Flashcards & keyboard Approval Queue, and the PDFKit / canonical-artifact Notebook viewer with live
+iPad following) natively in SwiftUI and AppKit over the shared `PadModel` and `PadData` (GRDB
+[[sqlite]]) packages, and mounts a lazy scoped `WKWebView` for Mac-hub web surfaces (AI Chat,
+Courses & Pipeline, Settings, Developer Guide, and full Web Editor). Users can toggle between
+Native Mode and Web Mode at any time (`⌘⌥W`), and the browser tab stays supported for everything
+the web app does.
 
 ## Why an app at all
 
@@ -30,27 +34,42 @@ The app fixes that, and adds what a tab can't do:
 ## How the app is put together
 
 ```
-┌──────────── padSync.app (mac/) ─────────────────────┐
-│ AppDelegate: menus, links, Handoff                   │
-│  ├─ MainWindowController: one window, parks itself   │
-│  │    └─ WebController: WKWebView on PADSYNC_HOST    │  every screen, as in a browser
-│  │         message handler "padsyncMac"              │
-│  │         window.padsyncMac = { version, awake }    │
-│  ├─ Notifier: notifications, Dock badge              │
-│  └─ BridgeMenu: the bridge in the menu bar           │
-└──────────────────────────────────────────────────────┘
+┌──────────── padSync.app (mac/) ─────────────────────────────────────────┐
+│ AppDelegate: menus (⌘1–⌘4, ⌘⌥W), links, Handoff, MacStore lifecycle     │
+│  ├─ MacStore (PadData GRDB SQLite + SyncEngine + SyncSocket + PDFFiles) │
+│  │    └─ stays awake natively; drives Dock badge, card notices & live   │
+│  │       iPad ink/scroll frames even when WebKit is unloaded            │
+│  ├─ MainWindowController: Hybrid Native Shell ↔ Web Mode (⌘⌥W)          │
+│  │    ├─ MacShellView (SwiftUI NavigationSplitView):                    │
+│  │    │    • MacLibraryView (folders, search, Books, native PDF/EPUB)   │
+│  │    │    • MacCardsView (FSRS Review + keyboard Approval A/X/D/E)     │
+│  │    │    • MacNotebookView (AppKit CATiledLayer PDFKit/Artifact +     │
+│  │    │      CoreGraphics ink + live iPad follow + Quartz PDF export +  │
+│  │    │      collapsible ScopedWebView Chat panel)                      │
+│  │    └─ WebController (lazy WKWebView on PADSYNC_HOST):                │
+│  │         • handler "padsyncMac" (notify, badge)                       │
+│  │         • handler "padsyncMacArtifact" (ArtifactMaker for iPad)      │
+│  │         • handler "padsyncMacNative" (PDFKit extract, Quartz export) │
+│  ├─ Notifier: notifications, Dock badge                                 │
+│  └─ BridgeMenu: the bridge in the menu bar                              │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
 | Path | What's there |
 | --- | --- |
-| `project.yml` | The [[xcodegen]] project description, like `ios/project.yml`. |
-| `Config/Base.xcconfig` | `PADSYNC_HOST` and the bundle id. A team in `Config/Local.xcconfig` is needed only for Handoff. |
+| `project.yml` | The [[xcodegen]] project description, linking `GRDB`, `PadModel` and `PadData`. |
+| `Config/Base.xcconfig` | `PADSYNC_HOST`, `PADSYNC_SYNC_HOST` and the bundle id. A team in `Config/Local.xcconfig` is needed only for Handoff. |
 | `PadSyncMac/App/` | `AppDelegate` (start-up, links, Handoff, menu actions), `MainMenu`, `Server`, `Links`, `Notifier`. |
-| `PadSyncMac/Web/WebController.swift` | The web view: the bridge script, messages from the page, links to other sites, downloads, file pickers, dialogs, the microphone. |
-| `PadSyncMac/Window/MainWindowController.swift` | The window, and parking it. |
+| `PadSyncMac/Data/` | `MacAccount` (Keychain PKCE `Session-Token` + WebKit cookie fallback), `MacStore` (GRDB `AppDatabase`, `SyncEngine`, `SyncSocket`, live `ink`/`view` frames, native pending-card badge). |
+| `PadSyncMac/Shell/` | `MacAppModel` (hybrid router) and `MacShellView` (`NavigationSplitView`). |
+| `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import). |
+| `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
+| `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (AppKit `NSScrollView` + `CATiledLayer` + CoreGraphics ink) and `MacNotebookView` (with collapsible scoped Chat panel and Quartz vector PDF export). |
+| `PadSyncMac/Web/` | `WebController` (lazy scoped web view), `ArtifactMaker` (canonical layouts for iPad), `NativeBridge` (`padsyncMacNative` PDFKit/Quartz offloads) and `QuartzRenderer`. |
+| `PadSyncMac/Window/MainWindowController.swift` | Hybrid Native / Web window controller and parking when WebKit is active. |
 | `PadSyncMac/Bridge/` | Reading the bridge's status and steering it. |
-| `PadSyncMac/Debug/TestControlServer.swift` | Debug builds: the control server the end-to-end check drives. |
-| `PadSyncMacTests/` | Unit tests. |
+| `PadSyncMac/Debug/TestControlServer.swift` | Debug builds: the control server the end-to-end checks drive. |
+| `PadSyncMacTests/` | Unit tests (`BridgeTests`, `LinksTests`, `WebTests`, `NativeBridgeTests`, `HybridShellTests`). |
 
 ## The page and the app
 
@@ -161,14 +180,33 @@ app continues in Safari instead. Handoff needs both apps signed by the same team
   the microphone is granted to padSync's own pages only; macOS asks once, for the app.
 - The **window's place** is remembered, and Safari → Develop → padSync inspects the page.
 
+## Native PDFKit & Quartz offloads (`padsyncMacNative`)
+
+Inside the Mac app's web views (scoped Chat/Sources or full Web Mode), `src/lib/mac-native.ts`
+talks to `PadSyncMac/Web/NativeBridge.swift` over `WKScriptMessageHandlerWithReply` to offload the
+heaviest browser bottlenecks to native macOS frameworks, with automatic browser-tab fallbacks:
+
+- **PDF import (`extractPdf`)**: `PDFKit` + `CryptoKit.SHA256` extract page geometry, text, hash
+  and page-1 preview (~26 ms for 20 pages vs. seconds in `pdf.js`).
+- **Vector PDF export (`exportVectorPdf`, `exportSheetsPdf`)**: `QuartzRenderer` builds true vector
+  PDFs via `CGPDFContext` for PDF-backed / ink notebooks (~107 ms for 20 pages) and `WKWebView.pdf`
+  + `PDFDocument` for printable workbooks and reference sheets, avoiding `html-to-image` JPEG
+  rasterization.
+- **Fast PDF viewing & PNG capture (`renderPdfPage`, `renderSectionPng`)**: Desktop browsers also
+  use `pdf.js` worker rendering + a GPU `ImageBitmap` LRU cache in `src/lib/pdf.ts` and
+  `PdfBackground.tsx` (skipping PNG `toBlob` round-trips), while `padSync.app` can offload page
+  renders directly to `PDFKit`.
+
 ## Building and testing
 
 Build with Xcode from `mac/` (`mac/README.md`): `xcodegen`, then ⌘R, or `xcodebuild` and copy the
 app to Applications. Without a team it's signed to run on this Mac only, and doesn't expire.
 
-- **Unit tests** (`PadSyncMacTests/`): links and Handoff, the bridge's status and location, notices
-  from the page, download names. CI runs them on changes under `mac/`.
-- **The web side** (`tests/mac-app.test.ts`): telling the apps apart, `pageAwake`, when
-  notifications are sent, finished replies and the card count.
-- **End to end** (`npm run check:mac-app`, `scripts/two-device/mac-app.mjs`): see
-  [Testing and operations](#md-testing-and-operations).
+- **Unit tests** (`PadSyncMacTests/`): links and Handoff, bridge status, page notices, download
+  names, `NativeBridgeTests` (PDFKit extraction, Quartz vector PDF export, PNG render) and
+  `HybridShellTests` (routing, GRDB Library/Cards/Notebook models, live iPad frames).
+- **The web side** (`tests/mac-app.test.ts`, `tests/mac-native-bridge.test.ts`): telling the apps
+  apart, `pageAwake`, notifications, desktop PDF options, and `padsyncMacNative` fallbacks.
+- **End to end**: `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) and
+  `node scripts/two-device/mac-native-shell.mjs` (Hybrid Native Shell sync + live `padsyncMacNative`
+  round-trip). See [Testing and operations](#md-testing-and-operations).

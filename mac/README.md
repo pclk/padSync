@@ -1,9 +1,11 @@
 # padSync for Mac
 
-The Mac app: the web app in a native window that keeps working while it's out of sight, with
-notifications, a Dock badge, the bridge in the menu bar, and padsync:// links and Handoff from the
-iPad. How it works and why: the developer guide's *The Mac app* chapter
-(`docs/developer/06-mac-app.md`) and the plan of record, `docs/mac-app-plan.md`.
+The Mac app: a hybrid native macOS shell (SwiftUI/AppKit Library, Books, Flashcards & keyboard
+Approval Queue, and PDFKit/Artifact Notebook canvas over GRDB `PadData`, plus a lazy scoped
+`WKWebView` for AI Chat, Courses/Pipeline and Settings; toggle with `⌘⌥W`) with native PDFKit and
+Quartz offloads (`padsyncMacNative`), notifications, a Dock badge, the bridge in the menu bar, and
+`padsync://` links and Handoff from the iPad. How it works and why: `docs/developer/06-mac-app.md`,
+`docs/mac-app-plan.md`, and `docs/mac-native-plan.md`.
 
 The browser tab stays supported: everything the web app does works in Safari or Chrome too. The app
 only adds to it.

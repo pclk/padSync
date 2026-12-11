@@ -21,7 +21,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     private var focused = true
     private var titleObservation: NSKeyValueObservation?
     private var downloads: [WKDownload: URL] = [:]
+    private(set) var hasStarted = false
     let artifacts = ArtifactMaker()
+    let nativeBridge = NativeBridge()
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -37,6 +39,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         scripts.add(WeakHandler(self), name: Self.handlerName)
         // Canonical layouts of printed pages, made here for the iPad (src/lib/artifact-producer.ts).
         scripts.addScriptMessageHandler(artifacts, contentWorld: .page, name: ArtifactMaker.handlerName)
+        // Native PDFKit / Quartz offloads for PDF import, page rendering and vector export (src/lib/mac-native.ts).
+        scripts.addScriptMessageHandler(nativeBridge, contentWorld: .page, name: NativeBridge.handlerName)
         scripts.addUserScript(WKUserScript(source: Self.bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -55,11 +59,25 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     window.padsyncMacFocused = true;
     """
 
-    func start() async {
+    func start(initialPath: String? = nil) async {
+        hasStarted = true
         if let cookie = Server.testCookie {
             await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
         }
-        web.load(URLRequest(url: Server.baseURL))
+        let target = initialPath.map(Server.url) ?? Server.baseURL
+        web.load(URLRequest(url: target))
+    }
+
+    /// Lazy start for scoped web views inside the Hybrid Native Shell: loads the target route on
+    /// first mount and reuses SPA navigation (`padsyncNavigate`) on every subsequent switch.
+    func ensureStartedAndShow(_ path: String) {
+        if !hasStarted {
+            Task { @MainActor [weak self] in
+                await self?.start(initialPath: path)
+            }
+        } else {
+            show(path)
+        }
     }
 
     // MARK: Telling the page

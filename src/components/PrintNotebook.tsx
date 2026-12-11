@@ -2,7 +2,8 @@ import type { Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { strokeBox, unionBox } from "@/ink/geometry";
-import { textBoxBottom } from "@/lib/export";
+import { buildNativeSectionSpec, isPureQuartzSection, textBoxBottom } from "@/lib/export";
+import { canUseMacNative, nativeExportVectorPdf, type NativeVectorPageSpec } from "@/lib/mac-native";
 import { renderMarkdown } from "@/lib/markdown";
 import { sectionPaperStyle } from "@/lib/paper";
 import { buildPdf, sectionPage, type PdfPage } from "@/lib/pdf-export";
@@ -115,9 +116,27 @@ async function printSections(root: Root, host: HTMLElement, sections: SectionEnt
   return pages;
 }
 
+/** Attempts a pure-Quartz vector PDF export inside padSync.app when every section is PDF/ink-only. */
+async function tryNativeSectionsPdf(sections: SectionEntity[], onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob | null> {
+  if (!canUseMacNative() || !sections.length || !sections.every(isPureQuartzSection)) return null;
+  const specs: NativeVectorPageSpec[] = [];
+  for (const [i, s] of sections.entries()) {
+    signal?.throwIfAborted();
+    const spec = await buildNativeSectionSpec(s, {}, signal);
+    if (!spec) return null;
+    specs.push(spec);
+    onProgress?.(Math.max(1, Math.floor((i + 1) * 0.5)), sections.length);
+  }
+  const blob = await nativeExportVectorPdf(specs, signal);
+  if (blob) onProgress?.(sections.length, sections.length);
+  return blob;
+}
+
 /** A notebook's sections as a PDF, all of them, whatever the editor folds (questions only) or
  *  hasn't mounted. */
 export async function sectionsPdf(sections: SectionEntity[], onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
+  const native = await tryNativeSectionsPdf(sections, onProgress, signal);
+  if (native) return native;
   const pages = await offscreen((root, host) => printSections(root, host, sections, (done) => onProgress?.(done, sections.length), signal));
   if (pages.length !== sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
   return buildPdf(pages);
@@ -138,6 +157,14 @@ export async function exportCheck(sourceName: string, notebookIds: string[], hid
 
 /** Renders the notebooks off screen, one section at a time, into a single PDF in the given order. */
 export async function notebooksPdf(notebookIds: string[], onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
+  if (canUseMacNative()) {
+    const all: SectionEntity[] = [];
+    for (const id of notebookIds) all.push(...(await liveSections(id)));
+    if (all.length && all.every(isPureQuartzSection)) {
+      const native = await tryNativeSectionsPdf(all, (done, total) => onProgress?.((done / total) * notebookIds.length, notebookIds.length), signal);
+      if (native) return native;
+    }
+  }
   const parts = await offscreen(async (root, host) => {
     const parts: PdfPage[] = [];
     for (const [n, id] of notebookIds.entries()) {

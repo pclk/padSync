@@ -1,0 +1,397 @@
+import Foundation
+import GRDB
+import Observation
+import PadData
+import PadModel
+
+/// Native macOS Library view model over GRDB `AppDatabase` + `PadModel.Library`.
+/// Keeps O(1) lookup indexes precomputed on background SQLite reads so SwiftUI body passes stay <0.1 ms.
+@MainActor @Observable
+final class MacLibraryModel {
+    struct DeletedItem: Sendable, Equatable, Identifiable {
+        var id: String
+        var isFolder: Bool
+        var name: String
+        var deletedAt: Int64
+        var folderId: String?
+    }
+
+    struct Snapshot: Sendable, Equatable {
+        var folders: [LibraryFolder] = []
+        var notebooks: [LibraryNotebook] = []
+        var edited: [String: Int64] = [:]
+        var pages: [String: Int] = [:]
+        var deleted: [DeletedItem] = []
+        var folderMap: [String: LibraryFolder] = [:]
+        var foldersByParent: [String: [LibraryFolder]] = [:]
+        var notebooksByFolder: [String: [LibraryNotebook]] = [:]
+        var books: [LibraryNotebook] = []
+        var courses: [LibraryFolder] = []
+        var recent: [LibraryNotebook] = []
+        var loaded = false
+    }
+
+    private(set) var snapshot = Snapshot()
+    private(set) var importStatus: String?
+    private(set) var importError: String?
+
+    @ObservationIgnored private let database: AppDatabase
+    @ObservationIgnored private let sync: SyncEngine
+    @ObservationIgnored private var observation: Task<Void, Never>?
+
+    nonisolated static let deletedRetention: Int64 = 30 * 86_400_000
+
+    init(database: AppDatabase, sync: SyncEngine) {
+        self.database = database
+        self.sync = sync
+        observation = Task { [weak self, database] in
+            let values = ValueObservation.tracking { db in try Self.read(db) }
+                .removeDuplicates()
+                .values(in: database.writer)
+            do {
+                for try await value in values {
+                    self?.snapshot = value
+                }
+            } catch {}
+        }
+    }
+
+    deinit { observation?.cancel() }
+
+    nonisolated static func read(_ db: Database) throws -> Snapshot {
+        var s = Snapshot(loaded: true)
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+
+        for row in try Row.fetchAll(db, sql: "SELECT id, data, deleted, hlc FROM entity WHERE kind = 'folder'") {
+            let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
+            let folder = LibraryFolder(id: row["id"], data: data)
+            if row["deleted"] as Bool {
+                let at = HLC.decode(row["hlc"] as String)?.0 ?? 0
+                if now - at < deletedRetention {
+                    s.deleted.append(DeletedItem(id: folder.id, isFolder: true, name: folder.name, deletedAt: at, folderId: folder.folderId))
+                }
+            } else {
+                s.folders.append(folder)
+            }
+        }
+
+        for row in try Row.fetchAll(db, sql: """
+            SELECT n.id, n.data, n.deleted, n.hlc,
+                   (SELECT max(e.hlc) FROM entity e WHERE e.notebookId = n.id AND e.kind NOT IN ('presence', 'cardstate')) AS newest,
+                   (SELECT count(*) FROM entity s WHERE s.notebookId = n.id AND s.kind = 'section' AND s.deleted = 0) AS pages
+            FROM entity n WHERE n.kind = 'notebook'
+            """) {
+            let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
+            let notebook = LibraryNotebook(id: row["id"], data: data)
+            if row["deleted"] as Bool {
+                let at = HLC.decode(row["hlc"] as String)?.0 ?? 0
+                if now - at < deletedRetention {
+                    s.deleted.append(DeletedItem(id: notebook.id, isFolder: false, name: notebook.title, deletedAt: at, folderId: notebook.folderId))
+                }
+                continue
+            }
+            s.notebooks.append(notebook)
+            if let newest = row["newest"] as String?, let wall = HLC.decode(newest)?.0 {
+                s.edited[notebook.id] = wall
+            }
+            s.pages[notebook.id] = row["pages"]
+        }
+
+        s.deleted.sort { $0.deletedAt > $1.deletedAt }
+        let fmap = Dictionary(uniqueKeysWithValues: s.folders.map { ($0.id, $0) })
+        s.folderMap = fmap
+
+        var fByParent: [String: [LibraryFolder]] = [:]
+        for f in s.folders {
+            let p = Library.folderOf(f.folderId, folders: fmap)
+            fByParent[p, default: []].append(f)
+        }
+        s.foldersByParent = fByParent.mapValues { Library.sortFolders($0) }
+        s.courses = Library.sortFolders(s.folders.filter { $0.courseCode != nil })
+
+        var nByFolder: [String: [LibraryNotebook]] = [:]
+        var books: [LibraryNotebook] = []
+        var nonBooks: [LibraryNotebook] = []
+        for nb in s.notebooks {
+            if nb.onShelf {
+                books.append(nb)
+            } else {
+                nonBooks.append(nb)
+                let p = Library.folderOf(nb.folderId, folders: fmap)
+                nByFolder[p, default: []].append(nb)
+            }
+        }
+        s.notebooksByFolder = nByFolder.mapValues { Library.select($0, query: "", sort: .recent, edited: s.edited) }
+        s.books = Library.select(books, query: "", sort: .recent, edited: s.edited)
+        s.recent = Array(Library.select(nonBooks, query: "", sort: .recent, edited: s.edited).prefix(4))
+        return s
+    }
+
+    // MARK: - Queries
+
+    func folders(in parent: String) -> [LibraryFolder] {
+        snapshot.foldersByParent[parent] ?? []
+    }
+
+    func notebooks(in folder: String, query: String = "", sort: LibrarySort = .recent) -> [LibraryNotebook] {
+        if query.isEmpty && sort == .recent {
+            return snapshot.notebooksByFolder[folder] ?? []
+        }
+        if query.isEmpty {
+            return Library.select(snapshot.notebooksByFolder[folder] ?? [], query: "", sort: sort, edited: snapshot.edited)
+        }
+        let all = snapshot.notebooks.filter { !$0.onShelf }
+        return Library.select(all, query: query, sort: sort, edited: snapshot.edited)
+    }
+
+    func books(query: String = "", sort: LibrarySort = .recent) -> [LibraryNotebook] {
+        Library.select(snapshot.books, query: query, sort: sort, edited: snapshot.edited)
+    }
+
+    func breadcrumb(for folderId: String) -> [LibraryFolder] {
+        Library.folderPath(folderId, folders: snapshot.folderMap)
+    }
+
+    func editedLabel(for notebook: LibraryNotebook) -> String {
+        let ts = snapshot.edited[notebook.id] ?? notebook.createdAt
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        switch Library.edited(ts, now: now) {
+        case .justNow: return "Just now"
+        case .minutes(let m): return "\(m)m ago"
+        case .hours(let h): return "\(h)h ago"
+        case .yesterday: return "Yesterday"
+        case .days(let d): return "\(d)d ago"
+        case .date(let ms):
+            let d = Date(timeIntervalSince1970: Double(ms) / 1000)
+            return Self.shortDateFormatter.string(from: d)
+        }
+    }
+
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        f.timeStyle = .none
+        return f
+    }()
+
+    // MARK: - Mutations (compatible with src/lib/store.ts)
+
+    @discardableResult
+    func createNotebook(title: String, folderId: String? = nil, template: String = "dots") throws -> String {
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let nbId = Self.nanoid()
+        let secId = Self.nanoid()
+        var nbData: [String: JSONValue] = [
+            "title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Untitled notebook" : title),
+            "createdAt": .int(now),
+        ]
+        if let folderId, !folderId.isEmpty { nbData["folderId"] = .string(folderId) }
+
+        let nb = Entity(id: nbId, kind: .notebook, notebookId: nbId, parentId: "", data: .object(nbData), hlc: "", deleted: false, dirty: true)
+        let sec = Entity(
+            id: secId,
+            kind: .section,
+            notebookId: nbId,
+            parentId: "",
+            data: .object([
+                "order": .int(1),
+                "createdAt": .int(now),
+                "template": .string(template),
+                "minHeight": .int(1100),
+                "blocks": .array([]),
+            ]),
+            hlc: "",
+            deleted: false,
+            dirty: true
+        )
+        try database.save([nb, sec])
+        sync.requestEditSync()
+        return nbId
+    }
+
+    @discardableResult
+    func createFolder(name: String, parentId: String? = nil) throws -> String {
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let id = Self.nanoid()
+        var data: [String: JSONValue] = [
+            "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "New Folder" : name),
+            "createdAt": .int(now),
+        ]
+        if let parentId, !parentId.isEmpty { data["folderId"] = .string(parentId) }
+        let folder = Entity(id: id, kind: .folder, notebookId: "", parentId: "", data: .object(data), hlc: "", deleted: false, dirty: true)
+        try database.save([folder])
+        sync.requestEditSync()
+        return id
+    }
+
+    func renameNotebook(id: String, title: String) throws {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, var e = try fetchEntity(id) else { return }
+        e.data["title"] = .string(clean)
+        try database.save([e])
+        sync.requestEditSync()
+    }
+
+    func renameFolder(id: String, name: String) throws {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, var e = try fetchEntity(id) else { return }
+        e.data["name"] = .string(clean)
+        try database.save([e])
+        sync.requestEditSync()
+    }
+
+    func moveNotebook(id: String, folderId: String?) throws {
+        guard var e = try fetchEntity(id), var obj = e.data.object else { return }
+        if let folderId, !folderId.isEmpty {
+            obj["folderId"] = .string(folderId)
+        } else {
+            obj.removeValue(forKey: "folderId")
+        }
+        e.data = .object(obj)
+        try database.save([e])
+        sync.requestEditSync()
+    }
+
+    func setDeleted(id: String, deleted: Bool) throws {
+        guard var e = try fetchEntity(id) else { return }
+        e.deleted = deleted
+        try database.save([e])
+        sync.requestEditSync()
+    }
+
+    private func fetchEntity(_ id: String) throws -> Entity? {
+        try database.writer.read { db in try Entity.fetchOne(db, key: id) }
+    }
+
+    /// Native PDF / EPUB import directly from disk using PDFKit + CryptoKit or PadModel.Epub.
+    @discardableResult
+    func importFile(url: URL, folderId: String? = nil, asBook: Bool = false) async -> String? {
+        importError = nil
+        let ext = url.pathExtension.lowercased()
+        guard ext == "pdf" || ext == "epub" else {
+            importError = "Unsupported file type .\(ext). Drop a PDF or EPUB file."
+            return nil
+        }
+        importStatus = "Reading \(url.lastPathComponent)…"
+        defer { importStatus = nil }
+
+        do {
+            let data = try Data(contentsOf: url)
+            if ext == "epub" {
+                return try await importEPUB(data: data, fileName: url.lastPathComponent)
+            } else {
+                return try await importPDF(data: data, fileName: url.lastPathComponent, folderId: folderId, asBook: asBook)
+            }
+        } catch {
+            importError = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func importPDF(data: Data, fileName: String, folderId: String?, asBook: Bool) async throws -> String {
+        let extracted = try await Task.detached(priority: .userInitiated) {
+            try NativeBridge.extractPDF(data: data, includePreview: false)
+        }.value
+
+        let notebookId = Self.nanoid()
+        let documentId = "local-\(Self.nanoid())"
+        let localFile = PDFFiles.localURL(documentId)
+        try data.write(to: localFile, options: .atomic)
+
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let title = (fileName as NSString).deletingPathExtension
+        var nbData: [String: JSONValue] = [
+            "title": .string(title.isEmpty ? "Imported PDF" : title),
+            "createdAt": .int(now),
+        ]
+        if let folderId, !folderId.isEmpty, !asBook { nbData["folderId"] = .string(folderId) }
+        if asBook {
+            nbData["reading"] = .object([
+                "format": .string("pdf"),
+                "companion": .bool(true),
+                "reached": .int(0),
+                "shelf": .bool(true),
+            ])
+        }
+
+        var entities: [Entity] = [
+            Entity(id: notebookId, kind: .notebook, notebookId: notebookId, parentId: "", data: .object(nbData), hlc: "", deleted: false, dirty: true)
+        ]
+
+        let pageWidth: Double = 1376
+        for (i, page) in extracted.pages.enumerated() {
+            let ratio = page.width > 0 ? (page.height / page.width) : (1948.0 / 1376.0)
+            let pdfW = asBook ? (pageWidth * 0.68) : pageWidth
+            let scaledH = (pdfW * ratio).rounded()
+            var secData: [String: JSONValue] = [
+                "order": .int(Int64(i + 1)),
+                "createdAt": .int(now + Int64(i)),
+                "template": .string("blank"),
+                "minHeight": .double(max(scaledH, 600)),
+                "blocks": .array([]),
+                "pdf": .object([
+                    "documentId": .string(documentId),
+                    "name": .string(fileName),
+                    "page": .int(Int64(i + 1)),
+                    "width": .double(pdfW),
+                    "height": .double(scaledH),
+                    "text": .string(page.text),
+                ]),
+            ]
+            if asBook {
+                secData["margin"] = .object(["side": .string("right"), "width": .double(0.32), "template": .string("ruled")])
+            }
+            entities.append(Entity(id: Self.nanoid(), kind: .section, notebookId: notebookId, parentId: "", data: .object(secData), hlc: "", deleted: false, dirty: true))
+        }
+        try database.save(entities)
+        sync.requestEditSync()
+        return notebookId
+    }
+
+    private func importEPUB(data: Data, fileName: String) async throws -> String {
+        let book = try await Epub.parse(data)
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+        let nbId = Self.nanoid()
+        let title = book.title.isEmpty ? (fileName as NSString).deletingPathExtension : book.title
+        var reading: [String: JSONValue] = [
+            "format": .string("epub"),
+            "companion": .bool(true),
+            "reached": .int(0),
+            "shelf": .bool(true),
+        ]
+        if let author = book.author, !author.isEmpty { reading["author"] = .string(author) }
+
+        var entities: [Entity] = [
+            Entity(
+                id: nbId,
+                kind: .notebook,
+                notebookId: nbId,
+                parentId: "",
+                data: .object([
+                    "title": .string(title),
+                    "createdAt": .int(now),
+                    "reading": .object(reading),
+                ]),
+                hlc: "",
+                deleted: false,
+                dirty: true
+            )
+        ]
+
+        let sections = try Epub.sections(book)
+        for (i, sec) in sections.enumerated() {
+            var dataObj = sec.object ?? [:]
+            dataObj["order"] = .int(Int64(i + 1))
+            dataObj["createdAt"] = .int(now + Int64(i))
+            entities.append(Entity(id: Self.nanoid(), kind: .section, notebookId: nbId, parentId: "", data: .object(dataObj), hlc: "", deleted: false, dirty: true))
+        }
+        try database.save(entities)
+        sync.requestEditSync()
+        return nbId
+    }
+
+    static func nanoid(_ length: Int = 21) -> String {
+        let chars = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-")
+        return String((0..<length).map { _ in chars.randomElement()! })
+    }
+}

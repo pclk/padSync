@@ -350,6 +350,11 @@ Each step is a card with the model, effort, state and time. Opened, it has up to
 Sub-agents a step consulted are cards inside it, with their Stop buttons. **How the AI worked on
 recent runs** lists the course's last six runs, each opening to every step it took.
 
+Nobody can answer a step's questions while it runs, so each step is told its time limit (20 minutes)
+and that it may report problems with the task itself (a file it names is missing, the instructions
+contradict the material) in `out/problems.md`. The bridge shows each line in the run's progress as
+*<step>: problem reported: …*, so a broken input is visible even when the step still wrote its output.
+
 How it travels: the bridge's `StepLog` (`bridge/steps.ts`) makes a card (`a1`, `a2`, …) when a call
 starts, updates it as thinking and text stream (sent at most every 0.7 s, a dozen cards per
 request) and finishes it with what was written. Pipeline code reports what it kept through

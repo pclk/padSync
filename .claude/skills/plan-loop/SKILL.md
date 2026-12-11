@@ -22,10 +22,10 @@ node $P release docs/native-app-plan.md
 1. `status`. If `complete` is true and `untracked` is empty, there's nothing to do except the owner's list: go to step 7.
 2. `claim`. If it refuses, **stop and tell the user**: another session is working this plan. Duplicate parallel runs of the same plan have failed before. Only pass `--steal` if the user confirms the other session is gone.
 3. Take `nextStep`. Read that step in the plan, the files it names and the developer-guide chapter for that area. Implement the whole step, not part of it.
-4. Run `/verify` for the cross-device checks the change needs, then `gate` for the step's own commands. If the step names none, pass the right ones with `--cmd`. A failing gate means fix and rerun. Never tick a failing step, and never move on past one.
+4. Run `/verify --run --quick` for the step's change, then `gate` for the step's own commands. If the step names none, pass the right ones with `--cmd`. A failing gate means fix and rerun. Never tick a failing step, and never move on past one. The full `/verify --run` (two-device checks, the Mac app window) runs once, at the end of the loop or before anything ships, not after every step: those checks take minutes each and catch the same things at the end. Run it on a step too when that step is the one that changes sync, the native app or the Mac app.
 5. On a pass: `--tick` (for checklist plans) or update the step's row in the `-progress.md` table. Add a short note on what changed and why, then **commit the step** (code, plan and evidence together) with a message naming the step.
 6. Anything that needs the iPad, the iPhone, the Pencil, a camera, real credentials or a live model and that you can't do: write it under the step as `Pending: …` and leave the box unticked (or the row as `partly`). Then continue with the next step. Don't wait on it and don't retry it. If the devices are connected and unlocked, use the `ship` skill's `install.mjs` and do the check.
-7. When nothing is open: `handoff`, then `release`. Give the user the handoff markdown: what's done, the branch and unpushed commits, and the **Needs you** list. Then stop.
+7. When nothing is open: the full `/verify --run` over the plan's commits (`--base` the commit before the first step), and fix what it finds. Then `handoff` and `release`. Give the user the handoff markdown: what's done, the branch and unpushed commits, and the **Needs you** list. Then stop.
 
 ## Rules
 

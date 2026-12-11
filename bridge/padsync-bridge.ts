@@ -42,7 +42,10 @@ import {
   loadConfig,
   maskToken,
   normalizeServer,
+  problemLines,
+  PROBLEMS_NOTE,
   runAgent,
+  runLimitNote,
   saveConfig,
   sweepStaleJobDirs,
   withJobDir,
@@ -447,15 +450,15 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         const env = { ...profile.env } as NodeJS.ProcessEnv;
         let guide = "";
         if (recipe && policy?.enabled) {
-          hx = await harness!.open({ jobId: job.id, dir, leadAgent: [job.agent, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true, idPrefix: step });
+          hx = await harness!.open({ jobId: job.id, dir, leadAgent: [job.agent, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true, idPrefix: step, deadline: Date.now() + PIPELINE_AGENT_MS });
           if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
           if (job.agent === "antigravity") await harnessWorkspace(dir, hx);
-          guide = `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn })}\n\n${recipe}`;
+          guide = `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, runMinutes: PIPELINE_AGENT_MS / 60_000, background: false })}\n\n${recipe}`;
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
         const command = agentCommand(job.agent, { ...cfg, claudeThinking }, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
         const r = await runAgent({
-          cwd: dir, prompt: prompt(dir) + guide, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env, onLine: usageTap(job.agent, o.account),
+          cwd: dir, prompt: `${prompt(dir)}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env, onLine: usageTap(job.agent, o.account),
           onText: (t) => steps.text(step, t),
           onThinking: (t) => steps.thinking(step, t),
         });
@@ -464,6 +467,9 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           hx = null;
         }
         if (r.thinking) steps.thinking(step, r.thinking);
+        // Problems the step reported with its task (PROBLEMS_NOTE), shown in the job's progress.
+        const problems = await readFile(join(dir, "out", "problems.md"), "utf8").catch(() => "");
+        for (const p of problemLines(problems)) progress.line(`${label}: problem reported: ${p}`);
         if (r.status === "cancelled") {
           end({ status: "cancelled" });
           throw new Error("cancelled");
@@ -685,12 +691,14 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         : null;
       if (policy?.enabled) {
         const lead = [job.agent, o.model, o.account].filter(Boolean).join(" ");
-        hx = await harness!.open({ jobId: job.id, dir: d.dir, leadAgent: lead, policy, webSearch: !!runOpts.webSearch, signal: abort.signal, noBackground: !!job.options?.followup });
+        hx = await harness!.open({ jobId: job.id, dir: d.dir, leadAgent: lead, policy, webSearch: !!runOpts.webSearch, signal: abort.signal, noBackground: !!job.options?.followup, deadline: Date.now() + JOB_TIMEOUT_MS });
         if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
         if (job.agent === "antigravity") await harnessWorkspace(d.dir, hx);
       }
-      const guide = hx && policy ? `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, voice: !!o.dialogue })}` : "";
-      const promptFor = (question: string) => (bundle ? buildBundlePrompt(question, d, job.agent, runOpts, inlineTexts(job.files)) : buildAgentPrompt(question, d, job.agent)) + guide;
+      const guide = hx && policy ? `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, voice: !!o.dialogue, runMinutes: JOB_TIMEOUT_MS / 60_000, background: !job.options?.followup })}` : "";
+      // A spoken turn lasts seconds: its limit would only be noise.
+      const limit = o.dialogue ? "" : `\n\n${runLimitNote(JOB_TIMEOUT_MS)}`;
+      const promptFor = (question: string) => (bundle ? buildBundlePrompt(question, d, job.agent, runOpts, inlineTexts(job.files)) : buildAgentPrompt(question, d, job.agent)) + guide + limit;
       const command = agentCommand(job.agent, { ...cfg, claudeThinking }, bundle ? attachedImages(d.files) : !!d.image, runOpts, hx ? { url: hx.url, token: hx.token } : undefined);
       // Started before its words are known: Codex starts up (~1.8 s) before it reads stdin, Claude
       // waits for a stream-json message; a CLI given the prompt as an argument (Antigravity), or

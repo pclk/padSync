@@ -112,6 +112,11 @@ final class TestControlServer {
         let window = app.window.window
         return [
             "parked": app.window.parked,
+            "shellMode": app.window.shellMode.rawValue,
+            "webStarted": app.web.hasStarted,
+            "nativeNotebooks": app.appModel.library.snapshot.notebooks.count,
+            "nativePendingCards": app.store.pendingCardsCount,
+            "nativeSyncStatus": app.store.sync.status.rawValue,
             "key": window?.isKeyWindow ?? false,
             "visible": window?.isVisible ?? false,
             "alpha": window?.alphaValue ?? 0,
@@ -132,6 +137,14 @@ final class TestControlServer {
             return (200, state(app))
         case "present":
             app.window.present()
+            return (200, state(app))
+        case "shell":
+            guard let raw = body["mode"] as? String,
+                  let mode = MainWindowController.ShellMode(rawValue: raw) else {
+                return (400, ["error": "bad shell mode"])
+            }
+            app.window.setShellMode(mode)
+            if mode == .native { app.store.start() }
             return (200, state(app))
         case "open":
             guard let path = Links.safePath(body["path"] as? String) else { return (400, ["error": "bad path"]) }

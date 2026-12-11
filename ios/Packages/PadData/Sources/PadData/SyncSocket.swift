@@ -66,6 +66,12 @@ public final class SyncSocket {
     public var onDialogue: ([String: Any]) -> Void = { _ in }
     /// The cards remote's frames ({t: "cards"}, plan 9.4): probe/here/find/offer/act/end.
     public var onCards: ([String: Any]) -> Void = { _ in }
+    /// Live ink strokes drawn on another device ({t: "ink"}).
+    public var onInk: ([String: Any]) -> Void = { _ in }
+    /// Live scroll-follow frames from another device ({t: "view"}).
+    public var onView: ([String: Any]) -> Void = { _ in }
+    /// Chat / background job update hints ({t: "chat"} / {t: "job"}).
+    public var onHint: ([String: Any]) -> Void = { _ in }
 
     /// Sends a frame the room passes on to the other devices (live ink). False while not live.
     @discardableResult
@@ -225,6 +231,12 @@ public final class SyncSocket {
             onDialogue(msg)
         } else if kind == "cards" {
             onCards(msg)
+        } else if kind == "ink" {
+            onInk(msg)
+        } else if kind == "view" {
+            onView(msg)
+        } else if kind == "chat" || kind == "job" {
+            onHint(msg)
         } else if kind == "sync", let id = msg["id"] as? String, let waiter = pending.removeValue(forKey: id) {
             observeClock(id: id, now: msg["now"])
             if let code = (msg["status"] as? NSNumber)?.intValue, code >= 400 {

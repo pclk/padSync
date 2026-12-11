@@ -1,4 +1,5 @@
 import { buildPdf, type ExportControl, type PdfPage } from "./pdf-export";
+import { nativeExportSheetsPdf } from "./mac-native";
 
 // Printable sheets on real paper (FT-038 workbook, FT-039 reference sheet): A4 or US Letter pages
 // laid out as HTML, captured one at a time at print resolution and put into a PDF whose pages are
@@ -24,6 +25,15 @@ export async function capturePage(el: HTMLElement, paper: Paper, scale = 2.5): P
 
 /** Renders each sheet's HTML off screen, one at a time, into a PDF. */
 export async function sheetsPdf(sheets: string[], paper: Paper, css: string, capture: (el: HTMLElement, paper: Paper) => Promise<PdfPage> = capturePage, control: ExportControl = {}): Promise<Blob> {
+  // Inside padSync.app with the default exporter, render true vector PDF sheets natively via WKWebView.pdf + PDFKit.
+  if (capture === capturePage && sheets.length) {
+    const size = PAPER[paper];
+    const native = await nativeExportSheetsPdf(sheets, size.w, size.h, MARGIN_PX, css, control.signal);
+    if (native) {
+      control.onProgress?.(sheets.length, sheets.length);
+      return native;
+    }
+  }
   const host = document.createElement("div");
   host.style.cssText = `position:fixed;left:-100000px;top:0;pointer-events:none`;
   document.body.append(host);

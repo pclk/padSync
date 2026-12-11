@@ -47,5 +47,7 @@
 	</array>
 	<key>PadSyncHost</key>
 	<string>$(PADSYNC_HOST)</string>
+	<key>PadSyncSyncHost</key>
+	<string>$(PADSYNC_SYNC_HOST)</string>
 </dict>
 </plist>

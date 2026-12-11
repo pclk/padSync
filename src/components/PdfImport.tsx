@@ -1,7 +1,8 @@
 import { useEffect, useImperativeHandle, useState, useSyncExternalStore, type Ref } from 'react';
 import { useNavigate } from "react-router";
 import { nanoid } from 'nanoid';
-import { cachePdf, pdfEngine } from '@/lib/pdf';
+import { cachePdf, pdfDocumentOptions, pdfEngine } from '@/lib/pdf';
+import { nativeExtractPdf } from '@/lib/mac-native';
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/pdf-meta';
 import { createNotebook } from '@/lib/store';
 import { bookSections, epubSignature, MAX_EPUB_BYTES, parseEpub, READING_MARGIN } from '@/lib/epub';
@@ -125,21 +126,34 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     if (!local && !navigator.onLine) throw new Error('Offline. Choose Local only or reconnect.');
     say('Reading PDF pages…');
     const bytes = await file.arrayBuffer();
-    const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), b => b.toString(16).padStart(2,'0')).join('');
-    const engine = await pdfEngine(); signal.throwIfAborted();
-    const loading = engine.getDocument({ data: new Uint8Array(bytes), disableWorkerRendering: true });
-    const abortRead = () => { void loading.destroy(); }; signal.addEventListener('abort',abortRead,{ once: true });
-    const pages = [];
-    try {
-      const doc = await loading.promise;
-      if (doc.numPages > 2000) throw new Error('Maximum 2000 pages.');
-      if (doc.numPages > 1) void firstPagePreview(doc, signal).then(preview => { if (preview && !signal.aborted) set({ preview }); });
-      for (let i=1;i<=doc.numPages;i++) {
-        signal.throwIfAborted(); const p = await doc.getPage(i), v = p.getViewport({ scale: 1 }), text = await p.getTextContent();
-        pages.push({ width: v.width, height: v.height, text: text.items.map(x => 'str' in x ? x.str + (x.hasEOL ? '\n' : ' ') : '').join('').replace(/\0/g,'').toWellFormed() }); p.cleanup();
-        say(`Reading page ${i} of ${doc.numPages}…`); set({ progress: Math.round(100*i/doc.numPages) });
-      }
-    } finally { signal.removeEventListener('abort',abortRead); await loading.destroy(); }
+    const rawBytes = new Uint8Array(bytes);
+    signal.throwIfAborted();
+    let sha256: string;
+    let pages: { width: number; height: number; text: string }[];
+    const nativePdf = await nativeExtractPdf(rawBytes, { includePreview: true, signal });
+    if (nativePdf) {
+      if (nativePdf.pages.length > 2000) throw new Error('Maximum 2000 pages.');
+      sha256 = nativePdf.sha256;
+      pages = nativePdf.pages;
+      if (nativePdf.preview && !signal.aborted) set({ preview: nativePdf.preview });
+      set({ progress: 100 });
+    } else {
+      sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+      const engine = await pdfEngine(); signal.throwIfAborted();
+      const loading = engine.getDocument(pdfDocumentOptions(rawBytes));
+      const abortRead = () => { void loading.destroy(); }; signal.addEventListener('abort', abortRead, { once: true });
+      pages = [];
+      try {
+        const doc = await loading.promise;
+        if (doc.numPages > 2000) throw new Error('Maximum 2000 pages.');
+        if (doc.numPages > 1) void firstPagePreview(doc, signal).then(preview => { if (preview && !signal.aborted) set({ preview }); });
+        for (let i = 1; i <= doc.numPages; i++) {
+          signal.throwIfAborted(); const p = await doc.getPage(i), v = p.getViewport({ scale: 1 }), text = await p.getTextContent();
+          pages.push({ width: v.width, height: v.height, text: text.items.map(x => 'str' in x ? x.str + (x.hasEOL ? '\n' : ' ') : '').join('').replace(/\0/g, '').toWellFormed() }); p.cleanup();
+          say(`Reading page ${i} of ${doc.numPages}…`); set({ progress: Math.round(100 * i / doc.numPages) });
+        }
+      } finally { signal.removeEventListener('abort', abortRead); await loading.destroy(); }
+    }
     const notebookId = nanoid(); let documentId = `local-${nanoid()}`;
     // Validate geometry before uploading any bytes.
     const margin = asBook ? READING_MARGIN : undefined;

@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
-import { cachePdf, pdfEngine } from "./pdf";
+import { cachePdf, pdfDocumentOptions, pdfEngine } from "./pdf";
+import { nativeExtractPdf } from "./mac-native";
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSignature } from "./pdf-meta";
 
 // A revised PDF read and stored as an import would (src/components/PdfImport.tsx): its pages' text
@@ -14,8 +15,14 @@ export type Progress = (done: number, total: number) => void;
 export async function readRevisedPdf(file: File, signal?: AbortSignal, onProgress?: Progress): Promise<RevisedPdf> {
   if (file.size > MAX_PDF_BYTES || !pdfSignature(new Uint8Array(await file.slice(0, 5).arrayBuffer()))) throw new Error("Choose a PDF up to 100 MiB.");
   const bytes = await file.arrayBuffer();
+  const rawBytes = new Uint8Array(bytes);
+  const nativePdf = await nativeExtractPdf(rawBytes, { signal });
+  if (nativePdf) {
+    onProgress?.(nativePdf.pages.length, nativePdf.pages.length);
+    return { file, pages: nativePdf.pages, sha256: nativePdf.sha256 };
+  }
   const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
-  const doc = await (await pdfEngine()).getDocument({ data: new Uint8Array(bytes), disableWorkerRendering: true }).promise;
+  const doc = await (await pdfEngine()).getDocument(pdfDocumentOptions(rawBytes)).promise;
   try {
     const pages = [];
     for (let i = 1; i <= doc.numPages; i++) {

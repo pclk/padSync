@@ -178,6 +178,33 @@ export const IMAGE_FILE = "section.png";
 export const CONTEXT_FILE = "context.md";
 
 export const OUT_DIR = "out";
+
+/**
+ * The run's real time limit, for its prompt: an agent that knows it is stopped at a given minute can
+ * plan to finish (and use the time it has) instead of being cut off mid-answer.
+ */
+export function runLimitNote(ms: number, now = new Date()) {
+  const end = new Date(now.getTime() + ms);
+  const hhmm = `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
+  return `Time: this run is stopped after ${Math.round(ms / 60_000)} minutes (at ${hhmm}, this Mac's time). Plan to finish well within that, and use the time you have rather than rushing.`;
+}
+
+/**
+ * What an unattended pipeline step is told about reporting problems with the task itself; the bridge
+ * reads `out/problems.md` afterwards and shows each line in the job's progress (problemLines).
+ */
+export const PROBLEMS_NOTE =
+  "If something about the task itself is broken (a file it names is missing or unreadable, the instructions contradict each other or the material), add one line per problem to `out/problems.md` and still write your output as far as you can. Nobody can answer questions during this run; the student sees these lines.";
+
+/** problems.md → at most 10 non-empty lines of at most 300 characters, list markers removed. */
+export function problemLines(text: string) {
+  return text
+    .split("\n")
+    .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    .filter(Boolean)
+    .slice(0, 10)
+    .map((l) => (l.length > 300 ? `${l.slice(0, 299)}…` : l));
+}
 /** Same rule as the server (src/lib/context.ts BUNDLE_PATH_RE): one optional folder, no leading dot. */
 export const BUNDLE_PATH_RE = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/)?[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /** What may come back from out/ (worker/src/api/jobs.ts). */

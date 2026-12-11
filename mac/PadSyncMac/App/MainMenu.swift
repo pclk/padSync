@@ -46,6 +46,9 @@ enum MainMenu {
 
         let view = submenu(main, "View")
         view.addItem(item("Reload Page", "r", #selector(AppDelegate.reloadPage(_:)), target))
+        let shell = item("Switch to Web Mode", "w", #selector(AppDelegate.toggleShellMode(_:)), target)
+        shell.keyEquivalentModifierMask = [.command, .option]
+        view.addItem(shell)
         view.addItem(.separator())
         view.addItem(item("Actual Size", "0", #selector(AppDelegate.actualSize(_:)), target))
         view.addItem(item("Zoom In", "+", #selector(AppDelegate.zoomIn(_:)), target))
