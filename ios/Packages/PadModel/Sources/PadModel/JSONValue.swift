@@ -50,34 +50,63 @@ public enum JSONValue: Sendable, Hashable {
     }
 
     public func serialized() -> Data {
-        var out = Data()
-        out.reserveCapacity(128)
+        var out: [UInt8] = []
+        out.reserveCapacity(256)
         appendSerialized(to: &out)
-        return out
+        return Data(out)
     }
 
-    private func appendSerialized(to out: inout Data) {
+    @inline(__always)
+    private static func appendInt64(_ value: Int64, to out: inout [UInt8]) {
+        if value == 0 { out.append(0x30); return }
+        var mag: UInt64
+        if value < 0 {
+            out.append(0x2d) // -
+            mag = value == Int64.min ? UInt64(Int64.max) + 1 : UInt64(-value)
+        } else {
+            mag = UInt64(value)
+        }
+        var digits: (UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8,
+                     UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8, UInt8) =
+            (0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
+        withUnsafeMutableBytes(of: &digits) { raw in
+            var idx = 20
+            while mag > 0 {
+                idx -= 1
+                raw[idx] = UInt8(0x30 + (mag % 10))
+                mag /= 10
+            }
+            out.append(contentsOf: raw[idx..<20])
+        }
+    }
+
+    private func appendSerialized(to out: inout [UInt8]) {
         switch self {
         case .null:
-            out.append(contentsOf: [0x6e, 0x75, 0x6c, 0x6c]) // null
+            out.append(0x6e); out.append(0x75); out.append(0x6c); out.append(0x6c)
         case .bool(let b):
-            if b { out.append(contentsOf: [0x74, 0x72, 0x75, 0x65]) }
-            else { out.append(contentsOf: [0x66, 0x61, 0x6c, 0x73, 0x65]) }
+            if b { out.append(0x74); out.append(0x72); out.append(0x75); out.append(0x65) }
+            else { out.append(0x66); out.append(0x61); out.append(0x6c); out.append(0x73); out.append(0x65) }
         case .int(let i):
-            out.append(contentsOf: String(i).utf8)
+            Self.appendInt64(i, to: &out)
         case .double(let d):
             if d.isFinite {
-                out.append(contentsOf: String(d).utf8)
+                // Fast path for exact integer-valued doubles (e.g. stroke coordinates 40.0, 120.0)
+                if d.rounded(.towardZero) == d && d >= -9_007_199_254_740_992.0 && d <= 9_007_199_254_740_992.0 {
+                    Self.appendInt64(Int64(d), to: &out)
+                } else {
+                    out.append(contentsOf: String(d).utf8)
+                }
             } else {
-                out.append(contentsOf: [0x6e, 0x75, 0x6c, 0x6c])
+                out.append(0x6e); out.append(0x75); out.append(0x6c); out.append(0x6c)
             }
         case .string(let s):
             Self.appendEscapedString(s, to: &out)
         case .array(let a):
             out.append(0x5b) // [
-            for (idx, el) in a.enumerated() {
+            for idx in 0..<a.count {
                 if idx > 0 { out.append(0x2c) }
-                el.appendSerialized(to: &out)
+                a[idx].appendSerialized(to: &out)
             }
             out.append(0x5d) // ]
         case .object(let o):
@@ -94,7 +123,7 @@ public enum JSONValue: Sendable, Hashable {
         }
     }
 
-    private static func appendEscapedString(_ s: String, to out: inout Data) {
+    private static func appendEscapedString(_ s: String, to out: inout [UInt8]) {
         out.append(0x22) // "
         let utf8 = s.utf8
         var start = utf8.startIndex
@@ -104,16 +133,17 @@ public enum JSONValue: Sendable, Hashable {
             if b == 0x22 || b == 0x5c || b < 0x20 {
                 if cur > start { out.append(contentsOf: utf8[start..<cur]) }
                 switch b {
-                case 0x22: out.append(contentsOf: [0x5c, 0x22])
-                case 0x5c: out.append(contentsOf: [0x5c, 0x5c])
-                case 0x08: out.append(contentsOf: [0x5c, 0x62])
-                case 0x0c: out.append(contentsOf: [0x5c, 0x66])
-                case 0x0a: out.append(contentsOf: [0x5c, 0x6e])
-                case 0x0d: out.append(contentsOf: [0x5c, 0x72])
-                case 0x09: out.append(contentsOf: [0x5c, 0x74])
+                case 0x22: out.append(0x5c); out.append(0x22)
+                case 0x5c: out.append(0x5c); out.append(0x5c)
+                case 0x08: out.append(0x5c); out.append(0x62)
+                case 0x0c: out.append(0x5c); out.append(0x66)
+                case 0x0a: out.append(0x5c); out.append(0x6e)
+                case 0x0d: out.append(0x5c); out.append(0x72)
+                case 0x09: out.append(0x5c); out.append(0x74)
                 default:
                     let hex: [UInt8] = [0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0x39,0x61,0x62,0x63,0x64,0x65,0x66]
-                    out.append(contentsOf: [0x5c, 0x75, 0x30, 0x30, hex[Int(b >> 4)], hex[Int(b & 0xf)]])
+                    out.append(0x5c); out.append(0x75); out.append(0x30); out.append(0x30)
+                    out.append(hex[Int(b >> 4)]); out.append(hex[Int(b & 0xf)])
                 }
                 cur = utf8.index(after: cur)
                 start = cur
@@ -329,36 +359,53 @@ private struct FastJSONParser {
         return v
     }
 
+    private static let pow10: [Double] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10,
+        1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
+    ]
+
     mutating func parseNumber() throws -> JSONValue {
         let start = i
         var isFloat = false
+        var hasExp = false
         var neg = false
         if buf[i] == 0x2d { neg = true; i += 1 }
         let intStart = i
-        var intVal: UInt64 = 0
+        var mantissa: UInt64 = 0
         var overflow = false
         while i < buf.count {
             let b = buf[i]
             if b >= 0x30 && b <= 0x39 {
                 let digit = UInt64(b - 0x30)
                 if !overflow {
-                    let (m, ov1) = intVal.multipliedReportingOverflow(by: 10)
+                    let (m, ov1) = mantissa.multipliedReportingOverflow(by: 10)
                     let (a, ov2) = m.addingReportingOverflow(digit)
-                    if ov1 || ov2 { overflow = true } else { intVal = a }
+                    if ov1 || ov2 { overflow = true } else { mantissa = a }
                 }
                 i += 1
             } else { break }
         }
         guard i > intStart else { throw err("Invalid number") }
+        var fracDigits = 0
         if i < buf.count && buf[i] == 0x2e { // .
             isFloat = true
             i += 1
             let fracStart = i
-            while i < buf.count && buf[i] >= 0x30 && buf[i] <= 0x39 { i += 1 }
+            while i < buf.count && buf[i] >= 0x30 && buf[i] <= 0x39 {
+                let digit = UInt64(buf[i] - 0x30)
+                if !overflow {
+                    let (m, ov1) = mantissa.multipliedReportingOverflow(by: 10)
+                    let (a, ov2) = m.addingReportingOverflow(digit)
+                    if ov1 || ov2 { overflow = true } else { mantissa = a }
+                }
+                fracDigits += 1
+                i += 1
+            }
             guard i > fracStart else { throw err("Invalid fraction") }
         }
         if i < buf.count && (buf[i] == 0x65 || buf[i] == 0x45) { // e/E
             isFloat = true
+            hasExp = true
             i += 1
             if i < buf.count && (buf[i] == 0x2b || buf[i] == 0x2d) { i += 1 }
             let expStart = i
@@ -367,11 +414,16 @@ private struct FastJSONParser {
         }
         if !isFloat && !overflow {
             if neg {
-                if intVal <= UInt64(Int64.max) { return .int(-Int64(intVal)) }
-                if intVal == UInt64(Int64.max) + 1 { return .int(Int64.min) }
-            } else if intVal <= UInt64(Int64.max) {
-                return .int(Int64(intVal))
+                if mantissa <= UInt64(Int64.max) { return .int(-Int64(mantissa)) }
+                if mantissa == UInt64(Int64.max) + 1 { return .int(Int64.min) }
+            } else if mantissa <= UInt64(Int64.max) {
+                return .int(Int64(mantissa))
             }
+        }
+        // Clinger fast path: exact IEEE-754 float when mantissa < 2^53 and 10^fracDigits is exact (<= 10^22).
+        if isFloat && !hasExp && !overflow && mantissa <= 9_007_199_254_740_991 && fracDigits <= 22 {
+            let val = Double(mantissa) / Self.pow10[fracDigits]
+            return .double(neg ? -val : val)
         }
         let str = String(decoding: UnsafeBufferPointer(rebasing: buf[start..<i]), as: UTF8.self)
         guard let d = Double(str) else { throw err("Invalid float") }
