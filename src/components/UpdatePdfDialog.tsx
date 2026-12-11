@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { applyPdfRevision, planPdfRevision, type PdfRevisionPlan } from "@/lib/pdf-migration";
 import { readRevisedPdf, storeRevisedPdf, type RevisedPdf } from "@/lib/pdf-revise";
 import { Dialog } from "./Dialog";
+import { mb, ProgressBar } from "./ProgressBar";
 
 // Replacing a notebook's PDF with a revised one (FT-034): the revised file is read here, matched
 // page by page against the one the notebook has, and the plan shown — pages whose ink carries over,
@@ -15,21 +16,28 @@ export function UpdatePdfDialog({ notebookId, onClose }: { notebookId: string; o
   const [plan, setPlan] = useState<PdfRevisionPlan | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  // A long read or upload: how far it is, and its Cancel (performance plan 2.3).
+  const [work, setWork] = useState<{ value: number | null; detail: string } | null>(null);
+  const abort = useRef<AbortController | null>(null);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
-    setStatus("Reading the revised PDF…");
+    setStatus("");
+    const ctl = (abort.current = new AbortController());
+    setWork({ value: null, detail: "Opening the revised PDF…" });
     try {
-      const r = await readRevisedPdf(file);
+      const r = await readRevisedPdf(file, ctl.signal, (i, n) => setWork({ value: i / n, detail: `Reading page ${i} of ${n}` }));
       setRevised(r);
+      setWork({ value: null, detail: "Matching pages…" });
       const p = await planPdfRevision(notebookId, PREVIEW_ID, file.name, r.pages);
       if (!p.oldDocumentId) throw new Error("This notebook has no PDF pages to update.");
       setPlan(p);
       setStatus("");
     } catch (e) {
-      setStatus((e as Error).message);
+      setStatus(ctl.signal.aborted ? "" : (e as Error).message);
     } finally {
+      setWork(null);
       setBusy(false);
     }
   };
@@ -38,13 +46,18 @@ export function UpdatePdfDialog({ notebookId, onClose }: { notebookId: string; o
     if (!revised || !plan) return;
     setBusy(true);
     try {
-      setStatus("Storing the revised PDF…");
-      const id = await storeRevisedPdf(revised, notebookId, { local: plan.oldDocumentId.startsWith("local-") });
+      const local = plan.oldDocumentId.startsWith("local-");
+      const ctl = (abort.current = new AbortController());
+      setStatus("");
+      setWork({ value: local ? null : 0, detail: local ? "Storing the revised PDF…" : "Uploading the revised PDF…" });
+      const id = await storeRevisedPdf(revised, notebookId, { local, signal: ctl.signal, onProgress: (done, total) => setWork({ value: done / total, detail: `Uploading the revised PDF: ${mb(done, total)}` }) });
+      setWork({ value: null, detail: "Moving your ink…" });
       // The same plan, now naming the stored file.
       await applyPdfRevision(await planPdfRevision(notebookId, id, revised.file.name, revised.pages));
       onClose();
     } catch (e) {
-      setStatus((e as Error).message);
+      setStatus(abort.current?.signal.aborted ? "" : (e as Error).message);
+      setWork(null);
       setBusy(false);
     }
   };
@@ -73,6 +86,7 @@ export function UpdatePdfDialog({ notebookId, onClose }: { notebookId: string; o
           </ul>
         </div>
       )}
+      {work && <div className="mt-3"><ProgressBar value={work.value} label="PDF update progress" detail={work.detail} onCancel={() => abort.current?.abort()} /></div>}
       {status && <p role="status" className="mt-3 text-sm text-slate-600">{status}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <button type="button" className="btn btn-secondary" onClick={onClose} data-autofocus>Cancel</button>

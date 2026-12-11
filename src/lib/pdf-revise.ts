@@ -8,7 +8,10 @@ import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSignature } from "./pdf-meta";
 
 export interface RevisedPdf { file: File; pages: { width: number; height: number; text: string }[]; sha256: string }
 
-export async function readRevisedPdf(file: File, signal?: AbortSignal): Promise<RevisedPdf> {
+/** Progress through a long read or upload: `done` of `total` (pages, or bytes). */
+export type Progress = (done: number, total: number) => void;
+
+export async function readRevisedPdf(file: File, signal?: AbortSignal, onProgress?: Progress): Promise<RevisedPdf> {
   if (file.size > MAX_PDF_BYTES || !pdfSignature(new Uint8Array(await file.slice(0, 5).arrayBuffer()))) throw new Error("Choose a PDF up to 100 MiB.");
   const bytes = await file.arrayBuffer();
   const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -20,6 +23,7 @@ export async function readRevisedPdf(file: File, signal?: AbortSignal): Promise<
       const p = await doc.getPage(i), v = p.getViewport({ scale: 1 }), t = await p.getTextContent();
       pages.push({ width: v.width, height: v.height, text: pageText(t.items) });
       p.cleanup();
+      onProgress?.(i, doc.numPages);
     }
     return { file, pages, sha256 };
   } finally {
@@ -61,7 +65,7 @@ async function api(body: unknown, signal?: AbortSignal) {
 }
 
 /** Stores the revised PDF (uploaded unless `local`) and returns its document id. */
-export async function storeRevisedPdf(r: RevisedPdf, notebookId: string, o: { local?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+export async function storeRevisedPdf(r: RevisedPdf, notebookId: string, o: { local?: boolean; signal?: AbortSignal; onProgress?: Progress } = {}): Promise<string> {
   let id = `local-${nanoid()}`;
   if (!o.local) {
     const up = await api({ action: "create", notebookId, name: r.file.name, size: r.file.size, pageCount: r.pages.length, sha256: r.sha256 }, o.signal);
@@ -70,6 +74,7 @@ export async function storeRevisedPdf(r: RevisedPdf, notebookId: string, o: { lo
       for (let i = 0; i < up.urls.length; i++) {
         const res = await fetch(up.urls[i], { method: "PUT", body: r.file.slice(i * PDF_PART_BYTES, (i + 1) * PDF_PART_BYTES), signal: o.signal });
         if (!res.ok) throw new Error("Upload failed. Check your connection and try again.");
+        o.onProgress?.(Math.min(r.file.size, (i + 1) * PDF_PART_BYTES), r.file.size);
       }
       await api({ action: "complete", id }, o.signal);
     } catch (e) {

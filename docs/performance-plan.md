@@ -165,7 +165,19 @@ render changes), verified and committed as they are.
   unit, build, dev:check, dev:course-offline, dev:study-questions ✓; dev:subagents failed once and passed twice on
   `--only` (it fails intermittently on HEAD too). Pending: a real course run on the Mac bridge, watched from the iPad
   (owner).
-- [ ] 2.3 Imports: shared determinate progress bar, PDF worker, first-page preview.
+- [x] 2.3 Imports: shared determinate progress bar, PDF worker, first-page preview. `PdfImport`, `ProblemSheetImport`
+  and `UpdatePdfDialog` all use `ProgressBar` (`src/components/ProgressBar.tsx`): the bar follows pages read (*Reading page
+  14 of 80*), then bytes uploaded (*Uploading PDF: 12.4 / 28.0 MB*), with Cancel in all three (the two dialogs gained an
+  `AbortController`; `readRevisedPdf` and `storeRevisedPdf` in `src/lib/pdf-revise.ts` take `onProgress`). A PDF import
+  draws its first page as a thumbnail beside the bar as soon as the document opens (`firstPagePreview`). Changed from the
+  plan: parsing and text extraction already run in pdf.js's worker (`GlobalWorkerOptions.workerSrc`), and the import
+  never draws pages, so the main thread was not the bottleneck there; `disableWorkerRendering` only keeps *drawing* on the
+  main thread, and turning it off would change how the editor rasterises PDF pages under the pen, which isn't touched
+  without an iPad check (the drawing experience must not regress). Upload progress for the two dialogs is per 5 MiB part
+  (`fetch` has no upload events). Fixed on the way: `scripts/two-device/problem-sheet.mjs` raced the Library's load (it
+  also failed on 61d3b1ee); `verify-rules.json` now sends `ProblemSheetImport`, `UpdatePdfDialog` and `pdf-revise` to it.
+  Test: `tests/progress-bar.test.ts`. `verify.mjs --run --keep-going --base HEAD`: typecheck, lint, unit, build ✓;
+  `--only dev:problem-sheet` ✓.
 - [ ] 2.4 PDF exports: per-page progress + Cancel, yield between pages.
 - [ ] 2.5 Course offline download: per-file byte progress.
 - [ ] 2.6 Exams and grading: immediate two-phase submit state, streamed marks, WebSocket completion.

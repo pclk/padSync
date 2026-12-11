@@ -28,7 +28,10 @@ try {
   await mac.page.goto(`${BASE}/`, { waitUntil: "load" });
   // An empty library shows the import panel inline; otherwise it's behind Import.
   const sheetButton = mac.page.getByRole("button", { name: "Import as problem sheet…" });
-  if (!(await sheetButton.isVisible().catch(() => false))) await mac.page.getByRole("button", { name: "Import", exact: true }).click();
+  // The Library loads first: wait for either before choosing (an empty one has no Import button).
+  const importButton = mac.page.getByRole("button", { name: "Import", exact: true });
+  await until(async () => (await sheetButton.isVisible().catch(() => false)) || (await importButton.isVisible().catch(() => false)), 20_000);
+  if (!(await sheetButton.isVisible().catch(() => false))) await importButton.click();
   await sheetButton.click();
   await mac.page.setInputFiles('input[aria-label="Question sheet PDF"]', sheet);
   await until(() => mac.page.locator("[data-pair]").count().then((n) => n === 3), 20_000);

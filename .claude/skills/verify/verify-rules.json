@@ -51,7 +51,7 @@
     { "why": "chat, agents, sub-agents",      "paths": "^src/(components/chat|lib/chat)|^bridge/(harness|padsync-bridge|lib)|^worker/src/api/(chat|jobs)", "checks": ["dev:subagents"] },
     { "why": "courses, offline packs",        "paths": "^src/(lib/(course|pack|offline)|components/(sources|course))", "checks": ["dev:course-offline", "dev:study-questions"] },
     { "why": "phone capture",                 "paths": "^src/(lib/capture|components/.*Capture)|^ios/PadSync/(Phone|Capture)", "checks": ["dev:capture"] },
-    { "why": "problem sheets",                "paths": "^src/lib/(problem|sheet)|^bridge/(pairs|practice)", "checks": ["dev:problem-sheet"] },
+    { "why": "problem sheets",                "paths": "^src/lib/(problem|sheet|pdf-revise)|^src/components/(ProblemSheet|UpdatePdf)|^bridge/(pairs|practice)", "checks": ["dev:problem-sheet"] },
     { "why": "accessibility-relevant UI",     "paths": "^src/components/(chat/Composer|cards/|library/|LibraryPage)", "checks": ["dev:a11y"] },
     { "why": "logic with Swift ports (goldens)", "paths": "^(src/lib/(fsrs|library|today|daily-session|bundle|study-file|exam|remote|epub|settings-merge|citations)|tests/golden/)", "checks": ["golden", "ported", "swift-packages"] },
     { "why": "ported-module manifest",        "paths": "^ios/Packages/",                                     "checks": ["ported", "golden", "swift-packages"] },
