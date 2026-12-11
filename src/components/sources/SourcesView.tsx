@@ -1,5 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link, useSearchParams } from "react-router";
+import "@/lib/rich-styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db } from "@/lib/db";
 import { useStoredState } from "@/lib/hooks";

@@ -642,8 +642,29 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
         canvas.contentSize = CGSize(width: Self.pageWidth, height: max(height, f.maxY))
     }
 
+    private var bottomCache: [String: (hlc: String, bottom: Double)] = [:]
+    private var underLayersSig: String = ""
+
+    private func cachedBottom(_ e: Entity) -> Double {
+        if let hit = bottomCache[e.id], hit.hlc == e.hlc { return hit.bottom }
+        let b = StrokeCodec.bottom(e.data)
+        bottomCache[e.id] = (e.hlc, b)
+        return b
+    }
+
     private func relayout() {
-        let inkBottom = (entities.values.map { StrokeCodec.bottom($0.data) } + underStrokes.map { StrokeCodec.bottom($0.data) }).max() ?? 0
+        var inkBottom = 0.0
+        for e in entities.values {
+            let b = cachedBottom(e)
+            if b > inkBottom { inkBottom = b }
+        }
+        for e in underStrokes {
+            let b = cachedBottom(e)
+            if b > inkBottom { inkBottom = b }
+        }
+        if bottomCache.count > entities.count + underStrokes.count + 200 {
+            bottomCache.removeAll(keepingCapacity: true)
+        }
         let textBottom = textboxes.map { ($0.data["y"]?.double ?? 0) + 120 }.max() ?? 0
         let imageBottom = images.map { Self.frame(ofImage: $0).maxY + 200 }.max() ?? 0
         // Sections grow as you write near the bottom, so there's always room below the ink (SectionView.tsx).
@@ -911,6 +932,13 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func drawUnderLayers() {
         let size = CGSize(width: Self.pageWidth, height: height)
         let scale = window?.screen.scale ?? 2
+        let sig = "\(Int(height))|\(scale)|\(context.layers.activeLayerId)|\(context.layers.overlayOpacity)|"
+            + underStrokes.map { "\($0.id):\($0.hlc)" }.joined(separator: ",")
+        if sig == underLayersSig {
+            faintInk.alpha = context.layers.overlayOpacity
+            return
+        }
+        underLayersSig = sig
         for (view, role) in [(visibleInk, InkLayers.Role.visible), (faintInk, .overlay)] {
             let strokes = underStrokes.filter { InkLayers.role(InkLayers.layer(of: $0.data), in: context.layers) == role }
                 .compactMap { StrokeCodec.stroke(id: $0.id, data: $0.data) }

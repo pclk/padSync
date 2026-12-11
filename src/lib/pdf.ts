@@ -20,16 +20,30 @@ export function sweepStoredPdfs() {
   return fetch('/api/pdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sweep' }) }).then(() => {}, () => {});
 }
 /** Downloads a stored PDF, checks it (size, signature, SHA-256) and keeps it on this device. */
-export async function downloadPdf(id: string, signal?: AbortSignal): Promise<Blob> {
+export async function downloadPdf(id: string, signal?: AbortSignal, onBytes?: (loaded: number, total: number) => void): Promise<Blob> {
   const res = await fetch(`/api/pdfs?id=${encodeURIComponent(id)}`, { cache: 'no-store', signal });
   const data = await res.json(); if (!res.ok) throw new Error(data.error || 'PDF unavailable');
   const download = await fetch(data.url, { signal }); if (!download.ok) throw new Error('PDF download failed');
-  const blob = await download.blob();
+  const blob = onBytes && download.body ? await readWithProgress(download.body, data.size, onBytes) : await download.blob();
   const bytes = await blob.arrayBuffer();
   const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), b => b.toString(16).padStart(2,'0')).join('');
   if (blob.size !== data.size || !pdfSignature(new Uint8Array(bytes)) || hash !== data.sha256) throw new Error('PDF integrity check failed');
   await cachePdf(id, blob);
   return blob;
+}
+/** A body read in chunks, saying how much has arrived (`total` is the stored size), so a big PDF never looks stuck. */
+async function readWithProgress(body: ReadableStream<Uint8Array>, total: number, onBytes: (loaded: number, total: number) => void): Promise<Blob> {
+  const reader = body.getReader(), chunks: Uint8Array[] = [];
+  let loaded = 0, said = 0;
+  onBytes(0, total);
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); loaded += value.length;
+    // At most every 256 KiB, so a fast connection doesn't re-render per chunk.
+    if (loaded - said >= 262_144 || loaded >= total) { said = loaded; onBytes(loaded, total); }
+  }
+  return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
 }
 /** Whether this device keeps these PDFs' bytes. */
 export async function storedPdfs(ids: string[]): Promise<Set<string>> {

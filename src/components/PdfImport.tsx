@@ -4,15 +4,17 @@ import { nanoid } from 'nanoid';
 import { cachePdf, pdfEngine } from '@/lib/pdf';
 import { MAX_PDF_BYTES, PDF_PART_BYTES, pdfSections, pdfSignature } from '@/lib/pdf-meta';
 import { createNotebook } from '@/lib/store';
-import { isHtmlFile, parseHtmlPage } from '@/lib/html-page';
 import { bookSections, epubSignature, MAX_EPUB_BYTES, parseEpub, READING_MARGIN } from '@/lib/epub';
 import { encodeCover, encodeImage } from '@/lib/page-images';
-import { showNotice } from '@/lib/course-jobs';
+import { showNotice } from '@/lib/course-notices';
+
+const isHtmlFile = (f: { name: string; type: string }) => f.type === "text/html" || /\.x?html?$/i.test(f.name);
 import { bookReport, htmlReport, pdfReport, type ConversionReport } from '@/lib/fidelity';
 import { FidelityPreviewDialog } from './FidelityPreviewDialog';
 import { Dialog } from './Dialog';
 import { ProblemSheetImport } from './ProblemSheetImport';
 import { Icon } from './Icons';
+import { mb, ProgressBar } from './ProgressBar';
 async function api(body: unknown, signal?: AbortSignal) {
   const r = await fetch('/api/pdfs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
   const d = await r.json(); if (!r.ok) throw new Error(d.error || 'PDF upload failed'); return d;
@@ -47,8 +49,20 @@ export const dragHasFiles = (e: { dataTransfer: DataTransfer }) => e.dataTransfe
 /** `asBook`: imported onto the Books shelf (PDFs get the notes margin); EPUBs always go there. */
 /** `preview`: show what each file becomes before it's saved, even when nothing is lost (FT-016). */
 interface ImportOptions { local: boolean; asBook: boolean; preview?: boolean }
-interface ImportState { busy: boolean; status: string; problems: string[]; progress: number }
+/** `progress`: 0–100 through the current phase (pages read, then bytes uploaded). `preview`: the PDF's first page, drawn as soon as it opens. */
+interface ImportState { busy: boolean; status: string; problems: string[]; progress: number; preview?: string }
 let state: ImportState = { busy: false, status: '', problems: [], progress: 0 };
+/** The first page as a small picture, so a long import shows its document at once (performance plan 2.3). */
+async function firstPagePreview(doc: import('pdfjs-dist').PDFDocumentProxy, signal: AbortSignal): Promise<string | undefined> {
+  try {
+    const page = await doc.getPage(1); signal.throwIfAborted();
+    const base = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: 96 / base.width });
+    const canvas = document.createElement('canvas'); canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, canvasContext: canvas.getContext('2d')!, viewport }).promise;
+    page.cleanup();
+    return canvas.toDataURL('image/jpeg', 0.7);
+  } catch { return undefined; }
+}
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => void listeners.delete(fn); };
 const set = (patch: Partial<ImportState>) => { state = { ...state, ...patch }; listeners.forEach((fn) => fn()); };
@@ -119,10 +133,11 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     try {
       const doc = await loading.promise;
       if (doc.numPages > 2000) throw new Error('Maximum 2000 pages.');
+      if (doc.numPages > 1) void firstPagePreview(doc, signal).then(preview => { if (preview && !signal.aborted) set({ preview }); });
       for (let i=1;i<=doc.numPages;i++) {
         signal.throwIfAborted(); const p = await doc.getPage(i), v = p.getViewport({ scale: 1 }), text = await p.getTextContent();
         pages.push({ width: v.width, height: v.height, text: text.items.map(x => 'str' in x ? x.str + (x.hasEOL ? '\n' : ' ') : '').join('').replace(/\0/g,'').toWellFormed() }); p.cleanup();
-        say(`Reading page ${i} of ${doc.numPages}…`);
+        say(`Reading page ${i} of ${doc.numPages}…`); set({ progress: Math.round(100*i/doc.numPages) });
       }
     } finally { signal.removeEventListener('abort',abortRead); await loading.destroy(); }
     const notebookId = nanoid(); let documentId = `local-${nanoid()}`;
@@ -131,14 +146,14 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
     pdfSections(documentId,file.name,pages,margin);
     await checkConversion(pdfReport(file.name, pages), options, signal, say);
     if (!local) {
-      say('Uploading PDF…');
+      say(`Uploading PDF: ${mb(0, file.size)}`); set({ progress: 0 });
       // Let creation finish even after cancel so its upload id is available for cleanup.
       const upload = await api({ action: 'create', notebookId, name: file.name, size: file.size, pageCount: pages.length, sha256 });
       remoteId = documentId = upload.id;
-      for (let i=0;i<upload.urls.length;i++) { signal.throwIfAborted(); await put(upload.urls[i],file.slice(i*PDF_PART_BYTES,(i+1)*PDF_PART_BYTES),signal,n => set({ progress: Math.round(100*(i*PDF_PART_BYTES+n)/file.size) })); }
+      for (let i=0;i<upload.urls.length;i++) { signal.throwIfAborted(); await put(upload.urls[i],file.slice(i*PDF_PART_BYTES,(i+1)*PDF_PART_BYTES),signal,n => { const sent = Math.min(file.size, i*PDF_PART_BYTES+n); set({ progress: Math.round(100*sent/file.size) }); say(`Uploading PDF: ${mb(sent, file.size)}`); }); }
       signal.throwIfAborted(); await api({ action: 'complete', id: documentId },signal);
     }
-    signal.throwIfAborted(); say('Saving notebook…');
+    signal.throwIfAborted(); say('Saving notebook…'); set({ progress: 100 });
     await cachePdf(documentId,file);
     await createNotebook(file.name.replace(/\.pdf$/i,''),pdfSections(documentId,file.name,pages,margin),local ? 'PDF stored on this device only.' : undefined,undefined,notebookId,asBook ? undefined : into || undefined,asBook ? { format: 'pdf', companion: true, reached: 0, shelf: true } : undefined);
     committed = true; return notebookId;
@@ -147,6 +162,7 @@ async function importOne(file: File, signal: AbortSignal, say: (s: string) => vo
 /** A padSync HTML page (src/lib/html-page.ts): one section per concept, the page beside the pad. */
 async function importPage(file: File, signal: AbortSignal, say: (s: string) => void, into: string, options: ImportOptions) {
   say('Reading page…');
+  const { parseHtmlPage } = await import('@/lib/html-page');
   const page = parseHtmlPage(await file.text(), file.name);
   await checkConversion(htmlReport(file.name, page), options, signal, say);
   say('Saving notebook…');
@@ -166,7 +182,7 @@ export async function runImport(list: FileList | ImportItem[] | null | undefined
   try {
     for (const [n,item] of files.entries()) {
       if (signal.aborted) break;
-      set({ progress: 0 });
+      set({ progress: 0, preview: undefined });
       const say = files.length === 1 ? (s: string) => set({ status: s }) : (s: string) => set({ status: `${item.name} (${n+1} of ${files.length}): ${s}` });
       try {
         const file = item instanceof File ? item : await item.load();
@@ -182,7 +198,7 @@ export async function runImport(list: FileList | ImportItem[] | null | undefined
         results.push({ name: item.name, ok: false, error });
       }
     }
-  } finally { cancel = null; set({ busy: false }); }
+  } finally { cancel = null; set({ busy: false, preview: undefined }); }
   const result: ImportBatchResult = { started: true, cancelled: signal.aborted, results };
   report(files, made, errors, signal, options);
   return result;
@@ -208,7 +224,7 @@ function report(files: ImportItem[], made: string[], errors: { name: string; err
 /** `inline`: full dropzone card (shown when the library is empty); when false, only active import status/errors and the on-demand Import dialog render. */
 export default function PdfImport({ folderId, inline = true, books = false, ref }: { folderId?: string; inline?: boolean; books?: boolean; ref?: Ref<PdfImportHandle> }) {
   const navigate = useNavigate();
-  const { busy, status, problems, progress } = useSyncExternalStore(subscribe, () => state, () => state);
+  const { busy, status, problems, progress, preview: firstPage } = useSyncExternalStore(subscribe, () => state, () => state);
   const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -246,10 +262,8 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
     <div className={inline ? 'w-full space-y-2 border-t border-slate-100 pt-3' : 'mb-5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-card space-y-2'}>
       {offline && <p className="text-sm text-amber-700">Offline — local import is available.</p>}
       {busy && <div className="flex items-center gap-3">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand-600 transition-[width]" style={{ width: `${progress}%` }} /></div>
-        <progress aria-label="PDF upload progress" value={progress} max={100} className="sr-only" />
-        <span className="w-10 text-right text-xs tabular-nums text-slate-500">{progress}%</span>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => cancel?.abort()}>Cancel</button>
+        {firstPage && <img src={firstPage} alt="First page" data-import-preview className="h-16 w-auto shrink-0 rounded border border-slate-200 bg-white shadow-card" />}
+        <ProgressBar value={progress / 100} label="PDF import progress" onCancel={() => cancel?.abort()} />
       </div>}
       <div className="flex items-start gap-2">
         <p role="status" className={`min-w-0 flex-1 break-words text-sm ${failed ? 'text-rose-700' : 'text-slate-600'}`}>{status}</p>

@@ -24,14 +24,20 @@ const version = (r: StoredRow | RevisionRow, savedAt?: number): HistoryVersion =
 
 export function sectionHistory(room: RoomContext, a: { notebookId: string; sectionId: string }): SectionHistory {
   const current = room.sql.exec<StoredRow>(
-    `select id, kind, notebook_id, parent_id, data, hlc, deleted from entities
-     where notebook_id = ? and (id = ? or parent_id = ?) order by hlc desc limit ?`,
-    a.notebookId, a.sectionId, a.sectionId, MAX_HISTORY_ROWS,
+    `select id, kind, notebook_id, parent_id, data, hlc, deleted from (
+       select id, kind, notebook_id, parent_id, data, hlc, deleted from entities where id = ? and notebook_id = ?
+       union all
+       select id, kind, notebook_id, parent_id, data, hlc, deleted from entities where notebook_id = ? and parent_id = ? and id != ?
+     ) order by hlc desc limit ?`,
+    a.sectionId, a.notebookId, a.notebookId, a.sectionId, a.sectionId, MAX_HISTORY_ROWS,
   ).toArray().map(r => version(r));
   const revisions = room.sql.exec<RevisionRow>(
-    `select entity_id, kind, notebook_id, parent_id, data, hlc, deleted, saved_at from entity_revisions
-     where notebook_id = ? and (entity_id = ? or parent_id = ?) order by saved_at desc limit ?`,
-    a.notebookId, a.sectionId, a.sectionId, MAX_HISTORY_ROWS,
+    `select entity_id, kind, notebook_id, parent_id, data, hlc, deleted, saved_at from (
+       select entity_id, kind, notebook_id, parent_id, data, hlc, deleted, saved_at from entity_revisions where entity_id = ? and notebook_id = ?
+       union all
+       select entity_id, kind, notebook_id, parent_id, data, hlc, deleted, saved_at from entity_revisions where notebook_id = ? and parent_id = ? and entity_id != ?
+     ) order by saved_at desc limit ?`,
+    a.sectionId, a.notebookId, a.notebookId, a.sectionId, a.sectionId, MAX_HISTORY_ROWS,
   ).toArray().map(r => version(r, r.saved_at));
   return { current, revisions };
 }

@@ -1,9 +1,10 @@
 import { nanoid } from "nanoid";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { readRevisedPdf, storeRevisedPdf, type RevisedPdf } from "@/lib/pdf-revise";
 import { pairQuestionSolutions, scratchpadSections, splitProblemSheet, splitSolutions, type ScratchpadDraft } from "@/lib/problem-sheet";
 import { createNotebook } from "@/lib/store";
 import { Dialog } from "./Dialog";
+import { mb, ProgressBar } from "./ProgressBar";
 
 /**
  * A tutorial or problem sheet as a writable scratchpad (FT-035): the question PDF and, optionally,
@@ -18,6 +19,9 @@ export function ProblemSheetImport({ folderId, local, onClose, onOpen }: { folde
   const [chosen, setChosen] = useState<Record<string, number | null>>({});
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  // A long read or upload: how far it is, and its Cancel (performance plan 2.3).
+  const [work, setWork] = useState<{ value: number | null; detail: string } | null>(null);
+  const abort = useRef<AbortController | null>(null);
 
   const questions = useMemo(() => (sheet ? splitProblemSheet(sheet.pages, { splitParts }) : []), [sheet, splitParts]);
   const pieces = useMemo(() => (answers ? splitSolutions(questions, answers.pages) : []), [answers, questions]);
@@ -31,29 +35,40 @@ export function ProblemSheetImport({ folderId, local, onClose, onOpen }: { folde
 
   const read = async (file: File | undefined, which: "sheet" | "answers") => {
     if (!file) return;
-    setStatus("Reading the PDF…");
+    setStatus("");
+    const ctl = (abort.current = new AbortController());
+    setWork({ value: null, detail: "Opening the PDF…" });
     try {
-      const r = await readRevisedPdf(file);
+      const r = await readRevisedPdf(file, ctl.signal, (i, n) => setWork({ value: i / n, detail: `Reading page ${i} of ${n}` }));
       if (!r.pages.some((p) => p.text.trim())) throw new Error("That PDF has no text to split (a scan?). Import it as an ordinary PDF instead.");
       if (which === "sheet") setSheet(r); else setAnswers(r);
       setChosen({});
       setStatus("");
-    } catch (e) { setStatus((e as Error).message); }
+    } catch (e) { setStatus(ctl.signal.aborted ? "" : (e as Error).message); }
+    finally { setWork(null); }
   };
 
   const save = async () => {
     if (!sheet || !drafts.length) return;
     setBusy(true);
-    setStatus("Saving the scratchpad…");
+    setStatus("");
+    const ctl = (abort.current = new AbortController());
+    setWork({ value: local ? null : 0, detail: local ? "Saving the scratchpad…" : "Uploading the PDF…" });
     try {
       const id = nanoid();
-      const attachmentId = await storeRevisedPdf(sheet, id, { local }).catch(() => storeRevisedPdf(sheet, id, { local: true }));
+      const onProgress = (done: number, total: number) => setWork({ value: done / total, detail: `Uploading the PDF: ${mb(done, total)}` });
+      const attachmentId = await storeRevisedPdf(sheet, id, { local, signal: ctl.signal, onProgress }).catch((e) => {
+        if (ctl.signal.aborted) throw e;
+        return storeRevisedPdf(sheet, id, { local: true });
+      });
+      setWork({ value: null, detail: "Saving the scratchpad…" });
       const title = sheet.file.name.replace(/\.pdf$/i, "");
       await createNotebook(title, scratchpadSections(drafts, { attachmentId, name: sheet.file.name }), `Problem sheet · ${drafts.length} questions`, undefined, id, folderId);
       onClose();
       onOpen(id);
     } catch (e) {
-      setStatus((e as Error).message);
+      setStatus(ctl.signal.aborted ? "" : (e as Error).message);
+      setWork(null);
       setBusy(false);
     }
   };
@@ -101,6 +116,7 @@ export function ProblemSheetImport({ folderId, local, onClose, onOpen }: { folde
         </div>
       )}
       {sheet && !drafts.length && <p className="mt-4 text-sm text-amber-700">No numbered questions were found (Q1, Question 2, 3.). Import it as an ordinary PDF instead.</p>}
+      {work && <div className="mt-3"><ProgressBar value={work.value} label="Problem sheet progress" detail={work.detail} onCancel={() => abort.current?.abort()} /></div>}
       {status && <p role="status" className="mt-3 text-sm text-slate-600">{status}</p>}
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" className="btn btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>

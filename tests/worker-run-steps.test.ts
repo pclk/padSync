@@ -51,6 +51,20 @@ describe("the Worker", () => {
     expect((await call(t, "GET", `/api/jobs/${id}/steps?since=${next.at}`)).body.steps).toEqual([]);
   });
 
+  it("tells devices when a course run changes ({t: \"job\"}), so an open run fetches at once (performance plan 2.2)", async () => {
+    const { id, claimId } = await claimedPipeline();
+    const hints = () => t.sent.devices.filter((f) => (f as Json).t === "job" && (f as Json).jobId === id);
+    expect(hints().length).toBeGreaterThan(0); // the claim
+    let before = hints().length;
+    await call(t, "POST", `/api/bridge/jobs/${id}/steps`, { claimId, steps: [step("a1", { status: "running" })] }, { bearer: bridge.token });
+    expect(hints().length).toBe(before + 1);
+    before = hints().length;
+    await call(t, "POST", `/api/bridge/jobs/${id}`, { claimId, output: "(1/3) Week 2" }, { bearer: bridge.token });
+    expect(hints().length).toBe(before + 1);
+    // A run's hint isn't a chat hint: chats aren't asked to fetch.
+    expect(t.sent.devices.some((f) => (f as Json).t === "chat")).toBe(false);
+  });
+
   it("refuses malformed steps, other devices' calls and unknown jobs", async () => {
     const { id, claimId } = await claimedPipeline();
     const send = (steps: unknown[], token = bridge.token) => call(t, "POST", `/api/bridge/jobs/${id}/steps`, { claimId, steps }, { bearer: token });

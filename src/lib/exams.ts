@@ -26,10 +26,15 @@ export async function gatherCourseExamContext(courseId: string, threads: Threads
   const course = (await db.entities.get(courseId)) as FolderEntity;
   const c = course.data.course!;
   const nbs = await courseNotebooks(courseId);
-  const ids = new Set([courseId, ...nbs.map((n) => n.id)]);
-  const study = await courseStudy(courseId);
-  const cards = ((await db.entities.where("kind").equals("card").toArray()) as CardEntity[]).filter((x) => !x.deleted && ids.has(x.notebookId));
-  const states = ((await db.entities.where("kind").equals("cardstate").toArray()) as CardStateEntity[]).filter((s) => !s.deleted && ids.has(s.notebookId));
+  const idList = [courseId, ...nbs.map((n) => n.id)];
+  const ids = new Set(idList);
+  const [study, cardGroups, stateGroups] = await Promise.all([
+    courseStudy(courseId),
+    Promise.all(idList.map((id) => db.entities.where("[notebookId+kind]").equals([id, "card"]).toArray())),
+    Promise.all(idList.map((id) => db.entities.where("[notebookId+kind]").equals([id, "cardstate"]).toArray())),
+  ]);
+  const cards = (cardGroups.flat() as CardEntity[]).filter((x) => !x.deleted);
+  const states = (stateGroups.flat() as CardStateEntity[]).filter((s) => !s.deleted);
   const lapsed = new Map<string, number>();
   for (const s of states) if (s.data.lapses) lapsed.set(s.parentId, (lapsed.get(s.parentId) ?? 0) + s.data.lapses);
   const weak = [

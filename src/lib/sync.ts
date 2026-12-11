@@ -70,6 +70,18 @@ let scheduledReason = "none";
 let failures = 0;
 /** How many rows sit in the quarantine (too large to sync), for the badge. */
 let heldCount = 0;
+/**
+ * The snapshot's second pass, bringing in pages and ink after the library and cards (performance
+ * plan 2.9): how far through the room's positions it is, and the rows it has brought so far. Null
+ * when no such pass is under way, so a device opening a notebook mid-sync knows strokes are still coming.
+ */
+export interface Hydration { after: number; upto: number; rows: number }
+let hydration: Hydration | null = null;
+function setHydration(h: Hydration | null) {
+  if (h === hydration || (h && hydration && h.after === hydration.after && h.rows === hydration.rows)) return;
+  hydration = h;
+  listeners.forEach((l) => l());
+}
 let localFailures = 0;
 let retryAt = 0;
 let configCheckedAt = -Infinity;
@@ -115,12 +127,14 @@ async function refreshConfig() {
 
 /** `at` is when this snapshot was taken, so a countdown to `retryAt` starts from the right moment. */
 export function getSyncState() {
-  return { status, lastSyncedAt, failures, retryAt, held: heldCount, at: Date.now() };
+  return { status, lastSyncedAt, failures, retryAt, held: heldCount, hydrating: hydration, at: Date.now() };
 }
 
 export function subscribeSync(fn: () => void) {
   listeners.add(fn);
-  return () => listeners.delete(fn);
+  return () => {
+    listeners.delete(fn);
+  };
 }
 
 function setStatus(s: SyncStatus) {
@@ -347,23 +361,43 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     ]);
     const mark = storedMark && storedMark.seq === since ? { id: storedMark.id, hlc: storedMark.hlc } : undefined;
     const candidates = (heldCount ? read.filter(e => held[e.id] !== e.hlc) : read).slice(0, ENTITY_BATCH);
-    // A row too large for the room would fail the whole push, every time: hold it back instead.
-    const tooLarge = candidates.filter(e => utf8Bytes(JSON.stringify(e.data)) > MAX_ROW_BYTES);
+    // Measure each row's serialized size once: reuse it for quarantine and PUSH_BYTES batching.
+    const tooLarge: Entity[] = [];
+    const sized: { row: Omit<Entity, "dirty">; bytes: number }[] = [];
+    for (const e of candidates) {
+      const dataBytes = utf8Bytes(JSON.stringify(e.data));
+      if (dataBytes > MAX_ROW_BYTES) {
+        tooLarge.push(e);
+      } else {
+        // Metadata fields (id, kind, notebookId, parentId, hlc, deleted) add ~180 bytes of JSON.
+        const { dirty: _dirty, ...row } = e;
+        void _dirty;
+        sized.push({ row, bytes: dataBytes + 200 });
+      }
+    }
     if (tooLarge.length) await quarantine(tooLarge);
-    const unsized = tooLarge.length ? candidates.filter(e => !tooLarge.includes(e)) : candidates;
-    const eventsJson = JSON.stringify(events.map(e => ({ ...e, synced: undefined })));
-    // The request's own bytes besides its rows: the envelope, the cursor and the events.
-    const dirty: Omit<Entity, "dirty">[] = withinBytes(unsized.map(e => ({ ...e, dirty: undefined })), PUSH_BYTES, 128 + utf8Bytes(eventsJson));
+    const cleanEvents = events.map(e => ({ ...e, synced: undefined }));
+    const eventsBytes = cleanEvents.length ? utf8Bytes(JSON.stringify(cleanEvents)) : 2;
+    const dirty: Omit<Entity, "dirty">[] = [];
+    let batchBytes = 128 + eventsBytes;
+    for (const item of sized) {
+      if (dirty.length && batchBytes + item.bytes > PUSH_BYTES) break;
+      dirty.push(item.row);
+      batchBytes += item.bytes + 1;
+    }
     updateSyncDebugRequest(trace, { readMs: debugNow() - phaseStart, pushed: dirty.length, events: events.length, since, phase: 'Encode request' });
     if (status !== "synced" || dirty.length || events.length) setStatus("syncing");
     phaseStart = debugNow();
     const request = {
       since, ...(roomGeneration ? { generation: roomGeneration } : {}), ...(mark ? { mark } : {}),
       changes: dirty,
-      events: events.map(e => ({ ...e, synced: undefined })),
+      events: cleanEvents,
     };
-    const payload = JSON.stringify(request);
-    updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: utf8Bytes(payload), phase: 'Round trip' });
+    let payload: string | undefined;
+    if (trace) {
+      payload = JSON.stringify(request);
+      updateSyncDebugRequest(trace, { encodeMs: debugNow() - phaseStart, uploadBytes: utf8Bytes(payload), phase: 'Round trip' });
+    }
 
     record(requestTimes);
     let body: SyncReply | undefined;
@@ -387,6 +421,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
       let res: Response;
       try {
         phaseStart = debugNow();
+        payload ??= JSON.stringify(request);
         res = await fetch("/api/sync", {
           signal: AbortSignal.timeout(15000),
           method: "POST",
@@ -467,7 +502,7 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
     setStatus("synced");
     if (reset) recordSyncDebug("trigger", "Room restored or recreated: pulling it again from the start", { cursor });
     if (reply.rejected?.length) await quarantine(dirty.filter(e => reply.rejected!.includes(e.id)));
-    return reset || farBehind || reply.more || candidates.length === ENTITY_BATCH || dirty.length < unsized.length || events.length === EVENT_BATCH;
+    return reset || farBehind || reply.more || candidates.length === ENTITY_BATCH || dirty.length < sized.length || events.length === EVENT_BATCH;
   } catch (error) {
     updateSyncDebugRequest(trace, { phase: `Error during ${trace?.phase ?? 'sync'} (${error instanceof Error ? error.name : 'unknown'})` });
     throw error;
@@ -594,6 +629,9 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
     }
   });
   if (restarted) { recordSyncDebug("trigger", "Room restored mid-snapshot: starting it again", {}); return true; }
+  // The library is here once the first pass is done; the rest is pages and ink arriving behind it.
+  if (progress.kinds) setHydration(reply.done ? { after: 0, upto: reply.upto, rows: 0 } : null);
+  else setHydration(reply.done ? null : { after: reply.after, upto: reply.upto, rows: (hydration?.rows ?? 0) + reply.changes.length });
   recordSyncDebug("request", "Snapshot reply applied", { after: reply.after, upto: reply.upto, done: reply.done, rows: reply.changes.length, applied: applied.length, durationMs: debugNow() - began });
   if (applied.length) activeAt = Date.now();
   return true;

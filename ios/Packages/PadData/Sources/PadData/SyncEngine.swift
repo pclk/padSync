@@ -351,33 +351,131 @@ public final class SyncEngine {
     /// Tests: called with `Thread.isMainThread` from the work that must stay off the main thread.
     public nonisolated(unsafe) static var workProbe: ((Bool) -> Void)?
 
+    /// Appends a JSON-escaped string literal (with surrounding quotes) to `out`.
+    private nonisolated static func appendJSONString(_ s: String, to out: inout Data) {
+        out.append(0x22) // "
+        for b in s.utf8 {
+            switch b {
+            case 0x22: out.append(contentsOf: [0x5c, 0x22]) // \"
+            case 0x5c: out.append(contentsOf: [0x5c, 0x5c]) // \\
+            case 0x08: out.append(contentsOf: [0x5c, 0x62]) // \b
+            case 0x0c: out.append(contentsOf: [0x5c, 0x66]) // \f
+            case 0x0a: out.append(contentsOf: [0x5c, 0x6e]) // \n
+            case 0x0d: out.append(contentsOf: [0x5c, 0x72]) // \r
+            case 0x09: out.append(contentsOf: [0x5c, 0x74]) // \t
+            case 0x00..<0x20:
+                let hex: [UInt8] = [0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0x39,0x61,0x62,0x63,0x64,0x65,0x66]
+                out.append(contentsOf: [0x5c, 0x75, 0x30, 0x30, hex[Int(b >> 4)], hex[Int(b & 0xf)]])
+            default:
+                out.append(b)
+            }
+        }
+        out.append(0x22) // "
+    }
+
+    private nonisolated static func encodeRawEntity(_ e: AppDatabase.RawEntityRow) -> Data {
+        var out = Data()
+        out.reserveCapacity(e.dataBlob.count + 160)
+        out.append(contentsOf: #"{"id":"#.utf8); appendJSONString(e.id, to: &out)
+        out.append(contentsOf: #","kind":"#.utf8); appendJSONString(e.kind.rawValue, to: &out)
+        out.append(contentsOf: #","notebookId":"#.utf8); appendJSONString(e.notebookId, to: &out)
+        out.append(contentsOf: #","parentId":"#.utf8); appendJSONString(e.parentId, to: &out)
+        out.append(contentsOf: #","hlc":"#.utf8); appendJSONString(e.hlc, to: &out)
+        out.append(contentsOf: (e.deleted ? #","deleted":1,"data":"# : #","deleted":0,"data":"#).utf8)
+        out.append(e.dataBlob)
+        out.append(0x7d) // }
+        return out
+    }
+
+    private nonisolated static func encodeRawEvent(_ e: AppDatabase.RawEventRow) -> Data {
+        var out = Data()
+        out.reserveCapacity(e.dataBlob.count + 160)
+        out.append(contentsOf: #"{"id":"#.utf8); appendJSONString(e.id, to: &out)
+        out.append(contentsOf: #","notebookId":"#.utf8); appendJSONString(e.notebookId, to: &out)
+        out.append(contentsOf: #","sectionId":"#.utf8)
+        if let s = e.sectionId { appendJSONString(s, to: &out) } else { out.append(contentsOf: "null".utf8) }
+        out.append(contentsOf: #","type":"#.utf8); appendJSONString(e.type, to: &out)
+        out.append(contentsOf: #","t":"#.utf8); out.append(contentsOf: String(e.t).utf8)
+        out.append(contentsOf: #","device":"#.utf8); appendJSONString(e.device, to: &out)
+        out.append(contentsOf: #","data":"#.utf8); out.append(e.dataBlob)
+        out.append(0x7d) // }
+        return out
+    }
+
     /// Reads the next batch, sets aside rows too large to sync, keeps it within `pushBytes` (UTF-8,
-    /// envelope included) and encodes it. Off the main actor: a full batch is megabytes of JSON.
+    /// envelope included) and encodes it directly from raw SQLite JSON blobs (zero parse/re-encode).
     public nonisolated static func preparePush(_ db: AppDatabase) throws -> PreparedPush {
         workProbe?(Thread.isMainThread)
-        var batch = try db.pendingBatch(entityLimit: entityBatch, eventLimit: eventBatch)
-        let read = batch.entities.count
-        // A row too large for the room would fail the whole push, every time: set it aside.
-        let tooLarge = batch.entities.filter { $0.data.serialized().count > AppDatabase.maxRowBytes }
-        if !tooLarge.isEmpty {
-            try db.quarantine(tooLarge)
-            let ids = Set(tooLarge.map(\.id))
-            batch.entities.removeAll { ids.contains($0.id) }
+        let raw = try db.pendingRawBatch(entityLimit: entityBatch, eventLimit: eventBatch)
+        let read = raw.entities.count
+        var tooLarge: [(id: String, hlc: String)] = []
+        var candidates: [AppDatabase.RawEntityRow] = []
+        candidates.reserveCapacity(raw.entities.count)
+        for e in raw.entities {
+            if e.dataBlob.count > AppDatabase.maxRowBytes {
+                tooLarge.append((e.id, e.hlc))
+            } else {
+                candidates.append(e)
+            }
         }
+        var heldCount = raw.heldCount
+        if !tooLarge.isEmpty {
+            try db.quarantinePairs(tooLarge)
+            heldCount += tooLarge.count
+        }
+        // Encode events once directly from raw blobs.
+        var eventsBytes = Data([0x5b]) // [
+        for (i, ev) in raw.events.enumerated() {
+            if i > 0 { eventsBytes.append(0x2c) }
+            eventsBytes.append(encodeRawEvent(ev))
+        }
+        eventsBytes.append(0x5d) // ]
+
         // The push's UTF-8 bytes as sent: each row with its envelope and comma, after the request's own.
-        var used = 128 + ((try? JSONSerialization.data(withJSONObject: batch.events.map(\.wire)))?.count ?? 0)
-        let first = batch.entities.first?.id
-        batch.entities = Array(batch.entities.prefix { e in
-            used += wireBytes(e)
-            return used <= pushBytes || e.id == first
-        })
-        var request: [String: Any] = ["since": batch.since, "changes": batch.entities.map(\.wire), "events": batch.events.map(\.wire)]
-        // The room checks our cursor belongs to it (a restored room starts its numbers again).
-        if let generation = try db.roomGeneration() { request["generation"] = generation }
-        // …and that the write at our cursor is still the one it gave us there (a room put back from
-        // an older copy, then pushed past our cursor, has another).
-        if let mark = batch.mark { request["mark"] = mark.wire }
-        return PreparedPush(batch: batch, read: read, body: try JSONSerialization.data(withJSONObject: request), held: try db.quarantinedCount())
+        var used = 128 + eventsBytes.count
+        var chosen: [AppDatabase.RawEntityRow] = []
+        chosen.reserveCapacity(candidates.count)
+        var changesBytes = Data([0x5b]) // [
+        for (i, e) in candidates.enumerated() {
+            let encoded = encodeRawEntity(e)
+            let nextUsed = used + encoded.count + (i > 0 ? 1 : 0)
+            if i > 0 && nextUsed > pushBytes { break }
+            used = nextUsed
+            if i > 0 { changesBytes.append(0x2c) }
+            changesBytes.append(encoded)
+            chosen.append(e)
+        }
+        changesBytes.append(0x5d) // ]
+
+        var body = Data()
+        body.reserveCapacity(changesBytes.count + eventsBytes.count + 160)
+        body.append(contentsOf: #"{"since":"#.utf8)
+        body.append(contentsOf: String(raw.since).utf8)
+        if let generation = raw.generation {
+            body.append(contentsOf: #","generation":"#.utf8)
+            appendJSONString(generation, to: &body)
+        }
+        if let mark = raw.mark {
+            body.append(contentsOf: #","mark":{"id":"#.utf8)
+            appendJSONString(mark.id, to: &body)
+            body.append(contentsOf: #","hlc":"#.utf8)
+            appendJSONString(mark.hlc, to: &body)
+            body.append(0x7d)
+        }
+        body.append(contentsOf: #","changes":"#.utf8)
+        body.append(changesBytes)
+        body.append(contentsOf: #","events":"#.utf8)
+        body.append(eventsBytes)
+        body.append(0x7d)
+
+        // Lightweight batch metadata for applySync (acknowledgement only uses id + hlc).
+        let batch = AppDatabase.Batch(
+            since: raw.since,
+            entities: chosen.map { Entity(id: $0.id, kind: $0.kind, notebookId: $0.notebookId, parentId: $0.parentId, data: .null, hlc: $0.hlc, deleted: $0.deleted, dirty: true) },
+            events: raw.events.map { PadEvent(id: $0.id, notebookId: $0.notebookId, sectionId: $0.sectionId, type: $0.type, t: $0.t, device: $0.device, data: .null, synced: false) },
+            mark: raw.mark
+        )
+        return PreparedPush(batch: batch, read: read, body: body, held: heldCount)
     }
 
     /// A reply applied: whether more is to do, and what the main actor shows.

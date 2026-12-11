@@ -14,6 +14,7 @@ final class TodayModel {
 
     @ObservationIgnored private let database: AppDatabase
     @ObservationIgnored private let sync: SyncEngine
+    @ObservationIgnored private var lastRefreshKey: (dateKey: String, newPerDay: Int, newestHlc: String, count: Int)?
 
     init(database: AppDatabase, sync: SyncEngine) {
         self.database = database
@@ -56,14 +57,27 @@ final class TodayModel {
             study[row["notebookId"], default: []].append(.init(id: row["id"], deleted: row["deleted"], data: (try? JSONValue.parse(row["data"] as Data)) ?? .null))
         }
         var sections: [String: [(id: String, concept: String)]] = [:]
-        let all = Set(notebooks.values.flatMap { $0 })
-        for row in try Row.fetchAll(db, sql: """
-            SELECT id, notebookId, json_extract(data, '$.html.concept') AS concept FROM entity
-            WHERE kind = 'section' AND deleted = 0 AND json_extract(data, '$.html.concept') IS NOT NULL ORDER BY id
-            """) {
-            let nb: String = row["notebookId"]
-            guard all.contains(nb), let concept = row["concept"] as String?, !concept.isEmpty else { continue }
-            sections[nb, default: []].append((row["id"], concept))
+        let all = Array(Set(notebooks.values.flatMap { $0 }))
+        if !all.isEmpty {
+            let chunkSize = 400
+            var start = 0
+            while start < all.count {
+                let end = min(start + chunkSize, all.count)
+                let slice = Array(all[start..<end])
+                let placeholders = Array(repeating: "?", count: slice.count).joined(separator: ",")
+                for row in try Row.fetchAll(db, sql: """
+                    SELECT id, notebookId, json_extract(data, '$.html.concept') AS concept FROM entity
+                    WHERE kind = 'section' AND deleted = 0 AND notebookId IN (\(placeholders))
+                    """, arguments: StatementArguments(slice)) {
+                    let nb: String = row["notebookId"]
+                    guard let concept = row["concept"] as String?, !concept.isEmpty else { continue }
+                    sections[nb, default: []].append((row["id"], concept))
+                }
+                start = end
+            }
+            for nb in sections.keys {
+                sections[nb]?.sort { $0.id < $1.id }
+            }
         }
         let cards = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'card' AND deleted = 0 ORDER BY id")
             .map { ReviewCard(id: $0.id, notebookId: $0.notebookId, sectionId: $0.parentId, data: $0.data) }
@@ -73,20 +87,35 @@ final class TodayModel {
     }
 
     /// Works the plan out again (opening Today, coming back to it, after sync).
+    /// Runs the heavy read + planning inside a concurrent read transaction so ink saves and sync are never blocked,
+    /// and skips recomputation when no entity has changed since the last refresh for the same day.
     func refresh(newPerDay: Int) async {
         let now = Self.clock()
         let dateKey = Today.dateKey(now)
         let device = database.device
-        let result = try? await database.writer.write { db -> (JSONValue, JSONValue?) in
+        let cachedKey = lastRefreshKey
+        let computed = try? await database.writer.read { db -> (stamp: (String, Int, String, Int), plan: JSONValue, saved: JSONValue?, remote: JSONValue?)? in
+            // O(1) seek via entity_hlc index + fast count check: skip full scan when store hasn't changed.
+            let newestHlc = (try String.fetchOne(db, sql: "SELECT hlc FROM entity ORDER BY hlc DESC LIMIT 1")) ?? ""
+            let count = (try Int.fetchOne(db, sql: "SELECT count(*) FROM entity")) ?? 0
+            let stamp = (dateKey, newPerDay, newestHlc, count)
+            if let c = cachedKey, c.dateKey == dateKey && c.newPerDay == newPerDay && c.newestHlc == newestHlc && c.count == count {
+                return nil
+            }
             let input = try Self.inputs(db)
             let saved = try AppDatabase.meta(db, Self.key(dateKey))
             let plan = Today.merge(Today.plan(input, now: now, newPerDay: newPerDay), saved: saved, now: now)
-            try AppDatabase.setMeta(db, Self.key(dateKey), plan)
             let rows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'presence' ORDER BY id")
                 .map { Today.PresenceRow(id: $0.id, notebookId: $0.notebookId, deleted: $0.deleted, data: $0.data) }
-            return (plan, Today.remoteSession(rows, me: device, now: now))
+            return (stamp, plan, saved, Today.remoteSession(rows, me: device, now: now))
         }
-        if let result { (plan, remote) = result }
+        if let result = computed {
+            if result.plan != result.saved {
+                try? await database.writer.write { db in try AppDatabase.setMeta(db, Self.key(dateKey), result.plan) }
+            }
+            (plan, remote) = (result.plan, result.remote)
+            lastRefreshKey = (result.stamp.0, result.stamp.1, result.stamp.2, result.stamp.3)
+        }
         loaded = true
     }
 
@@ -96,6 +125,7 @@ final class TodayModel {
         let next = Today.mark(plan, id: activity.id, status: status, now: now)
         let key = Self.key(next["dateKey"]?.string ?? Today.dateKey(now))
         plan = next
+        lastRefreshKey = nil
         try? database.writer.write { db in try AppDatabase.setMeta(db, key, next) }
         if status == "done" {
             let event = PadEvent(id: UUID().uuidString.lowercased(), notebookId: activity.courseId, sectionId: nil, type: "daily_activity_completed", t: now,

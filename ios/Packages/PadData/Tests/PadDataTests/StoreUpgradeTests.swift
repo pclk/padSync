@@ -26,7 +26,7 @@ struct StoreUpgradeTests {
         let (db, dir) = try openFixture()
         defer { try? FileManager.default.removeItem(at: dir) }
         let applied = try db.writer.read { try String.fetchAll($0, sql: "SELECT identifier FROM grdb_migrations ORDER BY identifier") }
-        #expect(applied == ["v1", "v2", "v3", "v4", "v5", "v6"])
+        #expect(applied == ["v1", "v2", "v3", "v4", "v5", "v6", "v7"])
     }
 
     @Test func everyRowSurvivesWithItsStampAndDirtyFlag() throws {

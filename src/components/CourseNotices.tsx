@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
-import { dismissNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "@/lib/course-jobs";
+import { dismissNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "@/lib/course-notices";
 import { Icon } from "./Icons";
 
 // Course jobs finish wherever you are (src/lib/course-jobs.ts): a notice says so, on every screen,

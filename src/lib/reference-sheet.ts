@@ -112,10 +112,10 @@ export function sheetPagesHtml(c: ReferenceSheetConfig, layout: SheetLayout): st
 export const SHEET_CSS = ".print-sheet{font-family:system-ui,sans-serif;color:#111}.rs-title{font-weight:600;font-size:10pt;margin-bottom:4px}.rs-cols{display:grid;gap:10px}.rs-item{border-bottom:1px solid #e2e8f0;padding:2px 0 4px;break-inside:avoid}.rs-item img{display:block}.rs-note{color:#475569;font-size:.9em}.rs-item p{margin:2px 0}";
 
 /** The PDF: never more pages than allowed (throws SheetOverflow instead). */
-export async function exportReferenceSheetPdf(c: ReferenceSheetConfig, measure: Measure = estimate, capture?: Parameters<typeof sheetsPdf>[3]): Promise<Blob> {
+export async function exportReferenceSheetPdf(c: ReferenceSheetConfig, measure: Measure = estimate, capture?: Parameters<typeof sheetsPdf>[3], control?: Parameters<typeof sheetsPdf>[4]): Promise<Blob> {
   const layout = layoutSheet(c, measure);
   if (!layout.fits) throw new SheetOverflow(layout.overflow);
   if (layout.pages.length > c.maxPages) throw new SheetOverflow([]);
   void MARGIN_PX;
-  return sheetsPdf(sheetPagesHtml(c, layout), c.paper as Paper, SHEET_CSS, capture);
+  return sheetsPdf(sheetPagesHtml(c, layout), c.paper as Paper, SHEET_CSS, capture, control);
 }

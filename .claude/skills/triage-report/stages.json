@@ -1,0 +1,155 @@
+{
+  "$comment": "Where each measured stage lives, for triage.mjs. Keys are the labels the reports print (src/lib/sync-debug.ts STAT_METRICS, src/lib/chat-trace.ts STAGES/voicePipeline). Update when those labels change; tests/agent-skills.test.ts checks every label here still appears in its source file.",
+  "sync": {
+    "Scheduled wait": {
+      "owner": "src/lib/sync.ts (schedule: debounce, editSyncMs)",
+      "lever": "Settings → Performance: Save delay / Erase and move; src/lib/sync-policy.ts presets"
+    },
+    "Timer late": {
+      "owner": "src/lib/sync.ts timers; main-thread stalls",
+      "lever": "a busy main thread (see stalls); background-tab throttling on the Mac (pageAwake, mac-app.ts)"
+    },
+    "Read local queue": {
+      "owner": "src/lib/sync.ts → src/lib/store.ts / db.ts (Dexie read of dirty rows)",
+      "lever": "index on dirty rows; fewer rows per push"
+    },
+    "Encode upload": {
+      "owner": "src/lib/sync.ts (JSON encode of the push)",
+      "lever": "smaller payloads (stroke encoding)"
+    },
+    "HTTP → headers": {
+      "owner": "network + worker/src/room.ts",
+      "lever": "the socket path (src/lib/sync-socket.ts) instead of HTTP; reused connections"
+    },
+    "  DNS + TCP + TLS": {
+      "owner": "network",
+      "lever": "connection reuse (new connections count is in the report)"
+    },
+    "  Sent → first byte": {
+      "owner": "worker/src/index.ts → room.ts (Durable Object)",
+      "lever": "Server total below; DO location/cold start"
+    },
+    "  Server total": {
+      "owner": "worker/src/room.ts, worker/src/core.ts (apply push, SQLite)",
+      "lever": "rows written per push (ROWS_PER_ENTITY), batching"
+    },
+    "  Response download": {
+      "owner": "network",
+      "lever": "response size (pulled entities)"
+    },
+    "Body + JSON": {
+      "owner": "src/lib/sync.ts (decode)",
+      "lever": "response size"
+    },
+    "Apply to storage": {
+      "owner": "src/lib/sync.ts → store.ts (Dexie writes)",
+      "lever": "bulk writes, fewer index updates"
+    },
+    "Request total": {
+      "owner": "src/lib/sync.ts",
+      "lever": "sum of the above"
+    },
+    "Storage → ink painted": {
+      "owner": "src/components/SectionView.tsx / src/ink (render after apply)",
+      "lever": "live ink path (liveInkMs) instead of waiting for storage"
+    },
+    "Sent edit age at ack": {
+      "owner": "end to end: stroke → acknowledged",
+      "lever": "Scheduled wait dominates unless the network is slow"
+    },
+    "Received edit age": {
+      "owner": "end to end: other device's stroke → applied here",
+      "lever": "realtime push (sync-socket) vs polling (visible/hidden poll)"
+    }
+  },
+  "chat": {
+    "Finish the recording (dialogue: the quiet that ends it)": {
+      "owner": "src/components/chat/useDialogue.ts (silence detection)",
+      "lever": "silence threshold"
+    },
+    "Prepare on this device (context, attachments)": {
+      "owner": "src/components/chat/useChat.ts, src/lib/ask-bundle.ts",
+      "lever": "context size; build the bundle before send"
+    },
+    "Request to padSync": {
+      "owner": "network → worker/src/api/chat.ts",
+      "lever": ""
+    },
+    "Server saves the turn": {
+      "owner": "worker/src/api/chat.ts",
+      "lever": ""
+    },
+    "Response back to the device": {
+      "owner": "network",
+      "lever": "beside the path"
+    },
+    "Upload attachments": {
+      "owner": "src/components/chat/useChat.ts → worker/src/api/files.ts",
+      "lever": "attachment size; upload in parallel with the turn"
+    },
+    "Wait for the Mac to ask for it (realtime wake, else its poll)": {
+      "owner": "worker/src/api/jobs.ts + bridge realtime (bridge/padsync-bridge.ts)",
+      "lever": "realtime live? else the bridge's poll interval (POLL_MS); Mac asleep?"
+    },
+    "Job reaches the Mac": {
+      "owner": "worker/src/api/jobs.ts claim → bridge/padsync-bridge.ts",
+      "lever": ""
+    },
+    "Fetch attachments": {
+      "owner": "bridge/padsync-bridge.ts (inputs)",
+      "lever": ""
+    },
+    "Transcribe the voice message": {
+      "owner": "bridge/speech*.ts (speech worker)",
+      "lever": "model size; warm worker"
+    },
+    "Send the transcript": {
+      "owner": "bridge/padsync-bridge.ts",
+      "lever": "send beside the agent (overlap order)"
+    },
+    "Prepare the job folder": {
+      "owner": "bridge/padsync-bridge.ts handleJob, bridge/lib.ts",
+      "lever": ""
+    },
+    "Agent starts up": {
+      "owner": "the agent CLI (claude / codex / agy) spawned by bridge/lib.ts",
+      "lever": "CLI flags (no MCP/plugins), prewarm, model choice"
+    },
+    "Agent thinks (to its first words)": {
+      "owner": "the model",
+      "lever": "effort level; smaller model for dialogue; shorter context"
+    },
+    "Agent writes the reply": {
+      "owner": "the model",
+      "lever": "streaming flush (bridgeFlushMs)"
+    },
+    "Collect returned files": {
+      "owner": "bridge/padsync-bridge.ts",
+      "lever": ""
+    },
+    "Final update to padSync": {
+      "owner": "bridge → worker/src/api/jobs.ts",
+      "lever": ""
+    },
+    "Device sees the finished reply": {
+      "owner": "src/components/chat/useChat.ts (push or poll)",
+      "lever": "realtime push connected? else the device poll (1.5 s / 3 s while running)"
+    },
+    "First sentence to say reaches the device (from the model's first words)": {
+      "owner": "bridge streaming → useDialogue.ts sentence split",
+      "lever": "flush interval; sentence boundary rules"
+    },
+    "Mac's voice for it (wait, synthesis, transfer)": {
+      "owner": "bridge/speech.ts (Kokoro) and its endpoint",
+      "lever": "prepare ahead (tts_early); warm worker"
+    },
+    "Decode and start playing": {
+      "owner": "src/components/chat/useDialogue.ts (audio)",
+      "lever": ""
+    },
+    "Speak the reply": {
+      "owner": "src/components/chat/useDialogue.ts (playback)",
+      "lever": "after the wait: reply length, speaking rate"
+    }
+  }
+}

@@ -105,11 +105,20 @@ enum Bridge {
         return (Status.parse(result.output), result)
     }
 
-    /// Runs the bridge with `args`, `input` on stdin. Through a login shell when Node's path isn't
-    /// known, so Homebrew's node is found as in Terminal.
+    /// Cached resolved `node` executable path so repeated status polls skip spawning a `/bin/zsh -lc` login shell.
+    private static let cachedNodePath: String? = {
+        for candidate in ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"] {
+            if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
+        }
+        return nil
+    }()
+
+    /// Runs the bridge with `args`, `input` on stdin. Through a login shell only when Node's path isn't
+    /// known, so Homebrew's node is found without paying login-shell startup on every poll.
     static func run(_ location: Location, _ args: [String], input: String? = nil) async -> RunResult {
         let process = Process()
-        if let node = location.node, FileManager.default.isExecutableFile(atPath: node) {
+        let nodePath = (location.node.flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil }) ?? cachedNodePath
+        if let node = nodePath {
             process.executableURL = URL(fileURLWithPath: node)
             process.arguments = [location.script] + args
         } else {

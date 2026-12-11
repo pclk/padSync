@@ -58,4 +58,20 @@ describe("the workbook", () => {
     }
     vi.unstubAllGlobals();
   });
+
+  it("says each page as it's drawn, and stops between pages when cancelled (performance plan 2.4)", async () => {
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => setTimeout(f, 0));
+    const ctl = new AbortController();
+    const seen: string[] = [];
+    const capture = vi.fn(async () => ({ jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), w: 10, h: 14, cssW: 100, cssH: 140 }));
+    const course = (await db.entities.get("C")) as FolderEntity;
+    const done = await exportWorkbook(course, DEFAULT_WORKBOOK, capture, { onProgress: (d, n) => seen.push(`${d}/${n}`) });
+    const total = done.pages.questionPages.length + done.pages.answerPages.length;
+    expect(seen.at(-1)).toBe(`${total}/${total}`);
+    expect(total).toBeGreaterThan(1);
+    capture.mockClear();
+    await expect(exportWorkbook(course, DEFAULT_WORKBOOK, capture, { signal: ctl.signal, onProgress: () => ctl.abort() })).rejects.toThrow();
+    expect(capture).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
 });

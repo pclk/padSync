@@ -16,6 +16,10 @@ final class LibraryModel {
         var pages: [String: Int] = [:]
         /// Deleted notebooks and folders still within the 30 days Recently deleted keeps them.
         var deleted: [Deleted] = []
+        /// Precomputed lookups built once per read so SwiftUI body passes do O(1) lookups instead of O(N log N) sorts.
+        var folderMap: [String: LibraryFolder] = [:]
+        var foldersByParent: [String: [LibraryFolder]] = [:]
+        var notebooksByFolder: [String: [LibraryNotebook]] = [:]
         var loaded = false
     }
 
@@ -51,7 +55,7 @@ final class LibraryModel {
 
     deinit { observation?.cancel() }
 
-    var folderMap: [String: LibraryFolder] { Dictionary(uniqueKeysWithValues: snapshot.folders.map { ($0.id, $0) }) }
+    var folderMap: [String: LibraryFolder] { snapshot.folderMap }
 
     nonisolated static func read(_ db: Database) throws -> Snapshot {
         var s = Snapshot(loaded: true)
@@ -84,6 +88,20 @@ final class LibraryModel {
             s.pages[notebook.id] = row["pages"]
         }
         s.deleted.sort { $0.deletedAt > $1.deletedAt }
+        let fmap = Dictionary(uniqueKeysWithValues: s.folders.map { ($0.id, $0) })
+        s.folderMap = fmap
+        var fByParent: [String: [LibraryFolder]] = [:]
+        for f in s.folders {
+            let p = Library.folderOf(f.folderId, folders: fmap)
+            fByParent[p, default: []].append(f)
+        }
+        s.foldersByParent = fByParent.mapValues { Library.sortFolders($0) }
+        var nByFolder: [String: [LibraryNotebook]] = [:]
+        for nb in s.notebooks where !nb.onShelf {
+            let p = Library.folderOf(nb.folderId, folders: fmap)
+            nByFolder[p, default: []].append(nb)
+        }
+        s.notebooksByFolder = nByFolder.mapValues { Library.select($0, query: "", sort: .recent, edited: s.edited) }
         return s
     }
 
@@ -91,14 +109,19 @@ final class LibraryModel {
 
     /// Notebooks (not books on the shelf) directly in a folder ("" = the top level).
     func notebooks(in folder: String, query: String = "", sort: LibrarySort = .recent, alsoMatching: Set<String> = []) -> [LibraryNotebook] {
-        let folders = folderMap
-        let here = snapshot.notebooks.filter { !$0.onShelf && (query.isEmpty ? Library.folderOf($0.folderId, folders: folders) == folder : true) }
+        if query.isEmpty && sort == .recent && alsoMatching.isEmpty {
+            return snapshot.notebooksByFolder[folder] ?? []
+        }
+        if query.isEmpty {
+            let here = snapshot.notebooksByFolder[folder] ?? []
+            return Library.select(here, query: "", sort: sort, edited: snapshot.edited, alsoMatching: alsoMatching)
+        }
+        let here = snapshot.notebooks.filter { !$0.onShelf }
         return Library.select(here, query: query, sort: sort, edited: snapshot.edited, alsoMatching: alsoMatching)
     }
 
     func folders(in parent: String) -> [LibraryFolder] {
-        let folders = folderMap
-        return Library.sortFolders(snapshot.folders.filter { Library.folderOf($0.folderId, folders: folders) == parent })
+        snapshot.foldersByParent[parent] ?? []
     }
 
     var books: [LibraryNotebook] { Library.select(snapshot.notebooks.filter(\.onShelf), query: "", sort: .recent, edited: snapshot.edited) }

@@ -1,3 +1,4 @@
+import "@/lib/rich-styles";
 import { useLiveQuery } from "dexie-react-hooks";
 import { courseOf, courseStudy, studyForCards } from "@/lib/study";
 import { Link, useNavigate, useSearchParams } from "react-router";

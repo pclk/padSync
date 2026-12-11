@@ -60,10 +60,23 @@ function noteSeen(turns: Turn[], seenAt: number) {
   }
 }
 
+/** A question on its way: gathering its context, then sending it (with its size). */
+export interface Outgoing {
+  /** The chat it was asked in; null for a new chat. */
+  threadId: string | null;
+  question: string;
+  stage: "context" | "sending";
+  since: number;
+  files: number;
+  bytes?: number;
+}
+
 export function useChat(p: { notebookId: string; visible: boolean }) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [id, setId] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
+  // The question being sent, shown at once (performance plan 2.1) until the server's turn replaces it.
+  const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   const [thread, setThread] = useState<ThreadSummary | null>(null);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -512,6 +525,8 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     extra: Partial<ChatOptions> = {},
   ) => {
     setBusy(true);
+    const startedAt = Date.now();
+    setOutgoing({ threadId: thread?.id ?? null, question: text.trim() || (voice ? "Voice message" : ""), stage: "context", since: startedAt, files: files.length });
     try {
       const readBase64 = (blob: Blob, name: string) =>
         new Promise<string>((resolve, reject) => {
@@ -574,6 +589,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         throw e;
       }
       const tools = toolsOf(target.options);
+      setOutgoing((o) => o && { ...o, stage: "sending", bytes: turnFiles.reduce((n, f) => n + (("text" in f ? f.text : f.base64) ?? "").length, 0) });
       const clock = clientClock();
       const sentAt = Date.now();
       const trace = { ...marks, "client.sent": sentAt, ...(clock ? { "client.clock_offset": clock.offset, "client.clock_rtt": clock.rtt } : {}) };
@@ -614,6 +630,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
         turnsRef.current = api.mergeTurns(turnsRef.current, [sent.turn]);
         setTurns((old) => api.mergeTurns(old, [sent.turn]));
       }
+      setOutgoing(null);
       await api.uploadTurnInputs(sent.turn.jobId, inputs, onProgress);
       // Clears the box only if it still holds what was sent: not a draft typed during a slow
       // upload, nor one a toolbar prompt (which sends its own text) found there.
@@ -623,6 +640,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       if (readDraft(target.id).trim() === sentText) writeDraft(target.id, "");
       refresh();
     } finally {
+      setOutgoing(null);
       setBusy(false);
     }
   };
@@ -708,6 +726,8 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     list,
     thread,
     turns,
+    // Only in the chat it was asked in (or a new one), not one opened while it sends.
+    outgoing: outgoing && (outgoing.threadId === null || outgoing.threadId === id) ? outgoing : null,
     id,
     settings,
     setSettings,

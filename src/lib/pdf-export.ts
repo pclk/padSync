@@ -1,8 +1,13 @@
-import { sectionPng } from "./export";
+import { sectionCanvas } from "./export";
 import type { SectionEntity } from "./types";
 
 // CSS px to PDF points.
 const PT = 0.75;
+
+/** Progress and Cancel for a multi-page export (performance plan 2.4). */
+export interface ExportControl { onProgress?: (done: number, total: number) => void; signal?: AbortSignal }
+
+export const nextFrame = () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => r()) : setTimeout(r, 0)));
 
 export interface PdfPage { jpeg: Uint8Array; w: number; h: number; cssW: number; cssH: number }
 
@@ -15,37 +20,31 @@ export async function notebookPdf(sections: SectionEntity[], sectionEl: (id: str
 
 /** Every section as a page, in order. A section with no element fails the export: a PDF that
  *  quietly leaves pages out looks complete. */
-export async function sectionPages(sections: SectionEntity[], sectionEl: (id: string) => HTMLElement | undefined, onProgress?: (done: number, total: number) => void): Promise<PdfPage[]> {
+export async function sectionPages(sections: SectionEntity[], sectionEl: (id: string) => HTMLElement | undefined, onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<PdfPage[]> {
   const pages: PdfPage[] = [];
   for (const [i, s] of sections.entries()) {
+    signal?.throwIfAborted();
     const el = sectionEl(s.id);
     if (!el) throw new Error(`Could not render section ${i + 1} of ${sections.length}`);
     // One at a time: rendering every section at once can exhaust memory on the iPad.
     pages.push(await sectionPage(s, el));
     onProgress?.(i + 1, sections.length);
+    // A frame between pages, so the progress bar moves and Cancel is heard (performance plan 2.4).
+    await nextFrame();
   }
   if (pages.length !== sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
   return pages;
 }
 
-/** One section as a JPEG page. The bitmap and canvas are let go at once, so Safari frees them. */
+/** One section as a JPEG page, encoded directly from the composited canvas without a PNG round-trip. */
 export async function sectionPage(s: SectionEntity, el: HTMLElement): Promise<PdfPage> {
-  const bmp = await createImageBitmap(await sectionPng(s, el, 2));
-  const canvas = document.createElement("canvas");
+  const canvas = await sectionCanvas(s, el, 2);
   try {
-    canvas.width = bmp.width;
-    canvas.height = bmp.height;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bmp, 0, 0);
-    bmp.close();
     const jpeg = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("toBlob failed"))), "image/jpeg", 0.9));
     // The renderer caps a side at 16,384 px, so size the page from the section, not the bitmap.
     const cssW = el.offsetWidth || canvas.width / 2;
     return { jpeg: new Uint8Array(await jpeg.arrayBuffer()), w: canvas.width, h: canvas.height, cssW, cssH: (cssW * canvas.height) / canvas.width };
   } finally {
-    bmp.close();
     canvas.width = 0;
     canvas.height = 0;
   }

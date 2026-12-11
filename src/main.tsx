@@ -2,8 +2,6 @@ import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, Outlet, ScrollRestoration } from "react-router";
 import { RouterProvider } from "react-router/dom";
-import "katex/dist/katex.min.css";
-import "highlight.js/styles/github.css";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 import { ThemeSync } from "@/components/ThemeSync";

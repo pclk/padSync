@@ -154,10 +154,19 @@ enum StrokeCodec {
 
     /// Lowest edge of a stroke's samples plus its width, for section growth.
     static func bottom(_ data: JSONValue) -> Double {
-        guard let pts = data["pts"]?.array else { return 0 }
+        guard case .object(let o) = data, case .array(let pts) = o["pts"] else { return 0 }
         var maxY = 0.0
-        for i in Swift.stride(from: 1, to: pts.count, by: stride) { maxY = max(maxY, pts[i].double ?? 0) }
-        return maxY + (data["size"]?.double ?? 0)
+        var i = 1
+        let count = pts.count
+        while i < count {
+            switch pts[i] {
+            case .double(let y): if y > maxY { maxY = y }
+            case .int(let y): let d = Double(y); if d > maxY { maxY = d }
+            default: break
+            }
+            i += stride
+        }
+        return maxY + (o["size"]?.double ?? 0)
     }
 }
 
@@ -179,11 +188,17 @@ extension UIColor {
                   blue: CGFloat((rgba >> 8) & 0xff) / 255, alpha: CGFloat(rgba & 0xff) / 255)
     }
 
+    private static let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+    private static let hexDigits: [UInt8] = Array("0123456789abcdef".utf8)
+
     /// `#rrggbb`, light appearance (paper is always light).
     var hex: String {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).getRed(&r, green: &g, blue: &b, alpha: &a)
-        let c = { (v: CGFloat) in String(format: "%02x", Int((min(1, max(0, v)) * 255).rounded())) }
-        return "#" + c(r) + c(g) + c(b)
+        resolvedColor(with: Self.lightTraits).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let ri = Int((min(1, max(0, r)) * 255).rounded())
+        let gi = Int((min(1, max(0, g)) * 255).rounded())
+        let bi = Int((min(1, max(0, b)) * 255).rounded())
+        let d = Self.hexDigits
+        return String(decoding: [0x23, d[ri >> 4], d[ri & 0xf], d[gi >> 4], d[gi & 0xf], d[bi >> 4], d[bi & 0xf]], as: UTF8.self)
     }
 }

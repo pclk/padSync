@@ -1,3 +1,4 @@
+import "@/lib/rich-styles";
 import { useEffect } from "react";
 import { Link } from "react-router";
 import guide from "virtual:padsync-guide";

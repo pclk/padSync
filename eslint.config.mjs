@@ -17,5 +17,9 @@ export default defineConfig([
     "ios/build/**",
     // cf build output and generated binding types.
     "worker/.cloudflare/**",
+    // Local build output that git ignores: Next's old dev cache, the Mac app's Xcode build, SwiftPM checkouts.
+    ".next/**",
+    "mac/build/**",
+    "**/.build/**",
   ]),
 ]);

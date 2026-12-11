@@ -1,3 +1,4 @@
+import "@/lib/rich-styles";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "@/lib/chat-api";
 import type { PanelMode } from "@/lib/chat-types";
@@ -234,6 +235,7 @@ export function ChatPanel(
         <Conversation
           key={id}
           turns={turns}
+          outgoing={c.outgoing}
           notebookId={p.notebookId}
           sections={p.sections}
           action={c.action}

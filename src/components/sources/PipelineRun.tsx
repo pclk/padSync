@@ -8,14 +8,18 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { renderChatMarkdown } from "@/lib/markdown";
 import { useModelCatalog } from "@/lib/task-models";
 import { duration, fetchRunSteps, groupSteps, lastLine, mergeSteps, type RunStep, type StepGroup } from "@/lib/run-steps";
+import { onRoomFrame, roomSocketOpen } from "@/lib/sync-socket";
 import { SubagentCards, subtaskModel } from "../chat/Subagents";
 import { Icon } from "../Icons";
 
 const LIVE_MS = 1000;
+/** With the sync socket open, the room's {t: "job"} hint says when to look; polling is a backstop. */
+const HINTED_MS = 8000;
+const HINT_MS = 120;
 
 const isLive = (s: RunStep) => s.status === "queued" || s.status === "running";
 
-/** A job's steps, polled while it runs (only what changed), once more when it ends. */
+/** A job's steps while it runs (only what changed), fetched when the room says it changed and polled as a backstop; once more when it ends. */
 export function useRunSteps(jobId: string | null, live: boolean): { steps: RunStep[]; error: string } {
   const [state, setState] = useState<{ jobId: string | null; steps: RunStep[]; error: string }>({ jobId, steps: [], error: "" });
   useEffect(() => {
@@ -23,7 +27,18 @@ export function useRunSteps(jobId: string | null, live: boolean): { steps: RunSt
     let stop = false;
     let at = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let due = 0;
+    let busy = false;
+    let again = false;
+    const schedule = (ms: number) => {
+      if (stop || (timer && due <= Date.now() + ms)) return;
+      if (timer) clearTimeout(timer);
+      due = Date.now() + ms;
+      timer = setTimeout(() => { timer = undefined; void tick(); }, ms);
+    };
     const tick = async () => {
+      if (busy) { again = true; return; }
+      busy = true;
       try {
         const r = await fetchRunSteps(jobId, at);
         if (stop) return;
@@ -32,11 +47,18 @@ export function useRunSteps(jobId: string | null, live: boolean): { steps: RunSt
       } catch (e) {
         if (!stop) setState((s) => ({ ...s, jobId, error: (e as Error).message }));
       }
-      if (!stop && live) timer = setTimeout(tick, document.visibilityState === "hidden" ? LIVE_MS * 5 : LIVE_MS);
+      busy = false;
+      if (again) { again = false; schedule(HINT_MS); }
+      else if (live) {
+        const every = roomSocketOpen() ? HINTED_MS : LIVE_MS;
+        schedule(document.visibilityState === "hidden" ? every * 5 : every);
+      }
     };
     void tick();
+    const off = live ? onRoomFrame((f) => { if (f.t === "job" && f.jobId === jobId) schedule(HINT_MS); }) : () => {};
     return () => {
       stop = true;
+      off();
       if (timer) clearTimeout(timer);
     };
   }, [jobId, live]);

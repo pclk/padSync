@@ -9,7 +9,10 @@ import { studyOpen } from "./for-you";
 import { weekUrgency } from "./urgency";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
-import { keepAwake, notifyMac } from "./mac-app";
+import { keepAwake } from "./mac-app";
+import { onRoomFrame, roomSocketOpen } from "./sync-socket";
+import { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "./course-notices";
+export { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink };
 
 // Course jobs (docs/developer/10-courses-and-pipeline.md): Update sources and the pipeline's steps (proposing a course's
 // concepts, processing its sources, rendering its pages) run on the Mac for minutes to an hour.
@@ -51,29 +54,48 @@ export interface CourseJobProgress {
   /** The Mac's latest progress lines. */
   output?: string;
   error?: string;
+  /** How far the current stage is (sources read, weeks written), from the Mac's "(i/n)" lines. */
+  fraction?: RunFraction;
 }
 
-export interface NoticeLink {
-  label: string;
-  href: string;
-  /** Set when the link opens a notebook (so the native iPad app can intercept it). */
-  notebookId?: string;
+/** A stage's progress: `done` of `total` finished, the stage's name, and when this device saw it start. */
+export interface RunFraction {
+  done: number;
+  total: number;
+  stage: "sources" | "weeks";
+  since: number;
 }
 
-export interface CourseNotice {
-  id: number;
-  message: string;
-  tone: "done" | "error";
-  href?: string;
-  action?: string;
-  /** Multiple destinations (e.g. a week's Overview and Reference notebooks). */
-  links?: NoticeLink[];
+/**
+ * The run's place from its progress lines (bridge/pipeline.ts): the last "(i/n) …" line says item i
+ * of n has started, so i - 1 are done. A stage is "weeks" when its lines name a week.
+ */
+export function runFraction(output: string): Omit<RunFraction, "since"> | null {
+  const lines = output.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /^\((\d+)\/(\d+)\)\s*(.*)$/.exec(lines[i].trim());
+    if (!m) continue;
+    const total = Number(m[2]);
+    if (!total) return null;
+    return { done: Math.min(total, Math.max(0, Number(m[1]) - 1)), total, stage: /^Week \d/.test(m[3]) ? "weeks" : "sources" };
+  }
+  return null;
+}
+
+/** Time left in the stage, from its pace so far; null until one item is done. */
+export function etaMs(f: RunFraction, now = Date.now()): number | null {
+  if (f.done < 1 || f.done >= f.total) return null;
+  return ((now - f.since) / f.done) * (f.total - f.done);
 }
 
 const JOBS_KEY = "padsync.courseJobs";
 /** A queued job nobody has taken after this long, with nothing else running: the Mac is asleep, or its bridge is too old. */
 const AWAY_MS = 15_000;
 const POLL_MS = 2_000;
+/** With the sync socket open the room says when a job changes ({t: "job"}), so polling is only a backstop. */
+const HINTED_POLL_MS = 10_000;
+/** Hints that arrive together (a run streaming its output) make one look. */
+const HINT_MS = 150;
 /** A job is forgotten after this long without an answer (the server's own records end sooner). */
 const GIVE_UP_MS = 24 * 3_600_000;
 
@@ -178,7 +200,7 @@ const withProgress = () => {
 };
 const setProgress = (id: string, p: CourseJobProgress) => {
   const was = progress.get(id);
-  if (was && was.status === p.status && was.output === p.output && was.error === p.error) return;
+  if (was && was.status === p.status && was.output === p.output && was.error === p.error && was.fraction?.done === p.fraction?.done) return;
   progress.set(id, p);
   version++;
   notify();
@@ -247,31 +269,6 @@ export async function cancelCourseJob(id: string) {
   setJobs(jobs().filter((j) => j.id !== id));
   progress.delete(id);
   await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
-}
-
-// ── Notices ──────────────────────────────────────────────────────────────────────────────────
-
-let notices: CourseNotice[] = [];
-let noticeId = 0;
-/** A notice on every screen; other background work (imports) uses it too. */
-export function showNotice(n: Omit<CourseNotice, "id">) {
-  notices = [...notices, { ...n, id: ++noticeId }].slice(-4);
-  notify();
-  // Work that finished in the background: inside the Mac app, a notification too when nobody is
-  // looking at the window (lib/mac-app.ts). Clicking it opens what the notice links to.
-  notifyMac({ kind: "notice", id: `notice-${noticeId}`, title: n.tone === "error" ? "Couldn't finish" : "Finished", body: n.message, path: n.href ?? n.links?.[0]?.href });
-}
-export function dismissNotice(id: number) {
-  notices = notices.filter((n) => n.id !== id);
-  notify();
-}
-export const useCourseNotices = () => useSyncExternalStore(subscribe, () => notices, () => notices);
-/** Current notices snapshot, exported for tests. */
-export const currentNotices = (): readonly CourseNotice[] => notices;
-/** Clears active notices, exported for tests. */
-export function clearNotices() {
-  notices = [];
-  notify();
 }
 
 // ── Polling and applying ─────────────────────────────────────────────────────────────────────
@@ -453,7 +450,11 @@ export async function pollCourseJobs() {
     // Queued behind this course's other job, or while the Mac runs other courses': waiting, not away.
     const behind = list.some((o) => o.id !== job.id && o.courseId === job.courseId && o.at < job.at) || running.size > 0;
     const status = s.status === "running" ? "running" : behind ? "waiting" : now - Date.parse(s.createdAt) > AWAY_MS ? "away" : "queued";
-    setProgress(job.id, { status, output: lines.slice(-8).join("\n") || undefined });
+    const f = runFraction(lines.join("\n"));
+    const was = progress.get(job.id)?.fraction;
+    // The pace is timed from when this device first saw the stage, so a stage keeps its start.
+    const fraction = f ? { ...f, since: was && was.stage === f.stage && was.total === f.total ? was.since : now } : undefined;
+    setProgress(job.id, { status, output: lines.slice(-8).join("\n") || undefined, ...(fraction ? { fraction } : {}) });
   }
 }
 
@@ -462,11 +463,23 @@ export async function pollCourseJobs() {
 let started = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let polling = false;
+let hinted = false;
+let timerDue = 0;
 
-function wake() {
+function wake(delay = 0) {
   if (!started) return;
+  // A look already due sooner stands.
+  if (timer && timerDue <= Date.now() + delay) return;
   if (timer) clearTimeout(timer);
-  timer = setTimeout(tick, 0);
+  timerDue = Date.now() + delay;
+  timer = setTimeout(tick, delay);
+}
+
+/** The room said one of this tab's jobs changed (performance plan 2.2): look now, not at the next poll. */
+function hint(jobId: unknown) {
+  if (!jobs().some((j) => j.id === jobId)) return;
+  if (polling) hinted = true;
+  else wake(HINT_MS);
 }
 
 async function tick() {
@@ -478,7 +491,13 @@ async function tick() {
   } finally {
     polling = false;
     // Only while there's something to wait for; a new job, or another tab's, wakes it.
-    if (jobs().length) timer = setTimeout(tick, document.visibilityState === "hidden" && !keepAwake() ? POLL_MS * 5 : POLL_MS);
+    const every = roomSocketOpen() ? HINTED_POLL_MS : POLL_MS;
+    const delay = hinted ? HINT_MS : document.visibilityState === "hidden" && !keepAwake() ? every * 5 : every;
+    hinted = false;
+    if (jobs().length) {
+      timerDue = Date.now() + delay;
+      timer = setTimeout(tick, delay);
+    }
   }
 }
 
@@ -497,6 +516,7 @@ export function startCourseJobs() {
     notify();
   });
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && wake());
+  onRoomFrame((f) => f.t === "job" && hint(f.jobId));
   wake();
 }
 

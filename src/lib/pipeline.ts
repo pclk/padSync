@@ -1,7 +1,7 @@
 import { db } from "./db";
 import { taskModel } from "./task-models";
 import type { StudyOpen } from "./for-you";
-import { parseHtmlPage } from "./html-page";
+import type { HtmlPageParse } from "./html-page";
 import { courseNotebooks, courseSources } from "./sources";
 import { createNotebook, logEvent, newEntity, putEntities } from "./store";
 import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, NotebookEntity, SectionData, SectionEntity, SourceClass, SourceEntity } from "./types";
@@ -277,7 +277,9 @@ export interface PagePlan {
 
 /** One rendered page against its notebook, read only: made the first time, matched by concept after that. */
 export async function planPage(courseId: string, page: PipelineResult["pages"][number], now = Date.now()): Promise<PagePlan | null> {
-  const parsed = page.html.includes("data-concept") ? parseHtmlPage(page.html, page.title) : { sections: [] as ReturnType<typeof parseHtmlPage>["sections"] };
+  const parsed = page.html.includes("data-concept")
+    ? (await import("./html-page")).parseHtmlPage(page.html, page.title)
+    : { sections: [] as HtmlPageParse["sections"] };
   const fresh = parsed.sections
     .filter((s) => s.html?.concept)
     .map((s) => ({

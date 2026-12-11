@@ -22,6 +22,8 @@ interface Props {
   /** A prompt picked from Ask AI, to send with the selection. */
   onPrompt: (p: ChatPrompt) => void;
   onNote: (text: string) => void;
+  /** An action still working (Copy image on a dense page): the pill says so at once (performance plan 2.8). */
+  busy?: string | null;
 }
 
 /** Air between the selection box and the circle. */
@@ -172,8 +174,13 @@ export function LassoCircle(p: Props) {
             {...handlers(editPress, askPress)}
             onClick={toggle(editPress, editItems, editAt())}
           >
-            <Icon name={ask ? "more" : "lasso"} />
+            {p.busy ? <Icon name="refresh" className="animate-spin motion-reduce:animate-none" /> : <Icon name={ask ? "more" : "lasso"} />}
           </button>
+        )}
+        {p.busy && (
+          <span role="status" data-lasso-busy className="pointer-events-none absolute left-1/2 top-full mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-full bg-slate-900/85 px-2.5 py-1 text-xs font-medium text-white shadow-lift">
+            {p.busy}
+          </span>
         )}
       </div>
       {askPress.fan && (

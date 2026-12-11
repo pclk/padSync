@@ -134,12 +134,25 @@ function scopeRules(rules: Rule[]): string {
     .join("\n");
 }
 
+const scopedCssCache = new Map<string, string>();
+const MAX_SCOPED_CSS_CACHE = 200;
+
 /** The page's CSS made safe to put inline: rules inside `@scope (scope)`, fonts and keyframes outside. */
 export function scopeCss(css: string, scope = ".html-page"): string {
+  const key = `${scope}\u0000${css}`;
+  const hit = scopedCssCache.get(key);
+  if (hit !== undefined) {
+    scopedCssCache.delete(key);
+    scopedCssCache.set(key, hit);
+    return hit;
+  }
   const rules = cssRules(css);
   const hoisted = rules.filter((r) => r.block !== null && HOISTED.test(r.prelude)).map((r) => `${r.prelude}{${safeDecls(r.block!)}}`);
   const inner = scopeRules(rules.filter((r) => !HOISTED.test(r.prelude)));
-  return [...hoisted, `@scope (${scope}) {\n${inner}\n}`].join("\n");
+  const out = [...hoisted, `@scope (${scope}) {\n${inner}\n}`].join("\n");
+  if (scopedCssCache.size >= MAX_SCOPED_CSS_CACHE) scopedCssCache.delete(scopedCssCache.keys().next().value!);
+  scopedCssCache.set(key, out);
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,0 +1,32 @@
+// Pure decisions for ship.mjs (tested in tests/agent-skills.test.ts).
+
+/** Does a push of these files run deploy.yml? Mirrors its `paths:` filter (last match wins). */
+export function deployWillRun(files) {
+  return files.some((f) => {
+    if (f.startsWith("docs/developer/")) return true;
+    if (/^(ios|mac|docs)\//.test(f) || f.endsWith(".md")) return false;
+    return true;
+  });
+}
+
+/** Which targets a set of changed files needs. */
+export function targetsFor(files) {
+  const t = new Set();
+  if (deployWillRun(files)) t.add("worker");
+  if (files.some((f) => f.startsWith("bridge/"))) t.add("bridge");
+  if (files.some((f) => f.startsWith("ios/") && !f.endsWith(".md"))) { t.add("ipad"); t.add("iphone"); }
+  if (files.some((f) => f.startsWith("mac/") && !f.endsWith(".md"))) t.add("mac");
+  return [...t];
+}
+
+/** Things only you can do after this ship, from what changed. */
+export function remindersFor(files, diffText = "") {
+  const r = [];
+  if (files.includes("src/lib/sync-policy.ts") && /DEFAULT_SYNC_CONFIG|SYNC_PRESETS|DEFAULT_DEBOUNCE_MS/.test(diffText))
+    r.push("Sync defaults changed: saved timings override them, so press Settings → Performance → a preset (or Default) → Save on each device.");
+  if (files.some((f) => /^worker\/src\/(auth|api\/auth)/.test(f)) || /SESSION_SECRET/.test(diffText))
+    r.push("Sign-in code changed: if sessions were invalidated, sign in again on each device.");
+  if (files.some((f) => f.startsWith("bridge/")) && /accounts|models/.test(diffText))
+    r.push("The bridge reports accounts and models at start: reopen the chat's model picker after the restart.");
+  return r;
+}

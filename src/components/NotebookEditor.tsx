@@ -1,3 +1,4 @@
+import "@/lib/rich-styles";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -497,6 +498,8 @@ function Editor({ notebookId, navigate, undoMove }: {
   const gestureBound = useRef<(g: GestureKind) => boolean>(() => false);
   const gestureAction = useRef<(g: GestureKind) => GestureAction>(() => "none");
   const gestureTuning = useRef(tuning);
+  /** A lasso action still working, shown on the selection's pill. */
+  const [lassoBusy, setLassoBusy] = useState<string | null>(null);
   const note = useCallback((text: string) => setGestureNote((prev) => (gestureTuning.current.showNote ? { text, n: (prev?.n ?? 0) + 1 } : null)), []);
 
   // Says which lasso shape picking the lasso again switched to.
@@ -916,10 +919,12 @@ function Editor({ notebookId, navigate, undoMove }: {
         const section = sections?.find((x) => x.id === sel.sectionId);
         const el = sectionEls.current.get(sel.sectionId);
         if (!box || !section || !el) return;
+        // Said at once: on a dense or PDF page the picture takes a moment (performance plan 2.8).
+        setLassoBusy("Copying…");
         const png = cropPng(section, el, box);
         // Safari wants the clipboard item made inside the click, holding a promise.
         void navigator.clipboard?.write([new ClipboardItem({ "image/png": png })]).catch(() => {});
-        void png.then(encodeImage).then((pic) => {
+        void png.then(encodeImage).finally(() => setLassoBusy(null)).then((pic) => {
           if (!pic) return note("That area is too large to copy");
           controller.setSelection(null);
           // Taken from a padSync HTML page: it goes straight onto the pad beside it, to annotate.
@@ -931,7 +936,7 @@ function Editor({ notebookId, navigate, undoMove }: {
             return note("Pasted beside the page");
           }
           setPasting(pic);
-        });
+        }).catch(() => note("Couldn't copy that area"));
       }
     },
     [controller, lasso.step, note, sections],
@@ -1148,7 +1153,7 @@ function Editor({ notebookId, navigate, undoMove }: {
   // iPad again after"). Opening the notebook doesn't: it should go to the iPad's place at once.
   // The side panel doesn't: picking a tab, playing a clip or chatting is what the Mac is for while it
   // follows. Moving the pointer alone doesn't either, so reading with the mouse resting still follows.
-  const lastInput = useRef(0);
+  const lastInput = useRef(-Infinity);
   const [idleAt, setIdleAt] = useState(0);
   useEffect(() => {
     if (isIpad) return;
@@ -1544,6 +1549,7 @@ function Editor({ notebookId, navigate, undoMove }: {
           // The chat's own context choice becomes the selection: that is what was asked about.
           onPrompt={(pr) => sendPrompt({ ...pr, context: pr.context === "chat" ? "selection" : pr.context })}
           onNote={note}
+          busy={lassoBusy}
         />
       )}
       {mistakeDraft && <MistakeCardDraft id={mistakeDraft.id} onClose={() => setMistakeDraft(null)} />}

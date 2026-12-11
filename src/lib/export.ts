@@ -4,7 +4,6 @@ import { strokeBox, unionBox } from "@/ink/geometry";
 import { paintStrokes } from "@/ink/render";
 import { studyBlockMarkdown } from "./blocks";
 import { db } from "./db";
-import { htmlText, sideText } from "./html-page";
 import { liveChildren } from "./store";
 import { shownStrokes } from "./layers";
 import { PAGE_WIDTH, type ImageEntity, type SectionEntity, type StrokeEntity, type TextBoxEntity } from "./types";
@@ -30,8 +29,9 @@ export function textBoxBottom(sectionEl: HTMLElement): number {
   return bottom;
 }
 
-// Renders a section (content + typed text + ink) to a PNG, cropped to what is actually on it.
-export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement, scale = 2, omit: RenderOmit = {}): Promise<Blob> {
+// Renders a section (content + typed text + ink) onto an offscreen canvas cropped to what is on it.
+// Caller is responsible for freeing canvas.width = canvas.height = 0 once encoded.
+export async function sectionCanvas(section: SectionEntity, sectionEl: HTMLElement, scale = 2, omit: RenderOmit = {}): Promise<HTMLCanvasElement> {
   const { toCanvas } = await import("html-to-image");
   // As shown on this device: hidden handwriting layers left out, compared ones faint (FT-037).
   const shown = await shownStrokes(section);
@@ -81,7 +81,18 @@ export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement,
     ctx.restore();
   }
   paintStrokes(ctx, shown.solid);
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"));
+  return canvas;
+}
+
+// Renders a section (content + typed text + ink) to a PNG, cropped to what is actually on it.
+export async function sectionPng(section: SectionEntity, sectionEl: HTMLElement, scale = 2, omit: RenderOmit = {}): Promise<Blob> {
+  const canvas = await sectionCanvas(section, sectionEl, scale, omit);
+  try {
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"));
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 export async function copySectionImage(section: SectionEntity, sectionEl: HTMLElement) {
@@ -96,7 +107,10 @@ export async function sectionSource(section: SectionEntity, includeSolution = fa
   const head = [d.title, d.marks != null ? `[${d.marks} marks]` : null].filter(Boolean).join(" ");
   if (d.pdf) lines.push(`PDF: ${d.pdf.name}, page ${d.pdf.page}`, d.pdf.text);
   if (head) lines.push(`## ${head}`);
-  if (d.html) lines.push(plain ? htmlText(d.html.body) : sideText(d.html));
+  if (d.html) {
+    const { htmlText, sideText } = await import("./html-page");
+    lines.push(plain ? htmlText(d.html.body) : sideText(d.html));
+  }
   for (const b of d.blocks) {
     if (b.type === "markdown") lines.push(b.text);
     else if (b.type === "code") lines.push("```" + (b.language ?? "") + "\n" + b.code + "\n```");

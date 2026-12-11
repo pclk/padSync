@@ -89,9 +89,20 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
+const highlightCache = new Map<string, string>();
+const MAX_HIGHLIGHT_CACHE = 300;
+
 export function highlight(code: string, language?: string) {
   const lang = language && hljs.getLanguage(language) ? language : undefined;
-  return lang ? hljs.highlight(code, { language: lang }).value : hljs.highlightAuto(code).value;
+  if (!lang) return escapeHtml(code);
+  const key = `${lang}\u0000${code}`;
+  let out = highlightCache.get(key);
+  if (out === undefined) {
+    out = hljs.highlight(code, { language: lang }).value;
+    if (highlightCache.size >= MAX_HIGHLIGHT_CACHE) highlightCache.delete(highlightCache.keys().next().value!);
+    highlightCache.set(key, out);
+  }
+  return out;
 }
 
 const BASE: MarkedExtension = {

@@ -113,16 +113,24 @@ extension AppDatabase {
     public static let revisionRetentionMs: Double = 30 * 24 * 60 * 60_000
 
     /// Keeps the stored version of `id` (about to be rewritten), unless one was kept moments ago.
+    /// Copies the raw `data` BLOB directly in SQL without deserializing/re-serializing JSON.
     public static func keepRevision(_ db: Database, id: String, now: Double) throws {
-        guard let row = try Entity.fetchOne(db, key: id), !row.hlc.isEmpty else { return }
-        let recent = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM revision WHERE entityId = ? AND savedAt > ?)", arguments: [id, now - revisionCoalesceMs]) ?? false
-        if recent { return }
-        try db.execute(sql: """
-            INSERT OR IGNORE INTO revision (entityId, hlc, kind, notebookId, parentId, data, deleted, savedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, arguments: [row.id, row.hlc, row.kind.rawValue, row.notebookId, row.parentId, row.data.serialized(), row.deleted, now])
-        try db.execute(sql: """
-            DELETE FROM revision WHERE entityId = ? AND hlc NOT IN (SELECT hlc FROM revision WHERE entityId = ? ORDER BY savedAt DESC LIMIT ?)
-            """, arguments: [id, id, maxRevisionsPerEntity])
+        let insert = try db.cachedStatement(sql: """
+            INSERT OR IGNORE INTO revision (entityId, hlc, kind, notebookId, parentId, data, deleted, savedAt)
+            SELECT id, hlc, kind, notebookId, parentId, data, deleted, ?
+            FROM entity
+            WHERE id = ? AND hlc != '' AND NOT EXISTS (
+                SELECT 1 FROM revision WHERE entityId = ? AND savedAt > ?
+            )
+            """)
+        try insert.execute(arguments: [now, id, id, now - revisionCoalesceMs])
+        guard db.changesCount > 0 else { return }
+        let prune = try db.cachedStatement(sql: """
+            DELETE FROM revision WHERE entityId = ? AND hlc NOT IN (
+                SELECT hlc FROM revision WHERE entityId = ? ORDER BY savedAt DESC LIMIT ?
+            )
+            """)
+        try prune.execute(arguments: [id, id, maxRevisionsPerEntity])
     }
 
     /// Forgets kept versions older than the retention.
@@ -133,9 +141,17 @@ extension AppDatabase {
     /// The page's versions on this iPad: its rows (deleted too) and the versions kept here.
     public func localHistory(notebookId: String, sectionId: String) throws -> [HistoryVersion] {
         try writer.read { db in
-            let rows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE notebookId = ? AND (id = ? OR parentId = ?)", arguments: [notebookId, sectionId, sectionId])
+            let rows = try Entity.fetchAll(db, sql: """
+                SELECT * FROM entity WHERE id = ? AND notebookId = ?
+                UNION ALL
+                SELECT * FROM entity WHERE notebookId = ? AND parentId = ? AND id != ?
+                """, arguments: [sectionId, notebookId, notebookId, sectionId, sectionId])
                 .filter { Self.historyKinds.contains($0.kind) }
-            let kept = try Row.fetchAll(db, sql: "SELECT * FROM revision WHERE notebookId = ? AND (entityId = ? OR parentId = ?)", arguments: [notebookId, sectionId, sectionId])
+            let kept = try Row.fetchAll(db, sql: """
+                SELECT * FROM revision WHERE entityId = ? AND notebookId = ?
+                UNION ALL
+                SELECT * FROM revision WHERE parentId = ? AND notebookId = ? AND entityId != ?
+                """, arguments: [sectionId, notebookId, sectionId, notebookId, sectionId])
                 .compactMap { r -> HistoryVersion? in
                     guard let kind = Entity.Kind(rawValue: r["kind"]), let data = try? JSONValue.parse(r["data"]) else { return nil }
                     return HistoryVersion(id: r["entityId"], kind: kind, notebookId: r["notebookId"], parentId: r["parentId"], data: data, hlc: r["hlc"], deleted: r["deleted"])

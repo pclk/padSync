@@ -169,3 +169,32 @@ describe("folded thinking (PS-087)", () => {
     expect(host.querySelector(".chat-thinking-text")?.textContent).toContain("Working it out");
   });
 });
+
+describe("a question on its way (performance plan 2.1)", () => {
+  it("shows the question and its stage before the server's turn exists, then gives way to it", async () => {
+    const { Conversation } = await import("@/components/chat/Conversation");
+    const noop = async () => {};
+    const base = { notebookId: "nb", sections: [], action: () => {}, edit: noop, fork: noop, modelLabel: () => "", priceOf: () => null, accounts: [], suggest: () => {}, loading: false };
+    const outgoing = { threadId: null, question: "What is a group?", stage: "sending" as const, since: Date.now(), files: 0, bytes: 12_400 };
+    await render(createElement(Conversation, { ...base, turns: [], outgoing }));
+    expect(host.querySelector("[data-outgoing-turn]")?.textContent).toContain("What is a group?");
+    expect(host.textContent).toContain("Sending (12 KB)…");
+    expect(host.textContent).not.toContain("What are we working on?");
+    await render(createElement(Conversation, { ...base, turns: [turn({ question: "What is a group?", status: "queued", output: "" })], outgoing: null }));
+    expect(host.querySelector("[data-outgoing-turn]")).toBeNull();
+    expect(host.textContent).toContain("Waiting for the Mac…");
+  });
+});
+
+describe("a voice message on its way (performance plan 2.7)", () => {
+  it("says it's transcribing until the Mac sends the words back", async () => {
+    const { Conversation } = await import("@/components/chat/Conversation");
+    const noop = async () => {};
+    const base = { notebookId: "nb", sections: [], action: () => {}, edit: noop, fork: noop, modelLabel: () => "", priceOf: () => null, accounts: [], suggest: () => {}, loading: false };
+    const voice = { path: "voice-message.webm", mime: "audio/webm", size: 1000 };
+    await render(createElement(Conversation, { ...base, turns: [turn({ question: "", status: "running", output: "", attachments: [voice] as Turn["attachments"] })] }));
+    expect(host.textContent).toContain("Transcribing…");
+    await render(createElement(Conversation, { ...base, turns: [turn({ question: "What is a coset?", status: "running", output: "", attachments: [voice] as Turn["attachments"] })] }));
+    expect(host.textContent).toContain("Thinking…");
+  });
+});

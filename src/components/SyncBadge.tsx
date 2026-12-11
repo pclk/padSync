@@ -45,7 +45,9 @@ export function SyncBadge({ align = "end", side = false }: { align?: "start" | "
     };
   }, [open]);
 
-  const tooltip = `${d.label} · ${d.lastSynced}`;
+  // Pages and ink still arriving after the library (a fresh device's first sync, performance plan 2.9).
+  const pages = hydrationLine(state.hydrating);
+  const tooltip = `${d.label} · ${pages ? `${pages} · ` : ""}${d.lastSynced}`;
   return (
     <div ref={wrap} className="relative">
       <button
@@ -60,6 +62,11 @@ export function SyncBadge({ align = "end", side = false }: { align?: "start" | "
       >
         <Icon name={d.icon} className={`${d.tone} ${d.view === "syncing" ? "motion-safe:animate-spin" : ""}`} />
       </button>
+      {state.hydrating && (
+        <span data-sync-hydrating className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-brand-600 px-1 text-[9px] font-semibold leading-3 text-white tabular-nums">
+          {hydrationPct(state.hydrating)}%
+        </span>
+      )}
       <span role="status" aria-live="polite" className="sr-only">
         {announced ? syncAnnouncement(announced) : ""}
       </span>
@@ -82,6 +89,7 @@ export function SyncBadge({ align = "end", side = false }: { align?: "start" | "
               Split the page or remove large pictures from it, then edit it again to send it.
             </p>
           )}
+          {pages && <p className="mt-2 text-xs text-brand-700" data-sync-pages>{pages}. Notebooks open now; their ink fills in as it arrives.</p>}
           <p className="mt-2 text-xs text-slate-500">{d.lastSynced}</p>
           {d.view === "failed" && d.countdown !== null && (
             <p className="mt-0.5 text-xs tabular-nums text-slate-500">Next automatic try in {d.countdown} s</p>
@@ -105,4 +113,12 @@ function sidePlace(el: HTMLElement | null): CSSProperties | undefined {
   if (!el) return undefined;
   const r = el.getBoundingClientRect();
   return { left: r.right + 8, top: Math.max(8, Math.min(r.top, window.innerHeight - 220)) };
+}
+
+type Hydrating = ReturnType<typeof useSyncStatus>["hydrating"];
+const hydrationPct = (h: NonNullable<Hydrating>) => (h.upto ? Math.min(99, Math.floor((100 * h.after) / h.upto)) : 0);
+/** "Syncing pages: 1,200 rows so far (42%)". */
+export function hydrationLine(h: Hydrating): string {
+  if (!h) return "";
+  return `Syncing pages: ${h.rows ? `${h.rows.toLocaleString()} rows so far` : "starting"} (${hydrationPct(h)}%)`;
 }
