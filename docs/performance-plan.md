@@ -214,5 +214,12 @@ render changes), verified and committed as they are.
   sentence as the reply streams and prefetches the Mac's voice for it), so nothing was added. Test:
   `tests/chat-ui-render.test.ts` ("a voice message on its way"). `verify.mjs --run --keep-going --base HEAD`: typecheck,
   lint, unit, build, dev:subagents, dev:a11y ✓. Pending: the meter with the iPad's microphone, held to talk (owner).
-- [ ] 2.8 Lasso copy/crop: immediate inline busy state.
+- [x] 2.8 Lasso copy/crop: immediate inline busy state. Copy image sets `lassoBusy` in `NotebookEditor.tsx` on the tap:
+  the selection's pill (`LassoCircle`, new `busy` prop) swaps its icon for a spinner and shows *Copying…* under it until
+  the picture is ready, then pasting starts as before; a failed render now says *Couldn't copy that area* instead of
+  failing silently. The state changes only for Copy image, never while drawing. Changed from the plan: the fan closes on
+  the tap, so the busy state is on the pill rather than the action button; Crop already opens its frame at once and says
+  *Cropped the image* when done, so it was left as it was. Test: `tests/lasso-busy.test.ts`. `verify.mjs --run
+  --keep-going --base HEAD`: typecheck, lint, pencil, unit, build, dev:ink ✓. Pending: Copy image on a dense PDF page on
+  the iPad, with the Pencil (owner).
 - [ ] 2.9 Cold sync: background hydration progress badge.
