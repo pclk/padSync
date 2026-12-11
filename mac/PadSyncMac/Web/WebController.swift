@@ -111,7 +111,9 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     }
 
     /// Sent again after each load, since a new page starts uncovered and focused.
+    /// Never instantiates the lazy WKWebView in Native Mode before a web surface is opened.
     private func tellState() {
+        guard let web = _web else { return }
         web.evaluateJavaScript("""
         window.padsyncCovered = \(covered); window.padsyncMacFocused = \(focused);
         window.dispatchEvent(new CustomEvent('padsync-native-cover'));
@@ -137,6 +139,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     }
 
     func reload() {
+        guard let web = _web else { return }
         if let url = web.url, Server.isServer(url) { web.reload() } else { web.load(URLRequest(url: Server.baseURL)) }
     }
 

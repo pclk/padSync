@@ -182,11 +182,17 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
 
     // MARK: - Helpers
 
+    private static var cachedPreferredVoice: AVSpeechSynthesisVoice?
+    private static var didResolveVoice = false
+
     private static func preferredVoice() -> AVSpeechSynthesisVoice? {
+        if didResolveVoice { return cachedPreferredVoice }
+        didResolveVoice = true
         let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.lowercased().hasPrefix("en") }
-        return voices.first { $0.quality == .premium }
+        cachedPreferredVoice = voices.first { $0.quality == .premium }
             ?? voices.first { $0.quality == .enhanced }
             ?? AVSpeechSynthesisVoice(language: "en-US")
+        return cachedPreferredVoice
     }
 
     /// Splits streamed markdown into clean speakable sentences (stripping code fences & markdown syntax).
@@ -267,13 +273,36 @@ private final class AudioSampleCollector: @unchecked Sendable {
 
     func finishWAV() -> Data? {
         lock.lock()
-        let pcm = samples
-        let rate = UInt32(max(8000, Int(sampleRate.rounded())))
+        let rawPcm = samples
+        let rawRate = max(8000.0, sampleRate)
         capturing = false
         samples.removeAll(keepingCapacity: false)
         lock.unlock()
 
-        guard !pcm.isEmpty else { return nil }
+        guard !rawPcm.isEmpty else { return nil }
+        // Downsample to 16 kHz mono PCM so uploads are 3x smaller and bridge/transcribe.py
+        // reads the WAV directly without spawning an ffmpeg subprocess.
+        let targetRate: UInt32 = 16000
+        let pcm: [Int16]
+        let rate: UInt32
+        if rawRate > 16500 {
+            let ratio = rawRate / Double(targetRate)
+            let outCount = max(1, Int(Double(rawPcm.count) / ratio))
+            var resampled: [Int16] = []
+            resampled.reserveCapacity(outCount)
+            for i in 0..<outCount {
+                let start = Int(Double(i) * ratio)
+                let end = min(rawPcm.count, max(start + 1, Int(Double(i + 1) * ratio)))
+                var sum = 0
+                for j in start..<end { sum += Int(rawPcm[j]) }
+                resampled.append(Int16(clamping: sum / (end - start)))
+            }
+            pcm = resampled
+            rate = targetRate
+        } else {
+            pcm = rawPcm
+            rate = UInt32(rawRate.rounded())
+        }
         let dataBytes = UInt32(pcm.count * 2)
         var out = Data(capacity: 44 + Int(dataBytes))
         func put(_ s: String) { out.append(Data(s.utf8)) }

@@ -18,4 +18,16 @@ final class WebTests: XCTestCase {
         XCTAssertEqual(WebController.unusedURL(in: folder, name: "a/b:c", exists: { _ in false }).path, "/d/a-b-c")
         XCTAssertEqual(WebController.unusedURL(in: folder, name: "", exists: { _ in false }).path, "/d/download")
     }
+
+    @MainActor
+    func testStateUpdatesDoNotEagerlyInstantiateWebView() {
+        let controller = WebController()
+        XCTAssertNil(controller.loadedWebView)
+        controller.setCovered(true)
+        controller.setFocused(false)
+        controller.setCovered(false)
+        controller.setFocused(true)
+        controller.reload()
+        XCTAssertNil(controller.loadedWebView)
+    }
 }
