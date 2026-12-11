@@ -181,31 +181,71 @@ export function cleanText(v: unknown): unknown {
     return out ?? v;
   }
   if (v && typeof v === "object") {
-    let changed = false;
-    const entries = Object.entries(v).map(([k, x]) => {
-      const ck = cleanText(k) as string, cx = cleanText(x);
-      if (ck !== k || cx !== x) changed = true;
-      return [ck, cx] as const;
-    });
-    return changed ? Object.fromEntries(entries) : v;
+    let out: Record<string, unknown> | null = null;
+    const obj = v as Record<string, unknown>;
+    for (const k in obj) {
+      if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
+      const x = obj[k];
+      const ck = cleanText(k) as string;
+      const cx = (typeof x === "number" || typeof x === "boolean" || x === null) ? x : cleanText(x);
+      if (ck !== k || cx !== x) {
+        if (!out) {
+          out = {};
+          for (const pk in obj) {
+            if (pk === k) break;
+            if (Object.prototype.hasOwnProperty.call(obj, pk)) out[pk] = obj[pk];
+          }
+        }
+      }
+      if (out) out[ck] = cx;
+    }
+    return out ?? v;
   }
   return v;
 }
 
 const encoder = new TextEncoder();
-/** UTF-8 bytes of a string: what a budget is spent on, not UTF-16 units. */
-export const utf8Bytes = (s: string) => encoder.encode(s).byteLength;
+const UTF8_SCRATCH = new Uint8Array(65536);
+/** UTF-8 bytes of a string: what a budget is spent on, not UTF-16 units (SIMD encodeInto, zero-alloc). */
+export function utf8Bytes(s: string): number {
+  const len = s.length;
+  if (len === 0) return 0;
+  // Fast path: fits in the reusable 64 KB scratch buffer (up to 3 UTF-8 bytes per UTF-16 code unit).
+  if (len <= 21845) return encoder.encodeInto(s, UTF8_SCRATCH).written;
+  let total = 0;
+  let offset = 0;
+  while (offset < len) {
+    // Advance in chunks that cannot split a surrogate pair (avoid cutting after a high surrogate).
+    let end = Math.min(len, offset + 21845);
+    if (end < len) {
+      const last = s.charCodeAt(end - 1);
+      if (last >= 0xd800 && last <= 0xdbff) end--;
+    }
+    total += encoder.encodeInto(s.slice(offset, end), UTF8_SCRATCH).written;
+    offset = end;
+  }
+  return total;
+}
 /** The largest row the room stores (a Durable Object's SQLite row holds 8 MB): bigger ones are refused, by id. */
 export const MAX_ROW_BYTES = 6_000_000;
 /** What a sync reply spends besides its rows: the envelope, cursor, head, generation and flags. */
 const REPLY_OVERHEAD = 256;
 /** Rows are read in small batches, so a page of big rows never holds more than its budget in memory. */
-const SCAN_CHUNK = 256, FETCH_CHUNK = 32;
+const SCAN_CHUNK = 256, FETCH_CHUNK = 32, IN_CHUNK = 80;
 
 /** Whether a stored row holds exactly what `c` (already clean, serialized as `json`) would write: a retried push. */
 const sameContent = (r: Row, c: WireEntity, json: string) =>
   r.kind === c.kind && r.notebook_id === c.notebookId && r.parent_id === c.parentId && (r.deleted ? 1 : 0) === c.deleted && r.data === json;
 
+/** Multi-row INSERT batch sizes kept strictly <= 100 binds (Cloudflare DO SQLite bind limit). */
+const UPSERT_BATCH = 12; // 12 * 8 cols = 96 binds
+const EVENT_BATCH = 14;  // 14 * 7 cols = 98 binds
+
+/** Builds N repeated `(?, ?, ...)` tuples for multi-row INSERTs. */
+const tuples = (n: number, cols: number) => {
+  const one = `(${Array(cols).fill("?").join(",")})`;
+  return Array(n).fill(one).join(",");
+};
 /** A row as it goes over the wire, written straight from what's stored (its data isn't parsed). */
 const wireText = (r: Row) =>
   `{"id":${JSON.stringify(r.id)},"kind":${JSON.stringify(r.kind)},"notebookId":${JSON.stringify(r.notebook_id)},"parentId":${JSON.stringify(r.parent_id)},"data":${r.data},"hlc":${JSON.stringify(r.hlc)},"deleted":${r.deleted ? 1 : 0}}`;
@@ -223,16 +263,90 @@ export class SyncStore {
    *  (the room), each row a write replaces is kept in entity_revisions, stamped by `now`. */
   constructor(private sql: Sql, private transaction: <T>(fn: () => T) => T, private history?: { now(): number }) {}
 
-  /** Keeps `stored` as an earlier version, unless the row was already kept moments ago (the start of a burst stays). */
-  private keepRevision(stored: Row) {
-    const now = this.history!.now();
-    const recent = this.sql.exec<{ n: number }>("select 1 as n from entity_revisions where entity_id = ? and saved_at > ? limit 1", stored.id, now - REVISION_COALESCE_MS).toArray().length;
-    if (recent) return;
-    this.sql.exec(
-      `insert into entity_revisions (entity_id, hlc, kind, notebook_id, parent_id, data, deleted, saved_at) values (?, ?, ?, ?, ?, ?, ?, ?)
-       on conflict (entity_id, hlc) do nothing`,
-      stored.id, stored.hlc, stored.kind, stored.notebook_id, stored.parent_id, stored.data, stored.deleted ? 1 : 0, now,
-    );
+  /** Batch-inserts earlier versions of rows (12 rows * 8 cols = 96 binds <= 100 DO limit). */
+  private keepRevisionsBatch(rows: Row[], now: number) {
+    for (let i = 0; i < rows.length; i += UPSERT_BATCH) {
+      const part = rows.slice(i, i + UPSERT_BATCH);
+      const binds: SqlValue[] = [];
+      for (const r of part) {
+        binds.push(r.id, r.hlc, r.kind, r.notebook_id, r.parent_id, r.data, r.deleted ? 1 : 0, now);
+      }
+      this.sql.exec(
+        `insert into entity_revisions (entity_id, hlc, kind, notebook_id, parent_id, data, deleted, saved_at) values ${tuples(part.length, 8)} on conflict (entity_id, hlc) do nothing`,
+        ...binds,
+      );
+    }
+  }
+
+  /** Batch-upserts cleaned entities (12 rows * 8 cols = 96 binds <= 100 DO limit). */
+  private upsertBatch(rows: { c: WireEntity; seq: number; json: string }[]) {
+    for (let i = 0; i < rows.length; i += UPSERT_BATCH) {
+      const part = rows.slice(i, i + UPSERT_BATCH);
+      const binds: SqlValue[] = [];
+      for (const { c, seq, json } of part) {
+        binds.push(c.id, c.kind, c.notebookId, c.parentId, json, c.hlc, c.deleted, seq);
+      }
+      this.sql.exec(
+        `insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted, seq) values ${tuples(part.length, 8)}
+         on conflict (id) do update set kind = excluded.kind, notebook_id = excluded.notebook_id, parent_id = excluded.parent_id,
+           data = excluded.data, hlc = excluded.hlc, deleted = excluded.deleted, seq = excluded.seq`,
+        ...binds,
+      );
+    }
+  }
+
+  /** Batch-inserts events (14 rows * 7 cols = 98 binds <= 100 DO limit). */
+  private insertEventsBatch(events: SyncBody["events"]) {
+    for (let i = 0; i < events.length; i += EVENT_BATCH) {
+      const part = events.slice(i, i + EVENT_BATCH);
+      const binds: SqlValue[] = [];
+      for (const e of part) {
+        binds.push(e.id, e.notebookId, e.sectionId, e.type, e.t, e.device, JSON.stringify(cleanText(e.data)));
+      }
+      this.sql.exec(
+        `insert into events (id, notebook_id, section_id, type, t, device, data) values ${tuples(part.length, 7)} on conflict (id) do nothing`,
+        ...binds,
+      );
+    }
+  }
+
+  /** Batch-fetches existing rows by id in chunks of IN_CHUNK (staying under DO's 100-bind limit). */
+  private storedRows(ids: string[]): Map<string, Row> {
+    const out = new Map<string, Row>();
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const part = ids.slice(i, i + IN_CHUNK);
+      const rows = this.sql.exec<Row>(
+        `select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where id in (${part.map(() => "?").join(", ")})`, ...part,
+      ).toArray();
+      for (const r of rows) out.set(r.id, r);
+    }
+    return out;
+  }
+
+  /** Batch-fetches existing HLCs by id for bulk imports. */
+  private storedHlcs(ids: string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const part = ids.slice(i, i + IN_CHUNK);
+      const rows = this.sql.exec<{ id: string; hlc: string }>(
+        `select id, hlc from entities where id in (${part.map(() => "?").join(", ")})`, ...part,
+      ).toArray();
+      for (const r of rows) out.set(r.id, r.hlc);
+    }
+    return out;
+  }
+
+  /** Which of `ids` already have a revision saved after `cutoff`. */
+  private recentRevisionIds(ids: string[], cutoff: number): Set<string> {
+    const out = new Set<string>();
+    for (let i = 0; i < ids.length; i += IN_CHUNK) {
+      const part = ids.slice(i, i + IN_CHUNK);
+      const rows = this.sql.exec<{ entity_id: string }>(
+        `select distinct entity_id from entity_revisions where entity_id in (${part.map(() => "?").join(", ")}) and saved_at > ?`, ...part, cutoff,
+      ).toArray();
+      for (const r of rows) out.add(r.entity_id);
+    }
+    return out;
   }
 
   /** The newest seq handed out. */
@@ -244,21 +358,18 @@ export class SyncStore {
     this.sql.exec("insert into meta (key, value) values ('head', ?) on conflict (key) do update set value = excluded.value", seq);
   }
 
-  /** Stores a row whose data is already clean (cleanText), as `json` when the caller has it. */
-  private upsert(c: WireEntity, seq: number, json = JSON.stringify(c.data)) {
-    this.sql.exec(
-      `insert into entities (id, kind, notebook_id, parent_id, data, hlc, deleted, seq) values (?, ?, ?, ?, ?, ?, ?, ?)
-       on conflict (id) do update set kind = excluded.kind, notebook_id = excluded.notebook_id, parent_id = excluded.parent_id,
-         data = excluded.data, hlc = excluded.hlc, deleted = excluded.deleted, seq = excluded.seq`,
-      c.id, c.kind, c.notebookId, c.parentId, json, c.hlc, c.deleted, seq,
-    );
-  }
-
-  /** The rows with these seqs, full, a few at a time; in seq order. */
-  private rowsAt(seqs: number[]): Row[] {
+  /** The rows with these seqs, full, in seq order. Contiguous runs use a single range scan. */
+  private rowsAt(seqs: number[], exactRange = false): Row[] {
+    if (!seqs.length) return [];
+    if (exactRange || (seqs.length > 1 && seqs[seqs.length - 1] - seqs[0] + 1 === seqs.length)) {
+      return this.sql.exec<Row>(
+        "select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq >= ? and seq <= ? order by seq",
+        seqs[0], seqs[seqs.length - 1],
+      ).toArray();
+    }
     const out: Row[] = [];
-    for (let i = 0; i < seqs.length; i += FETCH_CHUNK) {
-      const part = seqs.slice(i, i + FETCH_CHUNK);
+    for (let i = 0; i < seqs.length; i += IN_CHUNK) {
+      const part = seqs.slice(i, i + IN_CHUNK);
       out.push(...this.sql.exec<Row>(
         `select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq in (${part.map(() => "?").join(", ")}) order by seq`, ...part,
       ).toArray());
@@ -284,10 +395,6 @@ export class SyncStore {
 
   private storedRow(id: string): Row | undefined {
     return this.sql.exec<Row>("select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where id = ?", id).toArray()[0];
-  }
-
-  private storedHlc(id: string): string | undefined {
-    return this.sql.exec<{ hlc: string }>("select hlc from entities where id = ?", id).toArray()[0]?.hlc;
   }
 
   /** One push and pull, as POST /api/sync always did. `broadcast` is null when nothing changed. */
@@ -335,12 +442,19 @@ export class SyncStore {
       const accepted: WireEntity[] = [];
       const lostIds: string[] = [];
       const rejected: string[] = [];
+      const prepared: { c: WireEntity; json: string }[] = [];
       for (const raw of latest.values()) {
         // Cleaned once: the same copy is stored and broadcast.
         const c: WireEntity = { ...raw, data: cleanText(raw.data) as Record<string, unknown> };
         const json = JSON.stringify(c.data);
-        if (utf8Bytes(json) > MAX_ROW_BYTES) { rejected.push(c.id); continue; }
-        const stored = this.storedRow(c.id);
+        if (json.length * 3 > MAX_ROW_BYTES && utf8Bytes(json) > MAX_ROW_BYTES) { rejected.push(c.id); continue; }
+        prepared.push({ c, json });
+      }
+      const existing = prepared.length ? this.storedRows(prepared.map(p => p.c.id)) : new Map<string, Row>();
+      const toWrite: { c: WireEntity; json: string; stored?: Row; needsRev: boolean }[] = [];
+      const revCandidates: string[] = [];
+      for (const { c, json } of prepared) {
+        const stored = existing.get(c.id);
         if (stored !== undefined && !hlcSupersedes(c.hlc, stored.hlc)) {
           // A newer version is already here: send it back, even when its seq is behind the
           // caller's cursor, so the caller stops showing what lost. The same stamp with other
@@ -349,18 +463,24 @@ export class SyncStore {
           if (stored.hlc !== c.hlc || !sameContent(stored, c, json)) lostIds.push(c.id);
           continue;
         }
-        if (stored && this.history && !sameContent(stored, c, json)) this.keepRevision(stored);
-        this.upsert(c, ++seq, json);
+        const needsRev = !!(stored && this.history && !sameContent(stored, c, json));
+        if (needsRev) revCandidates.push(stored!.id);
+        toWrite.push({ c, json, stored, needsRev });
+      }
+      const revNow = revCandidates.length ? this.history!.now() : 0;
+      const recentRevs = revCandidates.length ? this.recentRevisionIds(revCandidates, revNow - REVISION_COALESCE_MS) : null;
+      const revsToKeep: Row[] = [];
+      const upserts: { c: WireEntity; seq: number; json: string }[] = [];
+      for (const { c, json, stored, needsRev } of toWrite) {
+        if (needsRev && !recentRevs!.has(stored!.id)) revsToKeep.push(stored!);
+        upserts.push({ c, seq: ++seq, json });
         accepted.push(c);
       }
+      if (revsToKeep.length) this.keepRevisionsBatch(revsToKeep, revNow);
+      if (upserts.length) this.upsertBatch(upserts);
       if (seq !== from) this.setHead(seq);
 
-      for (const e of events) {
-        this.sql.exec(
-          "insert into events (id, notebook_id, section_id, type, t, device, data) values (?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing",
-          e.id, e.notebookId, e.sectionId, e.type, e.t, e.device, JSON.stringify(cleanText(e.data)),
-        );
-      }
+      if (events.length) this.insertEventsBatch(events);
 
       // The page always holds its first row, then stops before its rows' UTF-8 bytes pass
       // PULL_BYTES. The caller's own rows count towards the cursor but are not sent back: it already
@@ -370,11 +490,13 @@ export class SyncStore {
       const sends = (m: { id: string; hlc: string }) => sentHlc.get(m.id) !== m.hlc || lost.has(m.id);
       const pageSeqs: number[] = [];
       const sendSeqs: number[] = [];
-      let bytes = REPLY_OVERHEAD, last = pullFrom, full = false;
+      let bytes = REPLY_OVERHEAD, last = pullFrom, full = false, exhausted = false;
+      let lastMark: CursorMark | undefined;
       scan: while (pageSeqs.length < PULL_LIMIT) {
+        const limit = Math.min(SCAN_CHUNK, PULL_LIMIT - pageSeqs.length);
         const metas = this.sql.exec<Meta>(
           `select seq, id, hlc, length(cast(data as blob)) + length(cast(id || kind || notebook_id || parent_id || hlc as blob)) + ${WIRE_FRAME} as n
-           from entities where seq > ? order by seq limit ?`, last, Math.min(SCAN_CHUNK, PULL_LIMIT - pageSeqs.length),
+           from entities where seq > ? order by seq limit ?`, last, limit,
         ).toArray();
         for (const m of metas) {
           const cost = sends(m) ? m.n : 0;
@@ -383,11 +505,12 @@ export class SyncStore {
           pageSeqs.push(m.seq);
           if (cost) sendSeqs.push(m.seq);
           last = m.seq;
+          lastMark = { id: m.id, hlc: m.hlc };
         }
-        if (metas.length < SCAN_CHUNK) break;
+        if (metas.length < limit) { exhausted = true; break; }
       }
-      const more = full || !!this.sql.exec("select 1 from entities where seq > ? limit 1", last).toArray().length;
-      const out = this.rowsAt(sendSeqs).map(toWire);
+      const more = full || (!exhausted && !!this.sql.exec("select 1 from entities where seq > ? limit 1", last).toArray().length);
+      const out = this.rowsAt(sendSeqs, sendSeqs.length === pageSeqs.length && sendSeqs.length > 0).map(toWire);
       // Winners of this push's conflicts whose seq is behind the page go out too, within the same
       // budget; any that don't fit are named in `deferred`, so the caller keeps its losing copy
       // unacknowledged and asks again (and gets them then).
@@ -395,21 +518,20 @@ export class SyncStore {
       const deferred: string[] = [];
       for (const id of lostIds) {
         if (inPage.has(id)) continue;
-        const m = this.sql.exec<Meta>(
-          `select seq, id, hlc, length(cast(data as blob)) + length(cast(id || kind || notebook_id || parent_id || hlc as blob)) + ${WIRE_FRAME} as n from entities where id = ?`, id,
-        ).toArray()[0];
-        if (!m) continue;
-        if (out.length && bytes + m.n > PULL_BYTES) { deferred.push(id); continue; }
-        bytes += m.n;
-        const r = this.storedRow(id);
-        if (r) out.push(toWire(r));
+        const r = existing.get(id) ?? this.storedRow(id);
+        if (!r) continue;
+        const n = utf8Bytes(r.data) + utf8Bytes(r.id) + utf8Bytes(r.kind) + utf8Bytes(r.notebook_id) + utf8Bytes(r.parent_id) + utf8Bytes(r.hlc) + WIRE_FRAME;
+        if (out.length && bytes + n > PULL_BYTES) { deferred.push(id); continue; }
+        bytes += n;
+        out.push(toWire(r));
       }
       const cursor = pageSeqs.length ? last : pullFrom;
-      const atCursor = this.markAt(cursor);
-      const toMark = seq !== from ? this.markAt(seq) : undefined;
+      const atCursor = pageSeqs.length ? lastMark : this.markAt(cursor);
+      const lastAccepted = accepted.length ? accepted[accepted.length - 1] : undefined;
+      const toMark = lastAccepted ? { id: lastAccepted.id, hlc: lastAccepted.hlc } : undefined;
       return {
         result: {
-          changes: out, cursor, more: more || deferred.length > 0, head: this.head(),
+          changes: out, cursor, more: more || deferred.length > 0, head: seq,
           generation, ...(atCursor ? { mark: atCursor } : {}), ...(reset ? { reset: true as const } : {}),
           ...(deferred.length ? { deferred } : {}), ...(rejected.length ? { rejected } : {}),
         },
@@ -424,30 +546,38 @@ export class SyncStore {
    * with `done: false`; `after` is where to ask next. Once done, the device's cursor is `upto`.
    */
   snapshot({ after, upto, fresh, kinds }: SnapshotQuery): string {
-    const top = Math.min(upto ?? this.head(), this.head());
+    const head = this.head();
+    const top = Math.min(upto ?? head, head);
     const parts: string[] = [];
     let last = after, bytes = 0, done = true;
+    let topMark: CursorMark | undefined;
     // Deleted ink a fresh device never needs is skipped in SQLite, never read. Kinds are checked
     // against the schema's list (snapshotQuery) before they get here.
     const skip = (fresh ? ` and not (deleted = 1 and kind in (${[...DROPPED_WHEN_DELETED].map(k => `'${k}'`).join(", ")}))` : "")
       + (kinds ? ` and kind in (${kinds.map(k => `'${k}'`).join(", ")})` : "");
     scan: for (;;) {
-      const seqs = this.sql.exec<{ seq: number }>(
-        `select seq from entities where seq > ? and seq <= ?${skip} order by seq limit ?`, last, top, FETCH_CHUNK,
-      ).toArray().map(r => r.seq);
-      if (!seqs.length) break;
-      for (const r of this.rowsAt(seqs)) {
+      const rows = this.sql.exec<Row>(
+        `select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq > ? and seq <= ?${skip} order by seq limit ?`,
+        last, top, FETCH_CHUNK,
+      ).toArray();
+      if (!rows.length) break;
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
         last = r.seq;
+        if (r.seq === top) topMark = { id: r.id, hlc: r.hlc };
         const text = wireText(r);
         parts.push(text);
         bytes += utf8Bytes(text) + 1;
         if (bytes >= SNAPSHOT_BYTES) {
-          done = !this.sql.exec(`select 1 from entities where seq > ? and seq <= ?${skip} limit 1`, last, top).toArray().length;
+          done = i < rows.length - 1
+            ? false
+            : !this.sql.exec(`select 1 from entities where seq > ? and seq <= ?${skip} limit 1`, last, top).toArray().length;
           break scan;
         }
       }
+      if (rows.length < FETCH_CHUNK) break;
     }
-    const mark = done ? this.markAt(top) : undefined;
+    const mark = done ? (topMark ?? this.markAt(top)) : undefined;
     return `{"upto":${top},"after":${done ? top : last},"done":${done},"generation":${JSON.stringify(this.generation())}${mark ? `,"mark":${JSON.stringify(mark)}` : ""},"changes":[${parts.join(",")}]}`;
   }
 
@@ -456,17 +586,19 @@ export class SyncStore {
   importRows({ rows, events, head }: ImportBody) {
     return this.transaction(() => {
       let top = this.head(), written = 0;
+      const existing = rows.length ? this.storedHlcs(rows.map(r => r.id)) : new Map<string, string>();
+      const toUpsert: { c: WireEntity; seq: number; json: string }[] = [];
       for (const r of rows) {
-        const stored = this.storedHlc(r.id);
-        if (stored === undefined || hlcSupersedes(r.hlc, stored)) { this.upsert(r, r.seq, JSON.stringify(cleanText(r.data))); written++; }
+        const stored = existing.get(r.id);
+        if (stored === undefined || hlcSupersedes(r.hlc, stored)) {
+          toUpsert.push({ c: r, seq: r.seq, json: JSON.stringify(cleanText(r.data)) });
+          existing.set(r.id, r.hlc);
+          written++;
+        }
         top = Math.max(top, r.seq);
       }
-      for (const e of events) {
-        this.sql.exec(
-          "insert into events (id, notebook_id, section_id, type, t, device, data) values (?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing",
-          e.id, e.notebookId, e.sectionId, e.type, e.t, e.device, JSON.stringify(cleanText(e.data)),
-        );
-      }
+      if (toUpsert.length) this.upsertBatch(toUpsert);
+      if (events.length) this.insertEventsBatch(events);
       top = Math.max(top, head ?? 0);
       this.setHead(top);
       return { written, head: top };
