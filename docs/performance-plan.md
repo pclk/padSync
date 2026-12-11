@@ -222,4 +222,12 @@ render changes), verified and committed as they are.
   *Cropped the image* when done, so it was left as it was. Test: `tests/lasso-busy.test.ts`. `verify.mjs --run
   --keep-going --base HEAD`: typecheck, lint, pencil, unit, build, dev:ink ✓. Pending: Copy image on a dense PDF page on
   the iPad, with the Pencil (owner).
-- [ ] 2.9 Cold sync: background hydration progress badge.
+- [x] 2.9 Cold sync: background hydration progress badge. `src/lib/sync.ts` keeps `hydrating` (`{after, upto, rows}`) in
+  the sync state from the moment the library-and-cards pass finishes until the full snapshot is in, updated with each
+  reply. `SyncBadge` puts a small *42%* under its icon and adds *Syncing pages: 1,200 rows so far (42%). Notebooks open now;
+  their ink fills in as it arrives.* to its details and tooltip. Changed from the plan: the room's snapshot doesn't say how
+  many rows it holds, so the share is by room position (`after / upto`), with the rows counted as they arrive rather than
+  "1,200 / 8,400". This is the web badge; the native iPad app keeps its own sync (`ios/`), not changed here. Test:
+  `tests/sync-snapshot.test.ts` (set after the first pass, cleared when done). `verify.mjs --run --keep-going --base
+  HEAD`: typecheck, lint, unit, build, dev:check, dev:resume, native-web ✓. Pending: a fresh browser signing in to the
+  real account, to watch the badge fill (owner).

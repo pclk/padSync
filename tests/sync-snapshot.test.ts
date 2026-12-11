@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, getMeta, setMeta } from "@/lib/db";
-import { snapshotOnce, syncOnce } from "@/lib/sync";
+import { getSyncState, snapshotOnce, syncOnce } from "@/lib/sync";
 import { SNAPSHOT_GAP } from "@/lib/sync-policy";
 import type { Entity } from "@/lib/types";
 import { workerApi, type WorkerApi } from "./helpers/worker-api";
@@ -111,7 +111,10 @@ describe("cards first on a fresh device (FT-042)", () => {
     expect([...kinds].sort()).toEqual(["card", "cardstate", "notebook"]);
     expect((await db.entities.where("kind").equals("card").count())).toBe(2);
     expect(await getMeta("cursor")).toBeUndefined(); // not caught up yet
+    // The library is here; the badge says pages are still coming (performance plan 2.9).
+    expect(getSyncState().hydrating).toMatchObject({ after: 0, rows: 0 });
     expect(await drain()).toBeNull();
+    expect(getSyncState().hydrating).toBeNull();
     expect(await db.entities.count()).toBe(1 + 300 + 4);
     expect(await getMeta("cursor")).toBe(305);
   });

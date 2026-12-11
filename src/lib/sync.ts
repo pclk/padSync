@@ -70,6 +70,18 @@ let scheduledReason = "none";
 let failures = 0;
 /** How many rows sit in the quarantine (too large to sync), for the badge. */
 let heldCount = 0;
+/**
+ * The snapshot's second pass, bringing in pages and ink after the library and cards (performance
+ * plan 2.9): how far through the room's positions it is, and the rows it has brought so far. Null
+ * when no such pass is under way, so a device opening a notebook mid-sync knows strokes are still coming.
+ */
+export interface Hydration { after: number; upto: number; rows: number }
+let hydration: Hydration | null = null;
+function setHydration(h: Hydration | null) {
+  if (h === hydration || (h && hydration && h.after === hydration.after && h.rows === hydration.rows)) return;
+  hydration = h;
+  listeners.forEach((l) => l());
+}
 let localFailures = 0;
 let retryAt = 0;
 let configCheckedAt = -Infinity;
@@ -115,7 +127,7 @@ async function refreshConfig() {
 
 /** `at` is when this snapshot was taken, so a countdown to `retryAt` starts from the right moment. */
 export function getSyncState() {
-  return { status, lastSyncedAt, failures, retryAt, held: heldCount, at: Date.now() };
+  return { status, lastSyncedAt, failures, retryAt, held: heldCount, hydrating: hydration, at: Date.now() };
 }
 
 export function subscribeSync(fn: () => void) {
@@ -617,6 +629,9 @@ export async function snapshotOnce(gen?: number): Promise<boolean | null> {
     }
   });
   if (restarted) { recordSyncDebug("trigger", "Room restored mid-snapshot: starting it again", {}); return true; }
+  // The library is here once the first pass is done; the rest is pages and ink arriving behind it.
+  if (progress.kinds) setHydration(reply.done ? { after: 0, upto: reply.upto, rows: 0 } : null);
+  else setHydration(reply.done ? null : { after: reply.after, upto: reply.upto, rows: (hydration?.rows ?? 0) + reply.changes.length });
   recordSyncDebug("request", "Snapshot reply applied", { after: reply.after, upto: reply.upto, done: reply.done, rows: reply.changes.length, applied: applied.length, durationMs: debugNow() - began });
   if (applied.length) activeAt = Date.now();
   return true;
