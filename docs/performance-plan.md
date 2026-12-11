@@ -231,3 +231,24 @@ render changes), verified and committed as they are.
   `tests/sync-snapshot.test.ts` (set after the first pass, cleared when done). `verify.mjs --run --keep-going --base
   HEAD`: typecheck, lint, unit, build, dev:check, dev:resume, native-web ✓. Pending: a fresh browser signing in to the
   real account, to watch the badge fill (owner).
+
+---
+
+## 3. Native iOS / iPadOS & Mac App Benchmarks (Before vs After)
+
+Measured with [PerformanceBenchmarkTests.swift](file:///Users/weiheng/Repo/padSync/ios/Packages/PadData/Tests/PadDataTests/PerformanceBenchmarkTests.swift) (Release mode, 10,000-row on-disk SQLite `DatabasePool`) and [NativePerformanceTests.swift](file:///Users/weiheng/Repo/padSync/ios/PadSyncTests/NativePerformanceTests.swift) (booted iPad Pro 13-inch Simulator):
+
+| Native Hot Path | Baseline | Optimized | Speedup |
+|---|---:|---:|---:|
+| `PadData` `SyncEngine.preparePush` (3× 100 strokes, Release) | 25.73 ms | **0.73 ms** | **35.2×** |
+| `PadData` `localHistory` (5× on 10k-row DB, Release) | 12.28 ms | **3.08 ms** | **4.0×** |
+| `PadData` `save` rewrite 200 strokes w/ `keepRevision` (Release) | 29.69 ms | **10.37 ms** | **2.9×** |
+| `PadData` `applySnapshot putNewer` (2,000 rows, Release) | 9.84 ms | **3.97 ms** | **2.5×** |
+| `PadSync` `LibraryModel` folder counts (20 passes) | 3.11 ms | **0.07 ms** | **44.4×** |
+| `PadSync` `MathSpeech.words` (480 formulas) | 114.14 ms | **3.76 ms** | **30.4×** |
+| `PadSync` `CardsModel` queue & `nextDue` (20 passes) | 7.52 ms | **0.32 ms** | **23.5×** |
+| `PadSync` `UIColor.hex` (5,000 calls) | 8.31 ms | **1.15 ms** | **7.2×** |
+| `PadSync` `MathTypesetter.normalize` (480 formulas) | 7.33 ms | **1.14 ms** | **6.4×** |
+| `PadSync` `TodayModel.refresh` (5×) | 19.86 ms | **5.65 ms** | **3.5×** |
+| `PadSync` `StrokeCodec.bottom` (500 strokes × 10) | 4.31 ms | **2.12 ms** | **2.03×** |
+| `PadSync` total native benchmark runtime | 228 ms | **69 ms** | **3.3×** |

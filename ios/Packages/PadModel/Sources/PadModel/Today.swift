@@ -99,11 +99,12 @@ public enum Today {
     /// with the most open gaps, exam preparation — or one onboarding step when there's nothing.
     public static func plan(_ input: DailyInputs, now: Int64, newPerDay: Int = 20, zone: TimeZone = .current) -> [DailyActivity] {
         let courses = sortedById(input.courses.filter { !$0.deleted && ($0.data["course"]?.object != nil) }, \.id)
+        let cardsByNotebook = Dictionary(grouping: input.cards, by: \.notebookId)
+        let introducedToday = Cards.introducedToday(input.states.values, now: now, zone: zone)
         var followUps: [DailyActivity] = [], due: [DailyActivity] = [], gaps: [DailyActivity] = [], exams: [DailyActivity] = []
         for course in courses {
             let code = course.data["course"]?["code"]?.string ?? ""
             let nbs = sortedById(input.notebooks[course.id] ?? [], { $0 })
-            let ids = Set([course.id] + nbs)
             let study = sortedById((input.study[course.id] ?? []).filter { !$0.deleted }, \.id)
             for (concept, check) in dueFollowUps(study.map(\.data), now: now) {
                 let correctedAt = check["correctedAt"]?.double ?? 0
@@ -120,8 +121,15 @@ public enum Today {
                                            "conceptId": .string(concept), "title": .string("\(code) · Check on \(concept)"),
                                            "reason": .string("Misconception check due (\(days) days since corrected)"), "estimatedMinutes": 10, "target": target]))
             }
-            let deck = input.cards.filter { ids.contains($0.notebookId) }
-            let counts = Cards.queue(deck, states: input.states, now: now, newPerDay: newPerDay, zone: zone).counts
+            var deck: [ReviewCard] = []
+            if let direct = cardsByNotebook[course.id] { deck.append(contentsOf: direct) }
+            for nb in nbs {
+                if let cs = cardsByNotebook[nb] { deck.append(contentsOf: cs) }
+            }
+            if deck.count > 1 && nbs.count > 0 {
+                deck.sort { Library.codeUnitCompare($0.id, $1.id) < 0 }
+            }
+            let counts = Cards.queue(deck, states: input.states, now: now, newPerDay: newPerDay, introducedToday: introducedToday, zone: zone).counts
             let n = counts.due + counts.fresh
             if n > 0 {
                 due.append(activity(["id": .string("cards:\(course.id)"), "kind": "cards", "courseId": .string(course.id), "courseCode": .string(code),

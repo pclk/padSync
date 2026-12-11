@@ -12,19 +12,27 @@ public final class AppDatabase: Sendable {
     public init(_ writer: any DatabaseWriter) throws {
         self.writer = writer
         try Self.migrator.migrate(writer)
-        let device = try writer.write { db in
-            if let id = try Self.meta(db, "device")?.string { return id }
-            let id = Self.newDeviceId()
-            try Self.setMeta(db, "device", .string(id))
-            return id
+        let existing = try writer.read { db in
+            (
+                device: try Self.meta(db, "device")?.string,
+                newest: try String.fetchAll(db, sql: "SELECT hlc FROM entity WHERE hlc GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-?*' ORDER BY hlc DESC LIMIT 16")
+            )
+        }
+        let device: String
+        if let id = existing.device {
+            device = id
+        } else {
+            device = try writer.write { db in
+                if let id = try Self.meta(db, "device")?.string { return id }
+                let id = Self.newDeviceId()
+                try Self.setMeta(db, "device", .string(id))
+                return id
+            }
         }
         hlc = HLC(device: device)
         // The clock must not run behind anything already stored, or a new write could lose to it.
         // Valid stamps only: a malformed historic one can sort above every real clock.
-        let newest = try writer.read { db in
-            try String.fetchAll(db, sql: "SELECT hlc FROM entity WHERE hlc GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-?*' ORDER BY hlc DESC LIMIT 16")
-        }.first(where: HLC.isValid)
-        if let newest { hlc.observe(newest) }
+        if let newest = existing.newest.first(where: HLC.isValid) { hlc.observe(newest) }
     }
 
     public var device: String { hlc.device }
@@ -143,6 +151,11 @@ public final class AppDatabase: Sendable {
             try db.create(index: "revision_parent", on: "revision", columns: ["parentId"])
             try db.create(index: "revision_saved", on: "revision", columns: ["savedAt"])
         }
+        // Index entity(hlc) for O(1) launch HLC seeding and entity(notebookId, parentId) for fast page history.
+        m.registerMigration("v7") { db in
+            try db.create(index: "entity_hlc", on: "entity", columns: ["hlc"])
+            try db.create(index: "entity_notebook_parent", on: "entity", columns: ["notebookId", "parentId"])
+        }
         return m
     }
 
@@ -242,14 +255,92 @@ public final class AppDatabase: Sendable {
         return o.compactMapValues(\.string)
     }
 
-    /// Sets rows aside as too large to sync.
-    public func quarantine(_ rows: [Entity]) throws {
+    /// Raw dirty entity row for zero-parse sync push encoding.
+    struct RawEntityRow: Sendable {
+        var id: String
+        var kind: Entity.Kind
+        var notebookId: String
+        var parentId: String
+        var dataBlob: Data
+        var hlc: String
+        var deleted: Bool
+    }
+
+    struct RawEventRow: Sendable {
+        var id: String
+        var notebookId: String
+        var sectionId: String?
+        var type: String
+        var t: Int64
+        var device: String
+        var dataBlob: Data
+    }
+
+    struct RawPendingBatch: Sendable {
+        var since: Int64
+        var entities: [RawEntityRow]
+        var events: [RawEventRow]
+        var mark: CursorMark?
+        var generation: String?
+        var heldCount: Int
+    }
+
+    /// Reads pending dirty rows keeping `data` as raw UTF-8 JSON BLOBs to avoid parse/re-encode overhead.
+    func pendingRawBatch(entityLimit: Int, eventLimit: Int) throws -> RawPendingBatch {
+        try writer.read { db in
+            let held = try Self.quarantine(db)
+            let entityRows = try Row.fetchAll(
+                db,
+                sql: "SELECT id, kind, notebookId, parentId, data, hlc, deleted FROM entity WHERE dirty = 1 LIMIT ?",
+                arguments: [entityLimit + held.count]
+            )
+            var entities: [RawEntityRow] = []
+            entities.reserveCapacity(min(entityLimit, entityRows.count))
+            for r in entityRows {
+                let id: String = r["id"]
+                let hlc: String = r["hlc"]
+                if held[id] == hlc { continue }
+                guard let kindRaw: String = r["kind"], let kind = Entity.Kind(rawValue: kindRaw) else { continue }
+                entities.append(RawEntityRow(
+                    id: id, kind: kind, notebookId: r["notebookId"], parentId: r["parentId"],
+                    dataBlob: r["data"], hlc: hlc, deleted: r["deleted"]
+                ))
+                if entities.count >= entityLimit { break }
+            }
+            let eventRows = try Row.fetchAll(
+                db,
+                sql: "SELECT id, notebookId, sectionId, type, t, device, data FROM event WHERE synced = 0 LIMIT ?",
+                arguments: [eventLimit]
+            )
+            let events = eventRows.map { r in
+                RawEventRow(
+                    id: r["id"], notebookId: r["notebookId"], sectionId: r["sectionId"],
+                    type: r["type"], t: r["t"], device: r["device"], dataBlob: r["data"]
+                )
+            }
+            let since = try Self.meta(db, "cursor")?.int ?? 0
+            return RawPendingBatch(
+                since: since, entities: entities, events: events,
+                mark: try Self.cursorMark(db, cursor: since),
+                generation: try Self.meta(db, "generation")?.string,
+                heldCount: held.count
+            )
+        }
+    }
+
+    /// Sets rows aside as too large to sync (by id and hlc).
+    func quarantinePairs(_ rows: [(id: String, hlc: String)]) throws {
         guard !rows.isEmpty else { return }
         try writer.write { db in
             var held = try Self.quarantine(db)
-            for e in rows { held[e.id] = e.hlc }
+            for r in rows { held[r.id] = r.hlc }
             try Self.setMeta(db, "quarantine", .object(held.mapValues(JSONValue.string)))
         }
+    }
+
+    /// Sets rows aside as too large to sync.
+    public func quarantine(_ rows: [Entity]) throws {
+        try quarantinePairs(rows.map { ($0.id, $0.hlc) })
     }
 
     /// How many rows are set aside as too large to sync.
@@ -305,14 +396,37 @@ public final class AppDatabase: Sendable {
     /// `sent`: what this round pushed (id → hlc). A row coming back with the very stamp we sent is
     /// the room keeping another write that had the same stamp, and its copy wins.
     private func putNewer(_ db: Database, _ changes: [Entity], sent: [String: String] = [:]) throws -> [Entity] {
+        guard !changes.isEmpty else { return [] }
+        // Batch-fetch existing HLCs in chunks of 400 instead of N individual SELECTs.
+        var existing: [String: String] = [:]
+        existing.reserveCapacity(changes.count)
+        let chunkSize = 400
+        var start = 0
+        while start < changes.count {
+            let end = min(start + chunkSize, changes.count)
+            let ids = changes[start..<end].map(\.id)
+            let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
+            let rows = try Row.fetchAll(db, sql: "SELECT id, hlc FROM entity WHERE id IN (\(placeholders))", arguments: StatementArguments(ids))
+            for r in rows { existing[r["id"]] = r["hlc"] }
+            start = end
+        }
+        let upsert = try db.cachedStatement(sql: """
+            INSERT OR REPLACE INTO entity (id, kind, notebookId, parentId, data, hlc, deleted, dirty)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+            """)
         var applied: [Entity] = []
+        applied.reserveCapacity(changes.count)
         for var remote in changes {
             hlc.observe(remote.hlc)
-            let local = try String.fetchOne(db, sql: "SELECT hlc FROM entity WHERE id = ?", arguments: [remote.id])
+            let local = existing[remote.id]
             let wins = local.map { HLC.supersedes(remote.hlc, $0) || ($0 == remote.hlc && sent[remote.id] == remote.hlc) } ?? true
             guard wins else { continue }
             remote.dirty = false
-            try remote.save(db)
+            try upsert.execute(arguments: [
+                remote.id, remote.kind.rawValue, remote.notebookId, remote.parentId,
+                remote.data.serialized(), remote.hlc, remote.deleted,
+            ])
+            existing[remote.id] = remote.hlc
             applied.append(remote)
         }
         return applied

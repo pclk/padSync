@@ -15,6 +15,9 @@ final class CardsModel {
         var cards: [Entity] = []
         /// Live review states by id (`cardId:n`).
         var states: [String: Entity] = [:]
+        /// Pre-parsed review cards and schedules so SwiftUI body passes don't re-decode JSON every render.
+        var reviewCards: [ReviewCard] = []
+        var schedules: [String: CardSchedule] = [:]
         var loaded = false
     }
 
@@ -92,7 +95,10 @@ final class CardsModel {
             let (x, y) = (a.data["createdAt"]?.int ?? 0, b.data["createdAt"]?.int ?? 0)
             return x != y ? x < y : Library.codeUnitCompare(a.id, b.id) < 0
         }
-        return Snapshot(cards: sorted, states: Dictionary(states.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), loaded: true)
+        let stateMap = Dictionary(states.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let reviewCards = sorted.map { ReviewCard(id: $0.id, notebookId: $0.notebookId, sectionId: $0.parentId, data: $0.data) }
+        let schedules = stateMap.compactMapValues { CardSchedule(json: $0.data) }
+        return Snapshot(cards: sorted, states: stateMap, reviewCards: reviewCards, schedules: schedules, loaded: true)
     }
 
     /// Moves the queue's clock to now (after an answer, or coming back to the screen).
@@ -105,22 +111,59 @@ final class CardsModel {
     /// Cards in the chosen deck.
     var deckCards: [Entity] { deck.isEmpty ? snapshot.cards : snapshot.cards.filter { $0.notebookId == deck } }
 
-    var schedules: [String: CardSchedule] { snapshot.states.compactMapValues { CardSchedule(json: $0.data) } }
+    var schedules: [String: CardSchedule] { snapshot.schedules }
+
+    private struct QueueCacheKey: Equatable {
+        var cardsCount: Int
+        var statesCount: Int
+        var firstHlc: String
+        var lastHlc: String
+        var deck: String
+        var now: Int64
+        var newPerDay: Int
+    }
+    @ObservationIgnored private var cachedQueueKey: QueueCacheKey?
+    @ObservationIgnored private var cachedQueueValue: (queue: [QueueItem], counts: QueueCounts)?
+    @ObservationIgnored private var cachedNextDueKey: QueueCacheKey?
+    @ObservationIgnored private var cachedNextDueValue: Int64??
+
+    private func currentCacheKey() -> QueueCacheKey {
+        QueueCacheKey(
+            cardsCount: snapshot.cards.count,
+            statesCount: snapshot.states.count,
+            firstHlc: snapshot.cards.first?.hlc ?? "",
+            lastHlc: snapshot.states.values.first?.hlc ?? "",
+            deck: deck,
+            now: now,
+            newPerDay: newPerDay
+        )
+    }
 
     /// The queue now: due first, then new within the one daily allowance shared by every deck.
     var queue: (queue: [QueueItem], counts: QueueCounts) {
-        let schedules = schedules
+        let key = currentCacheKey()
+        if let cached = cachedQueueValue, cachedQueueKey == key { return cached }
+        let schedules = snapshot.schedules
         let introduced = Cards.introducedToday(schedules.values, now: now)
-        return Cards.queue(deckCards.map(review), states: schedules, now: now, newPerDay: newPerDay, introducedToday: introduced)
+        let cards = deck.isEmpty ? snapshot.reviewCards : snapshot.reviewCards.filter { $0.notebookId == deck }
+        let result = Cards.queue(cards, states: schedules, now: now, newPerDay: newPerDay, introducedToday: introduced)
+        cachedQueueKey = key
+        cachedQueueValue = result
+        return result
     }
 
     /// When the next prompt in the deck comes due, if any is scheduled.
     var nextDue: Int64? {
+        let key = currentCacheKey()
+        if let cached = cachedNextDueValue, cachedNextDueKey == key { return cached }
         let live = Set(deckCards.filter { $0.data["suspended"]?.bool != true }.map(\.id))
-        return snapshot.states.values.compactMap { e -> Int64? in
-            guard live.contains(e.parentId), let s = CardSchedule(json: e.data), s.reps > 0, s.due > now else { return nil }
+        let result = snapshot.states.values.compactMap { e -> Int64? in
+            guard live.contains(e.parentId), let s = snapshot.schedules[e.id], s.reps > 0, s.due > now else { return nil }
             return s.due
         }.min()
+        cachedNextDueKey = key
+        cachedNextDueValue = result
+        return result
     }
 
     /// Notebooks with at least one live card, for the deck picker.

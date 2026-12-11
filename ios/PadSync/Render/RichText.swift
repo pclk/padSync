@@ -188,31 +188,93 @@ enum MathTypesetter {
         return s
     }
 
+    private nonisolated static let reFracShort = try! NSRegularExpression(pattern: #"\\frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])"#)
+    private nonisolated static let rePmod = try! NSRegularExpression(pattern: #"\\pmod\{([^{}]*)\}"#)
+    private nonisolated static let reOverset = try! NSRegularExpression(pattern: #"\\(?:overset|stackrel)\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}"#)
+    private nonisolated static let reStackrel = try! NSRegularExpression(pattern: #"\\stackrel\{([^{}]*)\}"#)
+    private nonisolated static let reBrace = try! NSRegularExpression(pattern: #"\\(?:underbrace|overbrace)\{((?:[^{}]|\{[^{}]*\})*)\}"#)
+    private nonisolated static let reBoxCancel = try! NSRegularExpression(pattern: #"\\(?:boxed|cancel|bcancel|xcancel)\{((?:[^{}]|\{[^{}]*\})*)\}"#)
+    private nonisolated static let rePhantom = try! NSRegularExpression(pattern: #"\\phantom\{[^{}]*\}"#)
+    private nonisolated static let simpleReplacements: [(String, String)] = [
+        ("\\dfrac", "\\frac"), ("\\tfrac", "\\frac"), ("\\cfrac", "\\frac"),
+        ("\\boldsymbol", "\\mathbf"), ("\\bm{", "\\mathbf{"),
+        ("\\operatorname*", "\\mathrm"), ("\\operatorname", "\\mathrm"),
+        ("\\iiint", "\\int\\!\\!\\!\\int\\!\\!\\!\\int"), ("\\iint", "\\int\\!\\!\\int"),
+        ("\\dotsc", "\\ldots"), ("\\dotsb", "\\cdots"), ("\\dots", "\\ldots"),
+        ("\\xrightarrow", "\\stackrel"), ("\\xleftarrow", "\\stackrel"),
+    ]
+
+    private nonisolated(unsafe) static let normalizeCache: NSCache<NSString, NSString> = {
+        let c = NSCache<NSString, NSString>()
+        c.countLimit = 1024
+        return c
+    }()
+
     /// Rewrites what the pinned SwiftMath doesn't know into what it does (plan D3; KaTeX on the web
     /// draws the originals): the result means the same, at close to the same size. Anything still
     /// unknown shows as its source (the page itself is drawn from its artifact, not from this).
     nonisolated static func normalize(_ latex: String) -> String {
+        guard latex.utf8.contains(0x5c) else { return latex }
+        let key = latex as NSString
+        if let hit = normalizeCache.object(forKey: key) { return hit as String }
+        // Fast single-pass scan of backslash commands to see which rewrites are actually needed.
+        var hasSimple = false
+        var hasFrac = false
+        var hasPmod = false
+        var hasOverset = false
+        var hasBrace = false
+        var hasBox = false
+        var hasPhantom = false
+        let bytes = Array(latex.utf8)
+        var i = 0
+        while i < bytes.count {
+            if bytes[i] == 0x5c {
+                i += 1
+                let start = i
+                while i < bytes.count && ((bytes[i] >= 0x41 && bytes[i] <= 0x5a) || (bytes[i] >= 0x61 && bytes[i] <= 0x7a)) { i += 1 }
+                if i > start {
+                    switch String(decoding: bytes[start..<i], as: UTF8.self) {
+                    case "dfrac", "tfrac", "cfrac": hasSimple = true; hasFrac = true
+                    case "frac": hasFrac = true
+                    case "boldsymbol", "bm", "operatorname", "iiint", "iint", "dotsc", "dotsb", "dots": hasSimple = true
+                    case "xrightarrow", "xleftarrow": hasSimple = true; hasOverset = true
+                    case "pmod": hasPmod = true
+                    case "overset", "stackrel": hasOverset = true
+                    case "underbrace", "overbrace": hasBrace = true
+                    case "boxed", "cancel", "bcancel", "xcancel": hasBox = true
+                    case "phantom": hasPhantom = true
+                    default: break
+                    }
+                }
+                continue
+            }
+            i += 1
+        }
+        guard hasSimple || hasFrac || hasPmod || hasOverset || hasBrace || hasBox || hasPhantom else {
+            normalizeCache.setObject(key, forKey: key)
+            return latex
+        }
         var s = latex
-        let simple: [(String, String)] = [
-            ("\\dfrac", "\\frac"), ("\\tfrac", "\\frac"), ("\\cfrac", "\\frac"),
-            ("\\boldsymbol", "\\mathbf"), ("\\bm{", "\\mathbf{"),
-            ("\\operatorname*", "\\mathrm"), ("\\operatorname", "\\mathrm"),
-            ("\\iiint", "\\int\\!\\!\\!\\int\\!\\!\\!\\int"), ("\\iint", "\\int\\!\\!\\int"),
-            ("\\dotsc", "\\ldots"), ("\\dotsb", "\\cdots"), ("\\dots", "\\ldots"),
-            ("\\xrightarrow", "\\stackrel"), ("\\xleftarrow", "\\stackrel"),
-        ]
-        for (a, b) in simple { s = s.replacingOccurrences(of: a, with: b) }
-        // \tfrac12 and \frac12: single-character arguments without braces.
-        s = s.replacingOccurrences(of: #"\\frac\s*([0-9a-zA-Z])\s*([0-9a-zA-Z])"#, with: "\\\\frac{$1}{$2}", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"\\pmod\{([^{}]*)\}"#, with: "\\\\ (\\\\mathrm{mod}\\\\ $1)", options: .regularExpression)
-        // \overset{a}{b}, \stackrel{a}{b}: b with a small a above, as a superscript of b.
-        s = s.replacingOccurrences(of: #"\\(?:overset|stackrel)\{((?:[^{}]|\{[^{}]*\})*)\}\{((?:[^{}]|\{[^{}]*\})*)\}"#, with: "{$2}^{$1}", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"\\stackrel\{([^{}]*)\}"#, with: "\\\\rightarrow^{$1}", options: .regularExpression)
-        // \underbrace{x}_{n}, \overbrace{x}^{n}: the braced part, with its label as a sub/superscript.
-        s = s.replacingOccurrences(of: #"\\(?:underbrace|overbrace)\{((?:[^{}]|\{[^{}]*\})*)\}"#, with: "{$1}", options: .regularExpression)
-        // Boxes, cancels and phantoms: their contents (the space they take is close).
-        s = s.replacingOccurrences(of: #"\\(?:boxed|cancel|bcancel|xcancel)\{((?:[^{}]|\{[^{}]*\})*)\}"#, with: "{$1}", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"\\phantom\{[^{}]*\}"#, with: "\\\\;", options: .regularExpression)
+        if hasSimple {
+            for (a, b) in simpleReplacements where s.contains(a) {
+                s = s.replacingOccurrences(of: a, with: b)
+            }
+        }
+        @inline(__always)
+        func sub(_ re: NSRegularExpression, _ template: String) {
+            let range = NSRange(s.startIndex..., in: s)
+            s = re.stringByReplacingMatches(in: s, range: range, withTemplate: template)
+        }
+        if hasFrac { sub(reFracShort, "\\\\frac{$1}{$2}") }
+        if hasPmod { sub(rePmod, "\\\\ (\\\\mathrm{mod}\\\\ $1)") }
+        if hasOverset {
+            sub(reOverset, "{$2}^{$1}")
+            if s.contains("\\stackrel") { sub(reStackrel, "\\\\rightarrow^{$1}") }
+        }
+        if hasBrace { sub(reBrace, "{$1}") }
+        if hasBox { sub(reBoxCancel, "{$1}") }
+        if hasPhantom { sub(rePhantom, "\\\\;") }
+        normalizeCache.setObject(s as NSString, forKey: key)
         return s
     }
 
@@ -436,33 +498,60 @@ private struct BlockView: View {
 /// LaTeX in words, for VoiceOver: the common relations, operators and Greek letters; anything else
 /// is read as its source without backslashes and braces.
 enum MathSpeech {
-    private static let words: [(String, String)] = [
-        ("\\Rightarrow", " implies "), ("\\Leftrightarrow", " if and only if "), ("\\iff", " if and only if "),
-        ("\\implies", " implies "), ("\\to", " to "), ("\\rightarrow", " to "), ("\\mapsto", " maps to "),
-        ("\\sim", " is related to "), ("\\equiv", " is equivalent to "), ("\\approx", " is approximately "),
-        ("\\neq", " is not equal to "), ("\\ne", " is not equal to "), ("\\leq", " is at most "), ("\\le", " is at most "),
-        ("\\geq", " is at least "), ("\\ge", " is at least "), ("\\in", " in "), ("\\notin", " not in "),
-        ("\\subseteq", " is a subset of "), ("\\subset", " is a proper subset of "), ("\\cup", " union "),
-        ("\\cap", " intersect "), ("\\times", " times "), ("\\cdot", " times "), ("\\div", " divided by "),
-        ("\\pm", " plus or minus "), ("\\infty", " infinity "), ("\\sum", " the sum of "), ("\\int", " the integral of "),
-        ("\\forall", " for all "), ("\\exists", " there exists "), ("\\neg", " not "), ("\\land", " and "),
-        ("\\lor", " or "), ("\\emptyset", " the empty set "), ("\\sqrt", " the square root of "),
-        ("\\frac", " fraction "), ("\\ldots", " dot dot dot "), ("\\dots", " dot dot dot "),
-        ("\\alpha", " alpha "), ("\\beta", " beta "), ("\\gamma", " gamma "), ("\\delta", " delta "),
-        ("\\epsilon", " epsilon "), ("\\theta", " theta "), ("\\lambda", " lambda "), ("\\mu", " mu "),
-        ("\\pi", " pi "), ("\\sigma", " sigma "), ("\\phi", " phi "), ("\\omega", " omega "),
-        ("=", " equals "), ("<", " is less than "), (">", " is greater than "), ("^", " to the power "),
+    private static let commandWords: [String: String] = [
+        "Rightarrow": "implies", "Leftrightarrow": "if and only if", "iff": "if and only if",
+        "implies": "implies", "to": "to", "rightarrow": "to", "mapsto": "maps to",
+        "sim": "is related to", "equiv": "is equivalent to", "approx": "is approximately",
+        "neq": "is not equal to", "ne": "is not equal to", "leq": "is at most", "le": "is at most",
+        "geq": "is at least", "ge": "is at least", "in": "in", "notin": "not in",
+        "subseteq": "is a subset of", "subset": "is a proper subset of", "cup": "union",
+        "cap": "intersect", "times": "times", "cdot": "times", "div": "divided by",
+        "pm": "plus or minus", "infty": "infinity", "sum": "the sum of", "int": "the integral of",
+        "forall": "for all", "exists": "there exists", "neg": "not", "land": "and",
+        "lor": "or", "emptyset": "the empty set", "sqrt": "the square root of",
+        "frac": "fraction", "ldots": "dot dot dot", "dots": "dot dot dot",
+        "alpha": "alpha", "beta": "beta", "gamma": "gamma", "delta": "delta",
+        "epsilon": "epsilon", "theta": "theta", "lambda": "lambda", "mu": "mu",
+        "pi": "pi", "sigma": "sigma", "phi": "phi", "omega": "omega",
     ]
 
+    /// Single-pass scanner over LaTeX commands and symbols (replaces 50+ per-call regexes).
     static func words(_ latex: String) -> String {
-        var s = latex
-        for (pattern, word) in words {
-            // A command ends where its letters do (\in isn't the start of \infty).
-            let end = pattern.last?.isLetter == true ? "(?![A-Za-z])" : ""
-            s = s.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: pattern) + end, with: word, options: .regularExpression)
+        var tokens: [String] = []
+        tokens.reserveCapacity(16)
+        var current = ""
+        @inline(__always)
+        func flush() {
+            if !current.isEmpty { tokens.append(current); current.removeAll(keepingCapacity: true) }
         }
-        s = s.replacingOccurrences(of: #"\\[A-Za-z]+"#, with: " ", options: .regularExpression)
-        s = s.replacingOccurrences(of: #"[{}\\$_]"#, with: " ", options: .regularExpression)
-        return " " + s.split(whereSeparator: \.isWhitespace).joined(separator: " ") + " "
+        let chars = Array(latex)
+        var i = 0
+        while i < chars.count {
+            let ch = chars[i]
+            if ch == "\\" {
+                flush()
+                i += 1
+                let start = i
+                while i < chars.count && chars[i].isASCII && chars[i].isLetter { i += 1 }
+                if i > start {
+                    let cmd = String(chars[start..<i])
+                    if let spoken = commandWords[cmd] { tokens.append(spoken) }
+                }
+                continue
+            }
+            switch ch {
+            case "=": flush(); tokens.append("equals")
+            case "<": flush(); tokens.append("is less than")
+            case ">": flush(); tokens.append("is greater than")
+            case "^": flush(); tokens.append("to the power")
+            case "{", "}", "$", "_": flush()
+            default:
+                if ch.isWhitespace { flush() }
+                else { current.append(ch) }
+            }
+            i += 1
+        }
+        flush()
+        return " " + tokens.joined(separator: " ") + " "
     }
 }
