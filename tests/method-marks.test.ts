@@ -65,8 +65,11 @@ describe("grading a paper", () => {
   it("gives a blank page 0 at once without asking the Mac", async () => {
     expect(await isBlank((await db.entities.get("q2")) as SectionEntity)).toBe(true);
     const submit = vi.fn();
-    const r = await gradeExamWorking("nb", [{ sectionId: "q2", rubric }], submit);
+    const seen: string[] = [];
+    const r = await gradeExamWorking("nb", [{ sectionId: "q2", rubric }], submit, (done, total) => seen.push(`${done}/${total}`));
     expect(r).toEqual({ jobId: null, blank: [blankGrade("q2", rubric)] });
+    // Each page as it's captured, then the hand-off (performance plan 2.6).
+    expect(seen).toEqual(["0/1", "1/1"]);
     expect(r.blank[0].criteria.every((c) => c.awarded === 0)).toBe(true);
     expect(submit).not.toHaveBeenCalled();
   });

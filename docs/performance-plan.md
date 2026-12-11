@@ -195,7 +195,16 @@ render changes), verified and committed as they are.
   both (PDFs done plus the share of the current one) and *1 of 2 PDFs — lectureB.pdf · 18.2 / 45.0 MB*, Cancel as
   before. Test: `tests/course-offline.test.ts` (bytes reported, ending at the whole size). `verify.mjs --run --keep-going
   --base HEAD`: typecheck, lint, unit, build, dev:course-offline, dev:study-questions ✓.
-- [ ] 2.6 Exams and grading: immediate two-phase submit state, streamed marks, WebSocket completion.
+- [x] 2.6 Exams and grading: immediate two-phase submit state, streamed marks, WebSocket completion. *Submit paper*
+  disables on the tap and reads *Submitting…* → *Capturing pages (2 / 5)…* → *Sending to the Mac…* (`gradeExamWorking`
+  in `src/lib/method-marks.ts` takes `onProgress`), then *Marking on the Mac…*. Completion: the marking job has no chat,
+  so step 2.2's `{t: "job"}` hint reaches `ExamBar`, which reads the grades at once; the 4 s poll is now a backstop
+  (15 s with the socket open, 4 s without), and a failed look (offline) no longer throws out of the timer. Changed from
+  the plan: per-question streamed marks need the bridge to write `grades.json` question by question while the model
+  grades (today it is one call that writes them all at the end), which can't be built or checked without a live model:
+  **Pending** for the owner as a bridge change. Test: `tests/method-marks.test.ts` (capture progress).
+  `verify.mjs --run --keep-going --base HEAD`: typecheck, lint, unit, build ✓. Pending: submitting a real paper on the
+  iPad with the Mac bridge marking it (owner).
 - [ ] 2.7 Voice: level meter + transcribing indicator, sentence-level TTS.
 - [ ] 2.8 Lasso copy/crop: immediate inline busy state.
 - [ ] 2.9 Cold sync: background hydration progress badge.

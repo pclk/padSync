@@ -1,4 +1,5 @@
 import { createContext, useEffect, useMemo, useState } from "react";
+import { onRoomFrame, roomSocketOpen } from "@/lib/sync-socket";
 import { Link } from "react-router";
 import { readJob } from "@/lib/ask-job";
 import { canRevealFeedback, isActiveTimedExam, remainingExamMs } from "@/lib/exam-clock";
@@ -22,6 +23,8 @@ export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMe
   const [now, setNow] = useState(() => Date.now());
   const [materials, setMaterials] = useState(false);
   const [status, setStatus] = useState("");
+  // Submitting: capturing each page of working, then handing it to the Mac (performance plan 2.6).
+  const [submitting, setSubmitting] = useState<string | null>(null);
   const [grading, setGrading] = useState<string | null>(() => { try { return localStorage.getItem(gradingKey(notebookId)); } catch { return null; } });
   const active = isActiveTimedExam(exam);
   useEffect(() => {
@@ -29,32 +32,51 @@ export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMe
     const t = setInterval(() => { const n = Date.now(); setNow(n); void exams().then((m) => m.expireIfDue(notebookId, n)); }, 1000);
     return () => clearInterval(t);
   }, [active, notebookId]);
-  // The Mac grading the working: its grades complete the submission.
+  // The Mac grading the working: its grades complete the submission. The room says when the job
+  // changes ({t: "job"}), so the marks land as soon as the Mac finishes; polling is the backstop.
   useEffect(() => {
     if (!grading) return;
-    const t = setInterval(async () => {
-      const r = await readJob(grading, "grades.json");
-      if (r.status === "running") return;
-      try { localStorage.removeItem(gradingKey(notebookId)); } catch {}
-      setGrading(null);
-      if (r.status === "failed") return setStatus(r.error);
-      const { parseGrades } = await import("@/lib/method-marks");
-      const graded = parseGrades(r.text, exam.questions.map((q) => ({ sectionId: q.sectionId, rubric: q.rubric ?? [] })));
-      await (await exams()).submitExam(notebookId, [...(exam.grades ?? []).filter((g) => !graded.some((x) => x.sectionId === g.sectionId)), ...graded]);
-    }, 4000);
-    return () => clearInterval(t);
+    let stop = false, looking = false;
+    const look = async () => {
+      if (stop || looking) return;
+      looking = true;
+      try {
+        const r = await readJob(grading, "grades.json");
+        if (stop || r.status === "running") return;
+        stop = true;
+        try { localStorage.removeItem(gradingKey(notebookId)); } catch {}
+        setGrading(null);
+        if (r.status === "failed") return setStatus(r.error);
+        const { parseGrades } = await import("@/lib/method-marks");
+        const graded = parseGrades(r.text, exam.questions.map((q) => ({ sectionId: q.sectionId, rubric: q.rubric ?? [] })));
+        await (await exams()).submitExam(notebookId, [...(exam.grades ?? []).filter((g) => !graded.some((x) => x.sectionId === g.sectionId)), ...graded]);
+      } catch {
+        // A failed look (offline) tries again at the next hint or poll.
+      } finally { looking = false; }
+    };
+    const off = onRoomFrame((f) => { if (f.t === "job" && f.jobId === grading) void look(); });
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = () => { timer = setTimeout(() => { void look().finally(() => !stop && poll()); }, roomSocketOpen() ? 15_000 : 4000); };
+    void look();
+    poll();
+    return () => { stop = true; off(); clearTimeout(timer); };
   }, [grading, notebookId, exam]);
 
   const submit = async () => {
+    if (submitting) return;
     setStatus("");
-    const { submitExam } = await exams();
-    await submitExam(notebookId, exam.grades ?? []);
+    setSubmitting("Submitting…");
     try {
-      const { gradeExamWorking } = await import("@/lib/method-marks");
-      const { jobId, blank } = await gradeExamWorking(notebookId, exam.questions.map((q) => ({ sectionId: q.sectionId, rubric: q.rubric ?? [] })));
-      await submitExam(notebookId, blank);
-      if (jobId) { try { localStorage.setItem(gradingKey(notebookId), jobId); } catch {} setGrading(jobId); }
-    } catch (e) { setStatus(`Submitted; marking couldn't start: ${(e as Error).message}`); }
+      const { submitExam } = await exams();
+      await submitExam(notebookId, exam.grades ?? []);
+      try {
+        const { gradeExamWorking } = await import("@/lib/method-marks");
+        const { jobId, blank } = await gradeExamWorking(notebookId, exam.questions.map((q) => ({ sectionId: q.sectionId, rubric: q.rubric ?? [] })), undefined, (done, total) =>
+          setSubmitting(done < total ? `Capturing pages (${done + 1} / ${total})…` : "Sending to the Mac…"));
+        await submitExam(notebookId, blank);
+        if (jobId) { try { localStorage.setItem(gradingKey(notebookId), jobId); } catch {} setGrading(jobId); }
+      } catch (e) { setStatus(`Submitted; marking couldn't start: ${(e as Error).message}`); }
+    } finally { setSubmitting(null); }
   };
 
   const left = remainingExamMs(exam, now);
@@ -66,8 +88,8 @@ export function ExamBar({ notebookId, exam }: { notebookId: string; exam: ExamMe
       )}
       {active && <span role="timer" aria-live="off" className={`tabular-nums ${left < 5 * 60_000 ? "text-rose-700" : "text-slate-700"}`} data-exam-remaining>{clock(left)} left</span>}
       {active && !!exam.permittedMaterials?.length && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMaterials(!materials)} aria-expanded={materials}>Permitted materials</button>}
-      {!exam.submittedAt && (exam.mode === "practice" || exam.startedAt) && <button type="button" className="btn btn-secondary btn-sm ml-auto" onClick={() => void submit()} data-submit-exam>Submit paper</button>}
-      {exam.submittedAt && <span className="ml-auto">{grading ? "Marking on the Mac…" : `${exam.summary?.totalAwarded ?? 0} / ${exam.summary?.totalMarks ?? 0}`}</span>}
+      {!exam.submittedAt && (exam.mode === "practice" || exam.startedAt) && <button type="button" className="btn btn-secondary btn-sm ml-auto" onClick={() => void submit()} disabled={!!submitting} data-submit-exam>{submitting ?? "Submit paper"}</button>}
+      {exam.submittedAt && <span role="status" className="ml-auto" data-exam-marking={submitting ? "capturing" : grading ? "marking" : "done"}>{submitting ?? (grading ? "Marking on the Mac…" : `${exam.summary?.totalAwarded ?? 0} / ${exam.summary?.totalMarks ?? 0}`)}</span>}
       {status && <p role="status" className="w-full text-xs text-slate-600">{status}</p>}
       {materials && active && (
         <div role="region" aria-label="Permitted materials" className="w-full space-y-2 border-t border-slate-100 pt-2" data-permitted-materials>

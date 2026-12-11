@@ -107,10 +107,11 @@ export const GRADE_QUESTION = [
 ].join("\n");
 
 /** Grades the written questions: blank ones at once, the rest by the Mac. Returns the job (null if all blank) and the blank grades. */
-export async function gradeExamWorking(notebookId: string, questions: { sectionId: string; rubric: RubricCriterion[] }[], submit?: Submit): Promise<{ jobId: string | null; blank: QuestionGrade[] }> {
+export async function gradeExamWorking(notebookId: string, questions: { sectionId: string; rubric: RubricCriterion[] }[], submit?: Submit, onProgress?: (done: number, total: number) => void): Promise<{ jobId: string | null; blank: QuestionGrade[] }> {
   const files: unknown[] = [];
   const blank: QuestionGrade[] = [];
   for (const [i, q] of questions.entries()) {
+    onProgress?.(i, questions.length);
     const section = (await db.entities.get(q.sectionId)) as SectionEntity | undefined;
     if (!section || (await isBlank(section))) { blank.push(blankGrade(q.sectionId, q.rubric)); continue; }
     const n = String(i + 1).padStart(2, "0");
@@ -118,6 +119,7 @@ export async function gradeExamWorking(notebookId: string, questions: { sectionI
     files.push({ path: `q${n}-work.jpg`, mime: "image/jpeg", base64: await renderWorkingForGrading(section) });
     files.push({ path: `q${n}-rubric.json`, mime: "application/json", text: JSON.stringify(q.rubric) });
   }
+  onProgress?.(questions.length, questions.length);
   return { jobId: files.length ? await askForJson(notebookId, GRADE_QUESTION, files, submit) : null, blank };
 }
 
