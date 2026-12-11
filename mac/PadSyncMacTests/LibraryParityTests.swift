@@ -1,0 +1,143 @@
+import CoreGraphics
+import GRDB
+import PadData
+import PadModel
+import XCTest
+@testable import padSync
+
+/// The native library's web-parity logic: moves, groups, deletes with Undo, courses, papers,
+/// previews and the bookshelf's wording (src/components/Library.tsx, Bookshelf.tsx, paper.ts).
+@MainActor
+final class LibraryParityTests: XCTestCase {
+    private struct StubTransport: SyncTransport {
+        func send(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
+            (Data("{}".utf8), 200)
+        }
+    }
+
+    private func make() throws -> (AppDatabase, MacLibraryModel) {
+        let db = try AppDatabase.inMemory()
+        return (db, MacLibraryModel(database: db, sync: SyncEngine(db: db, transport: StubTransport())))
+    }
+
+    /// Waits for the library's observed snapshot to catch up with a write.
+    private func settle(_ lib: MacLibraryModel, _ ok: @escaping (MacLibraryModel.Snapshot) -> Bool) async throws {
+        for _ in 0..<200 {
+            if ok(lib.snapshot) { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("snapshot never settled")
+    }
+
+    func testMoveGroupMoveUpAndUndo() async throws {
+        let (_, lib) = try make()
+        let a = try lib.createFolder(name: "A")
+        let b = try lib.createFolder(name: "B", parentId: a)
+        let nb = try lib.createNotebook(title: "Notes", folderId: a)
+        try await settle(lib) { $0.folders.count == 2 && $0.notebooks.count == 1 }
+
+        // A folder can't go inside itself or a folder within it.
+        XCTAssertTrue(lib.movable(lib.items([a]), to: b).isEmpty)
+        XCTAssertTrue(lib.movable(lib.items([nb]), to: a).isEmpty, "already there")
+
+        let moved = try XCTUnwrap(lib.move([nb], to: b))
+        try await settle(lib) { $0.notebooks.first?.folderId == b }
+        XCTAssertEqual(lib.location(.notebook(lib.snapshot.notebooks[0])), "A › B")
+        moved.undo()
+        try await settle(lib) { $0.notebooks.first?.folderId == a }
+
+        let up = try XCTUnwrap(lib.moveUp([nb]))
+        XCTAssertEqual(up.target, "")
+        try await settle(lib) { $0.notebooks.first?.folderId == nil }
+
+        let grouped = try XCTUnwrap(lib.group([nb], name: "Week 5", under: ""))
+        XCTAssertEqual(grouped.count, 1)
+        try await settle(lib) { $0.notebooks.first?.folderId == grouped.folderId }
+        grouped.undo()
+        try await settle(lib) { $0.notebooks.first?.folderId == nil && $0.folders.count == 2 }
+    }
+
+    func testDeletingAFolderMovesItsContentsUpAndUndoPutsThemBack() async throws {
+        let (_, lib) = try make()
+        let outer = try lib.createFolder(name: "Outer")
+        let inner = try lib.createFolder(name: "Inner", parentId: outer)
+        let nb = try lib.createNotebook(title: "Kept", folderId: inner)
+        try await settle(lib) { $0.folders.count == 2 && $0.notebooks.count == 1 }
+        XCTAssertEqual(lib.inside(inner), 1)
+
+        let undo = try XCTUnwrap(lib.delete([inner]))
+        try await settle(lib) { $0.folders.count == 1 && $0.notebooks.first?.folderId == outer }
+        XCTAssertEqual(lib.snapshot.deleted.map(\.id), [inner])
+
+        undo()
+        try await settle(lib) { $0.folders.count == 2 && $0.notebooks.first?.folderId == inner }
+        XCTAssertEqual(lib.snapshot.notebooks.map(\.id), [nb])
+    }
+
+    func testNewCourseAndPaperNotebook() async throws {
+        let (db, lib) = try make()
+        let course = try lib.createCourse(name: "CS2040S Data Structures", code: "CS2040S", under: "")
+        let paper = MacPaper.Choice(template: "college", color: "ivory", weight: "faint", size: "a4-portrait")
+        let nb = try lib.createNotebook(title: "Lecture 1", paper: paper, pages: 3, folderId: course)
+        try await settle(lib) { $0.courses.count == 1 && $0.pages[nb] == 3 }
+        XCTAssertEqual(lib.snapshot.courses.first?.courseCode, "CS2040S")
+
+        let sections = try await db.writer.read { db in try AppDatabase.liveSections(db, notebookId: nb) }
+        XCTAssertEqual(sections.count, 3)
+        let first = sections[0].data
+        XCTAssertEqual(first["template"]?.string, "college")
+        XCTAssertEqual(first["paperColor"]?.string, "ivory")
+        XCTAssertEqual(first["lineWeight"]?.string, "faint")
+        XCTAssertEqual(first["minHeight"]?.int, Int64((1376.0 * 297 / 210).rounded()))
+        XCTAssertEqual(lib.lastPaper(), paper)
+
+        // White paper and normal lines are left out, as on the web.
+        let plain = MacPaper.Choice().sectionFields
+        XCTAssertNil(plain["paperColor"])
+        XCTAssertNil(plain["lineWeight"])
+        XCTAssertEqual(plain["minHeight"]?.int, 1032)
+    }
+
+    func testCourseCodeSuggestionAndCheck() {
+        XCTAssertEqual(NewCourseDialog.suggestCode("CS1231S Discrete Structures"), "CS1231S")
+        XCTAssertEqual(NewCourseDialog.suggestCode("  !!!  "), "COURSE")
+        XCTAssertTrue(NewCourseDialog.codeOK("MA1521"))
+        XCTAssertTrue(NewCourseDialog.codeOK("GEA 1000.x"))
+        XCTAssertFalse(NewCourseDialog.codeOK("../etc"))
+        XCTAssertFalse(NewCourseDialog.codeOK(""))
+    }
+
+    func testContinueRanksOpenedAndEdited() async throws {
+        let (_, lib) = try make()
+        let old = try lib.createNotebook(title: "Old", folderId: nil)
+        _ = try lib.createNotebook(title: "New", folderId: nil)
+        try await settle(lib) { $0.notebooks.count == 2 }
+        lib.markOpened(old, at: Int64(Date.now.timeIntervalSince1970 * 1000) + 60_000)
+        XCTAssertEqual(lib.continueNotebooks(limit: 1).first?.id, old)
+        UserDefaults.standard.removeObject(forKey: MacLibraryModel.openedKey)
+    }
+
+    func testPaperPatternsAndPreviewDrawing() throws {
+        XCTAssertEqual(MacPaper.patternLabels.count, MacPaper.templates.count)
+        for id in MacPaper.templates where id != "plain" {
+            XCTAssertNotNil(MacPaper.pattern(id).tile, id)
+        }
+        // The Mac's old "ruled" draws as the web's "lines".
+        XCTAssertNotNil(MacPaper.pattern("ruled").tile)
+
+        let empty = Entity(id: "s", kind: .section, notebookId: "n", parentId: "", data: .object(["order": .int(1), "template": .string("dots"), "minHeight": .int(1032), "blocks": .array([])]), hlc: "", deleted: false, dirty: false)
+        let page = MacNotebookModel.makeBundle(empty, index: 0, strokes: [], texts: [], images: [])
+        let card = try XCTUnwrap(MacThumbnails.draw(page, kind: .card, pdf: nil, printed: nil))
+        XCTAssertEqual(card.width, 640)
+        XCTAssertEqual(card.height, 400)
+        let cover = try XCTUnwrap(MacThumbnails.draw(page, kind: .cover, pdf: nil, printed: nil))
+        XCTAssertEqual(cover.height, 630)
+    }
+
+    func testBookPlaces() {
+        XCTAssertEqual(MacBookshelfView.placeOf(.object(["chapter": .string("Chapter 2")]), index: 4), "Chapter 2")
+        XCTAssertEqual(MacBookshelfView.placeOf(.object(["chapter": .string("Chapter 2"), "part": .int(1)]), index: 4), "Chapter 2 (part 2)")
+        XCTAssertEqual(MacBookshelfView.placeOf(.object(["pdf": .object(["page": .int(7)])]), index: 6), "PDF page 7")
+        XCTAssertEqual(MacBookshelfView.placeOf(.object([:]), index: 2), "section 3")
+    }
+}

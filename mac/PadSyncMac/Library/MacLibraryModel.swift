@@ -21,6 +21,8 @@ final class MacLibraryModel {
         var notebooks: [LibraryNotebook] = []
         var edited: [String: Int64] = [:]
         var pages: [String: Int] = [:]
+        /// Changes whenever a notebook's first-page preview may have: its newest edit and how much ink it has.
+        var thumbStamps: [String: Int64] = [:]
         var deleted: [DeletedItem] = []
         var folderMap: [String: LibraryFolder] = [:]
         var foldersByParent: [String: [LibraryFolder]] = [:]
@@ -34,10 +36,15 @@ final class MacLibraryModel {
     private(set) var snapshot = Snapshot()
     private(set) var importStatus: String?
     private(set) var importError: String?
+    /// The notebook open on the iPad (its newest presence row), to follow from the sidebar.
+    private(set) var ipadNotebookId: String?
+    /// When each notebook was last opened on this Mac, for Continue (`readRecentOpened`).
+    private(set) var opened: [String: Int64] = MacLibraryModel.readOpened()
 
-    @ObservationIgnored private let database: AppDatabase
-    @ObservationIgnored private let sync: SyncEngine
+    @ObservationIgnored let database: AppDatabase
+    @ObservationIgnored let sync: SyncEngine
     @ObservationIgnored private var observation: Task<Void, Never>?
+    @ObservationIgnored private var presenceObservation: Task<Void, Never>?
 
     nonisolated static let deletedRetention: Int64 = 30 * 86_400_000
 
@@ -45,35 +52,79 @@ final class MacLibraryModel {
         self.database = database
         self.sync = sync
         observation = Task { [weak self, database] in
-            // Structural stamp skips full JSON re-decoding on unrelated card/presence writes,
-            // and coalesces rapid stroke bursts (e.g. live iPad writing) so Library stays idle.
-            let stamps = ValueObservation.tracking { db -> String in
-                let row = try Row.fetchOne(
-                    db,
-                    sql: """
-                    SELECT count(*) AS c,
-                           coalesce(max(hlc), '') AS m,
-                           coalesce(sum(deleted), 0) AS d
-                    FROM entity
-                    WHERE kind IN ('folder', 'notebook', 'section')
-                    """
-                )
-                let c: Int = row?["c"] ?? 0
-                let m: String = row?["m"] ?? ""
-                let d: Int = row?["d"] ?? 0
-                return "\(c)|\(m)|\(d)"
-            }.removeDuplicates().values(in: database.writer)
+            // Any write to the store (a notebook, a page, ink from the iPad) can change the library:
+            // names, counts, "Edited …" and the previews. Writes are watched without a query, the
+            // library is re-read at most twice a second, and only a changed snapshot is published.
+            let stamps = ValueObservation.tracking(region: Table("entity")) { db in
+                try Int.fetchOne(db, sql: "SELECT total_changes()") ?? 0
+            }.values(in: database.writer)
             do {
+                var last = ContinuousClock.now - .seconds(10)
                 for try await _ in stamps {
+                    // Live ink from the iPad writes many rows a second: re-read at most twice a second.
+                    let since = ContinuousClock.now - last
+                    if since < .milliseconds(500) { try? await Task.sleep(for: .milliseconds(500) - since) }
+                    last = ContinuousClock.now
                     let value = try await database.writer.read { try Self.read($0) }
                     guard let self else { break }
-                    self.snapshot = value
+                    if value != self.snapshot { self.snapshot = value }
+                }
+            } catch {}
+        }
+        let me = database.device
+        presenceObservation = Task { [weak self, database] in
+            let rows = ValueObservation.tracking { db -> String? in
+                var best: (at: Double, notebookId: String)?
+                for row in try Row.fetchAll(db, sql: "SELECT notebookId, data FROM entity WHERE kind = 'presence' AND deleted = 0") {
+                    let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
+                    guard data["deviceKind"]?.string == "ipad", data["device"]?.string != me else { continue }
+                    let at = data["at"]?.double ?? 0
+                    let nb: String = row["notebookId"]
+                    if !nb.isEmpty, at > (best?.at ?? -1) { best = (at, nb) }
+                }
+                return best?.notebookId
+            }.removeDuplicates().values(in: database.writer)
+            do {
+                for try await id in rows {
+                    guard let self else { break }
+                    self.ipadNotebookId = id
                 }
             } catch {}
         }
     }
 
-    deinit { observation?.cancel() }
+    deinit {
+        observation?.cancel()
+        presenceObservation?.cancel()
+    }
+
+    // MARK: - Recently opened (Continue)
+
+    nonisolated static let openedKey = "padsync.library.opened"
+
+    nonisolated static func readOpened() -> [String: Int64] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: openedKey) else { return [:] }
+        return raw.compactMapValues { ($0 as? NSNumber)?.int64Value }
+    }
+
+    /// Notes that a notebook was opened (`recordRecentOpened`): the newest 24 are kept.
+    func markOpened(_ id: String, at: Int64 = Int64(Date.now.timeIntervalSince1970 * 1000)) {
+        var next = opened
+        next[id] = at
+        let top = next.sorted { $0.value > $1.value }.prefix(24)
+        opened = Dictionary(uniqueKeysWithValues: top.map { ($0.key, $0.value) })
+        UserDefaults.standard.set(opened.mapValues { NSNumber(value: $0) }, forKey: Self.openedKey)
+    }
+
+    /// The notebooks opened or edited last across every folder (`continueNotebooks`).
+    func continueNotebooks(limit: Int = 4) -> [LibraryNotebook] {
+        let live = snapshot.notebooks.filter { !$0.onShelf }
+        func rank(_ nb: LibraryNotebook) -> Int64 { max(opened[nb.id] ?? 0, snapshot.edited[nb.id] ?? nb.createdAt) }
+        return Array(live.sorted { a, b in
+            let ra = rank(a), rb = rank(b)
+            return ra != rb ? ra > rb : Library.codeUnitCompare(a.id, b.id) < 0
+        }.prefix(limit))
+    }
 
     nonisolated static func read(_ db: Database) throws -> Snapshot {
         var s = Snapshot(loaded: true)
@@ -95,7 +146,8 @@ final class MacLibraryModel {
         for row in try Row.fetchAll(db, sql: """
             SELECT n.id, n.data, n.deleted, n.hlc,
                    (SELECT max(e.hlc) FROM entity e WHERE e.notebookId = n.id AND e.kind NOT IN ('presence', 'cardstate')) AS newest,
-                   (SELECT count(*) FROM entity s WHERE s.notebookId = n.id AND s.kind = 'section' AND s.deleted = 0) AS pages
+                   (SELECT count(*) FROM entity s WHERE s.notebookId = n.id AND s.kind = 'section' AND s.deleted = 0) AS pages,
+                   (SELECT count(*) FROM entity k WHERE k.notebookId = n.id AND k.kind IN ('stroke', 'textbox', 'image') AND k.deleted = 0) AS ink
             FROM entity n WHERE n.kind = 'notebook'
             """) {
             let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
@@ -112,6 +164,8 @@ final class MacLibraryModel {
                 s.edited[notebook.id] = wall
             }
             s.pages[notebook.id] = row["pages"]
+            let ink: Int64 = row["ink"] ?? 0
+            s.thumbStamps[notebook.id] = (s.edited[notebook.id] ?? notebook.createdAt) &+ ink &* 7919
         }
 
         s.deleted.sort { $0.deletedAt > $1.deletedAt }
@@ -276,7 +330,7 @@ final class MacLibraryModel {
         sync.requestEditSync()
     }
 
-    private func fetchEntity(_ id: String) throws -> Entity? {
+    func fetchEntity(_ id: String) throws -> Entity? {
         try database.writer.read { db in try Entity.fetchOne(db, key: id) }
     }
 

@@ -1,0 +1,450 @@
+import AppKit
+import SwiftUI
+
+/// padSync's web design system (src/globals.css) for the native Mac shell: the same palette in both
+/// themes (dark is the web's OLED black with slate steps), the same cards, buttons, fields,
+/// segmented controls and chips, so a native screen looks like its web page. Change both together.
+enum Pad {
+    // MARK: Palette (light | dark), the Tailwind steps the web uses after its dark remap.
+
+    static let chrome = dyn(0xF6F7F9, 0x000000)
+    static let surface = dyn(0xFFFFFF, 0x000000)
+    static let slate50 = dyn(0xF8FAFC, 0x1B212B)
+    static let slate100 = dyn(0xF1F5F9, 0x222A35)
+    static let slate200 = dyn(0xE2E8F0, 0x2D3542)
+    static let slate300 = dyn(0xCBD5E1, 0x3B4453)
+    static let slate400 = dyn(0x94A3B8, 0x687385)
+    static let slate500 = dyn(0x64748B, 0x8A95A6)
+    static let slate600 = dyn(0x475569, 0xA5AFBE)
+    static let slate700 = dyn(0x334155, 0xC0C8D4)
+    static let slate800 = dyn(0x1E293B, 0xD9DEE6)
+    static let slate900 = dyn(0x0F172A, 0xEDF0F4)
+
+    static let brand50 = dyn(0xEEF3FF, 0x172042)
+    static let brand100 = dyn(0xDCE6FF, 0x1E2A57)
+    static let brand200 = dyn(0xBCCFFF, 0x2A3A78)
+    static let brand300 = dyn(0x8EADFF, 0x3F56A6)
+    static let brand500 = dyn(0x4A6CF7, 0x7B93FF)
+    static let brand600 = dyn(0x3651E0, 0x4B66EE)
+    static let brand700 = dyn(0x2B40B8, 0xA3B5FF)
+    static let brand800 = dyn(0x263791, 0xC4D0FF)
+
+    static let emerald50 = dyn(0xECFDF5, 0x10261F)
+    static let emerald500 = dyn(0x10B981, 0x10B981)
+    static let emerald600 = dyn(0x059669, 0x059669)
+    static let emerald700 = dyn(0x047857, 0x4AD6A0)
+    static let amber50 = dyn(0xFFFBEB, 0x2A2010)
+    static let amber600 = dyn(0xD97706, 0xD97706)
+    static let amber700 = dyn(0xB45309, 0xF5B544)
+    static let rose50 = dyn(0xFFF1F2, 0x2C161D)
+    static let rose200 = dyn(0xFECDD3, 0x5C2333)
+    static let rose600 = dyn(0xE11D48, 0xFB7185)
+    static let rose700 = dyn(0xBE123C, 0xFB7F96)
+    static let rose800 = dyn(0x9F1239, 0xFDA4B4)
+
+    static let onAccent = Color.white
+    /// The page preview's paper behind a thumbnail (`bg-[#fdfdfb]`), light in both themes.
+    static let paper = Color(red: 0xFD / 255, green: 0xFD / 255, blue: 0xFB / 255)
+    static let backdrop = dyn(0x0F172A, 0x000000, lightAlpha: 0.3, darkAlpha: 0.55)
+    static let shadowSoft = dyn(0x0F172A, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
+    static let shadow = dyn(0x0F172A, 0x000000, lightAlpha: 0.06, darkAlpha: 0.3)
+    static let shadowStrong = dyn(0x0F172A, 0x000000, lightAlpha: 0.08, darkAlpha: 0.4)
+
+    // Semantic names (globals.css `--border`, `--text`…).
+    static var border: Color { slate200 }
+    static var borderStrong: Color { slate300 }
+    static var text: Color { slate900 }
+    static var textBody: Color { slate700 }
+    static var textMuted: Color { slate600 }
+    static var textFaint: Color { slate400 }
+    static var accent: Color { brand600 }
+
+    static func dyn(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return NSColor(hex: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
+        })
+    }
+
+    // MARK: Type (Tailwind sizes in CSS px = points)
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    /// text-xs
+    static let xs = font(12)
+    /// text-sm
+    static let sm = font(14)
+    static let smMedium = font(14, .medium)
+    static let base = font(16)
+    static let baseMedium = font(16, .medium)
+}
+
+extension NSColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+}
+
+// MARK: - Card
+
+/// `.card`: 1px border, 16pt corners, the surface, a soft shadow; with `hover`, the lift the web
+/// cards get under the pointer (`hover:shadow-lift hover:-translate-y-px`).
+struct PadCardModifier: ViewModifier {
+    var radius: CGFloat = 16
+    var hover = false
+    var lift: CGFloat = 1
+    var selected = false
+    var dropTarget = false
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        let up = hover && hovering
+        content
+            .background(dropTarget ? Pad.brand50 : Pad.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(selected ? Pad.brand500 : dropTarget ? Pad.brand500 : Pad.border, lineWidth: 1)
+            }
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: radius + 2, style: .continuous)
+                        .strokeBorder(Pad.brand500.opacity(0.4), lineWidth: 2)
+                        .padding(-2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .shadow(color: up ? Pad.shadowStrong : Pad.shadowSoft, radius: up ? 6 : 1, y: up ? 4 : 1)
+            .shadow(color: Pad.shadow, radius: 1.5, y: 1)
+            .offset(y: up ? -lift : 0)
+            .animation(.easeOut(duration: 0.12), value: up)
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func padCard(radius: CGFloat = 16, hover: Bool = false, lift: CGFloat = 1, selected: Bool = false, dropTarget: Bool = false) -> some View {
+        modifier(PadCardModifier(radius: radius, hover: hover, lift: lift, selected: selected, dropTarget: dropTarget))
+    }
+}
+
+// MARK: - Buttons
+
+/// `.btn` with `.btn-primary`, `.btn-secondary`, `.btn-ghost` or `.btn-danger`, regular or `.btn-sm`.
+struct PadButtonStyle: ButtonStyle {
+    enum Kind { case primary, secondary, ghost, danger, dangerOutline }
+    var kind: Kind = .secondary
+    var small = false
+    var pressed = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        PadButtonBody(configuration: configuration, kind: kind, small: small, pressed: pressed)
+    }
+}
+
+private struct PadButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let kind: PadButtonStyle.Kind
+    let small: Bool
+    let pressed: Bool
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        configuration.label
+            .font(small ? Pad.font(13, .medium) : Pad.smMedium)
+            .labelStyle(PadLabelStyle(spacing: small ? 5 : 6))
+            .lineLimit(1)
+            .foregroundStyle(foreground)
+            .padding(.horizontal, small ? 9.5 : 13.5)
+            .frame(minHeight: small ? 30 : 36)
+            .background(background, in: RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous))
+            .overlay {
+                if let stroke {
+                    RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous).strokeBorder(stroke, lineWidth: 1)
+                }
+            }
+            .shadow(color: kind == .primary ? Pad.shadowStrong : .clear, radius: 1, y: 1)
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 && enabled }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .primary: Pad.onAccent
+        case .secondary: Pad.textBody
+        case .ghost: pressed ? Pad.surface : hovering ? Pad.text : Pad.textMuted
+        case .danger, .dangerOutline: Pad.rose700
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .primary: hovering ? Pad.dyn(0x2B40B8, 0x3F56D6) : Pad.accent
+        case .secondary: hovering ? Pad.slate50 : Pad.surface
+        case .ghost: pressed ? Pad.text : hovering ? Pad.slate100 : .clear
+        case .danger: hovering ? Pad.rose50 : .clear
+        case .dangerOutline: hovering ? Pad.rose50 : Pad.surface
+        }
+    }
+
+    private var stroke: Color? {
+        switch kind {
+        case .secondary: hovering ? Pad.slate400 : Pad.borderStrong
+        case .dangerOutline: Pad.rose200
+        default: nil
+        }
+    }
+}
+
+/// `.icon-btn`: a square, borderless button that fills on hover.
+struct PadIconButtonStyle: ButtonStyle {
+    var size: CGFloat = 32
+    var active = false
+    func makeBody(configuration: Configuration) -> some View {
+        PadIconButtonBody(configuration: configuration, size: size, active: active)
+    }
+}
+
+private struct PadIconButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let size: CGFloat
+    let active: Bool
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+    var body: some View {
+        configuration.label
+            .font(Pad.font(size >= 32 ? 15 : 13))
+            .foregroundStyle(hovering || active ? Pad.text : Pad.textMuted)
+            .frame(width: size, height: size)
+            .background(hovering || active ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: size >= 32 ? 10 : 7, style: .continuous))
+            .contentShape(Rectangle())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.3)
+            .onHover { hovering = $0 && enabled }
+    }
+}
+
+struct PadLabelStyle: LabelStyle {
+    var spacing: CGFloat = 6
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: spacing) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+extension ButtonStyle where Self == PadButtonStyle {
+    static var padPrimary: PadButtonStyle { PadButtonStyle(kind: .primary) }
+    static var padSecondary: PadButtonStyle { PadButtonStyle(kind: .secondary) }
+    static var padGhost: PadButtonStyle { PadButtonStyle(kind: .ghost) }
+    static func pad(_ kind: PadButtonStyle.Kind, small: Bool = false, pressed: Bool = false) -> PadButtonStyle {
+        PadButtonStyle(kind: kind, small: small, pressed: pressed)
+    }
+}
+
+extension ButtonStyle where Self == PadIconButtonStyle {
+    static var padIcon: PadIconButtonStyle { PadIconButtonStyle() }
+    static func padIcon(size: CGFloat, active: Bool = false) -> PadIconButtonStyle { PadIconButtonStyle(size: size, active: active) }
+}
+
+// MARK: - Field
+
+/// `.field`: a bordered input that rings in the brand colour while focused.
+struct PadField: View {
+    let placeholder: String
+    @Binding var text: String
+    var icon: String?
+    var onSubmit: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let icon {
+                Image(systemName: icon).font(Pad.font(13)).foregroundStyle(Pad.textFaint)
+            }
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(Pad.textFaint))
+                .textFieldStyle(.plain)
+                .font(Pad.sm)
+                .foregroundStyle(Pad.text)
+                .focused($focused)
+                .onSubmit(onSubmit)
+            if icon != nil && !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Pad.textFaint)
+                    .help("Clear")
+            }
+        }
+        .padding(.horizontal, icon == nil ? 12 : 11)
+        .frame(height: 38)
+        .background(Pad.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(focused ? Pad.brand500 : Pad.borderStrong, lineWidth: 1))
+        .background {
+            if focused {
+                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Pad.brand500.opacity(0.3)).padding(-3)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+    }
+}
+
+// MARK: - Segmented
+
+/// `.segmented`: buttons in a sunken track; the chosen one is raised on the surface.
+struct PadSegmented<Value: Hashable>: View {
+    struct Item { let value: Value; let label: String?; let icon: String?; let help: String }
+    @Binding var selection: Value
+    let items: [Item]
+    var iconOnly = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items.indices, id: \.self) { i in
+                let item = items[i]
+                let on = item.value == selection
+                Button { selection = item.value } label: {
+                    HStack(spacing: 5) {
+                        if let icon = item.icon { Image(systemName: icon).font(Pad.font(12, .medium)) }
+                        if let label = item.label { Text(label) }
+                    }
+                    .font(Pad.font(13, .medium))
+                    .foregroundStyle(on ? Pad.text : Pad.textMuted)
+                    .padding(.horizontal, iconOnly ? 8 : 10.5)
+                    .frame(height: 28)
+                    .background(on ? Pad.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .shadow(color: on ? Pad.shadowStrong : .clear, radius: 1, y: 1)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(item.help)
+            }
+        }
+        .padding(3)
+        .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+// MARK: - Bits
+
+/// A rounded count or code chip (`rounded-full bg-slate-100 px-2 text-xs`).
+struct PadChip: View {
+    let text: String
+    var capsule = true
+    var color: Color = Pad.slate500
+    var fill: Color = Pad.slate100
+    var body: some View {
+        Text(text)
+            .font(Pad.font(12, .medium).monospacedDigit())
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, capsule ? 8 : 6)
+            .padding(.vertical, 1)
+            .background(fill, in: RoundedRectangle(cornerRadius: capsule ? 99 : 6, style: .continuous))
+    }
+}
+
+/// The square tile an item's icon sits in (`h-11 w-11 rounded-xl bg-… text-xl`).
+struct PadIconTile: View {
+    let icon: String
+    var tint: Color = Pad.brand600
+    var fill: Color = Pad.brand50
+    var size: CGFloat = 44
+    var body: some View {
+        Image(systemName: icon)
+            .font(Pad.font(size * 0.42))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(fill, in: RoundedRectangle(cornerRadius: size >= 40 ? 12 : 8, style: .continuous))
+    }
+}
+
+/// The padSync mark: the ink squiggle on a brand square (Icons.tsx `Logo`).
+struct PadLogo: View {
+    var size: CGFloat = 32
+    var body: some View {
+        Canvas { ctx, sz in
+            let s = sz.width / 24
+            var p = Path()
+            p.move(to: CGPoint(x: 4 * s, y: 17 * s))
+            p.addCurve(to: CGPoint(x: 11 * s, y: 9 * s), control1: CGPoint(x: 6.5 * s, y: 14 * s), control2: CGPoint(x: 8.5 * s, y: 9 * s))
+            p.addCurve(to: CGPoint(x: 15 * s, y: 15 * s), control1: CGPoint(x: 13.5 * s, y: 9 * s), control2: CGPoint(x: 12.5 * s, y: 15 * s))
+            p.addCurve(to: CGPoint(x: 20 * s, y: 10 * s), control1: CGPoint(x: 18 * s, y: 15 * s), control2: CGPoint(x: 18 * s, y: 12 * s))
+            ctx.stroke(p, with: .color(.white), style: StrokeStyle(lineWidth: 2 * s, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size * 0.5625, height: size * 0.5625)
+        .frame(width: size, height: size)
+        .background(Pad.accent, in: RoundedRectangle(cornerRadius: size * 0.3125, style: .continuous))
+        .shadow(color: Pad.shadow, radius: 1, y: 1)
+    }
+}
+
+/// A modal in the window, as the web's `Dialog`: a dimmed backdrop and a card with a title.
+struct PadDialog<Content: View>: View {
+    let title: String
+    var width: CGFloat = 448
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack {
+            Pad.backdrop
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onClose)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .font(Pad.font(16, .semibold))
+                    .foregroundStyle(Pad.text)
+                content
+            }
+            .padding(20)
+            .frame(width: width, alignment: .leading)
+            .padCard()
+            .shadow(color: Pad.shadowStrong, radius: 12, y: 6)
+            .onExitCommand(perform: onClose)
+        }
+        .transition(.opacity.animation(.easeOut(duration: 0.12)))
+    }
+}
+
+/// `UndoToast` / status bars: a floating card at the foot of the window.
+struct PadToast<Trailing: View>: View {
+    let message: String
+    @ViewBuilder let trailing: Trailing
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(message)
+                .font(Pad.sm)
+                .foregroundStyle(Pad.textBody)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .padCard()
+        .shadow(color: Pad.shadowStrong, radius: 8, y: 4)
+    }
+}
+
+/// Lets the window be dragged (and zoomed with a double-click) from empty chrome, as a title bar
+/// would: the shell hides the title bar so its content reaches the top, as the web page does.
+struct WindowDragArea: NSViewRepresentable {
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                window?.performZoom(nil)
+            } else {
+                window?.performDrag(with: event)
+            }
+        }
+    }
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ nsView: DragView, context: Context) {}
+}

@@ -8,7 +8,7 @@ struct MacShellView: View {
     let onSwitchToWebMode: () -> Void
     let onSignIn: () -> Void
 
-    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+    @AppStorage("padsync.sidebar.visible") private var sidebarVisible = true
     /// Lazily mounted persistent detail screens so switching between Library, Notebook, Sources, and
     /// Settings never tears down AppKit representables (`NSScrollView`/`CATiledLayer`/`PDFView`) or
     /// re-initializes SwiftUI hierarchies (<10 ms warm route swaps).
@@ -18,12 +18,37 @@ struct MacShellView: View {
     @State private var activeNotebook: (id: String, sectionId: String?)?
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 205, ideal: 228, max: 280)
-        } detail: {
-            detailView
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(spacing: 0) {
+            if sidebarVisible {
+                MacSidebar(
+                    app: app,
+                    onSwitchToWebMode: onSwitchToWebMode,
+                    onSignIn: onSignIn,
+                    onNewCourse: { app.route = .library; app.libraryDialog = .newCourse(under: "") },
+                    onNewFolder: { app.route = .library; app.libraryDialog = .folderName(under: "", group: nil) }
+                )
+                .frame(width: 256)
+                .transition(.move(edge: .leading))
+            }
+            VStack(spacing: 0) {
+                if !isLibraryGroup {
+                    // The library reaches the top like the web page; other screens keep a strip to drag the window by.
+                    WindowDragArea().frame(height: 28).background(Pad.chrome)
+                }
+                detailView
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .overlay(alignment: .top) {
+                if isLibraryGroup { WindowDragArea().frame(height: 28) }
+            }
+        }
+        .background(Pad.chrome)
+        .ignoresSafeArea(.container, edges: .top)
+        .background {
+            // ⌃⌘S hides or shows the sidebar, as in other Mac apps.
+            Button("") { withAnimation(.easeOut(duration: 0.18)) { sidebarVisible.toggle() } }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .hidden()
         }
         .onAppear { trackMounted(app.route) }
         .onChange(of: app.route) { _, next in trackMounted(next) }
@@ -39,128 +64,11 @@ struct MacShellView: View {
         }
     }
 
-    private var sidebar: some View {
-        List {
-            Section("Study") {
-                sidebarRow("Library", icon: "books.vertical.fill", active: isLibrary) {
-                    app.currentFolderId = ""
-                    app.route = .library
-                }
-                sidebarRow("Books", icon: "book.closed", active: app.route == .books) {
-                    app.route = .books
-                }
-                sidebarRow("Cards", icon: "rectangle.stack", active: isCardsReview, badge: dueCardsCount) {
-                    app.cardsTab = .review
-                    app.route = .cards(.review)
-                }
-                sidebarRow("Approve", icon: "checkmark.seal", active: isCardsApprove, badge: app.store.pendingCardsCount, badgeTint: .orange) {
-                    app.cardsTab = .approve
-                    app.route = .cards(.approve)
-                }
-                if !app.library.snapshot.deleted.isEmpty {
-                    sidebarRow("Recently Deleted", icon: "trash", active: app.route == .deleted) {
-                        app.route = .deleted
-                    }
-                }
-            }
-
-            if !app.library.snapshot.courses.isEmpty {
-                Section("Courses") {
-                    ForEach(app.library.snapshot.courses) { course in
-                        HStack {
-                            Button {
-                                app.currentFolderId = course.id
-                                app.route = .library
-                            } label: {
-                                Label(course.courseCode ?? course.name, systemImage: "graduationcap")
-                                    .lineLimit(1)
-                            }
-                            .buttonStyle(.plain)
-                            Spacer()
-                            Button {
-                                app.openSources(courseId: course.id)
-                            } label: {
-                                Image(systemName: "sparkles")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Open Course Sources & Pipeline")
-                        }
-                    }
-                }
-            }
-
-            Section("Mac Hub") {
-                sidebarRow("Courses & Pipeline", icon: "cpu", active: isSources) {
-                    app.openSources()
-                }
-                sidebarRow("Settings", icon: "gearshape", active: app.route == .settings) {
-                    app.route = .settings
-                }
-                sidebarRow("Developer Guide", icon: "book", active: isWebPrefix("/doc")) {
-                    app.openWeb("/doc", title: "Developer Guide")
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                Divider()
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(syncColor)
-                        .frame(width: 7, height: 7)
-                    Text(syncLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        app.store.sync.requestSync(after: 0, reason: "manual")
-                    } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.caption)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Sync now")
-                }
-
-                HStack {
-                    if let login = MacAccount.shared.session?.login {
-                        Label(login, systemImage: "person.crop.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    } else {
-                        Button("Sign In…", action: onSignIn)
-                            .font(.caption)
-                            .controlSize(.small)
-                    }
-                    Spacer()
-                    Button("Web Mode", action: onSwitchToWebMode)
-                        .font(.caption2)
-                        .buttonStyle(.link)
-                        .help("Switch to full Web Mode (⌘⌥W)")
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-        }
-    }
-
     @ViewBuilder
     private var detailView: some View {
         ZStack {
             // Library / Books / Deleted (always fast, stays mounted)
-            MacLibraryView(
-                model: app.library,
-                mode: libraryMode,
-                currentFolderId: $app.currentFolderId,
-                onOpenNotebook: { app.openNotebook($0) },
-                onOpenNotebookWeb: { app.openWeb("/notebook?id=\($0)", title: "Web Editor") },
-                onOpenCourseSources: { app.openSources(courseId: $0) },
-                onExportNotebookPDF: { app.exportNotebookVectorPDF($0) }
-            )
+            MacLibraryView(app: app, mode: libraryMode)
             .opacity(isLibraryGroup ? 1 : 0)
             .allowsHitTesting(isLibraryGroup)
             .zIndex(isLibraryGroup ? 1 : 0)
@@ -252,29 +160,6 @@ struct MacShellView: View {
         return false
     }
 
-    private func sidebarRow(_ title: String, icon: String, active: Bool, badge: Int = 0, badgeTint: Color = .accentColor, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Label(title, systemImage: icon)
-                    .fontWeight(active ? .semibold : .regular)
-                Spacer()
-                if badge > 0 {
-                    Text("\(badge)")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(badgeTint, in: Capsule())
-                }
-            }
-            .padding(.vertical, 2)
-            .padding(.horizontal, 4)
-            .background(active ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
     private var isLibrary: Bool { app.route == .library }
     private var isCardsReview: Bool {
         if case .cards(let t) = app.route { return t == .review || t == .browse }
@@ -295,28 +180,5 @@ struct MacShellView: View {
 
     private var dueCardsCount: Int {
         app.cards.queueResult.queue.count
-    }
-
-    private var syncColor: Color {
-        if app.store.socketStatus == .live { return .green }
-        switch app.store.sync.status {
-        case .synced, .idle: return .green
-        case .syncing: return .blue
-        case .needsLogin, .offline, .localOnly: return .orange
-        case .error: return .red
-        }
-    }
-
-    private var syncLabel: String {
-        if app.store.socketStatus == .live { return "Live · Native SQLite" }
-        switch app.store.sync.status {
-        case .synced: return "Synced"
-        case .syncing: return "Syncing…"
-        case .offline: return "Offline"
-        case .needsLogin: return "Sign in to sync"
-        case .localOnly: return "Local only"
-        case .error: return "Sync error"
-        case .idle: return "Ready"
-        }
     }
 }

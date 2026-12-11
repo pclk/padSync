@@ -74,10 +74,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
                 onSignIn: { [weak self] in self?.onSignIn() }
             ))
             nativeHost = host
+            // Like the web page, the native shell reaches the top of the window: the title bar is
+            // transparent and untitled, its traffic lights over the sidebar.
+            window.styleMask.insert(.fullSizeContentView)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
             window.contentView = host
             window.title = "padSync"
         case .web:
             webController.web.removeFromSuperview()
+            window.styleMask.remove(.fullSizeContentView)
+            window.titlebarAppearsTransparent = false
+            window.titleVisibility = .visible
             window.contentView = webController.web
             window.title = webController.web.title?.isEmpty == false ? webController.web.title! : "padSync"
         }

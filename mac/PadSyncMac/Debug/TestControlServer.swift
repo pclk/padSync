@@ -9,7 +9,7 @@ import WebKit
 ///
 ///   GET  /health
 ///   GET  /state                  window, page, badge and the notifications asked for
-///   POST /action {type, …}       park, present, open {path}, eval {js}, focus {value}
+///   POST /action {type, …}       park, present, open {path}, eval {js}, focus {value}, snapshot {path}
 @MainActor
 final class TestControlServer {
     private static var shared: TestControlServer?
@@ -173,6 +173,38 @@ final class TestControlServer {
             let (status, raw) = await Bridge.status(location)
             guard let status else { return (200, ["ok": false, "title": "status", "detail": raw.output]) }
             return (200, ["ok": true, "health": "\(status.health)", "summary": status.summary, "authOk": status.auth?.ok ?? false])
+        case "library":
+            // Puts the native library in a state to check or screenshot: a folder, a view, a selection, a dialog.
+            guard let m = app.appModel else { return (503, ["error": "no native shell"]) }
+            if let route = body["route"] as? String {
+                m.route = route == "books" ? .books : route == "deleted" ? .deleted : .library
+            }
+            if let folder = body["folder"] as? String { m.currentFolderId = folder; m.route = .library }
+            if let view = body["view"] as? String { UserDefaults.standard.set(view, forKey: "padsync.library.view") }
+            if let ids = body["select"] as? [String] { m.librarySelection = Set(ids); m.librarySelectMode = !ids.isEmpty }
+            if let dialog = body["dialog"] as? String {
+                let ids = body["ids"] as? [String] ?? []
+                m.libraryDialog = switch dialog {
+                case "newNotebook": .newNotebook(under: m.currentFolderId)
+                case "newCourse": .newCourse(under: m.currentFolderId)
+                case "newFolder": .folderName(under: m.currentFolderId, group: nil)
+                case "move": .move(ids)
+                case "delete": .delete(ids)
+                case "rename": ids.first.map { .rename($0) }
+                default: nil
+                }
+            }
+            return (200, ["ok": true, "folder": m.currentFolderId, "selected": Array(m.librarySelection), "notebooks": m.library.snapshot.notebooks.count])
+        case "snapshot":
+            // The window drawn in-process to a PNG at {path}: screenshots without Screen Recording permission.
+            guard let path = body["path"] as? String, let content = app.window.window?.contentView else { return (400, ["error": "no path or window"]) }
+            let view = content.superview ?? content
+            view.layoutSubtreeIfNeeded()
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return (500, ["error": "no bitmap"]) }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            guard let png = rep.representation(using: .png, properties: [:]) else { return (500, ["error": "no png"]) }
+            do { try png.write(to: URL(fileURLWithPath: path)) } catch { return (500, ["error": error.localizedDescription]) }
+            return (200, ["ok": true, "width": rep.pixelsWide, "height": rep.pixelsHigh])
         case "eval":
             // The body of an async function in the page; its return value comes back as JSON.
             guard let js = body["js"] as? String else { return (400, ["error": "no js"]) }

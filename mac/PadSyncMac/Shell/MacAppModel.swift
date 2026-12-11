@@ -1,3 +1,4 @@
+import PDFKit
 import AppKit
 import Foundation
 import Observation
@@ -86,11 +87,18 @@ final class MacAppModel {
     let cards: MacCardsModel
     let settings: MacSettingsModel
     let sources: MacSourcesModel
+    let today: MacTodayModel
+    let thumbs: MacThumbnails
     let webController: WebController
 
     var route: MacRoute = .library
     var currentFolderId: String = ""
     var cardsTab: MacCardsView.Tab = .review
+    /// The library's open dialog; the sidebar opens New course and New folder here too.
+    var libraryDialog: LibraryDialog?
+    /// The library's selection, kept while you visit a notebook and come back.
+    var librarySelection: Set<String> = []
+    var librarySelectMode = false
 
     @ObservationIgnored private var notebookCache: [String: MacNotebookModel] = [:]
 
@@ -101,6 +109,11 @@ final class MacAppModel {
         self.cards = MacCardsModel(database: store.database, sync: store.sync)
         self.settings = MacSettingsModel(store: store)
         self.sources = MacSourcesModel(database: store.database)
+        self.today = MacTodayModel(database: store.database, sync: store.sync)
+        self.thumbs = MacThumbnails(store: store)
+
+        let cards = self.cards
+        today.newPerDay = { cards.newPerDay }
 
         store.onChatOrJobHint = { [weak self] msg in
             guard let self else { return }
@@ -129,6 +142,7 @@ final class MacAppModel {
     }
 
     func openNotebook(_ id: String, sectionId: String? = nil) {
+        library.markOpened(id)
         route = .notebook(id: id, sectionId: sectionId)
     }
 
@@ -145,6 +159,33 @@ final class MacAppModel {
         let created = MacNotebookModel(notebookId: id, store: store, artifactMaker: webController.artifacts)
         notebookCache[id] = created
         return created
+    }
+
+    /// Exports notebooks as one vector PDF, in the order given (the library's Export as PDF).
+    func exportNotebooksVectorPDF(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        if ids.count == 1 { return exportNotebookVectorPDF(ids[0]) }
+        Task {
+            let merged = PDFDocument()
+            for id in ids {
+                let model = notebookCache[id] ?? MacNotebookModel(notebookId: id, store: store, artifactMaker: webController.artifacts)
+                var attempts = 0
+                while !model.loaded && attempts < 40 {
+                    try? await Task.sleep(for: .milliseconds(25))
+                    attempts += 1
+                }
+                guard let data = await model.buildVectorPDFData(), let doc = PDFDocument(data: data) else { continue }
+                for i in 0..<doc.pageCount {
+                    if let page = doc.page(at: i) { merged.insert(page, at: merged.pageCount) }
+                }
+            }
+            guard merged.pageCount > 0, let data = merged.dataRepresentation() else { return }
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.pdf]
+            panel.nameFieldStringValue = "\(ids.count) notebooks.pdf"
+            guard panel.runModal() == .OK, let dest = panel.url else { return }
+            try? data.write(to: dest, options: .atomic)
+        }
     }
 
     func exportNotebookVectorPDF(_ id: String) {

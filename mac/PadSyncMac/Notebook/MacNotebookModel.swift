@@ -210,91 +210,96 @@ final class MacNotebookModel {
         bundles.reserveCapacity(rawSections.count)
 
         for (index, sec) in rawSections.enumerated() {
-            let d = sec.data
-            let title = d["title"]?.string ?? "Page \(index + 1)"
-            let template = d["template"]?.string ?? "dots"
-            var pdfRef: QuartzRenderer.PdfPageRef?
-            if let pdf = d["pdf"]?.object,
-               let docId = pdf["documentId"]?.string,
-               let page = pdf["page"]?.int {
-                let pdfW = pdf["width"]?.double ?? 1376
-                let pdfH = pdf["height"]?.double ?? 1948
-                pdfRef = QuartzRenderer.PdfPageRef(documentId: docId, page: Int(page), pdfWidth: pdfW, height: pdfH)
-            }
-
-            let secStrokes = strokesBySection[sec.id] ?? []
-            let strokes: [QuartzRenderer.StrokeSpec] = secStrokes.compactMap { s in
-                guard let ptsArr = s.data["pts"]?.array else { return nil }
-                let pts = ptsArr.compactMap(\.double)
-                guard pts.count >= 4 else { return nil }
-                let stride = pts.count % 6 == 0 ? 6 : 4
-                return QuartzRenderer.StrokeSpec(
-                    tool: s.data["tool"]?.string ?? "pen",
-                    color: s.data["color"]?.string ?? "#111827",
-                    size: s.data["size"]?.double ?? 3.2,
-                    opacity: 1.0,
-                    pts: pts,
-                    stride: stride
-                )
-            }
-            let compiledStrokes = strokes.compactMap(QuartzRenderer.compileStroke)
-
-            let secTexts = textsBySection[sec.id] ?? []
-            let texts: [QuartzRenderer.TextBoxSpec] = secTexts.compactMap { t in
-                guard let text = t.data["text"]?.string else { return nil }
-                return QuartzRenderer.TextBoxSpec(
-                    x: t.data["x"]?.double ?? 40,
-                    y: t.data["y"]?.double ?? 40,
-                    w: t.data["w"]?.double ?? 320,
-                    text: text,
-                    fontSize: t.data["fontSize"]?.double ?? 18,
-                    color: t.data["color"]?.string ?? "#111827"
-                )
-            }
-
-            let secImages = imagesBySection[sec.id] ?? []
-            let images: [QuartzRenderer.ImageSpec] = secImages.compactMap { im in
-                guard let src = im.data["src"]?.string else { return nil }
-                return QuartzRenderer.ImageSpec(
-                    x: im.data["x"]?.double ?? 40,
-                    y: im.data["y"]?.double ?? 40,
-                    w: im.data["w"]?.double ?? 200,
-                    h: im.data["h"]?.double ?? 200,
-                    src: src
-                )
-            }
-
-            let maxChildHLC = (secStrokes.map(\.hlc) + secTexts.map(\.hlc) + secImages.map(\.hlc)).max() ?? ""
-            let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(secTexts.count)|\(secImages.count)|\(maxChildHLC)"
-
-            let inkBottom = Self.maxStrokeY(strokes)
-            let textBottom = texts.map { $0.y + 80 }.max() ?? 0
-            let imageBottom = images.map { $0.y + $0.h }.max() ?? 0
-            let minH = d["minHeight"]?.double ?? 1100
-            let hasPrinted = LayoutRevision.hasPrintedContent(d)
-            let rev = hasPrinted ? LayoutRevision.revision(d, index: index) : nil
-            let cachedArtHeight = rev.flatMap { LayoutArtifacts.cached($0)?.geometry.snapshotHeight } ?? 0
-            let height = ceil(max(minH, pdfRef?.height ?? 0, cachedArtHeight, inkBottom + 48, textBottom + 48, imageBottom + 48))
-
-            bundles.append(SectionBundle(
-                id: sec.id,
-                index: index,
-                entity: sec,
-                title: title,
-                template: template,
-                width: 1376,
-                height: height,
-                pdfRef: pdfRef,
-                strokes: strokes,
-                compiledStrokes: compiledStrokes,
-                texts: texts,
-                images: images,
-                hasPrintedContent: hasPrinted,
-                layoutRevision: rev,
-                settledKey: settledKey
-            ))
+            bundles.append(makeBundle(sec, index: index, strokes: strokesBySection[sec.id] ?? [], texts: textsBySection[sec.id] ?? [], images: imagesBySection[sec.id] ?? []))
         }
         return (nbTitle, bundles)
+    }
+
+    /// One page's drawing data from its section row and its strokes, text boxes and images.
+    nonisolated static func makeBundle(_ sec: Entity, index: Int, strokes strokeRows: [Entity], texts textRows: [Entity], images imageRows: [Entity]) -> SectionBundle {
+        let d = sec.data
+        let title = d["title"]?.string ?? "Page \(index + 1)"
+        let template = d["template"]?.string ?? "dots"
+        var pdfRef: QuartzRenderer.PdfPageRef?
+        if let pdf = d["pdf"]?.object,
+           let docId = pdf["documentId"]?.string,
+           let page = pdf["page"]?.int {
+            let pdfW = pdf["width"]?.double ?? 1376
+            let pdfH = pdf["height"]?.double ?? 1948
+            pdfRef = QuartzRenderer.PdfPageRef(documentId: docId, page: Int(page), pdfWidth: pdfW, height: pdfH)
+        }
+
+        let secStrokes = strokeRows
+        let strokes: [QuartzRenderer.StrokeSpec] = secStrokes.compactMap { s in
+            guard let ptsArr = s.data["pts"]?.array else { return nil }
+            let pts = ptsArr.compactMap(\.double)
+            guard pts.count >= 4 else { return nil }
+            let stride = pts.count % 6 == 0 ? 6 : 4
+            return QuartzRenderer.StrokeSpec(
+                tool: s.data["tool"]?.string ?? "pen",
+                color: s.data["color"]?.string ?? "#111827",
+                size: s.data["size"]?.double ?? 3.2,
+                opacity: 1.0,
+                pts: pts,
+                stride: stride
+            )
+        }
+        let compiledStrokes = strokes.compactMap(QuartzRenderer.compileStroke)
+
+        let secTexts = textRows
+        let texts: [QuartzRenderer.TextBoxSpec] = secTexts.compactMap { t in
+            guard let text = t.data["text"]?.string else { return nil }
+            return QuartzRenderer.TextBoxSpec(
+                x: t.data["x"]?.double ?? 40,
+                y: t.data["y"]?.double ?? 40,
+                w: t.data["w"]?.double ?? 320,
+                text: text,
+                fontSize: t.data["fontSize"]?.double ?? 18,
+                color: t.data["color"]?.string ?? "#111827"
+            )
+        }
+
+        let secImages = imageRows
+        let images: [QuartzRenderer.ImageSpec] = secImages.compactMap { im in
+            guard let src = im.data["src"]?.string else { return nil }
+            return QuartzRenderer.ImageSpec(
+                x: im.data["x"]?.double ?? 40,
+                y: im.data["y"]?.double ?? 40,
+                w: im.data["w"]?.double ?? 200,
+                h: im.data["h"]?.double ?? 200,
+                src: src
+            )
+        }
+
+        let maxChildHLC = (secStrokes.map(\.hlc) + secTexts.map(\.hlc) + secImages.map(\.hlc)).max() ?? ""
+        let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(secTexts.count)|\(secImages.count)|\(maxChildHLC)"
+
+        let inkBottom = Self.maxStrokeY(strokes)
+        let textBottom = texts.map { $0.y + 80 }.max() ?? 0
+        let imageBottom = images.map { $0.y + $0.h }.max() ?? 0
+        let minH = d["minHeight"]?.double ?? 1100
+        let hasPrinted = LayoutRevision.hasPrintedContent(d)
+        let rev = hasPrinted ? LayoutRevision.revision(d, index: index) : nil
+        let cachedArtHeight = rev.flatMap { LayoutArtifacts.cached($0)?.geometry.snapshotHeight } ?? 0
+        let height = ceil(max(minH, pdfRef?.height ?? 0, cachedArtHeight, inkBottom + 48, textBottom + 48, imageBottom + 48))
+
+        return SectionBundle(
+            id: sec.id,
+            index: index,
+            entity: sec,
+            title: title,
+            template: template,
+            width: 1376,
+            height: height,
+            pdfRef: pdfRef,
+            strokes: strokes,
+            compiledStrokes: compiledStrokes,
+            texts: texts,
+            images: images,
+            hasPrintedContent: hasPrinted,
+            layoutRevision: rev,
+            settledKey: settledKey
+        )
     }
 
     nonisolated static func maxStrokeY(_ strokes: [QuartzRenderer.StrokeSpec]) -> Double {

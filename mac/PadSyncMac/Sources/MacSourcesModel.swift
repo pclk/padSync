@@ -52,6 +52,19 @@ final class MacSourcesModel {
         var progressDone: Int?
         var progressTotal: Int?
         var progressStage: String?
+        var courseId: String = ""
+
+        var running: Bool { !["done", "error", "cancelled"].contains(status) }
+        /// "Updating sources", "Processing sources"… (course-jobs.ts `LABELS`).
+        var runningLabel: String {
+            switch kind {
+            case "scan": "Updating sources"
+            case "concepts": "Proposing concepts"
+            case "process": "Processing sources"
+            case "pages": "Rendering pages"
+            default: "Working"
+            }
+        }
     }
 
     private(set) var courses: [LibraryFolder] = []
@@ -148,6 +161,12 @@ final class MacSourcesModel {
         return (courses, grouped)
     }
 
+    /// The running job on a course, for its card, sidebar row and banner.
+    func runningJob(courseId: String) -> ActiveJob? {
+        guard let job = activeJob, job.running, job.courseId == courseId else { return nil }
+        return job
+    }
+
     var selectedCourse: LibraryFolder? {
         courses.first { $0.id == selectedCourseId }
     }
@@ -222,7 +241,7 @@ final class MacSourcesModel {
                 statusError = "Server did not return a job id."
                 return
             }
-            activeJob = ActiveJob(id: id, kind: kind, status: job["status"]?.string ?? "queued", output: "")
+            activeJob = ActiveJob(id: id, kind: kind, status: job["status"]?.string ?? "queued", output: "", courseId: course.id)
             startJobPolling(jobId: id)
         } catch {
             statusError = error.localizedDescription
@@ -269,7 +288,8 @@ final class MacSourcesModel {
             error: err,
             progressDone: prog?.done,
             progressTotal: prog?.total,
-            progressStage: prog?.stage
+            progressStage: prog?.stage,
+            courseId: activeJob?.courseId ?? (job["courseId"]?.string ?? "")
         )
     }
 

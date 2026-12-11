@@ -100,55 +100,10 @@ enum QuartzRenderer {
 
     // MARK: - Paper templates
 
-    /// Draws paper background + template grid/dots/rules in top-down CSS-pixel coordinates.
-    static func drawPaper(in ctx: CGContext, width: CGFloat, height: CGFloat, template: String) {
-        ctx.saveGState()
-        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-
-        let step: CGFloat = 32
-        switch template {
-        case "ruled":
-            ctx.setStrokeColor(CGColor(red: 0.886, green: 0.910, blue: 0.941, alpha: 1))
-            ctx.setLineWidth(1)
-            var y = step
-            while y < height {
-                ctx.move(to: CGPoint(x: 0, y: y))
-                ctx.addLine(to: CGPoint(x: width, y: y))
-                y += step
-            }
-            ctx.strokePath()
-        case "grid":
-            ctx.setStrokeColor(CGColor(red: 0.886, green: 0.910, blue: 0.941, alpha: 1))
-            ctx.setLineWidth(1)
-            var x = step
-            while x < width {
-                ctx.move(to: CGPoint(x: x, y: 0))
-                ctx.addLine(to: CGPoint(x: x, y: height))
-                x += step
-            }
-            var y = step
-            while y < height {
-                ctx.move(to: CGPoint(x: 0, y: y))
-                ctx.addLine(to: CGPoint(x: width, y: y))
-                y += step
-            }
-            ctx.strokePath()
-        case "dots":
-            ctx.setFillColor(CGColor(red: 0.796, green: 0.835, blue: 0.882, alpha: 1))
-            var y = step
-            while y < height {
-                var x = step
-                while x < width {
-                    ctx.fillEllipse(in: CGRect(x: x - 1.1, y: y - 1.1, width: 2.2, height: 2.2))
-                    x += step
-                }
-                y += step
-            }
-        default:
-            break
-        }
-        ctx.restoreGState()
+    /// Draws paper background + template pattern in top-down CSS-pixel coordinates (MacPaper: every
+    /// pattern, colour and line weight of src/lib/paper.ts).
+    static func drawPaper(in ctx: CGContext, width: CGFloat, height: CGFloat, template: String, color: String? = nil, weight: String? = nil) {
+        MacPaper.draw(in: ctx, width: width, height: height, template: template, color: color, weight: weight)
     }
 
     // MARK: - PDF page drawing

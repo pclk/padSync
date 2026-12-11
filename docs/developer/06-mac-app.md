@@ -64,7 +64,10 @@ The app fixes that, and adds what a tab can't do:
 | `PadSyncMac/App/` | `AppDelegate` (start-up, links, Handoff, menu actions), `MainMenu`, `Server`, `Links`, `Notifier`. |
 | `PadSyncMac/Data/` | `MacAccount` (Keychain PKCE `Session-Token` + WebKit cookie fallback), `MacStore` (GRDB `AppDatabase`, `SyncEngine`, `SyncSocket`, live `ink`/`view` frames, native pending-card badge). |
 | `PadSyncMac/Shell/` | `MacAppModel` (hybrid router) and `MacShellView` (`NavigationSplitView`). |
-| `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import). |
+| `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import), drawn to match `src/components/Library.tsx` and `Bookshelf.tsx`: page previews (`MacThumbnails`, Quartz, cached per edit in `~/Library/Caches/padSync/thumbs`), Courses/Folders/Notebooks groups, selection with its action bar, Move/Cut/Paste/Group, drag onto folders, delete with Undo (`MacLibraryActions`), and the dialogs in `LibraryDialogs`. |
+| `PadSyncMac/Design/` | `PadTheme`: the web's palette (`src/globals.css`, light and dark) and its cards, buttons, fields, segmented controls and dialogs in SwiftUI. Native screens use these, not system defaults, so they look like their web pages. |
+| `PadSyncMac/Render/MacPaper.swift` | Every paper pattern, colour, line weight and size of `src/lib/paper.ts` (as `ios/PadSync/Notebook/Paper.swift`), for the New notebook dialog, previews and `QuartzRenderer.drawPaper`. |
+| `PadSyncMac/Today/` | `MacTodayModel`: Today's study session and the "Continue where you were" banner, planned with PadModel `Today` as the iPad does. |
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
 | `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
 | `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (`AVAudioEngine` VAD + `AVSpeechSynthesizer` streaming TTS). |
@@ -210,7 +213,8 @@ app to Applications. Without a team it's signed to run on this Mac only, and doe
 
 - **Unit tests** (`PadSyncMacTests/`): links and Handoff, bridge status, page notices, download
   names, `NativeBridgeTests` (PDFKit extraction, Quartz vector PDF export, PNG render) and
-  `HybridShellTests` (routing, GRDB Library/Cards/Notebook models, live iPad frames).
+  `HybridShellTests` (routing, GRDB Library/Cards/Notebook models, live iPad frames), and
+  `LibraryParityTests` (moves, groups, delete and Undo, courses, papers, previews).
 - **The web side** (`tests/mac-app.test.ts`, `tests/mac-native-bridge.test.ts`): telling the apps
   apart, `pageAwake`, notifications, desktop PDF options, and `padsyncMacNative` fallbacks.
 - **End to end**: `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) and
