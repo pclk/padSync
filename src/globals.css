@@ -759,6 +759,12 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 }
 .chat-dots i:nth-child(2) { animation-delay: 0.15s; }
 .chat-dots i:nth-child(3) { animation-delay: 0.3s; }
+/* ProgressBar's stripe while the total isn't known (src/components/ProgressBar.tsx). */
+@keyframes progress-slide {
+  0% { left: -33%; }
+  100% { left: 100%; }
+}
+
 @keyframes chat-dot {
   0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
   40% { opacity: 1; transform: scale(1); }

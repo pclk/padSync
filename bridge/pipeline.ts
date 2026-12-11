@@ -1444,8 +1444,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const nowMs = deps.now ?? Date.now;
   const writeStart = nowMs();
   let written = 0;
-  for (const week of urgencyOrder([...weeksTouched], req.urgency)) {
+  const weekOrder = urgencyOrder([...weeksTouched], req.urgency);
+  for (const [k, week] of weekOrder.entries()) {
     aborted();
+    // "(k/n)" lets devices show how far the run is, with a time left (src/lib/course-jobs.ts runFraction).
+    deps.progress(`(${k + 1}/${weekOrder.length}) Week ${week}`);
     const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week && primary(c.id).length));
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.

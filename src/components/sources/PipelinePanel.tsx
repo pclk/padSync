@@ -10,7 +10,8 @@ import {
   type PipelineResult,
   type PipelineStep,
 } from "@/lib/pipeline";
-import { cancelCourseJob, courseKeys, startPipeline, useCourseJobs, useCourseValue, type RunRecord } from "@/lib/course-jobs";
+import { cancelCourseJob, courseKeys, etaMs, startPipeline, useCourseJobs, useCourseValue, type RunFraction, type RunRecord } from "@/lib/course-jobs";
+import { ProgressBar, timeLeft } from "../ProgressBar";
 import { PipelineRun } from "./PipelineRun";
 import { courseStruggles, exportSignal, noteFor, setWritingNote, struggleLine, type Struggle } from "@/lib/struggle";
 import { db } from "@/lib/db";
@@ -133,6 +134,11 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
               Cancel
             </button>
           </div>
+          {job.status === "running" && job.fraction && (
+            <div className="mt-2">
+              <RunProgress f={job.fraction} chain={job.chain} />
+            </div>
+          )}
           <p className="mt-1 text-xs text-slate-500">You can leave this page or start another course&apos;s job: padSync applies the result when it&apos;s ready.</p>
           {job.status === "running" && (
             <div className="mt-3">
@@ -426,4 +432,16 @@ function Proposal({ course, proposal, onDone, onAgain, busy }: { course: FolderE
       </div>
     </div>
   );
+}
+
+/** How far the run's current stage is, with the time left at its pace so far (performance plan 2.2). */
+function RunProgress({ f, chain }: { f: RunFraction; chain?: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  const what = f.stage === "weeks" ? `Week ${Math.min(f.total, f.done + 1)} of ${f.total}` : `Source ${Math.min(f.total, f.done + 1)} of ${f.total}`;
+  const left = timeLeft(etaMs(f, now));
+  return <ProgressBar value={f.done / f.total} label="Course run progress" detail={[what, chain ? `follow-up ${chain}` : "", left].filter(Boolean).join(" · ")} />;
 }

@@ -358,7 +358,17 @@ a run (`Week 5: write C5.1, C5.2`, `Read the maths again, to compare: L09.pdf, p
 step's sub-agents get the step's id as a prefix (`a12t1`), so many steps' sub-agents never share an
 id. Cards are stored beside chat sub-agent cards in `job_subtasks` (`POST
 /api/bridge/jobs/:id/steps`); the page reads only what changed since its last look (`GET
-/api/jobs/:id/steps?since=`), every second while the run is open. A finished run keeps its steps
+/api/jobs/:id/steps?since=`) when the room says the run changed: every step update, claim, progress
+line or cancel of a job outside a chat sends devices `{t: "job", jobId}` over the sync socket
+(`jobHint`, `worker/src/api/jobs.ts`), the way a chat turn sends `{t: "chat"}`. Hints that come
+together make one look; polling stays as a backstop (every 8 s with the socket open, every second
+without). The course-job loop (`src/lib/course-jobs.ts`) wakes on the same hint, so a run's finish
+is applied at once.
+
+Above the steps, a bar shows how far the run's current stage is (*Source 3 of 7*, *Week 2 of 5*)
+with the time left at its pace so far, and the Library's course card shows the count. Both come from
+the progress lines: the pipeline writes `(i/n) …` as it starts each source and each week
+(`runFraction` reads the last one). A finished run keeps its steps
 for 30 days. A bridge talking to an older Worker turns steps off for that run and sends progress
 lines only; the progress lines are still there, folded under the steps.
 

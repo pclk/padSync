@@ -245,6 +245,16 @@ export const chatHint = (room: RoomContext, threadId: string | null, delta?: Tur
   room.sendDevices({ t: "chat", threadId, at: room.now(), ...(small ? { delta } : {}) });
 };
 
+/**
+ * A job outside any chat (a course run, Update sources, marking) changed: devices watching it fetch
+ * its steps or status at once instead of waiting for their next poll (performance plan 2.2,
+ * src/components/sources/PipelineRun.tsx useRunSteps). A chat turn gets the chat hint instead.
+ */
+export const jobHint = (room: RoomContext, r: { id: string; thread_id: string | null }) => {
+  if (r.thread_id) chatHint(room, r.thread_id);
+  else room.sendDevices({ t: "job", jobId: r.id, at: room.now() });
+};
+
 /** When any active device token was last used: the bridge counts as online if this is recent. */
 export const bridgeSeenAt = (room: RoomContext) =>
   iso(room.sql.exec<{ at: number | null }>("select max(last_used_at) as at from device_tokens where revoked_at is null").toArray()[0]?.at ?? null);
@@ -338,7 +348,7 @@ export function cancelJob(room: RoomContext, id: string): Job | null {
     room.sql.exec("delete from job_inputs where job_id = ?", id);
     dropSupersededReplay(room, r);
   });
-  chatHint(room, r.thread_id);
+  jobHint(room, r);
   wakeIfThreadWaiting(room, r.thread_id);
   return toJob(one(room, id));
 }
@@ -488,7 +498,7 @@ export const jobs: Area = {
         // Devices fetch turns changed since their last look, so a finished turn's cards still reach them.
         if (a.subtasks.length) room.sql.exec("update jobs set updated_at = max(updated_at + 1, ?) where id = ?", now, a.id);
       });
-      if (a.subtasks.length) chatHint(room, r.thread_id);
+      if (a.subtasks.length) jobHint(room, { id: a.id, thread_id: r.thread_id });
       const cancel = room.sql.exec<{ id: string; data: string }>("select id, data from job_subtasks where job_id = ? and cancel = 1", a.id).toArray()
         .filter((x) => ["queued", "running"].includes(parse<Subtask>(x.data, { status: "done" } as Subtask).status))
         .map((x) => x.id);
@@ -557,7 +567,7 @@ export const jobs: Area = {
         a.deviceId, now, claimId, now, pick.status === "running" ? 1 : 0, pick.status === "running" ? 1 : 0, JSON.stringify(trace), pick.id,
       );
       const r = one(room, pick.id);
-      chatHint(room, r.thread_id);
+      jobHint(room, r);
       // A chat turn's files live once, in chat_files (worker/src/api/chat.ts createTurn).
       const job: ClaimedJob = { ...toJob(r), claimId, context: r.context ?? "", image: r.image ?? null, files: parse(r.files ?? (r.kind === "chat" ? r.chat_files : null), []) };
       // A course pipeline step may lead sub-agents too (bridge/pipeline.ts recipes).
@@ -644,6 +654,7 @@ export const jobs: Area = {
           const offset = replaced ? 0 : cpLength(prev);
           return { offset, text: offset ? cpSlice(next, offset) : next };
         };
+        if (!r.thread_id) jobHint(room, r);
         const after = room.sql.exec<{ rev: number; output_rev: number; thinking_rev: number }>("select rev, output_rev, thinking_rev from jobs where id = ?", r.id).toArray()[0];
         chatHint(room, r.thread_id, streaming ? {
           jobId: r.id, turn: r.turn!, status, updatedAt: iso(now)!, rev: after.rev, outputRev: after.output_rev, thinkingRev: after.thinking_rev,

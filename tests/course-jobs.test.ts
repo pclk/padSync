@@ -211,3 +211,15 @@ describe("course jobs", () => {
   });
 });
 
+
+describe("a run's place from its progress lines (performance plan 2.2)", () => {
+  it("reads the last (i/n) line: i - 1 done, and whether it counts weeks or sources", async () => {
+    const { runFraction, etaMs } = await import("@/lib/course-jobs");
+    expect(runFraction("Reading 3 slide decks\n(1/3) a.pdf\n(2/3) b.pdf: pictures")).toEqual({ done: 1, total: 3, stage: "sources" });
+    expect(runFraction("(3/3) c.pdf\nDrafting\n(2/5) Week 4\nWeek 4: pages")).toEqual({ done: 1, total: 5, stage: "weeks" });
+    expect(runFraction("The Mac is working")).toBeNull();
+    // Two of five weeks took 4 minutes: three more take about 6.
+    expect(etaMs({ done: 2, total: 5, stage: "weeks", since: 0 }, 240_000)).toBe(360_000);
+    expect(etaMs({ done: 0, total: 5, stage: "weeks", since: 0 }, 240_000)).toBeNull();
+  });
+});

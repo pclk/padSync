@@ -760,6 +760,7 @@ export default function Library() {
       <span className="flex min-w-0 items-center gap-1 text-brand-700" title={working.map((j) => JOB_LABELS[j.kind].running).join(", ")}>
         <Icon name="refresh" className="shrink-0 animate-spin motion-reduce:animate-none" />
         <span className="truncate">{JOB_LABELS[working[0].kind].running}{working.length > 1 ? ` +${working.length - 1}` : ""}…</span>
+        {working[0].fraction && <span className="shrink-0 tabular-nums text-brand-600" data-run-fraction>{working[0].fraction.done}/{working[0].fraction.total}{working[0].fraction.stage === "weeks" ? " weeks" : ""}</span>}
       </span>
     );
     if (view === "list") return (

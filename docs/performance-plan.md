@@ -150,7 +150,21 @@ render changes), verified and committed as they are.
   was added. Test: `tests/chat-ui-render.test.ts` ("a question on its way"). `node .claude/skills/verify/scripts/verify.mjs
   --run --keep-going --base HEAD`: typecheck, lint, unit, build, dev:subagents ✓. Pending: how the first second feels
   on the iPad with the real Mac bridge (owner).
-- [ ] 2.2 Course pipeline: WebSocket step push, determinate progress + ETA, "Week N ready" chips.
+- [x] 2.2 Course pipeline: WebSocket step push, determinate progress + ETA, "Week N ready" chips. The Worker sends
+  `{t: "job", jobId}` over the sync socket whenever a job outside a chat is claimed, updated, given steps or cancelled
+  (`jobHint`, `worker/src/api/jobs.ts`); `useRunSteps` (`PipelineRun.tsx`) and the course-job loop
+  (`src/lib/course-jobs.ts`) fetch within 120–150 ms of a hint (hints that come together make one look), and poll only as
+  a backstop (8 s / 10 s with the socket open; 1 s / 2 s without, as before). The pipeline writes `(k/n) Week N` as it
+  starts each week (`bridge/pipeline.ts`), beside the existing `(i/n)` source lines; `runFraction` and `etaMs` turn the
+  last one into a determinate `ProgressBar` (new shared `src/components/ProgressBar.tsx`) under the run, *Week 2 of 5 ·
+  follow-up 1 · about 6 min left*, and a `2/5 weeks` count on the Library's course card. Changed from the plan:
+  "Week N ready" already exists per chained run (each run's completion notice links to the pages it applied); a chip
+  per week *within* one run needs the bridge to upload partial results mid-run, a protocol change left out here.
+  Docs: `docs/developer/10-courses-and-pipeline.md` (*Watching a run*). Tests: `tests/worker-run-steps.test.ts`
+  (hints), `tests/course-jobs.test.ts` (fraction, ETA). `verify.mjs --run --keep-going --base HEAD`: typecheck, lint,
+  unit, build, dev:check, dev:course-offline, dev:study-questions ✓; dev:subagents failed once and passed twice on
+  `--only` (it fails intermittently on HEAD too). Pending: a real course run on the Mac bridge, watched from the iPad
+  (owner).
 - [ ] 2.3 Imports: shared determinate progress bar, PDF worker, first-page preview.
 - [ ] 2.4 PDF exports: per-page progress + Cancel, yield between pages.
 - [ ] 2.5 Course offline download: per-file byte progress.
