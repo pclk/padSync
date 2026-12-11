@@ -17,6 +17,9 @@ change that works only in the app needs a fallback in the tab, or a stated reaso
   (`docs/developer/00-philosophy.md`, "The role of each device").
 - Physical devices, their names and connection: `node .claude/skills/ship/scripts/install.mjs --list`
   — don't ask the owner for them.
+- Always build and install the target app after making changes: the owner tests changes directly in
+  the built application (e.g., `node .claude/skills/ship/scripts/ship.mjs --targets mac --config Release`
+  for `mac/` changes, and `ipad`/`iphone` via `ship.mjs` for `ios/` changes).
 
 ## Agent skills
 

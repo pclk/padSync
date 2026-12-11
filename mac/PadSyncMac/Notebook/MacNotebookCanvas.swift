@@ -3,19 +3,28 @@ import CoreGraphics
 import QuartzCore
 import SwiftUI
 
-/// Native AppKit `NSScrollView` notebook canvas with:
-/// - Viewport page windowing (mounts `CATiledLayer` + ink views only for pages near the visible rect)
-/// - `CATiledLayer` vector rendering for PDFKit pages & canonical artifacts off the main thread
-/// - Split settled-ink vs. live-ink overlays so 60 Hz iPad strokes invalidate ONLY the single active
-///   section's live overlay without touching settled strokes, decoded images, or other pages.
+/// Native AppKit `NSScrollView` notebook canvas engineered for 120 Hz scrolling on image-heavy PDFs:
+/// - **Serialized two-tier `MacPDFPageCache`**: Fast 0.5x previews + quantized Retina bitmaps cached
+///   in RAM across view recycling, with strict per-`CGPDFDocument` locking (no `CATiledLayer` races,
+///   no checkerboard pop-in, no garbled/inverted image tiles).
+/// - **Deep-zoom viewport-clipped upgrade on settle**: Smooth GPU texture scaling while zooming or
+///   scrolling; after zoom settles above full-page pixel budget, renders a crisp visible-rect overlay.
+/// - **O(log N) binary-search viewport windowing + view reuse pool + directional prefetch**.
+/// - **Off-main-thread settled-ink caching + split live-ink overlay** so pages with thousands of
+///   strokes or pasted PNGs never stall scroll frames, and 60 Hz iPad ink touches only the active page.
+/// - **Non-fighting magnification & debounced section reporting** so pinch-zoom and fast scrolling
+///   never trigger SwiftUI layout feedback loops or scroll-position snap-back.
 struct MacNotebookCanvas: NSViewRepresentable {
     let sections: [MacNotebookModel.SectionBundle]
+    var sectionsRevision: Int = 0
     let pdfDocuments: [String: CGPDFDocument]
     let artifactDocuments: [String: CGPDFDocument]
+    var documentsRevision: Int = 0
     let liveStrokesBySection: [String: [QuartzRenderer.StrokeSpec]]
     let zoom: CGFloat
     let scrollTarget: ScrollTarget?
     let onVisibleSectionChanged: (String) -> Void
+    var onZoomChanged: (CGFloat) -> Void = { _ in }
 
     struct ScrollTarget: Equatable {
         let sectionId: String
@@ -24,7 +33,11 @@ struct MacNotebookCanvas: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onVisibleSectionChanged: onVisibleSectionChanged)
+        Coordinator(
+            initialZoom: zoom,
+            onVisibleSectionChanged: onVisibleSectionChanged,
+            onZoomChanged: onZoomChanged
+        )
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -36,6 +49,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         scroll.maxMagnification = 4.0
         scroll.drawsBackground = true
         scroll.backgroundColor = NSColor.windowBackgroundColor
+        scroll.wantsLayer = true
 
         let document = NotebookColumnView(frame: NSRect(x: 0, y: 0, width: 1440, height: 1200))
         scroll.documentView = document
@@ -48,41 +62,99 @@ struct MacNotebookCanvas: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let column = scroll.documentView as? NotebookColumnView else { return }
-        column.update(
-            sections: sections,
-            pdfDocuments: pdfDocuments,
-            artifactDocuments: artifactDocuments,
-            liveStrokesBySection: liveStrokesBySection,
-            visibleRect: scroll.documentVisibleRect
-        )
-        if abs(scroll.magnification - zoom) > 0.01 {
-            scroll.magnification = zoom
+        context.coordinator.onVisibleSectionChanged = onVisibleSectionChanged
+        context.coordinator.onZoomChanged = onZoomChanged
+
+        let backingScale = scroll.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        let usesRevisions = (sectionsRevision != 0 || documentsRevision != 0)
+        let structureChanged: Bool
+        if usesRevisions {
+            structureChanged = context.coordinator.lastSectionsRevision != sectionsRevision
+                || context.coordinator.lastDocumentsRevision != documentsRevision
+        } else {
+            structureChanged = column.needsFullUpdate(
+                sections: sections,
+                pdfDocCount: pdfDocuments.count,
+                artifactDocCount: artifactDocuments.count
+            )
         }
+
+        if structureChanged || !context.coordinator.hasInitializedColumn {
+            context.coordinator.hasInitializedColumn = true
+            context.coordinator.lastSectionsRevision = sectionsRevision
+            context.coordinator.lastDocumentsRevision = documentsRevision
+            column.update(
+                sections: sections,
+                pdfDocuments: pdfDocuments,
+                artifactDocuments: artifactDocuments,
+                liveStrokesBySection: liveStrokesBySection,
+                visibleRect: scroll.documentVisibleRect,
+                magnification: scroll.magnification,
+                backingScale: backingScale
+            )
+        } else {
+            column.updateLiveStrokes(liveStrokesBySection)
+        }
+
+        // Only push external zoom changes (toolbar +/- buttons) into NSScrollView; never overwrite
+        // active trackpad pinch magnification or snap zoom back mid-scroll.
+        if abs(zoom - context.coordinator.lastExternalZoom) > 0.005 {
+            context.coordinator.lastExternalZoom = zoom
+            if !context.coordinator.isLiveMagnifying, abs(scroll.magnification - zoom) > 0.005 {
+                scroll.magnification = zoom
+                context.coordinator.scheduleSettleRefresh(for: scroll)
+            }
+        }
+
         if let target = scrollTarget, context.coordinator.lastScrollToken != target.token {
             context.coordinator.lastScrollToken = target.token
             if let y = column.yOffset(for: target.sectionId, innerOffsetY: CGFloat(target.offsetY)) {
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, y - 24)))
                 scroll.reflectScrolledClipView(scroll.contentView)
-                column.updateVisibleWindow(scroll.documentVisibleRect)
+                column.handleViewportChange(
+                    visibleRect: scroll.documentVisibleRect,
+                    magnification: scroll.magnification,
+                    backingScale: backingScale,
+                    isLiveScrolling: false,
+                    isLiveMagnifying: false
+                )
+                context.coordinator.scheduleSettleRefresh(for: scroll)
             }
         }
     }
 
     @MainActor
     final class Coordinator: NSObject {
-        private let onVisibleSectionChanged: (String) -> Void
-        nonisolated(unsafe) private var observer: NSObjectProtocol?
+        var onVisibleSectionChanged: (String) -> Void
+        var onZoomChanged: (CGFloat) -> Void
+        nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         weak var column: NotebookColumnView?
         var lastScrollToken: Int = -1
+        var lastSectionsRevision: Int = -1
+        var lastDocumentsRevision: Int = -1
+        var hasInitializedColumn: Bool = false
+        var lastExternalZoom: CGFloat
+        var isLiveScrolling: Bool = false
+        var isLiveMagnifying: Bool = false
         private var lastReportedSection: String?
+        private var sectionReportTask: Task<Void, Never>?
+        private var settleTask: Task<Void, Never>?
 
-        init(onVisibleSectionChanged: @escaping (String) -> Void) {
+        init(
+            initialZoom: CGFloat,
+            onVisibleSectionChanged: @escaping (String) -> Void,
+            onZoomChanged: @escaping (CGFloat) -> Void
+        ) {
+            self.lastExternalZoom = initialZoom
             self.onVisibleSectionChanged = onVisibleSectionChanged
+            self.onZoomChanged = onZoomChanged
         }
 
         func observe(scrollView: NSScrollView, column: NotebookColumnView) {
             self.column = column
-            observer = NotificationCenter.default.addObserver(
+            let nc = NotificationCenter.default
+
+            observers.append(nc.addObserver(
                 forName: NSView.boundsDidChangeNotification,
                 object: scrollView.contentView,
                 queue: .main
@@ -90,22 +162,125 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, let scrollView, let column = self.column else { return }
                     let visible = scrollView.documentVisibleRect
-                    column.updateVisibleWindow(visible)
-                    if let secId = column.sectionId(at: visible.midY), secId != self.lastReportedSection {
-                        self.lastReportedSection = secId
-                        self.onVisibleSectionChanged(secId)
+                    let backingScale = scrollView.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+                    column.handleViewportChange(
+                        visibleRect: visible,
+                        magnification: scrollView.magnification,
+                        backingScale: backingScale,
+                        isLiveScrolling: self.isLiveScrolling,
+                        isLiveMagnifying: self.isLiveMagnifying
+                    )
+                    self.scheduleSectionReport(for: scrollView)
+                    if !self.isLiveScrolling && !self.isLiveMagnifying {
+                        self.scheduleSettleRefresh(for: scrollView)
                     }
                 }
+            })
+
+            observers.append(nc.addObserver(
+                forName: NSScrollView.willStartLiveScrollNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isLiveScrolling = true
+                    self?.settleTask?.cancel()
+                }
+            })
+
+            observers.append(nc.addObserver(
+                forName: NSScrollView.didEndLiveScrollNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self, weak scrollView] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let scrollView else { return }
+                    self.isLiveScrolling = false
+                    self.flushSectionReport(for: scrollView)
+                    self.runSettleRefresh(for: scrollView)
+                }
+            })
+
+            observers.append(nc.addObserver(
+                forName: NSScrollView.willStartLiveMagnifyNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isLiveMagnifying = true
+                    self?.settleTask?.cancel()
+                }
+            })
+
+            observers.append(nc.addObserver(
+                forName: NSScrollView.didEndLiveMagnifyNotification,
+                object: scrollView,
+                queue: .main
+            ) { [weak self, weak scrollView] _ in
+                MainActor.assumeIsolated {
+                    guard let self, let scrollView else { return }
+                    self.isLiveMagnifying = false
+                    let mag = max(scrollView.minMagnification, min(scrollView.maxMagnification, scrollView.magnification))
+                    self.lastExternalZoom = mag
+                    self.onZoomChanged(mag)
+                    self.runSettleRefresh(for: scrollView)
+                }
+            })
+        }
+
+        private func scheduleSectionReport(for scrollView: NSScrollView) {
+            sectionReportTask?.cancel()
+            sectionReportTask = Task { [weak self, weak scrollView] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled, let self, let scrollView else { return }
+                self.flushSectionReport(for: scrollView)
             }
         }
 
+        private func flushSectionReport(for scrollView: NSScrollView) {
+            sectionReportTask?.cancel()
+            sectionReportTask = nil
+            guard let column else { return }
+            let visible = scrollView.documentVisibleRect
+            if let secId = column.sectionId(at: visible.midY), secId != lastReportedSection {
+                lastReportedSection = secId
+                onVisibleSectionChanged(secId)
+            }
+        }
+
+        func scheduleSettleRefresh(for scrollView: NSScrollView) {
+            settleTask?.cancel()
+            settleTask = Task { [weak self, weak scrollView] in
+                try? await Task.sleep(for: .milliseconds(110))
+                guard !Task.isCancelled, let self, let scrollView else { return }
+                self.runSettleRefresh(for: scrollView)
+            }
+        }
+
+        private func runSettleRefresh(for scrollView: NSScrollView) {
+            settleTask?.cancel()
+            settleTask = nil
+            guard let column else { return }
+            let backingScale = scrollView.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+            column.settleVisiblePages(
+                visibleRect: scrollView.documentVisibleRect,
+                magnification: scrollView.magnification,
+                backingScale: backingScale
+            )
+        }
+
         deinit {
-            if let observer { NotificationCenter.default.removeObserver(observer) }
+            sectionReportTask?.cancel()
+            settleTask?.cancel()
+            for obs in observers {
+                NotificationCenter.default.removeObserver(obs)
+            }
         }
     }
 }
 
-/// Vertical column of pages (`isFlipped = true`) inside the `NSScrollView` with viewport windowing.
+/// Vertical column of pages (`isFlipped = true`) inside the `NSScrollView` with binary-search
+/// viewport windowing, view recycling, and directional PDF prefetching.
 @MainActor
 final class NotebookColumnView: NSView {
     override var isFlipped: Bool { true }
@@ -113,28 +288,72 @@ final class NotebookColumnView: NSView {
     private let horizontalPadding: CGFloat = 32
     private let verticalPadding: CGFloat = 28
     private let pageSpacing: CGFloat = 24
-    /// Extra vertical margin above/below the visible rect to keep pages pre-mounted for smooth scrolling.
-    private let windowBuffer: CGFloat = 1600
+    /// Minimum vertical buffer above/below the visible rect to keep pages pre-mounted.
+    private let windowBuffer: CGFloat = 1400
+    /// Velocity threshold (in document points/sec) above which sharp renders defer until scroll slows.
+    private let fastScrollVelocityThreshold: CGFloat = 3200
+    private let maxReusePoolSize = 12
+
+    let pdfCache: MacPDFPageCache
 
     private var sectionsById: [String: MacNotebookModel.SectionBundle] = [:]
     private var orderedIds: [String] = []
     private var sectionFrames: [String: NSRect] = [:]
-    private var pdfDocuments: [String: CGPDFDocument] = [:]
-    private var artifactDocuments: [String: CGPDFDocument] = [:]
+    private var sectionMinYs: [CGFloat] = []
+    private var sectionMaxYs: [CGFloat] = []
+    private var pdfDocs: [String: SendablePDFDoc] = [:]
+    private var artifactDocs: [String: SendablePDFDoc] = [:]
     private var liveStrokesBySection: [String: [QuartzRenderer.StrokeSpec]] = [:]
 
     private(set) var mountedPageViews: [String: SectionCanvasView] = [:]
+    private var reusePool: [SectionCanvasView] = []
+    private var prefetchTokens: [String: MacPDFPageCache.RenderToken] = [:]
+
+    private var lastVisibleMidY: CGFloat?
+    private var lastScrollTime: CFAbsoluteTime = 0
+    private var scrollingDown: Bool = true
+    private var scrollVelocityPtPerSec: CGFloat = 0
+    private var lastMagnification: CGFloat = 0.72
+    private var lastBackingScale: CGFloat = 2.0
+
+    init(frame frameRect: NSRect, pdfCache: MacPDFPageCache = .shared) {
+        self.pdfCache = pdfCache
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func needsFullUpdate(sections: [MacNotebookModel.SectionBundle], pdfDocCount: Int, artifactDocCount: Int) -> Bool {
+        if sections.count != orderedIds.count { return true }
+        if pdfDocCount != pdfDocs.count || artifactDocCount != artifactDocs.count { return true }
+        for (idx, sec) in sections.enumerated() {
+            if orderedIds[idx] != sec.id { return true }
+            if let existing = sectionsById[sec.id] {
+                if existing.settledKey != sec.settledKey || existing.height != sec.height || existing.pdfRef != sec.pdfRef {
+                    return true
+                }
+            } else {
+                return true
+            }
+        }
+        return false
+    }
 
     func update(
         sections: [MacNotebookModel.SectionBundle],
         pdfDocuments: [String: CGPDFDocument],
         artifactDocuments: [String: CGPDFDocument],
         liveStrokesBySection: [String: [QuartzRenderer.StrokeSpec]],
-        visibleRect: NSRect
+        visibleRect: NSRect,
+        magnification: CGFloat = 1.0,
+        backingScale: CGFloat = 2.0
     ) {
-        self.pdfDocuments = pdfDocuments
-        self.artifactDocuments = artifactDocuments
+        self.pdfDocs = wrapDocuments(pdfDocuments, reusing: self.pdfDocs)
+        self.artifactDocs = wrapDocuments(artifactDocuments, reusing: self.artifactDocs)
         self.liveStrokesBySection = liveStrokesBySection
+        self.lastMagnification = magnification
+        self.lastBackingScale = backingScale
 
         var byId: [String: MacNotebookModel.SectionBundle] = [:]
         byId.reserveCapacity(sections.count)
@@ -142,6 +361,10 @@ final class NotebookColumnView: NSView {
         frames.reserveCapacity(sections.count)
         var ids: [String] = []
         ids.reserveCapacity(sections.count)
+        var minYs: [CGFloat] = []
+        minYs.reserveCapacity(sections.count)
+        var maxYs: [CGFloat] = []
+        maxYs.reserveCapacity(sections.count)
 
         var y = verticalPadding
         var maxW: CGFloat = 1376
@@ -152,76 +375,184 @@ final class NotebookColumnView: NSView {
             maxW = max(maxW, w)
             byId[sec.id] = sec
             ids.append(sec.id)
-            frames[sec.id] = NSRect(x: horizontalPadding, y: y, width: w, height: h)
+            let f = NSRect(x: horizontalPadding, y: y, width: w, height: h)
+            frames[sec.id] = f
+            minYs.append(f.minY)
+            maxYs.append(f.maxY)
             y += h + pageSpacing
         }
 
         sectionsById = byId
         orderedIds = ids
         sectionFrames = frames
+        sectionMinYs = minYs
+        sectionMaxYs = maxYs
 
         let totalSize = NSSize(width: maxW + horizontalPadding * 2, height: max(800, y + verticalPadding))
         if frame.size != totalSize {
             frame.size = totalSize
         }
 
-        updateVisibleWindow(visibleRect)
+        updateVisibleWindow(
+            visibleRect,
+            magnification: magnification,
+            backingScale: backingScale,
+            isFastScrolling: false,
+            isLiveMagnifying: false
+        )
     }
 
-    /// Mounts only sections intersecting the buffered viewport (or the first few pages before layout settles).
-    func updateVisibleWindow(_ visibleRect: NSRect) {
-        let effectiveVisible: NSRect
-        if visibleRect.height <= 1 {
-            effectiveVisible = NSRect(x: 0, y: 0, width: max(1440, bounds.width), height: 2200)
-        } else {
-            effectiveVisible = visibleRect.insetBy(dx: 0, dy: -windowBuffer)
-        }
-
-        var wanted = Set<String>()
-        for id in orderedIds {
-            guard let f = sectionFrames[id] else { continue }
-            if f.intersects(effectiveVisible) || !(liveStrokesBySection[id]?.isEmpty ?? true) {
-                wanted.insert(id)
+    /// O(K) update path when only 60 Hz iPad live strokes change — skips layout and PDF layers completely.
+    func updateLiveStrokes(_ next: [String: [QuartzRenderer.StrokeSpec]]) {
+        guard next != liveStrokesBySection else { return }
+        let oldKeys = Set(liveStrokesBySection.keys)
+        let newKeys = Set(next.keys)
+        liveStrokesBySection = next
+        for id in oldKeys.union(newKeys) {
+            if let view = mountedPageViews[id] {
+                view.updateLiveStrokes(next[id] ?? [])
             }
         }
+    }
 
-        // Unmount pages outside the viewport window.
+    func handleViewportChange(
+        visibleRect: NSRect,
+        magnification: CGFloat,
+        backingScale: CGFloat,
+        isLiveScrolling: Bool,
+        isLiveMagnifying: Bool
+    ) {
+        let now = CFAbsoluteTimeGetCurrent()
+        let midY = visibleRect.midY
+        if let prevY = lastVisibleMidY {
+            let dt = now - lastScrollTime
+            let dy = midY - prevY
+            if abs(dy) > 1 {
+                scrollingDown = dy >= 0
+            }
+            if dt > 0.001 && dt < 0.25 {
+                let instant = abs(dy) / CGFloat(dt)
+                scrollVelocityPtPerSec = scrollVelocityPtPerSec * 0.65 + instant * 0.35
+            } else if dt >= 0.25 {
+                scrollVelocityPtPerSec = 0
+            }
+        }
+        lastVisibleMidY = midY
+        lastScrollTime = now
+        lastMagnification = magnification
+        lastBackingScale = backingScale
+
+        let isFast = isLiveScrolling && scrollVelocityPtPerSec > fastScrollVelocityThreshold
+        updateVisibleWindow(
+            visibleRect,
+            magnification: magnification,
+            backingScale: backingScale,
+            isFastScrolling: isFast,
+            isLiveMagnifying: isLiveMagnifying
+        )
+    }
+
+    /// Mounts only sections intersecting the buffered viewport (O(log N) lookup + view reuse).
+    func updateVisibleWindow(
+        _ visibleRect: NSRect,
+        magnification: CGFloat? = nil,
+        backingScale: CGFloat? = nil,
+        isFastScrolling: Bool = false,
+        isLiveMagnifying: Bool = false
+    ) {
+        let mag = magnification ?? lastMagnification
+        let backing = backingScale ?? lastBackingScale
+        let effectiveScale = max(0.5, mag * backing)
+        let targetScale = MacPDFPageCache.quantizedScale(for: effectiveScale)
+
+        let rawVisible: NSRect
+        let bufferedVisible: NSRect
+        if visibleRect.height <= 1 {
+            rawVisible = NSRect(x: 0, y: 0, width: max(1440, bounds.width), height: 1100)
+            bufferedVisible = NSRect(x: 0, y: 0, width: max(1440, bounds.width), height: 2200)
+        } else {
+            rawVisible = visibleRect
+            let buffer = max(windowBuffer, visibleRect.height * 1.15)
+            bufferedVisible = visibleRect.insetBy(dx: 0, dy: -buffer)
+        }
+
+        let mountRange = intersectingRange(minY: bufferedVisible.minY, maxY: bufferedVisible.maxY)
+        var wanted = Set<String>()
+        wanted.reserveCapacity(mountRange.count + liveStrokesBySection.count)
+        for i in mountRange {
+            wanted.insert(orderedIds[i])
+        }
+        for (id, strokes) in liveStrokesBySection where !strokes.isEmpty && sectionsById[id] != nil {
+            wanted.insert(id)
+        }
+
+        // Recycle pages that left the viewport window.
         for (id, view) in mountedPageViews where !wanted.contains(id) {
+            view.prepareForReuse()
             view.removeFromSuperview()
             mountedPageViews.removeValue(forKey: id)
+            if reusePool.count < maxReusePoolSize {
+                reusePool.append(view)
+            }
         }
 
-        // Mount & configure visible pages; unchanged settled layers skip redraws in O(1).
-        for id in orderedIds where wanted.contains(id) {
-            guard let sec = sectionsById[id], let targetFrame = sectionFrames[id] else { continue }
-            let view: SectionCanvasView
-            if let existing = mountedPageViews[id] {
-                view = existing
-            } else {
-                view = SectionCanvasView(frame: targetFrame)
-                addSubview(view)
-                mountedPageViews[id] = view
-            }
-            if view.frame != targetFrame { view.frame = targetFrame }
+        // Mount & configure pages inside the viewport window.
+        for i in mountRange {
+            let id = orderedIds[i]
+            configureMountedPage(
+                id: id,
+                rawVisible: rawVisible,
+                targetScale: targetScale,
+                effectiveScale: effectiveScale,
+                isFastScrolling: isFastScrolling,
+                isLiveMagnifying: isLiveMagnifying
+            )
+        }
+        for id in wanted where mountedPageViews[id] == nil {
+            configureMountedPage(
+                id: id,
+                rawVisible: rawVisible,
+                targetScale: targetScale,
+                effectiveScale: effectiveScale,
+                isFastScrolling: isFastScrolling,
+                isLiveMagnifying: isLiveMagnifying
+            )
+        }
 
-            let pdfPage: CGPDFPage?
-            let pdfTargetSize: CGSize
-            if let ref = sec.pdfRef, let doc = pdfDocuments[ref.documentId], let p = doc.page(at: ref.page) {
-                pdfPage = p
-                pdfTargetSize = CGSize(width: ref.pdfWidth, height: ref.height)
-            } else if let rev = sec.layoutRevision, let doc = artifactDocuments[rev], let p = doc.page(at: 1) {
-                pdfPage = p
-                pdfTargetSize = CGSize(width: targetFrame.width, height: targetFrame.height)
-            } else {
-                pdfPage = nil
-                pdfTargetSize = CGSize(width: targetFrame.width, height: targetFrame.height)
-            }
+        if !isFastScrolling && !isLiveMagnifying {
+            scheduleDirectionalPrefetch(mountRange: mountRange, targetScale: targetScale)
+        } else {
+            cancelAllPrefetches()
+        }
+    }
 
-            view.configure(
-                section: sec,
-                pdfPage: pdfPage,
-                pdfTargetSize: pdfTargetSize,
-                liveStrokes: liveStrokesBySection[id] ?? []
+    /// Called when scrolling or magnification settles: upgrades visible pages to full sharp scale
+    /// plus crisp viewport-clipped deep-zoom detail when zoomed past the full-page pixel budget.
+    func settleVisiblePages(visibleRect: NSRect, magnification: CGFloat, backingScale: CGFloat) {
+        scrollVelocityPtPerSec = 0
+        lastMagnification = magnification
+        lastBackingScale = backingScale
+
+        let effectiveScale = max(0.5, magnification * backingScale)
+        let targetScale = MacPDFPageCache.quantizedScale(for: effectiveScale)
+        updateVisibleWindow(
+            visibleRect,
+            magnification: magnification,
+            backingScale: backingScale,
+            isFastScrolling: false,
+            isLiveMagnifying: false
+        )
+
+        let screenRange = intersectingRange(minY: visibleRect.minY, maxY: visibleRect.maxY)
+        for i in screenRange {
+            let id = orderedIds[i]
+            guard let view = mountedPageViews[id],
+                  let frame = sectionFrames[id] else { continue }
+            let localVisible = visibleRect.intersection(frame).offsetBy(dx: -frame.minX, dy: -frame.minY)
+            view.upgradeOnSettle(
+                visibleRectInPage: localVisible,
+                targetScale: targetScale,
+                effectiveScale: effectiveScale
             )
         }
     }
@@ -231,34 +562,222 @@ final class NotebookColumnView: NSView {
         return f.minY + innerOffsetY
     }
 
+    /// O(log N) binary search for the section containing `y`.
     func sectionId(at y: CGFloat) -> String? {
-        for id in orderedIds {
-            guard let f = sectionFrames[id] else { continue }
-            if y >= f.minY - pageSpacing && y <= f.maxY + pageSpacing {
-                return id
+        guard !orderedIds.isEmpty else { return nil }
+        var lo = 0
+        var hi = orderedIds.count - 1
+        while lo <= hi {
+            let mid = (lo + hi) >> 1
+            if y < sectionMinYs[mid] - pageSpacing {
+                hi = mid - 1
+            } else if y > sectionMaxYs[mid] + pageSpacing {
+                lo = mid + 1
+            } else {
+                return orderedIds[mid]
             }
         }
-        return orderedIds.first
+        let clamped = max(0, min(orderedIds.count - 1, lo))
+        return orderedIds[clamped]
+    }
+
+    // MARK: - Private helpers
+
+    private func wrapDocuments(
+        _ incoming: [String: CGPDFDocument],
+        reusing previous: [String: SendablePDFDoc]
+    ) -> [String: SendablePDFDoc] {
+        var out: [String: SendablePDFDoc] = [:]
+        out.reserveCapacity(incoming.count)
+        for (key, doc) in incoming {
+            if let existing = previous[key], existing.document === doc {
+                out[key] = existing
+            } else {
+                out[key] = SendablePDFDoc(doc)
+            }
+        }
+        return out
+    }
+
+    /// O(log N) lookup of all section indices whose vertical span intersects `[minY, maxY]`.
+    private func intersectingRange(minY: CGFloat, maxY: CGFloat) -> Range<Int> {
+        let n = orderedIds.count
+        guard n > 0 else { return 0..<0 }
+
+        // First index with sectionMaxYs[i] >= minY
+        var lo = 0
+        var hi = n
+        while lo < hi {
+            let mid = (lo + hi) >> 1
+            if sectionMaxYs[mid] < minY {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        let start = lo
+        if start >= n { return n..<n }
+
+        // First index after start with sectionMinYs[i] > maxY
+        var end = start
+        while end < n && sectionMinYs[end] <= maxY {
+            end += 1
+        }
+        return start..<end
+    }
+
+    private func resolvePDFSource(for sec: MacNotebookModel.SectionBundle, frame: NSRect) -> PDFPageSource? {
+        if let ref = sec.pdfRef, let doc = pdfDocs[ref.documentId] {
+            return PDFPageSource(
+                docKey: "pdf:\(ref.documentId)",
+                document: doc,
+                pageNumber: ref.page,
+                targetSize: CGSize(width: ref.pdfWidth, height: ref.height)
+            )
+        }
+        if let rev = sec.layoutRevision, let doc = artifactDocs[rev] {
+            return PDFPageSource(
+                docKey: "art:\(rev)",
+                document: doc,
+                pageNumber: 1,
+                targetSize: frame.size
+            )
+        }
+        return nil
+    }
+
+    private func configureMountedPage(
+        id: String,
+        rawVisible: NSRect,
+        targetScale: CGFloat,
+        effectiveScale: CGFloat,
+        isFastScrolling: Bool,
+        isLiveMagnifying: Bool
+    ) {
+        guard let sec = sectionsById[id], let targetFrame = sectionFrames[id] else { return }
+        let view: SectionCanvasView
+        if let existing = mountedPageViews[id] {
+            view = existing
+        } else if let recycled = reusePool.popLast() {
+            recycled.frame = targetFrame
+            addSubview(recycled)
+            mountedPageViews[id] = recycled
+            view = recycled
+        } else {
+            view = SectionCanvasView(frame: targetFrame, pdfCache: pdfCache)
+            addSubview(view)
+            mountedPageViews[id] = view
+        }
+        if view.frame != targetFrame {
+            view.frame = targetFrame
+        }
+
+        let isOnScreen = targetFrame.intersects(rawVisible)
+        let pdfSource = resolvePDFSource(for: sec, frame: targetFrame)
+        view.configure(
+            section: sec,
+            pdfSource: pdfSource,
+            liveStrokes: liveStrokesBySection[id] ?? [],
+            isVisibleOnScreen: isOnScreen,
+            targetScale: targetScale,
+            effectiveScale: effectiveScale,
+            isFastScrolling: isFastScrolling,
+            isLiveMagnifying: isLiveMagnifying
+        )
+    }
+
+    private func scheduleDirectionalPrefetch(mountRange: Range<Int>, targetScale: CGFloat) {
+        guard !orderedIds.isEmpty else { return }
+        let aheadCount = 4
+        let behindCount = 2
+
+        var prefetchIndices: [Int] = []
+        if scrollingDown {
+            let forwardEnd = min(orderedIds.count, mountRange.upperBound + aheadCount)
+            if mountRange.upperBound < forwardEnd {
+                prefetchIndices.append(contentsOf: mountRange.upperBound..<forwardEnd)
+            }
+            let backStart = max(0, mountRange.lowerBound - behindCount)
+            if backStart < mountRange.lowerBound {
+                prefetchIndices.append(contentsOf: (backStart..<mountRange.lowerBound).reversed())
+            }
+        } else {
+            let backStart = max(0, mountRange.lowerBound - aheadCount)
+            if backStart < mountRange.lowerBound {
+                prefetchIndices.append(contentsOf: (backStart..<mountRange.lowerBound).reversed())
+            }
+            let forwardEnd = min(orderedIds.count, mountRange.upperBound + behindCount)
+            if mountRange.upperBound < forwardEnd {
+                prefetchIndices.append(contentsOf: mountRange.upperBound..<forwardEnd)
+            }
+        }
+
+        let wantedKeys = Set(prefetchIndices.map { orderedIds[$0] })
+        for (id, token) in prefetchTokens where !wantedKeys.contains(id) {
+            token.cancel()
+            prefetchTokens.removeValue(forKey: id)
+        }
+
+        for idx in prefetchIndices {
+            let id = orderedIds[idx]
+            guard prefetchTokens[id] == nil,
+                  let sec = sectionsById[id],
+                  let frame = sectionFrames[id],
+                  let src = resolvePDFSource(for: sec, frame: frame) else { continue }
+            if let token = pdfCache.requestPage(
+                docKey: src.docKey,
+                document: src.document,
+                pageNumber: src.pageNumber,
+                targetSize: src.targetSize,
+                scale: targetScale,
+                priority: .prefetch,
+                completion: { _, _ in }
+            ) {
+                prefetchTokens[id] = token
+            }
+        }
+    }
+
+    private func cancelAllPrefetches() {
+        guard !prefetchTokens.isEmpty else { return }
+        for token in prefetchTokens.values { token.cancel() }
+        prefetchTokens.removeAll(keepingCapacity: true)
+    }
+}
+
+struct PDFPageSource: @unchecked Sendable {
+    let docKey: String
+    let document: SendablePDFDoc
+    let pageNumber: Int
+    let targetSize: CGSize
+
+    var identity: String {
+        "\(docKey)#\(pageNumber)#\(Int(targetSize.width.rounded()))x\(Int(targetSize.height.rounded()))"
     }
 }
 
 /// One page in the native notebook column:
-/// - Background `CATiledLayer` for crisp vector PDF / canonical artifact rendering at any zoom
-/// - Middle settled-ink view (redraws ONLY when saved strokes/texts/images change)
+/// - Background `CachedPDFPageView` (GPU-composited cached bitmaps + deep-zoom region overlay on settle)
+/// - Middle settled-ink view (off-main-thread cached bitmap for heavy ink/images; zero work when empty)
 /// - Top live-ink view (redraws ONLY when this specific page has active iPad strokes)
 @MainActor
 final class SectionCanvasView: NSView {
     override var isFlipped: Bool { true }
 
-    private let tiledView = TiledPDFPageView()
-    private let settledInkView = SectionSettledInkView()
+    private let contentContainer = FlippedClipView()
+    private let pageView: CachedPDFPageView
+    private let settledInkView: SectionSettledInkView
     private let liveInkView = SectionLiveInkView()
 
     /// Exposed for unit tests to verify settled ink is not invalidated by live stroke updates.
     var settledRedrawRequests: Int { settledInkView.redrawRequests }
     var liveRedrawRequests: Int { liveInkView.redrawRequests }
+    var renderedPDFScale: CGFloat { pageView.displayedScale }
+    var hasDeepZoomOverlay: Bool { pageView.hasDetailOverlay }
 
-    override init(frame frameRect: NSRect) {
+    init(frame frameRect: NSRect, pdfCache: MacPDFPageCache = .shared) {
+        self.pageView = CachedPDFPageView(frame: NSRect(origin: .zero, size: frameRect.size), pdfCache: pdfCache)
+        self.settledInkView = SectionSettledInkView(frame: NSRect(origin: .zero, size: frameRect.size), pdfCache: pdfCache)
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.backgroundColor = NSColor.white.cgColor
@@ -267,131 +786,583 @@ final class SectionCanvasView: NSView {
         layer?.shadowOpacity = 0.12
         layer?.shadowRadius = 8
         layer?.shadowOffset = CGSize(width: 0, height: -2)
+        updateShadowPath()
 
-        for child in [tiledView, settledInkView, liveInkView] {
-            child.frame = bounds
+        contentContainer.frame = bounds
+        contentContainer.autoresizingMask = [.width, .height]
+        addSubview(contentContainer)
+
+        for child in [pageView, settledInkView, liveInkView] {
+            child.frame = contentContainer.bounds
             child.autoresizingMask = [.width, .height]
-            addSubview(child)
+            contentContainer.addSubview(child)
         }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    override func layout() {
+        super.layout()
+        updateShadowPath()
+    }
+
+    private func updateShadowPath() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 6, cornerHeight: 6, transform: nil)
+    }
+
     func configure(
         section: MacNotebookModel.SectionBundle,
-        pdfPage: CGPDFPage?,
-        pdfTargetSize: CGSize,
-        liveStrokes: [QuartzRenderer.StrokeSpec]
+        pdfSource: PDFPageSource?,
+        liveStrokes: [QuartzRenderer.StrokeSpec],
+        isVisibleOnScreen: Bool,
+        targetScale: CGFloat,
+        effectiveScale: CGFloat,
+        isFastScrolling: Bool,
+        isLiveMagnifying: Bool
     ) {
-        tiledView.setPDFPage(pdfPage, targetSize: pdfTargetSize, template: section.template)
+        pageView.configure(
+            pdfSource: pdfSource,
+            template: section.template,
+            isVisibleOnScreen: isVisibleOnScreen,
+            targetScale: targetScale,
+            effectiveScale: effectiveScale,
+            isFastScrolling: isFastScrolling,
+            isLiveMagnifying: isLiveMagnifying
+        )
         settledInkView.configure(
+            sectionId: section.id,
             settledKey: section.settledKey,
+            size: bounds.size,
+            targetScale: targetScale,
             compiledStrokes: section.compiledStrokes,
             texts: section.texts,
-            images: section.images
+            images: section.images,
+            isVisibleOnScreen: isVisibleOnScreen
         )
         liveInkView.configure(liveStrokes: liveStrokes)
     }
+
+    func updateLiveStrokes(_ liveStrokes: [QuartzRenderer.StrokeSpec]) {
+        liveInkView.configure(liveStrokes: liveStrokes)
+    }
+
+    func upgradeOnSettle(visibleRectInPage: CGRect, targetScale: CGFloat, effectiveScale: CGFloat) {
+        pageView.upgradeOnSettle(
+            visibleRectInPage: visibleRectInPage,
+            targetScale: targetScale,
+            effectiveScale: effectiveScale
+        )
+        settledInkView.upgradeScaleIfNeeded(targetScale)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        pageView.prepareForReuse()
+        settledInkView.prepareForReuse()
+        liveInkView.configure(liveStrokes: [])
+    }
 }
 
-/// Hardware-tiled vector PDF / paper layer using `CATiledLayer` (draws off the main thread).
-private final class TiledPDFPageView: NSView, CALayerDelegate {
+/// Rounded inner container so PDF & ink clip to `cornerRadius = 6` while the outer card holds `shadowPath`.
+@MainActor
+private final class FlippedClipView: NSView {
     override var isFlipped: Bool { true }
-
-    final class NoFadeTiledLayer: CATiledLayer {
-        override class func fadeDuration() -> CFTimeInterval { 0 }
-    }
-
-    private final class RenderState: @unchecked Sendable {
-        let lock = NSLock()
-        var pdfPage: CGPDFPage?
-        var targetSize: CGSize = .zero
-        var template: String = "dots"
-    }
-
-    private let state = RenderState()
-    private var lastPagePtr: UnsafeMutableRawPointer?
-    private var lastTemplate: String = ""
-
-    override func makeBackingLayer() -> CALayer {
-        let layer = NoFadeTiledLayer()
-        layer.tileSize = CGSize(width: 512, height: 512)
-        layer.levelsOfDetail = 6
-        layer.levelsOfDetailBias = 3
-        layer.isGeometryFlipped = true
-        layer.delegate = self
-        return layer
-    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor.white.cgColor
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+/// GPU-composited PDF page / paper background view backed by `MacPDFPageCache`.
+/// Uses non-flipped `CALayer` sublayers inside the flipped `NSView` so `CGImage` renders upright
+/// while frames stay in top-down page coordinates.
+@MainActor
+private final class CachedPDFPageView: NSView {
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { true }
+
+    private let pdfCache: MacPDFPageCache
+    private let paperView = PaperTemplateView()
+    private let pageImageLayer = CALayer()
+    private let detailOverlayLayer = CALayer()
+
+    private var currentSource: PDFPageSource?
+    private var currentIdentity: String = ""
+    private var currentTemplate: String = ""
+    private var generation: UInt64 = 0
+    private(set) var displayedScale: CGFloat = 0
+    private var requestedScale: CGFloat = 0
+
+    private var previewToken: MacPDFPageCache.RenderToken?
+    private var sharpToken: MacPDFPageCache.RenderToken?
+    private var detailToken: MacPDFPageCache.RenderToken?
+
+    var hasDetailOverlay: Bool { !detailOverlayLayer.isHidden && detailOverlayLayer.contents != nil }
+
+    init(frame frameRect: NSRect, pdfCache: MacPDFPageCache) {
+        self.pdfCache = pdfCache
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.isOpaque = true
+        layer?.backgroundColor = NSColor.white.cgColor
+
+        paperView.frame = bounds
+        paperView.autoresizingMask = [.width, .height]
+        addSubview(paperView)
+
+        pageImageLayer.isGeometryFlipped = false
+        pageImageLayer.isOpaque = true
+        pageImageLayer.backgroundColor = NSColor.white.cgColor
+        pageImageLayer.contentsGravity = .resize
+        pageImageLayer.magnificationFilter = .trilinear
+        pageImageLayer.minificationFilter = .trilinear
+        pageImageLayer.isHidden = true
+        layer?.addSublayer(pageImageLayer)
+
+        detailOverlayLayer.isGeometryFlipped = false
+        detailOverlayLayer.isOpaque = true
+        detailOverlayLayer.contentsGravity = .resize
+        detailOverlayLayer.isHidden = true
+        layer?.addSublayer(detailOverlayLayer)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    @MainActor
-    func setPDFPage(_ page: CGPDFPage?, targetSize: CGSize, template: String) {
-        let ptr = page.map { Unmanaged.passUnretained($0).toOpaque() }
-        if ptr == lastPagePtr && template == lastTemplate { return }
-        lastPagePtr = ptr
-        lastTemplate = template
-
-        state.lock.lock()
-        state.pdfPage = page
-        state.targetSize = targetSize
-        state.template = template
-        state.lock.unlock()
-        layer?.setNeedsDisplay()
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let src = currentSource {
+            pageImageLayer.frame = CGRect(origin: .zero, size: src.targetSize)
+        } else {
+            pageImageLayer.frame = bounds
+        }
+        CATransaction.commit()
     }
 
-    nonisolated func draw(_ layer: CALayer, in ctx: CGContext) {
-        state.lock.lock()
-        let page = state.pdfPage
-        let targetSize = state.targetSize
-        let template = state.template
-        state.lock.unlock()
-
-        let bounds = layer.bounds
-        if let page {
-            ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-            ctx.fill(bounds)
-            QuartzRenderer.drawPDFPage(page, in: ctx, targetWidth: targetSize.width, targetHeight: targetSize.height)
-        } else {
-            QuartzRenderer.drawPaper(in: ctx, width: bounds.width, height: bounds.height, template: template)
+    func configure(
+        pdfSource: PDFPageSource?,
+        template: String,
+        isVisibleOnScreen: Bool,
+        targetScale: CGFloat,
+        effectiveScale: CGFloat,
+        isFastScrolling: Bool,
+        isLiveMagnifying: Bool
+    ) {
+        guard let src = pdfSource else {
+            // Plain paper page (dots/grid/ruled/blank).
+            if !currentIdentity.isEmpty {
+                cancelRequests()
+                currentSource = nil
+                currentIdentity = ""
+                displayedScale = 0
+                requestedScale = 0
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                pageImageLayer.contents = nil
+                pageImageLayer.isHidden = true
+                detailOverlayLayer.contents = nil
+                detailOverlayLayer.isHidden = true
+                CATransaction.commit()
+            }
+            paperView.isHidden = false
+            if template != currentTemplate {
+                currentTemplate = template
+                paperView.setTemplate(template)
+            }
+            return
         }
+
+        paperView.isHidden = true
+        let identity = src.identity
+        let cappedTarget = MacPDFPageCache.boundedScale(size: src.targetSize, requestedScale: targetScale)
+
+        if identity != currentIdentity {
+            cancelRequests()
+            generation &+= 1
+            currentSource = src
+            currentIdentity = identity
+            displayedScale = 0
+            requestedScale = 0
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            pageImageLayer.frame = CGRect(origin: .zero, size: src.targetSize)
+            pageImageLayer.isHidden = false
+            detailOverlayLayer.contents = nil
+            detailOverlayLayer.isHidden = true
+            if let hit = pdfCache.bestCachedImage(
+                docKey: src.docKey,
+                page: src.pageNumber,
+                targetSize: src.targetSize,
+                desiredScale: cappedTarget
+            ) {
+                pageImageLayer.contents = hit.image
+                displayedScale = hit.scale
+            } else {
+                pageImageLayer.contents = nil
+            }
+            CATransaction.commit()
+        } else {
+            currentSource = src
+            // Hide stale deep-zoom detail if the user zoomed back down into full-page budget.
+            let fullPageCap = MacPDFPageCache.boundedScale(size: src.targetSize, requestedScale: effectiveScale)
+            if effectiveScale <= fullPageCap * 1.1 && !detailOverlayLayer.isHidden {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                detailOverlayLayer.contents = nil
+                detailOverlayLayer.isHidden = true
+                CATransaction.commit()
+            }
+        }
+
+        // If we already have a sharp-enough bitmap on screen, nothing more to enqueue right now.
+        if displayedScale >= cappedTarget - 0.05 { return }
+
+        // If nothing is painted yet on a visible page, request an ultra-fast 0.5x preview first (~2–3 ms)
+        // so rapid scrolling never flashes blank white pages.
+        let gen = generation
+        if displayedScale == 0 && previewToken == nil && cappedTarget > MacPDFPageCache.previewScale + 0.05 {
+            previewToken = pdfCache.requestPage(
+                docKey: src.docKey,
+                document: src.document,
+                pageNumber: src.pageNumber,
+                targetSize: src.targetSize,
+                scale: MacPDFPageCache.previewScale,
+                priority: isVisibleOnScreen ? .visiblePreview : .prefetch
+            ) { [weak self] img, actualScale in
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == gen else { return }
+                    self.previewToken = nil
+                    guard let img, actualScale > self.displayedScale else { return }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.pageImageLayer.contents = img
+                    self.displayedScale = actualScale
+                    CATransaction.commit()
+                }
+            }
+        }
+
+        // During fast flick-scrolling or active pinch-zooming, keep GPU-scaling the preview/existing
+        // texture at 120 Hz and wait for settle before queueing heavy full-Retina rasters.
+        if isFastScrolling || isLiveMagnifying { return }
+        if requestedScale >= cappedTarget - 0.05 && sharpToken != nil { return }
+
+        sharpToken?.cancel()
+        requestedScale = cappedTarget
+        sharpToken = pdfCache.requestPage(
+            docKey: src.docKey,
+            document: src.document,
+            pageNumber: src.pageNumber,
+            targetSize: src.targetSize,
+            scale: cappedTarget,
+            priority: isVisibleOnScreen ? .visibleSharp : .prefetch
+        ) { [weak self] img, actualScale in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == gen else { return }
+                self.sharpToken = nil
+                guard let img else { return }
+                if actualScale >= self.displayedScale - 0.01 {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.pageImageLayer.contents = img
+                    self.displayedScale = actualScale
+                    CATransaction.commit()
+                }
+            }
+        }
+    }
+
+    /// Triggered when scroll or zoom settles: ensures full sharp bitmap AND renders a crisp
+    /// visible-rect detail overlay when zoomed beyond the full-page pixel budget.
+    func upgradeOnSettle(visibleRectInPage: CGRect, targetScale: CGFloat, effectiveScale: CGFloat) {
+        guard let src = currentSource else { return }
+        let cappedTarget = MacPDFPageCache.boundedScale(size: src.targetSize, requestedScale: targetScale)
+        if displayedScale < cappedTarget - 0.05 {
+            configure(
+                pdfSource: src,
+                template: currentTemplate,
+                isVisibleOnScreen: true,
+                targetScale: targetScale,
+                effectiveScale: effectiveScale,
+                isFastScrolling: false,
+                isLiveMagnifying: false
+            )
+        }
+
+        let maxFullScale = MacPDFPageCache.boundedScale(size: src.targetSize, requestedScale: effectiveScale)
+        guard effectiveScale > maxFullScale * 1.15,
+              visibleRectInPage.width >= 8,
+              visibleRectInPage.height >= 8 else {
+            detailToken?.cancel()
+            detailToken = nil
+            if !detailOverlayLayer.isHidden {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                detailOverlayLayer.contents = nil
+                detailOverlayLayer.isHidden = true
+                CATransaction.commit()
+            }
+            return
+        }
+
+        let padded = visibleRectInPage.insetBy(dx: -48, dy: -48)
+        let gen = generation
+        detailToken?.cancel()
+        detailToken = pdfCache.requestDetailRegion(
+            docKey: src.docKey,
+            document: src.document,
+            pageNumber: src.pageNumber,
+            targetSize: src.targetSize,
+            regionInPage: padded,
+            scale: effectiveScale
+        ) { [weak self] img, renderedRegion in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == gen else { return }
+                self.detailToken = nil
+                guard let img, renderedRegion.width > 0, renderedRegion.height > 0 else { return }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.detailOverlayLayer.frame = renderedRegion
+                self.detailOverlayLayer.contents = img
+                self.detailOverlayLayer.isHidden = false
+                CATransaction.commit()
+            }
+        }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        cancelRequests()
+        generation &+= 1
+        currentSource = nil
+        currentIdentity = ""
+        displayedScale = 0
+        requestedScale = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pageImageLayer.contents = nil
+        pageImageLayer.isHidden = true
+        detailOverlayLayer.contents = nil
+        detailOverlayLayer.isHidden = true
+        CATransaction.commit()
+    }
+
+    private func cancelRequests() {
+        previewToken?.cancel()
+        previewToken = nil
+        sharpToken?.cancel()
+        sharpToken = nil
+        detailToken?.cancel()
+        detailToken = nil
     }
 }
 
-/// Settled vector ink, text boxes, and cached pasted images. Skips redraw when `settledKey` is unchanged.
+/// Lightweight paper-template view shown only for non-PDF sections.
 @MainActor
-private final class SectionSettledInkView: NSView {
+private final class PaperTemplateView: NSView {
     override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
+    override var isOpaque: Bool { true }
+    private var template: String = "dots"
 
-    private var lastSettledKey: String = ""
-    private var compiledStrokes: [QuartzRenderer.CompiledStroke] = []
-    private var texts: [QuartzRenderer.TextBoxSpec] = []
-    private var images: [QuartzRenderer.ImageSpec] = []
-    private(set) var redrawRequests: Int = 0
-
-    func configure(
-        settledKey: String,
-        compiledStrokes: [QuartzRenderer.CompiledStroke],
-        texts: [QuartzRenderer.TextBoxSpec],
-        images: [QuartzRenderer.ImageSpec]
-    ) {
-        guard settledKey != lastSettledKey else { return }
-        lastSettledKey = settledKey
-        self.compiledStrokes = compiledStrokes
-        self.texts = texts
-        self.images = images
-        redrawRequests += 1
+    func setTemplate(_ next: String) {
+        guard next != template else { return }
+        template = next
         needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        QuartzRenderer.drawPaper(in: ctx, width: bounds.width, height: bounds.height, template: template)
+    }
+}
+
+/// Settled vector ink, text boxes, and cached pasted images.
+/// - Empty pages stay hidden with zero backing-store allocation.
+/// - Heavy pages (>40 strokes or pasted images) rasterize asynchronously off the main thread into
+///   `MacPDFPageCache.settledInkCache` so scrolling across 2,000+ stroke pages never drops frames.
+/// - Skips all work when `settledKey` is unchanged.
+@MainActor
+private final class SectionSettledInkView: NSView {
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+
+    private let pdfCache: MacPDFPageCache
+    private let bitmapLayer = CALayer()
+
+    private var sectionId: String = ""
+    private var lastSettledKey: String = ""
+    private var lastSize: CGSize = .zero
+    private var compiledStrokes: [QuartzRenderer.CompiledStroke] = []
+    private var texts: [QuartzRenderer.TextBoxSpec] = []
+    private var images: [QuartzRenderer.ImageSpec] = []
+    private var usingBitmapCache = false
+    private var renderedScale: CGFloat = 0
+    private var renderToken: MacPDFPageCache.RenderToken?
+    private var generation: UInt64 = 0
+    private(set) var redrawRequests: Int = 0
+
+    init(frame frameRect: NSRect, pdfCache: MacPDFPageCache) {
+        self.pdfCache = pdfCache
+        super.init(frame: frameRect)
+        wantsLayer = true
+        bitmapLayer.isGeometryFlipped = false
+        bitmapLayer.contentsGravity = .resize
+        bitmapLayer.isHidden = true
+        layer?.addSublayer(bitmapLayer)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bitmapLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    func configure(
+        sectionId: String,
+        settledKey: String,
+        size: CGSize,
+        targetScale: CGFloat,
+        compiledStrokes: [QuartzRenderer.CompiledStroke],
+        texts: [QuartzRenderer.TextBoxSpec],
+        images: [QuartzRenderer.ImageSpec],
+        isVisibleOnScreen: Bool
+    ) {
+        guard sectionId != self.sectionId || settledKey != lastSettledKey || size != lastSize else { return }
+        self.sectionId = sectionId
+        lastSettledKey = settledKey
+        lastSize = size
+        self.compiledStrokes = compiledStrokes
+        self.texts = texts
+        self.images = images
+        redrawRequests += 1
+
+        renderToken?.cancel()
+        renderToken = nil
+        generation &+= 1
+
+        let isEmpty = compiledStrokes.isEmpty && texts.isEmpty && images.isEmpty
+        if isEmpty {
+            usingBitmapCache = false
+            renderedScale = 0
+            isHidden = true
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            bitmapLayer.contents = nil
+            bitmapLayer.isHidden = true
+            CATransaction.commit()
+            return
+        }
+
+        isHidden = false
+        let shouldCacheOffMain = compiledStrokes.count > 40 || !images.isEmpty || !texts.isEmpty
+        usingBitmapCache = shouldCacheOffMain
+
+        if shouldCacheOffMain {
+            let cappedScale = MacPDFPageCache.boundedScale(size: size, requestedScale: targetScale)
+            if let hit = pdfCache.bestCachedSettledInk(sectionId: sectionId, settledKey: settledKey, size: size, desiredScale: cappedScale) {
+                renderedScale = hit.scale
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                bitmapLayer.frame = bounds
+                bitmapLayer.contents = hit.image
+                bitmapLayer.isHidden = false
+                CATransaction.commit()
+                if hit.scale < cappedScale - 0.05 {
+                    enqueueInkRaster(size: size, scale: cappedScale, isVisibleOnScreen: isVisibleOnScreen)
+                }
+            } else {
+                renderedScale = 0
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                bitmapLayer.frame = bounds
+                bitmapLayer.contents = nil
+                bitmapLayer.isHidden = false
+                CATransaction.commit()
+                enqueueInkRaster(size: size, scale: cappedScale, isVisibleOnScreen: isVisibleOnScreen)
+            }
+            needsDisplay = false
+        } else {
+            renderedScale = 0
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            bitmapLayer.contents = nil
+            bitmapLayer.isHidden = true
+            CATransaction.commit()
+            needsDisplay = true
+        }
+    }
+
+    func upgradeScaleIfNeeded(_ targetScale: CGFloat) {
+        guard usingBitmapCache, !isHidden, bounds.width > 0, bounds.height > 0 else { return }
+        let capped = MacPDFPageCache.boundedScale(size: bounds.size, requestedScale: targetScale)
+        guard capped > renderedScale + 0.1 else { return }
+        enqueueInkRaster(size: bounds.size, scale: capped, isVisibleOnScreen: true)
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        renderToken?.cancel()
+        renderToken = nil
+        generation &+= 1
+        sectionId = ""
+        lastSettledKey = ""
+        lastSize = .zero
+        compiledStrokes = []
+        texts = []
+        images = []
+        usingBitmapCache = false
+        renderedScale = 0
+        isHidden = true
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        bitmapLayer.contents = nil
+        bitmapLayer.isHidden = true
+        CATransaction.commit()
+    }
+
+    private func enqueueInkRaster(size: CGSize, scale: CGFloat, isVisibleOnScreen: Bool) {
+        let gen = generation
+        renderToken?.cancel()
+        renderToken = pdfCache.requestSettledInk(
+            sectionId: sectionId,
+            settledKey: lastSettledKey,
+            size: size,
+            scale: scale,
+            compiledStrokes: compiledStrokes,
+            texts: texts,
+            images: images,
+            priority: isVisibleOnScreen ? .visibleSharp : .prefetch
+        ) { [weak self] img, actualScale in
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == gen else { return }
+                self.renderToken = nil
+                guard let img else { return }
+                self.renderedScale = actualScale
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.bitmapLayer.frame = self.bounds
+                self.bitmapLayer.contents = img
+                self.bitmapLayer.isHidden = false
+                CATransaction.commit()
+            }
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !usingBitmapCache, let ctx = NSGraphicsContext.current?.cgContext else { return }
         if !images.isEmpty { QuartzRenderer.drawImages(images, in: ctx) }
         if !texts.isEmpty { QuartzRenderer.drawTextBoxes(texts, in: ctx) }
         if !compiledStrokes.isEmpty { QuartzRenderer.drawCompiledStrokes(compiledStrokes, in: ctx) }
@@ -407,11 +1378,21 @@ private final class SectionLiveInkView: NSView {
     private var liveStrokes: [QuartzRenderer.StrokeSpec] = []
     private(set) var redrawRequests: Int = 0
 
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
     func configure(liveStrokes: [QuartzRenderer.StrokeSpec]) {
         guard liveStrokes != self.liveStrokes else { return }
         self.liveStrokes = liveStrokes
+        isHidden = liveStrokes.isEmpty
         redrawRequests += 1
-        needsDisplay = true
+        if !isHidden {
+            needsDisplay = true
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
