@@ -141,6 +141,15 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("create index if not exists idx_entity_revisions_entity_saved on entity_revisions (entity_id, saved_at)");
     },
   },
+  {
+    // Composite indexes for unreachable PDF sweeps (worker/src/api/files.ts) to eliminate full table scans.
+    version: 11,
+    name: "pdf sweep indexes",
+    up(sql) {
+      sql.exec("create index if not exists notebook_pdfs_ready_created on notebook_pdfs (ready, created_at)");
+      sql.exec("create index if not exists notebook_pdfs_ready_state on notebook_pdfs (ready, state_at)");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

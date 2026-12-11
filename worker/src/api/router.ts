@@ -16,19 +16,64 @@ export const SESSION_COOKIE = "padsync_session";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 interface Compiled { route: Route; method: string; parts: string[] }
+interface RouteIndex {
+  /** Exact static paths (no `:param` segments): pathname → method → Route. */
+  exact: Map<string, Map<string, Route>>;
+  /** Parameterized paths grouped by segment count. */
+  dynamic: Map<number, Compiled[]>;
+}
 // Built on first use: areas import helpers from this module, so AREAS isn't ready at load time.
-let compiled: Compiled[] | undefined;
-const routes = () => (compiled ??= AREAS.flatMap(area => (area.routes ?? []).map(route => ({ route, method: route.method, parts: route.path.split("/").filter(Boolean) }))));
+let routeIndex: RouteIndex | undefined;
+function getRouteIndex(): RouteIndex {
+  if (routeIndex) return routeIndex;
+  const exact = new Map<string, Map<string, Route>>();
+  const dynamic = new Map<number, Compiled[]>();
+  for (const area of AREAS) {
+    for (const route of area.routes ?? []) {
+      if (!route.path.includes(":")) {
+        let byMethod = exact.get(route.path);
+        if (!byMethod) { byMethod = new Map(); exact.set(route.path, byMethod); }
+        byMethod.set(route.method, route);
+      } else {
+        const parts = route.path.split("/").filter(Boolean);
+        let list = dynamic.get(parts.length);
+        if (!list) { list = []; dynamic.set(parts.length, list); }
+        list.push({ route, method: route.method, parts });
+      }
+    }
+  }
+  routeIndex = { exact, dynamic };
+  return routeIndex;
+}
+
+const EMPTY_PARAMS: Record<string, string> = Object.freeze({});
 
 function match(method: string, pathname: string): { route: Route; params: Record<string, string> } | "method" | null {
+  const idx = getRouteIndex();
+  const staticHit = idx.exact.get(pathname);
+  if (staticHit) {
+    const r = staticHit.get(method) ?? (method === "HEAD" ? staticHit.get("GET") : undefined);
+    if (r) return { route: r, params: EMPTY_PARAMS };
+  }
   const segs = pathname.split("/").filter(Boolean);
-  let wrongMethod = false;
-  for (const c of routes()) {
-    if (c.parts.length !== segs.length) continue;
-    const params: Record<string, string> = {};
-    if (!c.parts.every((p, i) => (p.startsWith(":") ? ((params[p.slice(1)] = decodeURIComponent(segs[i])), true) : p === segs[i]))) continue;
-    if (c.method === method || (method === "HEAD" && c.method === "GET")) return { route: c.route, params };
-    wrongMethod = true;
+  const candidates = idx.dynamic.get(segs.length);
+  let wrongMethod = !!staticHit;
+  if (candidates) {
+    for (const c of candidates) {
+      let ok = true;
+      for (let i = 0; i < segs.length; i++) {
+        if (!c.parts[i].startsWith(":") && c.parts[i] !== segs[i]) { ok = false; break; }
+      }
+      if (!ok) continue;
+      if (c.method === method || (method === "HEAD" && c.method === "GET")) {
+        const params: Record<string, string> = {};
+        for (let i = 0; i < segs.length; i++) {
+          if (c.parts[i].startsWith(":")) params[c.parts[i].slice(1)] = decodeURIComponent(segs[i]);
+        }
+        return { route: c.route, params };
+      }
+      wrongMethod = true;
+    }
   }
   return wrongMethod ? "method" : null;
 }

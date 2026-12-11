@@ -18,8 +18,13 @@ export const DEVICE = "device", BRIDGE = "bridge";
 /** A live ink frame carries a few dozen points; anything bigger is not one. */
 export const MAX_INK_FRAME = 64 * 1024;
 
+/** Fast prefix check for canonical ephemeral frames: avoids JSON.parse on 60Hz live ink/view relays. */
+const EPHEMERAL_PREFIX = /^\{"t":"(?:ink|view|dialogue|cards|page_callout)"[,}]/;
+const CALLOUT_PREFIX = /^\{"t":"page_callout"[,}]/;
+
 /** A page callout frame: {t: "page_callout", …} as JSON (src/lib/page-taps.ts shows it). */
 function isPageCallout(message: string) {
+  if (message.charCodeAt(0) === 123 && message.charCodeAt(message.length - 1) === 125 && CALLOUT_PREFIX.test(message)) return true;
   try {
     const m = JSON.parse(message) as { t?: unknown };
     return !!m && typeof m === "object" && m.t === "page_callout";
@@ -28,6 +33,16 @@ function isPageCallout(message: string) {
   }
 }
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+/** Lazy O(1) lookup table for area ops (built once per isolate). */
+let opsByArea: Map<string, Record<string, (room: RoomContext, args?: never) => unknown>> | undefined;
+function getOp(area: string, name: string) {
+  if (!opsByArea) {
+    opsByArea = new Map();
+    for (const a of AREAS) if (a.ops) opsByArea.set(a.name, a.ops as Record<string, (room: RoomContext, args?: never) => unknown>);
+  }
+  return opsByArea.get(area)?.[name];
+}
 
 /** A socket as the room sees it: it can be sent text. */
 export interface RoomSocket { send(text: string): void }
@@ -69,9 +84,9 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
 
   /** One API op (worker/src/api/areas.ts), called over RPC by the Worker's routes. */
   async op(area: string, name: string, args?: unknown): Promise<unknown> {
-    const op = AREAS.find(a => a.name === area)?.ops?.[name];
+    const op = getOp(area, name);
     if (!op) throw new Error(`no op ${area}.${name}`);
-    try { return await op(this.api, args); } finally { this.maybeHousekeep(); }
+    try { return await op(this.api, args as never); } finally { this.maybeHousekeep(); }
   }
 
   /** The room's HTTP paths (WebSocket upgrades are the runtime's, in index.ts). */
@@ -122,6 +137,11 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
       if (message.length <= MAX_INK_FRAME && isPageCallout(message)) this.deps.send(DEVICE, message);
       return;
     }
+    // Zero-parse fast path for high-frequency ephemeral frames (60Hz live ink, scroll view, subtitles).
+    if (message.length <= MAX_INK_FRAME && message.charCodeAt(0) === 123 && message.charCodeAt(message.length - 1) === 125 && EPHEMERAL_PREFIX.test(message)) {
+      this.deps.send(DEVICE, message, ws);
+      return;
+    }
     let msg: { t?: unknown; id?: unknown; body?: unknown };
     try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
     if (msg.t === "ink" || msg.t === "view" || msg.t === "dialogue" || msg.t === "cards" || msg.t === "page_callout") {
@@ -162,10 +182,19 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
   }
 }
 
+let cachedOriginsRaw: string | undefined;
+let cachedOrigins: Set<string> | undefined;
 function allowedOrigin(env: Env, origin: string | null) {
   // Native clients send no Origin. A page on any other site must not ride the user's ticket.
   if (!origin) return true;
-  return [PRODUCTION_ORIGIN, ...(env.ALLOWED_ORIGINS ?? "").split(",").map(s => s.trim()).filter(Boolean)].includes(origin);
+  if (origin === PRODUCTION_ORIGIN) return true;
+  const raw = env.ALLOWED_ORIGINS ?? "";
+  if (!raw) return false;
+  if (raw !== cachedOriginsRaw || !cachedOrigins) {
+    cachedOriginsRaw = raw;
+    cachedOrigins = new Set(raw.split(",").map(s => s.trim()).filter(Boolean));
+  }
+  return cachedOrigins.has(origin);
 }
 
 /** The Worker's fetch handler: health, the API, the static frontend, and the sync room's own paths. */
