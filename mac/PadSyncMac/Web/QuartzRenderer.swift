@@ -65,13 +65,12 @@ enum QuartzRenderer {
 
     // MARK: - Color parsing
 
-    /// Parses `#rgb`, `#rrggbb`, `#rrggbbaa`, or `rgb(...)` into CGColor.
+    /// Parses `#rgb`, `#rrggbb`, or `#rrggbbaa` into CGColor without ObjC `Scanner` allocation.
     static func cgColor(from raw: String, alphaOverride: CGFloat? = nil) -> CGColor {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("#") {
-            let hex = String(s.dropFirst())
-            var val: UInt64 = 0
-            if Scanner(string: hex).scanHexInt64(&val) {
+            let hex = s.dropFirst()
+            if let val = UInt64(hex, radix: 16) {
                 let r, g, b, a: CGFloat
                 switch hex.count {
                 case 3:
