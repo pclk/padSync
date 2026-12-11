@@ -48,8 +48,25 @@ const PUSH_BYTES = 2_500_000;
 /** The largest row the room stores (worker/src/core.ts MAX_ROW_BYTES): a bigger one would be refused. */
 export const MAX_ROW_BYTES = 6_000_000;
 const encoder = new TextEncoder();
-/** UTF-8 bytes, which is what the budgets are in (a CJK character is 3, an emoji 4). */
-export const utf8Bytes = (s: string) => encoder.encode(s).byteLength;
+const UTF8_SCRATCH = new Uint8Array(65536);
+/** UTF-8 bytes, which is what the budgets are in (a CJK character is 3, an emoji 4). Zero-alloc SIMD fast path. */
+export function utf8Bytes(s: string): number {
+  const len = s.length;
+  if (len === 0) return 0;
+  if (len <= 21845) return encoder.encodeInto(s, UTF8_SCRATCH).written;
+  let total = 0;
+  let offset = 0;
+  while (offset < len) {
+    let end = Math.min(len, offset + 21845);
+    if (end < len) {
+      const last = s.charCodeAt(end - 1);
+      if (last >= 0xd800 && last <= 0xdbff) end--;
+    }
+    total += encoder.encodeInto(s.slice(offset, end), UTF8_SCRATCH).written;
+    offset = end;
+  }
+  return total;
+}
 const EVENT_BATCH = 500;
 
 let status: SyncStatus = "idle";
@@ -349,15 +366,23 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
       setStatus("offline");
       return false;
     }
-    const held = await quarantinedRows();
+    const metaRows = typeof db.meta.bulkGet === "function"
+      ? await db.meta.bulkGet(["quarantine", "cursor", "generation", "cursorMark"])
+      : await Promise.all([
+          quarantinedRows().then((value) => ({ key: "quarantine", value })),
+          getMeta<number>("cursor").then((value) => ({ key: "cursor", value })),
+          getMeta<string>("generation").then((value) => ({ key: "generation", value })),
+          getMeta<StoredMark>("cursorMark").then((value) => ({ key: "cursorMark", value })),
+        ]);
+    const held = (metaRows[0]?.value as Quarantine | undefined) || {};
+    const since = (metaRows[1]?.value as number | undefined) ?? 0;
+    const roomGeneration = metaRows[2]?.value as string | undefined;
+    const storedMark = metaRows[3]?.value as StoredMark | undefined;
     heldCount = Object.keys(held).length;
-    const [read, events, since, roomGeneration, storedMark] = await Promise.all([
+    const [read, events] = await Promise.all([
       // Held rows are dirty too: read past them, so they never take the batch's places.
       db.entities.where("dirty").equals(1).limit(ENTITY_BATCH + heldCount).toArray(),
       db.events.where("synced").equals(0).limit(EVENT_BATCH).toArray(),
-      getMeta<number>("cursor").then((c) => c ?? 0),
-      getMeta<string>("generation"),
-      getMeta<StoredMark>("cursorMark"),
     ]);
     const mark = storedMark && storedMark.seq === since ? { id: storedMark.id, hlc: storedMark.hlc } : undefined;
     const candidates = (heldCount ? read.filter(e => held[e.id] !== e.hlc) : read).slice(0, ENTITY_BATCH);
@@ -464,9 +489,13 @@ export async function syncOnce(context = { trigger: "manual", queueMs: 0, timerL
       // A conflict whose winner didn't fit this reply stays unacknowledged: it goes again, and the
       // winner comes back then. A row the room refused as too large waits in the quarantine.
       const notYet = new Set([...(reply.deferred ?? []), ...(reply.rejected ?? [])]);
-      const acked = dirty.filter((sent, i) => current[i]?.hlc === sent.hlc && !notYet.has(sent.id));
-      if (acked.length) await db.entities.bulkUpdate(acked.map((e) => ({ key: e.id, changes: { dirty: 0 as const } })));
-      if (events.length) await db.events.bulkUpdate(events.map((e) => ({ key: e.id, changes: { synced: 1 as const } })));
+      const ackedRows: Entity[] = [];
+      for (let i = 0; i < dirty.length; i++) {
+        const cur = current[i];
+        if (cur && cur.hlc === dirty[i].hlc && !notYet.has(dirty[i].id)) ackedRows.push({ ...cur, dirty: 0 as const });
+      }
+      if (ackedRows.length) await db.entities.bulkPut(ackedRows);
+      if (events.length) await db.events.bulkPut(events.map((e) => ({ ...e, synced: 1 as const })));
       applied = await putNewer(reply.changes, new Map(dirty.map((e) => [e.id, e.hlc])));
       if (reset) {
         // A cursor from the old room means nothing in this one: take the reply's, and drop any

@@ -100,7 +100,7 @@ interface Playing {
   start: number;
   /** The last frame's end, waiting until every point is drawn. */
   end?: { how: "kept" | "dropped"; strokeId?: string };
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -170,18 +170,18 @@ export function watchLiveInk(view: LiveInkView, playback: LiveInkPlayback = {}) 
       // Joined after the stroke began: wait for the saved one.
       if (f.from !== 0 || !f.style) return;
       const t0 = f.pts.length >= STROKE_STRIDE ? f.pts[STROKE_STRIDE - 1] : 0;
-      s = { sectionId: f.sectionId, style: f.style, pts: [], shown: 0, start: now() + playbackDelay(intervalMs || 66) - t0, timer: setTimeout(() => {}, 0) };
+      s = { sectionId: f.sectionId, style: f.style, pts: [], shown: 0, start: now() + playbackDelay(intervalMs || 66) - t0 };
       strokes.set(f.id, s);
     }
-    clearTimeout(s.timer);
+    if (s.timer) clearTimeout(s.timer);
     // A frame went missing: the copy would be wrong, so stop drawing it.
     if (f.from !== s.pts.length || f.pts.length % STROKE_STRIDE) return drop(f.id);
-    s.pts = s.pts.concat(f.pts);
+    for (let i = 0; i < f.pts.length; i++) s.pts.push(f.pts[i]);
     if (f.end) s.end = { how: f.end, strokeId: f.strokeId };
     if (!smooth) {
       if (s.end) return finish(f.id, s);
       s.shown = count(s);
-      view.showRemote(f.id, s.sectionId, { ...s.style, pts: s.pts });
+      view.showRemote(f.id, s.sectionId, { ...s.style, pts: s.pts.slice() });
     } else {
       if (s.end?.how === "dropped") return finish(f.id, s);
       play();

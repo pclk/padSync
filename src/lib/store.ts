@@ -163,11 +163,17 @@ export async function findImported(importHash: string) {
 }
 
 export async function listNotebooks() {
-  return (await db.entities.where("kind").equals("notebook").toArray()).filter((n) => !n.deleted) as NotebookEntity[];
+  return (await db.entities
+    .where("[kind+deleted+notebookId]")
+    .between(["notebook", 0, Dexie.minKey], ["notebook", 0, Dexie.maxKey])
+    .toArray()) as NotebookEntity[];
 }
 
 export async function listFolders() {
-  return (await db.entities.where("kind").equals("folder").toArray()).filter((f) => !f.deleted) as FolderEntity[];
+  return (await db.entities
+    .where("[kind+deleted+notebookId]")
+    .between(["folder", 0, Dexie.minKey], ["folder", 0, Dexie.maxKey])
+    .toArray()) as FolderEntity[];
 }
 
 export async function createFolder(name: string, folderId?: string) {

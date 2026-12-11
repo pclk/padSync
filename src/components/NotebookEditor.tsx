@@ -60,7 +60,7 @@ const INK_MARK = "padsync:ink";
 import { toLocal } from "@/ink/samples";
 import { flushStudySession, localChatThread, publishStudySession, RESUME_EVENT, restoreNotice, takeRestore, type ResumeDetail } from "@/lib/study-session";
 import { resume as lecternResume } from "@/lib/lectern/progress";
-import { showNotice } from "@/lib/course-jobs";
+import { showNotice } from "@/lib/course-notices";
 import { ExamBar, FeedbackContext } from "./ExamBar";
 import { canRevealFeedback, isActiveTimedExam } from "@/lib/exam-clock";
 
