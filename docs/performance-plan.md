@@ -205,6 +205,14 @@ render changes), verified and committed as they are.
   **Pending** for the owner as a bridge change. Test: `tests/method-marks.test.ts` (capture progress).
   `verify.mjs --run --keep-going --base HEAD`: typecheck, lint, unit, build ✓. Pending: submitting a real paper on the
   iPad with the Mac bridge marking it (owner).
-- [ ] 2.7 Voice: level meter + transcribing indicator, sentence-level TTS.
+- [x] 2.7 Voice: level meter + transcribing indicator, sentence-level TTS. While recording, `useVoice` taps the
+  microphone with an `AnalyserNode` (best effort; closed with the stream) and exposes `level()`; `VoiceLevel`
+  (`src/components/chat/VoiceLevel.tsx`) moves five bars straight on the DOM each frame, so the composer doesn't
+  re-render (still under reduced motion), in the composer's recording row and the prompt recorder. A voice turn now reads
+  *Uploading the recording…* and *Transcribing…* (until the Mac sends its words back) before *Thinking…*, after step 2.1's
+  *Sending (X KB)…* bubble. Changed from the plan: sentence-level speech already existed (`useDialogue` queues each
+  sentence as the reply streams and prefetches the Mac's voice for it), so nothing was added. Test:
+  `tests/chat-ui-render.test.ts` ("a voice message on its way"). `verify.mjs --run --keep-going --base HEAD`: typecheck,
+  lint, unit, build, dev:subagents, dev:a11y ✓. Pending: the meter with the iPad's microphone, held to talk (owner).
 - [ ] 2.8 Lasso copy/crop: immediate inline busy state.
 - [ ] 2.9 Cold sync: background hydration progress badge.

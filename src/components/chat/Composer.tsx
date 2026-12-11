@@ -10,6 +10,7 @@ import {
 import { ModelPicker } from "./ModelPicker";
 import { MenuItem, usePopover } from "./Popover";
 import { isTalkKey, useVoice } from "./useVoice";
+import { VoiceLevel } from "./VoiceLevel";
 import { useDialogue } from "./useDialogue";
 import { DialogueGlyph, PHASE_LABEL, dialogueAction } from "../DialogueControl";
 import { Icon, type IconName } from "../Icons";
@@ -320,8 +321,9 @@ export function Composer(
               <span className="block text-xs font-medium text-slate-500">
                 {voice.state === "starting" ? "Opening the microphone…" : "Recording · release to send · Esc to cancel"}
               </span>
-              <span className="tabular-nums text-slate-900">
+              <span className="flex items-center gap-2 tabular-nums text-slate-900">
                 {Math.floor(voice.elapsed / 60)}:{String(voice.elapsed % 60).padStart(2, "0")}
+                {voice.state === "recording" && <VoiceLevel level={voice.level} />}
               </span>
             </span>
           </div>

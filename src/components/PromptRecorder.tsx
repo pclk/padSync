@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatPrompt } from "@/lib/prompts";
 import { MIN_HOLD_MS, useVoice } from "./chat/useVoice";
 import { Icon } from "./Icons";
+import { VoiceLevel } from "./chat/VoiceLevel";
 
 /**
  * Records the voice message of a prompt picked from the prompt menu: it starts at once, and Send
@@ -52,6 +53,7 @@ export function PromptRecorder({ prompt, onAudio, onClose }: { prompt: ChatPromp
             <span className="min-w-0 truncate text-sm text-slate-800">
               {voice.state === "recording" ? prompt.label : "Opening the microphone…"}
             </span>
+            {voice.state === "recording" && <VoiceLevel level={voice.level} />}
             <span className="tabular-nums text-sm text-slate-500">
               {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
             </span>

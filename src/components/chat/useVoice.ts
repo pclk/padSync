@@ -43,6 +43,8 @@ export function useVoice(p: {
   const [elapsed, setElapsed] = useState(0);
   const recorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
+  /** The microphone's level while recording, for VoiceLevel (performance plan 2.7). Read per frame, never rendered from state. */
+  const analyser = useRef<{ ctx: AudioContext; node: AnalyserNode } | null>(null);
   const startedAt = useRef(0);
   /** Waiting for the browser to grant the microphone. */
   const opening = useRef(false);
@@ -57,6 +59,8 @@ export function useVoice(p: {
   const release = () => {
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
+    void analyser.current?.ctx.close().catch(() => {});
+    analyser.current = null;
   };
   useEffect(
     () => () => {
@@ -139,6 +143,18 @@ export function useVoice(p: {
     }
     recorder.current = r;
     r.start();
+    // Best effort: a meter that can't start leaves the recording as it was.
+    try {
+      if (typeof AudioContext !== "undefined") {
+        const ctx = new AudioContext();
+        const node = ctx.createAnalyser();
+        node.fftSize = 512;
+        ctx.createMediaStreamSource(media).connect(node);
+        analyser.current = { ctx, node };
+      }
+    } catch {
+      analyser.current = null;
+    }
     startedAt.current = Date.now();
     setState("recording");
   }
@@ -168,5 +184,16 @@ export function useVoice(p: {
 
   // Not state: a key can be released before the render that follows start().
   const active = () => opening.current || !!recorder.current;
-  return { supported, state, elapsed, start, finish, cancel, active };
+  /** 0–1: how loud the microphone is now (0 when not recording). */
+  const level = () => {
+    const a = analyser.current;
+    if (!a) return 0;
+    const buf = new Uint8Array(a.node.fftSize);
+    a.node.getByteTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += ((v - 128) / 128) ** 2;
+    // Speech sits around 0.02–0.2 RMS: spread it over the meter.
+    return Math.min(1, Math.sqrt(sum / buf.length) * 5);
+  };
+  return { supported, state, elapsed, start, finish, cancel, active, level };
 }

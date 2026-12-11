@@ -298,9 +298,10 @@ function MessageView({
         {queued
           ? "Queued after the previous reply"
           : t.status === "uploading"
-            ? "Uploading attachments…"
+            ? voice ? "Uploading the recording…" : "Uploading attachments…"
             : t.status === "running"
-              ? "Thinking…"
+              // A voice message's words come back from the Mac first (performance plan 2.7).
+              ? voice && !t.question.trim() ? "Transcribing…" : "Thinking…"
               : "Waiting for the Mac…"}
         {!queued && <Elapsed since={t.createdAt} />}
       </p>

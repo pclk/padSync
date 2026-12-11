@@ -185,3 +185,16 @@ describe("a question on its way (performance plan 2.1)", () => {
     expect(host.textContent).toContain("Waiting for the Mac…");
   });
 });
+
+describe("a voice message on its way (performance plan 2.7)", () => {
+  it("says it's transcribing until the Mac sends the words back", async () => {
+    const { Conversation } = await import("@/components/chat/Conversation");
+    const noop = async () => {};
+    const base = { notebookId: "nb", sections: [], action: () => {}, edit: noop, fork: noop, modelLabel: () => "", priceOf: () => null, accounts: [], suggest: () => {}, loading: false };
+    const voice = { path: "voice-message.webm", mime: "audio/webm", size: 1000 };
+    await render(createElement(Conversation, { ...base, turns: [turn({ question: "", status: "running", output: "", attachments: [voice] as Turn["attachments"] })] }));
+    expect(host.textContent).toContain("Transcribing…");
+    await render(createElement(Conversation, { ...base, turns: [turn({ question: "What is a coset?", status: "running", output: "", attachments: [voice] as Turn["attachments"] })] }));
+    expect(host.textContent).toContain("Thinking…");
+  });
+});
