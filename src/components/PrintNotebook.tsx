@@ -103,9 +103,10 @@ export function withOffscreenSection<T>(s: SectionEntity, index: number, withEl:
 }
 
 /** These sections as pages, rendered off screen one at a time, in order. */
-async function printSections(root: Root, host: HTMLElement, sections: SectionEntity[], onEach: (done: number) => void): Promise<PdfPage[]> {
+async function printSections(root: Root, host: HTMLElement, sections: SectionEntity[], onEach: (done: number) => void, signal?: AbortSignal): Promise<PdfPage[]> {
   const pages: PdfPage[] = [];
   for (const [i, s] of sections.entries()) {
+    signal?.throwIfAborted();
     pages.push(await printOne(root, host, s, i));
     onEach(i + 1);
     // Let the progress show and the last section's memory go.
@@ -116,8 +117,8 @@ async function printSections(root: Root, host: HTMLElement, sections: SectionEnt
 
 /** A notebook's sections as a PDF, all of them, whatever the editor folds (questions only) or
  *  hasn't mounted. */
-export async function sectionsPdf(sections: SectionEntity[], onProgress?: (done: number, total: number) => void): Promise<Blob> {
-  const pages = await offscreen((root, host) => printSections(root, host, sections, (done) => onProgress?.(done, sections.length)));
+export async function sectionsPdf(sections: SectionEntity[], onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
+  const pages = await offscreen((root, host) => printSections(root, host, sections, (done) => onProgress?.(done, sections.length), signal));
   if (pages.length !== sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
   return buildPdf(pages);
 }
@@ -136,13 +137,13 @@ export async function exportCheck(sourceName: string, notebookIds: string[], hid
 }
 
 /** Renders the notebooks off screen, one section at a time, into a single PDF in the given order. */
-export async function notebooksPdf(notebookIds: string[], onProgress?: (done: number, total: number) => void): Promise<Blob> {
+export async function notebooksPdf(notebookIds: string[], onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<Blob> {
   const parts = await offscreen(async (root, host) => {
     const parts: PdfPage[] = [];
     for (const [n, id] of notebookIds.entries()) {
       const sections = await liveSections(id);
       if (!sections.length) continue;
-      parts.push(...(await printSections(root, host, sections, (done) => onProgress?.(n + done / sections.length, notebookIds.length))));
+      parts.push(...(await printSections(root, host, sections, (done) => onProgress?.(n + done / sections.length, notebookIds.length), signal)));
     }
     return parts;
   });

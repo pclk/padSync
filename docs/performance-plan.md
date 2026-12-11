@@ -178,7 +178,17 @@ render changes), verified and committed as they are.
   also failed on 61d3b1ee); `verify-rules.json` now sends `ProblemSheetImport`, `UpdatePdfDialog` and `pdf-revise` to it.
   Test: `tests/progress-bar.test.ts`. `verify.mjs --run --keep-going --base HEAD`: typecheck, lint, unit, build ✓;
   `--only dev:problem-sheet` ✓.
-- [ ] 2.4 PDF exports: per-page progress + Cancel, yield between pages.
+- [x] 2.4 PDF exports: per-page progress + Cancel, yield between pages. An `ExportControl` (`onProgress`, `signal`) runs
+  through `sheetsPdf` (`src/lib/print-sheets.ts`), `exportWorkbook`, `exportReferenceSheetPdf`, `sectionPages`, and
+  `sectionsPdf` / `notebooksPdf` (`PrintNotebook.tsx`); each checks the signal before every page. The workbook and
+  reference-sheet dialogs (`CourseExports.tsx`) show a `ProgressBar` with *Page 4 of 12* and Cancel; the Library's
+  selection bar and the side panel's export gained Cancel beside their *Exporting 2 / 5…* / *Page 3 of 12…* text, and a
+  cancelled export says so instead of "Export failed". Yielding: `sheetsPdf` and the off-screen notebook export already
+  waited a frame per page; `sectionPages` (the on-screen path) now does too. Test: `tests/workbook-export.test.ts`
+  (progress to the last page; cancel stops after the page in hand). `verify.mjs --run --keep-going --base HEAD`:
+  typecheck, lint, unit, build, dev:check, dev:live, dev:resume, dev:study-questions, native-web ✓; dev:course-offline
+  failed once (the offline PDF page draw) and passed twice on `--only`. Pending: a long notebook export on the iPad,
+  cancelled midway (owner).
 - [ ] 2.5 Course offline download: per-file byte progress.
 - [ ] 2.6 Exams and grading: immediate two-phase submit state, streamed marks, WebSocket completion.
 - [ ] 2.7 Voice: level meter + transcribing indicator, sentence-level TTS.

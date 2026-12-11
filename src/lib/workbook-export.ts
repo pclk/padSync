@@ -101,10 +101,10 @@ export function workbookSheets(title: string, pages: ReturnType<typeof paginateW
 export const WORKBOOK_CSS = ".print-sheet{font:13px/1.45 system-ui,sans-serif;color:#111}.print-sheet h1{font-size:18px;margin:0 0 12px}.wb-q{margin-bottom:14px;break-inside:avoid}.wb-n{margin:0 0 6px}.wb-n span{color:#64748b}.wb-space{border:1px solid #cbd5e1;border-radius:6px;margin-top:6px}.wb-a{margin-bottom:10px;border-bottom:1px solid #e2e8f0}";
 
 /** The workbook PDF for a course. */
-export async function exportWorkbook(course: FolderEntity, o: WorkbookOptions = DEFAULT_WORKBOOK, capture?: Parameters<typeof sheetsPdf>[3]) {
+export async function exportWorkbook(course: FolderEntity, o: WorkbookOptions = DEFAULT_WORKBOOK, capture?: Parameters<typeof sheetsPdf>[3], control?: Parameters<typeof sheetsPdf>[4]) {
   const { questions, weakFound } = await selectWorkbookQuestions(course.id, o);
   if (!questions.length) throw new Error("This course has no problems with solutions yet to put in a workbook.");
   const pages = paginateWorkbook(questions, o.paper, o.includeAnswerKey);
-  const pdf = await sheetsPdf(workbookSheets(`${course.data.name} · Self-test`, pages, o), o.paper, WORKBOOK_CSS, capture);
+  const pdf = await sheetsPdf(workbookSheets(`${course.data.name} · Self-test`, pages, o), o.paper, WORKBOOK_CSS, capture, control);
   return { pdf, questions, pages, weakFound };
 }

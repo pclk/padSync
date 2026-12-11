@@ -1,4 +1,4 @@
-import { buildPdf, type PdfPage } from "./pdf-export";
+import { buildPdf, type ExportControl, type PdfPage } from "./pdf-export";
 
 // Printable sheets on real paper (FT-038 workbook, FT-039 reference sheet): A4 or US Letter pages
 // laid out as HTML, captured one at a time at print resolution and put into a PDF whose pages are
@@ -23,16 +23,18 @@ export async function capturePage(el: HTMLElement, paper: Paper, scale = 2.5): P
 }
 
 /** Renders each sheet's HTML off screen, one at a time, into a PDF. */
-export async function sheetsPdf(sheets: string[], paper: Paper, css: string, capture: (el: HTMLElement, paper: Paper) => Promise<PdfPage> = capturePage): Promise<Blob> {
+export async function sheetsPdf(sheets: string[], paper: Paper, css: string, capture: (el: HTMLElement, paper: Paper) => Promise<PdfPage> = capturePage, control: ExportControl = {}): Promise<Blob> {
   const host = document.createElement("div");
   host.style.cssText = `position:fixed;left:-100000px;top:0;pointer-events:none`;
   document.body.append(host);
   try {
     const pages: PdfPage[] = [];
-    for (const html of sheets) {
+    for (const [i, html] of sheets.entries()) {
+      control.signal?.throwIfAborted();
       host.innerHTML = `<style>${css}</style><div class="print-sheet" style="width:${PAPER[paper].w}px;height:${PAPER[paper].h}px;padding:${MARGIN_PX}px;box-sizing:border-box;background:#fff;overflow:hidden">${html}</div>`;
       await new Promise((r) => requestAnimationFrame(() => r(null)));
       pages.push(await capture(host.querySelector<HTMLElement>(".print-sheet")!, paper));
+      control.onProgress?.(i + 1, sheets.length);
     }
     return buildPdf(pages);
   } finally {

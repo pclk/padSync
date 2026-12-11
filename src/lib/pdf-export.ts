@@ -4,6 +4,11 @@ import type { SectionEntity } from "./types";
 // CSS px to PDF points.
 const PT = 0.75;
 
+/** Progress and Cancel for a multi-page export (performance plan 2.4). */
+export interface ExportControl { onProgress?: (done: number, total: number) => void; signal?: AbortSignal }
+
+export const nextFrame = () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => r()) : setTimeout(r, 0)));
+
 export interface PdfPage { jpeg: Uint8Array; w: number; h: number; cssW: number; cssH: number }
 
 /** One JPEG per section, each on its own page sized to the section, as a minimal PDF. Every
@@ -15,14 +20,17 @@ export async function notebookPdf(sections: SectionEntity[], sectionEl: (id: str
 
 /** Every section as a page, in order. A section with no element fails the export: a PDF that
  *  quietly leaves pages out looks complete. */
-export async function sectionPages(sections: SectionEntity[], sectionEl: (id: string) => HTMLElement | undefined, onProgress?: (done: number, total: number) => void): Promise<PdfPage[]> {
+export async function sectionPages(sections: SectionEntity[], sectionEl: (id: string) => HTMLElement | undefined, onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<PdfPage[]> {
   const pages: PdfPage[] = [];
   for (const [i, s] of sections.entries()) {
+    signal?.throwIfAborted();
     const el = sectionEl(s.id);
     if (!el) throw new Error(`Could not render section ${i + 1} of ${sections.length}`);
     // One at a time: rendering every section at once can exhaust memory on the iPad.
     pages.push(await sectionPage(s, el));
     onProgress?.(i + 1, sections.length);
+    // A frame between pages, so the progress bar moves and Cancel is heard (performance plan 2.4).
+    await nextFrame();
   }
   if (pages.length !== sections.length) throw new Error(`Rendered ${pages.length} of ${sections.length} sections`);
   return pages;

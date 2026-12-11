@@ -174,6 +174,8 @@ export function SidePanel(p: Props) {
   };
 
   const [exporting, setExporting] = useState<string | null>(null);
+  // Stops a long export between pages (performance plan 2.4).
+  const exportAbort = useRef<AbortController | null>(null);
   const [checked, setChecked] = useState<ConversionReport | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -196,12 +198,13 @@ export function SidePanel(p: Props) {
     setChecked(null);
     setExporting("Preparing…");
     // Off screen, every section: what Questions only folds away or the editor hasn't mounted is still exported.
-    sectionsPdf(sections, (done, total) => setExporting(`Rendering ${done} / ${total}…`))
+    const ctl = (exportAbort.current = new AbortController());
+    sectionsPdf(sections, (done, total) => setExporting(`Page ${done} of ${total}…`), ctl.signal)
       .then(
         (pdf) => downloadFile(fileName, pdf, "application/pdf"),
-        (e) => flash(`Export failed: ${(e as Error).message}`),
+        (e) => flash(ctl.signal.aborted ? "Export cancelled" : `Export failed: ${(e as Error).message}`),
       )
-      .finally(() => setExporting(null));
+      .finally(() => { exportAbort.current = null; setExporting(null); });
   };
 
   const copySource = async () => {
@@ -285,9 +288,15 @@ export function SidePanel(p: Props) {
               <Icon name="download" />
               {exporting ?? "Export notebook as PDF"}
             </button>
-            <button className="btn btn-ghost" onClick={() => exportPdf(true)} disabled={!!exporting} title="See the pages and anything that won't come through before downloading">
-              Check first
-            </button>
+            {exporting && exporting !== "Checking…" ? (
+              <button className="btn btn-ghost" onClick={() => exportAbort.current?.abort()} data-cancel-export>
+                Cancel
+              </button>
+            ) : (
+              <button className="btn btn-ghost" onClick={() => exportPdf(true)} disabled={!!exporting} title="See the pages and anything that won't come through before downloading">
+                Check first
+              </button>
+            )}
           </div>
           {p.sections.some((s) => s.data.pdf) && (
             <button className="btn btn-secondary w-full" onClick={() => setUpdating(true)} data-update-pdf>

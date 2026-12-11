@@ -660,6 +660,8 @@ export default function Library() {
     return entries.filter((e): e is MenuEntry => !!e);
   };
   const [exporting, setExporting] = useState<string | null>(null);
+  // Stops a long export between pages (performance plan 2.4).
+  const exportAbort = useRef<AbortController | null>(null);
   /** The notebooks among `ids`, in library order, rendered into one PDF. */
   const [checkedExport, setCheckedExport] = useState<{ report: ConversionReport; nbs: string[] } | null>(null);
   // Checked first (FT-016): when the PDF would lose something, the preview shows where before anything renders.
@@ -679,13 +681,14 @@ export default function Library() {
   const renderPdf = (nbs: string[]) => {
     setCheckedExport(null);
     setExporting("Preparing…");
+    const ctl = (exportAbort.current = new AbortController());
     import("./PrintNotebook")
-      .then(({ notebooksPdf }) => notebooksPdf(nbs, (done, total) => setExporting(`Exporting ${Math.min(total, Math.floor(done) + 1)} / ${total}…`)))
+      .then(({ notebooksPdf }) => notebooksPdf(nbs, (done, total) => setExporting(`Exporting ${Math.min(total, Math.floor(done) + 1)} / ${total}…`), ctl.signal))
       .then(
         (pdf) => downloadFile(exportName(nbs), pdf, "application/pdf"),
-        (e) => setToast({ key: Date.now(), message: `Export failed: ${(e as Error).message}` }),
+        (e) => setToast({ key: Date.now(), message: ctl.signal.aborted ? "Export cancelled" : `Export failed: ${(e as Error).message}` }),
       )
-      .finally(() => setExporting(null));
+      .finally(() => { exportAbort.current = null; setExporting(null); });
   };
   const runMenu = (action: MenuAction, ids: string[]) => {
     const one = ids.length === 1 ? items.get(ids[0]) : undefined;
@@ -1137,6 +1140,7 @@ export default function Library() {
           onDelete={() => setDeleting(sel)}
           onExport={() => exportPdf(sel)}
           exporting={exporting}
+          onCancelExport={() => exportAbort.current?.abort()}
           canExport={sel.some((id) => items.get(id)?.kind === "notebook")}
           onDone={clearSelection}
         />
@@ -1222,8 +1226,8 @@ export function ItemMenu<A extends string = MenuAction>({ x, y, entries, onPick,
   );
 }
 
-export function SelectionBar({ count, total, busy, canMoveUp, canExport, exporting, onSelectAll, onMove, onMoveUp, onGroup, onExport, onDelete, onDone }: {
-  count: number; total: number; busy: boolean; canMoveUp: boolean; canExport: boolean; exporting: string | null;
+export function SelectionBar({ count, total, busy, canMoveUp, canExport, exporting, onSelectAll, onMove, onMoveUp, onGroup, onExport, onCancelExport, onDelete, onDone }: {
+  count: number; total: number; busy: boolean; canMoveUp: boolean; canExport: boolean; exporting: string | null; onCancelExport?: () => void;
   onSelectAll: () => void; onMove: () => void; onMoveUp: () => void; onGroup: () => void; onExport: () => void; onDelete: () => void; onDone: () => void;
 }) {
   const none = busy || !count;
@@ -1236,6 +1240,7 @@ export function SelectionBar({ count, total, busy, canMoveUp, canExport, exporti
         <button type="button" disabled={none || !canMoveUp} onClick={onMoveUp} className="btn btn-ghost btn-sm" title="Move to the parent folder"><Icon name="arrowUp" />Move up</button>
         <button type="button" disabled={none} onClick={onGroup} className="btn btn-ghost btn-sm"><Icon name="folderPlus" />New folder</button>
         <button type="button" disabled={none || !canExport || !!exporting} onClick={onExport} className="btn btn-ghost btn-sm" title="Export the selected notebooks as one PDF"><Icon name="download" />{exporting ?? "Export PDF"}</button>
+        {exporting && onCancelExport && <button type="button" onClick={onCancelExport} className="btn btn-ghost btn-sm" data-cancel-export>Cancel</button>}
         <button type="button" disabled={none} onClick={onDelete} className="btn btn-ghost btn-sm !text-rose-700 hover:!bg-rose-50"><Icon name="trash" />Delete</button>
         <button type="button" onClick={onDone} aria-label="Clear selection" title="Clear selection (Esc)" className="icon-btn h-8 w-8"><Icon name="x" /></button>
       </span>
