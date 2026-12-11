@@ -11,7 +11,8 @@ import { sectionSource } from "@/lib/export";
 import type { Selection } from "@/ink/controller";
 import type { PresenceEntity, ReadingData, SectionEntity } from "@/lib/types";
 import { companionOf, readingContext } from "@/lib/reading";
-import { addRenders, cropSelection, gatherSections } from "@/lib/ask-bundle";
+import { addRenders, capRaster, cropSelection, gatherSections } from "@/lib/ask-bundle";
+import type { InkGate } from "./useDialogue";
 import {
   buildBundle,
   bundleSignature,
@@ -46,11 +47,15 @@ export interface ContextHandle {
   chooseScope(scope: ContextSummary["scope"]): void;
   /** `scope`: send this instead of what the picker is set to (a prompt menu prompt's own context).
    *  `text`: the text only, without renders of the pages (dialogue mode).
-   *  `hint`: a hint's context — the whole section, uncropped, a lasso only as a focus (hints.ts). */
-  prepare(scope?: ContextSummary["scope"], text?: { textOnly?: boolean; hint?: boolean }): Promise<{
+   *  `hint`: a hint's context — the whole section, uncropped, a lasso only as a focus (hints.ts).
+   *  `ink`: with `textOnly` (a spoken turn), adds a picture of what's on screen of the section, at
+   *  most 1600 px, when the gate says the handwriting changed (useDialogue.ts InkGate); the result's
+   *  `ink` says which revision went, to mark once the turn is sent. */
+  prepare(scope?: ContextSummary["scope"], text?: { textOnly?: boolean; hint?: boolean; ink?: InkGate }): Promise<{
     files: Bundle["files"];
     context: ContextSummary;
     options: { allowEdits: boolean };
+    ink?: { sectionId: string; rev: string };
   }>;
 }
 export interface ContextProps {
@@ -217,13 +222,23 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
     const scopeNow = scope;
     const previewNow = preview;
     // `override`: a prompt's own scope, sent as is, without the review a changed preview asks for.
-    const prepare = async (sending: boolean, override?: Scope, textOnly = false) => {
+    const prepare = async (sending: boolean, override?: Scope, textOnly = false, ink?: InkGate, inked?: { sectionId: string; rev: string }[]) => {
       const scope = override ?? scopeNow;
       // Built afresh: what's on the screen moves after the picker last looked.
-      const ctx = textOnly ? { ...ctxFor(scope), renders: false, images: false } : ctxFor(scope);
+      let ctx = textOnly ? { ...ctxFor(scope), renders: false, images: false } : ctxFor(scope);
       const preview = override ? null : previewNow;
       if (scope === "none") return { files: [], sectionIds: [], bytes: 0, tokens: 0, skipped: [] } as Bundle;
       const inputs = await gatherSections(p.sections);
+      // A spoken turn: a picture of the screen's part of the section only when its ink changed.
+      const inkTarget = textOnly && ink ? p.current : null;
+      if (inkTarget) {
+        const rev = inputs.find((x) => x.id === inkTarget.id)?.revision ?? "";
+        if (ink!.decide(inkTarget.id, rev).attach) {
+          const full = ctxFor(scope);
+          ctx = { ...ctx, renders: true, images: full.images, view: viewFor("viewport", screen(), ctx.sectionIds) ?? full.view };
+          inked?.push({ sectionId: inkTarget.id, rev });
+        }
+      }
       // The lasso's own section, which needn't be the one the screen is centred on (the lasso
       // circle's Ask AI can be used on a selection lower down).
       const lassoed = p.selection ? (p.sections.find((s) => s.id === p.selection!.sectionId) ?? null) : null;
@@ -255,13 +270,13 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
       const bundle = buildBundle(
               {
                 title: p.notebookTitle,
-                sections: await addRenders(
+                sections: await Promise.all((await addRenders(
                   inputs,
                   p.sections,
                   ctx,
                   p.sectionEl,
                   selection,
-                ),
+                )).map(async (x) => (inkTarget && x.render ? { ...x, render: await capRaster(x.render).catch(() => x.render) } : x))),
                 selection,
               },
               ctx,
@@ -308,7 +323,8 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
             options: { allowEdits: false },
           };
         }
-        const b = await prepare(true, override, opts?.textOnly);
+        const inked: { sectionId: string; rev: string }[] = [];
+        const b = await prepare(true, override, opts?.textOnly, opts?.ink, inked);
         const scope = override ?? scopeNow;
         // A course concept's section also sends its study record and the phase's way of talking (lib/study.ts).
         const study = (scope === "section" || scope === "selection") && b.sectionIds.length === 1 ? await studyContext(p.notebookId, b.sectionIds[0]).catch(() => null) : null;
@@ -327,6 +343,7 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
             tokens: b.tokens,
           },
           options: { allowEdits: ctx.allowEdits },
+          ...(inked[0] ? { ink: inked[0] } : {}),
         };
       },
     }));

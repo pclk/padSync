@@ -11,7 +11,7 @@ import { ModelPicker } from "./ModelPicker";
 import { MenuItem, usePopover } from "./Popover";
 import { isTalkKey, useVoice } from "./useVoice";
 import { VoiceLevel } from "./VoiceLevel";
-import { useDialogue } from "./useDialogue";
+import { useDialogue, type InkGate } from "./useDialogue";
 import { DialogueGlyph, PHASE_LABEL, dialogueAction } from "../DialogueControl";
 import { Icon, type IconName } from "../Icons";
 import { PROMPT_EVENT, peekPrompt, takePrompt, type QueuedPrompt } from "@/lib/prompts";
@@ -206,24 +206,29 @@ export function Composer(
   // Dialogue mode (useDialogue.ts): each thing said is a voice turn with this chat's context,
   // answered in plain speech, with no edits.
   // The section the iPad is on, as text: the AI doesn't need renders of the handwriting, and they'd slow each turn.
-  const spokenContext = () => context()?.prepare("section", { textOnly: true }) ?? null;
+  // A picture of the handwriting goes too only when it changed since the last one this dialogue sent (InkGate).
+  const spokenContext = (ink: InkGate) => context()?.prepare("section", { textOnly: true, ink }) ?? null;
   // Gathered while you talk: after you stopped it took 0.5-10 s, all of it silence before the reply.
   // It is the page as it was when you started talking.
   const early = useRef<{ at: number; bundle: NonNullable<ReturnType<typeof spokenContext>> } | null>(null);
   const dialogue = useDialogue({
     notebookId: p.notebookId,
     turns: p.turns,
-    onSpeechStart: () => {
-      const bundle = spokenContext();
+    onSpeechStart: (ink) => {
+      const bundle = spokenContext(ink);
       bundle?.catch(() => {});
       early.current = bundle && { at: Date.now(), bundle };
     },
-    sendVoice: (audio, marks) => {
+    sendVoice: async (audio, marks, ink) => {
       const made = early.current && Date.now() - early.current.at < 2 * 60_000 ? early.current.bundle : null;
       early.current = null;
       const picker = context();
-      const prepared = picker && { prepare: () => (made ? made.catch(() => picker.prepare("section", { textOnly: true })) : picker.prepare("section", { textOnly: true })) };
-      return p.send("", prepared, [], { onProgress: () => {} }, audio, marks, { dialogue: true, allowEdits: false, allowCode: false });
+      // Which picture went, marked only once the turn is really sent.
+      let sentInk: { sectionId: string; rev: string } | undefined;
+      const keep = <T extends { ink?: { sectionId: string; rev: string } }>(r: T) => ((sentInk = r.ink), r);
+      const prepared = picker && { prepare: () => (made ? made.catch(() => picker.prepare("section", { textOnly: true, ink })) : picker.prepare("section", { textOnly: true, ink })).then(keep) };
+      await p.send("", prepared, [], { onProgress: () => {} }, audio, marks, { dialogue: true, allowEdits: false, allowCode: false });
+      if (sentInk) ink.markSent(sentInk.sectionId, sentInk.rev);
     },
     onError: setError,
   });

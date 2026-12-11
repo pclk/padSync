@@ -92,6 +92,15 @@ export const HARNESS_TOOLS: ToolDef[] = [
   },
 ];
 
+/**
+ * The tools as the MCP server lists them: alphabetical by name, always, so a lead's tool block is
+ * byte-identical from turn to turn and the provider's prompt cache keeps it (bridge/lib.ts
+ * dialogueParts orders the rest of a spoken turn the same way).
+ */
+export function sortedTools(tools: ToolDef[] = HARNESS_TOOLS): ToolDef[] {
+  return [...tools].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
 /** What the lead is told about the tools, added to its prompt. */
 export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; efforts: string[] }[]; maxPerTurn: number; voice?: boolean; runMinutes?: number; background?: boolean }): string {
   const t = (name: string) => `${o.toolPrefix}${name}`;

@@ -59,3 +59,6 @@ export function leftNow(u: UsageReading): number {
   const ws = effectiveWindows(u);
   return ws.length ? Math.min(...ws.map((w) => w.leftPercent)) : 100;
 }
+
+/** A spoken turn needs at least this share of a login's plan left (bridge/voice-pool.ts). */
+export const MIN_LEFT_PERCENT_FOR_VOICE = 1;

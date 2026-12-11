@@ -15,6 +15,7 @@ import {
   allCueLines,
   cueLine,
   isCue,
+  mentionsHandwriting,
   thinkCueAt,
   type CaptionVoice,
   type Cue,
@@ -41,6 +42,42 @@ import type { Entity } from "@/lib/types";
 // Every device publishes what it's doing, for the mic circle and the subtitles.
 
 const DONE = ["done", "error", "cancelled"];
+
+/**
+ * Whether a spoken turn carries a picture of the page's handwriting (docs/developer/09-chat-and-voice.md,
+ * "Live voice"). The words go as text every turn; a picture costs upload and model time, and the
+ * warm worker keeps the last one in its conversation, so one is sent only when it says something
+ * new: the first turn on a section in this dialogue, ink that changed since the last picture (the
+ * section's stroke and text revision, src/lib/ask-bundle.ts gatherSections), or words that point at
+ * the writing ("look at what I wrote") when they are known on this device (a typed turn).
+ */
+export type InkReason = "first-turn" | "ink-changed" | "handwriting" | "unchanged";
+export class InkGate {
+  private sent = new Map<string, string>();
+
+  decide(sectionId: string, inkRev: string, said = ""): { attach: boolean; reason: InkReason } {
+    const last = this.sent.get(sectionId);
+    if (last === undefined) return { attach: true, reason: "first-turn" };
+    if (last !== inkRev) return { attach: true, reason: "ink-changed" };
+    if (said && mentionsHandwriting(said)) return { attach: true, reason: "handwriting" };
+    return { attach: false, reason: "unchanged" };
+  }
+
+  /** The picture of `inkRev` went with a turn. */
+  markSent(sectionId: string, inkRev: string) {
+    this.sent.set(sectionId, inkRev);
+  }
+
+  /** That turn failed: the next one sends a picture again. */
+  forget(sectionId: string) {
+    this.sent.delete(sectionId);
+  }
+
+  /** A new dialogue: every section's next turn is a first turn. */
+  reset() {
+    this.sent.clear();
+  }
+}
 
 /** A sentence waiting to be said: the turn it answers (for the latency trace) and when it was known. */
 interface Line {
@@ -89,10 +126,10 @@ function pickVoice() {
 export function useDialogue(p: {
   notebookId: string;
   turns: Turn[];
-  /** Sends a recorded utterance as a dialogue turn of the open chat. */
-  sendVoice(audio: Blob, marks: Record<string, number>): Promise<void>;
+  /** Sends a recorded utterance as a dialogue turn of the open chat; `ink` decides whether a picture of the handwriting goes too. */
+  sendVoice(audio: Blob, marks: Record<string, number>, ink: InkGate): Promise<void>;
   /** You started talking: get the turn's context ready meanwhile, so sending doesn't wait for it. */
-  onSpeechStart?(): void;
+  onSpeechStart?(ink: InkGate): void;
   onError(message: string): void;
 }) {
   const kind = deviceKind();
@@ -100,6 +137,11 @@ export function useDialogue(p: {
   const rows = useLiveQuery(() => db.entities.where("kind").equals("presence").toArray(), [], [] as Entity[]);
   const control = dialogueControl(rows, p.notebookId);
   const on = control?.on === true;
+  // Pictures of the handwriting already sent in this dialogue (InkGate): a new dialogue starts afresh.
+  const ink = useRef(new InkGate());
+  useEffect(() => {
+    if (on) ink.current.reset();
+  }, [on]);
   const listens = on && audio.mic && canListen();
   const [phase, setPhaseState] = useState<DialoguePhase>("off");
   const [caption, setCaptionText] = useState("");
@@ -384,7 +426,7 @@ export function useDialogue(p: {
         const e = vad.push(Math.sqrt(sum / buf.length), performance.now());
         if (e?.type === "start") {
           warmSpeech();
-          latest.current.onSpeechStart?.();
+          latest.current.onSpeechStart?.(ink.current);
           const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"].find((f) => MediaRecorder.isTypeSupported(f));
           const r = new MediaRecorder(stream!, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32_000 });
           const chunks: Blob[] = [];
@@ -405,7 +447,7 @@ export function useDialogue(p: {
             setPhase("thinking");
             setCaption("");
             latest.current
-              .sendVoice(blob, { "client.pressed": speechEnd, "client.speech_end": speechEnd, "client.recorded": endedAt, "client.recording_ms": endedAt - startedAt })
+              .sendVoice(blob, { "client.pressed": speechEnd, "client.speech_end": speechEnd, "client.recorded": endedAt, "client.recording_ms": endedAt - startedAt }, ink.current)
               .catch((error) => {
                 latest.current.onError((error as Error).message);
                 awaitAfter.current = null;

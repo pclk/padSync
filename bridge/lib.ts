@@ -117,6 +117,11 @@ export interface BridgeConfig {
   usageProbeMins?: number;
   /** Sub-agents running at once (bridge/harness.ts): per login (default 2) and on this Mac (default 4). */
   subagents?: { perAccount?: number; total?: number };
+  /**
+   * Tier 1 live voice (bridge/live-voice.ts): spoken turns on warm workers. `false` sends every turn
+   * one-shot as before; `claudeModel` (default haiku) and `codexModel` pick the fast models.
+   */
+  liveVoice?: false | { claudeModel?: string; codexModel?: string; effort?: string };
 }
 
 type Env = Record<string, string | undefined>;
@@ -524,16 +529,54 @@ export const DIALOGUE_GUIDE = [
   "- If I say I'm satisfied or want to move on, accept it, and name in one sentence any gap you noticed.",
 ].join("\n");
 
-function dialoguePrompt(question: string, list: string[], dir: string, inlined: boolean, inline: { path: string; text: string }[]) {
-  return [
+/** Inline files that change between turns on the same page: they go in a spoken turn's dynamic tail. */
+export const DYNAMIC_INLINE = new Set(["study.md"]);
+
+const fileBlock = (f: { path: string; text: string }) => `<file path="${f.path}">\n${f.text.replace(/<\/file>/g, "<\\/file>")}\n</file>`;
+const byPath = (a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
+/** A spoken turn's prompt: a static prefix and the turn's dynamic tail. */
+export interface DialogueParts {
+  /**
+   * Byte-identical for every turn on the same page: the role, DIALOGUE_GUIDE, then the page's
+   * static files (notebook.md and the like, sorted by path). No timestamps, temp paths or counters,
+   * so the provider's prompt cache (and a warm voice worker, bridge/voice-pool.ts) keeps it.
+   */
+  prefix: string;
+  /** What changes each turn: where the files are, study.md, notes for this turn, and what I said, last. */
+  tail: string;
+}
+
+/**
+ * The parts of a spoken turn, in cache order: (1) role + DIALOGUE_GUIDE, (2) the page's static
+ * text; then the dynamic tail (3) file list with the job folder, study.md, `notes`, and the words.
+ * MCP tool definitions come before all of it in the CLI's own system prompt, listed sorted
+ * (harness-tools.ts sortedTools).
+ */
+export function dialogueParts(question: string, inline: { path: string; text: string }[], o: { list?: string[]; dir?: string; inlined?: boolean; notes?: string[] } = {}): DialogueParts {
+  const fixed = inline.filter((f) => !DYNAMIC_INLINE.has(f.path)).sort(byPath);
+  const moving = inline.filter((f) => DYNAMIC_INLINE.has(f.path)).sort(byPath);
+  const prefix = [
     "You are my study partner for a page of my iPad notebook in padSync.",
-    `The page and my work are in files in your working directory \`${dir}\`:\n${list.join("\n")}\n` +
-      (inlined ? "The files marked as attached or included are already in this message; don't open them again." : "Read what you need with your file tools before answering."),
-    ...inline.map((f) => `<file path="${f.path}">\n${f.text.replace(/<\/file>/g, "<\\/file>")}\n</file>`),
     DIALOGUE_GUIDE,
     "- Do not create or modify any files.",
-    `What I just said:\n${question}`,
+    ...fixed.map(fileBlock),
   ].join("\n\n");
+  const tail = [
+    o.list && o.dir
+      ? `The page and my work are in files in \`${o.dir}\`:\n${o.list.join("\n")}\n` +
+        (o.inlined ? "The files marked as attached or included are already in this conversation; don't open them again." : "Read what you need with your file tools before answering.")
+      : null,
+    ...moving.map(fileBlock),
+    ...(o.notes ?? []),
+    `What I just said:\n${question}`,
+  ].filter((x): x is string => !!x).join("\n\n");
+  return { prefix, tail };
+}
+
+function dialoguePrompt(question: string, list: string[], dir: string, inlined: boolean, inline: { path: string; text: string }[]) {
+  const { prefix, tail } = dialogueParts(question, inline, { list, dir, inlined });
+  return `${prefix}\n\n${tail}`;
 }
 
 export function buildAgentPrompt(question: string, files: Omit<JobDir, "dir">, agent: Agent = "claude") {

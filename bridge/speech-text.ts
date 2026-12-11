@@ -115,3 +115,12 @@ export function nextSentences(text: string, from: number, done: boolean): { sent
   }
   return { sentences, offset: from + used };
 }
+
+/**
+ * The student pointing at their own handwriting ("look at what I wrote", "check my working", "on
+ * the pad"): a spoken dialogue turn then wants the latest picture of the page even if the ink
+ * hasn't changed (src/components/chat/useDialogue.ts InkGate; bridge/live-voice.ts).
+ */
+export const HANDWRITING_RE = /\b(?:(?:look|check|see)\w*\s+(?:at\s+)?(?:what|how)\s+I(?:'ve|\s+have)?\s+(?:wr[io]te|written|drew|drawn|did|done|put)|(?:check|look\s+at|see|read)\s+(?:over\s+)?my\s+(?:working|work|writing|handwriting|notes|steps?|proof|answer|diagram|drawing|ink)|(?:on|in)\s+(?:the|my)\s+(?:pad|ipad|page|screen)|what\s+I(?:'ve|\s+have)?\s+(?:just\s+)?(?:wr[io]te|written|drawn|drew)|my\s+handwriting)\b/i;
+
+export const mentionsHandwriting = (text: string) => HANDWRITING_RE.test(text);

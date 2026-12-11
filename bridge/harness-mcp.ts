@@ -5,7 +5,7 @@
 //   PADSYNC_HARNESS_URL    http://127.0.0.1:<port>/call
 //   PADSYNC_HARNESS_TOKEN  this run's token; it stops working when the lead's turn ends
 
-import { HARNESS_SERVER, HARNESS_TOOLS, MAX_WAIT_SEC } from "./harness-tools.ts";
+import { HARNESS_SERVER, HARNESS_TOOLS, MAX_WAIT_SEC, sortedTools } from "./harness-tools.ts";
 
 const url = process.env.PADSYNC_HARNESS_URL ?? "";
 const token = process.env.PADSYNC_HARNESS_TOKEN ?? "";
@@ -45,7 +45,7 @@ async function handle(m: Msg) {
     case "ping":
       return reply(m.id, {});
     case "tools/list":
-      return reply(m.id, { tools: HARNESS_TOOLS });
+      return reply(m.id, { tools: sortedTools() });
     case "tools/call": {
       const name = String(m.params?.name ?? "");
       if (!HARNESS_TOOLS.some((t) => t.name === name)) return fail(m.id, -32602, `no tool ${name}`);

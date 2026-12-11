@@ -283,9 +283,46 @@ Where each agent stands, at low effort, from when your words are known:
 | Codex | quick when warm, about 1.9 s cold | about 4.5 s | a whole message at a time |
 | Antigravity | 2.6 to 3 s, after transcription | 4 to 11 s | word by word |
 
-Not done yet: a faster model just for spoken turns (the model's own first words are now most of the
-wait), streaming from Codex (`codex app-server` would allow it), and ending your turn at the first
-pause and taking it back if you carry on.
+Not done yet: ending your turn at the first pause and taking it back if you carry on.
+
+### Live voice: warm workers and two speeds
+
+Chat jobs run at one of two speeds (`bridge/live-voice.ts`):
+
+- **Tier 1, live voice.** A spoken dialogue turn on Claude goes to a **warm worker**
+  (`bridge/voice-pool.ts`): one `claude` process kept running per active notebook section, fed one
+  stream-json message per turn on [[stdin]], on a fast model (`haiku`, low [[effort]]; the
+  `liveVoice` setting changes it). It starts while your words are still being transcribed, runs in
+  a private temporary folder with an empty `.git/HEAD` and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` (no
+  project's CLAUDE.md gets in), never with `--bare` (that would need an API key instead of your
+  login), and is closed after 4.5 minutes idle, when you move to another section, or when the bridge
+  stops. If it dies, the next turn starts a new one and replays the last few exchanges to it,
+  labelled. On Codex, one `codex app-server` per login (`bridge/codex-app-client.ts`) does the same
+  over its JSON-RPC: a read-only thread per section, replies streamed word by word. Before each turn
+  the login's plan is checked; under 1% left, the turn goes to a Codex login with room, or ends
+  with the reason. Anything that stops a warm worker before it says a word sends the turn the
+  one-shot way instead, so you hear no difference.
+- **Tier 2, background and heavy.** Everything else runs one-shot on the reasoning CLIs as before:
+  typed chat, sub-agents (proof checks with `spawn_agent`), the study record's reading,
+  diagnostics, transfer practice, solution plans and figure annotation. Antigravity, and a spoken
+  turn whose lead has the sub-agent tools, also stay one-shot.
+
+**Prompt order for the cache.** A spoken turn's prompt is built in two parts (`dialogueParts` in
+`bridge/lib.ts`): a **static prefix** — the role and the dialogue rules, then the page's own text
+(`notebook.md` and the like, sorted by path) — and a **dynamic tail**: where the job's files are,
+`study.md`, notes for this turn, and what you said, last. Nothing that changes from turn to turn
+(times, temporary folder names, counters) comes before the tail, so the prefix is byte-identical
+across turns and the provider's prompt cache keeps it; the harness lists its [[mcp]] tools in
+alphabetical order for the same reason. The bridge logs each warm turn's input, cache-read and
+cache-write token counts.
+
+**Pictures of your handwriting only when they say something new.** A spoken turn sends the page as
+text; a picture of the part of the section on screen (at most 1600 px on its longer side) goes too
+only on the first turn about that section in a dialogue, when its ink changed since the last picture
+(the section's stroke and note revision), or when typed words point at the writing. The decision is
+`InkGate` in `src/components/chat/useDialogue.ts`. The warm worker keeps the last picture in its
+conversation; when your spoken words point at the writing ("look at what I wrote") and nothing new
+was sent, the bridge tells the model to use that picture, or, if it has none, to ask you.
 
 ### Subtitles on every device
 

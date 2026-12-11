@@ -75,6 +75,11 @@ import { HarnessHub, type HarnessSession } from "./harness.ts";
 import { StepLog } from "./steps.ts";
 import { harnessGuide } from "./harness-tools.ts";
 import { resolvePolicy } from "./subagent-policy.ts";
+import type { RunResult } from "./lib.ts";
+import { VoicePool, probeClaudeFlags } from "./voice-pool.ts";
+import { CodexAppClient } from "./codex-app-client.ts";
+import { routeJob, runLiveVoice } from "./live-voice.ts";
+import { leftNow, MIN_LEFT_PERCENT_FOR_VOICE } from "./usage-windows.ts";
 
 const VERSION = "0.6.0";
 const POLL_MS = 3000;
@@ -284,6 +289,32 @@ async function renewUsage(cfg: BridgeConfig) {
       await rm(dir, { recursive: true, force: true });
     }
   }
+}
+
+/** Tier 1: warm Claude workers for spoken turns (bridge/voice-pool.ts); null when off or no claude. */
+let voicePool: VoicePool | null = null;
+/** Tier 1 on Codex: one app server per login (bridge/codex-app-client.ts). */
+const codexVoice = new Map<string, CodexAppClient>();
+/** The Codex voice threads' working folder (a job's own folder goes when the job ends). */
+let codexVoiceCwd = "";
+
+/** A login's share of its plan left now (0–100), undefined with no reading. */
+const leftPercent = (account: string) => {
+  const u = usage?.get(account);
+  return u ? leftNow(u) : undefined;
+};
+
+function codexVoiceClient(cfg: BridgeConfig, account: string | undefined): CodexAppClient | null {
+  if (cfg.liveVoice === false || !codexVoiceCwd) return null;
+  const id = account ?? "";
+  let c = codexVoice.get(id);
+  if (!c) {
+    const profile = profileEnv("codex", cleanOptions("codex", { account }));
+    if ("error" in profile) return null;
+    c = new CodexAppClient({ bin: cfg.codexBin, env: profile.env as NodeJS.ProcessEnv, log });
+    codexVoice.set(id, c);
+  }
+  return c;
 }
 
 /** Transcribes voice messages; null when they are turned off or uv is missing. */
@@ -736,13 +767,49 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         onLine: usageTap(job.agent, o.account),
         });
       };
-      const result = job.kind === 'chat'
+      // Tier 1 (bridge/live-voice.ts): a spoken turn goes to a warm worker; null means one-shot after all.
+      const tier = routeJob(job, o, cfg.liveVoice, !!hx);
+      let live: RunResult | null = null;
+      if (tier.route) {
+        mark("agent_spawn");
+        {
+          live = await runLiveVoice({
+            pool: voicePool,
+            codex: (account) => codexVoiceClient(cfg, account),
+            secondary: () => {
+              const a = catalog.accounts.find((x) => x.agent === "codex" && (leftPercent(x.id) ?? 100) >= MIN_LEFT_PERCENT_FOR_VOICE);
+              const client = a ? codexVoiceClient(cfg, a.id) : null;
+              return a && client ? { account: a.id, client } : null;
+            },
+            log,
+          }, {
+            route: tier.route, job, said: words ?? job.question, files: job.files ?? [], dir: d.dir, account: o.account, env: env as NodeJS.ProcessEnv,
+            config: cfg.liveVoice || undefined, codexCwd: codexVoiceCwd, signal: abort.signal, timeoutMs: JOB_TIMEOUT_MS,
+            onText: (t) => {
+              mark("first_text");
+              if (t && !latest) trace["bridge.answer_start"] = Date.now();
+              latest = t;
+              voiceAhead(t, false);
+            },
+            onTool: (name) => {
+              mark("first_tool");
+              cues.add(job.id, cueFor(name));
+            },
+            onLine: usageTap(job.agent, o.account),
+          }).catch((e: Error) => {
+            log(`job ${job.id}: live voice failed (${e.message}); answering one-shot`);
+            return null;
+          });
+          if (live) log(`job ${job.id}: live voice turn on ${tier.route}`);
+        }
+      }
+      const result = live ?? (job.kind === 'chat'
         ? await runChatWithFallback(!!session, async (resume, history) => {
           latest = '';
           latestThinking = '';
           return run(resume, history ? historyPrompt() : '');
         })
-        : await run(false, '');
+        : await run(false, ''));
       mark("agent_exit");
       // Its sub-agents: the ones it didn't wait for stop, background ones run on; their cards are final before the answer is.
       if (hx) {
@@ -879,6 +946,16 @@ async function run() {
   const api = new BridgeApi(cfg);
   const info = { hostname: hostname(), version: VERSION };
   usage = new UsageTracker({ send: (all) => api.usage(all), log });
+  // Tier 1 live voice (bridge/live-voice.ts): warm workers for spoken turns, unless turned off.
+  if (cfg.liveVoice !== false) {
+    if (agents.includes("claude")) {
+      // Its optional flags are checked when the first worker starts, not here.
+      const flags = () => probeClaudeFlags(cfg.claudeBin).then((f) => (log(`voice: claude has ${[...f].join(" ") || "none of the optional flags"}`), f));
+      voicePool = new VoicePool({ bin: cfg.claudeBin, flags, leftPercent, log });
+      log(`voice: warm Claude workers on (${cfg.liveVoice?.claudeModel ?? "haiku"})`);
+    }
+    if (agents.includes("codex")) codexVoiceCwd = await mkdtemp(join(tmpdir(), "padsync-codex-voice-"));
+  }
   harness = new HarnessHub({
     run: async (r) => {
       const agent = r.agent as Agent;
@@ -1006,6 +1083,9 @@ async function run() {
   );
   expectTurn = () => endNap?.();
   shutdown.signal.addEventListener("abort", () => {
+    void voicePool?.closeAll();
+    for (const c of codexVoice.values()) c.stop();
+    if (codexVoiceCwd) void rm(codexVoiceCwd, { recursive: true, force: true });
     stopWatching();
     wake.stop();
     endNap?.();

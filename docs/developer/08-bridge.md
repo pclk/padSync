@@ -47,8 +47,10 @@ node bridge/padsync-bridge.ts uninstall
 
 Optional settings in `bridge.json` include `sources` (where course folders live, or `false` to turn
 course work off), `courseJobs` (how many courses may run side by side, 1 to 8, default 3),
-`lectern` (the lecture server), `calendar` (Google Calendar), `subagents` (limits for sub-agents)
-and `codexHomes` (extra Codex logins).
+`lectern` (the lecture server), `calendar` (Google Calendar), `subagents` (limits for sub-agents),
+`codexHomes` (extra Codex logins) and `liveVoice` (spoken turns on warm workers: `false` turns them
+off; `claudeModel`, default `haiku`, and `codexModel` pick the fast models; see
+[Live voice](09-chat-and-voice.md)).
 
 ## The job loop
 

@@ -27,6 +27,24 @@ async function toRaster(blob: Blob): Promise<Raster> {
   return r;
 }
 
+/** Longest side of a dialogue turn's picture of the handwriting (useDialogue.ts InkGate). */
+export const INK_MAX_SIDE = 1600;
+
+/** The raster scaled down so its longer side is at most `maxSide` (unchanged when it already is). */
+export async function capRaster(r: Raster, maxSide = INK_MAX_SIDE): Promise<Raster> {
+  const side = Math.max(r.width, r.height);
+  if (side <= maxSide) return r;
+  const k = maxSide / side;
+  const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${r.base64}`)).blob());
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(r.width * k));
+  canvas.height = Math.max(1, Math.round(r.height * k));
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const blob = await new Promise<Blob>((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("toBlob failed"))), "image/png"));
+  return toRaster(blob);
+}
+
 /** Text-only inputs (no renders): cheap, used for the summary before anything is rendered. */
 export async function gatherSections(sections: SectionEntity[]): Promise<SectionInput[]> {
   return Promise.all(

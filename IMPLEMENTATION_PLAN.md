@@ -35,18 +35,18 @@ Verification
 
 ## Phase 2: Warm Voice Pool, Dual-Speed Routing, Prefix Caching & Ink-Diff Plumbing
 
-- [ ] 2.1 Verify local `claude` / `codex app-server` capabilities
-- [ ] 2.2 `bridge/voice-pool.ts`: warm Claude worker per `(notebookId, sectionId)`, 4.5 min TTL, isolated dir, quota check, NDJSON streaming, crash respawn with replay, usage logging
-- [ ] 2.3 `bridge/codex-app-client.ts`: persistent `codex app-server` JSON-RPC client with `codex exec` fallback
-- [ ] 2.4 Dual-speed routing (Tier 1 live voice / Tier 2 background) and byte-stable static-prefix prompt ordering
-- [ ] 2.5 `inkRev`-gated PNG attachment in `useDialogue.ts`
+- [x] 2.1 Verify local `claude` / `codex app-server` capabilities
+- [x] 2.2 `bridge/voice-pool.ts`: warm Claude worker per `(notebookId, sectionId)`, 4.5 min TTL, isolated dir, quota check, NDJSON streaming, crash respawn with replay, usage logging
+- [x] 2.3 `bridge/codex-app-client.ts`: persistent `codex app-server` JSON-RPC client with `codex exec` fallback
+- [x] 2.4 Dual-speed routing (Tier 1 live voice / Tier 2 background) and byte-stable static-prefix prompt ordering
+- [x] 2.5 `inkRev`-gated PNG attachment in `useDialogue.ts`
 
 Verification
-- [ ] Voice pool mock-stdio tests: multi-turn streaming, idle reaping, crash respawn + replay, unknown events
-- [ ] Codex app client mock tests: delta streaming and fallback
-- [ ] Static prefix byte-identical across turns; MCP tools sorted
-- [ ] `useDialogue` ink attachment tests (turn 0, unchanged, changed, explicit reference)
-- [ ] Bridge and web typechecks/tests
+- [x] Voice pool mock-stdio tests: multi-turn streaming, idle reaping, crash respawn + replay, unknown events
+- [x] Codex app client mock tests: delta streaming and fallback
+- [x] Static prefix byte-identical across turns; MCP tools sorted
+- [x] `useDialogue` ink attachment tests (turn 0, unchanged, changed, explicit reference)
+- [x] Bridge and web typechecks/tests
 
 ## Phase 3: Pre-Solved Chunk Coaching, Context-Driven Practice & Offline `DailySession` Parity
 
@@ -109,3 +109,30 @@ Verification
   bridge/transcribe.py` ✓; `swift test` (ios/Packages/PadModel) 20 tests ✓; `npm run build` ✓;
   `xcodebuild … -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build`
   ✓ (x86_64 sim slice fails on pre-existing `Debug/MainThreadSampler.swift`, unrelated).
+
+### Phase 2 (done)
+- CLI check (2.1): `claude` 2.1.332 has `--input-format/--output-format stream-json`,
+  `--include-partial-messages`, `--exclude-dynamic-system-prompt-sections`, `--no-session-persistence`,
+  `--model`, `--effort`, `--tools`, `--strict-mcp-config`, `--mcp-config`. The two newest are probed
+  lazily from `--help` on the first warm worker (a start-up probe held the bridge up and broke the e2e
+  fake CLI); missing ones are left out. Never `--bare`. `codex` 0.173.0 has `app-server --listen stdio://`;
+  `codex app-server generate-ts` confirmed newline JSON-RPC **without** a `"jsonrpc"` field,
+  `thread/start {approvalPolicy:"never", sandbox:"read-only", developerInstructions}`,
+  `turn/start {input:[{type:"text",text,text_elements:[]},{type:"localImage",path}]}`,
+  `item/agentMessage/delta`, `turn/completed`, `thread/tokenUsage/updated`.
+- New: `bridge/voice-pool.ts` (warm Claude worker; `warm()` starts it during transcription),
+  `bridge/codex-app-client.ts` (app server, `warm()`, null → `codex exec` fallback),
+  `bridge/live-voice.ts` (`routeJob` Tier 1/Tier 2, `runLiveVoice`, quota → Codex secondary).
+  `bridge/lib.ts dialogueParts` = static prefix / dynamic tail (legacy one-shot prompt uses it too);
+  `harness-tools.ts sortedTools` (MCP `tools/list` alphabetical). Config key `liveVoice`.
+- 2.5: the ink revision is `gatherSections`' per-section `revision` (stroke/text HLCs + counts).
+  `InkGate` lives in `src/components/chat/useDialogue.ts`; ContextPicker renders the viewport crop
+  capped at 1600 px (`capRaster`); Composer marks the revision only after the send succeeds. The
+  transcript exists only on the Mac, so a spoken "look at what I wrote" with unchanged ink is handled
+  bridge-side (`inkNote`: use the picture already in the conversation, or ask).
+- Real smoke tests: Claude pool turn 2 first text 517 ms, cache read 4,952 tokens; Codex app server
+  turn 2 first text 1.9 s, 15,616 cached tokens (cold turn 11.8 s: app-server always starts its
+  built-in `node_repl` MCP; `-c mcp_servers={}` doesn't stop it).
+- Commands: typecheck ✓, lint 0 errors, `npm test` ✓ (in verify), golden ✓, ported ✓, Swift packages ✓.
+  The remaining verify checks (ios-unit, native-harness, native-recovery, upgrade, build, dev:subagents,
+  dev:a11y) were rerun from a separate worktree at the Phase 2 commit (see below).
