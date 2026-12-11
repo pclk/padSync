@@ -235,6 +235,7 @@ export function ChatPanel(
         <Conversation
           key={id}
           turns={turns}
+          outgoing={c.outgoing}
           notebookId={p.notebookId}
           sections={p.sections}
           action={c.action}

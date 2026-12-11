@@ -302,6 +302,7 @@ function MessageView({
             : t.status === "running"
               ? "Thinking…"
               : "Waiting for the Mac…"}
+        {!queued && <Elapsed since={t.createdAt} />}
       </p>
     );
   return (
@@ -484,4 +485,16 @@ function MessageView({
       </div>
     </article>
   );
+}
+
+/** Seconds since the turn was sent, so a slow start reads as progress, not a freeze (performance plan 2.1). */
+function Elapsed({ since }: { since: string }) {
+  const start = Date.parse(since);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const secs = Math.floor((now - start) / 1000);
+  return Number.isFinite(secs) && secs >= 2 ? <span className="tabular-nums text-slate-400">{secs} s</span> : null;
 }

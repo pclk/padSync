@@ -140,7 +140,16 @@ render changes), verified and committed as they are.
   still match); lint now ignores `.next/`, `mac/build/` and SwiftPM `.build/` output. `dev:resume` failed once and
   passed on `--only dev:resume` (timing). `dev:citations` and `dev:subagents` fail the same way on HEAD 61d3b1ee
   with these changes stashed, so they were already failing: not caused by this step, left for a separate fix.
-- [ ] 2.1 AI chat turns: optimistic bubble, stage pill, reachable Stop.
+- [x] 2.1 AI chat turns: optimistic bubble, stage pill, reachable Stop. Pressing send shows the question at once
+  (`OutgoingTurn` in `src/components/chat/Conversation.tsx`, fed by `outgoing` in `useChat.ts`) with its stage:
+  *Gathering the page and N attachments…* → *Sending (X KB)…*, then the server's turn takes over with *Uploading
+  attachments…* / *Waiting for the Mac…* / *Thinking…*, now with elapsed seconds (`Elapsed` in `Message.tsx`), and the
+  existing streamed thinking and caret. Shown only in the chat it was asked in. Changed from the plan: no *Reading
+  notes* sub-stage, since the bridge reports no tool-use phase before output (that needs a bridge protocol change);
+  Stop was already one tap away (the composer's Stop while a reply runs, and Stop under each active turn), so nothing
+  was added. Test: `tests/chat-ui-render.test.ts` ("a question on its way"). `node .claude/skills/verify/scripts/verify.mjs
+  --run --keep-going --base HEAD`: typecheck, lint, unit, build, dev:subagents ✓. Pending: how the first second feels
+  on the iPad with the real Mac bridge (owner).
 - [ ] 2.2 Course pipeline: WebSocket step push, determinate progress + ETA, "Week N ready" chips.
 - [ ] 2.3 Imports: shared determinate progress bar, PDF worker, first-page preview.
 - [ ] 2.4 PDF exports: per-page progress + Cancel, yield between pages.

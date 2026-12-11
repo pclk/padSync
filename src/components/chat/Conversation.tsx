@@ -6,6 +6,7 @@ import { turnCost, type Price } from "@/lib/chat-cost";
 import { READING_PROMPTS } from "@/lib/reading";
 import { Message } from "./Message";
 import { Icon } from "../Icons";
+import type { Outgoing } from "./useChat";
 
 const SUGGESTIONS = [
   "Explain this step by step",
@@ -19,6 +20,8 @@ export const Conversation = memo(ConversationView);
 
 function ConversationView(p: {
   turns: Turn[];
+  /** The question being sent, before the server has its turn. */
+  outgoing?: Outgoing | null;
   notebookId: string;
   sections: SectionEntity[];
   action(kind: string, turn: Turn): void;
@@ -51,6 +54,12 @@ function ConversationView(p: {
       atBottom.current = true;
     } else if (arrived) setNewText(true);
   }, [p.turns]);
+  useEffect(() => {
+    if (p.outgoing && box.current) {
+      box.current.scrollTop = box.current.scrollHeight;
+      atBottom.current = true;
+    }
+  }, [p.outgoing]);
   return (
     <div className="relative min-h-0 flex-1">
       <div
@@ -63,7 +72,7 @@ function ConversationView(p: {
           if (atBottom.current) setNewText(false);
         }}
       >
-        {!p.turns.length && !p.loading ? (
+        {!p.turns.length && !p.loading && !p.outgoing ? (
           <div className="flex min-h-full flex-col items-center justify-center px-6 py-10 text-center">
             <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-xl text-brand-600">
               <Icon name="sparkles" />
@@ -102,6 +111,7 @@ function ConversationView(p: {
                 cost={turnCost(p.turns, i, p.priceOf(t))}
               />
             ))}
+            {p.outgoing && <OutgoingTurn o={p.outgoing} />}
           </div>
         )}
         <span className="sr-only" aria-live="polite">
@@ -122,5 +132,32 @@ function ConversationView(p: {
         </button>
       )}
     </div>
+  );
+}
+
+const kb = (chars: number) => (chars >= 1_000_000 ? `${(chars / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(chars / 1000))} KB`);
+
+/** The question as sent, at once, with what is happening to it until its turn comes back (performance plan 2.1). */
+function OutgoingTurn({ o }: { o: Outgoing }) {
+  const stage =
+    o.stage === "context"
+      ? `Gathering the page${o.files ? ` and ${o.files} attachment${o.files === 1 ? "" : "s"}` : ""}…`
+      : `Sending${o.bytes ? ` (${kb(o.bytes)})` : ""}…`;
+  return (
+    <article className="space-y-3" data-outgoing-turn>
+      {o.question && (
+        <div className="flex flex-col items-end gap-1">
+          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-[15px] leading-6 text-slate-900 opacity-80">{o.question}</div>
+        </div>
+      )}
+      <p role="status" className="chat-thinking flex items-center gap-2 text-sm text-slate-500">
+        <span className="chat-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        {stage}
+      </p>
+    </article>
   );
 }
