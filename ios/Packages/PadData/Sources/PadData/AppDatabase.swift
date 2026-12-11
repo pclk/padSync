@@ -201,15 +201,28 @@ public final class AppDatabase: Sendable {
         #endif
         return try writer.write { db in
             let now = Date().timeIntervalSince1970 * 1000
-            return try entities.map { e in
-                // A rewrite of ink, a note, a picture or a page keeps the version it replaces.
-                if Self.historyKinds.contains(e.kind) { try Self.keepRevision(db, id: e.id, now: now) }
-                var e = e
+            if entities.count > 1 {
+                let historyIds = entities.compactMap { Self.historyKinds.contains($0.kind) ? $0.id : nil }
+                if !historyIds.isEmpty { try Self.keepRevisions(db, ids: historyIds, now: now) }
+            } else if let first = entities.first, Self.historyKinds.contains(first.kind) {
+                try Self.keepRevision(db, id: first.id, now: now)
+            }
+            let upsert = try db.cachedStatement(sql: """
+                INSERT OR REPLACE INTO entity (id, kind, notebookId, parentId, data, hlc, deleted, dirty)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                """)
+            var saved: [Entity] = []
+            saved.reserveCapacity(entities.count)
+            for var e in entities {
                 e.hlc = hlc.now()
                 e.dirty = true
-                try e.save(db)
-                return e
+                try upsert.execute(arguments: [
+                    e.id, e.kind.rawValue, e.notebookId, e.parentId,
+                    e.data.serialized(), e.hlc, e.deleted,
+                ])
+                saved.append(e)
             }
+            return saved
         }
     }
 
@@ -359,11 +372,17 @@ public final class AppDatabase: Sendable {
     /// or a row refused as too large): they stay dirty.
     public func applySync(sent: Batch, changes: [Entity], cursor: Int64, reset: Bool = false, generation: String? = nil, mark: CursorMark? = nil, unacked: Set<String> = []) throws -> [Entity] {
         try writer.write { db in
-            for e in sent.entities where !unacked.contains(e.id) {
-                try db.execute(sql: "UPDATE entity SET dirty = 0 WHERE id = ? AND hlc = ?", arguments: [e.id, e.hlc])
+            if !sent.entities.isEmpty {
+                let ackEntity = try db.cachedStatement(sql: "UPDATE entity SET dirty = 0 WHERE id = ? AND hlc = ?")
+                for e in sent.entities where !unacked.contains(e.id) {
+                    try ackEntity.execute(arguments: [e.id, e.hlc])
+                }
             }
-            for e in sent.events {
-                try db.execute(sql: "UPDATE event SET synced = 1 WHERE id = ?", arguments: [e.id])
+            if !sent.events.isEmpty {
+                let ackEvent = try db.cachedStatement(sql: "UPDATE event SET synced = 1 WHERE id = ?")
+                for e in sent.events {
+                    try ackEvent.execute(arguments: [e.id])
+                }
             }
             let applied = try putNewer(db, changes, sent: Dictionary(sent.entities.map { ($0.id, $0.hlc) }, uniquingKeysWith: { $1 }))
             let known = try Self.meta(db, "generation")?.string
@@ -544,15 +563,7 @@ public final class AppDatabase: Sendable {
             let cursor = try Self.meta(db, "cursor")?.int ?? 0
             if to <= cursor { return .stale }
             if from > cursor { return .gap }
-            var applied: [Entity] = []
-            for var remote in changes {
-                hlc.observe(remote.hlc)
-                let local = try String.fetchOne(db, sql: "SELECT hlc FROM entity WHERE id = ?", arguments: [remote.id])
-                guard local.map({ HLC.supersedes(remote.hlc, $0) }) ?? true else { continue }
-                remote.dirty = false
-                try remote.save(db)
-                applied.append(remote)
-            }
+            let applied = try putNewer(db, changes)
             try Self.setMeta(db, "cursor", .int(to))
             try Self.keepMark(db, cursor: to, given: to, mark)
             return .applied(applied)

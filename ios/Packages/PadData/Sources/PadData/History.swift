@@ -125,12 +125,65 @@ extension AppDatabase {
             """)
         try insert.execute(arguments: [now, id, id, now - revisionCoalesceMs])
         guard db.changesCount > 0 else { return }
+        // Fast index-backed prune: uses covering index revision_entity_saved(entityId, savedAt)
+        // and exits immediately with zero deletes when an entity has <= maxRevisionsPerEntity rows.
         let prune = try db.cachedStatement(sql: """
-            DELETE FROM revision WHERE entityId = ? AND hlc NOT IN (
-                SELECT hlc FROM revision WHERE entityId = ? ORDER BY savedAt DESC LIMIT ?
+            DELETE FROM revision WHERE rowid IN (
+                SELECT rowid FROM revision WHERE entityId = ? ORDER BY savedAt DESC LIMIT -1 OFFSET ?
             )
             """)
-        try prune.execute(arguments: [id, id, maxRevisionsPerEntity])
+        try prune.execute(arguments: [id, maxRevisionsPerEntity])
+    }
+
+    /// Batched revision snapshot for multi-entity rewrites (lasso move, bulk erase, restore).
+    /// Copies raw BLOBs directly in SQL with 1 query per chunk and skips pruning unless any entity exceeds the cap.
+    public static func keepRevisions(_ db: Database, ids: [String], now: Double) throws {
+        let unique = Array(Set(ids))
+        guard !unique.isEmpty else { return }
+        let cutoff = now - revisionCoalesceMs
+        let chunkSize = 400
+        var start = 0
+        var insertedAny = false
+        while start < unique.count {
+            let end = min(start + chunkSize, unique.count)
+            let slice = Array(unique[start..<end])
+            let placeholders = Array(repeating: "?", count: slice.count).joined(separator: ",")
+            var args: [any DatabaseValueConvertible] = [now]
+            args.append(contentsOf: slice)
+            args.append(cutoff)
+            try db.execute(sql: """
+                INSERT OR IGNORE INTO revision (entityId, hlc, kind, notebookId, parentId, data, deleted, savedAt)
+                SELECT e.id, e.hlc, e.kind, e.notebookId, e.parentId, e.data, e.deleted, ?
+                FROM entity e
+                WHERE e.id IN (\(placeholders)) AND e.hlc != '' AND NOT EXISTS (
+                    SELECT 1 FROM revision r WHERE r.entityId = e.id AND r.savedAt > ?
+                )
+                """, arguments: StatementArguments(args))
+            if db.changesCount > 0 { insertedAny = true }
+            start = end
+        }
+        guard insertedAny else { return }
+        let prune = try db.cachedStatement(sql: """
+            DELETE FROM revision WHERE rowid IN (
+                SELECT rowid FROM revision WHERE entityId = ? ORDER BY savedAt DESC LIMIT -1 OFFSET ?
+            )
+            """)
+        start = 0
+        while start < unique.count {
+            let end = min(start + chunkSize, unique.count)
+            let slice = Array(unique[start..<end])
+            let placeholders = Array(repeating: "?", count: slice.count).joined(separator: ",")
+            var args: [any DatabaseValueConvertible] = slice
+            args.append(maxRevisionsPerEntity)
+            let overflow = try String.fetchAll(db, sql: """
+                SELECT entityId FROM revision WHERE entityId IN (\(placeholders))
+                GROUP BY entityId HAVING COUNT(*) > ?
+                """, arguments: StatementArguments(args))
+            for id in overflow {
+                try prune.execute(arguments: [id, maxRevisionsPerEntity])
+            }
+            start = end
+        }
     }
 
     /// Forgets kept versions older than the retention.
@@ -142,11 +195,10 @@ extension AppDatabase {
     public func localHistory(notebookId: String, sectionId: String) throws -> [HistoryVersion] {
         try writer.read { db in
             let rows = try Entity.fetchAll(db, sql: """
-                SELECT * FROM entity WHERE id = ? AND notebookId = ?
+                SELECT * FROM entity WHERE id = ? AND notebookId = ? AND kind IN ('stroke', 'textbox', 'image', 'section')
                 UNION ALL
-                SELECT * FROM entity WHERE notebookId = ? AND parentId = ? AND id != ?
+                SELECT * FROM entity WHERE notebookId = ? AND parentId = ? AND id != ? AND kind IN ('stroke', 'textbox', 'image', 'section')
                 """, arguments: [sectionId, notebookId, notebookId, sectionId, sectionId])
-                .filter { Self.historyKinds.contains($0.kind) }
             let kept = try Row.fetchAll(db, sql: """
                 SELECT * FROM revision WHERE entityId = ? AND notebookId = ?
                 UNION ALL
