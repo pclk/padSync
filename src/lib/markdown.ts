@@ -28,9 +28,43 @@ export const CALLOUTS: Record<string, string> = {
 const COLOR_MACROS = Object.fromEntries(MD_COLORS.map((c) => [`\\${c}`, `\\htmlClass{md-c-${c}}{#1}`]));
 const trustColour = (ctx: { command: string; class?: string }) => ctx.command === "\\htmlClass" && /^md-c-[a-z]+$/.test(ctx.class ?? "");
 
+/** A cache that forgets its least recently used entry, never everything at once. */
+class Lru {
+  private map = new Map<string, string>();
+  constructor(private max: number) {}
+  get(key: string) {
+    const v = this.map.get(key);
+    if (v !== undefined) {
+      // Most recent last.
+      this.map.delete(key);
+      this.map.set(key, v);
+    }
+    return v;
+  }
+  set(key: string, v: string) {
+    this.map.delete(key);
+    this.map.set(key, v);
+    if (this.map.size > this.max) this.map.delete(this.map.keys().next().value!);
+  }
+  get size() {
+    return this.map.size;
+  }
+  has(key: string) {
+    return this.map.has(key);
+  }
+}
+
+const texCache = new Lru(1000);
+
 /** LaTeX to KaTeX HTML, with the same colour macros as Markdown (also used by padSync HTML pages). */
 export function tex(src: string, displayMode: boolean) {
-  return katex.renderToString(src, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...COLOR_MACROS } });
+  const key = (displayMode ? "D\u0000" : "I\u0000") + src;
+  let out = texCache.get(key);
+  if (out === undefined) {
+    out = katex.renderToString(src, { displayMode, throwOnError: false, strict: "ignore", trust: trustColour, macros: { ...COLOR_MACROS } });
+    texCache.set(key, out);
+  }
+  return out;
 }
 
 const blockMath: TokenizerAndRendererExtension = {
@@ -145,32 +179,6 @@ const chatMarked = new Marked({ gfm: true, breaks: false }, BASE, {
     },
   },
 });
-
-/** A cache that forgets its least recently used entry, never everything at once. */
-class Lru {
-  private map = new Map<string, string>();
-  constructor(private max: number) {}
-  get(key: string) {
-    const v = this.map.get(key);
-    if (v !== undefined) {
-      // Most recent last.
-      this.map.delete(key);
-      this.map.set(key, v);
-    }
-    return v;
-  }
-  set(key: string, v: string) {
-    this.map.delete(key);
-    this.map.set(key, v);
-    if (this.map.size > this.max) this.map.delete(this.map.keys().next().value!);
-  }
-  get size() {
-    return this.map.size;
-  }
-  has(key: string) {
-    return this.map.has(key);
-  }
-}
 
 /** Whole documents: finished chat turns, sections, cards. Streaming text never goes in. */
 const chatCache = new Lru(500);
@@ -292,20 +300,31 @@ export function frontMatter(src: string): { meta: [string, string][]; body: stri
 }
 
 const pre = (lines: string[]) => `<pre class="md-pre"><code>${escapeHtml(dedent(lines).join("\n"))}</code></pre>\n`;
-/** The lines at the start of `src` that `test` accepts, and the text they take (with their line breaks). */
-function leadingLines(src: string, test: (line: string) => boolean) {
-  const lines: string[] = [];
-  let raw = "";
-  for (const m of src.matchAll(/[^\n]*(?:\n|$)/g)) {
-    const line = m[0].replace(/\n$/, "");
-    if (!m[0] || !test(line)) break;
-    lines.push(line);
-    raw += m[0];
+/** The first `n` lines of `src` with their line breaks (without splitting the whole string). */
+function rawLines(src: string, n: number): number {
+  let pos = 0;
+  for (let i = 0; i < n; i++) {
+    const nl = src.indexOf("\n", pos);
+    if (nl < 0) return src.length;
+    pos = nl + 1;
   }
-  return { lines, raw };
+  return pos;
 }
-/** The first `n` lines of `src` with their line breaks (and a following blank line's). */
-const rawLines = (src: string, n: number) => src.split("\n").slice(0, n).join("\n").length + (src.split("\n").length > n ? 1 : 0);
+
+/** Leading lines matching `test` via indexOf scanning (avoids matchAll regex overhead per block). */
+function leadingLinesFast(src: string, test: (line: string) => boolean) {
+  const lines: string[] = [];
+  let pos = 0;
+  while (pos < src.length) {
+    const nl = src.indexOf("\n", pos);
+    const end = nl < 0 ? src.length : nl;
+    const line = src.slice(pos, end);
+    if (!test(line)) break;
+    lines.push(line);
+    pos = nl < 0 ? src.length : nl + 1;
+  }
+  return { lines, raw: src.slice(0, pos) };
+}
 
 type Cell = { rowspan: number; colspan: number; tokens: Token[] };
 
@@ -318,7 +337,8 @@ const gridTable: TokenizerAndRendererExtension = {
   name: "gridTable",
   level: "block",
   tokenizer(src) {
-    const { lines, raw } = leadingLines(src, (l) => /^[ \t]*[+|]/.test(l));
+    if (src.charCodeAt(0) !== 43 && src.charCodeAt(0) !== 124 && src.charCodeAt(0) !== 32 && src.charCodeAt(0) !== 9) return;
+    const { lines, raw } = leadingLinesFast(src, (l) => /^[ \t]*[+|]/.test(l));
     // Without a +---+ border it's a GitHub pipe table, read as usual.
     if (!lines.some((l) => /^[ \t]*\+[-=:]{3,}/.test(l))) return;
     const table = parseGridTable(lines);
@@ -348,8 +368,15 @@ const dashTable: TokenizerAndRendererExtension = {
   name: "dashTable",
   level: "block",
   tokenizer(src) {
+    const nl0 = src.indexOf("\n");
+    const line0 = nl0 < 0 ? src : src.slice(0, nl0);
+    if (!DASH_COLUMNS.test(line0)) {
+      if (nl0 < 0) return;
+      const nl1 = src.indexOf("\n", nl0 + 1);
+      const line1 = nl1 < 0 ? src.slice(nl0 + 1) : src.slice(nl0 + 1, nl1);
+      if (!DASH_COLUMNS.test(line1)) return;
+    }
     const lines = src.split("\n");
-    if (!DASH_COLUMNS.test(lines[0]) && !DASH_COLUMNS.test(lines[1] ?? "")) return;
     const found = parseDashTable(lines);
     if (!found) return;
     const inline = (t: string) => this.lexer.inlineTokens(t);
@@ -371,7 +398,8 @@ const preformatted: TokenizerAndRendererExtension = {
   name: "preformatted",
   level: "block",
   tokenizer(src) {
-    if (!/^[ \t]/.test(src)) return;
+    const c = src.charCodeAt(0);
+    if (c !== 32 && c !== 9) return;
     const lines = src.split("\n");
     const n = preformattedLines(lines);
     if (n) return { type: "preformatted", raw: src.slice(0, rawLines(src, n)), text: lines.slice(0, n) };
@@ -387,7 +415,8 @@ const lineBlock: TokenizerAndRendererExtension = {
   name: "lineBlock",
   level: "block",
   tokenizer(src) {
-    const { lines, raw } = leadingLines(src, (l) => /^ {1,3}\S/.test(l) && plainLine(l));
+    if (src.charCodeAt(0) !== 32) return;
+    const { lines, raw } = leadingLinesFast(src, (l) => /^ {1,3}\S/.test(l) && plainLine(l));
     if (lines.length < 2) return;
     return { type: "lineBlock", raw, lines: lines.map((l) => this.lexer.inlineTokens(l.trim())) };
   },
@@ -397,6 +426,39 @@ const lineBlock: TokenizerAndRendererExtension = {
 };
 
 const docCache = new Map<string, MarkdownDocument>();
+let activeDoc: { headings: DocHeading[]; used: Map<string, number> } | null = null;
+const titleAttr = (t: string | null | undefined) => (t ? ` title="${escapeHtml(t)}"` : "");
+const docMarked = new Marked({ gfm: true, breaks: false }, BASE, {
+  extensions: [lineBlock, gridTable, dashTable, preformatted],
+  renderer: {
+    // Code without a language is shown as written (an indented block is often a layout, not code).
+    code: ({ text, lang }) => (lang ? `<pre class="hljs"><code>${highlight(text, lang)}</code></pre>` : `<pre class="md-pre"><code>${escapeHtml(text)}</code></pre>`),
+    html: ({ text }) => text.replace(RAW_IMG_SRC, "$1data-src-path=$2$3$2"),
+    heading({ tokens, depth }) {
+      const inner = this.parser.parseInline(tokens);
+      const text = plainText(inner);
+      const base = headingId(text);
+      const st = activeDoc!;
+      const n = (st.used.get(base) ?? 0) + 1;
+      st.used.set(base, n);
+      const id = n === 1 ? base : `${base}-${n}`;
+      st.headings.push({ level: depth, text, id });
+      return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
+    },
+    link({ href, title: t, tokens }) {
+      const label = this.parser.parseInline(tokens);
+      if (/^https?:/i.test(href)) return `<a href="${escapeHtml(href)}"${titleAttr(t)} target="_blank" rel="noreferrer">${label}</a>`;
+      if (href.startsWith("#")) return `<a href="${escapeHtml(href)}"${titleAttr(t)}>${label}</a>`;
+      if (RELATIVE_REF.test(href)) return `<a href="#" data-path="${escapeHtml(href)}"${titleAttr(t)}>${label}</a>`;
+      return label;
+    },
+    image({ href, title: t, text }) {
+      if (/^(https:|data:image\/)/.test(href)) return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${titleAttr(t)} loading="lazy">`;
+      if (RELATIVE_REF.test(href)) return `<img data-src-path="${escapeHtml(href)}" alt="${escapeHtml(text)}"${titleAttr(t)} loading="lazy">`;
+      return "";
+    },
+  },
+});
 
 /**
  * A Markdown file as a document: the same Markdown as answers (maths, colours, callouts), plus
@@ -411,38 +473,14 @@ export function renderMarkdownDocument(src: string): MarkdownDocument {
   const { meta, body } = frontMatter(src.replace(/\u00a0/g, " "));
   const headings: DocHeading[] = [];
   const used = new Map<string, number>();
-  const title = (t: string | null | undefined) => (t ? ` title="${escapeHtml(t)}"` : "");
-  const doc = new Marked({ gfm: true, breaks: false }, BASE, {
-    extensions: [lineBlock, gridTable, dashTable, preformatted],
-    renderer: {
-      // Code without a language is shown as written (an indented block is often a layout, not code).
-      code: ({ text, lang }) => (lang ? `<pre class="hljs"><code>${highlight(text, lang)}</code></pre>` : `<pre class="md-pre"><code>${escapeHtml(text)}</code></pre>`),
-      html: ({ text }) => text.replace(RAW_IMG_SRC, "$1data-src-path=$2$3$2"),
-      heading({ tokens, depth }) {
-        const inner = this.parser.parseInline(tokens);
-        const text = plainText(inner);
-        const base = headingId(text);
-        const n = (used.get(base) ?? 0) + 1;
-        used.set(base, n);
-        const id = n === 1 ? base : `${base}-${n}`;
-        headings.push({ level: depth, text, id });
-        return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
-      },
-      link({ href, title: t, tokens }) {
-        const label = this.parser.parseInline(tokens);
-        if (/^https?:/i.test(href)) return `<a href="${escapeHtml(href)}"${title(t)} target="_blank" rel="noreferrer">${label}</a>`;
-        if (href.startsWith("#")) return `<a href="${escapeHtml(href)}"${title(t)}>${label}</a>`;
-        if (RELATIVE_REF.test(href)) return `<a href="#" data-path="${escapeHtml(href)}"${title(t)}>${label}</a>`;
-        return label;
-      },
-      image({ href, title: t, text }) {
-        if (/^(https:|data:image\/)/.test(href)) return `<img src="${escapeHtml(href)}" alt="${escapeHtml(text)}"${title(t)} loading="lazy">`;
-        if (RELATIVE_REF.test(href)) return `<img data-src-path="${escapeHtml(href)}" alt="${escapeHtml(text)}"${title(t)} loading="lazy">`;
-        return "";
-      },
-    },
-  });
-  const html = doc.parse(body, { async: false }) as string;
+  const prev = activeDoc;
+  activeDoc = { headings, used };
+  let html: string;
+  try {
+    html = docMarked.parse(body, { async: false }) as string;
+  } finally {
+    activeDoc = prev;
+  }
   const words = body.replace(/```[\s\S]*?```/g, " ").split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
   const out = { html, headings, meta, words };
   if (docCache.size > 50) docCache.clear();
