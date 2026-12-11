@@ -57,3 +57,31 @@ describe("the plan", () => {
     expect((await buildDailySession(NOW)).activities.map((a) => a.kind)).toEqual(["onboarding"]);
   });
 });
+
+describe("the tutoring slots (diagnostic, practice)", () => {
+  it("follows the spec over the shared fixture", async () => {
+    const { tutorInputs } = await import("./fixtures/daily-tutor");
+    const { planActivities: plan } = await import("@/lib/daily-session");
+    const sched = (v: Parameters<typeof tutorInputs>[0]) => {
+      const { input, now } = tutorInputs(v);
+      return plan(input, now, 20).map((a) => `${a.kind}:${a.courseId === "ma1521" ? "MA" : a.courseId === "cs1231s" ? "CS" : ""}${a.conceptId ? `:${a.conceptId}` : ""}`);
+    };
+    // Follow-ups oldest first; the diagnostic is MA C2 (3 gaps, low) — not MA C3.1 (diagnosed 3 days
+    // ago) nor CS C1 (lower priority); the gap work skips the diagnosed concept; practice: MA C6
+    // (solid from cards) and MA C5 (the AI satisfied, stale record) — not MA C4 (fresh record, check due).
+    expect(sched({ name: "base" })).toEqual([
+      "follow-up:MA:C5", "follow-up:MA:C4", "diagnostic:MA:C2", "cards:CS", "cards:MA", "recite-gap:CS:C1", "recite-gap:MA:C3.1",
+      "practice:MA:C6", "practice:MA:C5", "exam-prep:MA",
+    ]);
+    // More than 30 cards due: one practice only.
+    expect(sched({ name: "heavy", dueCards: 31 }).filter((x) => x.startsWith("practice"))).toEqual(["practice:MA:C6"]);
+    const { input, now } = tutorInputs({ name: "base" });
+    const acts = plan(input, now, 20);
+    expect(acts.find((a) => a.kind === "practice")).toMatchObject({ examMode: true, target: { route: "/sources?course=ma1521&tool=practice&concept=C6&exam=1" } });
+    expect(acts.find((a) => a.kind === "diagnostic")?.target.route).toBe("/sources?course=ma1521&tool=diagnostic&concept=C2");
+    expect(acts.find((a) => a.id === "practice:ma1521:C5")?.reason).toBe("You explained it: try it somewhere new, exam style");
+    // No exam near: practice isn't exam style.
+    const { input: calm, now: t } = tutorInputs({ name: "calm", examInDays: null });
+    expect(plan(calm, t, 20).find((a) => a.kind === "practice")?.examMode).toBeUndefined();
+  });
+});

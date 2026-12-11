@@ -25,7 +25,7 @@
     {
       "ts": "src/lib/daily-session.ts",
       "swift": "ios/Packages/PadModel/Sources/PadModel/Today.swift",
-      "sha256": "9824b8052162ac65f87a187966c3c9b65847339a168090ecb31cfc9b3aafd837"
+      "sha256": "ffa90644a7eb6f0d91f63ad07a3a981a9cd2186fc853e51ed0c79cc5fc4aba8f"
     },
     {
       "ts": "src/lib/study-session.ts",

@@ -7,6 +7,8 @@ import { courseNotebooks } from "./sources";
 import { courseStudy, saveStudy } from "./study";
 import { createNotebook, logEvent } from "./store";
 import type { FolderEntity, SectionData, SectionEntity } from "./types";
+import { SOLID, blendMastery, dialogueMastery, weekOf } from "./concept-context";
+import { conceptOf } from "./study-file";
 
 // Unfamiliar applications of familiar concepts (FT-026): after routine drills on a concept, a
 // problem in a setting the student hasn't met that needs the same idea — eigenvalues after matrix
@@ -52,14 +54,131 @@ export const TRANSFER_QUESTION = (concept: string) => [
   'Write `out/transfer.json`: { "title", "novelDomain", "prompt", "solution", "transferCriteria": [ … ] }. Maths in LaTeX inside \\( … \\).',
 ].join("\n");
 
-export async function requestTransferProblem(courseId: string, concept: string, submit?: Submit): Promise<string> {
+// --- Cue broadening (docs/developer/11-studying.md, "Practice that widens") -----------------------
+// What the problem writer is told besides the familiar settings: where the student stands and what
+// their last attempts on this concept came to. The rules are plain instructions to the model (a
+// thin harness): it decides how far to move the surface, no counters or ladders here.
+
+export interface TransferAttempt { title: string; outcome: "full" | "partial" | "none" }
+
+export interface TransferContext {
+  concept: string;
+  label?: string;
+  /** Cards and dialogues blended (concept-context.ts), null when unknown. */
+  mastery: number | null;
+  openGaps: string[];
+  /** Delayed checks on corrected misconceptions (follow-ups.ts): what they test and where they stand. */
+  followUps: { gap: string; status: string }[];
+  /** CourseConcept.related, with labels. */
+  related: { id: string; label: string }[];
+  /** Its parent and the related concepts taught in earlier weeks. */
+  prerequisites: { id: string; label: string }[];
+  /** Earlier transfer problems on it, oldest first, with how each went. */
+  attempts: TransferAttempt[];
+  /** An exam is near: prefer the course's unlabeled, cross-concept past-paper style. */
+  examMode?: boolean;
+}
+
+/** The writer's rules for this student now, from the context. */
+export function transferRules(c: TransferContext): string[] {
+  const rules: string[] = [];
+  const name = c.label ? `"${c.concept}" or "${c.label}"` : `"${c.concept}"`;
+  if (c.mastery !== null && c.mastery >= SOLID) {
+    rules.push(`The student holds this concept (mastery ${Math.round(c.mastery * 100)}%): don't name it (${name}) or its key terms in the problem statement or title. The cue to use it must come from the situation itself.`);
+  }
+  const last = c.attempts[c.attempts.length - 1];
+  const clean = c.attempts.length > 0 && c.attempts.slice(-2).every((a) => a.outcome === "full");
+  if (last && last.outcome !== "full") {
+    rules.push(`Their last transfer problem ("${last.title}") went ${last.outcome === "partial" ? "partly" : "badly"}: write an isomorphic variant on a fresh surface — the same structure and the same key warrant, a setting unlike any in familiar_contexts.json — aimed at the step they missed${c.openGaps.length ? ` (open gaps: ${c.openGaps.slice(0, 3).join("; ")})` : ""}. Don't make it harder; delayed re-checks are scheduled separately.`);
+  } else if (clean) {
+    const links = [...c.related, ...c.prerequisites].filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i).slice(0, 4);
+    if (links.length) rules.push(`Their isolated attempts succeeded cleanly: weave in one or two of these related or earlier concepts so the problem needs them together: ${links.map((l) => `${l.id} ${l.label}`).join(", ")}.`);
+  }
+  if (c.examMode) rules.push("An exam is near: write it like an unlabeled past-paper question that needs several concepts, in the course's exam style and marks.");
+  return rules;
+}
+
+/** TRANSFER_QUESTION with what the writer should know about the student (practice_context.json) and its rules. */
+export function transferQuestion(c: TransferContext): string {
+  const rules = transferRules(c);
+  return [
+    TRANSFER_QUESTION(c.concept),
+    "`practice_context.json` says where the student stands on this concept: mastery, open gaps, follow-up checks, related and prerequisite concepts, and how their earlier transfer problems went.",
+    ...(rules.length ? ["For this student now:", ...rules.map((r) => `- ${r}`)] : []),
+  ].join("\n");
+}
+
+/** Where the student stands on the concept, from the records on this device. */
+export async function transferContext(courseId: string, concept: string, o: { examMode?: boolean; now?: number } = {}): Promise<TransferContext> {
+  const course = (await db.entities.get(courseId)) as FolderEntity | undefined;
+  const concepts = course?.data.course?.concepts ?? [];
+  const byId = new Map(concepts.map((c) => [c.id, c]));
+  const target = byId.get(concept);
+  const rows = await courseStudy(courseId);
+  const studies = new Map(rows.map((r) => [r.data.concept, r.data]));
+  const me = studies.get(concept);
+  const week = weekOf(concept, byId);
+  const related = (target?.related ?? []).filter((id) => byId.has(id) && id !== concept).map((id) => ({ id, label: byId.get(id)!.label }));
+  const prerequisites = [
+    ...(target?.parent && byId.has(target.parent) ? [target.parent] : []),
+    ...(target?.related ?? []).filter((id) => { const w = weekOf(id, byId); return week !== undefined && w !== undefined && w < week; }),
+  ].filter((id, i, all) => all.indexOf(id) === i && byId.has(id)).map((id) => ({ id, label: byId.get(id)!.label }));
+  const attempts: (TransferAttempt & { at: number })[] = [];
+  for (const nb of await courseNotebooks(courseId)) {
+    for (const sec of (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[]) {
+      if (sec.deleted || sec.data.transferMeta?.conceptId !== concept) continue;
+      const ev = (await db.events.where("[sectionId+type]").equals([sec.id, "transfer_assessed"]).toArray()).sort((a, b) => a.t - b.t).pop();
+      const outcome = ev?.data?.transferred;
+      if (outcome === "full" || outcome === "partial" || outcome === "none") attempts.push({ title: sec.data.title ?? nb.data.title, outcome, at: ev!.t });
+    }
+  }
+  attempts.sort((a, b) => a.at - b.at);
+  return {
+    concept, label: target?.label,
+    mastery: blendMastery(null, dialogueMastery(me)),
+    openGaps: (me?.gaps ?? []).filter((g) => !g.closedAt).map((g) => g.text),
+    followUps: (me?.followUps ?? []).slice(-5).map((f) => ({ gap: f.gapText, status: f.status })),
+    related, prerequisites,
+    attempts: attempts.slice(-5).map(({ title, outcome }) => ({ title, outcome })),
+    ...(o.examMode ? { examMode: true } : {}),
+  };
+}
+
+/**
+ * Corpus first (bridge/practice.ts's order, on this device): a problem page of the course about the
+ * concept that hasn't been written on yet — a course tutorial or past-paper page before anything
+ * generated. With an exam near, a past-paper style one (it carries marks) is preferred. Null when
+ * there is none: then a problem is written for the student (requestTransferProblem).
+ */
+export async function findPracticeProblem(courseId: string, concept: string, o: { examMode?: boolean } = {}): Promise<{ notebookId: string; sectionId: string; title: string } | null> {
+  const found: { notebookId: string; sectionId: string; title: string; marks: boolean; generated: boolean; order: number }[] = [];
+  for (const nb of await courseNotebooks(courseId)) {
+    const sections = (await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[];
+    const live = sections.filter((s) => !s.deleted && s.data.kind === "problem" && conceptOf(s) === concept);
+    if (!live.length) continue;
+    const inked = new Set(((await db.entities.where("[notebookId+kind]").equals([nb.id, "stroke"]).toArray()) as { parentId: string; deleted: number }[]).filter((x) => !x.deleted).map((x) => x.parentId));
+    for (const s of live) {
+      if (inked.has(s.id)) continue;
+      found.push({ notebookId: nb.id, sectionId: s.id, title: s.data.title ?? nb.data.title, marks: typeof s.data.marks === "number", generated: !!(s.data.transferMeta || s.data.followUp), order: s.data.order });
+    }
+  }
+  found.sort((a, b) => Number(a.generated) - Number(b.generated) || (o.examMode ? Number(b.marks) - Number(a.marks) : 0) || a.order - b.order || (a.sectionId < b.sectionId ? -1 : 1));
+  const top = found[0];
+  return top ? { notebookId: top.notebookId, sectionId: top.sectionId, title: top.title } : null;
+}
+
+export async function requestTransferProblem(courseId: string, concept: string, submit?: Submit, o: { examMode?: boolean; recall?: number | null } = {}): Promise<string> {
   const familiar = await collectFamiliarContexts(courseId, concept);
   const reference = (await courseNotebooks(courseId)).length ? await referenceFor(courseId, concept) : "";
+  const ctx = await transferContext(courseId, concept, o);
+  // Card recall, when the caller has it (Today's plan does), blended as everywhere else.
+  if (o.recall !== undefined && o.recall !== null) ctx.mastery = blendMastery(o.recall, ctx.mastery);
   const files: BundleFile[] = [
     { path: "familiar_contexts.json", mime: "application/json", text: JSON.stringify(familiar) },
     { path: "reference.txt", mime: "text/plain", text: reference },
+    { path: "practice_context.json", mime: "application/json", text: JSON.stringify(ctx, null, 1) },
   ];
-  return askForJson(courseId, TRANSFER_QUESTION(concept), files, submit);
+  return askForJson(courseId, transferQuestion(ctx), files, submit);
 }
 
 async function referenceFor(courseId: string, concept: string) {

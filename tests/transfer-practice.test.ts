@@ -6,7 +6,7 @@ import { sectionSource } from "@/lib/export";
 import { courseStudy } from "@/lib/study";
 import { applyTransferAssessment, collectFamiliarContexts, parseAssessment, parseTransferProblem, requestTransferProblem, saveTransferProblem } from "@/lib/transfer-practice";
 import { liveSections, newEntity, putEntities } from "@/lib/store";
-import type { FolderEntity } from "@/lib/types";
+import type { FolderEntity, SectionEntity } from "@/lib/types";
 
 vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() }));
 
@@ -65,5 +65,64 @@ describe("assessing an attempt", () => {
     await applyTransferAssessment("C", page, none, 3);
     expect((await courseStudy("C"))[0].data.gaps.map((g) => g.text)).toEqual(["Doesn't see long-run behaviour as an eigenvalue question"]);
     expect(parseAssessment("{\"transferred\":\"maybe\"}")).toBeNull();
+  });
+});
+
+describe("cue broadening", () => {
+  const base = { concept: "C4.2", label: "Eigenvalues", mastery: 0.4, openGaps: [], followUps: [], related: [{ id: "C3.1", label: "Determinants" }], prerequisites: [{ id: "C4", label: "Linear maps" }], attempts: [] };
+
+  it("withholds the concept's name only once it is solid", async () => {
+    const { transferQuestion } = await import("@/lib/transfer-practice");
+    expect(transferQuestion(base)).not.toMatch(/don't name it/);
+    const q = transferQuestion({ ...base, mastery: 0.7 });
+    expect(q).toMatch(/don't name it \("C4\.2" or "Eigenvalues"\)/);
+    expect(q).toContain("practice_context.json");
+  });
+
+  it("weaves in related concepts after clean successes, and varies the surface after a miss", async () => {
+    const { transferRules } = await import("@/lib/transfer-practice");
+    const won = transferRules({ ...base, mastery: 0.8, attempts: [{ title: "Population", outcome: "full" }, { title: "Springs", outcome: "full" }] }).join("\n");
+    expect(won).toContain("C3.1 Determinants");
+    expect(won).toContain("C4 Linear maps");
+    const missed = transferRules({ ...base, openGaps: ["thinks eigenvalues need symmetry"], attempts: [{ title: "Springs", outcome: "partial" }] }).join("\n");
+    expect(missed).toMatch(/isomorphic variant on a fresh surface/);
+    expect(missed).toContain("thinks eigenvalues need symmetry");
+    expect(missed).not.toContain("C3.1 Determinants");
+    expect(transferRules({ ...base, examMode: true }).join("\n")).toMatch(/past-paper/);
+  });
+
+  it("sends the student's standing, with related and prerequisite labels and past outcomes", async () => {
+    const f = (await db.entities.get("C")) as FolderEntity;
+    await putEntities([{ ...f, data: { ...f.data, course: { code: "C", concepts: [{ id: "C4", label: "Linear maps", week: 4 }, { id: "C3.1", label: "Determinants", week: 3 }, { id: "C4.2", label: "Eigenvalues", parent: "C4", related: ["C3.1"] }] } } }]);
+    const id = await saveTransferProblem((await db.entities.get("C")) as FolderEntity, "C4.2", problem);
+    const sec = (await db.entities.where("[notebookId+kind]").equals([id, "section"]).first()) as SectionEntity;
+    await applyTransferAssessment("C", sec, parseAssessment(JSON.stringify({ transferred: "partial", criteriaResults: [], feedback: "", newGaps: [] }))!, 5);
+    const submit = vi.fn(async (body: unknown) => (void body, { id: "j" }));
+    await requestTransferProblem("C", "C4.2", submit, { recall: 0.9 });
+    const sent = submit.mock.calls[0][0] as { question: string; files: { path: string; text: string }[] };
+    const ctx = JSON.parse(sent.files.find((x) => x.path === "practice_context.json")!.text);
+    expect(ctx.related).toEqual([{ id: "C3.1", label: "Determinants" }]);
+    expect(ctx.prerequisites.map((p: { id: string }) => p.id)).toEqual(["C4", "C3.1"]);
+    expect(ctx.attempts).toEqual([{ title: sec.data.title, outcome: "partial" }]);
+    expect(ctx.mastery).toBe(0.9);
+    expect(sent.question).toMatch(/isomorphic variant/);
+  });
+});
+
+describe("corpus-first practice", () => {
+  it("opens the course's own untried problem before asking for a new one", async () => {
+    const { findPracticeProblem } = await import("@/lib/transfer-practice");
+    const { createNotebook } = await import("@/lib/store");
+    expect(await findPracticeProblem("C", "C9.9")).toBeNull();
+    const prob = (title: string, extra: Record<string, unknown> = {}) => ({ kind: "problem" as const, title, template: "dots" as const, minHeight: 800, blocks: [{ type: "markdown" as const, text: title }], tags: ["C9.9"], ...extra });
+    const sheet = await createNotebook("Tutorial 9", [prob("T9 Q1"), prob("T9 Q2", { marks: 6 })], undefined, undefined, undefined, "C");
+    const made = await createNotebook("Generated", [prob("New setting", { transferMeta: { conceptId: "C9.9", familiarContexts: [], novelDomain: "x", transferCriteria: [] } })], undefined, undefined, undefined, "C");
+    const [q1, q2] = await liveSections(sheet);
+    expect((await findPracticeProblem("C", "C9.9"))?.sectionId).toBe(q1.id);
+    expect((await findPracticeProblem("C", "C9.9", { examMode: true }))?.sectionId).toBe(q2.id);
+    // Written on: tried already.
+    await putEntities([newEntity("stroke", sheet, q1.id, { pts: [0, 0, 1], color: "#000", width: 2, tool: "pen" } as never), newEntity("stroke", sheet, q2.id, { pts: [0, 0, 1], color: "#000", width: 2, tool: "pen" } as never)]);
+    const left = await findPracticeProblem("C", "C9.9");
+    expect(left?.notebookId).toBe(made);
   });
 });

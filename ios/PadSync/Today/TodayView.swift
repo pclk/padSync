@@ -119,6 +119,8 @@ private struct ActivityRow: View {
         case "follow-up": "arrow.uturn.backward.circle"
         case "recite-gap": "lightbulb"
         case "exam-prep": "timer"
+        case "diagnostic": "stethoscope"
+        case "practice": "figure.run"
         default: "sparkles"
         }
     }

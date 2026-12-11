@@ -11,6 +11,9 @@ final class TodayModel {
     private(set) var plan: JSONValue = .null
     private(set) var remote: JSONValue?
     private(set) var loaded = false
+    /// Per practice activity, the course's own untried problem page to open (corpus first, as the web's
+    /// findPracticeProblem in src/lib/transfer-practice.ts); none: the Mac writes a new one.
+    private(set) var practicePages: [String: (notebookId: String, sectionId: String)] = [:]
 
     @ObservationIgnored private let database: AppDatabase
     @ObservationIgnored private let sync: SyncEngine
@@ -94,7 +97,7 @@ final class TodayModel {
         let dateKey = Today.dateKey(now)
         let device = database.device
         let cachedKey = lastRefreshKey
-        let computed = try? await database.writer.read { db -> (stamp: (String, Int, String, Int), plan: JSONValue, saved: JSONValue?, remote: JSONValue?)? in
+        let computed = try? await database.writer.read { db -> (stamp: (String, Int, String, Int), plan: JSONValue, saved: JSONValue?, remote: JSONValue?, practice: [String: (notebookId: String, sectionId: String)])? in
             // O(1) seek via entity_hlc index + fast count check: skip full scan when store hasn't changed.
             let newestHlc = (try String.fetchOne(db, sql: "SELECT hlc FROM entity ORDER BY hlc DESC LIMIT 1")) ?? ""
             let count = (try Int.fetchOne(db, sql: "SELECT count(*) FROM entity")) ?? 0
@@ -102,18 +105,23 @@ final class TodayModel {
             if let c = cachedKey, c.dateKey == dateKey && c.newPerDay == newPerDay && c.newestHlc == newestHlc && c.count == count {
                 return nil
             }
-            let input = try Self.inputs(db)
+            let input = Today.withRecall(try Self.inputs(db), now: now)
             let saved = try AppDatabase.meta(db, Self.key(dateKey))
             let plan = Today.merge(Today.plan(input, now: now, newPerDay: newPerDay), saved: saved, now: now)
             let rows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'presence' ORDER BY id")
                 .map { Today.PresenceRow(id: $0.id, notebookId: $0.notebookId, deleted: $0.deleted, data: $0.data) }
-            return (stamp, plan, saved, Today.remoteSession(rows, me: device, now: now))
+            var practice: [String: (notebookId: String, sectionId: String)] = [:]
+            for a in (plan["activities"]?.array ?? []).map(DailyActivity.init(json:)) where a.kind == "practice" {
+                guard let concept = a.json["conceptId"]?.string else { continue }
+                if let page = try Self.untriedProblem(db, notebooks: input.notebooks[a.courseId] ?? [], concept: concept, exam: a.json["examMode"] == .bool(true)) { practice[a.id] = page }
+            }
+            return (stamp, plan, saved, Today.remoteSession(rows, me: device, now: now), practice)
         }
         if let result = computed {
             if result.plan != result.saved {
                 try? await database.writer.write { db in try AppDatabase.setMeta(db, Self.key(dateKey), result.plan) }
             }
-            (plan, remote) = (result.plan, result.remote)
+            (plan, remote, practicePages) = (result.plan, result.remote, result.practice)
             lastRefreshKey = (result.stamp.0, result.stamp.1, result.stamp.2, result.stamp.3)
         }
         loaded = true
@@ -133,6 +141,28 @@ final class TodayModel {
             try? database.log(event)
             sync.requestSync(reason: "today")
         }
+    }
+
+    /// The course's first problem page about `concept` with no ink yet: tutorial and past-paper pages
+    /// before generated ones (practice, follow-ups), with an exam near those with marks first.
+    nonisolated static func untriedProblem(_ db: Database, notebooks: [String], concept: String, exam: Bool) throws -> (notebookId: String, sectionId: String)? {
+        guard !notebooks.isEmpty else { return nil }
+        let marks = Array(repeating: "?", count: notebooks.count).joined(separator: ",")
+        var found: [(nb: String, id: String, generated: Bool, marked: Bool, order: Double)] = []
+        for e in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'section' AND deleted = 0 AND json_extract(data, '$.kind') = 'problem' AND notebookId IN (\(marks))", arguments: StatementArguments(notebooks)) {
+            guard ConceptContext.conceptOf(e.data) == concept else { continue }
+            let inked = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM entity WHERE kind = 'stroke' AND deleted = 0 AND parentId = ?)", arguments: [e.id]) ?? false
+            if inked { continue }
+            let generated = e.data["transferMeta"].map { $0 != .null } == true || e.data["followUp"].map { $0 != .null } == true
+            found.append((e.notebookId, e.id, generated, e.data["marks"]?.jsNumber != nil, e.data["order"]?.jsNumber ?? 0))
+        }
+        found.sort { a, b in
+            if a.generated != b.generated { return !a.generated }
+            if exam && a.marked != b.marked { return a.marked }
+            if a.order != b.order { return a.order < b.order }
+            return a.id < b.id
+        }
+        return found.first.map { ($0.nb, $0.id) }
     }
 
     /// Where an activity goes on the iPad (the per-device route adapter, plan 3.6): a notebook page,
@@ -159,6 +189,11 @@ final class TodayModel {
             return .mac("Prepare on your Mac: it makes the practice papers.")
         case "follow-up":
             return .mac("Your Mac makes this check's fresh problem; it appears here once made.")
+        case "practice":
+            if let page = practicePages[a.id] { return .notebook(page.notebookId, RouteTarget(sectionId: page.sectionId)) }
+            return .mac("Your Mac writes a practice problem in a new setting; it appears here once made.")
+        case "diagnostic":
+            return .mac("Your Mac runs this diagnostic; its exercise for the gap it finds appears here.")
         default:
             return .mac("Open this course on your Mac.")
         }

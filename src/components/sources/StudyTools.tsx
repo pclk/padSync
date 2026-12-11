@@ -1,11 +1,11 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { Link } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useEffect, useState } from "react";
 import { readJob } from "@/lib/ask-job";
 import { completeDiagnostic, parseDiagnostic, requestDiagnostic, type DiagnosticPlan } from "@/lib/diagnostics";
 import { dueFollowUps, materializeFollowUp, saveFollowUpProblem } from "@/lib/follow-ups";
 import { courseStudy } from "@/lib/study";
-import { requestTransferProblem, saveTransferProblem } from "@/lib/transfer-practice";
+import { findPracticeProblem, requestTransferProblem, saveTransferProblem } from "@/lib/transfer-practice";
 import type { FolderEntity } from "@/lib/types";
 import { Dialog } from "../Dialog";
 
@@ -21,7 +21,10 @@ const FILE: Record<Pending["kind"], string> = { diagnostic: "diagnostic.json", t
 
 export function StudyTools({ course }: { course: FolderEntity }) {
   const concepts = course.data.course?.concepts ?? [];
-  const [concept, setConcept] = useState(concepts[0]?.id ?? "");
+  // Started from Today's plan (daily-session.ts): ?tool=diagnostic|practice&concept=…[&exam=1].
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [concept, setConcept] = useState(() => { const c = params.get("concept"); return c && concepts.some((x) => x.id === c) ? c : (concepts[0]?.id ?? ""); });
   const [pending, setPending] = useState<Pending[]>(() => load(course.id));
   const [status, setStatus] = useState("");
   const [made, setMade] = useState<{ notebookId: string; label: string } | null>(null);
@@ -63,8 +66,28 @@ export function StudyTools({ course }: { course: FolderEntity }) {
 
   const run = (kind: Pending["kind"], ask: () => Promise<string>, extra: Partial<Pending> = {}) => async () => {
     setStatus("");
-    try { add({ kind, jobId: await ask(), concept, ...extra }); } catch (e) { setStatus((e as Error).message); }
+    try { add({ kind, jobId: await ask(), concept: extra.concept ?? concept, ...extra }); } catch (e) { setStatus((e as Error).message); }
   };
+  // Today's tool runs once: the parameters are dropped, so coming back doesn't start it again.
+  useEffect(() => {
+    const tool = params.get("tool");
+    const c = params.get("concept");
+    if (!tool || !c || !concepts.some((x) => x.id === c)) return;
+    const exam = params.get("exam") === "1";
+    const next = new URLSearchParams(params);
+    for (const k of ["tool", "concept", "exam"]) next.delete(k);
+    setParams(next, { replace: true });
+    if (tool === "diagnostic") void run("diagnostic", () => requestDiagnostic(course.id, c), { concept: c })();
+    else if (tool === "practice") {
+      void (async () => {
+        // The course's own problems first; a new one is written only when none is left untried.
+        const own = await findPracticeProblem(course.id, c, { examMode: exam }).catch(() => null);
+        if (own) return navigate(`/notebook?id=${own.notebookId}#section-${own.sectionId}`);
+        await run("transfer", () => requestTransferProblem(course.id, c, undefined, { examMode: exam }), { concept: c })();
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
   if (!concepts.length) return null;
   return (
     <section aria-label="Study tools" className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5 text-sm" data-study-tools>

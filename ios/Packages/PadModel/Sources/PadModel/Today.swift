@@ -41,10 +41,12 @@ public struct DailyInputs: Sendable {
     /// Live cards, in id order.
     public var cards: [ReviewCard]
     public var states: [String: CardSchedule]
+    /// Per course, each concept's card recall now (Priority.cardMastery); empty: dialogues only.
+    public var recall: [String: [String: Double]]
 
     public init(courses: [Course], notebooks: [String: [String]], study: [String: [Study]], conceptSections: [String: [(id: String, concept: String)]],
-                cards: [ReviewCard], states: [String: CardSchedule]) {
-        (self.courses, self.notebooks, self.study, self.conceptSections, self.cards, self.states) = (courses, notebooks, study, conceptSections, cards, states)
+                cards: [ReviewCard], states: [String: CardSchedule], recall: [String: [String: Double]] = [:]) {
+        (self.courses, self.notebooks, self.study, self.conceptSections, self.cards, self.states, self.recall) = (courses, notebooks, study, conceptSections, cards, states, recall)
     }
 }
 
@@ -95,18 +97,43 @@ public enum Today {
         return DailyActivity(json: .object(o))
     }
 
-    /// `planActivities`: the day's activities in order — follow-up checks, due cards, the concept
-    /// with the most open gaps, exam preparation — or one onboarding step when there's nothing.
+    static let diagnosticCooldown: Double = 7 * 86_400_000
+    static let practiceStale: Double = 4 * 86_400_000
+    static let heavyDueCards = 30
+
+    /// `encodeURIComponent`.
+    static func encodeURIComponent(_ s: String) -> String {
+        var allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
+        allowed.remove(charactersIn: "")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+
+    private struct Candidate { var courseId: String; var code: String; var concept: String; var priority: Double; var mastery: Double?; var open: Int; var exam: Bool }
+
+    private static func rank(_ a: Candidate, _ b: Candidate) -> Bool {
+        if a.priority != b.priority { return a.priority > b.priority }
+        let c = Library.codeUnitCompare(a.courseId, b.courseId)
+        if c != 0 { return c < 0 }
+        return Library.codeUnitCompare(a.concept, b.concept) < 0
+    }
+
+    /// `planActivities`: the day's activities in order — follow-up checks, a diagnostic, due cards,
+    /// the concept with the most open gaps, practice in a new setting, exam preparation — or one
+    /// onboarding step when there's nothing.
     public static func plan(_ input: DailyInputs, now: Int64, newPerDay: Int = 20, zone: TimeZone = .current) -> [DailyActivity] {
         let courses = sortedById(input.courses.filter { !$0.deleted && ($0.data["course"]?.object != nil) }, \.id)
         let cardsByNotebook = Dictionary(grouping: input.cards, by: \.notebookId)
         let introducedToday = Cards.introducedToday(input.states.values, now: now, zone: zone)
         var followUps: [DailyActivity] = [], due: [DailyActivity] = [], gaps: [DailyActivity] = [], exams: [DailyActivity] = []
+        var diagnosable: [Candidate] = [], practicable: [Candidate] = []
+        var gapLists: [(course: DailyInputs.Course, code: String, nbs: [String], open: [(concept: String, open: Int, reopened: Bool)])] = []
+        var dueCards = 0
         for course in courses {
             let code = course.data["course"]?["code"]?.string ?? ""
             let nbs = sortedById(input.notebooks[course.id] ?? [], { $0 })
             let study = sortedById((input.study[course.id] ?? []).filter { !$0.deleted }, \.id)
-            for (concept, check) in dueFollowUps(study.map(\.data), now: now) {
+            let dueChecks = dueFollowUps(study.map(\.data), now: now)
+            for (concept, check) in dueChecks {
                 let correctedAt = check["correctedAt"]?.double ?? 0
                 let days = max(1, Int(jsRound((Double(now) - correctedAt) / Double(day))))
                 let checkId = check["id"]?.string ?? ""
@@ -130,6 +157,7 @@ public enum Today {
                 deck.sort { Library.codeUnitCompare($0.id, $1.id) < 0 }
             }
             let counts = Cards.queue(deck, states: input.states, now: now, newPerDay: newPerDay, introducedToday: introducedToday, zone: zone).counts
+            dueCards += counts.due
             let n = counts.due + counts.fresh
             if n > 0 {
                 due.append(activity(["id": .string("cards:\(course.id)"), "kind": "cards", "courseId": .string(course.id), "courseCode": .string(code),
@@ -137,45 +165,102 @@ public enum Today {
                                      "estimatedMinutes": .int(Int64(min(15, max(3, Int((Double(n) * 0.5).rounded(.up)))))), "target": .object(["route": "/cards"])]))
             }
             let open = study.map { r -> (concept: String, open: Int, reopened: Bool) in
-                let openGaps = (r.data["gaps"]?.array ?? []).filter { g in
-                    guard let c = g["closedAt"] else { return true }
-                    return c == .null || c.double == 0
-                }.count
                 let reopened = r.data["reopened"].map { $0 != .null && $0 != .bool(false) } ?? false
-                return (r.data["concept"]?.string ?? "", openGaps, reopened)
+                return (r.data["concept"]?.string ?? "", ConceptContext.openItems(r.data["gaps"]).count, reopened)
             }.filter { $0.open > 0 || $0.reopened }
                 .enumerated().sorted { $0.element.open != $1.element.open ? $0.element.open > $1.element.open : $0.offset < $1.offset }.map(\.element)
-            if let top = open.first {
-                var ref: (notebookId: String, sectionId: String)?
-                for nb in nbs {
-                    if let s = (input.conceptSections[nb] ?? []).first(where: { $0.concept == top.concept }) { ref = (nb, s.id); break }
-                }
-                let target: JSONValue = ref.map { .object(["route": .string("/notebook?id=\($0.notebookId)#section-\($0.sectionId)"), "notebookId": .string($0.notebookId), "sectionId": .string($0.sectionId)]) }
-                    ?? .object(["route": .string("/sources?course=\(course.id)")])
-                gaps.append(activity(["id": .string("gap:\(course.id):\(top.concept)"), "kind": "recite-gap", "courseId": .string(course.id), "courseCode": .string(code),
-                                      "conceptId": .string(top.concept), "title": .string("\(code) · Work on \(top.concept)"),
-                                      "reason": .string(top.reopened && top.open == 0 ? "New material since you studied it" : "\(top.open) open gap\(top.open == 1 ? "" : "s")"),
-                                      "estimatedMinutes": 15, "target": target]))
-            }
+            gapLists.append((course, code, nbs, open))
             let assessments = (course.data["course"]?["assessments"]?.array ?? []).compactMap { a -> (a: JSONValue, at: Int64)? in
                 let start: String = a["start"]?.string ?? a["start"].map { "\($0)" } ?? ""
                 guard let at = parseDate(start), at > now, at - now <= 14 * day else { return nil }
                 return (a, at)
             }.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element)
-            if let soon = assessments.first {
+            let soon = assessments.first
+            if let soon {
                 let title = soon.a["title"]?.string ?? ""
                 let days = Int((Double(soon.at - now) / Double(day)).rounded(.up))
                 exams.append(activity(["id": .string("exam:\(course.id):\(soon.a["key"]?.string ?? "")"), "kind": "exam-prep", "courseId": .string(course.id), "courseCode": .string(code),
                                        "title": .string("\(code) · Prepare for \(title)"), "reason": .string("\(title) in \(days) days"),
                                        "estimatedMinutes": 25, "target": .object(["route": .string("/sources?course=\(course.id)")])]))
             }
+            // Diagnostic and practice candidates: the course's concepts, by priority.
+            let courseData = course.data["course"] ?? .null
+            let concepts = courseData["concepts"]?.array ?? []
+            if concepts.isEmpty { continue }
+            let imp = Priority.importance(courseData)
+            var records: [String: JSONValue] = [:]
+            for r in study { records[r.data["concept"]?.string ?? ""] = r.data }
+            let recall = input.recall[course.id] ?? [:]
+            let checkDue = Set(dueChecks.map(\.concept))
+            for c in concepts {
+                guard let id = c["id"]?.string else { continue }
+                let d = records[id]
+                let mastery = ConceptContext.blend(recall[id], ConceptContext.dialogueMastery(d))
+                let priority = (imp[id] ?? 0) * Priority.urgency(c, course: courseData, now: now, zone: zone) * (1 - (mastery ?? 0))
+                let openGaps = d.map { ConceptContext.openItems($0["gaps"]).count } ?? 0
+                let cand = Candidate(courseId: course.id, code: code, concept: id, priority: priority, mastery: mastery, open: openGaps, exam: soon != nil)
+                let lately = (d?["diagnostics"]?.array ?? []).contains { Double(now) - ($0["at"]?.jsNumber ?? -.infinity) < diagnosticCooldown }
+                if (mastery == nil || mastery! < ConceptContext.solid) && openGaps >= 2 && !lately { diagnosable.append(cand) }
+                let ready = (mastery != nil && mastery! >= ConceptContext.solid) || d?["satisfied"]?["ai"] == .bool(true)
+                let settled = d == nil || Double(now) - (d?["updatedAt"]?.jsNumber ?? .nan) > practiceStale || !checkDue.contains(id)
+                if ready && settled { practicable.append(cand) }
+            }
         }
-        let all = followUps + due + gaps + exams
+        func pct(_ m: Double?) -> String { m.map { "mastery \(Int64(jsRound($0 * 100)))%" } ?? "not yet measured" }
+        var diagnostics: [DailyActivity] = []
+        var taken = Set<String>()
+        if let d = diagnosable.sorted(by: rank).first {
+            taken.insert("\(d.courseId)|\(d.concept)")
+            diagnostics.append(activity(["id": .string("diag:\(d.courseId):\(d.concept)"), "kind": "diagnostic", "courseId": .string(d.courseId), "courseCode": .string(d.code),
+                                         "conceptId": .string(d.concept), "title": .string("\(d.code) · Diagnose \(d.concept)"),
+                                         "reason": .string("\(d.open) open gaps, \(pct(d.mastery)): find the one underneath"), "estimatedMinutes": 10,
+                                         "target": .object(["route": .string("/sources?course=\(d.courseId)&tool=diagnostic&concept=\(encodeURIComponent(d.concept))")])]))
+        }
+        for g in gapLists {
+            guard let top = g.open.first(where: { !taken.contains("\(g.course.id)|\($0.concept)") }) else { continue }
+            taken.insert("\(g.course.id)|\(top.concept)")
+            var ref: (notebookId: String, sectionId: String)?
+            for nb in g.nbs {
+                if let s = (input.conceptSections[nb] ?? []).first(where: { $0.concept == top.concept }) { ref = (nb, s.id); break }
+            }
+            let target: JSONValue = ref.map { .object(["route": .string("/notebook?id=\($0.notebookId)#section-\($0.sectionId)"), "notebookId": .string($0.notebookId), "sectionId": .string($0.sectionId)]) }
+                ?? .object(["route": .string("/sources?course=\(g.course.id)")])
+            gaps.append(activity(["id": .string("gap:\(g.course.id):\(top.concept)"), "kind": "recite-gap", "courseId": .string(g.course.id), "courseCode": .string(g.code),
+                                  "conceptId": .string(top.concept), "title": .string("\(g.code) · Work on \(top.concept)"),
+                                  "reason": .string(top.reopened && top.open == 0 ? "New material since you studied it" : "\(top.open) open gap\(top.open == 1 ? "" : "s")"),
+                                  "estimatedMinutes": 15, "target": target]))
+        }
+        let practiceMax = dueCards > heavyDueCards ? 1 : 2
+        let practice = practicable.sorted(by: rank).filter { !taken.contains("\($0.courseId)|\($0.concept)") }.prefix(practiceMax).map { c -> DailyActivity in
+            var f: [String: JSONValue] = ["id": .string("practice:\(c.courseId):\(c.concept)"), "kind": "practice", "courseId": .string(c.courseId), "courseCode": .string(c.code),
+                                          "conceptId": .string(c.concept), "title": .string("\(c.code) · Practise \(c.concept)"),
+                                          "reason": .string("\(c.mastery.flatMap { $0 >= ConceptContext.solid ? "Solid (\(Int64(jsRound($0 * 100)))%)" : nil } ?? "You explained it"): try it somewhere new\(c.exam ? ", exam style" : "")"),
+                                          "estimatedMinutes": 15,
+                                          "target": .object(["route": .string("/sources?course=\(c.courseId)&tool=practice&concept=\(encodeURIComponent(c.concept))\(c.exam ? "&exam=1" : "")")])]
+            if c.exam { f["examMode"] = .bool(true) }
+            return activity(f)
+        }
+        let all = followUps + diagnostics + due + gaps + Array(practice) + exams
         if !all.isEmpty { return all }
         let first = courses.first
         return [activity(["id": "onboarding", "kind": "onboarding", "courseId": .string(first?.id ?? ""), "courseCode": .string(first?.data["course"]?["code"]?.string ?? ""),
                           "title": .string(first != nil ? "Scan your course folder and make this week's Overview" : "Make a course: a folder of its files"),
                           "reason": "Nothing to review yet", "estimatedMinutes": 10, "target": .object(["route": .string(first.map { "/sources?course=\($0.id)" } ?? "/")])])]
+    }
+
+    /// The inputs with each course's card recall by concept now (Priority.cardMastery, as the web's
+    /// buildDailySession does with priority.ts mastery): the cards in the course folder and its notebooks.
+    public static func withRecall(_ input: DailyInputs, now: Int64) -> DailyInputs {
+        var out = input
+        let byNotebook = Dictionary(grouping: input.cards, by: \.notebookId)
+        for course in input.courses where !course.deleted {
+            let concepts = course.data["course"]?["concepts"]?.array ?? []
+            guard !concepts.isEmpty else { continue }
+            let deck = ([course.id] + (input.notebooks[course.id] ?? [])).flatMap { byNotebook[$0] ?? [] }
+            guard !deck.isEmpty else { continue }
+            out.recall[course.id] = Priority.cardMastery(concepts: concepts, cards: deck, states: input.states, now: now).mapValues(\.mastery)
+        }
+        return out
     }
 
     /// `mergePlan`: today's plan with what's already done or skipped today kept. `saved` is the

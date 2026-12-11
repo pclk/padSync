@@ -18,10 +18,16 @@ struct TodayTests {
                 let cards = (input["cards"]?.array ?? []).filter { $0["deleted"]?.bool != true }
                     .map { ReviewCard(id: $0["id"]!.string!, notebookId: $0["notebookId"]!.string!, sectionId: "", data: $0["data"]!) }
                 let states = (input["states"]?.object ?? [:]).compactMapValues(CardSchedule.init(json:))
-                let got = Today.plan(DailyInputs(courses: courses, notebooks: notebooks, study: study, conceptSections: sections, cards: cards, states: states),
+                let recall = (input["recall"]?.object ?? [:]).mapValues { ($0.object ?? [:]).compactMapValues(\.jsNumber) }
+                let got = Today.plan(DailyInputs(courses: courses, notebooks: notebooks, study: study, conceptSections: sections, cards: cards, states: states, recall: recall),
                                      now: now, newPerDay: Int(input["newPerDay"]!.int!), zone: zone)
                 let diff = jsonDifference(.array(got.map(\.json)), c.output["activities"]!)
                 #expect(diff == nil, "\(c.name): \(diff ?? "")")
+                // The tutoring fixture's schedules, (kind, concept) in order, exactly as the web's.
+                if let schedule = c.output["schedule"] {
+                    let mine: JSONValue = .array(got.map { .array([$0.json["kind"] ?? .null, $0.json["conceptId"] ?? .null]) })
+                    #expect(mine.serialized() == schedule.serialized(), "\(c.name) schedule")
+                }
                 let saved = input["saved"].flatMap { $0 == .null ? nil : $0 }
                 let plan = Today.merge(got, saved: saved, now: now, zone: zone)
                 let planDiff = jsonDifference(plan, c.output["plan"]!)

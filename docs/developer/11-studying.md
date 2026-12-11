@@ -238,12 +238,31 @@ module whose opening comment explains it in full; this is the map.
   its text, notes, hidden solution and full picture (split into tiles when tall), never just the part
   on screen, which could leave out an assumption written at the top. Solutions can be set to reveal
   only after an attempt.
+- **Coaching a problem** (`solution-plan.ts`, `bridge/solution-plans.ts`, `HintCard.tsx`): when a
+  problem page opens (a problem set, a diagnostic exercise, practice, a follow-up check), the Mac works
+  it once in the background on a reasoning model and returns a hidden **solution plan**: its key moves,
+  each with the warrant that makes it hold and the usual traps, and a worked solution. It's kept on the
+  device (not synced) and cached on the Mac by problem and content hash, so it's worked again only when
+  the problem or its solution changes. Spoken and typed turns on that page carry it as
+  `solution-plan.md`, a reference the tutor must not read out, so it can check a step or two of your
+  ink and speech at a time without working the maths out mid-sentence. The tutor may end a reply with
+  an unspoken `padsync-moves` block naming the moves you've made; the hint card then shows them as
+  pills. *Reveal next step* shows only the next move not yet made, and the full solution needs its own
+  confirmed reveal. Without a plan yet, the card is the hint ladder as before. The card is in the chat,
+  never on the page, so the page doesn't move.
 - **Diagnostics** (`diagnostics.ts`): when a recurring error could come from more than one underlying
   gap (an algebra slip, or setting up a substitution wrong), two or three discriminating questions
   decide which, rather than a problem set aimed at a guess.
 - **Transfer problems** (`transfer-practice.ts`): after routine drills, a problem in a setting you
   haven't met that needs the same idea (eigenvalues after matrix drills, posed as a population's
-  stability), with the checkpoints of carrying the idea over.
+  stability), with the checkpoints of carrying the idea over. The writer also gets where you stand
+  (`practice_context.json`: mastery, open gaps, follow-up checks, related and prerequisite concepts, how
+  your earlier transfer problems went) and plain rules: once the concept is solid (mastery ≥ 0.65) the
+  problem mustn't name it; after clean successes it weaves in one or two related or earlier concepts;
+  after a partial or failed attempt it's an isomorphic variant on a fresh surface aimed at the step you
+  missed (the delayed checks retest it later). Practice is corpus first: an untried problem page of the
+  course on the concept (tutorials and past papers before anything generated; with an exam near, ones
+  with marks first, `findPracticeProblem`) before a new one is written.
 - **Delayed checks** (`follow-ups.ts`, `follow-up-schedule.ts`): after you correct a misconception, a
   fresh problem on the same reasoning comes back later. Solving it alone passes (one more check in two
   weeks); with a hint or a peek it's assisted (another in three days); otherwise it fails and the gap
@@ -298,9 +317,18 @@ module whose opening comment explains it in full; this is the map.
 ### Planning
 
 - **Daily session** (`daily-session.ts`, `DailySession.tsx`): today's plan, worked out on the device so
-  it opens at once and offline: delayed checks first (corrected misconceptions slip), then due cards,
-  then the concept with the most open gaps, then exam preparation when an assessment is within two
-  weeks. Done and skipped items are remembered for the day.
+  it opens at once and offline, from the study records and cards alone: delayed checks first
+  (corrected misconceptions slip), then at most one **diagnostic** (the highest-priority concept under
+  0.65 mastery with two or more open gaps, not diagnosed in the last 7 days), then due cards, then the
+  concept with the most open gaps (not the one being diagnosed), then up to two **practice** items
+  (one when more than 30 cards are due: the highest-priority concepts that are solid or that the AI
+  judged explained, whose record is over 4 days old or that have no check due; exam style when an
+  assessment is within two weeks), then exam preparation. Priority is the course's (importance ×
+  urgency × (1 − mastery)); mastery blends card recall with the dialogues. *Start* on a diagnostic or
+  practice opens the course page with the tool running (`StudyTools.tsx`, `?tool=…`); on the iPad
+  practice opens the untried problem page directly. The iPad and the Mac app work out the same plan
+  (`PadModel/Today.swift`, checked against `tests/fixtures/daily-tutor.ts` through the Today goldens).
+  Done and skipped items are remembered for the day.
 - **Study exports** (`workbook-export.ts`, `reference-sheet.ts`): printable worksheets with a separate
   answer key, and formula or reference sheets capped to a number of pages, as allowed in many exams.
 

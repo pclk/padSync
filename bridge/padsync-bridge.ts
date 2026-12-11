@@ -79,6 +79,7 @@ import type { RunResult } from "./lib.ts";
 import { VoicePool, probeClaudeFlags } from "./voice-pool.ts";
 import { CodexAppClient } from "./codex-app-client.ts";
 import { routeJob, runLiveVoice } from "./live-voice.ts";
+import { PLAN_OUT_FILE, planCacheKey, planOutFile, readCachedPlan, writeCachedPlan } from "./solution-plans.ts";
 import { leftNow, MIN_LEFT_PERCENT_FOR_VOICE } from "./usage-windows.ts";
 
 const VERSION = "0.6.0";
@@ -674,6 +675,17 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
       latest = "";
       mark("inputs_fetched");
     }
+    // A problem's hidden solution plan (src/lib/solution-plan.ts) already worked for this problem and
+    // content comes from this Mac's cache, with no model run (bridge/solution-plans.ts).
+    const planKey = job.kind !== "chat" ? planCacheKey(job.files) : null;
+    if (planKey) {
+      const hit = await readCachedPlan(planKey).catch(() => null);
+      if (hit) {
+        await deliverFinal({ update: (_id, x) => update(x) }, job.id, { status: "done", output: "Solution plan ready (from this Mac's cache).", files: [{ path: PLAN_OUT_FILE, mime: "application/json", text: hit }] }, { signal: shutdown.signal });
+        log(`job ${job.id}: solution plan from the cache`);
+        return;
+      }
+    }
     // A voice message becomes the question; the agent gets the words, not the audio. They are
     // transcribed beside the job folder and the agent's start-up (`words`): a CLI that reads its
     // prompt from stdin is started now and given them when they come.
@@ -824,6 +836,8 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         files = got.files;
         if (got.skipped.length) result.output += `\n\n_Not returned from out/: ${got.skipped.join("; ")}._`;
         if (files.length) log(`job ${job.id} returned ${files.length} file(s)`);
+        const plan = planKey ? planOutFile(files) : undefined;
+        if (planKey && plan?.text) await writeCachedPlan(planKey, plan.text).catch((e: Error) => log(`job ${job.id}: couldn't cache its solution plan: ${e.message}`));
       }
       return { result, files };
     });

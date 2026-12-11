@@ -50,14 +50,14 @@ Verification
 
 ## Phase 3: Pre-Solved Chunk Coaching, Context-Driven Practice & Offline `DailySession` Parity
 
-- [ ] 3.1 Hidden `ProblemSolutionPlan` (`out/solution-plan.json`, bridge-cached) + `problem`-phase injection + floating `HintCard` with key-move pills and one-at-a-time reveal
-- [ ] 3.2 Context-driven cue broadening in `transfer-practice.ts` (corpus-first `bridge/practice.ts` preserved)
-- [ ] 3.3 `diagnostic` and `practice` wired into `planActivities` and Swift `Today.plan`, tap handlers
+- [x] 3.1 Hidden `ProblemSolutionPlan` (`out/solution-plan.json`, bridge-cached) + `problem`-phase injection + floating `HintCard` with key-move pills and one-at-a-time reveal
+- [x] 3.2 Context-driven cue broadening in `transfer-practice.ts` (corpus-first `bridge/practice.ts` preserved)
+- [x] 3.3 `diagnostic` and `practice` wired into `planActivities` and Swift `Today.plan`, tap handlers
 
 Verification
-- [ ] Shared golden fixture (≥12 concepts) with byte-identical Web/Swift `(kind, conceptId)` schedules
-- [ ] `HintCard` reveals one key move at a time, never leaks later moves or `canonicalSolution`, degrades without a plan
-- [ ] Transfer prompt includes `related` and withholds the concept name when mastery ≥ 0.65
+- [x] Shared golden fixture (≥12 concepts) with byte-identical Web/Swift `(kind, conceptId)` schedules
+- [x] `HintCard` reveals one key move at a time, never leaks later moves or `canonicalSolution`, degrades without a plan
+- [x] Transfer prompt includes `related` and withholds the concept name when mastery ≥ 0.65
 
 ## Phase 4: Non-Destructive Visual Document Annotation
 
@@ -136,3 +136,24 @@ Verification
 - Commands: typecheck ✓, lint 0 errors, `npm test` ✓ (in verify), golden ✓, ported ✓, Swift packages ✓.
   The remaining verify checks (ios-unit, native-harness, native-recovery, upgrade, build, dev:subagents,
   dev:a11y) were rerun from a separate worktree at the Phase 2 commit (see below).
+
+### Phase 3 (done)
+- 3.1 `src/lib/solution-plan.ts` (`ProblemSolutionPlan`, hand-checked parser — no zod, it's on the
+  chat's start-up path), Tier-2 ask job with `solution-plan.request.json`; bridge cache
+  `bridge/solution-plans.ts` (~/.cache/padsync/solution-plans, sha256(problemId+FNV hash)). The plan
+  reaches the tutor as `solution-plan.md` (static prefix). `HintCard.tsx`: key-move pills, one
+  "Reveal next step" at a time, two-step full-solution reveal, ladder fallback; it lives in the chat,
+  so the page never shifts. Tutor metadata: ```padsync-moves {"done": [...]}``` (stripped from speech).
+- 3.2 `transferContext` / `transferRules` / `transferQuestion` + `practice_context.json`;
+  `findPracticeProblem` (corpus first on this device: untried course problem pages, generated last,
+  marks first in exam mode). `bridge/practice.ts` untouched.
+- 3.3 `planActivities` gains `diagnostic`/`practice` from `importance × urgency × (1 − mastery)`
+  (`DailyInputs.recall` precomputed by the caller); Swift `Today.plan` + `Priority.importance/urgency`
+  (+ JS-compatible `jsDateParse`) + `Today.withRecall`; iPad routes practice to an untried problem page
+  (`TodayModel.untriedProblem`), Mac/web open `/sources?…&tool=…` and `StudyTools` launches it once.
+- Golden: `tests/fixtures/daily-tutor.ts` (14 concepts, 6 variants) → `today.json` `tutor-*` cases;
+  `TodayTests.swift` checks activities and the `(kind, conceptId)` schedule byte-for-byte.
+- Verify (`--base HEAD`): typecheck, lint, golden, ported, unit (210 files), swift-packages, mac-unit,
+  ios-unit, build, dev:subagents, dev:study-questions, mac-app ✓. `dev:course-offline` ("the offline
+  notebook drew its PDF page") and `native-harness` (ft002 `macStrokeIn` locator timeout) fail
+  identically on the untouched base commit c9fa5f65 in a clean worktree: pre-existing, not from this work.

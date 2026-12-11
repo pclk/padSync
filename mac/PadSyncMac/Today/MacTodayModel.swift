@@ -110,7 +110,7 @@ final class MacTodayModel {
         let device = database.device
         let perDay = newPerDay()
         let result = try? await database.writer.read { db -> (plan: JSONValue, saved: JSONValue?, remote: JSONValue?) in
-            let input = try Self.inputs(db)
+            let input = Today.withRecall(try Self.inputs(db), now: now)
             let saved = try AppDatabase.meta(db, Self.key(dateKey))
             let plan = Today.merge(Today.plan(input, now: now, newPerDay: perDay), saved: saved, now: now)
             let rows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'presence' ORDER BY id")

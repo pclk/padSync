@@ -9350,6 +9350,6613 @@
       }
     },
     {
+      "name": "tutor-base",
+      "input": {
+        "op": "plan",
+        "now": 1790820000000,
+        "newPerDay": 20,
+        "courses": [
+          {
+            "id": "ma1521",
+            "deleted": false,
+            "data": {
+              "name": "MA1521",
+              "createdAt": 0,
+              "course": {
+                "code": "MA1521",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Limits",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Continuity",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Derivatives",
+                    "week": 3
+                  },
+                  {
+                    "id": "C3.1",
+                    "label": "Chain rule",
+                    "parent": "C3",
+                    "related": [
+                      "C2"
+                    ]
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Integrals",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Series",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Taylor",
+                    "week": 6,
+                    "related": [
+                      "C3",
+                      "C5"
+                    ]
+                  },
+                  {
+                    "id": "C7",
+                    "label": "ODEs",
+                    "week": 7
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 2,
+                    "from": "2026-08-17"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  },
+                  {
+                    "n": 5,
+                    "from": "2026-09-07"
+                  },
+                  {
+                    "n": 6,
+                    "from": "2026-09-14"
+                  },
+                  {
+                    "n": 7,
+                    "from": "2026-09-21"
+                  }
+                ],
+                "stats": {
+                  "C1": {
+                    "passages": 4,
+                    "problems": 3,
+                    "pastYear": 1,
+                    "marks": 6,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C2": {
+                    "passages": 6,
+                    "problems": 5,
+                    "pastYear": 2,
+                    "marks": 12,
+                    "lecture": 1200,
+                    "figures": 0
+                  },
+                  "C3.1": {
+                    "passages": 3,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 10,
+                    "lecture": 600,
+                    "figures": 2
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 2,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 1500,
+                    "figures": 1
+                  },
+                  "C5": {
+                    "passages": 2,
+                    "problems": 2,
+                    "pastYear": 1,
+                    "marks": 8,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C6": {
+                    "passages": 7,
+                    "problems": 4,
+                    "pastYear": 3,
+                    "marks": 15,
+                    "lecture": 1800,
+                    "figures": 3
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "mid",
+                    "title": "Midterm",
+                    "kind": "exam",
+                    "start": "2026-10-11T02:00:00.000Z"
+                  },
+                  {
+                    "key": "q2",
+                    "title": "Quiz 2",
+                    "kind": "quiz",
+                    "start": "2026-11-20"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "cs1231s",
+            "deleted": false,
+            "data": {
+              "name": "CS1231S",
+              "createdAt": 0,
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Logic",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Proofs",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Sets",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Relations",
+                    "week": 4,
+                    "related": [
+                      "C3"
+                    ]
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Functions",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Graphs",
+                    "week": 6
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  }
+                ],
+                "stats": {
+                  "C2": {
+                    "passages": 3,
+                    "problems": 4,
+                    "pastYear": 1,
+                    "marks": 5,
+                    "lecture": 600,
+                    "figures": 0
+                  },
+                  "C3": {
+                    "passages": 2,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 9,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C6": {
+                    "passages": 1,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 0,
+                    "figures": 0
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "final",
+                    "title": "Final",
+                    "kind": "exam",
+                    "start": "2026-11-28"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "notebooks": {
+          "ma1521": [
+            {
+              "id": "n-ma-ref"
+            }
+          ],
+          "cs1231s": []
+        },
+        "conceptSections": {
+          "n-ma-ref": [
+            {
+              "id": "s-c1",
+              "concept": "C1"
+            },
+            {
+              "id": "s-c31",
+              "concept": "C3.1"
+            },
+            {
+              "id": "s-c2",
+              "concept": "C2"
+            }
+          ]
+        },
+        "study": {
+          "ma1521": [
+            {
+              "id": "study-ma1521-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790560800000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g4",
+                    "text": "gap g4",
+                    "at": 1790042400000,
+                    "closedAt": 1790733600000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790647200000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C3.1",
+              "deleted": false,
+              "data": {
+                "concept": "C3.1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790474400000
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1790560800000",
+                    "at": 1790560800000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 3,
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c4",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790733600000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790301600000,
+                "phases": {
+                  "recite": 1
+                },
+                "satisfied": {
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c5",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790647200000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C6",
+              "deleted": false,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            }
+          ],
+          "cs1231s": [
+            {
+              "id": "study-cs1231s-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1789956000000",
+                    "at": 1789956000000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-cs1231s-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790647200000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 4,
+                  "ai": true
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "reopened": {
+                  "at": 1790733600000,
+                  "what": "new slides"
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C6",
+              "deleted": true,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000
+              }
+            }
+          ]
+        },
+        "cards": [
+          {
+            "id": "k000",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790820000000
+            }
+          },
+          {
+            "id": "k001",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999999
+            }
+          },
+          {
+            "id": "k002",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999998
+            }
+          },
+          {
+            "id": "k003",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999997
+            }
+          }
+        ],
+        "states": {
+          "k000:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k001:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k002:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k003:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        },
+        "recall": {
+          "ma1521": {
+            "C1": 0.5,
+            "C2": 0.3,
+            "C3": 0.62,
+            "C3.1": 0.62,
+            "C4": 0.8,
+            "C5": 0.4,
+            "C6": 0.92,
+            "C7": 0.1
+          },
+          "cs1231s": {
+            "C2": 0.7,
+            "C3": 0.95,
+            "C4": 0.66
+          }
+        },
+        "saved": null
+      },
+      "output": {
+        "activities": [
+          {
+            "id": "fu:fu-c5",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "title": "MA1521 · Check on C5",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c5"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "fu:fu-c4",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C4",
+            "title": "MA1521 · Check on C4",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c4"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "diag:ma1521:C2",
+            "kind": "diagnostic",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C2",
+            "title": "MA1521 · Diagnose C2",
+            "reason": "3 open gaps, mastery 18%: find the one underneath",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:cs1231s",
+            "kind": "cards",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "title": "CS1231S · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:ma1521",
+            "kind": "cards",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:cs1231s:C1",
+            "kind": "recite-gap",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "conceptId": "C1",
+            "title": "CS1231S · Work on C1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=cs1231s"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:ma1521:C3.1",
+            "kind": "recite-gap",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C3.1",
+            "title": "MA1521 · Work on C3.1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/notebook?id=n-ma-ref#section-s-c31",
+              "notebookId": "n-ma-ref",
+              "sectionId": "s-c31"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C6",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C6",
+            "examMode": true,
+            "title": "MA1521 · Practise C6",
+            "reason": "Solid (67%): try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C5",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "examMode": true,
+            "title": "MA1521 · Practise C5",
+            "reason": "You explained it: try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "exam:ma1521:mid",
+            "kind": "exam-prep",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Prepare for Midterm",
+            "reason": "Midterm in 10 days",
+            "estimatedMinutes": 25,
+            "target": {
+              "route": "/sources?course=ma1521"
+            },
+            "status": "pending"
+          }
+        ],
+        "plan": {
+          "dateKey": "2026-10-01",
+          "createdAt": 1790820000000,
+          "activities": [
+            {
+              "id": "fu:fu-c5",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "title": "MA1521 · Check on C5",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c5"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "fu:fu-c4",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C4",
+              "title": "MA1521 · Check on C4",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c4"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "diag:ma1521:C2",
+              "kind": "diagnostic",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C2",
+              "title": "MA1521 · Diagnose C2",
+              "reason": "3 open gaps, mastery 18%: find the one underneath",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:cs1231s",
+              "kind": "cards",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "title": "CS1231S · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:ma1521",
+              "kind": "cards",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:cs1231s:C1",
+              "kind": "recite-gap",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "conceptId": "C1",
+              "title": "CS1231S · Work on C1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=cs1231s"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:ma1521:C3.1",
+              "kind": "recite-gap",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C3.1",
+              "title": "MA1521 · Work on C3.1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/notebook?id=n-ma-ref#section-s-c31",
+                "notebookId": "n-ma-ref",
+                "sectionId": "s-c31"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C6",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C6",
+              "examMode": true,
+              "title": "MA1521 · Practise C6",
+              "reason": "Solid (67%): try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C5",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "examMode": true,
+              "title": "MA1521 · Practise C5",
+              "reason": "You explained it: try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "exam:ma1521:mid",
+              "kind": "exam-prep",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Prepare for Midterm",
+              "reason": "Midterm in 10 days",
+              "estimatedMinutes": 25,
+              "target": {
+                "route": "/sources?course=ma1521"
+              },
+              "status": "pending"
+            }
+          ]
+        },
+        "schedule": [
+          [
+            "follow-up",
+            "C5"
+          ],
+          [
+            "follow-up",
+            "C4"
+          ],
+          [
+            "diagnostic",
+            "C2"
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "recite-gap",
+            "C1"
+          ],
+          [
+            "recite-gap",
+            "C3.1"
+          ],
+          [
+            "practice",
+            "C6"
+          ],
+          [
+            "practice",
+            "C5"
+          ],
+          [
+            "exam-prep",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tutor-heavy-cards",
+      "input": {
+        "op": "plan",
+        "now": 1790820000000,
+        "newPerDay": 20,
+        "courses": [
+          {
+            "id": "ma1521",
+            "deleted": false,
+            "data": {
+              "name": "MA1521",
+              "createdAt": 0,
+              "course": {
+                "code": "MA1521",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Limits",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Continuity",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Derivatives",
+                    "week": 3
+                  },
+                  {
+                    "id": "C3.1",
+                    "label": "Chain rule",
+                    "parent": "C3",
+                    "related": [
+                      "C2"
+                    ]
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Integrals",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Series",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Taylor",
+                    "week": 6,
+                    "related": [
+                      "C3",
+                      "C5"
+                    ]
+                  },
+                  {
+                    "id": "C7",
+                    "label": "ODEs",
+                    "week": 7
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 2,
+                    "from": "2026-08-17"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  },
+                  {
+                    "n": 5,
+                    "from": "2026-09-07"
+                  },
+                  {
+                    "n": 6,
+                    "from": "2026-09-14"
+                  },
+                  {
+                    "n": 7,
+                    "from": "2026-09-21"
+                  }
+                ],
+                "stats": {
+                  "C1": {
+                    "passages": 4,
+                    "problems": 3,
+                    "pastYear": 1,
+                    "marks": 6,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C2": {
+                    "passages": 6,
+                    "problems": 5,
+                    "pastYear": 2,
+                    "marks": 12,
+                    "lecture": 1200,
+                    "figures": 0
+                  },
+                  "C3.1": {
+                    "passages": 3,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 10,
+                    "lecture": 600,
+                    "figures": 2
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 2,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 1500,
+                    "figures": 1
+                  },
+                  "C5": {
+                    "passages": 2,
+                    "problems": 2,
+                    "pastYear": 1,
+                    "marks": 8,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C6": {
+                    "passages": 7,
+                    "problems": 4,
+                    "pastYear": 3,
+                    "marks": 15,
+                    "lecture": 1800,
+                    "figures": 3
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "mid",
+                    "title": "Midterm",
+                    "kind": "exam",
+                    "start": "2026-10-11T02:00:00.000Z"
+                  },
+                  {
+                    "key": "q2",
+                    "title": "Quiz 2",
+                    "kind": "quiz",
+                    "start": "2026-11-20"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "cs1231s",
+            "deleted": false,
+            "data": {
+              "name": "CS1231S",
+              "createdAt": 0,
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Logic",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Proofs",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Sets",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Relations",
+                    "week": 4,
+                    "related": [
+                      "C3"
+                    ]
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Functions",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Graphs",
+                    "week": 6
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  }
+                ],
+                "stats": {
+                  "C2": {
+                    "passages": 3,
+                    "problems": 4,
+                    "pastYear": 1,
+                    "marks": 5,
+                    "lecture": 600,
+                    "figures": 0
+                  },
+                  "C3": {
+                    "passages": 2,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 9,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C6": {
+                    "passages": 1,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 0,
+                    "figures": 0
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "final",
+                    "title": "Final",
+                    "kind": "exam",
+                    "start": "2026-11-28"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "notebooks": {
+          "ma1521": [
+            {
+              "id": "n-ma-ref"
+            }
+          ],
+          "cs1231s": []
+        },
+        "conceptSections": {
+          "n-ma-ref": [
+            {
+              "id": "s-c1",
+              "concept": "C1"
+            },
+            {
+              "id": "s-c31",
+              "concept": "C3.1"
+            },
+            {
+              "id": "s-c2",
+              "concept": "C2"
+            }
+          ]
+        },
+        "study": {
+          "ma1521": [
+            {
+              "id": "study-ma1521-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790560800000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g4",
+                    "text": "gap g4",
+                    "at": 1790042400000,
+                    "closedAt": 1790733600000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790647200000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C3.1",
+              "deleted": false,
+              "data": {
+                "concept": "C3.1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790474400000
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1790560800000",
+                    "at": 1790560800000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 3,
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c4",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790733600000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790301600000,
+                "phases": {
+                  "recite": 1
+                },
+                "satisfied": {
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c5",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790647200000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C6",
+              "deleted": false,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            }
+          ],
+          "cs1231s": [
+            {
+              "id": "study-cs1231s-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1789956000000",
+                    "at": 1789956000000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-cs1231s-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790647200000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 4,
+                  "ai": true
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "reopened": {
+                  "at": 1790733600000,
+                  "what": "new slides"
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C6",
+              "deleted": true,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000
+              }
+            }
+          ]
+        },
+        "cards": [
+          {
+            "id": "k000",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790820000000
+            }
+          },
+          {
+            "id": "k001",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999999
+            }
+          },
+          {
+            "id": "k002",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999998
+            }
+          },
+          {
+            "id": "k003",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999997
+            }
+          },
+          {
+            "id": "k004",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999996
+            }
+          },
+          {
+            "id": "k005",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999995
+            }
+          },
+          {
+            "id": "k006",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999994
+            }
+          },
+          {
+            "id": "k007",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999993
+            }
+          },
+          {
+            "id": "k008",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999992
+            }
+          },
+          {
+            "id": "k009",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999991
+            }
+          },
+          {
+            "id": "k010",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999990
+            }
+          },
+          {
+            "id": "k011",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999989
+            }
+          },
+          {
+            "id": "k012",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999988
+            }
+          },
+          {
+            "id": "k013",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999987
+            }
+          },
+          {
+            "id": "k014",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999986
+            }
+          },
+          {
+            "id": "k015",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999985
+            }
+          },
+          {
+            "id": "k016",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999984
+            }
+          },
+          {
+            "id": "k017",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999983
+            }
+          },
+          {
+            "id": "k018",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999982
+            }
+          },
+          {
+            "id": "k019",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999981
+            }
+          },
+          {
+            "id": "k020",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999980
+            }
+          },
+          {
+            "id": "k021",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999979
+            }
+          },
+          {
+            "id": "k022",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999978
+            }
+          },
+          {
+            "id": "k023",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999977
+            }
+          },
+          {
+            "id": "k024",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999976
+            }
+          },
+          {
+            "id": "k025",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999975
+            }
+          },
+          {
+            "id": "k026",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999974
+            }
+          },
+          {
+            "id": "k027",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999973
+            }
+          },
+          {
+            "id": "k028",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999972
+            }
+          },
+          {
+            "id": "k029",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999971
+            }
+          },
+          {
+            "id": "k030",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999970
+            }
+          }
+        ],
+        "states": {
+          "k000:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k001:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k002:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k003:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k004:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k005:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k006:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k007:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k008:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k009:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k010:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k011:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k012:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k013:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k014:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k015:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k016:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k017:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k018:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k019:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k020:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k021:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k022:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k023:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k024:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k025:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k026:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k027:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k028:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k029:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k030:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        },
+        "recall": {
+          "ma1521": {
+            "C1": 0.5,
+            "C2": 0.3,
+            "C3": 0.62,
+            "C3.1": 0.62,
+            "C4": 0.8,
+            "C5": 0.4,
+            "C6": 0.92,
+            "C7": 0.1
+          },
+          "cs1231s": {
+            "C2": 0.7,
+            "C3": 0.95,
+            "C4": 0.66
+          }
+        },
+        "saved": null
+      },
+      "output": {
+        "activities": [
+          {
+            "id": "fu:fu-c5",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "title": "MA1521 · Check on C5",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c5"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "fu:fu-c4",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C4",
+            "title": "MA1521 · Check on C4",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c4"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "diag:ma1521:C2",
+            "kind": "diagnostic",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C2",
+            "title": "MA1521 · Diagnose C2",
+            "reason": "3 open gaps, mastery 18%: find the one underneath",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:cs1231s",
+            "kind": "cards",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "title": "CS1231S · Review cards",
+            "reason": "16 due",
+            "estimatedMinutes": 8,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:ma1521",
+            "kind": "cards",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Review cards",
+            "reason": "15 due",
+            "estimatedMinutes": 8,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:cs1231s:C1",
+            "kind": "recite-gap",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "conceptId": "C1",
+            "title": "CS1231S · Work on C1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=cs1231s"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:ma1521:C3.1",
+            "kind": "recite-gap",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C3.1",
+            "title": "MA1521 · Work on C3.1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/notebook?id=n-ma-ref#section-s-c31",
+              "notebookId": "n-ma-ref",
+              "sectionId": "s-c31"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C6",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C6",
+            "examMode": true,
+            "title": "MA1521 · Practise C6",
+            "reason": "Solid (67%): try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "exam:ma1521:mid",
+            "kind": "exam-prep",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Prepare for Midterm",
+            "reason": "Midterm in 10 days",
+            "estimatedMinutes": 25,
+            "target": {
+              "route": "/sources?course=ma1521"
+            },
+            "status": "pending"
+          }
+        ],
+        "plan": {
+          "dateKey": "2026-10-01",
+          "createdAt": 1790820000000,
+          "activities": [
+            {
+              "id": "fu:fu-c5",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "title": "MA1521 · Check on C5",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c5"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "fu:fu-c4",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C4",
+              "title": "MA1521 · Check on C4",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c4"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "diag:ma1521:C2",
+              "kind": "diagnostic",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C2",
+              "title": "MA1521 · Diagnose C2",
+              "reason": "3 open gaps, mastery 18%: find the one underneath",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:cs1231s",
+              "kind": "cards",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "title": "CS1231S · Review cards",
+              "reason": "16 due",
+              "estimatedMinutes": 8,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:ma1521",
+              "kind": "cards",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Review cards",
+              "reason": "15 due",
+              "estimatedMinutes": 8,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:cs1231s:C1",
+              "kind": "recite-gap",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "conceptId": "C1",
+              "title": "CS1231S · Work on C1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=cs1231s"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:ma1521:C3.1",
+              "kind": "recite-gap",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C3.1",
+              "title": "MA1521 · Work on C3.1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/notebook?id=n-ma-ref#section-s-c31",
+                "notebookId": "n-ma-ref",
+                "sectionId": "s-c31"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C6",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C6",
+              "examMode": true,
+              "title": "MA1521 · Practise C6",
+              "reason": "Solid (67%): try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "exam:ma1521:mid",
+              "kind": "exam-prep",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Prepare for Midterm",
+              "reason": "Midterm in 10 days",
+              "estimatedMinutes": 25,
+              "target": {
+                "route": "/sources?course=ma1521"
+              },
+              "status": "pending"
+            }
+          ]
+        },
+        "schedule": [
+          [
+            "follow-up",
+            "C5"
+          ],
+          [
+            "follow-up",
+            "C4"
+          ],
+          [
+            "diagnostic",
+            "C2"
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "recite-gap",
+            "C1"
+          ],
+          [
+            "recite-gap",
+            "C3.1"
+          ],
+          [
+            "practice",
+            "C6"
+          ],
+          [
+            "exam-prep",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tutor-no-exam",
+      "input": {
+        "op": "plan",
+        "now": 1790820000000,
+        "newPerDay": 20,
+        "courses": [
+          {
+            "id": "ma1521",
+            "deleted": false,
+            "data": {
+              "name": "MA1521",
+              "createdAt": 0,
+              "course": {
+                "code": "MA1521",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Limits",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Continuity",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Derivatives",
+                    "week": 3
+                  },
+                  {
+                    "id": "C3.1",
+                    "label": "Chain rule",
+                    "parent": "C3",
+                    "related": [
+                      "C2"
+                    ]
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Integrals",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Series",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Taylor",
+                    "week": 6,
+                    "related": [
+                      "C3",
+                      "C5"
+                    ]
+                  },
+                  {
+                    "id": "C7",
+                    "label": "ODEs",
+                    "week": 7
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 2,
+                    "from": "2026-08-17"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  },
+                  {
+                    "n": 5,
+                    "from": "2026-09-07"
+                  },
+                  {
+                    "n": 6,
+                    "from": "2026-09-14"
+                  },
+                  {
+                    "n": 7,
+                    "from": "2026-09-21"
+                  }
+                ],
+                "stats": {
+                  "C1": {
+                    "passages": 4,
+                    "problems": 3,
+                    "pastYear": 1,
+                    "marks": 6,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C2": {
+                    "passages": 6,
+                    "problems": 5,
+                    "pastYear": 2,
+                    "marks": 12,
+                    "lecture": 1200,
+                    "figures": 0
+                  },
+                  "C3.1": {
+                    "passages": 3,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 10,
+                    "lecture": 600,
+                    "figures": 2
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 2,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 1500,
+                    "figures": 1
+                  },
+                  "C5": {
+                    "passages": 2,
+                    "problems": 2,
+                    "pastYear": 1,
+                    "marks": 8,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C6": {
+                    "passages": 7,
+                    "problems": 4,
+                    "pastYear": 3,
+                    "marks": 15,
+                    "lecture": 1800,
+                    "figures": 3
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "q2",
+                    "title": "Quiz 2",
+                    "kind": "quiz",
+                    "start": "2026-11-20"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "cs1231s",
+            "deleted": false,
+            "data": {
+              "name": "CS1231S",
+              "createdAt": 0,
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Logic",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Proofs",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Sets",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Relations",
+                    "week": 4,
+                    "related": [
+                      "C3"
+                    ]
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Functions",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Graphs",
+                    "week": 6
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  }
+                ],
+                "stats": {
+                  "C2": {
+                    "passages": 3,
+                    "problems": 4,
+                    "pastYear": 1,
+                    "marks": 5,
+                    "lecture": 600,
+                    "figures": 0
+                  },
+                  "C3": {
+                    "passages": 2,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 9,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C6": {
+                    "passages": 1,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 0,
+                    "figures": 0
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "final",
+                    "title": "Final",
+                    "kind": "exam",
+                    "start": "2026-11-28"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "notebooks": {
+          "ma1521": [
+            {
+              "id": "n-ma-ref"
+            }
+          ],
+          "cs1231s": []
+        },
+        "conceptSections": {
+          "n-ma-ref": [
+            {
+              "id": "s-c1",
+              "concept": "C1"
+            },
+            {
+              "id": "s-c31",
+              "concept": "C3.1"
+            },
+            {
+              "id": "s-c2",
+              "concept": "C2"
+            }
+          ]
+        },
+        "study": {
+          "ma1521": [
+            {
+              "id": "study-ma1521-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790560800000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g4",
+                    "text": "gap g4",
+                    "at": 1790042400000,
+                    "closedAt": 1790733600000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790647200000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C3.1",
+              "deleted": false,
+              "data": {
+                "concept": "C3.1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790474400000
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1790560800000",
+                    "at": 1790560800000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 3,
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c4",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790733600000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790301600000,
+                "phases": {
+                  "recite": 1
+                },
+                "satisfied": {
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c5",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790647200000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C6",
+              "deleted": false,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            }
+          ],
+          "cs1231s": [
+            {
+              "id": "study-cs1231s-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1789956000000",
+                    "at": 1789956000000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-cs1231s-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790647200000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 4,
+                  "ai": true
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "reopened": {
+                  "at": 1790733600000,
+                  "what": "new slides"
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C6",
+              "deleted": true,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000
+              }
+            }
+          ]
+        },
+        "cards": [
+          {
+            "id": "k000",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790820000000
+            }
+          },
+          {
+            "id": "k001",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999999
+            }
+          },
+          {
+            "id": "k002",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999998
+            }
+          },
+          {
+            "id": "k003",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999997
+            }
+          }
+        ],
+        "states": {
+          "k000:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k001:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k002:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k003:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        },
+        "recall": {
+          "ma1521": {
+            "C1": 0.5,
+            "C2": 0.3,
+            "C3": 0.62,
+            "C3.1": 0.62,
+            "C4": 0.8,
+            "C5": 0.4,
+            "C6": 0.92,
+            "C7": 0.1
+          },
+          "cs1231s": {
+            "C2": 0.7,
+            "C3": 0.95,
+            "C4": 0.66
+          }
+        },
+        "saved": null
+      },
+      "output": {
+        "activities": [
+          {
+            "id": "fu:fu-c5",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "title": "MA1521 · Check on C5",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c5"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "fu:fu-c4",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C4",
+            "title": "MA1521 · Check on C4",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c4"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "diag:ma1521:C2",
+            "kind": "diagnostic",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C2",
+            "title": "MA1521 · Diagnose C2",
+            "reason": "3 open gaps, mastery 18%: find the one underneath",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:cs1231s",
+            "kind": "cards",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "title": "CS1231S · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:ma1521",
+            "kind": "cards",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:cs1231s:C1",
+            "kind": "recite-gap",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "conceptId": "C1",
+            "title": "CS1231S · Work on C1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=cs1231s"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:ma1521:C3.1",
+            "kind": "recite-gap",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C3.1",
+            "title": "MA1521 · Work on C3.1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/notebook?id=n-ma-ref#section-s-c31",
+              "notebookId": "n-ma-ref",
+              "sectionId": "s-c31"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C6",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C6",
+            "title": "MA1521 · Practise C6",
+            "reason": "Solid (67%): try it somewhere new",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C6"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C5",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "title": "MA1521 · Practise C5",
+            "reason": "You explained it: try it somewhere new",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C5"
+            },
+            "status": "pending"
+          }
+        ],
+        "plan": {
+          "dateKey": "2026-10-01",
+          "createdAt": 1790820000000,
+          "activities": [
+            {
+              "id": "fu:fu-c5",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "title": "MA1521 · Check on C5",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c5"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "fu:fu-c4",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C4",
+              "title": "MA1521 · Check on C4",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c4"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "diag:ma1521:C2",
+              "kind": "diagnostic",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C2",
+              "title": "MA1521 · Diagnose C2",
+              "reason": "3 open gaps, mastery 18%: find the one underneath",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:cs1231s",
+              "kind": "cards",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "title": "CS1231S · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:ma1521",
+              "kind": "cards",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:cs1231s:C1",
+              "kind": "recite-gap",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "conceptId": "C1",
+              "title": "CS1231S · Work on C1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=cs1231s"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:ma1521:C3.1",
+              "kind": "recite-gap",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C3.1",
+              "title": "MA1521 · Work on C3.1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/notebook?id=n-ma-ref#section-s-c31",
+                "notebookId": "n-ma-ref",
+                "sectionId": "s-c31"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C6",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C6",
+              "title": "MA1521 · Practise C6",
+              "reason": "Solid (67%): try it somewhere new",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C6"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C5",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "title": "MA1521 · Practise C5",
+              "reason": "You explained it: try it somewhere new",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C5"
+              },
+              "status": "pending"
+            }
+          ]
+        },
+        "schedule": [
+          [
+            "follow-up",
+            "C5"
+          ],
+          [
+            "follow-up",
+            "C4"
+          ],
+          [
+            "diagnostic",
+            "C2"
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "recite-gap",
+            "C1"
+          ],
+          [
+            "recite-gap",
+            "C3.1"
+          ],
+          [
+            "practice",
+            "C6"
+          ],
+          [
+            "practice",
+            "C5"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tutor-exam-tomorrow",
+      "input": {
+        "op": "plan",
+        "now": 1790820000000,
+        "newPerDay": 20,
+        "courses": [
+          {
+            "id": "ma1521",
+            "deleted": false,
+            "data": {
+              "name": "MA1521",
+              "createdAt": 0,
+              "course": {
+                "code": "MA1521",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Limits",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Continuity",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Derivatives",
+                    "week": 3
+                  },
+                  {
+                    "id": "C3.1",
+                    "label": "Chain rule",
+                    "parent": "C3",
+                    "related": [
+                      "C2"
+                    ]
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Integrals",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Series",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Taylor",
+                    "week": 6,
+                    "related": [
+                      "C3",
+                      "C5"
+                    ]
+                  },
+                  {
+                    "id": "C7",
+                    "label": "ODEs",
+                    "week": 7
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 2,
+                    "from": "2026-08-17"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  },
+                  {
+                    "n": 5,
+                    "from": "2026-09-07"
+                  },
+                  {
+                    "n": 6,
+                    "from": "2026-09-14"
+                  },
+                  {
+                    "n": 7,
+                    "from": "2026-09-21"
+                  }
+                ],
+                "stats": {
+                  "C1": {
+                    "passages": 4,
+                    "problems": 3,
+                    "pastYear": 1,
+                    "marks": 6,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C2": {
+                    "passages": 6,
+                    "problems": 5,
+                    "pastYear": 2,
+                    "marks": 12,
+                    "lecture": 1200,
+                    "figures": 0
+                  },
+                  "C3.1": {
+                    "passages": 3,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 10,
+                    "lecture": 600,
+                    "figures": 2
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 2,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 1500,
+                    "figures": 1
+                  },
+                  "C5": {
+                    "passages": 2,
+                    "problems": 2,
+                    "pastYear": 1,
+                    "marks": 8,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C6": {
+                    "passages": 7,
+                    "problems": 4,
+                    "pastYear": 3,
+                    "marks": 15,
+                    "lecture": 1800,
+                    "figures": 3
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "mid",
+                    "title": "Midterm",
+                    "kind": "exam",
+                    "start": "2026-10-02T02:00:00.000Z"
+                  },
+                  {
+                    "key": "q2",
+                    "title": "Quiz 2",
+                    "kind": "quiz",
+                    "start": "2026-11-20"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "cs1231s",
+            "deleted": false,
+            "data": {
+              "name": "CS1231S",
+              "createdAt": 0,
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Logic",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Proofs",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Sets",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Relations",
+                    "week": 4,
+                    "related": [
+                      "C3"
+                    ]
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Functions",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Graphs",
+                    "week": 6
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  }
+                ],
+                "stats": {
+                  "C2": {
+                    "passages": 3,
+                    "problems": 4,
+                    "pastYear": 1,
+                    "marks": 5,
+                    "lecture": 600,
+                    "figures": 0
+                  },
+                  "C3": {
+                    "passages": 2,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 9,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C6": {
+                    "passages": 1,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 0,
+                    "figures": 0
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "final",
+                    "title": "Final",
+                    "kind": "exam",
+                    "start": "2026-11-28"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "notebooks": {
+          "ma1521": [
+            {
+              "id": "n-ma-ref"
+            }
+          ],
+          "cs1231s": []
+        },
+        "conceptSections": {
+          "n-ma-ref": [
+            {
+              "id": "s-c1",
+              "concept": "C1"
+            },
+            {
+              "id": "s-c31",
+              "concept": "C3.1"
+            },
+            {
+              "id": "s-c2",
+              "concept": "C2"
+            }
+          ]
+        },
+        "study": {
+          "ma1521": [
+            {
+              "id": "study-ma1521-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790560800000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g4",
+                    "text": "gap g4",
+                    "at": 1790042400000,
+                    "closedAt": 1790733600000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790647200000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C3.1",
+              "deleted": false,
+              "data": {
+                "concept": "C3.1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790474400000
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1790560800000",
+                    "at": 1790560800000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 3,
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c4",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790733600000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790301600000,
+                "phases": {
+                  "recite": 1
+                },
+                "satisfied": {
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c5",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790647200000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C6",
+              "deleted": false,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            }
+          ],
+          "cs1231s": [
+            {
+              "id": "study-cs1231s-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1789956000000",
+                    "at": 1789956000000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-cs1231s-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790647200000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 4,
+                  "ai": true
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "reopened": {
+                  "at": 1790733600000,
+                  "what": "new slides"
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C6",
+              "deleted": true,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000
+              }
+            }
+          ]
+        },
+        "cards": [
+          {
+            "id": "k000",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790820000000
+            }
+          },
+          {
+            "id": "k001",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999999
+            }
+          },
+          {
+            "id": "k002",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999998
+            }
+          },
+          {
+            "id": "k003",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999997
+            }
+          }
+        ],
+        "states": {
+          "k000:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k001:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k002:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k003:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        },
+        "recall": {
+          "ma1521": {
+            "C1": 0.5,
+            "C2": 0.3,
+            "C3": 0.62,
+            "C3.1": 0.62,
+            "C4": 0.8,
+            "C5": 0.4,
+            "C6": 0.92,
+            "C7": 0.1
+          },
+          "cs1231s": {
+            "C2": 0.7,
+            "C3": 0.95,
+            "C4": 0.66
+          }
+        },
+        "saved": null
+      },
+      "output": {
+        "activities": [
+          {
+            "id": "fu:fu-c5",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "title": "MA1521 · Check on C5",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c5"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "fu:fu-c4",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C4",
+            "title": "MA1521 · Check on C4",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c4"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "diag:ma1521:C2",
+            "kind": "diagnostic",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C2",
+            "title": "MA1521 · Diagnose C2",
+            "reason": "3 open gaps, mastery 18%: find the one underneath",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:cs1231s",
+            "kind": "cards",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "title": "CS1231S · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:ma1521",
+            "kind": "cards",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:cs1231s:C1",
+            "kind": "recite-gap",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "conceptId": "C1",
+            "title": "CS1231S · Work on C1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=cs1231s"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:ma1521:C3.1",
+            "kind": "recite-gap",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C3.1",
+            "title": "MA1521 · Work on C3.1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/notebook?id=n-ma-ref#section-s-c31",
+              "notebookId": "n-ma-ref",
+              "sectionId": "s-c31"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C6",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C6",
+            "examMode": true,
+            "title": "MA1521 · Practise C6",
+            "reason": "Solid (67%): try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C5",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "examMode": true,
+            "title": "MA1521 · Practise C5",
+            "reason": "You explained it: try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "exam:ma1521:mid",
+            "kind": "exam-prep",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Prepare for Midterm",
+            "reason": "Midterm in 1 days",
+            "estimatedMinutes": 25,
+            "target": {
+              "route": "/sources?course=ma1521"
+            },
+            "status": "pending"
+          }
+        ],
+        "plan": {
+          "dateKey": "2026-10-01",
+          "createdAt": 1790820000000,
+          "activities": [
+            {
+              "id": "fu:fu-c5",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "title": "MA1521 · Check on C5",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c5"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "fu:fu-c4",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C4",
+              "title": "MA1521 · Check on C4",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c4"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "diag:ma1521:C2",
+              "kind": "diagnostic",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C2",
+              "title": "MA1521 · Diagnose C2",
+              "reason": "3 open gaps, mastery 18%: find the one underneath",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:cs1231s",
+              "kind": "cards",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "title": "CS1231S · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:ma1521",
+              "kind": "cards",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:cs1231s:C1",
+              "kind": "recite-gap",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "conceptId": "C1",
+              "title": "CS1231S · Work on C1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=cs1231s"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:ma1521:C3.1",
+              "kind": "recite-gap",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C3.1",
+              "title": "MA1521 · Work on C3.1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/notebook?id=n-ma-ref#section-s-c31",
+                "notebookId": "n-ma-ref",
+                "sectionId": "s-c31"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C6",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C6",
+              "examMode": true,
+              "title": "MA1521 · Practise C6",
+              "reason": "Solid (67%): try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C5",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "examMode": true,
+              "title": "MA1521 · Practise C5",
+              "reason": "You explained it: try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "exam:ma1521:mid",
+              "kind": "exam-prep",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Prepare for Midterm",
+              "reason": "Midterm in 1 days",
+              "estimatedMinutes": 25,
+              "target": {
+                "route": "/sources?course=ma1521"
+              },
+              "status": "pending"
+            }
+          ]
+        },
+        "schedule": [
+          [
+            "follow-up",
+            "C5"
+          ],
+          [
+            "follow-up",
+            "C4"
+          ],
+          [
+            "diagnostic",
+            "C2"
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "recite-gap",
+            "C1"
+          ],
+          [
+            "recite-gap",
+            "C3.1"
+          ],
+          [
+            "practice",
+            "C6"
+          ],
+          [
+            "practice",
+            "C5"
+          ],
+          [
+            "exam-prep",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tutor-dialogues-only",
+      "input": {
+        "op": "plan",
+        "now": 1790820000000,
+        "newPerDay": 20,
+        "courses": [
+          {
+            "id": "ma1521",
+            "deleted": false,
+            "data": {
+              "name": "MA1521",
+              "createdAt": 0,
+              "course": {
+                "code": "MA1521",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Limits",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Continuity",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Derivatives",
+                    "week": 3
+                  },
+                  {
+                    "id": "C3.1",
+                    "label": "Chain rule",
+                    "parent": "C3",
+                    "related": [
+                      "C2"
+                    ]
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Integrals",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Series",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Taylor",
+                    "week": 6,
+                    "related": [
+                      "C3",
+                      "C5"
+                    ]
+                  },
+                  {
+                    "id": "C7",
+                    "label": "ODEs",
+                    "week": 7
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 2,
+                    "from": "2026-08-17"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  },
+                  {
+                    "n": 5,
+                    "from": "2026-09-07"
+                  },
+                  {
+                    "n": 6,
+                    "from": "2026-09-14"
+                  },
+                  {
+                    "n": 7,
+                    "from": "2026-09-21"
+                  }
+                ],
+                "stats": {
+                  "C1": {
+                    "passages": 4,
+                    "problems": 3,
+                    "pastYear": 1,
+                    "marks": 6,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C2": {
+                    "passages": 6,
+                    "problems": 5,
+                    "pastYear": 2,
+                    "marks": 12,
+                    "lecture": 1200,
+                    "figures": 0
+                  },
+                  "C3.1": {
+                    "passages": 3,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 10,
+                    "lecture": 600,
+                    "figures": 2
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 2,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 1500,
+                    "figures": 1
+                  },
+                  "C5": {
+                    "passages": 2,
+                    "problems": 2,
+                    "pastYear": 1,
+                    "marks": 8,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C6": {
+                    "passages": 7,
+                    "problems": 4,
+                    "pastYear": 3,
+                    "marks": 15,
+                    "lecture": 1800,
+                    "figures": 3
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "mid",
+                    "title": "Midterm",
+                    "kind": "exam",
+                    "start": "2026-10-11T02:00:00.000Z"
+                  },
+                  {
+                    "key": "q2",
+                    "title": "Quiz 2",
+                    "kind": "quiz",
+                    "start": "2026-11-20"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "cs1231s",
+            "deleted": false,
+            "data": {
+              "name": "CS1231S",
+              "createdAt": 0,
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Logic",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Proofs",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Sets",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Relations",
+                    "week": 4,
+                    "related": [
+                      "C3"
+                    ]
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Functions",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Graphs",
+                    "week": 6
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  }
+                ],
+                "stats": {
+                  "C2": {
+                    "passages": 3,
+                    "problems": 4,
+                    "pastYear": 1,
+                    "marks": 5,
+                    "lecture": 600,
+                    "figures": 0
+                  },
+                  "C3": {
+                    "passages": 2,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 9,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C6": {
+                    "passages": 1,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 0,
+                    "figures": 0
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "final",
+                    "title": "Final",
+                    "kind": "exam",
+                    "start": "2026-11-28"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "notebooks": {
+          "ma1521": [
+            {
+              "id": "n-ma-ref"
+            }
+          ],
+          "cs1231s": []
+        },
+        "conceptSections": {
+          "n-ma-ref": [
+            {
+              "id": "s-c1",
+              "concept": "C1"
+            },
+            {
+              "id": "s-c31",
+              "concept": "C3.1"
+            },
+            {
+              "id": "s-c2",
+              "concept": "C2"
+            }
+          ]
+        },
+        "study": {
+          "ma1521": [
+            {
+              "id": "study-ma1521-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790560800000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g4",
+                    "text": "gap g4",
+                    "at": 1790042400000,
+                    "closedAt": 1790733600000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790647200000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C3.1",
+              "deleted": false,
+              "data": {
+                "concept": "C3.1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790474400000
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1790560800000",
+                    "at": 1790560800000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 3,
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c4",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790733600000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790301600000,
+                "phases": {
+                  "recite": 1
+                },
+                "satisfied": {
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c5",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790647200000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C6",
+              "deleted": false,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            }
+          ],
+          "cs1231s": [
+            {
+              "id": "study-cs1231s-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1789956000000",
+                    "at": 1789956000000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-cs1231s-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790647200000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 4,
+                  "ai": true
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "reopened": {
+                  "at": 1790733600000,
+                  "what": "new slides"
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C6",
+              "deleted": true,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000
+              }
+            }
+          ]
+        },
+        "cards": [
+          {
+            "id": "k000",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790820000000
+            }
+          },
+          {
+            "id": "k001",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999999
+            }
+          },
+          {
+            "id": "k002",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999998
+            }
+          },
+          {
+            "id": "k003",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999997
+            }
+          }
+        ],
+        "states": {
+          "k000:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k001:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k002:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k003:0": {
+            "due": 1790733600000,
+            "lastAt": 1790560800000,
+            "firstAt": 1790042400000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        },
+        "recall": null,
+        "saved": null
+      },
+      "output": {
+        "activities": [
+          {
+            "id": "fu:fu-c5",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "title": "MA1521 · Check on C5",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c5"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "fu:fu-c4",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C4",
+            "title": "MA1521 · Check on C4",
+            "reason": "Misconception check due (5 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c4"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "diag:ma1521:C2",
+            "kind": "diagnostic",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C2",
+            "title": "MA1521 · Diagnose C2",
+            "reason": "3 open gaps, mastery 0%: find the one underneath",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:cs1231s",
+            "kind": "cards",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "title": "CS1231S · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:ma1521",
+            "kind": "cards",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:cs1231s:C1",
+            "kind": "recite-gap",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "conceptId": "C1",
+            "title": "CS1231S · Work on C1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=cs1231s"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:ma1521:C3.1",
+            "kind": "recite-gap",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C3.1",
+            "title": "MA1521 · Work on C3.1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/notebook?id=n-ma-ref#section-s-c31",
+              "notebookId": "n-ma-ref",
+              "sectionId": "s-c31"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C5",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "examMode": true,
+            "title": "MA1521 · Practise C5",
+            "reason": "You explained it: try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:cs1231s:C2",
+            "kind": "practice",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "conceptId": "C2",
+            "title": "CS1231S · Practise C2",
+            "reason": "Solid (100%): try it somewhere new",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=cs1231s&tool=practice&concept=C2"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "exam:ma1521:mid",
+            "kind": "exam-prep",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Prepare for Midterm",
+            "reason": "Midterm in 10 days",
+            "estimatedMinutes": 25,
+            "target": {
+              "route": "/sources?course=ma1521"
+            },
+            "status": "pending"
+          }
+        ],
+        "plan": {
+          "dateKey": "2026-10-01",
+          "createdAt": 1790820000000,
+          "activities": [
+            {
+              "id": "fu:fu-c5",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "title": "MA1521 · Check on C5",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c5"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "fu:fu-c4",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C4",
+              "title": "MA1521 · Check on C4",
+              "reason": "Misconception check due (5 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c4"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "diag:ma1521:C2",
+              "kind": "diagnostic",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C2",
+              "title": "MA1521 · Diagnose C2",
+              "reason": "3 open gaps, mastery 0%: find the one underneath",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:cs1231s",
+              "kind": "cards",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "title": "CS1231S · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:ma1521",
+              "kind": "cards",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:cs1231s:C1",
+              "kind": "recite-gap",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "conceptId": "C1",
+              "title": "CS1231S · Work on C1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=cs1231s"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:ma1521:C3.1",
+              "kind": "recite-gap",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C3.1",
+              "title": "MA1521 · Work on C3.1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/notebook?id=n-ma-ref#section-s-c31",
+                "notebookId": "n-ma-ref",
+                "sectionId": "s-c31"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C5",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "examMode": true,
+              "title": "MA1521 · Practise C5",
+              "reason": "You explained it: try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:cs1231s:C2",
+              "kind": "practice",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "conceptId": "C2",
+              "title": "CS1231S · Practise C2",
+              "reason": "Solid (100%): try it somewhere new",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=cs1231s&tool=practice&concept=C2"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "exam:ma1521:mid",
+              "kind": "exam-prep",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Prepare for Midterm",
+              "reason": "Midterm in 10 days",
+              "estimatedMinutes": 25,
+              "target": {
+                "route": "/sources?course=ma1521"
+              },
+              "status": "pending"
+            }
+          ]
+        },
+        "schedule": [
+          [
+            "follow-up",
+            "C5"
+          ],
+          [
+            "follow-up",
+            "C4"
+          ],
+          [
+            "diagnostic",
+            "C2"
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "recite-gap",
+            "C1"
+          ],
+          [
+            "recite-gap",
+            "C3.1"
+          ],
+          [
+            "practice",
+            "C5"
+          ],
+          [
+            "practice",
+            "C2"
+          ],
+          [
+            "exam-prep",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "name": "tutor-a-week-later",
+      "input": {
+        "op": "plan",
+        "now": 1791424800000,
+        "newPerDay": 20,
+        "courses": [
+          {
+            "id": "ma1521",
+            "deleted": false,
+            "data": {
+              "name": "MA1521",
+              "createdAt": 0,
+              "course": {
+                "code": "MA1521",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Limits",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Continuity",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Derivatives",
+                    "week": 3
+                  },
+                  {
+                    "id": "C3.1",
+                    "label": "Chain rule",
+                    "parent": "C3",
+                    "related": [
+                      "C2"
+                    ]
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Integrals",
+                    "week": 4
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Series",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Taylor",
+                    "week": 6,
+                    "related": [
+                      "C3",
+                      "C5"
+                    ]
+                  },
+                  {
+                    "id": "C7",
+                    "label": "ODEs",
+                    "week": 7
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 2,
+                    "from": "2026-08-17"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  },
+                  {
+                    "n": 5,
+                    "from": "2026-09-07"
+                  },
+                  {
+                    "n": 6,
+                    "from": "2026-09-14"
+                  },
+                  {
+                    "n": 7,
+                    "from": "2026-09-21"
+                  }
+                ],
+                "stats": {
+                  "C1": {
+                    "passages": 4,
+                    "problems": 3,
+                    "pastYear": 1,
+                    "marks": 6,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C2": {
+                    "passages": 6,
+                    "problems": 5,
+                    "pastYear": 2,
+                    "marks": 12,
+                    "lecture": 1200,
+                    "figures": 0
+                  },
+                  "C3.1": {
+                    "passages": 3,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 10,
+                    "lecture": 600,
+                    "figures": 2
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 2,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 1500,
+                    "figures": 1
+                  },
+                  "C5": {
+                    "passages": 2,
+                    "problems": 2,
+                    "pastYear": 1,
+                    "marks": 8,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C6": {
+                    "passages": 7,
+                    "problems": 4,
+                    "pastYear": 3,
+                    "marks": 15,
+                    "lecture": 1800,
+                    "figures": 3
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "mid",
+                    "title": "Midterm",
+                    "kind": "exam",
+                    "start": "2026-10-18T02:00:00.000Z"
+                  },
+                  {
+                    "key": "q2",
+                    "title": "Quiz 2",
+                    "kind": "quiz",
+                    "start": "2026-11-20"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "cs1231s",
+            "deleted": false,
+            "data": {
+              "name": "CS1231S",
+              "createdAt": 0,
+              "course": {
+                "code": "CS1231S",
+                "concepts": [
+                  {
+                    "id": "C1",
+                    "label": "Logic",
+                    "week": 1
+                  },
+                  {
+                    "id": "C2",
+                    "label": "Proofs",
+                    "week": 2,
+                    "related": [
+                      "C1"
+                    ]
+                  },
+                  {
+                    "id": "C3",
+                    "label": "Sets",
+                    "week": 3
+                  },
+                  {
+                    "id": "C4",
+                    "label": "Relations",
+                    "week": 4,
+                    "related": [
+                      "C3"
+                    ]
+                  },
+                  {
+                    "id": "C5",
+                    "label": "Functions",
+                    "week": 5
+                  },
+                  {
+                    "id": "C6",
+                    "label": "Graphs",
+                    "week": 6
+                  }
+                ],
+                "weeks": [
+                  {
+                    "n": 1,
+                    "from": "2026-08-10"
+                  },
+                  {
+                    "n": 3,
+                    "from": "2026-08-24"
+                  },
+                  {
+                    "n": 4,
+                    "from": "2026-08-31"
+                  }
+                ],
+                "stats": {
+                  "C2": {
+                    "passages": 3,
+                    "problems": 4,
+                    "pastYear": 1,
+                    "marks": 5,
+                    "lecture": 600,
+                    "figures": 0
+                  },
+                  "C3": {
+                    "passages": 2,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 300,
+                    "figures": 0
+                  },
+                  "C4": {
+                    "passages": 5,
+                    "problems": 6,
+                    "pastYear": 2,
+                    "marks": 9,
+                    "lecture": 900,
+                    "figures": 1
+                  },
+                  "C6": {
+                    "passages": 1,
+                    "problems": 1,
+                    "pastYear": 0,
+                    "marks": 0,
+                    "lecture": 0,
+                    "figures": 0
+                  }
+                },
+                "assessments": [
+                  {
+                    "key": "final",
+                    "title": "Final",
+                    "kind": "exam",
+                    "start": "2026-11-28"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "notebooks": {
+          "ma1521": [
+            {
+              "id": "n-ma-ref"
+            }
+          ],
+          "cs1231s": []
+        },
+        "conceptSections": {
+          "n-ma-ref": [
+            {
+              "id": "s-c1",
+              "concept": "C1"
+            },
+            {
+              "id": "s-c31",
+              "concept": "C3.1"
+            },
+            {
+              "id": "s-c2",
+              "concept": "C2"
+            }
+          ]
+        },
+        "study": {
+          "ma1521": [
+            {
+              "id": "study-ma1521-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790560800000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g4",
+                    "text": "gap g4",
+                    "at": 1790042400000,
+                    "closedAt": 1790733600000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790647200000
+                }
+              }
+            },
+            {
+              "id": "study-ma1521-C3.1",
+              "deleted": false,
+              "data": {
+                "concept": "C3.1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1790474400000
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1790560800000",
+                    "at": 1790560800000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 3,
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c4",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790733600000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790301600000,
+                "phases": {
+                  "recite": 1
+                },
+                "satisfied": {
+                  "ai": true
+                },
+                "followUps": [
+                  {
+                    "id": "fu-c5",
+                    "gapId": "g1",
+                    "gapText": "gap",
+                    "correctedAt": 1790388000000,
+                    "dueAt": 1790647200000,
+                    "intervalDays": 3,
+                    "status": "scheduled",
+                    "attempts": []
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-ma1521-C6",
+              "deleted": false,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            }
+          ],
+          "cs1231s": [
+            {
+              "id": "study-cs1231s-C1",
+              "deleted": false,
+              "data": {
+                "concept": "C1",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "diagnostics": [
+                  {
+                    "id": "d1789956000000",
+                    "at": 1789956000000,
+                    "hypotheses": [],
+                    "diagnosedHypothesisId": null,
+                    "confidence": "mixed"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "study-cs1231s-C2",
+              "deleted": false,
+              "data": {
+                "concept": "C2",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790647200000,
+                "phases": {
+                  "recite": 1,
+                  "review": 2
+                },
+                "satisfied": {
+                  "user": 4,
+                  "ai": true
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C4",
+              "deleted": false,
+              "data": {
+                "concept": "C4",
+                "questions": [],
+                "gaps": [],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                },
+                "reopened": {
+                  "at": 1790733600000,
+                  "what": "new slides"
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C5",
+              "deleted": false,
+              "data": {
+                "concept": "C5",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000,
+                "phases": {
+                  "recite": 1
+                }
+              }
+            },
+            {
+              "id": "study-cs1231s-C6",
+              "deleted": true,
+              "data": {
+                "concept": "C6",
+                "questions": [],
+                "gaps": [
+                  {
+                    "id": "g1",
+                    "text": "gap g1",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g2",
+                    "text": "gap g2",
+                    "at": 1790042400000
+                  },
+                  {
+                    "id": "g3",
+                    "text": "gap g3",
+                    "at": 1790042400000
+                  }
+                ],
+                "conversations": [],
+                "recorded": [],
+                "updatedAt": 1790733600000
+              }
+            }
+          ]
+        },
+        "cards": [
+          {
+            "id": "k000",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790820000000
+            }
+          },
+          {
+            "id": "k001",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999999
+            }
+          },
+          {
+            "id": "k002",
+            "notebookId": "cs1231s",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999998
+            }
+          },
+          {
+            "id": "k003",
+            "notebookId": "ma1521",
+            "deleted": false,
+            "data": {
+              "type": "basic",
+              "front": "Q",
+              "back": "A",
+              "createdAt": 1790819999997
+            }
+          }
+        ],
+        "states": {
+          "k000:0": {
+            "due": 1791338400000,
+            "lastAt": 1791165600000,
+            "firstAt": 1790647200000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k001:0": {
+            "due": 1791338400000,
+            "lastAt": 1791165600000,
+            "firstAt": 1790647200000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k002:0": {
+            "due": 1791338400000,
+            "lastAt": 1791165600000,
+            "firstAt": 1790647200000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          },
+          "k003:0": {
+            "due": 1791338400000,
+            "lastAt": 1791165600000,
+            "firstAt": 1790647200000,
+            "reps": 2,
+            "lapses": 0,
+            "fsrs": {}
+          }
+        },
+        "recall": {
+          "ma1521": {
+            "C1": 0.5,
+            "C2": 0.3,
+            "C3": 0.62,
+            "C3.1": 0.62,
+            "C4": 0.8,
+            "C5": 0.4,
+            "C6": 0.92,
+            "C7": 0.1
+          },
+          "cs1231s": {
+            "C2": 0.7,
+            "C3": 0.95,
+            "C4": 0.66
+          }
+        },
+        "saved": null
+      },
+      "output": {
+        "activities": [
+          {
+            "id": "fu:fu-c5",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "title": "MA1521 · Check on C5",
+            "reason": "Misconception check due (12 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c5"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "fu:fu-c4",
+            "kind": "follow-up",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C4",
+            "title": "MA1521 · Check on C4",
+            "reason": "Misconception check due (12 days since corrected)",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521",
+              "checkId": "fu-c4"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "diag:ma1521:C2",
+            "kind": "diagnostic",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C2",
+            "title": "MA1521 · Diagnose C2",
+            "reason": "3 open gaps, mastery 18%: find the one underneath",
+            "estimatedMinutes": 10,
+            "target": {
+              "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:cs1231s",
+            "kind": "cards",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "title": "CS1231S · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "cards:ma1521",
+            "kind": "cards",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Review cards",
+            "reason": "2 due",
+            "estimatedMinutes": 3,
+            "target": {
+              "route": "/cards"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:cs1231s:C1",
+            "kind": "recite-gap",
+            "courseId": "cs1231s",
+            "courseCode": "CS1231S",
+            "conceptId": "C1",
+            "title": "CS1231S · Work on C1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=cs1231s"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "gap:ma1521:C3.1",
+            "kind": "recite-gap",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C3.1",
+            "title": "MA1521 · Work on C3.1",
+            "reason": "2 open gaps",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/notebook?id=n-ma-ref#section-s-c31",
+              "notebookId": "n-ma-ref",
+              "sectionId": "s-c31"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C6",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C6",
+            "examMode": true,
+            "title": "MA1521 · Practise C6",
+            "reason": "Solid (67%): try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "practice:ma1521:C5",
+            "kind": "practice",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "conceptId": "C5",
+            "examMode": true,
+            "title": "MA1521 · Practise C5",
+            "reason": "You explained it: try it somewhere new, exam style",
+            "estimatedMinutes": 15,
+            "target": {
+              "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+            },
+            "status": "pending"
+          },
+          {
+            "id": "exam:ma1521:mid",
+            "kind": "exam-prep",
+            "courseId": "ma1521",
+            "courseCode": "MA1521",
+            "title": "MA1521 · Prepare for Midterm",
+            "reason": "Midterm in 10 days",
+            "estimatedMinutes": 25,
+            "target": {
+              "route": "/sources?course=ma1521"
+            },
+            "status": "pending"
+          }
+        ],
+        "plan": {
+          "dateKey": "2026-10-08",
+          "createdAt": 1791424800000,
+          "activities": [
+            {
+              "id": "fu:fu-c5",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "title": "MA1521 · Check on C5",
+              "reason": "Misconception check due (12 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c5"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "fu:fu-c4",
+              "kind": "follow-up",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C4",
+              "title": "MA1521 · Check on C4",
+              "reason": "Misconception check due (12 days since corrected)",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521",
+                "checkId": "fu-c4"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "diag:ma1521:C2",
+              "kind": "diagnostic",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C2",
+              "title": "MA1521 · Diagnose C2",
+              "reason": "3 open gaps, mastery 18%: find the one underneath",
+              "estimatedMinutes": 10,
+              "target": {
+                "route": "/sources?course=ma1521&tool=diagnostic&concept=C2"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:cs1231s",
+              "kind": "cards",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "title": "CS1231S · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "cards:ma1521",
+              "kind": "cards",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Review cards",
+              "reason": "2 due",
+              "estimatedMinutes": 3,
+              "target": {
+                "route": "/cards"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:cs1231s:C1",
+              "kind": "recite-gap",
+              "courseId": "cs1231s",
+              "courseCode": "CS1231S",
+              "conceptId": "C1",
+              "title": "CS1231S · Work on C1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=cs1231s"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "gap:ma1521:C3.1",
+              "kind": "recite-gap",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C3.1",
+              "title": "MA1521 · Work on C3.1",
+              "reason": "2 open gaps",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/notebook?id=n-ma-ref#section-s-c31",
+                "notebookId": "n-ma-ref",
+                "sectionId": "s-c31"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C6",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C6",
+              "examMode": true,
+              "title": "MA1521 · Practise C6",
+              "reason": "Solid (67%): try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C6&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "practice:ma1521:C5",
+              "kind": "practice",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "conceptId": "C5",
+              "examMode": true,
+              "title": "MA1521 · Practise C5",
+              "reason": "You explained it: try it somewhere new, exam style",
+              "estimatedMinutes": 15,
+              "target": {
+                "route": "/sources?course=ma1521&tool=practice&concept=C5&exam=1"
+              },
+              "status": "pending"
+            },
+            {
+              "id": "exam:ma1521:mid",
+              "kind": "exam-prep",
+              "courseId": "ma1521",
+              "courseCode": "MA1521",
+              "title": "MA1521 · Prepare for Midterm",
+              "reason": "Midterm in 10 days",
+              "estimatedMinutes": 25,
+              "target": {
+                "route": "/sources?course=ma1521"
+              },
+              "status": "pending"
+            }
+          ]
+        },
+        "schedule": [
+          [
+            "follow-up",
+            "C5"
+          ],
+          [
+            "follow-up",
+            "C4"
+          ],
+          [
+            "diagnostic",
+            "C2"
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "cards",
+            null
+          ],
+          [
+            "recite-gap",
+            "C1"
+          ],
+          [
+            "recite-gap",
+            "C3.1"
+          ],
+          [
+            "practice",
+            "C6"
+          ],
+          [
+            "practice",
+            "C5"
+          ],
+          [
+            "exam-prep",
+            null
+          ]
+        ]
+      }
+    },
+    {
       "name": "datekey-1767283199000",
       "input": {
         "op": "dateKey",

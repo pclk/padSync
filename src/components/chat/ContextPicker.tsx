@@ -40,6 +40,9 @@ import {
   type SectionSpan,
 } from "@/lib/section-span";
 import { studyContext } from "@/lib/study";
+import { conceptOf } from "@/lib/study-file";
+import { isGuest } from "@/lib/guest";
+import { cachedPlan, collectPlans, ensureSolutionPlan, planFile, planPending, wantsPlan } from "@/lib/solution-plan";
 import { hintBundle, hintContext } from "@/lib/hints";
 import { Icon, type IconName } from "../Icons";
 import { usePopover } from "./Popover";
@@ -123,6 +126,26 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
             }),
             { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth },
           );
+    // A problem page gets its hidden solution plan worked in the background (solution-plan.ts), for
+    // the tutor to check steps against and the hint card's key moves.
+    const currentSection = current;
+    useEffect(() => {
+      // Guest mode has no Mac to ask.
+      if (!currentSection || isGuest()) return;
+      const concept = conceptOf(currentSection);
+      if (!wantsPlan(currentSection, concept)) return;
+      let live = true;
+      void ensureSolutionPlan(currentSection, concept).catch(() => {});
+      const t = setInterval(() => {
+        if (!live) return;
+        if (!planPending(currentSection.id)) return clearInterval(t);
+        void collectPlans().catch(() => {});
+      }, 5000);
+      return () => {
+        live = false;
+        clearInterval(t);
+      };
+    }, [currentSection]);
     const [source, setSource] = useState("");
     useEffect(() => {
       let live = true;
@@ -317,8 +340,9 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
         if (opts?.hint) {
           const { bundle: h, target: hs } = await prepareHint();
           const study = await studyContext(p.notebookId, hs.id).catch(() => null);
+          const hplan = cachedPlan(hs);
           return {
-            files: study ? [...h.files, study] : h.files,
+            files: [...h.files, ...(study ? [study] : []), ...(hplan ? [planFile(hplan)] : [])],
             context: { scope: "section", sectionIds: h.sectionIds, label: `Hint · ${title(hs, p.sections)}, whole section · ~${h.tokens.toLocaleString()} tokens`, bytes: h.bytes, tokens: h.tokens },
             options: { allowEdits: false },
           };
@@ -328,8 +352,11 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
         const scope = override ?? scopeNow;
         // A course concept's section also sends its study record and the phase's way of talking (lib/study.ts).
         const study = (scope === "section" || scope === "selection") && b.sectionIds.length === 1 ? await studyContext(p.notebookId, b.sectionIds[0]).catch(() => null) : null;
+        // A problem's hidden solution plan, when worked already: the tutor's reference for checking steps.
+        const one = b.sectionIds.length === 1 ? p.sections.find((x) => x.id === b.sectionIds[0]) : undefined;
+        const plan = one && (scope === "section" || scope === "selection") ? cachedPlan(one) : null;
         return {
-          files: study ? [...b.files, study] : b.files,
+          files: [...b.files, ...(study ? [study] : []), ...(plan ? [planFile(plan)] : [])],
           context: {
             scope,
             sectionIds: b.sectionIds,

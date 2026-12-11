@@ -5,6 +5,7 @@ import { applyAttempt } from "@/lib/follow-ups";
 import { pickRemoteSession, resolveSessionRestore, restoreNotice, type PresenceRow, type StudySessionData } from "@/lib/study-session";
 import type { CardData, CardEntity, CardStateEntity, FolderEntity, MisconceptionCheck, StudyData, StudyEntity } from "@/lib/types";
 import { rng, writeGolden } from "./write";
+import { TUTOR_VARIANTS, tutorInputs } from "../fixtures/daily-tutor";
 
 // Today (src/lib/daily-session.ts), resuming another device's session (src/lib/study-session.ts) and
 // follow-up attempts (src/lib/follow-ups.ts), ported in ios/Packages/PadModel/Sources/PadModel/Today.swift.
@@ -56,6 +57,20 @@ it("writes today goldens", async () => {
         study: Object.fromEntries(Object.entries(input.study).map(([id, rows]) => [id, rows.map((s) => ({ id: s.id, deleted: !!s.deleted, data: s.data }))])),
         cards: input.cards.map((c) => ({ id: c.id, notebookId: c.notebookId, deleted: !!c.deleted, data: c.data })), states: Object.fromEntries([...input.states].map(([id, s]) => [id, s.data])), saved: saved ?? null },
       output: { activities, plan: mergePlan(activities, saved, now) },
+    });
+  }
+
+  // The tutoring slots (diagnostic, practice) over the shared fixture (tests/fixtures/daily-tutor.ts).
+  for (const v of TUTOR_VARIANTS) {
+    const { input, now: at } = tutorInputs(v);
+    const activities = planActivities(input, at, 20);
+    cases.push({
+      name: `tutor-${v.name}`,
+      input: { op: "plan", now: at, newPerDay: 20, courses: input.courses.map((c) => ({ id: c.id, deleted: !!c.deleted, data: c.data })), notebooks: input.notebooks, conceptSections: input.conceptSections,
+        study: Object.fromEntries(Object.entries(input.study).map(([id, rows]) => [id, rows.map((s) => ({ id: s.id, deleted: !!s.deleted, data: s.data }))])),
+        cards: input.cards.map((c) => ({ id: c.id, notebookId: c.notebookId, deleted: !!c.deleted, data: c.data })), states: Object.fromEntries([...input.states].map(([id, s]) => [id, s.data])),
+        recall: input.recall ?? null, saved: null },
+      output: { activities, plan: mergePlan(activities, undefined, at), schedule: activities.map((a) => [a.kind, a.conceptId ?? null]) },
     });
   }
 
