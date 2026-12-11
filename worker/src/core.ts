@@ -495,7 +495,7 @@ export class SyncStore {
       scan: while (pageSeqs.length < PULL_LIMIT) {
         const limit = Math.min(SCAN_CHUNK, PULL_LIMIT - pageSeqs.length);
         const metas = this.sql.exec<Meta>(
-          `select seq, id, hlc, length(cast(data as blob)) + length(cast(id || kind || notebook_id || parent_id || hlc as blob)) + ${WIRE_FRAME} as n
+          `select seq, id, hlc, octet_length(data) + octet_length(id) + octet_length(kind) + octet_length(notebook_id) + octet_length(parent_id) + octet_length(hlc) + ${WIRE_FRAME} as n
            from entities where seq > ? order by seq limit ?`, last, limit,
         ).toArray();
         for (const m of metas) {
