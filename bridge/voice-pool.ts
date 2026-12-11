@@ -323,13 +323,14 @@ export class VoicePool {
     if (old) await this.close(t.key, "restart");
     const dir = await mkdtemp(join(this.o.root ?? tmpdir(), "padsync-voice-"));
     // An empty repository root here: Claude Code looks for CLAUDE.md files up to the repository's root.
-    await mkdir(join(dir, ".git"), { mode: 0o700 });
-    await writeFile(join(dir, ".git", "HEAD"), "", { mode: 0o600 });
     const mcpConfig = join(dir, "mcp.json");
-    await writeFile(mcpConfig, JSON.stringify({ mcpServers: {} }), { mode: 0o600 });
     const f = this.o.flags;
     this.flags ??= typeof f === "function" ? f().catch(() => new Set<string>()) : Promise.resolve(f);
-    const flags = await this.flags;
+    const [, , flags] = await Promise.all([
+      mkdir(join(dir, ".git"), { mode: 0o700 }).then(() => writeFile(join(dir, ".git", "HEAD"), "", { mode: 0o600 })),
+      writeFile(mcpConfig, '{"mcpServers":{}}', { mode: 0o600 }),
+      this.flags,
+    ]);
     const args = [...(this.o.prefixArgs ?? []), ...voiceWorkerArgs({ model: t.model ?? this.o.model ?? VOICE_MODEL, effort: t.effort ?? this.o.effort ?? VOICE_EFFORT, mcpConfig, flags })];
     const env = { ...(t.env ?? process.env), CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" };
     const doSpawn: SpawnFn = this.o.spawn ?? ((bin, a, o) => spawn(bin, a, { cwd: o.cwd, env: o.env, stdio: ["pipe", "pipe", "pipe"] }));

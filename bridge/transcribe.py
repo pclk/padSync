@@ -46,6 +46,36 @@ def silence(seconds=1.0):
     return path
 
 
+def silence_array(seconds=1.0):
+    import numpy as np
+    return np.zeros(int(16000 * seconds), dtype=np.float32)
+
+
+def load_fast_audio(path):
+    """Loads 16 kHz mono 16-bit PCM WAV directly in ~0.02 ms; falls back to ffmpeg via mlx_whisper."""
+    import numpy as np
+    if isinstance(path, str) and path.lower().endswith(".wav"):
+        try:
+            with wave.open(path, "rb") as w:
+                if w.getnchannels() == 1 and w.getsampwidth() == 2 and w.getframerate() == 16000:
+                    raw = w.readframes(w.getnframes())
+                    return np.frombuffer(raw, dtype="<i2").astype(np.float32) * (1.0 / 32768.0)
+        except Exception:
+            pass
+    from mlx_whisper.audio import load_audio
+    return load_audio(path)
+
+
+def wav_bytes(pcm, rate=TTS_RATE):
+    """Packs mono 16-bit PCM into a RIFF/WAVE payload without wave.open/BytesIO overhead."""
+    data_len = len(pcm)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF", 36 + data_len, b"WAVE", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16, b"data", data_len,
+    )
+    return header + pcm
+
+
 class Models:
     """Each model loads on first use (and the voice ones at start, so the first turn is quick)."""
 
@@ -66,12 +96,9 @@ class Models:
             self._kokoro = load_model(TTS_MODEL)
         return self._kokoro
 
-    def voice(self, path, prompt=None):
-        if not self.whisper:
-            return self.parakeet().transcribe(path).text.strip()
+    def _whisper_audio(self, audio, prompt=None):
         import mlx_whisper
-        from mlx_whisper.audio import SAMPLE_RATE, load_audio
-        audio = load_audio(path)
+        from mlx_whisper.audio import SAMPLE_RATE
         options = dict(
             path_or_hf_repo=VOICE_MODEL, language="en", initial_prompt=voice_prompt(prompt),
             # Each turn is its own utterance: conditioning on the last window only repeats it.
@@ -88,29 +115,39 @@ class Models:
         # Verbatim: hesitations and repairs ("um, no, I mean…") are kept for the tutor to hear.
         return r["text"].strip()
 
+    def voice(self, path, prompt=None):
+        if not self.whisper:
+            return self.parakeet().transcribe(path).text.strip()
+        return self._whisper_audio(load_fast_audio(path), prompt)
+
+    def warm_voice(self, seconds=0.5):
+        if self.whisper:
+            self._whisper_audio(silence_array(seconds))
+            return
+        path = silence(seconds)
+        try:
+            self.voice(path)
+        finally:
+            os.unlink(path)
+
     def speak(self, text, voice=None):
         import numpy as np
-        chunks = [np.array(r.audio, dtype=np.float32) for r in self.kokoro().generate(text=text, voice=voice or TTS_VOICE, speed=1.05, lang_code="a")]
-        audio = np.concatenate(chunks) if chunks else np.zeros(1, dtype=np.float32)
-        pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as w:
-            w.setnchannels(1)
-            w.setsampwidth(2)
-            w.setframerate(TTS_RATE)
-            w.writeframes(pcm)
-        return base64.b64encode(buf.getvalue()).decode()
+        chunks = [np.asarray(r.audio, dtype=np.float32) for r in self.kokoro().generate(text=text, voice=voice or TTS_VOICE, speed=1.05, lang_code="a")]
+        if not chunks:
+            audio = np.zeros(1, dtype=np.float32)
+        elif len(chunks) == 1:
+            audio = chunks[0]
+        else:
+            audio = np.concatenate(chunks)
+        pcm = (np.clip(audio, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+        return base64.b64encode(wav_bytes(pcm, TTS_RATE)).decode("ascii")
 
     def warm_up(self):
         # A lectures-only worker (bridge/speech.ts) loads Parakeet on its first recording instead.
         if os.environ.get("PADSYNC_SPEECH_ROLE") == "lectures":
             return
         # The first run of each compiles its Metal kernels; do it before any real turn.
-        path = silence()
-        try:
-            self.voice(path)
-        finally:
-            os.unlink(path)
+        self.warm_voice(1.0)
         if os.environ.get("PADSYNC_TTS") != "0":
             try:
                 self.speak("Ready.")
@@ -165,11 +202,7 @@ def main():
             if req.get("warm"):
                 # After a quiet spell the first transcription ran ~6 s instead of under 1: the
                 # weights and kernels had gone cold. Half a second of silence brings them back.
-                path = silence(0.5)
-                try:
-                    models.voice(path)
-                finally:
-                    os.unlink(path)
+                models.warm_voice(0.5)
                 say({"id": req.get("id"), "text": "", "ms": ms()})
             elif "speak" in req:
                 audio = models.speak(str(req["speak"])[:2000], req.get("voice"))

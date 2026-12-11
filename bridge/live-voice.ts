@@ -97,6 +97,15 @@ export async function runLiveVoice(deps: LiveVoiceDeps, t: LiveVoiceTurn): Promi
     const c = deps.codex(t.account);
     if (c?.available) void c.warm({ key: `${key}|codex`, prefix, cwd: t.codexCwd, model: t.config?.codexModel }).catch(() => false);
   }
+  // Preload & base64-encode any page images in parallel while Whisper transcribes `t.said`.
+  const imagesPromise: Promise<VoiceImage[]> = t.route === "claude-pool" && imagePaths.length
+    ? Promise.all(
+        imagePaths.map(async (p) => {
+          const data = await readFile(safeJoin(t.dir, p)).catch(() => null);
+          return data && data.length <= MAX_INLINE_IMAGE ? { mime: MIME[extname(p).toLowerCase()] ?? "image/png", base64: data.toString("base64") } : null;
+        }),
+      ).then((xs) => xs.filter((x): x is VoiceImage => x !== null))
+    : Promise.resolve([]);
   let said: string;
   try {
     said = await t.said;
@@ -105,11 +114,7 @@ export async function runLiveVoice(deps: LiveVoiceDeps, t: LiveVoiceTurn): Promi
   }
   if (t.route === "claude-pool") {
     if (!deps.pool) return null;
-    const images: VoiceImage[] = [];
-    for (const p of imagePaths) {
-      const data = await readFile(safeJoin(t.dir, p)).catch(() => null);
-      if (data && data.length <= MAX_INLINE_IMAGE) images.push({ mime: MIME[extname(p).toLowerCase()] ?? "image/png", base64: data.toString("base64") });
-    }
+    const images = await imagesPromise;
     try {
       await warming;
       const note = inkNote(said, images.length > 0, deps.pool.sawImage(key));

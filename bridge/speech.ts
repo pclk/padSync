@@ -66,8 +66,10 @@ export function uvVersion(uvBin = "uv") {
 
 /** One line of the worker's output. */
 export function parseWorkerLine(line: string): { ready: true; seconds?: number } | { id: string; text?: string; error?: string; segments?: Segment[]; words?: Segment[]; audio?: string; ms?: number } | null {
+  const s = line.trim();
+  if (!s.startsWith("{")) return null;
   try {
-    const v = JSON.parse(line);
+    const v = JSON.parse(s);
     if (v?.ready === true) return { ready: true, seconds: typeof v.seconds === "number" ? v.seconds : undefined };
     if (typeof v?.id === "string" && (typeof v.text === "string" || typeof v.error === "string" || typeof v.audio === "string")) return v;
   } catch {
@@ -118,13 +120,17 @@ export class Speech {
         reject(new Error("the speech model took too long to load"));
         child.kill();
       }, START_TIMEOUT_MS);
-      let buf = "";
+      // Buffer raw chunks until a newline arrives so large base64 WAV lines avoid O(n^2) string copying.
+      let chunks: Buffer[] = [];
       child.stdout.on("data", (d: Buffer) => {
-        buf += d.toString();
-        let nl: number;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const msg = parseWorkerLine(buf.slice(0, nl));
-          buf = buf.slice(nl + 1);
+        chunks.push(d);
+        if (d.indexOf(10) < 0) return;
+        const text = (chunks.length === 1 ? chunks[0] : Buffer.concat(chunks)).toString("utf8");
+        const lines = text.split("\n");
+        const tail = lines.pop() ?? "";
+        chunks = tail ? [Buffer.from(tail, "utf8")] : [];
+        for (const rawLine of lines) {
+          const msg = parseWorkerLine(rawLine);
           if (!msg) continue;
           if ("ready" in msg) {
             clearTimeout(timer);
