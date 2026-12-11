@@ -153,14 +153,39 @@ enum QuartzRenderer {
 
     // MARK: - PDF page drawing
 
-    /// Draws a 1-based PDFPage scaled to fit `(0, 0, targetWidth, targetHeight)` in a top-down context.
+    /// Draws a 1-based PDFPage scaled to fit `(0, 0, targetWidth, targetHeight)` in a top-down context,
+    /// respecting `.cropBox` (with `.mediaBox` fallback) and intrinsic page `/Rotate` angles.
     static func drawPDFPage(_ page: CGPDFPage, in ctx: CGContext, targetWidth: CGFloat, targetHeight: CGFloat) {
-        let box = page.getBoxRect(.mediaBox)
-        guard box.width > 0, box.height > 0 else { return }
+        let crop = page.getBoxRect(.cropBox)
+        let media = page.getBoxRect(.mediaBox)
+        let box = (crop.width > 0 && crop.height > 0) ? crop : media
+        guard box.width > 0, box.height > 0, targetWidth > 0, targetHeight > 0 else { return }
+
+        let rot = ((page.rotationAngle % 360) + 360) % 360
+        let rotated = (rot == 90 || rot == 270)
+        let effW = rotated ? box.height : box.width
+        let effH = rotated ? box.width : box.height
+
         ctx.saveGState()
+        ctx.clip(to: CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight))
         // Flip from top-down section coordinates back to PDF bottom-up coordinates.
         ctx.translateBy(x: 0, y: targetHeight)
-        ctx.scaleBy(x: targetWidth / box.width, y: -(targetHeight / box.height))
+        ctx.scaleBy(x: targetWidth / effW, y: -(targetHeight / effH))
+
+        switch rot {
+        case 90:
+            ctx.translateBy(x: 0, y: box.width)
+            ctx.rotate(by: -.pi / 2)
+        case 180:
+            ctx.translateBy(x: box.width, y: box.height)
+            ctx.rotate(by: .pi)
+        case 270:
+            ctx.translateBy(x: box.height, y: 0)
+            ctx.rotate(by: .pi / 2)
+        default:
+            break
+        }
+
         ctx.translateBy(x: -box.minX, y: -box.minY)
         ctx.interpolationQuality = .high
         ctx.drawPDFPage(page)

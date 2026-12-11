@@ -7,12 +7,6 @@ import PadData
 import PadModel
 import PDFKit
 
-/// Thread-safe Sendable handle around a parsed `CGPDFDocument` (which isn't natively Sendable in Swift 6).
-final class SendablePDFDoc: @unchecked Sendable {
-    let document: CGPDFDocument
-    init(_ document: CGPDFDocument) { self.document = document }
-}
-
 /// Native macOS Notebook model: observes sections, strokes, textboxes, images from GRDB,
 /// loads PDFKit documents & canonical LayoutArtifacts off the main thread, follows live iPad
 /// frames, and exports true vector PDFs via Quartz.
@@ -41,8 +35,10 @@ final class MacNotebookModel {
     let chat: MacChatModel
     private(set) var title: String = "Notebook"
     private(set) var sections: [SectionBundle] = []
+    private(set) var sectionsRevision: Int = 0
     private(set) var pdfDocuments: [String: CGPDFDocument] = [:]
     private(set) var artifactDocuments: [String: CGPDFDocument] = [:]
+    private(set) var documentsRevision: Int = 0
     private(set) var loaded = false
     private(set) var statusMessage: String?
 
@@ -137,8 +133,8 @@ final class MacNotebookModel {
         let nbId = notebookId
         let db = store.database
         observation = Task { [weak self] in
-            // Scope observation to this notebook's rows only so writes to other notebooks/cards/sources
-            // never re-read or re-compile this notebook's strokes.
+            // Scope observation to this notebook's content rows only so presence heartbeats and
+            // writes to other notebooks/cards/sources never re-read or re-compile strokes.
             let stamps = ValueObservation.tracking { raw -> String in
                 let row = try Row.fetchOne(
                     raw,
@@ -147,7 +143,8 @@ final class MacNotebookModel {
                            coalesce(max(hlc), '') AS m,
                            coalesce(sum(deleted), 0) AS d
                     FROM entity
-                    WHERE id = ? OR notebookId = ?
+                    WHERE (id = ? AND kind = 'notebook')
+                       OR (notebookId = ? AND kind IN ('section', 'stroke', 'textbox', 'image'))
                     """,
                     arguments: [nbId, nbId]
                 )
@@ -164,6 +161,7 @@ final class MacNotebookModel {
                     guard let self else { break }
                     self.title = nbTitle
                     self.sections = bundles
+                    self.sectionsRevision &+= 1
                     self.loaded = true
                     if self.activeSectionId == nil { self.activeSectionId = bundles.first?.id }
                     self.warmAssets(for: bundles)
@@ -223,12 +221,16 @@ final class MacNotebookModel {
             }
 
             let secStrokes = strokesBySection[sec.id] ?? []
-            let strokes: [QuartzRenderer.StrokeSpec] = secStrokes.compactMap { s in
-                guard let ptsArr = s.data["pts"]?.array else { return nil }
+            var strokes: [QuartzRenderer.StrokeSpec] = []
+            var compiledStrokes: [QuartzRenderer.CompiledStroke] = []
+            strokes.reserveCapacity(secStrokes.count)
+            compiledStrokes.reserveCapacity(secStrokes.count)
+            for s in secStrokes {
+                guard let ptsArr = s.data["pts"]?.array else { continue }
                 let pts = ptsArr.compactMap(\.double)
-                guard pts.count >= 4 else { return nil }
+                guard pts.count >= 4 else { continue }
                 let stride = pts.count % 6 == 0 ? 6 : 4
-                return QuartzRenderer.StrokeSpec(
+                let spec = QuartzRenderer.StrokeSpec(
                     tool: s.data["tool"]?.string ?? "pen",
                     color: s.data["color"]?.string ?? "#111827",
                     size: s.data["size"]?.double ?? 3.2,
@@ -236,8 +238,11 @@ final class MacNotebookModel {
                     pts: pts,
                     stride: stride
                 )
+                strokes.append(spec)
+                if let compiled = Self.cachedCompiledStroke(id: s.id, hlc: s.hlc, spec: spec) {
+                    compiledStrokes.append(compiled)
+                }
             }
-            let compiledStrokes = strokes.compactMap(QuartzRenderer.compileStroke)
 
             let secTexts = textsBySection[sec.id] ?? []
             let texts: [QuartzRenderer.TextBoxSpec] = secTexts.compactMap { t in
@@ -297,6 +302,34 @@ final class MacNotebookModel {
         return (nbTitle, bundles)
     }
 
+    private final class CompiledStrokeBox: @unchecked Sendable {
+        let compiled: QuartzRenderer.CompiledStroke
+        init(_ compiled: QuartzRenderer.CompiledStroke) { self.compiled = compiled }
+    }
+
+    private nonisolated(unsafe) static let compiledStrokeCache: NSCache<NSString, CompiledStrokeBox> = {
+        let c = NSCache<NSString, CompiledStrokeBox>()
+        c.countLimit = 40_000
+        return c
+    }()
+
+    private nonisolated static func cachedCompiledStroke(
+        id: String,
+        hlc: String,
+        spec: QuartzRenderer.StrokeSpec
+    ) -> QuartzRenderer.CompiledStroke? {
+        if !hlc.isEmpty {
+            let key = "\(id)|\(hlc)" as NSString
+            if let hit = compiledStrokeCache.object(forKey: key) {
+                return hit.compiled
+            }
+            guard let compiled = QuartzRenderer.compileStroke(spec) else { return nil }
+            compiledStrokeCache.setObject(CompiledStrokeBox(compiled), forKey: key)
+            return compiled
+        }
+        return QuartzRenderer.compileStroke(spec)
+    }
+
     nonisolated static func maxStrokeY(_ strokes: [QuartzRenderer.StrokeSpec]) -> Double {
         var m = 0.0
         for s in strokes {
@@ -324,7 +357,10 @@ final class MacNotebookModel {
                 let box = await Task.detached(priority: .userInitiated) {
                     CGPDFDocument(url as CFURL).map(SendablePDFDoc.init)
                 }.value
-                if let box { self.pdfDocuments[docId] = box.document }
+                if let box {
+                    self.pdfDocuments[docId] = box.document
+                    self.documentsRevision &+= 1
+                }
             }
         }
 
@@ -341,7 +377,10 @@ final class MacNotebookModel {
                 let box = await Task.detached(priority: .userInitiated) {
                     CGPDFDocument(art.pdf as CFURL).map(SendablePDFDoc.init)
                 }.value
-                if let box { self.artifactDocuments[rev] = box.document }
+                if let box {
+                    self.artifactDocuments[rev] = box.document
+                    self.documentsRevision &+= 1
+                }
             }
         }
     }
