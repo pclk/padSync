@@ -28,13 +28,17 @@ final class MacNotebookModel {
         let height: Double
         let pdfRef: QuartzRenderer.PdfPageRef?
         let strokes: [QuartzRenderer.StrokeSpec]
+        let compiledStrokes: [QuartzRenderer.CompiledStroke]
         let texts: [QuartzRenderer.TextBoxSpec]
         let images: [QuartzRenderer.ImageSpec]
         let hasPrintedContent: Bool
         let layoutRevision: String?
+        /// O(1) fingerprint of settled ink/text/images so `SectionSettledInkView` skips redundant redraws.
+        let settledKey: String
     }
 
     let notebookId: String
+    let chat: MacChatModel
     private(set) var title: String = "Notebook"
     private(set) var sections: [SectionBundle] = []
     private(set) var pdfDocuments: [String: CGPDFDocument] = [:]
@@ -55,9 +59,76 @@ final class MacNotebookModel {
 
     init(notebookId: String, store: MacStore, artifactMaker: ArtifactMaker) {
         self.notebookId = notebookId
+        self.chat = MacChatModel(scopeId: notebookId)
         self.store = store
         self.artifactMaker = artifactMaker
+        self.chat.contextProvider = { [weak self] scope in
+            guard let self else { return ([], "No context") }
+            return await self.buildChatContext(scope: scope)
+        }
         observeNotebook()
+    }
+
+    /// Assembles native chat context files (section text + PNG capture via `QuartzRenderer.renderPNG`)
+    /// completely in Swift—zero WebKit/Dexie/base64 bridge round-trips.
+    func buildChatContext(scope: MacChatModel.ContextScope) async -> (files: [JSONValue], label: String) {
+        guard scope != .none else { return ([], "No context") }
+        let targetSections: [SectionBundle]
+        if scope == .activePage, let active = sections.first(where: { $0.id == activeSectionId }) ?? sections.first {
+            targetSections = [active]
+        } else {
+            targetSections = Array(sections.prefix(8))
+        }
+        guard !targetSections.isEmpty else { return ([], "Empty notebook") }
+
+        let pdfs = pdfDocuments.mapValues(SendablePDFDoc.init)
+        let arts = artifactDocuments.mapValues(SendablePDFDoc.init)
+        let rendered: [JSONValue] = await Task.detached(priority: .userInitiated) {
+            var files: [JSONValue] = []
+            for sec in targetSections {
+                var textParts: [String] = ["# \(sec.title)"]
+                for t in sec.texts where !t.text.isEmpty { textParts.append(t.text) }
+                if let pdfText = sec.entity.data["pdf"]?["text"]?.string, !pdfText.isEmpty {
+                    textParts.append(pdfText)
+                }
+                if textParts.count > 1 {
+                    files.append(.object([
+                        "path": .string("pages/page-\(sec.index + 1).md"),
+                        "text": .string(textParts.joined(separator: "\n\n")),
+                    ]))
+                }
+                // Capture PNG snapshot for active page (or first 3 pages in whole-notebook scope) so the AI sees ink.
+                if files.count < 6 {
+                    var effectivePDF = sec.pdfRef
+                    if effectivePDF == nil, let rev = sec.layoutRevision, arts[rev] != nil {
+                        effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: sec.width, height: sec.height)
+                    }
+                    let spec = QuartzRenderer.PageSpec(
+                        width: sec.width,
+                        height: sec.height,
+                        template: sec.template,
+                        pdf: effectivePDF,
+                        strokes: sec.strokes,
+                        texts: sec.texts,
+                        images: sec.images
+                    )
+                    if let png = QuartzRenderer.renderPNG(page: spec, scale: 1.0, pdfProvider: { key in
+                        key.hasPrefix("art:") ? arts[String(key.dropFirst(4))]?.document : pdfs[key]?.document
+                    }) {
+                        files.append(.object([
+                            "path": .string("pages/page-\(sec.index + 1).png"),
+                            "mime": .string("image/png"),
+                            "base64": .string(png.base64EncodedString()),
+                        ]))
+                    }
+                }
+            }
+            return files
+        }.value
+        let label = scope == .activePage
+            ? (targetSections.first?.title ?? "Current page")
+            : "\(targetSections.count) page\(targetSections.count == 1 ? "" : "s")"
+        return (rendered, label)
     }
 
     deinit { observation?.cancel() }
@@ -66,11 +137,30 @@ final class MacNotebookModel {
         let nbId = notebookId
         let db = store.database
         observation = Task { [weak self] in
-            let values = ValueObservation.tracking { raw in
-                try Self.readNotebook(raw, notebookId: nbId)
-            }.values(in: db.writer)
+            // Scope observation to this notebook's rows only so writes to other notebooks/cards/sources
+            // never re-read or re-compile this notebook's strokes.
+            let stamps = ValueObservation.tracking { raw -> String in
+                let row = try Row.fetchOne(
+                    raw,
+                    sql: """
+                    SELECT count(*) AS c,
+                           coalesce(max(hlc), '') AS m,
+                           coalesce(sum(deleted), 0) AS d
+                    FROM entity
+                    WHERE id = ? OR notebookId = ?
+                    """,
+                    arguments: [nbId, nbId]
+                )
+                let c: Int = row?["c"] ?? 0
+                let m: String = row?["m"] ?? ""
+                let d: Int = row?["d"] ?? 0
+                return "\(c)|\(m)|\(d)"
+            }.removeDuplicates().values(in: db.writer)
             do {
-                for try await (nbTitle, bundles) in values {
+                for try await _ in stamps {
+                    let (nbTitle, bundles) = try await db.writer.read { raw in
+                        try Self.readNotebook(raw, notebookId: nbId)
+                    }
                     guard let self else { break }
                     self.title = nbTitle
                     self.sections = bundles
@@ -132,7 +222,8 @@ final class MacNotebookModel {
                 pdfRef = QuartzRenderer.PdfPageRef(documentId: docId, page: Int(page), pdfWidth: pdfW, height: pdfH)
             }
 
-            let strokes: [QuartzRenderer.StrokeSpec] = (strokesBySection[sec.id] ?? []).compactMap { s in
+            let secStrokes = strokesBySection[sec.id] ?? []
+            let strokes: [QuartzRenderer.StrokeSpec] = secStrokes.compactMap { s in
                 guard let ptsArr = s.data["pts"]?.array else { return nil }
                 let pts = ptsArr.compactMap(\.double)
                 guard pts.count >= 4 else { return nil }
@@ -146,8 +237,10 @@ final class MacNotebookModel {
                     stride: stride
                 )
             }
+            let compiledStrokes = strokes.compactMap(QuartzRenderer.compileStroke)
 
-            let texts: [QuartzRenderer.TextBoxSpec] = (textsBySection[sec.id] ?? []).compactMap { t in
+            let secTexts = textsBySection[sec.id] ?? []
+            let texts: [QuartzRenderer.TextBoxSpec] = secTexts.compactMap { t in
                 guard let text = t.data["text"]?.string else { return nil }
                 return QuartzRenderer.TextBoxSpec(
                     x: t.data["x"]?.double ?? 40,
@@ -159,7 +252,8 @@ final class MacNotebookModel {
                 )
             }
 
-            let images: [QuartzRenderer.ImageSpec] = (imagesBySection[sec.id] ?? []).compactMap { im in
+            let secImages = imagesBySection[sec.id] ?? []
+            let images: [QuartzRenderer.ImageSpec] = secImages.compactMap { im in
                 guard let src = im.data["src"]?.string else { return nil }
                 return QuartzRenderer.ImageSpec(
                     x: im.data["x"]?.double ?? 40,
@@ -169,6 +263,9 @@ final class MacNotebookModel {
                     src: src
                 )
             }
+
+            let maxChildHLC = (secStrokes.map(\.hlc) + secTexts.map(\.hlc) + secImages.map(\.hlc)).max() ?? ""
+            let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(secTexts.count)|\(secImages.count)|\(maxChildHLC)"
 
             let inkBottom = Self.maxStrokeY(strokes)
             let textBottom = texts.map { $0.y + 80 }.max() ?? 0
@@ -189,10 +286,12 @@ final class MacNotebookModel {
                 height: height,
                 pdfRef: pdfRef,
                 strokes: strokes,
+                compiledStrokes: compiledStrokes,
                 texts: texts,
                 images: images,
                 hasPrintedContent: hasPrinted,
-                layoutRevision: rev
+                layoutRevision: rev,
+                settledKey: settledKey
             ))
         }
         return (nbTitle, bundles)

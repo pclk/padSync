@@ -11,7 +11,16 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     /// The bridge script's version: what `window.padsyncMac.version` says.
     static let version = 1
 
-    let web: WKWebView
+    /// Lazily instantiated `WKWebView` so Native Mode never spawns WebKit XPC helper processes
+    /// (`WebContent`, `GPU`, `Networking`) or pays WebKit RAM/launch overhead until a web surface is opened.
+    private var _web: WKWebView?
+    var web: WKWebView {
+        if let existing = _web { return existing }
+        let created = makeWebView()
+        _web = created
+        return created
+    }
+    var loadedWebView: WKWebView? { _web }
     /// A notification the page asked for (it only asks while nobody looks at the window).
     var onNotify: (PageNotice) -> Void = { _ in }
     var onBadge: (Int) -> Void = { _ in }
@@ -26,6 +35,10 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     let nativeBridge = NativeBridge()
 
     override init() {
+        super.init()
+    }
+
+    private func makeWebView() -> WKWebView {
         let config = WKWebViewConfiguration()
         // A local Worker (the harness) gets a store of its own, so a run never touches the real one.
         config.websiteDataStore = Server.testBase == nil ? .default() : .nonPersistent()
@@ -33,8 +46,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         // Dialogue mode plays the AI's voice as it arrives, with no click to start each sentence.
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
-        web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1400, height: 900), configuration: config)
-        super.init()
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1400, height: 900), configuration: config)
         let scripts = config.userContentController
         scripts.add(WeakHandler(self), name: Self.handlerName)
         // Canonical layouts of printed pages, made here for the iPad (src/lib/artifact-producer.ts).
@@ -51,6 +63,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         titleObservation = web.observe(\.title, options: [.new]) { [weak self] web, _ in
             MainActor.assumeIsolated { self?.onTitle(web.title ?? "") }
         }
+        return web
     }
 
     /// Tells the page it is in the Mac app, and that the app keeps it working out of sight.

@@ -121,11 +121,11 @@ final class TestControlServer {
             "visible": window?.isVisible ?? false,
             "alpha": window?.alphaValue ?? 0,
             "miniaturized": window?.isMiniaturized ?? false,
-            "url": app.web.web.url?.absoluteString ?? NSNull(),
-            "title": app.web.web.title ?? "",
+            "url": app.web.loadedWebView?.url?.absoluteString ?? NSNull(),
+            "title": app.web.loadedWebView?.title ?? "",
             "badge": app.notifier.badge,
             "dockBadge": NSApp.dockTile.badgeLabel ?? NSNull(),
-            "occlusionSwitch": app.web.web.responds(to: Occlusion.selector),
+            "occlusionSwitch": app.web.loadedWebView?.responds(to: Occlusion.selector) ?? true,
             "notices": app.notifier.log.map { n -> [String: Any] in ["kind": n.kind, "id": n.id, "title": n.title, "body": n.body, "path": n.path ?? NSNull()] },
         ]
     }

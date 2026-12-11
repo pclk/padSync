@@ -45,12 +45,29 @@ final class MacLibraryModel {
         self.database = database
         self.sync = sync
         observation = Task { [weak self, database] in
-            let values = ValueObservation.tracking { db in try Self.read(db) }
-                .removeDuplicates()
-                .values(in: database.writer)
+            // Structural stamp skips full JSON re-decoding on unrelated card/presence writes,
+            // and coalesces rapid stroke bursts (e.g. live iPad writing) so Library stays idle.
+            let stamps = ValueObservation.tracking { db -> String in
+                let row = try Row.fetchOne(
+                    db,
+                    sql: """
+                    SELECT count(*) AS c,
+                           coalesce(max(hlc), '') AS m,
+                           coalesce(sum(deleted), 0) AS d
+                    FROM entity
+                    WHERE kind IN ('folder', 'notebook', 'section')
+                    """
+                )
+                let c: Int = row?["c"] ?? 0
+                let m: String = row?["m"] ?? ""
+                let d: Int = row?["d"] ?? 0
+                return "\(c)|\(m)|\(d)"
+            }.removeDuplicates().values(in: database.writer)
             do {
-                for try await value in values {
-                    self?.snapshot = value
+                for try await _ in stamps {
+                    let value = try await database.writer.read { try Self.read($0) }
+                    guard let self else { break }
+                    self.snapshot = value
                 }
             } catch {}
         }

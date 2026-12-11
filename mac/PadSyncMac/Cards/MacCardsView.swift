@@ -115,19 +115,12 @@ struct MacCardsView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        Text(renderFront(item, revealed: revealed))
-                            .font(.title3)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        MacRichTextView(markdown: renderFront(item, revealed: revealed), fontSize: 18)
 
                         if revealed {
                             Divider()
                             if !item.card.back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(item.card.back)
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                MacRichTextView(markdown: item.card.back, fontSize: 15)
                             }
                         }
                     }
@@ -226,10 +219,10 @@ struct MacCardsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("FRONT").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        Text(card.front).font(.title3).textSelection(.enabled)
+                        MacRichTextView(markdown: card.front, fontSize: 17)
                         Divider()
                         Text("BACK").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                        Text(card.back).font(.body).textSelection(.enabled)
+                        MacRichTextView(markdown: card.back, fontSize: 14.5)
 
                         let checks = Cards.checks(
                             type: card.type,

@@ -13,6 +13,9 @@ packages:
   GRDB:
     url: https://github.com/groue/GRDB.swift
     exactVersion: 7.12.0
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    revision: fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7
   PadModel:
     path: ../ios/Packages/PadModel
   PadData:
@@ -32,6 +35,7 @@ targets:
       - package: GRDB
       - package: PadModel
       - package: PadData
+      - package: SwiftMath
     entitlements:
       path: PadSyncMac/PadSyncMac.entitlements
       properties:

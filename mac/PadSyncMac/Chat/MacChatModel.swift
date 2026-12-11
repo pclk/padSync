@@ -1,0 +1,414 @@
+import Foundation
+import Observation
+import PadData
+import PadModel
+
+/// Native macOS AI Chat view model:
+/// - Manages threads, delta-merged streaming turns (`PadModel.ChatTurns`), optimistic outgoing turns,
+///   native context bundle assembly (using `QuartzRenderer.renderPNG` without WebKit IPC),
+///   model catalog/prefs, sub-agent cancellation, and native `MacDialogueEngine` voice turns.
+@MainActor @Observable
+final class MacChatModel {
+    enum ContextScope: String, CaseIterable, Identifiable {
+        case activePage = "Current page"
+        case wholeNotebook = "Whole notebook"
+        case none = "No page context"
+        var id: String { rawValue }
+    }
+
+    struct OutgoingTurn: Equatable, Sendable {
+        let question: String
+        var stage: String
+        let startedAt: Date
+    }
+
+    struct ThreadRow: Identifiable, Equatable, Sendable {
+        let id: String
+        let title: String
+        let agent: String
+        let model: String?
+        let pinned: Bool
+        let archived: Bool
+        let updatedAt: String
+        let raw: JSONValue
+
+        init?(json: JSONValue) {
+            guard let id = json["id"]?.string else { return nil }
+            self.id = id
+            let rawTitle = json["title"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            self.title = rawTitle.isEmpty ? "New chat" : rawTitle
+            self.agent = json["agent"]?.string ?? "claude"
+            self.model = json["options"]?["model"]?.string
+            self.pinned = json["pinned"]?.bool ?? false
+            self.archived = json["archived"]?.bool ?? false
+            self.updatedAt = json["updatedAt"]?.string ?? ""
+            self.raw = json
+        }
+    }
+
+    struct CatalogChoice: Identifiable, Equatable, Sendable {
+        let id: String
+        let agent: String
+        let model: String
+        let label: String
+    }
+
+    let scopeId: String
+    private(set) var threads: [ThreadRow] = []
+    private(set) var selectedThreadId: String?
+    private(set) var turns: [JSONValue] = []
+    private(set) var outgoing: OutgoingTurn?
+    private(set) var catalog: [CatalogChoice] = [
+        CatalogChoice(id: "claude:default", agent: "claude", model: "", label: "Claude (default)"),
+        CatalogChoice(id: "codex:default", agent: "codex", model: "", label: "Codex (default)"),
+    ]
+    private(set) var loadingThreads = false
+    private(set) var error: String?
+    private(set) var statusBanner: String?
+
+    var draft: String = ""
+    var searchQuery: String = ""
+    var showAllThreads: Bool = false
+    var contextScope: ContextScope = .activePage
+    var selectedAgent: String = "claude"
+    var selectedModel: String = ""
+
+    let dialogue = MacDialogueEngine()
+
+    /// Optional closure that supplies native notebook/source context files when sending a turn.
+    @ObservationIgnored var contextProvider: ((ContextScope) async -> (files: [JSONValue], label: String))?
+    @ObservationIgnored private let client: MacChatClient
+    @ObservationIgnored private var sinceRev: Int?
+    @ObservationIgnored private var since: String?
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var active = false
+
+    init(scopeId: String, client: MacChatClient = MacChatClient()) {
+        self.scopeId = scopeId
+        self.client = client
+        dialogue.onUtteranceRecorded = { [weak self] wav in
+            Task { @MainActor [weak self] in
+                await self?.sendVoiceUtterance(wav)
+            }
+        }
+    }
+
+    deinit {
+        pollTask?.cancel()
+    }
+
+    var isStreaming: Bool {
+        turns.contains { t in
+            let s = t["status"]?.string ?? ""
+            return s == "queued" || s == "running" || s == "uploading"
+        }
+    }
+
+    var selectedThread: ThreadRow? {
+        threads.first { $0.id == selectedThreadId }
+    }
+
+    func start() {
+        guard !active else { return }
+        active = true
+        Task {
+            await loadCatalogAndPrefs()
+            await refreshThreads(selectFirstIfNeeded: true)
+            startPolling()
+        }
+    }
+
+    func stop() {
+        active = false
+        pollTask?.cancel()
+        pollTask = nil
+        dialogue.stop()
+    }
+
+    /// Called immediately when `MacStore.socket` receives a `{t: "chat"}` or `{t: "job"}` hint.
+    func handleRoomHint(_ msg: [String: Any]) {
+        guard active else { return }
+        if let tid = msg["threadId"] as? String, tid == selectedThreadId {
+            Task { await refreshSelectedThread() }
+        } else if (msg["t"] as? String) == "chat" {
+            Task {
+                await refreshSelectedThread()
+                await refreshThreads(selectFirstIfNeeded: false)
+            }
+        }
+    }
+
+    // MARK: - Threads & Catalog
+
+    func loadCatalogAndPrefs() async {
+        if let cat = try? await client.getCatalog() {
+            var choices: [CatalogChoice] = []
+            for acc in cat["accounts"]?.array ?? [] {
+                let agent = acc["agent"]?.string ?? "claude"
+                for m in acc["models"]?.array ?? [] {
+                    let mid = m["id"]?.string ?? m.string ?? ""
+                    let label = m["label"]?.string ?? (mid.isEmpty ? agent.capitalized : "\(agent.capitalized) · \(mid)")
+                    let key = "\(agent):\(mid)"
+                    if !choices.contains(where: { $0.id == key }) {
+                        choices.append(CatalogChoice(id: key, agent: agent, model: mid, label: label))
+                    }
+                }
+            }
+            if !choices.isEmpty { catalog = choices }
+        }
+        if let prefs = try? await client.getPrefs(),
+           let def = prefs["prefs"]?["chat.defaultModel"]?.object {
+            if let a = def["agent"]?.string { selectedAgent = a }
+            if let m = def["options"]?["model"]?.string { selectedModel = m }
+        }
+    }
+
+    func refreshThreads(selectFirstIfNeeded: Bool = false) async {
+        loadingThreads = true
+        defer { loadingThreads = false }
+        do {
+            let raw = try await client.listThreads(
+                notebookId: showAllThreads ? nil : scopeId,
+                query: searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : searchQuery
+            )
+            let rows = raw.compactMap(ThreadRow.init(json:))
+            threads = rows
+            error = nil
+            if selectFirstIfNeeded, selectedThreadId == nil, let first = rows.first {
+                await selectThread(first.id)
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func selectThread(_ id: String?) async {
+        guard id != selectedThreadId else { return }
+        selectedThreadId = id
+        turns = []
+        sinceRev = nil
+        since = nil
+        dialogue.resetTurnSpeech()
+        if id != nil {
+            await refreshSelectedThread(full: true)
+        }
+    }
+
+    func startNewThread() {
+        selectedThreadId = nil
+        turns = []
+        sinceRev = nil
+        since = nil
+        dialogue.resetTurnSpeech()
+    }
+
+    func refreshSelectedThread(full: Bool = false) async {
+        guard let tid = selectedThreadId else { return }
+        do {
+            let res = try await client.getThread(
+                id: tid,
+                sinceRev: full || turns.isEmpty ? nil : sinceRev,
+                since: full || turns.isEmpty ? nil : since,
+                from: full || turns.isEmpty ? nil : ChatTurns.pollCursor(turns)
+            )
+            let incoming = res["turns"]?.array ?? []
+            let merged = ChatTurns.merge(turns, incoming)
+            let rejected = incoming.contains { t in
+                guard (t["outputOffset"]?.jsNumber ?? 0) > 0,
+                      let m = merged.first(where: { $0["turn"] == t["turn"] }) else { return false }
+                if let a = m["rev"]?.jsNumber, let b = t["rev"]?.jsNumber { return a < b }
+                return (m["updatedAt"]?.string ?? "") < (t["updatedAt"]?.string ?? "")
+            }
+            if rejected && !full {
+                turns = []
+                sinceRev = nil
+                since = nil
+                await refreshSelectedThread(full: true)
+                return
+            }
+            turns = merged
+            sinceRev = res["rev"]?.jsNumber.map { Int($0) }
+            since = res["now"]?.string
+            error = nil
+
+            // Feed newly streamed sentences into native AVSpeechSynthesizer when Dialogue is active.
+            if dialogue.active, let last = merged.last {
+                let output = last["output"]?.string ?? ""
+                let status = last["status"]?.string ?? ""
+                let done = ["done", "error", "cancelled"].contains(status)
+                if !output.isEmpty {
+                    dialogue.speakIncremental(replyText: output, finished: done)
+                }
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    // MARK: - Sending & Actions
+
+    func send() async {
+        let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
+        draft = ""
+        error = nil
+        outgoing = OutgoingTurn(question: question, stage: "Preparing context…", startedAt: .now)
+
+        do {
+            var files: [JSONValue] = []
+            var label = "No context"
+            if let provider = contextProvider, contextScope != .none {
+                let built = await provider(contextScope)
+                files = built.files
+                label = built.label
+            }
+
+            let tid: String
+            if let existing = selectedThreadId {
+                tid = existing
+            } else {
+                outgoing?.stage = "Creating chat…"
+                var opts: [String: JSONValue] = [:]
+                if !selectedModel.isEmpty { opts["model"] = .string(selectedModel) }
+                let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: opts)
+                guard let newId = created["id"]?.string else {
+                    throw MacChatClient.Failure.server("Server did not return a thread id.")
+                }
+                tid = newId
+                selectedThreadId = newId
+                await refreshThreads(selectFirstIfNeeded: false)
+            }
+
+            outgoing?.stage = "Sending…"
+            let ctx: JSONValue = .object([
+                "scope": .string(contextScope.rawValue),
+                "label": .string(label),
+                "files": .int(Int64(files.count)),
+            ])
+            let turn = try await client.sendTurn(threadId: tid, question: question, files: files, context: ctx)
+            outgoing = nil
+            turns = ChatTurns.merge(turns, [turn])
+            await refreshSelectedThread()
+        } catch {
+            outgoing = nil
+            draft = question
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func sendVoiceUtterance(_ wavData: Data) async {
+        let b64 = wavData.base64EncodedString()
+        let audioFile: JSONValue = .object([
+            "path": .string("voice/utterance.wav"),
+            "mime": .string("audio/wav"),
+            "base64": .string(b64),
+        ])
+        outgoing = OutgoingTurn(question: "🎙 Spoken turn…", stage: "Uploading audio…", startedAt: .now)
+        do {
+            let tid: String
+            if let existing = selectedThreadId {
+                tid = existing
+            } else {
+                var opts: [String: JSONValue] = [:]
+                if !selectedModel.isEmpty { opts["model"] = .string(selectedModel) }
+                let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: opts)
+                guard let newId = created["id"]?.string else { return }
+                tid = newId
+                selectedThreadId = newId
+            }
+            var files: [JSONValue] = [audioFile]
+            if let provider = contextProvider, contextScope != .none {
+                files.append(contentsOf: await provider(contextScope).files)
+            }
+            let turn = try await client.sendTurn(
+                threadId: tid,
+                question: "",
+                files: files,
+                context: .object(["scope": .string("dialogue"), "label": .string("Voice dialogue")]),
+                options: ["dialogue": .bool(true)]
+            )
+            outgoing = nil
+            turns = ChatTurns.merge(turns, [turn])
+            await refreshSelectedThread()
+        } catch {
+            outgoing = nil
+            self.error = error.localizedDescription
+        }
+    }
+
+    func stopActiveTurn() async {
+        guard let running = turns.last(where: {
+            let s = $0["status"]?.string ?? ""
+            return s == "queued" || s == "running" || s == "uploading"
+        }), let jobId = running["jobId"]?.string else { return }
+        try? await client.cancelJob(jobId: jobId)
+        await refreshSelectedThread()
+    }
+
+    func regenerate(turnNumber: Int) async {
+        guard let tid = selectedThreadId else { return }
+        do {
+            let updated = try await client.regenerateTurn(threadId: tid, turn: turnNumber)
+            turns = ChatTurns.merge(turns, [updated])
+            await refreshSelectedThread()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func fork(uptoTurn: Int) async {
+        guard let tid = selectedThreadId else { return }
+        do {
+            let forked = try await client.forkThread(threadId: tid, uptoTurn: uptoTurn)
+            if let newId = forked["id"]?.string {
+                await refreshThreads(selectFirstIfNeeded: false)
+                await selectThread(newId)
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func togglePinSelected() async {
+        guard let t = selectedThread else { return }
+        _ = try? await client.updateThread(id: t.id, patch: ["pinned": .bool(!t.pinned)])
+        await refreshThreads(selectFirstIfNeeded: false)
+    }
+
+    func deleteSelectedThread() async {
+        guard let tid = selectedThreadId else { return }
+        try? await client.deleteThread(id: tid)
+        selectedThreadId = nil
+        turns = []
+        await refreshThreads(selectFirstIfNeeded: true)
+    }
+
+    func exportTranscriptMarkdown() -> String {
+        var lines: [String] = []
+        if let title = selectedThread?.title { lines.append("# \(title)\n") }
+        for t in turns {
+            let q = t["question"]?.string ?? ""
+            let a = t["output"]?.string ?? ""
+            if !q.isEmpty { lines.append("## You\n\n\(q)\n") }
+            if !a.isEmpty { lines.append("## Assistant\n\n\(a)\n") }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: - Polling backstop
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.active else { break }
+                let delay: Duration = self.isStreaming ? .milliseconds(1100) : .seconds(12)
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, self.active else { break }
+                if self.selectedThreadId != nil {
+                    await self.refreshSelectedThread()
+                }
+            }
+        }
+    }
+}

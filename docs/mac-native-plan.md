@@ -59,6 +59,11 @@ Persistent implementation plan and progress log for Track 1 (Targeted Native Off
   - `PARK_MS=5000 verify.mjs --only mac-app`: **All passed** (23.6s) ✓
   - `node scripts/two-device/mac-native-shell.mjs`: **All passed** (native GRDB sync + Dock badge in **20 ms** with `webStarted=false`, live WKWebView → Quartz `exportVectorPdf` → PDFKit `extractPdf` round-trip verified) ✓
 - [x] **Step 7 — Docs sync & final benchmark summary** (`docs/developer/06-mac-app.md`, `mac/README.md`, `docs/mac-native-plan.md`).
+- [x] **Step 8 — Full Native Mac Shell (Tiers 1–3)** (2026-12-11):
+  - **Tier 1 (Canvas & GRDB Optimization + `SwiftMath`)**: Viewport page windowing in `NotebookColumnView`, split `SectionSettledInkView` / `SectionLiveInkView` (0 settled redraws during 60 Hz live iPad ink), pre-compiled stroke `CGPath`s (`QuartzRenderer.compileStroke`), `NSCache` decoded `CGImage` cache (200 lookups in **1.08 ms**), scoped GRDB `ValueObservation` fingerprints (`MacStore`, `MacLibraryModel`, `MacCardsModel`, `MacNotebookModel`), and `MacRichTextView` + `SwiftMath` wired into `MacCardsView`.
+  - **Tier 2 (Native AI Chat, Dialogue & Settings)**: `MacChatClient`, `MacChatModel` (delta-merged `PadModel.ChatTurns`, native `QuartzRenderer` PNG context bundles, socket hint updates), `MacDialogueEngine` (`AVAudioEngine` PCM VAD + `AVSpeechSynthesizer` streaming TTS), `MacChatView` (replacing `ScopedWebView("/notebook?id=...")` in `MacNotebookView`), and native `MacSettingsModel`/`MacSettingsView` (`⌘,`).
+  - **Tier 3 (Native Course Sources & Pipeline)**: `MacSourcesModel` & `MacSourcesView` reading GRDB `source` rows, previewing PDFs directly from `~/padSync/Courses/<code>/` via `PDFKit` (zero `pdf.js`), Markdown via `MacRichTextView`, media via `AVPlayerView`, plus native Pipeline job start/watch/cancel and embedded native Chat.
+  - **Verification**: `xcodebuild test` **26/26 passed in 0.28s** (`FullNativeTests`, `HybridShellTests`, `NativeBridgeTests`, `BridgeTests`, `LinksTests`, `WebTests`); `node scripts/two-device/mac-native-shell.mjs` verified Notebook + Native Chat, Settings, and Course Sources all open with **`webStarted=false`** (zero WebKit boot).
 
 ## Measured Results (Apple M5 Pro)
 

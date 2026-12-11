@@ -4,19 +4,22 @@ import Observation
 import PadData
 import PadModel
 
-/// Top-level route for the Hybrid Native Mac Shell.
-/// Core study surfaces (Library, Books, Cards, Approve, Notebook PDFKit/Artifact Canvas) render
-/// natively in SwiftUI/AppKit over GRDB `PadData`; Mac-hub web surfaces (Courses/Sources,
-/// Settings, Developer Guide, Web Editor) host in the lazy scoped `WKWebView`.
+/// Top-level route for the Native Mac Shell.
+/// All core study & hub surfaces (Library, Books, Cards/Approve, Notebook PDFKit/Artifact Canvas +
+/// Native AI Chat & Dialogue, Course Sources & Pipeline, and Settings) run 100% natively in
+/// SwiftUI/AppKit over GRDB `PadData`; `ScopedWebView` is mounted lazily only for Developer Guide
+/// (`/doc`) or explicit Web Editor / Web Mode (`⌘⌥W`) fallbacks.
 enum MacRoute: Hashable {
     case library
     case books
     case deleted
     case cards(MacCardsView.Tab)
     case notebook(id: String, sectionId: String?)
+    case sources(courseId: String?)
+    case settings
     case web(path: String, title: String)
 
-    /// Maps any `padsync://` or site path into the hybrid shell's route.
+    /// Maps any `padsync://` or site path into the native shell's route.
     static func from(path: String) -> MacRoute {
         guard let comps = URLComponents(string: path) else { return .library }
         let pathname = comps.path
@@ -43,9 +46,10 @@ enum MacRoute: Hashable {
             }
             return .library
         case "/sources":
-            return .web(path: path, title: "Course Sources")
+            let cid = query.first(where: { $0.name == "course" })?.value
+            return .sources(courseId: cid)
         case "/settings":
-            return .web(path: path, title: "Settings")
+            return .settings
         case "/doc":
             return .web(path: path, title: "Developer Guide")
         default:
@@ -64,6 +68,10 @@ enum MacRoute: Hashable {
             }
         case .notebook(let id, let sec):
             return sec.map { "/notebook?id=\(id)#section-\($0)" } ?? "/notebook?id=\(id)"
+        case .sources(let cid):
+            return cid.map { "/sources?course=\($0)" } ?? "/sources"
+        case .settings:
+            return "/settings"
         case .web(let path, _):
             return path
         }
@@ -76,6 +84,8 @@ final class MacAppModel {
     let store: MacStore
     let library: MacLibraryModel
     let cards: MacCardsModel
+    let settings: MacSettingsModel
+    let sources: MacSourcesModel
     let webController: WebController
 
     var route: MacRoute = .library
@@ -89,12 +99,33 @@ final class MacAppModel {
         self.webController = webController
         self.library = MacLibraryModel(database: store.database, sync: store.sync)
         self.cards = MacCardsModel(database: store.database, sync: store.sync)
+        self.settings = MacSettingsModel(store: store)
+        self.sources = MacSourcesModel(database: store.database)
+
+        store.onChatOrJobHint = { [weak self] msg in
+            guard let self else { return }
+            self.sources.handleJobHint(msg)
+            self.sources.chat.handleRoomHint(msg)
+            for nb in self.notebookCache.values {
+                nb.chat.handleRoomHint(msg)
+            }
+        }
     }
 
     func navigate(to path: String) {
         let next = MacRoute.from(path: path)
         if case .cards(let t) = next { cardsTab = t }
+        if case .sources(let cid) = next, let cid, !cid.isEmpty {
+            sources.selectedCourseId = cid
+        }
         route = next
+    }
+
+    func openSources(courseId: String? = nil) {
+        if let courseId, !courseId.isEmpty {
+            sources.selectedCourseId = courseId
+        }
+        route = .sources(courseId: courseId)
     }
 
     func openNotebook(_ id: String, sectionId: String? = nil) {

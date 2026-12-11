@@ -3,7 +3,8 @@ import WebKit
 
 /// Native macOS Notebook split screen:
 /// - Left: 120 Hz `MacNotebookCanvas` (PDFKit/Artifact `CATiledLayer` + CoreGraphics ink + live iPad follow)
-/// - Right (collapsible): Scoped WebKit Chat / Side Panel so AI chat, sub-agents, voice & dialogue stay 100% intact.
+/// - Right (collapsible): 100% Native `MacChatView` (SwiftUI + `MacRichTextView` + `SwiftMath` + `MacDialogueEngine`)
+///   so opening a notebook requires zero WebKit boot and zero duplicate `NotebookEditor`.
 struct MacNotebookView: View {
     @Bindable var model: MacNotebookModel
     let store: MacStore
@@ -24,8 +25,11 @@ struct MacNotebookView: View {
                 canvasPane
                     .frame(minWidth: 376, maxWidth: .infinity, maxHeight: .infinity)
                 if model.showChatPanel {
-                    ScopedWebView(controller: webController, path: "/notebook?id=\(model.notebookId)")
-                        .frame(minWidth: 340, idealWidth: model.iPadRecentlyActive ? 540 : 620, maxWidth: .infinity, maxHeight: .infinity)
+                    MacChatView(
+                        model: model.chat,
+                        onOpenWebFallback: onOpenWebEditor
+                    )
+                    .frame(minWidth: 340, idealWidth: model.iPadRecentlyActive ? 460 : 540, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }

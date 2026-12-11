@@ -108,6 +108,13 @@ try {
   check(!!synced, "native GRDB MacStore syncs notebook, pending card and sets Dock badge without WebKit", synced ? `${synced.ms} ms, webStarted=${synced.value.webStarted}` : "timed out");
   check(synced && synced.value.webStarted === false, "WebKit remained unloaded throughout native sync & badge update");
 
+  // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
+  await act("open", { path: "/notebook?id=nb-native-1" });
+  await act("open", { path: "/settings" });
+  await act("open", { path: "/sources" });
+  const afterNativeNav = await state();
+  check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Course Sources open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
+
   // Switch to Web Mode and verify live padsyncMacNative PDFKit + Quartz bridge over WKScriptMessageHandlerWithReply.
   const webMode = await act("shell", { mode: "web" });
   check(webMode.shellMode === "web", "switches cleanly to Web Mode");

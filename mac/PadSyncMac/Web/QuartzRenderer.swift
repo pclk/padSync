@@ -11,7 +11,7 @@ enum QuartzRenderer {
     /// CSS pixels (96 dpi) to PDF points (72 dpi).
     static let cssToPt: CGFloat = 0.75
 
-    struct StrokeSpec: Sendable {
+    struct StrokeSpec: Sendable, Equatable {
         let tool: String
         let color: String
         let size: Double
@@ -29,7 +29,7 @@ enum QuartzRenderer {
         }
     }
 
-    struct TextBoxSpec: Sendable {
+    struct TextBoxSpec: Sendable, Equatable {
         let x: Double
         let y: Double
         let w: Double
@@ -38,7 +38,7 @@ enum QuartzRenderer {
         let color: String
     }
 
-    struct ImageSpec: Sendable {
+    struct ImageSpec: Sendable, Equatable {
         let x: Double
         let y: Double
         let w: Double
@@ -46,7 +46,7 @@ enum QuartzRenderer {
         let src: String
     }
 
-    struct PdfPageRef: Sendable {
+    struct PdfPageRef: Sendable, Equatable {
         let documentId: String
         let page: Int
         let pdfWidth: Double
@@ -169,51 +169,37 @@ enum QuartzRenderer {
 
     // MARK: - Vector ink stroke drawing
 
-    /// Draws all strokes in top-down CSS coordinates: highlighters first (multiply blend), then pens.
-    static func drawStrokes(_ strokes: [StrokeSpec], in ctx: CGContext) {
-        let highlighters = strokes.filter { $0.tool == "highlighter" }
-        let pens = strokes.filter { $0.tool != "highlighter" }
-
-        if !highlighters.isEmpty {
-            ctx.saveGState()
-            ctx.setBlendMode(.multiply)
-            for s in highlighters {
-                drawStroke(s, in: ctx)
-            }
-            ctx.restoreGState()
-        }
-        for s in pens {
-            drawStroke(s, in: ctx)
-        }
+    /// Pre-built vector geometry for a stroke so repeated canvas redraws don't re-tessellate ribbon polygons.
+    struct CompiledStroke: @unchecked Sendable {
+        let isHighlighter: Bool
+        let color: CGColor
+        let lineWidth: CGFloat
+        let path: CGPath
+        let startCap: CGRect?
+        let endCap: CGRect?
     }
 
-    /// Draws one stroke smoothly with quadratic midpoint interpolation and pressure-modulated width.
-    static func drawStroke(_ stroke: StrokeSpec, in ctx: CGContext) {
+    /// Compiles a stroke into a reusable `CGPath` + caps once off or on the main thread.
+    static func compileStroke(_ stroke: StrokeSpec) -> CompiledStroke? {
         let step = max(4, stroke.stride)
         let count = stroke.pts.count / step
-        guard count > 0 else { return }
+        guard count > 0 else { return nil }
 
         let isHighlighter = stroke.tool == "highlighter"
         let baseAlpha: CGFloat = isHighlighter ? 0.38 : 1.0
         let alpha = baseAlpha * CGFloat(max(0, min(1, stroke.opacity)))
         let color = cgColor(from: stroke.color, alphaOverride: alpha)
 
-        ctx.saveGState()
         if count == 1 {
             let x = CGFloat(stroke.pts[0])
             let y = CGFloat(stroke.pts[1])
             let r = max(0.8, CGFloat(stroke.size) * 0.5)
-            ctx.setFillColor(color)
-            ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-            ctx.restoreGState()
-            return
+            let p = CGMutablePath()
+            p.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+            return CompiledStroke(isHighlighter: false, color: color, lineWidth: 0, path: p, startCap: nil, endCap: nil)
         }
 
         if isHighlighter {
-            ctx.setStrokeColor(color)
-            ctx.setLineWidth(CGFloat(max(1.0, stroke.size)))
-            ctx.setLineCap(.butt)
-            ctx.setLineJoin(.round)
             let path = CGMutablePath()
             let x0 = CGFloat(stroke.pts[0]), y0 = CGFloat(stroke.pts[1])
             path.move(to: CGPoint(x: x0, y: y0))
@@ -228,10 +214,7 @@ enum QuartzRenderer {
                     path.addLine(to: CGPoint(x: x, y: y))
                 }
             }
-            ctx.addPath(path)
-            ctx.strokePath()
-            ctx.restoreGState()
-            return
+            return CompiledStroke(isHighlighter: true, color: color, lineWidth: CGFloat(max(1.0, stroke.size)), path: path, startCap: nil, endCap: nil)
         }
 
         // Variable-width filled ribbon polygon for pen strokes (pressure-sensitive, crisp vector in PDF).
@@ -271,7 +254,6 @@ enum QuartzRenderer {
                 outline.addLine(to: p)
             }
         }
-        // Round end cap
         let lastX = CGFloat(stroke.pts[(count - 1) * step])
         let lastY = CGFloat(stroke.pts[(count - 1) * step + 1])
         outline.addQuadCurve(to: rightPts[count - 1], control: CGPoint(x: lastX, y: lastY))
@@ -286,15 +268,49 @@ enum QuartzRenderer {
         }
         outline.closeSubpath()
 
-        ctx.setFillColor(color)
-        ctx.addPath(outline)
-        ctx.fillPath()
-        // Round start/end dots to ensure seamless caps on short/curved strokes
         let r0 = max(0.45, baseWidth * (0.35 + 0.65 * CGFloat(stroke.pts[2] > 0 ? stroke.pts[2] : 0.5)) * 0.5)
-        ctx.fillEllipse(in: CGRect(x: CGFloat(stroke.pts[0]) - r0, y: CGFloat(stroke.pts[1]) - r0, width: r0 * 2, height: r0 * 2))
         let r1 = max(0.45, baseWidth * (0.35 + 0.65 * CGFloat(stroke.pts[(count - 1) * step + 2] > 0 ? stroke.pts[(count - 1) * step + 2] : 0.5)) * 0.5)
-        ctx.fillEllipse(in: CGRect(x: lastX - r1, y: lastY - r1, width: r1 * 2, height: r1 * 2))
-        ctx.restoreGState()
+        let cap0 = CGRect(x: CGFloat(stroke.pts[0]) - r0, y: CGFloat(stroke.pts[1]) - r0, width: r0 * 2, height: r0 * 2)
+        let cap1 = CGRect(x: lastX - r1, y: lastY - r1, width: r1 * 2, height: r1 * 2)
+        return CompiledStroke(isHighlighter: false, color: color, lineWidth: 0, path: outline, startCap: cap0, endCap: cap1)
+    }
+
+    /// Draws pre-compiled strokes (highlighters first with multiply blend, then pens).
+    static func drawCompiledStrokes(_ strokes: [CompiledStroke], in ctx: CGContext) {
+        var hasHighlighters = false
+        for s in strokes where s.isHighlighter {
+            if !hasHighlighters {
+                ctx.saveGState()
+                ctx.setBlendMode(.multiply)
+                ctx.setLineCap(.butt)
+                ctx.setLineJoin(.round)
+                hasHighlighters = true
+            }
+            ctx.setStrokeColor(s.color)
+            ctx.setLineWidth(s.lineWidth)
+            ctx.addPath(s.path)
+            ctx.strokePath()
+        }
+        if hasHighlighters { ctx.restoreGState() }
+
+        for s in strokes where !s.isHighlighter {
+            ctx.setFillColor(s.color)
+            ctx.addPath(s.path)
+            ctx.fillPath()
+            if let cap0 = s.startCap { ctx.fillEllipse(in: cap0) }
+            if let cap1 = s.endCap { ctx.fillEllipse(in: cap1) }
+        }
+    }
+
+    /// Draws all strokes in top-down CSS coordinates: highlighters first (multiply blend), then pens.
+    static func drawStrokes(_ strokes: [StrokeSpec], in ctx: CGContext) {
+        drawCompiledStrokes(strokes.compactMap(compileStroke), in: ctx)
+    }
+
+    /// Draws one stroke smoothly with quadratic midpoint interpolation and pressure-modulated width.
+    static func drawStroke(_ stroke: StrokeSpec, in ctx: CGContext) {
+        guard let compiled = compileStroke(stroke) else { return }
+        drawCompiledStrokes([compiled], in: ctx)
     }
 
     // MARK: - Text boxes & pasted images
@@ -335,12 +351,24 @@ enum QuartzRenderer {
         ctx.restoreGState()
     }
 
-    private static func decodeDataURIImage(_ src: String) -> CGImage? {
+    private nonisolated(unsafe) static let decodedImageCache: NSCache<NSString, CGImage> = {
+        let c = NSCache<NSString, CGImage>()
+        c.countLimit = 64
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+
+    static func decodeDataURIImage(_ src: String) -> CGImage? {
         guard src.hasPrefix("data:image/"), let comma = src.firstIndex(of: ",") else { return nil }
+        let key = "\(src.count):\(src.prefix(48)):\(src.suffix(32))" as NSString
+        if let hit = decodedImageCache.object(forKey: key) { return hit }
         let b64 = String(src[src.index(after: comma)...])
         guard let data = Data(base64Encoded: b64),
-              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+        let cost = image.bytesPerRow * image.height
+        decodedImageCache.setObject(image, forKey: key, cost: cost)
+        return image
     }
 
     // MARK: - Complete page rendering (Vector PDF & PNG)

@@ -232,8 +232,10 @@ final class MacStore {
     private func observePendingCards() {
         pendingObservation = Task { [weak self, database] in
             let values = ValueObservation.tracking { db -> Int in
-                let rows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'card' AND deleted = 0")
-                return rows.filter { $0.data["status"]?.string == "pending" }.count
+                try Int.fetchOne(
+                    db,
+                    sql: "SELECT count(*) FROM entity WHERE kind = 'card' AND deleted = 0 AND json_extract(data, '$.status') = 'pending'"
+                ) ?? 0
             }.removeDuplicates().values(in: database.writer)
             do {
                 for try await count in values {

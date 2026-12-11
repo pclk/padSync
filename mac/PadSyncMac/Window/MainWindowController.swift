@@ -85,6 +85,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     /// Brings the window forward, and, with a path, opens it in the active shell.
     func present(path: String? = nil) {
+        let wasParked = parked
         if let path {
             switch shellMode {
             case .native:
@@ -94,8 +95,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         unpark()
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        if wasParked || !NSApp.isActive || window?.isKeyWindow != true {
+            NSApp.activate()
+            window?.makeKeyAndOrderFront(nil)
+        }
     }
 
     // MARK: Parking

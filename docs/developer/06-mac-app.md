@@ -2,13 +2,15 @@
 
 The Mac is the hub: it follows the iPad, holds the conversation with the AI and runs the long work
 in the background ([Philosophy](#md-philosophy), "The role of each device"). The **Mac app**
-(`mac/`) is a **hybrid native macOS shell**: it runs the core study screens (Library, Books,
-Flashcards & keyboard Approval Queue, and the PDFKit / canonical-artifact Notebook viewer with live
-iPad following) natively in SwiftUI and AppKit over the shared `PadModel` and `PadData` (GRDB
-[[sqlite]]) packages, and mounts a lazy scoped `WKWebView` for Mac-hub web surfaces (AI Chat,
-Courses & Pipeline, Settings, Developer Guide, and full Web Editor). Users can toggle between
-Native Mode and Web Mode at any time (`⌘⌥W`), and the browser tab stays supported for everything
-the web app does.
+(`mac/`) is a **native macOS shell**: it runs all core study and hub screens—Library, Books,
+Flashcards & keyboard Approval Queue (with native `SwiftMath` LaTeX), the PDFKit / canonical-artifact
+Notebook viewer with viewport windowing, live iPad following, and **native SwiftUI AI Chat &
+AVAudioEngine/AVSpeechSynthesizer Dialogue**, **native Settings (`⌘,`)**, and **native Course
+Sources (direct-from-disk PDFKit/AVKit/RichText preview + Pipeline watcher)**—directly over the
+shared `PadModel` and `PadData` (GRDB [[sqlite]]) packages with zero WebKit boot. A lazy scoped
+`WKWebView` is mounted only for Developer Guide (`/doc`), ` ```interactive ` HTML widgets in chat
+answers, canonical artifact production, or optional Web Mode (`⌘⌥W`). The browser tab stays supported
+for everything the web app does.
 
 ## Why an app at all
 
@@ -64,7 +66,11 @@ The app fixes that, and adds what a tab can't do:
 | `PadSyncMac/Shell/` | `MacAppModel` (hybrid router) and `MacShellView` (`NavigationSplitView`). |
 | `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import). |
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
-| `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (AppKit `NSScrollView` + `CATiledLayer` + CoreGraphics ink) and `MacNotebookView` (with collapsible scoped Chat panel and Quartz vector PDF export). |
+| `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
+| `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (`AVAudioEngine` VAD + `AVSpeechSynthesizer` streaming TTS). |
+| `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`: Account, Appearance, Default AI Model, Sync, Bridge Tokens). |
+| `PadSyncMac/Sources/` | `MacSourcesModel` and `MacSourcesView` (GRDB course sources, direct-from-disk `PDFKit`/`AVKit`/`MacRichText` preview, Pipeline job runner & watcher). |
+| `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView` + `CATiledLayer` + split settled/live CoreGraphics ink) and `MacNotebookView` (with native `MacChatView` split panel and Quartz vector PDF export). |
 | `PadSyncMac/Web/` | `WebController` (lazy scoped web view), `ArtifactMaker` (canonical layouts for iPad), `NativeBridge` (`padsyncMacNative` PDFKit/Quartz offloads) and `QuartzRenderer`. |
 | `PadSyncMac/Window/MainWindowController.swift` | Hybrid Native / Web window controller and parking when WebKit is active. |
 | `PadSyncMac/Bridge/` | Reading the bridge's status and steering it. |

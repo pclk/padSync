@@ -9,6 +9,13 @@ struct MacShellView: View {
     let onSignIn: () -> Void
 
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+    /// Lazily mounted persistent detail screens so switching between Library, Notebook, Sources, and
+    /// Settings never tears down AppKit representables (`NSScrollView`/`CATiledLayer`/`PDFView`) or
+    /// re-initializes SwiftUI hierarchies (<10 ms warm route swaps).
+    @State private var mountedSources = false
+    @State private var mountedSettings = false
+    @State private var mountedCards = false
+    @State private var activeNotebook: (id: String, sectionId: String?)?
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -17,6 +24,18 @@ struct MacShellView: View {
         } detail: {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { trackMounted(app.route) }
+        .onChange(of: app.route) { _, next in trackMounted(next) }
+    }
+
+    private func trackMounted(_ route: MacRoute) {
+        switch route {
+        case .sources: mountedSources = true
+        case .settings: mountedSettings = true
+        case .cards: mountedCards = true
+        case .notebook(let id, let sec): activeNotebook = (id, sec)
+        default: break
         }
     }
 
@@ -59,7 +78,7 @@ struct MacShellView: View {
                             .buttonStyle(.plain)
                             Spacer()
                             Button {
-                                app.openWeb("/sources?course=\(course.id)", title: "\(course.name) · Sources")
+                                app.openSources(courseId: course.id)
                             } label: {
                                 Image(systemName: "sparkles")
                                     .font(.caption)
@@ -73,11 +92,11 @@ struct MacShellView: View {
             }
 
             Section("Mac Hub") {
-                sidebarRow("Courses & Pipeline", icon: "cpu", active: isWebPrefix("/sources")) {
-                    app.openWeb("/sources", title: "Courses & Pipeline")
+                sidebarRow("Courses & Pipeline", icon: "cpu", active: isSources) {
+                    app.openSources()
                 }
-                sidebarRow("Settings", icon: "gearshape", active: isWebPrefix("/settings")) {
-                    app.openWeb("/settings", title: "Settings")
+                sidebarRow("Settings", icon: "gearshape", active: app.route == .settings) {
+                    app.route = .settings
                 }
                 sidebarRow("Developer Guide", icon: "book", active: isWebPrefix("/doc")) {
                     app.openWeb("/doc", title: "Developer Guide")
@@ -131,56 +150,106 @@ struct MacShellView: View {
 
     @ViewBuilder
     private var detailView: some View {
-        switch app.route {
-        case .library:
+        ZStack {
+            // Library / Books / Deleted (always fast, stays mounted)
             MacLibraryView(
                 model: app.library,
-                mode: .library,
+                mode: libraryMode,
                 currentFolderId: $app.currentFolderId,
                 onOpenNotebook: { app.openNotebook($0) },
                 onOpenNotebookWeb: { app.openWeb("/notebook?id=\($0)", title: "Web Editor") },
-                onOpenCourseSources: { app.openWeb("/sources?course=\($0)", title: "Course Sources") },
+                onOpenCourseSources: { app.openSources(courseId: $0) },
                 onExportNotebookPDF: { app.exportNotebookVectorPDF($0) }
             )
-        case .books:
-            MacLibraryView(
-                model: app.library,
-                mode: .books,
-                currentFolderId: $app.currentFolderId,
-                onOpenNotebook: { app.openNotebook($0) },
-                onOpenNotebookWeb: { app.openWeb("/notebook?id=\($0)", title: "Web Editor") },
-                onOpenCourseSources: { app.openWeb("/sources?course=\($0)", title: "Course Sources") },
-                onExportNotebookPDF: { app.exportNotebookVectorPDF($0) }
-            )
-        case .deleted:
-            MacLibraryView(
-                model: app.library,
-                mode: .deleted,
-                currentFolderId: $app.currentFolderId,
-                onOpenNotebook: { app.openNotebook($0) },
-                onOpenNotebookWeb: { app.openWeb("/notebook?id=\($0)", title: "Web Editor") },
-                onOpenCourseSources: { app.openWeb("/sources?course=\($0)", title: "Course Sources") },
-                onExportNotebookPDF: { app.exportNotebookVectorPDF($0) }
-            )
-        case .cards:
-            MacCardsView(
-                model: app.cards,
-                notebooks: app.library.snapshot.notebooks,
-                tab: $app.cardsTab,
-                onOpenWebCards: { app.openWeb(app.route.webPath, title: "Cards Chat") }
-            )
-        case .notebook(let id, let sectionId):
-            MacNotebookView(
-                model: app.notebookModel(for: id),
-                store: app.store,
-                webController: app.webController,
-                initialSectionId: sectionId,
-                onBackToLibrary: { app.route = .library },
-                onOpenWebEditor: { app.openWeb("/notebook?id=\(id)", title: "Web Editor") }
-            )
-        case .web(let path, _):
-            ScopedWebView(controller: app.webController, path: path)
+            .opacity(isLibraryGroup ? 1 : 0)
+            .allowsHitTesting(isLibraryGroup)
+            .zIndex(isLibraryGroup ? 1 : 0)
+
+            // Cards (lazily mounted on first visit, then kept alive)
+            if mountedCards || isCards {
+                MacCardsView(
+                    model: app.cards,
+                    notebooks: app.library.snapshot.notebooks,
+                    tab: $app.cardsTab,
+                    onOpenWebCards: { app.openWeb(app.route.webPath, title: "Cards Chat") }
+                )
+                .opacity(isCards ? 1 : 0)
+                .allowsHitTesting(isCards)
+                .zIndex(isCards ? 1 : 0)
+            }
+
+            // Active Notebook (kept alive across quick switches to Settings/Sources/Library)
+            if let nb = activeNotebook {
+                let showingNb = isNotebook(nb.id)
+                MacNotebookView(
+                    model: app.notebookModel(for: nb.id),
+                    store: app.store,
+                    webController: app.webController,
+                    initialSectionId: nb.sectionId,
+                    onBackToLibrary: { app.route = .library },
+                    onOpenWebEditor: { app.openWeb("/notebook?id=\(nb.id)", title: "Web Editor") }
+                )
+                .id(nb.id)
+                .opacity(showingNb ? 1 : 0)
+                .allowsHitTesting(showingNb)
+                .zIndex(showingNb ? 1 : 0)
+            }
+
+            // Course Sources & Pipeline (lazily mounted on first visit, then kept alive)
+            if mountedSources || isSources {
+                MacSourcesView(
+                    model: app.sources,
+                    onOpenWebSources: { cid in app.openWeb("/sources?course=\(cid)", title: "Course Sources") }
+                )
+                .opacity(isSources ? 1 : 0)
+                .allowsHitTesting(isSources)
+                .zIndex(isSources ? 1 : 0)
+            }
+
+            // Settings (lazily mounted on first visit, then kept alive)
+            if mountedSettings || app.route == .settings {
+                MacSettingsView(
+                    model: app.settings,
+                    store: app.store,
+                    onSignIn: onSignIn,
+                    onOpenWebSettings: { app.openWeb("/settings", title: "Web Settings") }
+                )
+                .opacity(app.route == .settings ? 1 : 0)
+                .allowsHitTesting(app.route == .settings)
+                .zIndex(app.route == .settings ? 1 : 0)
+            }
+
+            // Scoped WebView (only when explicitly on /doc or web fallback route)
+            if case .web(let path, _) = app.route {
+                ScopedWebView(controller: app.webController, path: path)
+                    .zIndex(2)
+            }
         }
+    }
+
+    private var libraryMode: MacLibraryView.Mode {
+        switch app.route {
+        case .books: .books
+        case .deleted: .deleted
+        default: .library
+        }
+    }
+
+    private var isLibraryGroup: Bool {
+        switch app.route {
+        case .library, .books, .deleted: true
+        default: false
+        }
+    }
+
+    private var isCards: Bool {
+        if case .cards = app.route { return true }
+        return false
+    }
+
+    private func isNotebook(_ id: String) -> Bool {
+        if case .notebook(let currentId, _) = app.route { return currentId == id }
+        return false
     }
 
     private func sidebarRow(_ title: String, icon: String, active: Bool, badge: Int = 0, badgeTint: Color = .accentColor, action: @escaping () -> Void) -> some View {
@@ -213,6 +282,10 @@ struct MacShellView: View {
     }
     private var isCardsApprove: Bool {
         if case .cards(.approve) = app.route { return true }
+        return false
+    }
+    private var isSources: Bool {
+        if case .sources = app.route { return true }
         return false
     }
     private func isWebPrefix(_ prefix: String) -> Bool {
