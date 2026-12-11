@@ -320,6 +320,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         dialogueObservation?.cancel()
         layerObservation?.cancel()
         context.sync.socket?.onDialogue = { _ in }
+        context.sync.socket?.onCallout = { _ in }
         views.values.forEach { $0.teardown() }
         staged.values.forEach { $0.teardown() }
         staged = [:]
@@ -2850,6 +2851,7 @@ extension NotebookViewController {
         let socket = context.sync.socket
         subtitles.clock = { socket?.serverNow().map(Double.init) ?? Date.now.timeIntervalSince1970 * 1000 }
         socket?.onDialogue = { [weak self] msg in self?.applyDialogueFrame(msg) }
+        socket?.onCallout = { [weak self] msg in self?.showPageCallout(msg) }
         dialogueObservation = Task { [weak self] in
             let values = ValueObservation.tracking { db in
                 // The Mac's chat focus too: its dialogue runs in that chat.

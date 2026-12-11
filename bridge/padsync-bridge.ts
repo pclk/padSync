@@ -9,7 +9,7 @@
 //   node bridge/padsync-bridge.ts uninstall
 
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,7 +61,7 @@ import { Speech, uvVersion } from "./speech.ts";
 import { nextSentences, speakable } from "./speech-text.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { defaultSourcesRoot, jobCourse, scanCourse, scanUpdate } from "./sources.ts";
-import { cleanText, extractOfficeBatch, extractPages, keyFrame, renderPdfPages, renderFigure, resultSummary, runPipeline, type AgentTask } from "./pipeline.ts";
+import { cleanText, extractOfficeBatch, extractPages, keyFrame, renderPdfPages, renderFigure, resultSummary, runExtract, runPipeline, type AgentTask } from "./pipeline.ts";
 import { signIn, syncCalendar } from "./calendar.ts";
 import { pullCanvas } from "./canvas.ts";
 import { authArgs, explain, pullPanopto, ytdlp } from "./panopto.ts";
@@ -212,7 +212,7 @@ async function status() {
 
 /** Calls `onChange` when padSync queues a job, over the bridge's socket to the sync room (bridge/room.ts). */
 function watchJobs(api: BridgeApi, onChange: () => void, onStatus: (s: LiveStatus) => void, ready: (signal: AbortSignal) => Promise<void>) {
-  return watchRoom({ ticket: async (signal) => (await api.live({ signal })).room ?? null, onChange, onStatus, ready });
+  return watchRoom({ ticket: async (signal) => (await api.live({ signal })).room ?? null, onChange, onStatus, ready, onSender: (send) => (roomSend = send) });
 }
 
 /** Aborted on SIGTERM/SIGINT so the running agent is stopped and its job directory removed. */
@@ -290,6 +290,21 @@ async function renewUsage(cfg: BridgeConfig) {
       await rm(dir, { recursive: true, force: true });
     }
   }
+}
+
+/** Sends an ephemeral frame to the student's devices through the room (a page callout), while connected. */
+let roomSend: ((text: string) => boolean) | null = null;
+
+/** The chat's course (a `course.json` the web adds to the bundle) and its folder on this Mac, if it has one. */
+async function chatCourse(cfg: BridgeConfig, files: JobFile[] | undefined): Promise<{ code: string; dir: string } | undefined> {
+  if (cfg.sources === false) return undefined;
+  const text = files?.find((f) => f.path === "course.json")?.text;
+  if (!text) return undefined;
+  let code: unknown;
+  try { code = (JSON.parse(text) as { code?: unknown }).code; } catch { return undefined; }
+  if (typeof code !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(code)) return undefined;
+  const dir = join(sourcesRoot(cfg), code);
+  return (await stat(dir).then((s) => s.isDirectory(), () => false)) ? { code, dir } : undefined;
 }
 
 /** Tier 1: warm Claude workers for spoken turns (bridge/voice-pool.ts); null when off or no claude. */
@@ -734,11 +749,12 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         : null;
       if (policy?.enabled) {
         const lead = [job.agent, o.model, o.account].filter(Boolean).join(" ");
-        hx = await harness!.open({ jobId: job.id, dir: d.dir, leadAgent: lead, policy, webSearch: !!runOpts.webSearch, signal: abort.signal, noBackground: !!job.options?.followup, deadline: Date.now() + JOB_TIMEOUT_MS });
+        const course = await chatCourse(cfg, job.files);
+        hx = await harness!.open({ jobId: job.id, dir: d.dir, leadAgent: lead, policy, webSearch: !!runOpts.webSearch, signal: abort.signal, noBackground: !!job.options?.followup, deadline: Date.now() + JOB_TIMEOUT_MS, notebookId: job.notebookId, ...(course ? { course } : {}) });
         if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
         if (job.agent === "antigravity") await harnessWorkspace(d.dir, hx);
       }
-      const guide = hx && policy ? `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, voice: !!o.dialogue, runMinutes: JOB_TIMEOUT_MS / 60_000, background: !job.options?.followup })}` : "";
+      const guide = hx && policy ? `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, voice: !!o.dialogue, runMinutes: JOB_TIMEOUT_MS / 60_000, background: !job.options?.followup, visual: !!hx.session.opts.course })}` : "";
       // A spoken turn lasts seconds: its limit would only be noise.
       const limit = o.dialogue ? "" : `\n\n${runLimitNote(JOB_TIMEOUT_MS)}`;
       const promptFor = (question: string) => (bundle ? buildBundlePrompt(question, d, job.agent, runOpts, inlineTexts(job.files)) : buildAgentPrompt(question, d, job.agent)) + guide + limit;
@@ -824,6 +840,8 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         : await run(false, ''));
       mark("agent_exit");
       // Its sub-agents: the ones it didn't wait for stop, background ones run on; their cards are final before the answer is.
+      // Figures its tools made go back with the answer, whatever its edit setting.
+      const made = hx ? hx.session.made.slice() : [];
       if (hx) {
         await harness!.close(hx.session, result.status === "done");
         hx = null;
@@ -839,6 +857,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
         const plan = planKey ? planOutFile(files) : undefined;
         if (planKey && plan?.text) await writeCachedPlan(planKey, plan.text).catch((e: Error) => log(`job ${job.id}: couldn't cache its solution plan: ${e.message}`));
       }
+      if (result.status === "done" && made.length) files = [...files.filter((f) => !made.some((m) => m.path === f.path)), ...made];
       return { result, files };
     });
     clearInterval(ticker);
@@ -986,6 +1005,8 @@ async function run() {
     report: (jobId, subtasks) => api.subtasks(jobId, subtasks),
     followUp: (jobId, results, subtasks) => api.followUp(jobId, results, subtasks).then(() => log(`job ${jobId}: background sub-agents' answers sent back as a new turn`)),
     log,
+    // Figures from the course's documents (bridge/visual-compiler.ts), and callouts over the open page.
+    visual: { run: (args) => runExtract(args, (cfg.speech ? cfg.speech.uvBin : undefined) ?? "uv"), callout: (frame) => roomSend?.(JSON.stringify(frame)) ?? false },
   }, { perAccount: Math.max(1, Math.min(4, cfg.subagents?.perAccount ?? 2)), total: Math.max(1, Math.min(8, cfg.subagents?.total ?? 4)) });
   // Load the speech model now, so the first voice message is as quick as the rest.
   const speechCfg = cfg.speech === false ? null : (cfg.speech ?? {});

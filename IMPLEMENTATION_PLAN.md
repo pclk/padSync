@@ -61,22 +61,22 @@ Verification
 
 ## Phase 4: Non-Destructive Visual Document Annotation
 
-- [ ] 4.1 `bridge/visual-compiler.ts`: manifest-only assets, bounded high-DPI crop, declarative SVG compiler, PNG rasterisation
-- [ ] 4.2 Three MCP tools (`inspect_pdf_page`, `crop_and_annotate_figure`, `emit_page_callout`), sorted
-- [ ] 4.3 Ephemeral `page_callout` relay (Worker), floating web overlay, `padsync-figure` chat card, iOS decode
+- [x] 4.1 `bridge/visual-compiler.ts`: manifest-only assets, bounded high-DPI crop, declarative SVG compiler, PNG rasterisation
+- [x] 4.2 Three MCP tools (`inspect_pdf_page`, `crop_and_annotate_figure`, `emit_page_callout`), sorted
+- [x] 4.3 Ephemeral `page_callout` relay (Worker), floating web overlay, `padsync-figure` chat card, iOS decode
 
 Verification
-- [ ] Security tests: traversal / unlisted asset rejected; malicious label text escaped; crop clamped
-- [ ] Rendering test: crop + arrow + box + callout → SVG → non-empty PNG
-- [ ] DOM test: callout open/dismiss changes `.html-page` height by 0px
-- [ ] Worker `/ws` test: `page_callout` relays without writing SQLite
+- [x] Security tests: traversal / unlisted asset rejected; malicious label text escaped; crop clamped
+- [x] Rendering test: crop + arrow + box + callout → SVG → non-empty PNG
+- [x] DOM test: callout open/dismiss changes `.html-page` height by 0px
+- [x] Worker `/ws` test: `page_callout` relays without writing SQLite
 
 ## Final Completion Gate
 
-- [ ] Zero persisted schema changes
-- [ ] Erasable TypeScript compliance in `bridge/`
-- [ ] Full test & build pass (web, bridge, worker, iOS)
-- [ ] Final report
+- [x] Zero persisted schema changes
+- [x] Erasable TypeScript compliance in `bridge/`
+- [x] Full test & build pass (web, bridge, worker, iOS)
+- [x] Final report
 
 ---
 
@@ -157,3 +157,48 @@ Verification
   ios-unit, build, dev:subagents, dev:study-questions, mac-app ✓. `dev:course-offline` ("the offline
   notebook drew its PDF page") and `native-harness` (ft002 `macStrokeIn` locator timeout) fail
   identically on the untouched base commit c9fa5f65 in a clean worktree: pre-existing, not from this work.
+
+### Phase 4 (done)
+- Dependencies: `bridge/package.json` has none by design and PDF rendering already runs through
+  `bridge/extract.py` + pypdfium2 under `uv`, so crops use a new `extract.py crop` command (vector
+  render, ≤300 dpi, ≤2048 px, pixel budget checked before rendering) instead of `pdfjs-dist` /
+  `@napi-rs/canvas`. Only `@resvg/resvg-js` 2.6.2 was missing: added to the root devDependencies and
+  loaded lazily (`loadResvg`), so a Mac without it still crops (the self-check image is then the crop).
+- `bridge/visual-compiler.ts`: manifest of the course folder's PDFs (`assetIdOf` = sha256(relPath)[:16]),
+  `resolveAsset` (unknown id, `..`, absolute, symlink escape → refused), `clampCropBox`, `planRaster`,
+  `cropPdf` (sha256-named PNGs), `parseAnnotations` (typed primitives only), `compileAnnotationSvg`
+  (allowlisted elements, XML-escaped text), `assertSafeSvg`, `rasterizeSvg`, `buildFigure`
+  (writes `visual-annotation.json`).
+- Tools in `bridge/harness-tools.ts` (listed sorted by `sortedTools`): `inspect_pdf_page` (no assetId
+  lists the PDFs), `crop_and_annotate_figure`, `emit_page_callout`; dispatched in `bridge/harness.ts`
+  (MCP image content for the one-turn self-check, `session.made` files returned with the answer under
+  `visual/`). The course comes from a `course.json` the web adds to chat bundles
+  (`ContextPicker.tsx`); the folder is `<sources root>/<code>`.
+- Relay: the plan names `worker/src/core.ts`; the relay lives in `worker/src/room.ts`. Devices may send
+  `page_callout` like live ink; the bridge socket may send only `page_callout` (≤64 KB); never stored.
+  The bridge gets a sender from `watchRoom({ onSender })`.
+- Web: `src/lib/page-callout.ts` (fixed-position card on `<body>`, text only, follows its
+  `[data-concept]` anchor), listener in `NotebookEditor.tsx`; `src/lib/figures.ts` + `chat/FigureCard.tsx`
+  for ```padsync-figure blocks (image loaded from the job's PNG result file). iOS: PadModel
+  `PageCallout.parse`, PadData `SyncSocket.onCallout`, `PageCalloutCard.swift` (iPad only, floating in
+  the view controller's view).
+- Tests: `tests/visual-compiler.test.ts` (traversal/symlink/unlisted, hostile labels, crop clamps,
+  resvg PNG, real `extract.py` crop when uv exists), `tests/harness-visual.test.ts`,
+  `tests/page-callout.test.ts` (jsdom + real Chromium: 0 px change to `.html-page`, document height and a
+  paragraph's position), `tests/worker-room-routing.test.ts` (relay, cursor/rows unchanged),
+  `PageCalloutTests.swift`.
+- Phase 4 verify (`--base HEAD`): typecheck, lint, pencil, ported, golden, unit (213 files / 1855),
+  swift-packages, ios-unit, upgrade, build, dev:check, dev:live, dev:ink, dev:subagents, native-web ✓;
+  dev:resume ✓ on rerun (failed once under load). native-recovery (ft037 layers) and native-harness
+  (ft002) fail identically on the untouched base commit c9fa5f65: pre-existing.
+
+### Final Completion Gate (verified)
+- Zero persisted schema changes: `git diff c9fa5f65` adds no table, Dexie version, Worker SQL or GRDB
+  migration; the only persisted-type change is `StudyPhase` gaining `"problem"` (a value inside the
+  existing `study` entity's JSON).
+- Erasable TypeScript: every `bridge/*.ts` imports under plain Node v26.6.0 (native type stripping, no
+  `--experimental-transform-types`); no `enum`, `namespace` or parameter properties in `bridge/`.
+- Builds: `npm run build` ✓; iOS app (`xcodebuild … generic/platform=iOS Simulator ARCHS=arm64
+  CODE_SIGNING_ALLOWED=NO build`) ✓; Mac app (`xcodebuild -project mac/PadSyncMac.xcodeproj -scheme
+  PadSyncMac -destination platform=macOS CODE_SIGNING_ALLOWED=NO build`) ✓; `swift test` PadModel 21 ✓;
+  `python3 -m py_compile bridge/transcribe.py bridge/extract.py` ✓.

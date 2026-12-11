@@ -5,6 +5,7 @@
   … python extract.py figure <file.pdf> <page> <out.jpg>
   … python extract.py pages <file.pdf> <out dir> <longest side px> <page>…
   … python extract.py batch-office <file.pptx|.docx>…
+  … python extract.py crop <file.pdf> <page> <x> <y> <w> <h> <dpi> <longest side px> <out.png>
 
 Text: prints {"pages": ["…", …], "figures": [n, …], "ocr": [page, …]}: one string per PDF page or
 PPTX slide (one for a DOCX); for a PDF, how many pictures and drawings each page has, and which
@@ -17,6 +18,11 @@ time for a deck): a JSON array of {"path", "ok": true, "pages", "figures"} or {"
 Slides are in the order the deck shows them (ppt/presentation.xml), not the order their files were
 made in, and slides the deck no longer shows are left out; text, figure counts and `figure`'s slide
 numbers all use that order.
+
+Crop: renders the part of a PDF page in a box given as fractions of the page (0..1, from the top
+left) straight from its vectors as a PNG, at up to 300 dpi and at most 2048 px on the longer side
+(bridge/visual-compiler.ts). The pixel count is checked before anything is rendered. Prints
+{"width", "height", "pageWidth", "pageHeight"} (pixels, then points).
 
 Figure: renders the drawings and pictures on one PDF page (their bounding box, or the whole page
 when it is a slide or has none), or a PPTX slide's largest picture, as a JPEG at most 900 px wide.
@@ -217,6 +223,46 @@ def figure(path, n, out):
     json.dump({"width": img.width, "height": img.height, "whole": crop == (0, 0, 0, 0)}, sys.stdout)
 
 
+MAX_CROP_DPI = 300
+MAX_CROP_SIDE = 2048
+MAX_CROP_PIXELS = MAX_CROP_SIDE * MAX_CROP_SIDE
+
+
+def crop(path, number, x, y, w, h, dpi, side, out):
+    import math
+    import pypdfium2
+    for v in (x, y, w, h, dpi):
+        if not math.isfinite(v):
+            raise SystemExit("crop box must be finite numbers")
+    x, y = min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0)
+    w, h = min(max(w, 0.0), 1.0 - x), min(max(h, 0.0), 1.0 - y)
+    if w < 0.005 or h < 0.005:
+        raise SystemExit("crop box is empty")
+    dpi = min(max(dpi, 36.0), MAX_CROP_DPI)
+    side = min(max(side, 64), MAX_CROP_SIDE)
+    doc = pypdfium2.PdfDocument(path)
+    try:
+        if number < 1 or number > len(doc):
+            raise SystemExit(f"no page {number} (the file has {len(doc)})")
+        page = doc[number - 1]
+        width, height = page.get_size()
+        cw, ch = w * width, h * height
+        scale = dpi / 72
+        if max(cw, ch) * scale > side:
+            scale = side / max(cw, ch)
+        # Checked before rendering: the bitmap is never allocated beyond the budget.
+        if math.ceil(cw * scale) * math.ceil(ch * scale) > MAX_CROP_PIXELS:
+            raise SystemExit("crop would be too many pixels")
+        # pypdfium2 crops by how much to cut from each side (left, bottom, right, top), in points.
+        cut = (x * width, height - (y + h) * height, width - (x + w) * width, y * height)
+        img = page.render(scale=scale, crop=cut).to_pil()
+        img.save(out, "PNG", optimize=True)
+        json.dump({"width": img.width, "height": img.height, "pageWidth": width, "pageHeight": height}, sys.stdout)
+        page.close()
+    finally:
+        doc.close()
+
+
 def main(argv):
     if argv[1] == "pages":
         # pages <file.pdf> <out dir> <longest side px> <page>…: whole pages, for a model to read (or show).
@@ -234,6 +280,8 @@ def main(argv):
         return
     if argv[1] == "figure":
         return figure(argv[2], int(argv[3]), argv[4])
+    if argv[1] == "crop":
+        return crop(argv[2], int(argv[3]), *map(float, argv[4:8]), float(argv[8]), int(argv[9]), argv[10])
     if argv[1] == "batch-office":
         results = []
         for path in argv[2:]:

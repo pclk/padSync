@@ -589,7 +589,7 @@ export interface Extracted {
 }
 
 /** Runs bridge/extract.py with its pinned packages (pypdf for text, pdfium for figures, ocrmac for scans). */
-function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promise<string> {
+export function runExtract(args: string[], uvBin: string, signal?: AbortSignal): Promise<string> {
   const withs = PY_PACKAGES.flatMap((p) => ["--with", p]);
   return runGroup(uvBin, ["run", "--no-project", "--quiet", "--python", "3.12", ...withs, "python", EXTRACT, ...args], { signal })
     .catch((e: Error) => {

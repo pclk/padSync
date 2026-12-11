@@ -16,7 +16,7 @@ const send = (m: unknown) => process.stdout.write(`${JSON.stringify(m)}\n`);
 const reply = (id: Msg["id"], result: unknown) => send({ jsonrpc: "2.0", id, result });
 const fail = (id: Msg["id"], code: number, message: string) => send({ jsonrpc: "2.0", id, error: { code, message } });
 
-async function call(name: string, args: unknown): Promise<{ text: string; isError?: boolean }> {
+async function call(name: string, args: unknown): Promise<{ text: string; isError?: boolean; images?: { mime: string; base64: string }[] }> {
   if (!url || !token) return { text: "padSync's harness isn't reachable from here.", isError: true };
   try {
     const res = await fetch(url, {
@@ -25,9 +25,10 @@ async function call(name: string, args: unknown): Promise<{ text: string; isErro
       body: JSON.stringify({ tool: name, args: args ?? {} }),
       signal: AbortSignal.timeout((MAX_WAIT_SEC + 40) * 1000),
     });
-    const data = (await res.json().catch(() => ({}))) as { text?: string; isError?: boolean; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { text?: string; isError?: boolean; error?: string; images?: { mime: string; base64: string }[] };
     if (!res.ok) return { text: data.error ?? `padSync refused the call (HTTP ${res.status})`, isError: true };
-    return { text: data.text ?? "", ...(data.isError ? { isError: true } : {}) };
+    const images = (data.images ?? []).filter((i) => i && i.mime === "image/png" && typeof i.base64 === "string").slice(0, 2);
+    return { text: data.text ?? "", ...(data.isError ? { isError: true } : {}), ...(images.length ? { images } : {}) };
   } catch (e) {
     return { text: `padSync's harness didn't answer: ${(e as Error).message}`, isError: true };
   }
@@ -50,7 +51,8 @@ async function handle(m: Msg) {
       const name = String(m.params?.name ?? "");
       if (!HARNESS_TOOLS.some((t) => t.name === name)) return fail(m.id, -32602, `no tool ${name}`);
       const r = await call(name, m.params?.arguments);
-      return reply(m.id, { content: [{ type: "text", text: r.text }], ...(r.isError ? { isError: true } : {}) });
+      // Pictures (a page, a finished figure) go as MCP image content, for the model to look at.
+      return reply(m.id, { content: [{ type: "text", text: r.text }, ...(r.images ?? []).map((i) => ({ type: "image", data: i.base64, mimeType: i.mime }))], ...(r.isError ? { isError: true } : {}) });
     }
     default:
       // Notifications (initialized, cancelled) need no answer.

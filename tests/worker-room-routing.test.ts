@@ -75,6 +75,31 @@ it("answers the pusher first, broadcasts to the others, relays live frames and i
   expect(a.frames.at(-1)).toMatchObject({ t: "sync", id: 2, status: 400 });
 });
 
+it("relays a page callout from the Mac's bridge to every device, never storing it", async () => {
+  const t = testRoom();
+  const [a, b, bridge] = [t.connect(), t.connect(), t.connect("bridge")];
+  t.message(a, JSON.stringify({ t: "sync", id: 1, body: { since: 0, changes: [notebook("nb1", 0, "1")], events: [] } }));
+  const before = await (await t.fetch("/api/sync", { method: "POST", as: "session", body: JSON.stringify({ since: 0, changes: [], events: [] }) })).json<{ changes: unknown[]; cursor: number }>();
+  const [na, nb] = [a.frames.length, b.frames.length];
+  const callout = { t: "page_callout", id: "c1", sectionId: "s1", conceptId: "C5.1", anchor: "C5.1", badgeText: "This step", at: 1 };
+  t.message(bridge, JSON.stringify(callout));
+  expect(a.frames.slice(na)).toEqual([callout]);
+  expect(b.frames.slice(nb)).toEqual([callout]);
+  expect(bridge.frames).toEqual([]);
+  // A device's callout goes to the others like live ink.
+  t.message(a, JSON.stringify({ ...callout, id: "c2" }));
+  expect((b.frames.at(-1) as { id: string }).id).toBe("c2");
+  // From the bridge: only callouts, only small ones.
+  t.message(bridge, JSON.stringify({ t: "ink", n: 1 }));
+  t.message(bridge, JSON.stringify({ ...callout, pad: "x".repeat(MAX_INK_FRAME) }));
+  t.message(bridge, "not json");
+  expect((b.frames.at(-1) as { id: string }).id).toBe("c2");
+  // Nothing was stored: the room's rows and cursor are as they were.
+  const after = await (await t.fetch("/api/sync", { method: "POST", as: "session", body: JSON.stringify({ since: 0, changes: [], events: [] }) })).json<{ changes: unknown[]; cursor: number }>();
+  expect(after.cursor).toBe(before.cursor);
+  expect(after.changes).toEqual(before.changes);
+});
+
 it("routes the Worker's own paths: health, old links, origins and socket tickets", async () => {
   const t = testRoom();
   expect(await (await t.worker("/health")).json()).toEqual({ ok: true });

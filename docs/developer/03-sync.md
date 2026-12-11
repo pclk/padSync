@@ -79,7 +79,8 @@ The messages, as documented at the top of `worker/src/index.ts`:
 | room → device | `{t: "sync", id, ...result}` | Its reply, matched by `id` (or `{error, status}`). |
 | room → device | `{t: "rows", from, to, changes}` | Every row with `seq` in `(from, to]`, sent after another device's changes. |
 | room → bridge | `{t: "jobs"}` | A job was queued. The Mac bridge has its own socket (`/bridge`) that only ever hears this. |
-| device ↔ room | `{t: "ink"}`, `{t: "view"}`, `{t: "dialogue"}`, `{t: "cards"}` | Live [[frame]]s: passed on to the other sockets and never stored. |
+| device ↔ room | `{t: "ink"}`, `{t: "view"}`, `{t: "dialogue"}`, `{t: "cards"}`, `{t: "page_callout"}` | Live [[frame]]s: passed on to the other sockets and never stored. |
+| bridge → room | `{t: "page_callout"}` | A card the AI puts over the open page: the only frame the bridge's socket may send; passed to the devices, never stored. |
 | device → room | `"ping"` | Answered `"pong"` by Cloudflare itself, without waking the room. |
 
 A `rows` message says which range of `seq` it covers. `applyRows` (`src/lib/sync.ts`) checks that

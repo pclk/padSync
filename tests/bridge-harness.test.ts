@@ -55,7 +55,7 @@ describe("sub-agent setting", () => {
 
 describe("the lead's tools", () => {
   it("are listed with schemas, and the prompt guide names the allowed agents and the cap", () => {
-    expect(HARNESS_TOOLS.map((t) => t.name)).toEqual(["list_agents", "usage_limits", "spawn_agent", "wait", "check_task", "cancel_task", "verify_quotes"]);
+    expect(HARNESS_TOOLS.map((t) => t.name)).toEqual(["list_agents", "usage_limits", "spawn_agent", "wait", "check_task", "cancel_task", "verify_quotes", "inspect_pdf_page", "crop_and_annotate_figure", "emit_page_callout"]);
     const g = harnessGuide({ toolPrefix: "mcp__padsync__", agents: [{ ref: "codex_personal/gpt", efforts: [] }], maxPerTurn: 4 });
     expect(g).toContain("mcp__padsync__spawn_agent");
     expect(g).toContain("codex_personal/gpt");

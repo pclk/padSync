@@ -17,6 +17,16 @@ export const SESSION_HEADER = "x-padsync-session";
 export const DEVICE = "device", BRIDGE = "bridge";
 /** A live ink frame carries a few dozen points; anything bigger is not one. */
 export const MAX_INK_FRAME = 64 * 1024;
+
+/** A page callout frame: {t: "page_callout", …} as JSON (src/lib/page-taps.ts shows it). */
+function isPageCallout(message: string) {
+  try {
+    const m = JSON.parse(message) as { t?: unknown };
+    return !!m && typeof m === "object" && m.t === "page_callout";
+  } catch {
+    return false;
+  }
+}
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 /** A socket as the room sees it: it can be sent text. */
@@ -105,10 +115,16 @@ export class RoomCore<S extends RoomSocket = RoomSocket> {
   }
 
   webSocketMessage(ws: S, message: string | ArrayBuffer) {
-    if (typeof message !== "string" || this.deps.tags(ws).includes(BRIDGE)) return;
+    if (typeof message !== "string") return;
+    if (this.deps.tags(ws).includes(BRIDGE)) {
+      // The Mac can't sync, but its AI may point at the student's open page: a page callout
+      // (bridge/harness.ts), passed to the devices as it came and never stored. Nothing else.
+      if (message.length <= MAX_INK_FRAME && isPageCallout(message)) this.deps.send(DEVICE, message);
+      return;
+    }
     let msg: { t?: unknown; id?: unknown; body?: unknown };
     try { msg = JSON.parse(message); } catch { return ws.send(JSON.stringify({ t: "error", error: "bad json" })); }
-    if (msg.t === "ink" || msg.t === "view" || msg.t === "dialogue" || msg.t === "cards") {
+    if (msg.t === "ink" || msg.t === "view" || msg.t === "dialogue" || msg.t === "cards" || msg.t === "page_callout") {
       // A frame for every other device, as it came: live ink is only drawn, never stored.
       if (message.length <= MAX_INK_FRAME) this.deps.send(DEVICE, message, ws);
       return;

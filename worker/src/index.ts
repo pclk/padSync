@@ -15,6 +15,7 @@ import { BRIDGE, DEVICE, handleWorkerRequest, RoomCore, SESSION_HEADER, sessionT
 //   client → room  {t: "ink", ...}              a stroke still being drawn; passed to the other devices
 //   client → room  {t: "view", ...}             where the iPad is scrolled to, while it scrolls; passed on too
 //   client → room  {t: "dialogue", ...}         dialogue mode's status and subtitle (src/lib/dialogue.ts); passed on too
+//   bridge → room  {t: "page_callout", ...}     a card over the student's open page (bridge/harness.ts); passed on too
 //                                               as is and never stored (src/lib/live-ink.ts)
 // "ping" is answered "pong" by the runtime without waking the room. Device sockets (/ws) and the Mac
 // bridge's (/bridge) are told apart by their hibernation tags; a bridge socket can't sync.

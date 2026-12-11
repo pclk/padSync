@@ -17,6 +17,8 @@ import { EvidenceCheckCard, SourceComparisonCard } from "./EvidenceCards";
 import { HintCard } from "./HintCard";
 import { HINTS_FENCE, splitHintLadder } from "@/lib/hints";
 import { planById, splitMoves } from "@/lib/solution-plan";
+import { splitFigures } from "@/lib/figures";
+import { FigureCard } from "./FigureCard";
 import { Icon, type IconName } from "../Icons";
 
 function Action({ icon, label, onClick, done }: { icon: IconName; label: string; onClick(): void; done?: boolean }) {
@@ -174,7 +176,9 @@ function MessageView({
   // A check against course evidence (FT-028) and a comparison of disagreeing sources (FT-029) too.
   const { text: checkedText, findings } = useMemo(() => splitEvidenceCheck(cited), [cited]);
   const { text: compared, comparison } = useMemo(() => splitSourceComparison(checkedText), [checkedText]);
-  const { text: differedFull, points } = useMemo(() => splitDifferences(compared), [compared]);
+  // Figures from the course's documents (lib/figures.ts): cards under the reply, not text in it.
+  const { text: figured, figures } = useMemo(() => splitFigures(compared), [compared]);
+  const { text: differedFull, points } = useMemo(() => splitDifferences(figured), [figured]);
   // The tutor's unspoken note of the key moves made (solution-plan.ts): shown as the card's pills, not as text.
   const { text: differed, done: movesDone } = useMemo(() => splitMoves(differedFull), [differedFull]);
   // A hint (FT-031): its ladder is shown a rung at a time; the rest of the reply as usual.
@@ -448,6 +452,7 @@ function MessageView({
           )}
           {t.status === "running" && t.output && <span className="chat-caret" aria-hidden="true" />}
           {(ladder || plan) && !running && <HintCard key={t.jobId} ladder={ladder} plan={plan} done={movesDone} />}
+          {figures.length > 0 && !running && figures.map((f) => <FigureCard key={f.image} jobId={t.jobId} figure={f} citeLabel={f.cite ? anchors.get(f.cite)?.label : undefined} />)}
           {findings.length > 0 && t.status !== "running" && <EvidenceCheckCard findings={findings} notebookId={notebookId} />}
           {comparison && t.status !== "running" && <SourceComparisonCard comparison={comparison} />}
           {points.length > 0 && t.status !== "running" && (
@@ -460,7 +465,7 @@ function MessageView({
               <span className="min-w-0 flex-1 break-words">{t.error}</span>
             </div>
           )}
-          {t.resultFiles.length > 0 && (
+          {t.resultFiles.some((f) => !f.path.startsWith("visual/")) && (
             <ReturnedFiles
               jobId={t.jobId}
               notebookId={notebookId}

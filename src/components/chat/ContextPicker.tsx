@@ -39,7 +39,7 @@ import {
   type ScreenView,
   type SectionSpan,
 } from "@/lib/section-span";
-import { studyContext } from "@/lib/study";
+import { courseOf, studyContext } from "@/lib/study";
 import { conceptOf } from "@/lib/study-file";
 import { isGuest } from "@/lib/guest";
 import { cachedPlan, collectPlans, ensureSolutionPlan, planFile, planPending, wantsPlan } from "@/lib/solution-plan";
@@ -355,8 +355,11 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
         // A problem's hidden solution plan, when worked already: the tutor's reference for checking steps.
         const one = b.sectionIds.length === 1 ? p.sections.find((x) => x.id === b.sectionIds[0]) : undefined;
         const plan = one && (scope === "section" || scope === "selection") ? cachedPlan(one) : null;
+        // The course, so the Mac's figure tools can reach its documents (bridge/visual-compiler.ts).
+        const course = scope === "none" ? null : await courseOf(p.notebookId).catch(() => null);
+        const code = course?.data.course?.code;
         return {
-          files: [...b.files, ...(study ? [study] : []), ...(plan ? [planFile(plan)] : [])],
+          files: [...b.files, ...(study ? [study] : []), ...(plan ? [planFile(plan)] : []), ...(code ? [{ path: "course.json", mime: "application/json" as const, text: JSON.stringify({ code }) }] : [])],
           context: {
             scope,
             sectionIds: b.sectionIds,

@@ -169,6 +169,27 @@ option, gets a configuration file written into the lead's own job folder plus a 
   background one) is stopped a minute before the lead's own run ends, so it can't outlive the reply
   that needs its answer.
 
+### Figures and callouts
+
+A lead whose chat is about a course (the web adds `course.json` with its code to the bundle) also has
+three figure tools, listed with the others in alphabetical order (`bridge/visual-compiler.ts`,
+`bridge/harness.ts`):
+
+- `inspect_pdf_page` looks at a page of one of the course's PDFs; called with no asset it lists them.
+  Assets are only the PDFs in the course's folder on this Mac, by id: a path out of the folder (`..`,
+  an absolute path, a symlink pointing out) is refused.
+- `crop_and_annotate_figure` crops a box of a page straight from the PDF's vectors (through
+  `bridge/extract.py` and pypdfium2, at up to 300 dpi and 2048 px, the pixel count checked before
+  rendering) and draws arrows, boxes, highlights and callouts given as typed JSON, never as SVG. They're
+  compiled to a static SVG of allowlisted elements with every label XML-escaped, rasterised with
+  `@resvg/resvg-js`, and the picture goes back to the model once so it can check its arrows landed. The
+  files (stored under their SHA-256) go back with the answer as `visual/…`, and the reply carries a
+  `padsync-figure` block the chat shows as a figure card.
+- `emit_page_callout` sends an ephemeral `page_callout` frame through the room: a dismissible card
+  beside the page's `[data-concept]` element (`src/lib/page-callout.ts`; on the iPad a floating card,
+  `PageCalloutCard.swift`). It floats outside the page, so the page and its ink don't move, and it is
+  never stored: the Worker passes it from the bridge's socket to the devices like live ink.
+
 ### Cards, stops and background answers
 
 Each sub-agent appears in the chat as a **card** (`Subtask`): model, effort, status, the last lines

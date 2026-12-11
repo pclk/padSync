@@ -18,6 +18,7 @@ import { MAX_WAIT_SEC } from "./harness-tools.ts";
 import { clampEffort, findAgent, type AllowedAgent, type SubagentPolicy } from "./subagent-policy.ts";
 import type { AccountUsage } from "./usage.ts";
 import { atLimit, blockedUntil, effectiveWindows, leftNow } from "./usage-windows.ts";
+import { buildAssetManifest, buildFigure, cropPdf, resolveAsset, type AssetManifest, type ExtractRun } from "./visual-compiler.ts";
 
 export type SubtaskStatus = "queued" | "running" | "done" | "error" | "cancelled";
 
@@ -63,7 +64,30 @@ export interface HarnessDeps {
   /** Hands background sub-agents' answers back to the lead as a new turn of its chat. */
   followUp: (jobId: string, results: string, subtasks: Subtask[]) => Promise<void>;
   log: (s: string) => void;
+  /** The figure tools (bridge/visual-compiler.ts): extract.py's runner, and the room to send a page callout through. */
+  visual?: { run: ExtractRun; callout: (frame: PageCalloutFrame) => boolean };
 }
+
+/** An ephemeral card over the student's open page (src/lib/page-taps.ts); the room passes it on, never stores it. */
+export interface PageCalloutFrame {
+  t: "page_callout";
+  id: string;
+  notebookId?: string;
+  sectionId: string;
+  conceptId: string;
+  anchor: string;
+  badgeText: string;
+  figure?: { jobId: string; path: string };
+  at: number;
+}
+
+/** A file a tool made for the student, returned with the lead's answer whatever its edit setting. */
+export interface MadeFile { path: string; mime: string; text?: string; base64?: string }
+
+/** A tool's answer: text, and pictures for the lead to look at. */
+export interface ToolResult { text: string; isError?: boolean; images?: { mime: string; base64: string }[] }
+
+const ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
 
 export interface PoolLimits {
   /** Sub-agents running at once on one login. */
@@ -114,6 +138,10 @@ export interface SessionOpts {
    * steps (a3t1, a9t1) don't share ids within the one job.
    */
   idPrefix?: string;
+  /** The chat's notebook, for a page callout. */
+  notebookId?: string;
+  /** The active course's folder on this Mac: the figure tools' only source of documents. */
+  course?: { code: string; dir: string };
 }
 
 export class HarnessSession {
@@ -123,6 +151,9 @@ export class HarnessSession {
   /** The lead's turn ended; only background sub-agents may still be running. */
   detached = false;
   readonly abort = new AbortController();
+  /** Figures the tools made, returned with the lead's answer. */
+  readonly made: MadeFile[] = [];
+  manifest: Promise<AssetManifest> | null = null;
   private dirty = new Set<string>();
   private reportTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -307,8 +338,14 @@ export class HarnessHub {
   }
 
   /** Runs one tool for a lead. Errors come back as text the lead can act on. */
-  async call(session: HarnessSession, tool: string, args: Record<string, unknown>): Promise<{ text: string; isError?: boolean }> {
+  async call(session: HarnessSession, tool: string, args: Record<string, unknown>): Promise<ToolResult> {
     switch (tool) {
+      case "inspect_pdf_page":
+        return this.inspectPage(session, args);
+      case "crop_and_annotate_figure":
+        return this.figure(session, args);
+      case "emit_page_callout":
+        return this.callout(session, args);
       case "list_agents":
         return { text: JSON.stringify(this.listAgents(session), null, 1) };
       case "usage_limits":
@@ -329,6 +366,69 @@ export class HarnessHub {
       default:
         return { text: `No tool ${tool}.`, isError: true };
     }
+  }
+
+  private courseManifest(session: HarnessSession): Promise<AssetManifest> | null {
+    const c = session.opts.course;
+    if (!c || !this.deps.visual) return null;
+    session.manifest ??= buildAssetManifest(c.dir);
+    return session.manifest;
+  }
+
+  /** A whole page as a picture, or the course's PDFs with their ids when no assetId is given. */
+  private async inspectPage(session: HarnessSession, args: Record<string, unknown>): Promise<ToolResult> {
+    const m = await this.courseManifest(session);
+    if (!m) return { text: "No course documents are reachable from this chat (open a notebook in a course whose folder is on this Mac).", isError: true };
+    if (args.assetId === undefined || args.assetId === "") {
+      const list = Object.entries(m.assets).slice(0, 300).map(([id, path]) => ({ assetId: id, path }));
+      return { text: JSON.stringify({ course: session.opts.course!.code, pdfs: list, more: Math.max(0, Object.keys(m.assets).length - list.length) }, null, 1) };
+    }
+    const file = await resolveAsset(m, args.assetId);
+    const page = Number(args.page ?? 1);
+    const side = Math.min(2048, Math.max(256, Number(args.maxLongSidePx ?? 1400) || 1400));
+    const dir = await mkdtemp(join(tmpdir(), "padsync-inspect-"));
+    try {
+      const r = await cropPdf(file, page, { x: 0, y: 0, w: 1, h: 1 }, { outDir: dir, run: this.deps.visual!.run, dpi: 150, maxLongSidePx: side });
+      const png = await readFile(r.path);
+      return { text: `Page ${page} (${r.width}×${r.height} px; the page is ${Math.round(r.pageWidth)}×${Math.round(r.pageHeight)} pt). Coordinates for crop_and_annotate_figure are fractions of this page from the top left.`, images: [{ mime: "image/png", base64: png.toString("base64") }] };
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** Crop, annotate, rasterise; the picture comes back for one look, the files go with the answer. */
+  private async figure(session: HarnessSession, args: Record<string, unknown>): Promise<ToolResult> {
+    const m = await this.courseManifest(session);
+    if (!m) return { text: "No course documents are reachable from this chat.", isError: true };
+    if (args.sourceKind !== "pdf" && args.sourceKind !== "slides") return { text: 'sourceKind must be "pdf" or "slides".', isError: true };
+    const outDir = join(session.opts.dir, "visual");
+    const f = await buildFigure({ manifest: m, assetId: args.assetId, page: args.page, cropBox: args.cropBox, title: args.title, annotations: args.annotations, anchorCite: args.anchorCite, outDir, run: this.deps.visual!.run });
+    const png = await readFile(f.pngPath);
+    const keep = (file: MadeFile) => {
+      const i = session.made.findIndex((x) => x.path === file.path);
+      if (i >= 0) session.made.splice(i, 1);
+      session.made.push(file);
+    };
+    keep({ path: f.payload.image, mime: "image/png", base64: png.toString("base64") });
+    keep({ path: f.payload.svg, mime: "text/plain", text: await readFile(f.svgPath, "utf8") });
+    keep({ path: "visual/visual-annotation.json", mime: "application/json", text: await readFile(join(outDir, "visual-annotation.json"), "utf8") });
+    const block = "```padsync-figure\n" + JSON.stringify({ title: f.payload.title, image: f.payload.image, width: f.payload.width, height: f.payload.height, ...(f.payload.cite ? { cite: f.payload.cite } : {}) }) + "\n```";
+    return {
+      text: `Figure ready (sha256 ${f.pngSha256}). Look at it: if an arrow or label is off, call again with corrected coordinates. Then put this block in your reply where the figure belongs:\n${block}`,
+      images: [{ mime: "image/png", base64: png.toString("base64") }],
+    };
+  }
+
+  /** An ephemeral card over the student's open page, through the room (never stored). */
+  private callout(session: HarnessSession, args: Record<string, unknown>): ToolResult {
+    if (!this.deps.visual) return { text: "Page callouts aren't available here.", isError: true };
+    const str = (k: string, max: number) => (typeof args[k] === "string" ? (args[k] as string).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "");
+    const sectionId = str("sectionId", 100), conceptId = str("conceptId", 40), anchor = str("anchorDataAttr", 60), badgeText = str("badgeText", 140);
+    if (![sectionId, conceptId, anchor].every((x) => ID_RE.test(x)) || !badgeText) return { text: "sectionId, conceptId and anchorDataAttr must be ids, and badgeText some words.", isError: true };
+    const hash = str("figureAssetHash", 64);
+    const figure = hash && /^[0-9a-f]{64}$/.test(hash) && session.made.some((f) => f.path === `visual/${hash}.png`) ? { jobId: session.opts.jobId, path: `visual/${hash}.png` } : undefined;
+    const frame: PageCalloutFrame = { t: "page_callout", id: randomBytes(8).toString("hex"), ...(session.opts.notebookId ? { notebookId: session.opts.notebookId } : {}), sectionId, conceptId, anchor, badgeText, ...(figure ? { figure } : {}), at: Date.now() };
+    return this.deps.visual.callout(frame) ? { text: "Shown on the student's page." + (hash && !figure ? " (That figure isn't one made in this turn, so it was left out.)" : "") } : { text: "The student's devices aren't connected right now; nothing was shown.", isError: true };
   }
 
   private listAgents(session: HarnessSession) {

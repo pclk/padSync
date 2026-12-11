@@ -90,6 +90,65 @@ export const HARNESS_TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
   },
+  // Figures from the course's own documents (bridge/visual-compiler.ts): read-only on the sources;
+  // what they make goes to the job's visual/ folder and the chat.
+  {
+    name: "inspect_pdf_page",
+    description:
+      "Looks at a page of one of this course's PDFs (lecture notes, slides, papers) as an image, to find a figure or the exact place to point at. Call it with no assetId to list the course's PDFs and their asset ids.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        assetId: { type: "string", description: "An asset id from the list (16 hex digits)." },
+        page: { type: "integer", minimum: 1, description: "Page number, from 1." },
+        maxLongSidePx: { type: "integer", minimum: 256, maximum: 2048, description: "Longest side of the image (default 1400)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "crop_and_annotate_figure",
+    description:
+      "Crops a box of a course PDF page at high resolution and draws arrows, boxes, highlights and callouts on it, for the student's chat. Coordinates are fractions (0 to 1) from the top left: cropBox of the page, annotations of the crop. Returns the finished figure as an image for you to check once (are the arrows and labels where you meant?) and a ```padsync-figure block to put in your reply. Never write SVG yourself.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sourceKind: { type: "string", enum: ["pdf", "slides"] },
+        assetId: { type: "string" },
+        page: { type: "integer", minimum: 1 },
+        cropBox: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, w: { type: "number" }, h: { type: "number" } }, required: ["x", "y", "w", "h"], additionalProperties: false },
+        title: { type: "string", description: "What the figure shows, in a few words." },
+        annotations: {
+          type: "array",
+          maxItems: 24,
+          items: {
+            type: "object",
+            description: 'One of: {"kind":"arrow","from":[x,y],"to":[x,y],"color":"accent|red|blue|green","label"?}, {"kind":"box","rect":[x,y,w,h],"color":"accent|red|blue|green","label"?}, {"kind":"highlight","rect":[x,y,w,h],"color":"yellow|blue|green"}, {"kind":"callout","point":[x,y],"text":"…","color":"accent|red|blue"}.',
+          },
+        },
+        anchorCite: { type: "string", description: "The citation id ([cite:c1] → \"c1\") the figure illustrates, if any." },
+      },
+      required: ["sourceKind", "assetId", "page", "cropBox", "title", "annotations"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "emit_page_callout",
+    description:
+      "Shows a small dismissible card over the student's open page, next to a concept's part of it (data-concept), with a short note and optionally a figure you made. It floats over the page and moves nothing; it isn't saved. Use it sparingly, to point at the exact place you're talking about.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sectionId: { type: "string" },
+        conceptId: { type: "string" },
+        anchorDataAttr: { type: "string", description: "The data-concept value to sit beside (usually the concept id)." },
+        badgeText: { type: "string", maxLength: 140 },
+        figureAssetHash: { type: "string", description: "The sha256 of a figure from crop_and_annotate_figure, to show in the card." },
+      },
+      required: ["sectionId", "conceptId", "anchorDataAttr", "badgeText"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 /**
@@ -102,7 +161,7 @@ export function sortedTools(tools: ToolDef[] = HARNESS_TOOLS): ToolDef[] {
 }
 
 /** What the lead is told about the tools, added to its prompt. */
-export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; efforts: string[] }[]; maxPerTurn: number; voice?: boolean; runMinutes?: number; background?: boolean }): string {
+export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; efforts: string[] }[]; maxPerTurn: number; voice?: boolean; runMinutes?: number; background?: boolean; visual?: boolean }): string {
   const t = (name: string) => `${o.toolPrefix}${name}`;
   return [
     "## Sub-agents",
@@ -121,6 +180,10 @@ export function harnessGuide(o: { toolPrefix: string; agents: { ref: string; eff
     ...(o.background === false ? [] : ["- A long check the student needn't wait for can run with background: true; you'll get its answer in a new turn."]),
     "## Citations",
     '- When you rely on the student\'s course material (a PDF page, a slide, a moment of a lecture recording, a notebook page), cite it in the sentence as `[cite:c1]`, `[cite:c2]`… and end your reply with ```padsync-citations, then a JSON object mapping each id to where it points, then ``` to close. Each is `{ "kind": "pdf", "page", "label" }`, `{ "kind": "slide", "slide", "label" }`, `{ "kind": "recording", "module", "recordingId", "t" (seconds), "label" }` or `{ "kind": "section", "notebookId", "sectionId", "label" }`, plus `"quote"` (the words you rely on, copied exactly) and, where your files give them, `"sourceId"`, `"documentId"`, `"course"` and `"path"` copied exactly. The label is what the student reads ("L09 notes.pdf, p. 14", "Lecture 9 at 12:34"). Never invent an id: leave out what you weren\'t given, and the student still sees the label.',
+    ...(o.visual ? [
+      "## Figures",
+      `- To show the student a figure from their course's documents, find the page with ${t("inspect_pdf_page")} (no assetId lists the PDFs), then ${t("crop_and_annotate_figure")}: look at the image it returns once and fix any arrow or label that's off, then put its \`\`\`padsync-figure block in your reply. ${t("emit_page_callout")} points at the place on the student's open page. Never write SVG or file paths yourself.`,
+    ] : []),
     ...(o.voice ? ["This is a spoken conversation: only consult sub-agents if the student asks, and keep the reply short."] : []),
   ].join("\n");
 }

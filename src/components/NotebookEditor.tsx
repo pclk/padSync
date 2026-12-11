@@ -18,7 +18,8 @@ import { db, deviceId, deviceKind } from "@/lib/db";
 import { shouldFollowNotebook } from "@/lib/layout-mode";
 import { followIdleMs } from "@/lib/follow-settings";
 import { FollowSmoother } from "@/lib/follow-smooth";
-import { clockKnown, serverNow } from "@/lib/sync-socket";
+import { clockKnown, onRoomFrame, serverNow } from "@/lib/sync-socket";
+import { dismissAllPageCallouts, figureUrl, parsePageCallout, showPageCallout } from "@/lib/page-callout";
 import { useLayoutMode, useStoredState } from "@/lib/hooks";
 import { addTextBox, insertSectionAfter, liveSections, logEvent, putEntities, updateData } from "@/lib/store";
 import { advanceReached, READ_DWELL_MS, READING_PROMPTS } from "@/lib/reading";
@@ -1122,6 +1123,17 @@ function Editor({ notebookId, navigate, undoMove }: {
   const presences = useLiveQuery(() => db.entities.where("kind").equals("presence").toArray(), []) as PresenceEntity[] | undefined;
   // Dialogue mode (src/lib/dialogue.ts): on or off for the notebook, and what the listening device is doing.
   const dialogueFrameStatus = useDialogueFrame(notebookId);
+  // A card the Mac's AI puts over this page (lib/page-callout.ts): floating, never part of the page.
+  useEffect(() => {
+    const stop = onRoomFrame((frame) => {
+      const c = parsePageCallout(frame);
+      if (c && (!c.notebookId || c.notebookId === notebookId)) showPageCallout(document, c, { figure: figureUrl });
+    });
+    return () => {
+      stop();
+      dismissAllPageCallouts();
+    };
+  }, [notebookId]);
   const dialogueStatus = freshestDialogueStatus(latestDialogueStatus(presences ?? [], notebookId), dialogueFrameStatus);
   const dialogueIsOn = dialogueOn(presences ?? [], notebookId);
   const dialoguePhase = dialogueStatus?.phase ?? (dialogueIsOn ? "listening" : "off");

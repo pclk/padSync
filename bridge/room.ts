@@ -16,6 +16,11 @@ export function watchRoom(o: {
   ready?: (signal: AbortSignal) => Promise<void>;
   /** Tests pass a fake. */
   makeSocket?: (url: string, protocols: string[]) => WebSocket;
+  /**
+   * A way to send a frame to the student's devices while the socket is open (null when it isn't):
+   * only ephemeral frames the room passes on, like a page callout (worker/src/room.ts).
+   */
+  onSender?: (send: ((text: string) => boolean) | null) => void;
 }): () => void {
   const makeSocket = o.makeSocket ?? ((url, protocols) => new WebSocket(url, protocols));
   let stopped = false;
@@ -38,6 +43,7 @@ export function watchRoom(o: {
     request = undefined;
     const old = ws;
     ws = undefined;
+    o.onSender?.(null);
     if (old) {
       old.onopen = old.onmessage = old.onerror = old.onclose = null;
       try { old.close(1000); } catch { /* already closed */ }
@@ -72,6 +78,11 @@ export function watchRoom(o: {
         if (current !== generation) return;
         failures = 0;
         status("live");
+        o.onSender?.((text) => {
+          if (current !== generation || socket.readyState !== 1) return false;
+          socket.send(text);
+          return true;
+        });
         // Whatever was queued while the socket was down.
         o.onChange();
         ping = setInterval(() => {

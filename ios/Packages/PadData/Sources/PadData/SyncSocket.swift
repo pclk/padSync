@@ -66,6 +66,8 @@ public final class SyncSocket {
     public var onDialogue: ([String: Any]) -> Void = { _ in }
     /// The cards remote's frames ({t: "cards"}, plan 9.4): probe/here/find/offer/act/end.
     public var onCards: ([String: Any]) -> Void = { _ in }
+    /// A card the Mac's AI puts over the open page (`page_callout`, PadModel PageCallout); never stored.
+    public var onCallout: ([String: Any]) -> Void = { _ in }
     /// Live ink strokes drawn on another device ({t: "ink"}).
     public var onInk: ([String: Any]) -> Void = { _ in }
     /// Live scroll-follow frames from another device ({t: "view"}).
@@ -231,6 +233,8 @@ public final class SyncSocket {
             onDialogue(msg)
         } else if kind == "cards" {
             onCards(msg)
+        } else if kind == "page_callout" {
+            onCallout(msg)
         } else if kind == "ink" {
             onInk(msg)
         } else if kind == "view" {
