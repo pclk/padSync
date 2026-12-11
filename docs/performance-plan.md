@@ -189,7 +189,12 @@ render changes), verified and committed as they are.
   typecheck, lint, unit, build, dev:check, dev:live, dev:resume, dev:study-questions, native-web ✓; dev:course-offline
   failed once (the offline PDF page draw) and passed twice on `--only`. Pending: a long notebook export on the iPad,
   cancelled midway (owner).
-- [ ] 2.5 Course offline download: per-file byte progress.
+- [x] 2.5 Course offline download: per-file byte progress. `downloadPdf` (`src/lib/pdf.ts`) reads the body in chunks
+  against the stored size when asked (`readWithProgress`, at most every 256 KiB), `PdfStoreAdapter.fetch` passes
+  `onBytes` through, and `DownloadProgress` carries `bytes`. `CourseOffline.tsx` shows one `ProgressBar` that moves with
+  both (PDFs done plus the share of the current one) and *1 of 2 PDFs — lectureB.pdf · 18.2 / 45.0 MB*, Cancel as
+  before. Test: `tests/course-offline.test.ts` (bytes reported, ending at the whole size). `verify.mjs --run --keep-going
+  --base HEAD`: typecheck, lint, unit, build, dev:course-offline, dev:study-questions ✓.
 - [ ] 2.6 Exams and grading: immediate two-phase submit state, streamed marks, WebSocket completion.
 - [ ] 2.7 Voice: level meter + transcribing indicator, sentence-level TTS.
 - [ ] 2.8 Lasso copy/crop: immediate inline busy state.

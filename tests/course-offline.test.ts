@@ -142,8 +142,13 @@ describe("the browser's PDF cache, and studying offline", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     try {
-      const r = await downloadCourseOffline(COURSE, { pdfs: webPdfs() });
+      const bytes: { name?: string; loaded: number; total: number }[] = [];
+      const r = await downloadCourseOffline(COURSE, { pdfs: webPdfs(), onProgress: (p) => p.bytes && bytes.push({ name: p.current, ...p.bytes }) });
       expect(r.status).toBe("partial");
+      // Each PDF says how much of it has arrived, ending at its whole size (performance plan 2.5).
+      expect(bytes.length).toBeGreaterThan(0);
+      const last = bytes.filter((b) => b.name === bytes[0].name).at(-1)!;
+      expect(last.loaded).toBe(last.total);
       expect(r.missingPdfs.map((m) => [m.name, m.reason])).toEqual([["lecture2.pdf", "PDF unavailable"]]);
       expect(await storedPdfs(["doc-a", "doc-b", "doc-shared"])).toEqual(new Set(["doc-a", "doc-shared"]));
 

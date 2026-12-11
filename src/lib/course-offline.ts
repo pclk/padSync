@@ -39,7 +39,8 @@ export interface CourseReadiness {
 /** Where PDFs live on this device: the browser's cache, or the iPad app's folder. */
 export interface PdfStoreAdapter {
   has(ids: string[]): Promise<Set<string>>;
-  fetch(id: string, signal?: AbortSignal): Promise<void>;
+  /** `onBytes`: how much of this PDF has arrived, where the store can tell. */
+  fetch(id: string, signal?: AbortSignal, onBytes?: (loaded: number, total: number) => void): Promise<void>;
 }
 
 /** Rows of a kind, from the store this device's screens read (the app's in the iPad app). */
@@ -58,7 +59,7 @@ interface DownloadRecord {
 const recordKey = (courseId: string) => `course-offline:${courseId}`;
 
 export function webPdfs(): PdfStoreAdapter {
-  return { has: storedPdfs, fetch: async (id, signal) => void (await downloadPdf(id, signal)) };
+  return { has: storedPdfs, fetch: async (id, signal, onBytes) => void (await downloadPdf(id, signal, onBytes)) };
 }
 
 export function defaultPdfs(): PdfStoreAdapter {
@@ -129,7 +130,8 @@ export async function inspectCourseReadiness(courseId: string, o: { pdfs?: PdfSt
   };
 }
 
-export interface DownloadProgress { done: number; total: number; current?: string }
+/** PDFs done of total, the one downloading, and how much of it has arrived (performance plan 2.5). */
+export interface DownloadProgress { done: number; total: number; current?: string; bytes?: { loaded: number; total: number } }
 
 const isQuota = (e: unknown) => e instanceof DOMException ? e.name === "QuotaExceededError" : /quota|no space|disk.*full/i.test(String((e as Error)?.message ?? e));
 
@@ -156,7 +158,7 @@ export async function downloadCourseOffline(courseId: string, o: { pdfs?: PdfSto
       if (o.signal?.aborted) break;
       o.onProgress?.({ done, total: todo.length, current: p.name });
       try {
-        await pdfs.fetch(p.documentId, o.signal);
+        await pdfs.fetch(p.documentId, o.signal, (loaded, total) => o.onProgress?.({ done, total: todo.length, current: p.name, bytes: { loaded, total } }));
         done++;
       } catch (e) {
         if (o.signal?.aborted) break;

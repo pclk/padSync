@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadCourseOffline, inspectCourseReadiness, type CourseReadiness, type DownloadProgress } from "@/lib/course-offline";
 import { getSyncState, subscribeSync, syncOnce } from "@/lib/sync";
 import { Icon } from "../Icons";
+import { mb, ProgressBar } from "../ProgressBar";
 
 // A course downloaded for offline study on this device (FT-015): what's here, what isn't (by name),
 // and Download for offline / Retry missing. Checked again whenever it's shown and after each run.
@@ -75,9 +76,13 @@ export function CourseOffline({ courseId }: { courseId: string }) {
         )}
       </div>
       {busy && (
-        <p role="status" className="mt-1.5 text-xs text-slate-600">
-          {progress!.total ? `${progress!.done} of ${progress!.total} PDFs${progress!.current ? ` — ${progress!.current}` : ""}` : "Catching up on notebooks and cards…"}
-        </p>
+        <div role="status" className="mt-1.5">
+          <ProgressBar
+            value={progress!.total ? (progress!.done + (progress!.bytes?.total ? progress!.bytes.loaded / progress!.bytes.total : 0)) / progress!.total : null}
+            label="Offline download progress"
+            detail={progress!.total ? `${progress!.done} of ${progress!.total} PDFs${progress!.current ? ` — ${progress!.current}` : ""}${progress!.bytes ? ` · ${mb(progress!.bytes.loaded, progress!.bytes.total)}` : ""}` : "Catching up on notebooks and cards…"}
+          />
+        </div>
       )}
       {error && <p role="alert" className="mt-1.5 text-xs text-rose-700">{error}</p>}
       {(open || status === "partial") && !busy && (
