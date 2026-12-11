@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 /// Native macOS Notebook split screen:
-/// - Left: 120 Hz `MacNotebookCanvas` (PDFKit/Artifact `CATiledLayer` + CoreGraphics ink + live iPad follow)
+/// - Left: 120 Hz `MacNotebookCanvas` (serialized `MacPDFPageCache` + deep-zoom settle + CoreGraphics ink + live iPad follow)
 /// - Right (collapsible): 100% Native `MacChatView` (SwiftUI + `MacRichTextView` + `SwiftMath` + `MacDialogueEngine`)
 ///   so opening a notebook requires zero WebKit boot and zero duplicate `NotebookEditor`.
 struct MacNotebookView: View {
@@ -116,7 +116,7 @@ struct MacNotebookView: View {
                 Text("\(Int((model.zoom * 100).rounded()))%")
                     .font(.caption.monospacedDigit())
                     .frame(width: 40)
-                Button { model.zoom = min(3.0, model.zoom + 0.1) } label: { Image(systemName: "plus.magnifyingglass") }
+                Button { model.zoom = min(4.0, model.zoom + 0.1) } label: { Image(systemName: "plus.magnifyingglass") }
             }
             .controlSize(.small)
 
@@ -170,13 +170,20 @@ struct MacNotebookView: View {
             } else {
                 MacNotebookCanvas(
                     sections: model.sections,
+                    sectionsRevision: model.sectionsRevision,
                     pdfDocuments: model.pdfDocuments,
                     artifactDocuments: model.artifactDocuments,
+                    documentsRevision: model.documentsRevision,
                     liveStrokesBySection: liveMap,
                     zoom: model.zoom,
                     scrollTarget: scrollTarget,
                     onVisibleSectionChanged: { secId in
                         model.activeSectionId = secId
+                    },
+                    onZoomChanged: { nextZoom in
+                        if abs(model.zoom - nextZoom) > 0.005 {
+                            model.zoom = nextZoom
+                        }
                     }
                 )
             }
