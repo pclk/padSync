@@ -54,9 +54,12 @@ try {
     if (!(await until(async () => (await tab.count()) > 0, 3_000))) await d.page.getByRole("button", { name: "Toggle side panel" }).click();
     await until(async () => (await tab.count()) > 0, 10_000);
     await tab.first().click();
-    await d.page.locator("[data-chat-switcher] > button").first().click();
+    const switcher = d.page.locator("[data-chat-switcher] > button").first();
+    const dialog = d.page.getByRole("dialog", { name: "Chats" });
+    await switcher.click();
     const item = await until(async () => {
-      const el = d.page.getByRole("dialog", { name: "Chats" }).getByText("Sub-agent check");
+      if (!(await dialog.count())) await switcher.click();
+      const el = dialog.getByText("Sub-agent check");
       return (await el.count()) ? el : null;
     }, 20_000);
     if (item) await item.value.first().click();
