@@ -46,22 +46,29 @@ function texToWords(tex: string) {
 
 /** A reply in Markdown as plain text to read aloud. */
 export function speakable(md: string): string {
-  return md
+  let s = md;
+  if (s.includes("```")) {
     // Where the models differed (src/lib/differences.ts) is shown in the chat, not said.
-    .replace(/```padsync-(?:differences|citations|evidence-check|source-comparison|moves|figure)[\s\S]*?(```|$)/g, " ")
-    // Citations (src/lib/citations.ts) are chips in the chat; read aloud, the sentence is enough.
-    .replace(/\s*\[cite:[A-Za-z0-9_-]{1,32}\]/g, "")
-    .replace(/```[\s\S]*?(```|$)/g, " (code is in the chat) ")
-    .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => texToWords(a ?? b))
-    .replace(/\$((?:\\\$|[^$\n])+?)\$|\\\(([\s\S]+?)\\\)/g, (_m, a, b) => texToWords(a ?? b))
-    .replace(/^:::\s*\w*\s*/gm, "")
-    .replace(/\[([^\]]*)\]\{\.[\w-]+\}/g, "$1")
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, "")
-    .replace(/[*_~]{1,3}([^*_~\n]+)[*_~]{1,3}/g, "$1")
-    .replace(/\|/g, ", ")
+    s = s.replace(/```padsync-(?:differences|citations|evidence-check|source-comparison|moves|figure)[\s\S]*?(```|$)/g, " ");
+    s = s.replace(/```[\s\S]*?(```|$)/g, " (code is in the chat) ");
+  }
+  // Citations (src/lib/citations.ts) are chips in the chat; read aloud, the sentence is enough.
+  if (s.includes("[cite:")) s = s.replace(/\s*\[cite:[A-Za-z0-9_-]{1,32}\]/g, "");
+  if (s.includes("$") || s.includes("\\")) {
+    s = s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_m, a, b) => texToWords(a ?? b));
+    s = s.replace(/\$((?:\\\$|[^$\n])+?)\$|\\\(([\s\S]+?)\\\)/g, (_m, a, b) => texToWords(a ?? b));
+  }
+  if (s.includes(":::")) s = s.replace(/^:::\s*\w*\s*/gm, "");
+  if (s.includes("[")) {
+    s = s.replace(/\[([^\]]*)\]\{\.[\w-]+\}/g, "$1");
+    s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, "");
+    s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  }
+  if (s.includes("`")) s = s.replace(/`([^`]*)`/g, "$1");
+  s = s.replace(/^\s{0,3}(#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, "");
+  if (s.includes("*") || s.includes("_") || s.includes("~")) s = s.replace(/[*_~]{1,3}([^*_~\n]+)[*_~]{1,3}/g, "$1");
+  if (s.includes("|")) s = s.replace(/\|/g, ", ");
+  return s
     .replace(/[ \t]+/g, " ")
     .replace(/ *\n */g, "\n")
     .trim();

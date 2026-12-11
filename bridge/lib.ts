@@ -640,23 +640,44 @@ export interface AgentUpdate {
 export function parseClaudeLine(line: string): AgentUpdate | null {
   const ev = safeJson(line);
   if (!ev) return null;
-  if (ev.type === "assistant") {
-    const blocks: { type?: string; text?: string; thinking?: string }[] = ev.message?.content ?? [];
-    const text = blocks.filter((c) => c?.type === "text").map((c) => c.text ?? "").join("");
-    const thinking = blocks.filter((c) => c?.type === "thinking").map((c) => c.thinking ?? "").join("\n\n");
-    const used = blocks.find((c) => c?.type === "tool_use") as { name?: unknown } | undefined;
-    const u: AgentUpdate = { ...(thinking ? { thinking } : {}), ...(text ? { text } : {}), ...(used ? { tool: true, ...(typeof used.name === "string" ? { toolName: used.name } : {}) } : {}) };
-    return Object.keys(u).length ? u : null;
-  }
   if (ev.type === "stream_event") {
     const e = ev.event;
-    const d = e?.delta;
-    if (e?.type === "content_block_start" && (e.content_block?.type === "tool_use" || e.content_block?.type === "server_tool_use"))
+    if (!e) return null;
+    if (e.type === "content_block_delta") {
+      const d = e.delta;
+      if (d?.type === "text_delta" && typeof d.text === "string" && d.text) return { delta: d.text };
+      if (d?.type === "thinking_delta" && typeof d.thinking === "string" && d.thinking) return { thinkingDelta: d.thinking };
+      return null;
+    }
+    if (e.type === "content_block_start" && (e.content_block?.type === "tool_use" || e.content_block?.type === "server_tool_use"))
       return { tool: true, ...(typeof e.content_block.name === "string" ? { toolName: e.content_block.name } : {}) };
-    if (e?.type !== "content_block_delta") return null;
-    if (d?.type === "text_delta" && typeof d.text === "string" && d.text) return { delta: d.text };
-    if (d?.type === "thinking_delta" && typeof d.thinking === "string" && d.thinking) return { thinkingDelta: d.thinking };
     return null;
+  }
+  if (ev.type === "assistant") {
+    const blocks: { type?: string; text?: string; thinking?: string; name?: unknown }[] = ev.message?.content ?? [];
+    let text = "";
+    let thinking = "";
+    let usedTool = false;
+    let toolName: string | undefined;
+    for (let i = 0; i < blocks.length; i++) {
+      const c = blocks[i];
+      if (!c) continue;
+      if (c.type === "text" && c.text) text += c.text;
+      else if (c.type === "thinking" && c.thinking) thinking = thinking ? `${thinking}\n\n${c.thinking}` : c.thinking;
+      else if (!usedTool && c.type === "tool_use") {
+        usedTool = true;
+        if (typeof c.name === "string") toolName = c.name;
+      }
+    }
+    if (!thinking && !text && !usedTool) return null;
+    const u: AgentUpdate = {};
+    if (thinking) u.thinking = thinking;
+    if (text) u.text = text;
+    if (usedTool) {
+      u.tool = true;
+      if (toolName !== undefined) u.toolName = toolName;
+    }
+    return u;
   }
   if (ev.type === "result") {
     if (ev.is_error || (typeof ev.subtype === "string" && ev.subtype !== "success")) {
@@ -714,8 +735,9 @@ export function parseAntigravityLine(line: string): AgentUpdate | null {
 }
 
 function safeJson(line: string) {
-  const t = line.trim();
-  if (!t.startsWith("{")) return null;
+  if (!line) return null;
+  const t = line.charCodeAt(0) === 123 ? line : line.trim();
+  if (t.charCodeAt(0) !== 123) return null;
   try {
     return JSON.parse(t);
   } catch {
