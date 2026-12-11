@@ -17,6 +17,7 @@
 // Erasable TypeScript only (see lib.ts).
 
 import { createHash } from "node:crypto";
+import { accessSync, constants as fsConstants } from "node:fs";
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -257,6 +258,34 @@ export function assertSafeSvg(svg: string): void {
 type Resvg = new (svg: string, opts?: unknown) => { render(): { asPng(): Uint8Array; width: number; height: number } };
 let resvg: Promise<Resvg | null> | null = null;
 
+/** Cached font configuration for resvg: loading 1-2 system sans-serif files avoids scanning the entire
+ *  OS font library (~120 ms per rasterization on macOS). Falls back to loadSystemFonts if none exist. */
+let cachedFontOpts: Record<string, unknown> | undefined;
+function resvgFontOpts(): Record<string, unknown> {
+  if (cachedFontOpts) return cachedFontOpts;
+  const candidates = [
+    ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"],
+    ["/System/Library/Fonts/Helvetica.ttc"],
+    ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
+  ];
+  for (const group of candidates) {
+    const found = group.filter((p) => {
+      try {
+        accessSync(p, fsConstants.R_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (found.length) {
+      cachedFontOpts = { loadSystemFonts: false, fontFiles: found, defaultFontFamily: found[0].includes("Arial") ? "Arial" : found[0].includes("Helvetica") ? "Helvetica" : "DejaVu Sans" };
+      return cachedFontOpts;
+    }
+  }
+  cachedFontOpts = { loadSystemFonts: true };
+  return cachedFontOpts;
+}
+
 /** @resvg/resvg-js, when installed (it's optional: without it a figure is checked as its crop only). */
 export function loadResvg(): Promise<Resvg | null> {
   resvg ??= import("@resvg/resvg-js").then((m) => (m as unknown as { Resvg: Resvg }).Resvg ?? null).catch(() => null);
@@ -268,7 +297,7 @@ export async function rasterizeSvg(svg: string): Promise<{ png: Uint8Array; widt
   assertSafeSvg(svg);
   const R = await loadResvg();
   if (!R) return null;
-  const img = new R(svg, { font: { loadSystemFonts: true }, imageRendering: 0, shapeRendering: 2, textRendering: 1 }).render();
+  const img = new R(svg, { font: resvgFontOpts(), imageRendering: 0, shapeRendering: 2, textRendering: 1 }).render();
   const png = img.asPng();
   if (Math.max(img.width, img.height) > MAX_LONG_SIDE) throw new Error("rendered figure too large");
   return { png, width: img.width, height: img.height };
@@ -314,16 +343,18 @@ export async function buildFigure(o: {
   assertSafeSvg(linked);
   const raster = await rasterizeSvg(inline);
   let pngPath = crop.path, pngSha256 = crop.sha256;
+  const writes: Promise<void>[] = [];
   if (raster) {
     pngSha256 = createHash("sha256").update(raster.png).digest("hex");
     pngPath = join(o.outDir, `${pngSha256}.png`);
-    await writeFile(pngPath, raster.png, { mode: 0o600 });
+    writes.push(writeFile(pngPath, raster.png, { mode: 0o600 }));
   }
   const svgSha = createHash("sha256").update(linked).digest("hex");
   const svgPath = join(o.outDir, `${svgSha}.svg`);
-  await writeFile(svgPath, linked, { mode: 0o600 });
+  writes.push(writeFile(svgPath, linked, { mode: 0o600 }));
   const cite = typeof o.anchorCite === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(o.anchorCite) ? o.anchorCite : undefined;
   const payload: FigureResult["payload"] = { title, image: `visual/${pngSha256}.png`, svg: `visual/${svgSha}.svg`, width: crop.width, height: crop.height, ...(cite ? { cite } : {}), source: { assetId: String(o.assetId), page } };
-  await writeFile(join(o.outDir, "visual-annotation.json"), JSON.stringify({ ...payload, cropBox: box, annotations }, null, 1), { mode: 0o600 });
+  writes.push(writeFile(join(o.outDir, "visual-annotation.json"), JSON.stringify({ ...payload, cropBox: box, annotations }, null, 1), { mode: 0o600 }));
+  await Promise.all(writes);
   return { pngPath, pngSha256, svgPath, width: crop.width, height: crop.height, payload };
 }
