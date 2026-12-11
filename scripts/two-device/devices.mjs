@@ -126,22 +126,15 @@ export async function until(check, ms = 10_000) {
 /** Imports a file from the Library and returns the new notebook's id. */
 export async function importFile(page, file) {
   await page.goto(BASE + "/", { waitUntil: "load" });
-  // An empty library shows the import box; one with notebooks keeps it behind its Import button.
-  // Because the library renders before initial sync finishes, the inline input can unmount when
-  // synced notebooks arrive; retry via the Import button if that happens.
+  // Wait briefly for initial sync to settle so an empty-library inline dropbox doesn't unmount
+  // mid-setInputFiles when synced notebooks arrive and move Import behind its toolbar button.
   const input = page.locator("input[type=file]");
   const button = page.getByRole("button", { name: /^Import$/ });
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await until(async () => (await input.count()) || (await button.count()), 30_000);
-    if (!(await input.count()) && (await button.count())) await button.first().click();
-    try {
-      await input.first().waitFor({ state: "attached", timeout: 3_000 });
-      await input.first().setInputFiles(file, { timeout: 5_000 });
-      break;
-    } catch (e) {
-      if (attempt === 2) throw e;
-    }
-  }
+  await until(async () => (await input.count()) || (await button.count()), 30_000);
+  await until(async () => (await button.count()) > 0 || (await page.locator('[aria-label*="Synced" i], [title*="Synced" i]').count()) > 0, 3_000);
+  if (!(await input.count()) && (await button.count())) await button.first().click();
+  await input.first().waitFor({ state: "attached", timeout: 10_000 });
+  await input.first().setInputFiles(file);
   await page.waitForURL(/\/notebook\?id=/, { timeout: 30_000 });
   return new URL(page.url()).searchParams.get("id");
 }
