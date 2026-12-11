@@ -126,12 +126,14 @@ export async function until(check, ms = 10_000) {
 /** Imports a file from the Library and returns the new notebook's id. */
 export async function importFile(page, file) {
   await page.goto(BASE + "/", { waitUntil: "load" });
-  // Wait briefly for initial sync to settle so an empty-library inline dropbox doesn't unmount
-  // mid-setInputFiles when synced notebooks arrive and move Import behind its toolbar button.
+  // Wait for initial sync to finish (or the toolbar Import button to appear) so an empty-library
+  // inline dropbox doesn't unmount mid-setInputFiles when synced notebooks arrive and move Import
+  // behind its toolbar button.
   const input = page.locator("input[type=file]");
   const button = page.getByRole("button", { name: /^Import$/ });
   await until(async () => (await input.count()) || (await button.count()), 30_000);
-  await until(async () => (await button.count()) > 0 || (await page.locator('[aria-label*="Synced" i], [title*="Synced" i]').count()) > 0, 3_000);
+  await until(async () => (await button.count()) > 0 || (await page.locator('[data-sync-view="synced"], [data-sync-view="local-only"]').count()) > 0, 10_000);
+  if (!(await button.count())) await wait(200);
   if (!(await input.count()) && (await button.count())) await button.first().click();
   await input.first().waitFor({ state: "attached", timeout: 10_000 });
   await input.first().setInputFiles(file);
