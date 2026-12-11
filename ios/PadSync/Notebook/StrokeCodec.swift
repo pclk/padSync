@@ -40,8 +40,11 @@ enum StrokeCodec {
     // MARK: padSync → PencilKit
 
     static func stroke(id: String, data: JSONValue) -> PKStroke? {
-        guard let pts = data["pts"]?.array?.compactMap(\.double), pts.count >= stride else { return nil }
-        if let original = original(data, pts: pts) { return original }
+        guard let rawPts = data["pts"]?.array, rawPts.count >= stride else { return nil }
+        // Fast path: PencilKit strokes only need first & last point to verify transform — avoid allocating [Double] for every sample.
+        if let original = original(data, rawPts: rawPts) { return original }
+        let pts = rawPts.compactMap(\.double)
+        guard pts.count >= stride else { return nil }
 
         let highlighter = data["tool"]?.string == "highlighter"
         let pen = data["input"]?.string == "pen"
@@ -49,7 +52,10 @@ enum StrokeCodec {
         let thinning = data["pen"]?["thinning"]?.double ?? defaultThinning
         let t0 = data["t0"]?.double ?? 0
         // Touchdown and lift-off report ~0 pressure; hold the nearest real value (like smoothPressure).
-        let firstReal = Swift.stride(from: 2, to: pts.count, by: stride).map { pts[$0] }.first { $0 >= 0.05 } ?? 0.5
+        var firstReal = 0.5
+        for i in Swift.stride(from: 2, to: pts.count, by: stride) {
+            if pts[i] >= 0.05 { firstReal = pts[i]; break }
+        }
         var pressure = firstReal
         var points: [PKStrokePoint] = []
         points.reserveCapacity(pts.count / stride)
@@ -72,15 +78,16 @@ enum StrokeCodec {
     /// The PencilKit stroke kept in the row, when the row still describes it: moved (translated) is
     /// fine, recoloured takes the new colour, but resized or reshaped elsewhere (the end no longer
     /// where the move puts it) means the copy is stale, and the stroke is rebuilt from `pts`.
-    private static func original(_ data: JSONValue, pts: [Double]) -> PKStroke? {
+    private static func original(_ data: JSONValue, rawPts: [JSONValue]) -> PKStroke? {
         guard let encoded = data["pk"]?.string, let at = data["pkAt"]?.array, at.count == 2,
               let ax = at[0].double, let ay = at[1].double,
+              let p0x = rawPts[0].double, let p0y = rawPts[1].double,
               let bytes = Data(base64Encoded: encoded), let drawing = try? PKDrawing(data: bytes),
               var stroke = drawing.strokes.first else { return nil }
-        let dx = pts[0] - ax, dy = pts[1] - ay
-        if stroke.path.count > 1, pts.count >= stride {
+        let dx = p0x - ax, dy = p0y - ay
+        if stroke.path.count > 1, rawPts.count >= stride,
+           let lastX = rawPts[rawPts.count - stride].double, let lastY = rawPts[rawPts.count - stride + 1].double {
             let end = stroke.path.interpolatedPoint(at: CGFloat(stroke.path.count - 1)).location.applying(stroke.transform)
-            let lastX = pts[pts.count - stride], lastY = pts[pts.count - stride + 1]
             if abs(lastX - dx - end.x) > 4 || abs(lastY - dy - end.y) > 4 { return nil }
         }
         if dx != 0 || dy != 0 { stroke.transform = stroke.transform.concatenating(CGAffineTransform(translationX: dx, y: dy)) }
@@ -108,18 +115,24 @@ enum StrokeCodec {
         // Points along the curve every 2 pt, ending exactly at the end, like the web's own Pencil
         // samples. One per control point was too sparse: the web's smoothing and tap detection
         // shortened quick strokes (an "=" drew as ":"). Positions include any lasso move.
-        var pts: [JSONValue] = []
-        var impliedSizes: [Double] = []
         var samples = Array(stroke.path.interpolatedPoints(by: .distance(2)))
         if stroke.path.count > 1 {
             let end = stroke.path.interpolatedPoint(at: CGFloat(stroke.path.count - 1))
             if let last = samples.last, hypot(last.location.x - end.location.x, last.location.y - end.location.y) > 0.25 { samples.append(end) }
         }
+        var pts: [JSONValue] = []
+        pts.reserveCapacity(samples.count * stride)
+        var impliedSizes: [Double] = []
+        impliedSizes.reserveCapacity(samples.count)
         for p in samples {
             let at = p.location.applying(stroke.transform)
             let pressure = p.force > 0 ? min(1, Double(p.force / maxForce)) : 0.5
-            pts += [.double(round2(at.x)), .double(round2(at.y)), .double(round3(pressure)),
-                    .double(round3(p.altitude)), .double(round3(p.azimuth)), .int(Int64((p.timeOffset * 1000).rounded()))]
+            pts.append(.double(round2(at.x)))
+            pts.append(.double(round2(at.y)))
+            pts.append(.double(round3(pressure)))
+            pts.append(.double(round3(p.altitude)))
+            pts.append(.double(round3(p.azimuth)))
+            pts.append(.int(Int64((p.timeOffset * 1000).rounded())))
             let width = width(forPointSize: Double(p.size.width), marker: highlighter) * scale
             impliedSizes.append(highlighter ? width : width / (2 * (0.5 - defaultThinning * (0.5 - pressure))))
         }

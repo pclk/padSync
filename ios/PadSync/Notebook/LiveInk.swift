@@ -35,7 +35,7 @@ final class LiveInk {
         guard interval > 0, tool.kind == .pen || tool.kind == .highlighter else { return }
         let hl = tool.kind == .highlighter
         id = newId()
-        pts = []
+        pts.removeAll(keepingCapacity: true)
         sent = 0
         lastSend = 0
         started = touch.timestamp
@@ -69,12 +69,18 @@ final class LiveInk {
     }
 
     private func add(_ touches: [UITouch], in view: UIView) {
+        pts.reserveCapacity(pts.count + touches.count * 6)
         for t in touches where t.type == .pencil || t.type == .direct {
             let p = t.location(in: view)
-            if pts.count >= 6, pts[pts.count - 6] == round2(p.x), pts[pts.count - 5] == round2(p.y) { continue }
+            let rx = round2(p.x), ry = round2(p.y)
+            if pts.count >= 6, pts[pts.count - 6] == rx, pts[pts.count - 5] == ry { continue }
             let force = t.maximumPossibleForce > 0 ? Double(t.force / t.maximumPossibleForce) : 0.5
-            pts += [round2(p.x), round2(p.y), round3(t.type == .pencil ? force : 0.5), round3(Double(t.altitudeAngle)),
-                    round3(Double(t.azimuthAngle(in: view))), max(0, ((t.timestamp - started) * 1000).rounded())]
+            pts.append(rx)
+            pts.append(ry)
+            pts.append(round3(t.type == .pencil ? force : 0.5))
+            pts.append(round3(Double(t.altitudeAngle)))
+            pts.append(round3(Double(t.azimuthAngle(in: view))))
+            pts.append(max(0, ((t.timestamp - started) * 1000).rounded()))
         }
         // When the oldest point not yet sent was drawn, on the room's clock: how the Mac times the lag.
         if waitingSince == nil { waitingSince = context.sync.socket?.serverNow() }
@@ -101,7 +107,7 @@ final class LiveInk {
         // Nothing was shown anywhere: nothing to finish.
         if sent > 0 { flush(end: strokeId.map { ("kept", $0) } ?? ("dropped", nil)) }
         id = ""
-        pts = []
+        pts.removeAll(keepingCapacity: true)
         sent = 0
     }
 
