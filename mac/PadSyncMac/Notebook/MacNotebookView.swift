@@ -25,10 +25,26 @@ struct MacNotebookView: View {
                 canvasPane
                     .frame(minWidth: 376, maxWidth: .infinity, maxHeight: .infinity)
                 if model.showChatPanel {
-                    MacChatView(
-                        model: model.chat,
-                        onOpenWebFallback: onOpenWebEditor
-                    )
+                    VStack(spacing: 0) {
+                        if model.followIPad, let view = store.latestRemoteView, view.notebookId == model.notebookId {
+                            HStack(spacing: 8) {
+                                Image(systemName: "ipad.landscape").font(Pad.font(12))
+                                Text("Following iPad · Page \((model.sections.firstIndex { $0.id == view.sectionId } ?? 0) + 1)")
+                                Spacer()
+                                Button("Pause") { model.followIPad = false }.buttonStyle(.plain).foregroundStyle(Pad.brand700)
+                            }
+                            .font(Pad.font(13))
+                            .foregroundStyle(Pad.textBody)
+                            .padding(.horizontal, 16)
+                            .frame(height: 32)
+                            .background(Pad.slate50)
+                            .overlay(alignment: .bottom) { Rectangle().fill(Pad.border).frame(height: 1) }
+                        }
+                        MacChatView(
+                            model: model.chat,
+                            onOpenWebFallback: onOpenWebEditor
+                        )
+                    }
                     .frame(minWidth: 340, idealWidth: model.iPadRecentlyActive ? 460 : 540, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -45,116 +61,71 @@ struct MacNotebookView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 10) {
-            Button {
-                onBackToLibrary()
-            } label: {
-                Label("Library", systemImage: "chevron.left")
-            }
-
-            Text(model.title)
-                .font(.headline)
-                .lineLimit(1)
-
+        PadTopBar {
+            Button(action: onBackToLibrary) { Image(systemName: "chevron.left") }
+                .buttonStyle(.padIcon)
+                .help("Back to the library")
+            Text(model.title).font(Pad.font(15, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
             if let msg = model.statusMessage {
-                Text(msg)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Color.secondary.opacity(0.12), in: Capsule())
+                PadChip(text: msg)
             }
+            Spacer(minLength: 12)
 
-            Spacer()
-
-            // Follow iPad toggle
-            Toggle(isOn: $model.followIPad) {
-                Label(model.iPadRecentlyActive ? "Following iPad" : "Follow", systemImage: model.iPadRecentlyActive ? "ipad.landscape.badge.play" : "ipad.landscape")
+            Button { model.followIPad.toggle() } label: {
+                Label(model.iPadRecentlyActive && model.followIPad ? "Following iPad" : "Follow iPad",
+                      systemImage: "ipad.landscape")
             }
-            .toggleStyle(.button)
-            .controlSize(.small)
-            .tint(model.iPadRecentlyActive ? .green : .accentColor)
+            .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad))
+            .help(model.followIPad ? "Stop following the iPad" : "Scroll along with the iPad")
 
-            // Contents popover
-            Button {
-                showingContents.toggle()
-            } label: {
-                Label("Contents", systemImage: "list.bullet.indent")
+            Button { showingContents.toggle() } label: { Label("Contents", systemImage: "list.bullet.indent") }
+                .buttonStyle(.pad(.ghost, small: true, pressed: showingContents))
+                .popover(isPresented: $showingContents, arrowEdge: .bottom) { contents }
+
+            HStack(spacing: 0) {
+                Button { model.zoom = max(0.25, model.zoom - 0.1) } label: { Image(systemName: "minus") }
+                    .buttonStyle(.padIcon(size: 26)).help("Zoom out")
+                Text("\(Int((model.zoom * 100).rounded()))%")
+                    .font(Pad.font(12, .medium).monospacedDigit()).foregroundStyle(Pad.textMuted).frame(width: 42)
+                Button { model.zoom = min(4.0, model.zoom + 0.1) } label: { Image(systemName: "plus") }
+                    .buttonStyle(.padIcon(size: 26)).help("Zoom in")
             }
-            .controlSize(.small)
-            .popover(isPresented: $showingContents) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Pages (\(model.sections.count))").font(.headline).padding(.bottom, 4)
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(model.sections) { sec in
-                                Button {
-                                    jumpTo(sectionId: sec.id, offsetY: 0)
-                                    showingContents = false
-                                } label: {
-                                    HStack {
-                                        Text("\(sec.index + 1).").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                                        Text(sec.title).lineLimit(1)
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 5)
-                                    .background(model.activeSectionId == sec.id ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                                }
-                                .buttonStyle(.plain)
-                            }
+            .padding(2)
+            .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+            Rectangle().fill(Pad.border).frame(width: 1, height: 20)
+
+            Button { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } } label: { Image(systemName: "doc.on.clipboard") }
+                .buttonStyle(.padIcon).help("Copy this page as an image")
+            Button { Task { await model.exportVectorPDFWithSavePanel() } } label: { Image(systemName: "arrow.down.doc") }
+                .buttonStyle(.padIcon)
+                .keyboardShortcut("e", modifiers: .command)
+                .help("Export as PDF (⌘E)")
+            Button(action: onOpenWebEditor) { Image(systemName: "pencil.tip.crop.circle") }
+                .buttonStyle(.padIcon).help("Open in the web editor")
+            Button { model.showChatPanel.toggle() } label: { Image(systemName: "sidebar.right") }
+                .buttonStyle(.padIcon(size: 32, active: model.showChatPanel)).help("Show or hide the chat")
+        }
+    }
+
+    private var contents: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("CONTENTS · \(plural(model.sections.count, "PAGE"))").font(Pad.font(12, .semibold)).tracking(0.6).foregroundStyle(Pad.textFaint)
+                .padding(.horizontal, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.sections) { sec in
+                        ContentsRow(index: sec.index, title: sec.title, here: model.activeSectionId == sec.id) {
+                            jumpTo(sectionId: sec.id, offsetY: 0)
+                            showingContents = false
                         }
                     }
-                    .frame(width: 260, height: 320)
                 }
-                .padding(12)
             }
-
-            // Zoom controls
-            HStack(spacing: 4) {
-                Button { model.zoom = max(0.25, model.zoom - 0.1) } label: { Image(systemName: "minus.magnifyingglass") }
-                Text("\(Int((model.zoom * 100).rounded()))%")
-                    .font(.caption.monospacedDigit())
-                    .frame(width: 40)
-                Button { model.zoom = min(4.0, model.zoom + 0.1) } label: { Image(systemName: "plus.magnifyingglass") }
-            }
-            .controlSize(.small)
-
-            Button {
-                Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) }
-            } label: {
-                Image(systemName: "doc.on.clipboard")
-            }
-            .controlSize(.small)
-            .help("Copy current page as PNG (native CoreGraphics)")
-
-            Button {
-                Task { await model.exportVectorPDFWithSavePanel() }
-            } label: {
-                Label("Export PDF", systemImage: "arrow.down.doc")
-            }
-            .controlSize(.small)
-            .keyboardShortcut("e", modifiers: .command)
-            .help("Export true vector PDF via Quartz (⌘E)")
-
-            Button {
-                onOpenWebEditor()
-            } label: {
-                Image(systemName: "pencil.tip.crop.circle")
-            }
-            .controlSize(.small)
-            .help("Open in full Web Editor")
-
-            Button {
-                model.showChatPanel.toggle()
-            } label: {
-                Image(systemName: "sidebar.right")
-            }
-            .controlSize(.small)
-            .help("Toggle AI Chat & Side Panel")
+            .frame(width: 280, height: min(360, CGFloat(model.sections.count) * 34 + 8))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(10)
+        .background(Pad.surface)
     }
 
     private var canvasPane: some View {
@@ -166,7 +137,7 @@ struct MacNotebookView: View {
             }
         return ZStack {
             if model.loaded && model.sections.isEmpty {
-                ContentUnavailableView("Empty notebook", systemImage: "doc", description: Text("No pages in this notebook yet."))
+                PadEmpty(icon: "doc", title: "No pages yet", message: "Pages written on the iPad appear here as they sync.").padCard().frame(maxWidth: 420)
             } else {
                 MacNotebookCanvas(
                     sections: model.sections,
@@ -194,6 +165,29 @@ struct MacNotebookView: View {
         scrollToken += 1
         scrollTarget = MacNotebookCanvas.ScrollTarget(sectionId: sectionId, offsetY: offsetY, token: scrollToken)
         model.activeSectionId = sectionId
+    }
+}
+
+private struct ContentsRow: View {
+    let index: Int
+    let title: String
+    let here: Bool
+    let action: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text("\(index + 1)").font(Pad.font(12).monospacedDigit()).foregroundStyle(Pad.textFaint).frame(width: 22, alignment: .trailing)
+                Text(title).font(Pad.sm).foregroundStyle(here ? Pad.brand800 : Pad.textBody).lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(here ? Pad.brand50 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

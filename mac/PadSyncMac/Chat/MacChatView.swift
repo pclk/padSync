@@ -15,23 +15,17 @@ struct MacChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             headerBar
-            Divider()
             if let err = model.error {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(err).font(.caption).lineLimit(2)
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color.orange.opacity(0.1))
-                Divider()
+                Label(err, systemImage: "exclamationmark.triangle.fill")
+                    .font(Pad.xs).foregroundStyle(Pad.rose800).lineLimit(2)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Pad.rose50)
             }
             conversationArea
-            Divider()
             composerArea
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Pad.surface)
         .onAppear { model.start() }
         .onDisappear { model.stop() }
     }
@@ -41,105 +35,55 @@ struct MacChatView: View {
     private var headerBar: some View {
         HStack(spacing: 8) {
             Menu {
-                Button {
-                    model.startNewThread()
-                } label: {
-                    Label("New Chat", systemImage: "square.and.pencil")
-                }
+                Button { model.startNewThread() } label: { Label("New chat", systemImage: "square.and.pencil") }
                 if !model.threads.isEmpty {
                     Divider()
                     ForEach(model.threads) { t in
-                        Button {
-                            Task { await model.selectThread(t.id) }
-                        } label: {
-                            HStack {
-                                if t.id == model.selectedThreadId { Image(systemName: "checkmark") }
-                                Text(t.pinned ? "★ \(t.title)" : t.title)
-                            }
+                        Button { Task { await model.selectThread(t.id) } } label: {
+                            if t.id == model.selectedThreadId { Label(t.pinned ? "★ \(t.title)" : t.title, systemImage: "checkmark") }
+                            else { Text(t.pinned ? "★ \(t.title)" : t.title) }
                         }
                     }
                 }
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "bubble.left.and.bubble.right")
-                        .font(.caption)
-                    Text(model.selectedThread?.title ?? "New Chat")
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    Text(model.selectedThread?.title ?? "New chat").font(Pad.smMedium).foregroundStyle(Pad.text).lineLimit(1)
+                    Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
                 }
+                .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize(horizontal: false, vertical: true)
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .help("Your chats")
 
             Spacer()
 
-            // Model selector
-            Menu {
-                ForEach(model.catalog) { c in
-                    Button {
-                        model.selectedAgent = c.agent
-                        model.selectedModel = c.model
-                    } label: {
-                        HStack {
-                            if model.selectedAgent == c.agent && model.selectedModel == c.model {
-                                Image(systemName: "checkmark")
-                            }
-                            Text(c.label)
-                        }
-                    }
-                }
-            } label: {
-                Text(currentModelLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.secondary.opacity(0.12), in: Capsule())
-            }
-            .menuStyle(.borderlessButton)
-            .help("Choose AI model")
-
-            Button {
-                model.startNewThread()
-            } label: {
-                Image(systemName: "square.and.pencil")
-            }
-            .buttonStyle(.borderless)
-            .help("New chat")
-
             if model.selectedThread != nil {
                 Menu {
-                    Button("Copy Transcript (Markdown)") {
+                    Button("Copy transcript (Markdown)") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(model.exportTranscriptMarkdown(), forType: .string)
                     }
-                    Button(model.selectedThread?.pinned == true ? "Unpin Thread" : "Pin Thread") {
-                        Task { await model.togglePinSelected() }
-                    }
+                    Button(model.selectedThread?.pinned == true ? "Unpin chat" : "Pin chat") { Task { await model.togglePinSelected() } }
                     if let lastTurn = model.turns.last?["turn"]?.int {
-                        Button("Fork from Here") {
-                            Task { await model.fork(uptoTurn: Int(lastTurn)) }
-                        }
+                        Button("Fork from here") { Task { await model.fork(uptoTurn: Int(lastTurn)) } }
                     }
                     if let onOpenWebFallback {
                         Divider()
-                        Button("Open Full Web Chat…", action: onOpenWebFallback)
+                        Button("Open the full web chat…", action: onOpenWebFallback)
                     }
                     Divider()
-                    Button("Delete Thread", role: .destructive) {
-                        Task { await model.deleteSelectedThread() }
-                    }
+                    Button("Delete chat", role: .destructive) { Task { await model.deleteSelectedThread() } }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis").font(Pad.font(14, .semibold)).foregroundStyle(Pad.textMuted).frame(width: 30, height: 30).contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
             }
+            Button { model.startNewThread() } label: { Image(systemName: "square.and.pencil") }
+                .buttonStyle(.padIcon(size: 30))
+                .help("New chat")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .frame(height: 48)
     }
 
     private var currentModelLabel: String {
@@ -157,17 +101,29 @@ struct MacChatView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if model.turns.isEmpty && model.outgoing == nil {
                         VStack(spacing: 8) {
-                            Image(systemName: "sparkles")
-                                .font(.title2)
-                                .foregroundStyle(.secondary)
-                            Text("Ask anything about this notebook")
-                                .font(.subheadline.weight(.medium))
-                            Text("Native Mac Chat · zero WebKit overhead")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                            PadIconTile(icon: "sparkles", size: 44).padding(.bottom, 8)
+                            Text("What are we working on?").font(Pad.font(18, .semibold)).foregroundStyle(Pad.text)
+                            Text("Ask about the page you are writing on. The page the iPad is on is sent along by default.")
+                                .font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 320)
+                            FlowLayout(spacing: 8) {
+                                ForEach(["Explain this step by step", "Check my working", "Quiz me on this", "Summarise the key ideas"], id: \.self) { s in
+                                    Button {
+                                        model.draft = s
+                                        Task { await model.send() }
+                                    } label: {
+                                        Text(s).font(Pad.sm).foregroundStyle(Pad.textBody)
+                                            .padding(.horizontal, 12).frame(height: 32)
+                                            .overlay(Capsule().strokeBorder(Pad.borderStrong))
+                                            .contentShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .frame(maxWidth: 360)
+                            .padding(.top, 12)
                         }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 70)
+                        .padding(.top, 120)
                     }
 
                     ForEach(Array(model.turns.enumerated()), id: \.offset) { idx, turn in
@@ -182,15 +138,16 @@ struct MacChatView: View {
                                 ProgressView().controlSize(.small)
                                 Text(out.stage)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Pad.textMuted)
                             }
                             .padding(.leading, 4)
                         }
                         .id("outgoing")
                     }
                 }
-                .padding(14)
+                .padding(16)
             }
+            .scrollContentBackground(.hidden)
             .onChange(of: model.turns.count) { _, count in
                 if count > 0 {
                     withAnimation(.easeOut(duration: 0.15)) {
@@ -237,16 +194,16 @@ struct MacChatView: View {
                             Text(live ? "Thinking…" : "Thought process")
                                 .font(.caption.weight(.medium))
                         }
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Pad.textMuted)
                     }
                     .buttonStyle(.plain)
 
                     if open {
                         MacRichTextView(markdown: thinking, fontSize: 12.5)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Pad.textMuted)
                             .padding(.leading, 10)
                             .overlay(alignment: .leading) {
-                                Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 2)
+                                Rectangle().fill(Pad.border).frame(width: 2)
                             }
                     }
                 }
@@ -263,37 +220,37 @@ struct MacChatView: View {
                                 ProgressView().controlSize(.mini)
                             } else {
                                 Image(systemName: subStatus == "done" ? "checkmark.circle.fill" : "xmark.circle")
-                                    .foregroundStyle(subStatus == "done" ? .green : .orange)
+                                    .foregroundStyle(subStatus == "done" ? Pad.emerald700 : Pad.amber700)
                                     .font(.caption)
                             }
                             Text(subLabel).font(.caption.weight(.medium))
                             Spacer()
-                            Text(subStatus).font(.caption2).foregroundStyle(.secondary)
+                            Text(subStatus).font(.caption2).foregroundStyle(Pad.textMuted)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+                        .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Pad.border))
                     }
                 }
             }
 
             // Main streamed reply
             if !output.isEmpty {
-                MacRichTextView(markdown: output, fontSize: 13.5)
+                MacRichTextView(markdown: output, fontSize: 14)
             } else if live {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text(status == "queued" ? "Waiting for Mac bridge…" : "Answering…")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Pad.textMuted)
                 }
             }
 
             if let errMsg, !errMsg.isEmpty {
                 Label(errMsg, systemImage: "exclamationmark.circle")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Pad.rose700)
             }
 
             // Turn footer actions
@@ -334,7 +291,7 @@ struct MacChatView: View {
 
                     Spacer()
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Pad.textFaint)
             }
         }
     }
@@ -343,84 +300,106 @@ struct MacChatView: View {
         HStack {
             Spacer(minLength: 28)
             Text(text)
-                .font(.system(size: 13.5))
+                .font(Pad.sm)
+                .foregroundStyle(Pad.text)
                 .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
     // MARK: - Composer
 
     private var composerArea: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Picker("Context", selection: $model.contextScope) {
-                    ForEach(MacChatModel.ContextScope.allCases) { scope in
-                        Text(scope.rawValue).tag(scope)
+        let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                ForEach(Array(MacChatModel.ContextScope.allCases.enumerated()), id: \.element.id) { i, scope in
+                    let on = model.contextScope == scope
+                    Button { model.contextScope = scope } label: {
+                        HStack(spacing: 5) {
+                            Text(scope.rawValue)
+                            Text("⌥\(i + 1)").font(Pad.font(10).monospaced()).opacity(0.6)
+                        }
+                        .font(Pad.font(12, .medium))
+                        .foregroundStyle(on ? Pad.onAccent : Pad.textBody)
+                        .padding(.horizontal, 9).frame(height: 24)
+                        .background(on ? Pad.accent : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .option)
+                    .help("Send \(scope.rawValue.lowercased()) with the question")
                 }
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(maxWidth: 155)
-
                 Spacer()
+            }
+            .padding(8)
+            .overlay(alignment: .bottom) { Rectangle().fill(Pad.border).frame(height: 1) }
 
-                // Native AVAudioEngine + AVSpeechSynthesizer Dialogue toggle
-                Button {
-                    model.dialogue.toggle()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: model.dialogue.active ? "waveform.circle.fill" : "mic")
-                            .foregroundStyle(model.dialogue.active ? .red : .secondary)
-                        if model.dialogue.active {
-                            Text(model.dialogue.phase.rawValue.capitalized)
-                                .font(.caption2)
+            TextField("", text: $model.draft, prompt: Text("Ask anything about your notes…").foregroundStyle(Pad.textFaint), axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(Pad.sm)
+                .foregroundStyle(Pad.text)
+                .lineLimit(1...8)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .onSubmit { Task { await model.send() } }
+
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(model.catalog) { c in
+                        Button {
+                            model.selectedAgent = c.agent
+                            model.selectedModel = c.model
+                        } label: {
+                            if model.selectedAgent == c.agent && model.selectedModel == c.model { Label(c.label, systemImage: "checkmark") } else { Text(c.label) }
                         }
                     }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(currentModelLabel).lineLimit(1)
+                        Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
+                    }
+                    .font(Pad.font(13)).foregroundStyle(Pad.textMuted)
+                    .padding(.horizontal, 8).frame(height: 30)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Toggle native spoken dialogue mode")
-            }
-
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Ask a question…", text: $model.draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...6)
-                    .padding(8)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
-                    .onSubmit {
-                        Task { await model.send() }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("Choose the AI model")
+                Spacer()
+                Button { model.dialogue.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: model.dialogue.active ? "waveform" : "mic")
+                        if model.dialogue.active { Text(model.dialogue.phase.rawValue.capitalized).font(Pad.font(11, .medium)) }
                     }
-
+                    .foregroundStyle(model.dialogue.active ? Pad.rose600 : Pad.textMuted)
+                }
+                .buttonStyle(.padIcon(size: 30, active: model.dialogue.active))
+                .help("Talk it through (spoken dialogue)")
                 if model.isStreaming {
-                    Button {
-                        Task { await model.stopActiveTurn() }
-                    } label: {
-                        Image(systemName: "stop.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.red)
+                    Button { Task { await model.stopActiveTurn() } } label: {
+                        Image(systemName: "stop.fill").font(Pad.font(11)).foregroundStyle(Pad.onAccent)
+                            .frame(width: 32, height: 32).background(Pad.rose600, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Stop reply")
+                    .help("Stop the reply")
                 } else {
-                    Button {
-                        Task { await model.send() }
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title2)
-                            .foregroundStyle(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.secondary : Color.accentColor)
+                    Button { Task { await model.send() } } label: {
+                        Image(systemName: "arrow.up").font(Pad.font(13, .semibold)).foregroundStyle(empty ? Pad.textFaint : Pad.onAccent)
+                            .frame(width: 32, height: 32).background(empty ? Pad.slate100 : Pad.accent, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(empty)
                     .keyboardShortcut(.return, modifiers: .command)
                     .help("Send (⌘↩)")
                 }
             }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 8)
         }
-        .padding(10)
+        .background(Pad.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Pad.borderStrong))
+        .padding(12)
     }
 }

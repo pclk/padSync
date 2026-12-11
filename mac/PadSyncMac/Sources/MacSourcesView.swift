@@ -3,295 +3,308 @@ import AVKit
 import PDFKit
 import SwiftUI
 
-/// Native macOS Course Sources, Direct-from-Disk PDFKit/AVKit/RichText Preview, and Pipeline Watcher.
-/// Replaces the `SourcesView` WebKit + `pdf.js` path for 5–15× faster PDF previews and instant screen opens.
+/// A course's sources (src/app/sources): the course and its files on the left, the file (or the
+/// course's set-up steps) in the middle, and its chat and study-page pipeline on the right. Files
+/// preview natively from ~/padSync/Courses/<code>/ (PDFKit, AVKit, rich text), with no pdf.js.
 struct MacSourcesView: View {
     @Bindable var model: MacSourcesModel
     let onOpenWebSources: (String) -> Void
+    var onBack: () -> Void = {}
 
     @State private var rightTab: RightTab = .pipeline
 
     enum RightTab: String, CaseIterable {
-        case pipeline = "Pipeline"
         case chat = "Chat"
+        case pipeline = "Study pages"
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            Divider()
+        Group {
             if model.courses.isEmpty {
-                ContentUnavailableView(
-                    "No courses yet",
-                    systemImage: "graduationcap",
-                    description: Text("Create a course folder in Library or configure courses in the web view.")
-                )
+                PadEmpty(icon: "graduationcap", title: "No courses yet",
+                         message: "A course keeps a class's notebooks with its files from the Mac. Make one with New › Course in the library.",
+                         tint: Pad.emerald700, fill: Pad.emerald50)
+                    .padCard()
+                    .frame(maxWidth: 520)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HSplitView {
-                    sourceListPane
-                        .frame(minWidth: 230, idealWidth: 270, maxWidth: 360)
-                    previewPane
-                        .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
-                    rightPane
-                        .frame(minWidth: 310, idealWidth: 380, maxWidth: 540)
+                HStack(spacing: 0) {
+                    leftPane.frame(width: 320)
+                    Rectangle().fill(Pad.border).frame(width: 1)
+                    previewPane.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Rectangle().fill(Pad.border).frame(width: 1)
+                    rightPane.frame(width: 400)
                 }
             }
         }
+        .background(Pad.chrome)
     }
 
-    private var topBar: some View {
-        HStack(spacing: 12) {
-            Picker("Course", selection: $model.selectedCourseId) {
-                ForEach(model.courses) { c in
-                    Text(c.courseCode.map { "\($0) · \(c.name)" } ?? c.name).tag(c.id)
-                }
-            }
-            .frame(maxWidth: 300)
+    // MARK: - Left: the course and its files
 
-            Picker("State", selection: $model.stateFilter) {
-                Text("All").tag("all")
-                Text("New").tag("new")
-                Text("Changed").tag("changed")
-                Text("Processed").tag("processed")
-                Text("Failed").tag("failed")
-            }
-            .labelsHidden()
-            .frame(width: 110)
-
-            Spacer()
-
-            Button {
-                Task { await model.startJob(kind: "scan") }
-            } label: {
-                Label("Update Sources", systemImage: "arrow.triangle.2.circlepath")
-            }
-            .controlSize(.small)
-
-            if let cid = model.selectedCourse?.id {
-                Button("Full Web Sources…") {
-                    onOpenWebSources(cid)
-                }
-                .controlSize(.small)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-
-    // MARK: - Left: Source files list
-
-    private var sourceListPane: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Filter files…", text: $model.searchQuery)
-                    .textFieldStyle(.plain)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(Color(nsColor: .controlBackgroundColor))
-            Divider()
-
-            List(model.filteredSources, selection: $model.selectedSourceId) { item in
-                HStack(spacing: 8) {
-                    Image(systemName: icon(for: item))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name)
-                            .font(.subheadline)
-                            .lineLimit(1)
-                        Text(item.path)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+    private var leftPane: some View {
+        let course = model.selectedCourse
+        let code = course?.courseCode ?? ""
+        let files = model.sourcesByCourse[course?.id ?? ""] ?? []
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(model.courses) { c in
+                        Button { model.selectedCourseId = c.id } label: {
+                            if c.id == model.selectedCourseId { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+                        }
                     }
-                    Spacer()
-                    statePill(item.state)
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(course?.name ?? "Course").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
+                            Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
+                        }
+                        Text("\(code) · \(plural(files.count, "file"))").font(Pad.xs).foregroundStyle(Pad.slate500)
+                    }
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 2)
-                .tag(item.id)
-                .contextMenu {
-                    if let url = model.localURL(for: item) {
-                        Button("Reveal in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([url])
-                        }
-                        Button("Open with Default App") {
-                            NSWorkspace.shared.open(url)
-                        }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                Spacer()
+                if let cid = course?.id {
+                    Button { onOpenWebSources(cid) } label: { Image(systemName: "globe") }.buttonStyle(.padIcon).help("Open the full sources page")
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 56)
+            .background { WindowDragArea() }
+            VStack(alignment: .leading, spacing: 10) {
+                Button { Task { await model.startJob(kind: "scan") } } label: {
+                    Label("Update sources", systemImage: "arrow.triangle.2.circlepath").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.padPrimary)
+                .disabled(model.activeJob?.running == true)
+                Text("Scans the course folder on the Mac for new, changed and removed files.").font(Pad.xs).foregroundStyle(Pad.slate500)
+                if let job = model.activeJob, job.running, job.courseId == course?.id { jobCard(job) }
+                Button {
+                    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("padSync/Courses/\(code)")
+                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder").foregroundStyle(Pad.textFaint)
+                        Text("~/padSync/Courses/\(code)/").font(Pad.font(12).monospaced()).foregroundStyle(Pad.textMuted).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Image(systemName: "arrow.up.forward").font(Pad.font(11)).foregroundStyle(Pad.textFaint)
+                    }
+                    .padding(.horizontal, 10).frame(height: 34)
+                    .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open the course folder in Finder")
+                if !files.isEmpty {
+                    HStack(spacing: 6) {
+                        PadField(placeholder: "Filter files…", text: $model.searchQuery, icon: "magnifyingglass")
+                        PadSelect(selection: $model.stateFilter, options: [("all", "All"), ("new", "New"), ("changed", "Changed"), ("processed", "Processed"), ("failed", "Failed")])
                     }
                 }
             }
-            .listStyle(.inset)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+            Rectangle().fill(Pad.border).frame(height: 1)
+            if files.isEmpty {
+                Text("Scanned files appear here.").font(Pad.xs).foregroundStyle(Pad.slate500).frame(maxWidth: .infinity).padding(.top, 32)
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 1) {
+                        ForEach(model.filteredSources) { item in
+                            SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) { model.selectedSourceId = item.id }
+                                .contextMenu {
+                                    if let url = model.localURL(for: item) {
+                                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                                        Button("Open with Default App") { NSWorkspace.shared.open(url) }
+                                    }
+                                }
+                        }
+                    }
+                    .padding(8)
+                }
+            }
         }
+        .background(Pad.surface)
     }
 
-    // MARK: - Middle: Native direct-from-disk file preview
+    // MARK: - Middle: the file, or how to set the course up
 
     @ViewBuilder
     private var previewPane: some View {
-        if let src = model.selectedSource {
-            if let url = model.localURL(for: src) {
-                VStack(spacing: 0) {
-                    HStack {
-                        Text(src.name).font(.headline).lineLimit(1)
-                        Spacer()
-                        Text(ByteCountFormatter.string(fromByteCount: src.sizeBytes, countStyle: .file))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([url])
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Reveal in Finder")
+        VStack(spacing: 0) {
+            PadTopBar(height: 56) {
+                if let src = model.selectedSource {
+                    Text(src.name).font(Pad.smMedium).foregroundStyle(Pad.text).lineLimit(1)
+                    Spacer()
+                    Text(ByteCountFormatter.string(fromByteCount: src.sizeBytes, countStyle: .file)).font(Pad.xs).foregroundStyle(Pad.slate500)
+                    if let url = model.localURL(for: src) {
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "folder") }
+                            .buttonStyle(.padIcon).help("Reveal in Finder")
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.bar)
-                    Divider()
-
-                    switch src.previewKind {
-                    case .pdf:
-                        NativePDFFilePreview(url: url) { text in
-                            model.previewedTextContext = text
-                        }
-                    case .markdown:
-                        NativeTextFilePreview(url: url, isMarkdown: true) { text in
-                            model.previewedTextContext = text
-                        }
-                    case .text:
-                        NativeTextFilePreview(url: url, isMarkdown: false) { text in
-                            model.previewedTextContext = text
-                        }
-                    case .image:
-                        if let img = NSImage(contentsOf: url) {
-                            ScrollView([.horizontal, .vertical]) {
-                                Image(nsImage: img)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .padding(20)
-                            }
-                        } else {
-                            ContentUnavailableView("Cannot decode image", systemImage: "photo")
-                        }
-                    case .video, .audio:
-                        NativeAVFilePreview(url: url)
-                    case .other:
-                        ContentUnavailableView {
-                            Label("No inline preview", systemImage: "doc")
-                        } description: {
-                            Text(src.path)
-                        } actions: {
-                            Button("Open in Default App") { NSWorkspace.shared.open(url) }
-                        }
-                    }
-                }
-            } else {
-                ContentUnavailableView {
-                    Label("File not on this Mac", systemImage: "doc.questionmark")
-                } description: {
-                    Text("Expected at ~/padSync/Courses/\(model.selectedCourse?.courseCode ?? "")/\(src.path)")
+                } else {
+                    Text("Preview").font(Pad.smMedium).foregroundStyle(Pad.text)
+                    Spacer()
                 }
             }
-        } else {
-            ContentUnavailableView("Select a source file", systemImage: "doc.text.magnifyingglass", description: Text("PDFs, Markdown, images, and recordings preview natively from disk."))
+            ZStack {
+                Pad.slate50.opacity(0.6)
+                preview
+            }
         }
     }
 
-    // MARK: - Right: Pipeline & Native Chat
+    @ViewBuilder
+    private var preview: some View {
+        if let src = model.selectedSource {
+            if let url = model.localURL(for: src) {
+                switch src.previewKind {
+                case .pdf:
+                    NativePDFFilePreview(url: url) { model.previewedTextContext = $0 }
+                case .markdown:
+                    NativeTextFilePreview(url: url, isMarkdown: true) { model.previewedTextContext = $0 }
+                case .text:
+                    NativeTextFilePreview(url: url, isMarkdown: false) { model.previewedTextContext = $0 }
+                case .image:
+                    if let img = NSImage(contentsOf: url) {
+                        ScrollView([.horizontal, .vertical]) { Image(nsImage: img).resizable().scaledToFit().padding(20) }
+                    } else {
+                        PadEmpty(icon: "photo", title: "Can't show this image", message: src.path).padCard().frame(maxWidth: 480)
+                    }
+                case .video, .audio:
+                    NativeAVFilePreview(url: url)
+                case .other:
+                    PadEmpty(icon: "doc", title: "No preview for this file", message: src.path) {
+                        Button("Open in its app") { NSWorkspace.shared.open(url) }.buttonStyle(.padSecondary)
+                    }
+                    .padCard().frame(maxWidth: 480)
+                }
+            } else {
+                PadEmpty(icon: "doc.questionmark", title: "Not on this Mac",
+                         message: "Expected at ~/padSync/Courses/\(model.selectedCourse?.courseCode ?? "")/\(src.path)")
+                    .padCard().frame(maxWidth: 480)
+            }
+        } else if (model.sourcesByCourse[model.selectedCourseId] ?? []).isEmpty {
+            setUpCard
+        } else {
+            PadEmpty(icon: "doc.text.magnifyingglass", title: "Pick a file", message: "PDFs, Markdown, images and recordings open here straight from the course folder.")
+                .padCard().frame(maxWidth: 480)
+        }
+    }
+
+    /// "Set up CS2040S": the four steps from files to weekly study notebooks.
+    private var setUpCard: some View {
+        let code = model.selectedCourse?.courseCode ?? "the course"
+        let steps: [(String, String)] = [
+            ("Put files in the Mac folder", "Drop the syllabus, slides and readings into ~/padSync/Courses/\(code)/."),
+            ("Update sources", "Scan the folder so padSync lists every file."),
+            ("Propose concepts", "Build and approve the concept tree from the syllabus in Study pages."),
+            ("Process", "Turn new and changed files into weekly Overview and Reference notebooks."),
+        ]
+        return VStack(alignment: .leading, spacing: 0) {
+            PadIconTile(icon: "graduationcap", size: 44)
+            Text("Set up \(code)").font(Pad.font(18, .semibold)).foregroundStyle(Pad.text).padding(.top, 16)
+            Text("Follow these four steps to turn your course files into weekly study notebooks.").font(Pad.sm).foregroundStyle(Pad.slate500).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(steps.indices, id: \.self) { i in
+                    HStack(alignment: .top, spacing: 12) {
+                        Text("\(i + 1)").font(Pad.font(12, .medium)).foregroundStyle(i == 0 ? Pad.onAccent : Pad.textMuted)
+                            .frame(width: 24, height: 24).background(i == 0 ? Pad.accent : Pad.slate100, in: Circle())
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(steps[i].0).font(Pad.smMedium).foregroundStyle(Pad.text)
+                            Text(steps[i].1).font(Pad.xs).foregroundStyle(Pad.slate500)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 20)
+        }
+        .padding(24)
+        .frame(maxWidth: 512, alignment: .leading)
+        .padCard()
+        .padding(24)
+    }
+
+    // MARK: - Right: chat and the study-page pipeline
 
     private var rightPane: some View {
         VStack(spacing: 0) {
-            Picker("Pane", selection: $rightTab) {
-                ForEach(RightTab.allCases, id: \.self) { t in
-                    Text(t.rawValue).tag(t)
-                }
+            HStack {
+                PadSegmented(selection: $rightTab, items: RightTab.allCases.map { .init(value: $0, label: $0.rawValue, icon: nil, help: $0.rawValue) })
+                    .frame(maxWidth: .infinity)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(10)
-            Divider()
-
+            .padding(.horizontal, 12)
+            .frame(height: 56)
+            .background { WindowDragArea() }
+            .overlay(alignment: .bottom) { Rectangle().fill(Pad.border).frame(height: 1) }
             switch rightTab {
-            case .pipeline:
-                pipelinePane
-            case .chat:
-                MacChatView(model: model.chat)
+            case .pipeline: pipelinePane
+            case .chat: MacChatView(model: model.chat)
             }
         }
+        .background(Pad.surface)
     }
 
     private var pipelinePane: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 if let err = model.statusError {
-                    Label(err, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+                    Label(err, systemImage: "exclamationmark.triangle.fill").font(Pad.sm).foregroundStyle(Pad.rose700)
                 }
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Pipeline Actions").font(.headline)
-                    HStack(spacing: 8) {
-                        Button("Propose Concepts") { Task { await model.startJob(kind: "concepts") } }
-                        Button("Process Sources") { Task { await model.startJob(kind: "process") } }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    Button("Render Study Pages") { Task { await model.startJob(kind: "pages") } }
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
-
-                if let job = model.activeJob {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("\(job.kind.capitalized) · \(job.status.capitalized)")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            if job.status == "queued" || job.status == "running" {
-                                Button("Cancel", role: .destructive) {
-                                    Task { await model.cancelActiveJob() }
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-
-                        if let done = job.progressDone, let total = job.progressTotal, total > 0 {
-                            ProgressView(value: Double(done), total: Double(total))
-                            Text("\(done) / \(total) \(job.progressStage ?? "items")")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        } else if job.status == "queued" || job.status == "running" {
-                            ProgressView().controlSize(.small)
-                        }
-
-                        if let err = job.error, !err.isEmpty {
-                            Text(err).font(.caption).foregroundStyle(.red)
-                        }
-
-                        if !job.output.isEmpty {
-                            ScrollView {
-                                Text(job.output)
-                                    .font(.caption.monospaced())
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .frame(maxHeight: 280)
-                            .padding(8)
-                            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("STUDY PAGES").font(Pad.font(13, .semibold)).tracking(0.6).foregroundStyle(Pad.textMuted)
+                        Button("Propose concepts from the syllabus") { Task { await model.startJob(kind: "concepts") } }.buttonStyle(.pad(.secondary, small: true))
+                        HStack(spacing: 8) {
+                            Button { Task { await model.startJob(kind: "process") } } label: { Label("Process sources", systemImage: "arrow.triangle.2.circlepath") }
+                                .buttonStyle(.pad(.primary, small: true))
+                            Button("Render study pages") { Task { await model.startJob(kind: "pages") } }.buttonStyle(.pad(.secondary, small: true))
                         }
                     }
                     .padding(14)
-                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+                    Rectangle().fill(Pad.border).frame(height: 1)
+                    (Text("Everything is filed under the course's concepts. Put the syllabus (and the schedule, if it's separate) in the course folder, Update sources, then ")
+                        + Text("Propose concepts").fontWeight(.semibold) + Text("."))
+                        .font(Pad.sm).foregroundStyle(Pad.textBody).padding(14)
+                }
+                .padCard()
+                .disabled(model.activeJob?.running == true)
+                if let job = model.activeJob { jobCard(job) }
+            }
+            .padding(12)
+        }
+    }
+
+    private func jobCard(_ job: MacSourcesModel.ActiveJob) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                if job.running { ActivityLabel(text: job.runningLabel + "…", font: Pad.smMedium) } else {
+                    Text("\(job.kind.capitalized) · \(job.status.capitalized)").font(Pad.smMedium).foregroundStyle(job.status == "done" ? Pad.emerald700 : job.status == "error" ? Pad.rose700 : Pad.text)
+                }
+                Spacer()
+                if job.running {
+                    Button("Cancel") { Task { await model.cancelActiveJob() } }.buttonStyle(.pad(.ghost, small: true))
                 }
             }
-            .padding(14)
+            if let done = job.progressDone, let total = job.progressTotal, total > 0 {
+                ProgressView(value: Double(done), total: Double(total)).tint(Pad.accent)
+                Text("\(done) / \(total) \(job.progressStage ?? "items")").font(Pad.xs.monospacedDigit()).foregroundStyle(Pad.slate500)
+            }
+            if let err = job.error, !err.isEmpty { Text(err).font(Pad.xs).foregroundStyle(Pad.rose700) }
+            if !job.output.isEmpty {
+                ScrollView {
+                    Text(job.output).font(Pad.font(11).monospaced()).foregroundStyle(Pad.textMuted).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 220)
+                .padding(8)
+                .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 8))
+            }
         }
+        .padding(14)
+        .padCard(radius: 12)
     }
 
     private func icon(for item: MacSourcesModel.SourceItem) -> String {
@@ -304,21 +317,38 @@ struct MacSourcesView: View {
         case .other: "doc"
         }
     }
+}
 
-    private func statePill(_ state: String) -> some View {
-        let tint: Color = switch state {
-        case "processed": .green
-        case "new": .blue
-        case "changed": .orange
-        case "failed": .red
-        default: .secondary
+private struct SourceRow: View {
+    let item: MacSourcesModel.SourceItem
+    let icon: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(Pad.font(13)).foregroundStyle(selected ? Pad.brand700 : Pad.textFaint).frame(width: 16)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name).font(Pad.font(13, .medium)).foregroundStyle(selected ? Pad.brand800 : Pad.text).lineLimit(1)
+                    Text(item.path).font(Pad.font(11)).foregroundStyle(Pad.slate500).lineLimit(1).truncationMode(.middle)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                let (fg, bg): (Color, Color) = switch item.state {
+                case "processed": (Pad.emerald700, Pad.emerald50)
+                case "new": (Pad.brand700, Pad.brand50)
+                case "changed": (Pad.amber700, Pad.amber50)
+                case "failed": (Pad.rose700, Pad.rose50)
+                default: (Pad.slate500, Pad.slate100)
+                }
+                PadChip(text: item.state.capitalized, capsule: false, color: fg, fill: bg)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(selected ? Pad.brand50 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
         }
-        return Text(state)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(tint.opacity(0.14), in: Capsule())
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 

@@ -48,7 +48,10 @@ struct MacNotebookCanvas: NSViewRepresentable {
         scroll.minMagnification = 0.25
         scroll.maxMagnification = 4.0
         scroll.drawsBackground = true
-        scroll.backgroundColor = NSColor.windowBackgroundColor
+        // The desk behind the pages (`--color-canvas`): light grey, black in dark mode, as on the web.
+        scroll.backgroundColor = NSColor(name: nil) { a in
+            a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: 0x000000) : NSColor(hex: 0xE9EBEF)
+        }
         scroll.wantsLayer = true
 
         let document = NotebookColumnView(frame: NSRect(x: 0, y: 0, width: 1440, height: 1200))
