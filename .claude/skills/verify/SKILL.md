@@ -1,0 +1,33 @@
+---
+name: verify
+description: Decide and run the checks a padSync change needs — unit tests, typecheck, lint, Pencil replay, goldens, the two-device sync checks against a private local Worker, the native iOS harness, the Mac app check, upgrade checks — mapped from the changed files by verify-rules.json. Use before saying any change is done, before committing or shipping, when AGENTS.md's cross-device rule applies (following, side panel, chat hand-off, synced settings), or when the user asks "does it work", "test it", "run the checks".
+---
+
+# Verify a change
+
+```bash
+V=.claude/skills/verify/scripts/verify.mjs
+node $V                        # the plan: each check, why it was chosen (files), its rough minutes
+node $V --run --quick          # while iterating: related unit tests only, nothing over 5 minutes
+node $V --run                  # before committing/shipping: everything selected
+node $V --run --only dev:ink   # rerun one check after a fix
+```
+
+Other options: `--base <ref>` (the default is the merge-base with origin/main, plus uncommitted and untracked files), `--files a,b`, `--include <id>`, `--skip <id>`, `--keep-going`, `--headed` (show the browsers).
+
+## How it chooses
+
+`.claude/skills/verify/verify-rules.json` maps paths and added diff text to checks. For example: `src/lib/sync*` → the two-device `check`, `live` and `resume` checks plus `native-web`; `src/ink/**` → `test:pencil` and `ink.mjs`; `ios/**` → the iOS unit tests and the native harness; store or migration code → `check:native-recovery` and `check:upgrade`; `src/lib/mac-app.ts`, any added `pageAwake(` or `mac/**` → `check:mac-app`. When a rule is wrong or missing, **fix the rules file**, not just this run. Its `ci` block mirrors `.github/workflows/ci.yml`, and `tests/agent-skills.test.ts` fails if the two drift apart.
+
+Two-device checks run against a **private Worker**: a fresh room on a free port, started after a fresh `npm run build` and stopped afterwards. They never touch a `serve:devices` that another session is using on 8787.
+
+## Rules
+
+- Never say "done" or "fixed" for a change that crosses devices without the two-device checks passing (AGENTS.md). Guest mode syncs nothing, so it proves nothing.
+- `--quick` is for iterating. Run the full `--run` before committing, shipping or ticking a plan step.
+- `mac-app` opens a real window on the user's Mac and parks it for 10 minutes. Mention that before running it while the user is working.
+- `dev:live` is timing-sensitive (CI doesn't gate on it either). A failure there alone counts as `skipped` with a note. Rerun it once before treating it as real.
+- Read `warnings` and answer them in your summary. App-only behaviour needs a fallback in the browser tab, or a stated reason. A new entity kind means ship the Worker first. Changed sync defaults mean users must press a preset.
+- On failure: the result has the failing lines and a `log` path. Fix the cause, rerun with `--only <check>`, then rerun everything.
+
+Report to the user which checks ran (with counts if the output gives them), which were skipped and why, and any warnings.

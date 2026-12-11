@@ -1,0 +1,13 @@
+{
+  "$comment": "The user's names for reviewer models → T3 delegate_task targets. Checked against orchestrator_capabilities on 2026-12-11; call it once per thread before delegating, and if a model here has gone, say so (never substitute silently). `aliases` are matched case-insensitively after removing spaces, dots and dashes.",
+  "models": [
+    { "id": "astra-6.2", "aliases": ["6.2 astra", "astra 6.2", "gpt 6.2 astra", "astra", "6.2astra", "codex personal astra"], "providerInstanceId": "codex_personal", "model": "gpt-6.2-astra", "effortOption": "reasoningEffort", "defaultEffort": "high", "label": "GPT 6.2 Astra (Codex personal)" },
+    { "id": "sol-6.2", "aliases": ["6.2 sol", "sol 6.2", "gpt 6.2 sol", "codex personal sol"], "providerInstanceId": "codex_personal", "model": "gpt-6.2-sol", "effortOption": "reasoningEffort", "defaultEffort": "high", "label": "GPT 6.2 Sol (Codex personal)" },
+    { "id": "sol-6.1", "aliases": ["6.1 sol", "sol 6.1", "gpt 6.1 sol", "codex work", "codex work sol", "sol work"], "providerInstanceId": "codex", "model": "gpt-6.1-sol", "effortOption": "reasoningEffort", "defaultEffort": "high", "label": "GPT 6.1 Sol (Codex work)" },
+    { "id": "astra-6", "aliases": ["6 astra", "gpt 6 astra", "codex work astra"], "providerInstanceId": "codex", "model": "gpt-6-astra", "effortOption": "reasoningEffort", "defaultEffort": "medium", "label": "GPT 6 Astra (Codex work)" },
+    { "id": "neon-4", "aliases": ["neon 4", "4 neon", "gemini 4 neon", "neon", "gemini neon", "gemini neon 4", "gemini"], "providerInstanceId": "antigravity_personal", "model": "gemini-4-neon", "effortOption": "thought_level", "defaultEffort": "medium", "label": "Gemini 4 Neon (Antigravity personal)" },
+    { "id": "opus-work", "aliases": ["claude work", "opus work", "claude opus work", "claude opus 5.5 work", "claude work opus 5.5"], "providerInstanceId": "claudeAgent_claude_work", "model": "claude-opus-5-5", "effortOption": "effort", "defaultEffort": "medium", "label": "Claude Opus 5.5 (work)" },
+    { "id": "opus-personal", "aliases": ["claude personal", "opus personal", "claude opus personal", "claude opus 5.5 personal", "claude"], "providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "effortOption": "effort", "defaultEffort": "medium", "label": "Claude Opus 5.5 (personal)" }
+  ],
+  "efforts": ["low", "medium", "high", "xhigh", "max"]
+}

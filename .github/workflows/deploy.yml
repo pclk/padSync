@@ -69,6 +69,11 @@ jobs:
         if: steps.web.outcome != 'success'
         run: npm run build
 
+      # Which commit the site serves: the ship skill (.claude/skills/ship) polls /version.json after a
+      # deploy until it names the pushed commit.
+      - name: Stamp the build
+        run: printf '{"sha":"%s","run":"%s","at":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > out/version.json
+
       - name: Deploy the Worker
         working-directory: worker
         env:
