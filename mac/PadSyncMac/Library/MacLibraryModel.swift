@@ -25,11 +25,13 @@ final class MacLibraryModel {
         var thumbStamps: [String: Int64] = [:]
         var deleted: [DeletedItem] = []
         var folderMap: [String: LibraryFolder] = [:]
+        var notebookMap: [String: LibraryNotebook] = [:]
         var foldersByParent: [String: [LibraryFolder]] = [:]
         var notebooksByFolder: [String: [LibraryNotebook]] = [:]
         var books: [LibraryNotebook] = []
         var courses: [LibraryFolder] = []
         var recent: [LibraryNotebook] = []
+        var nonShelfCount = 0
         var loaded = false
     }
 
@@ -171,6 +173,7 @@ final class MacLibraryModel {
         s.deleted.sort { $0.deletedAt > $1.deletedAt }
         let fmap = Dictionary(uniqueKeysWithValues: s.folders.map { ($0.id, $0) })
         s.folderMap = fmap
+        s.notebookMap = Dictionary(uniqueKeysWithValues: s.notebooks.map { ($0.id, $0) })
 
         var fByParent: [String: [LibraryFolder]] = [:]
         for f in s.folders {
@@ -195,6 +198,7 @@ final class MacLibraryModel {
         s.notebooksByFolder = nByFolder.mapValues { Library.select($0, query: "", sort: .recent, edited: s.edited) }
         s.books = Library.select(books, query: "", sort: .recent, edited: s.edited)
         s.recent = Array(Library.select(nonBooks, query: "", sort: .recent, edited: s.edited).prefix(4))
+        s.nonShelfCount = nonBooks.count
         return s
     }
 

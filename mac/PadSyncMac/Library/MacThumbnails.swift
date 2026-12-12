@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import GRDB
+import ImageIO
 import Observation
 import PadData
 import PadModel
@@ -10,8 +11,9 @@ import UniformTypeIdentifiers
 
 /// Library card previews (NotebookThumb.tsx, src/lib/thumbnail.ts): the top of each notebook's first
 /// page — its paper or PDF page, printed page, pictures, text and ink — drawn natively with Quartz
-/// off the main thread, kept per edit stamp in memory and in ~/Library/Caches, so returning to the
-/// library or re-sorting never redoes the work. Nothing here is stored or synced.
+/// off the main thread, pre-decoded into GPU-ready BGRX `CGImage`s, and kept per edit stamp in a
+/// thread-safe bounded RAM `NSCache` and in `~/Library/Caches`, so scrolling and returning to the
+/// library never stall the main thread or redo work. Nothing here is stored or synced.
 @MainActor
 final class MacThumbnails {
     enum Kind: String, Sendable {
@@ -21,17 +23,101 @@ final class MacThumbnails {
         case cover
     }
 
-    /// One preview's image, observed by the card that shows it, so a finished render redraws only that card.
+    /// One preview's image, observed by SwiftUI cards (`ContinueCard`, `MacBookshelfView`), so a
+    /// finished render redraws only that card.
     @MainActor @Observable
     final class Box {
-        fileprivate(set) var image: NSImage?
+        fileprivate(set) var cgImage: CGImage?
         @ObservationIgnored fileprivate var stamp: Int64 = -1
         @ObservationIgnored fileprivate var loading = false
         @ObservationIgnored fileprivate var attempts = 0
     }
 
+    private final class CacheEntry: NSObject, @unchecked Sendable {
+        let image: CGImage
+        let stamp: Int64
+        let complete: Bool
+        init(image: CGImage, stamp: Int64, complete: Bool) {
+            self.image = image
+            self.stamp = stamp
+            self.complete = complete
+        }
+    }
+
+    /// Thread-safe disk decode coordinator so prefetches decode directly into `ramCache`
+    /// with ZERO `@MainActor` hops or Swift `Task` allocations.
+    private final class DiskCacheCoordinator: @unchecked Sendable {
+        let ramCache: NSCache<NSString, CacheEntry> = {
+            let c = NSCache<NSString, CacheEntry>()
+            c.totalCostLimit = 256 * 1024 * 1024
+            c.countLimit = 400
+            return c
+        }()
+        private let lock = NSLock()
+        private var inFlightDisk: Set<String> = []
+        private let decodeQueue = DispatchQueue(label: "padSync.thumbs.decode", qos: .userInitiated, attributes: .concurrent)
+
+        func cached(_ key: String, stamp: Int64) -> CGImage? {
+            guard let entry = ramCache.object(forKey: key as NSString), entry.stamp == stamp else { return nil }
+            return entry.image
+        }
+
+        func store(_ image: CGImage, key: String, stamp: Int64, complete: Bool) {
+            let cost = image.bytesPerRow * image.height
+            ramCache.setObject(CacheEntry(image: image, stamp: stamp, complete: complete), forKey: key as NSString, cost: cost)
+        }
+
+        func remove(_ key: String) {
+            ramCache.removeObject(forKey: key as NSString)
+        }
+
+        func removeAll() {
+            ramCache.removeAllObjects()
+            lock.lock()
+            inFlightDisk.removeAll()
+            lock.unlock()
+        }
+
+        /// Prefetches a disk-cached JPEG directly into `ramCache` with zero main-thread work.
+        func prefetchDisk(key: String, notebookId: String, stamp: Int64, kind: Kind) {
+            if cached(key, stamp: stamp) != nil { return }
+            let token = "\(key):\(stamp)"
+            lock.lock()
+            if inFlightDisk.contains(token) { lock.unlock(); return }
+            inFlightDisk.insert(token)
+            lock.unlock()
+
+            decodeQueue.async { [weak self] in
+                guard let self else { return }
+                let url = MacThumbnails.cacheURL(notebookId, stamp: stamp, kind: kind)
+                if let img = MacThumbnails.decodeCachedJPEG(at: url) {
+                    self.store(img, key: key, stamp: stamp, complete: true)
+                }
+                self.lock.lock()
+                self.inFlightDisk.remove(token)
+                self.lock.unlock()
+            }
+        }
+
+        /// Decodes a disk-cached JPEG on the background queue; invokes `onResult(image)` on main thread.
+        func loadDisk(key: String, notebookId: String, stamp: Int64, kind: Kind, onResult: @escaping @Sendable (CGImage?) -> Void) {
+            decodeQueue.async { [weak self] in
+                let url = MacThumbnails.cacheURL(notebookId, stamp: stamp, kind: kind)
+                let img = MacThumbnails.decodeCachedJPEG(at: url)
+                if let img {
+                    self?.store(img, key: key, stamp: stamp, complete: true)
+                }
+                DispatchQueue.main.async {
+                    onResult(img)
+                }
+            }
+        }
+    }
+
     @ObservationIgnored private let store: MacStore
+    @ObservationIgnored private let disk = DiskCacheCoordinator()
     private var boxes: [String: Box] = [:]
+    private var inFlight: [String: (stamp: Int64, callbacks: [(CGImage) -> Void])] = [:]
     private let limiter = RenderLimiter(width: 3)
 
     nonisolated static let cardPixelWidth: CGFloat = 640
@@ -40,45 +126,127 @@ final class MacThumbnails {
         self.store = store
     }
 
-    /// The preview for `notebookId` at edit `stamp`, (re)drawn in the background when missing or stale.
+    /// O(1) synchronous RAM cache lookup for recycled AppKit cards (zero allocation, zero Task).
+    func cachedCGImage(_ notebookId: String, stamp: Int64, kind: Kind = .card) -> CGImage? {
+        disk.cached("\(kind.rawValue):\(notebookId)", stamp: stamp)
+    }
+
+    /// Requests a pre-decoded `CGImage` for a card. Returns immediately if cached in RAM;
+    /// otherwise decodes from disk off the main thread (or renders via Quartz) and invokes `onReady`.
+    func requestCGImage(
+        _ notebookId: String,
+        stamp: Int64,
+        kind: Kind = .card,
+        onReady: @escaping @MainActor (CGImage) -> Void
+    ) {
+        let key = "\(kind.rawValue):\(notebookId)"
+        if let hit = disk.cached(key, stamp: stamp) {
+            onReady(hit)
+            return
+        }
+        if var existing = inFlight[key], existing.stamp == stamp {
+            existing.callbacks.append(onReady)
+            inFlight[key] = existing
+            return
+        }
+        inFlight[key] = (stamp: stamp, callbacks: [onReady])
+
+        // Fast path: decode disk-cached JPEG on background DispatchQueue (zero Swift Task overhead).
+        disk.loadDisk(key: key, notebookId: notebookId, stamp: stamp, kind: kind) { [weak self] diskHit in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let diskHit {
+                    self.finish(key: key, stamp: stamp, image: diskHit, complete: true, notebookId: notebookId, kind: kind, attempt: 0)
+                } else {
+                    self.startQuartzRender(key: key, notebookId: notebookId, stamp: stamp, kind: kind, attempt: 0)
+                }
+            }
+        }
+    }
+
+    /// Prefetches a disk-cached thumbnail into RAM ahead of the viewport with ZERO main-thread hops.
+    func prefetch(_ notebookId: String, stamp: Int64, kind: Kind = .card) {
+        disk.prefetchDisk(key: "\(kind.rawValue):\(notebookId)", notebookId: notebookId, stamp: stamp, kind: kind)
+    }
+
+    /// The preview for `notebookId` at edit `stamp`, for SwiftUI cards (`ContinueCard`, `MacBookshelfView`).
     func box(_ notebookId: String, stamp: Int64, kind: Kind = .card) -> Box {
         let key = "\(kind.rawValue):\(notebookId)"
         let box = boxes[key] ?? Box()
         boxes[key] = box
+        if let hit = disk.cached(key, stamp: stamp) {
+            if box.stamp != stamp || box.cgImage !== hit {
+                box.cgImage = hit
+                box.stamp = stamp
+            }
+            return box
+        }
         if box.stamp != stamp && !box.loading {
             box.loading = true
-            let database = store.database
-            let store = store
-            let limiter = limiter
-            Task { [weak self, weak box] in
-                let image = await limiter.run {
-                    await Self.load(notebookId: notebookId, stamp: stamp, kind: kind, database: database, store: store)
-                }
+            requestCGImage(notebookId, stamp: stamp, kind: kind) { [weak box] img in
                 guard let box else { return }
                 box.loading = false
-                if let image {
-                    box.image = image.image
-                    box.stamp = stamp
-                    // A preview drawn without its PDF (not uploaded or downloaded yet) is tried again shortly.
-                    if !image.complete && box.attempts < 6 {
-                        box.attempts += 1
-                        try? await Task.sleep(for: .seconds(Double(box.attempts) * 3))
-                        box.stamp = -1
-                        _ = self?.box(notebookId, stamp: stamp, kind: kind)
-                    }
-                }
+                box.cgImage = img
+                box.stamp = stamp
             }
         }
         return box
     }
 
-    /// Drops every preview (a sign-out, a reset).
-    func reset() { boxes.removeAll() }
+    private func finish(key: String, stamp: Int64, image: CGImage, complete: Bool, notebookId: String, kind: Kind, attempt: Int) {
+        let pending = inFlight.removeValue(forKey: key)
+        if let box = boxes[key] {
+            box.loading = false
+            box.cgImage = image
+            box.stamp = stamp
+        }
+        if let pending, pending.stamp == stamp {
+            for cb in pending.callbacks { cb(image) }
+        }
+        if !complete && attempt < 6 {
+            let nextAttempt = attempt + 1
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Double(nextAttempt) * 3))
+                guard let self else { return }
+                self.disk.remove(key)
+                if self.inFlight[key] == nil {
+                    self.inFlight[key] = (stamp: stamp, callbacks: [])
+                    self.startQuartzRender(key: key, notebookId: notebookId, stamp: stamp, kind: kind, attempt: nextAttempt)
+                }
+            }
+        }
+    }
 
-    // MARK: - Rendering
+    private func startQuartzRender(key: String, notebookId: String, stamp: Int64, kind: Kind, attempt: Int) {
+        let database = store.database
+        let store = store
+        let limiter = limiter
+        Task { [weak self] in
+            let rendered = await limiter.run {
+                await Self.renderFresh(notebookId: notebookId, stamp: stamp, kind: kind, database: database, store: store)
+            }
+            guard let self else { return }
+            if let rendered {
+                self.disk.store(rendered.image, key: key, stamp: stamp, complete: rendered.complete)
+                self.finish(key: key, stamp: stamp, image: rendered.image, complete: rendered.complete, notebookId: notebookId, kind: kind, attempt: attempt)
+            } else {
+                self.inFlight.removeValue(forKey: key)
+                self.boxes[key]?.loading = false
+            }
+        }
+    }
+
+    /// Drops every preview (a sign-out, a reset).
+    func reset() {
+        boxes.removeAll()
+        inFlight.removeAll()
+        disk.removeAll()
+    }
+
+    // MARK: - Rendering & Decoding
 
     struct Rendered: @unchecked Sendable {
-        let image: NSImage
+        let image: CGImage
         let complete: Bool
     }
 
@@ -94,11 +262,25 @@ final class MacThumbnails {
         return cacheFolder.appendingPathComponent("\(kind.rawValue)-\(safe)-\(stamp).jpg")
     }
 
-    nonisolated static func load(notebookId: String, stamp: Int64, kind: Kind, database: AppDatabase, store: MacStore) async -> Rendered? {
-        let cached = cacheURL(notebookId, stamp: stamp, kind: kind)
-        if let data = try? Data(contentsOf: cached), let image = NSImage(data: data) {
-            return Rendered(image: image, complete: true)
+    /// Decodes a cached JPEG into a native little-endian BGRX `CGImage` off the main thread so
+    /// CoreAnimation/Metal uploads an already-decompressed bitmap with zero main-thread decode.
+    nonisolated static func decodeCachedJPEG(at url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let raw = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            return nil
         }
+        let w = raw.width, h = raw.height
+        guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return raw }
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
+        guard let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: bitmapInfo
+        ) else { return raw }
+        ctx.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? raw
+    }
+
+    nonisolated static func renderFresh(notebookId: String, stamp: Int64, kind: Kind, database: AppDatabase, store: MacStore) async -> Rendered? {
         guard let bundle = try? await database.writer.read({ db in try firstPage(db, notebookId: notebookId) }) else {
             return nil
         }
@@ -120,15 +302,17 @@ final class MacThumbnails {
             draw(bundle, kind: kind, pdf: pdf?.document, printed: printed?.document)
         }.value
         guard let image else { return nil }
-        if complete, let jpeg = QuartzRenderer.encodeImage(image, type: UTType.jpeg.identifier as CFString, quality: 0.86) {
-            // Older stamps of this notebook are stale now.
-            let prefix = "\(kind.rawValue)-\(notebookId.replacingOccurrences(of: "/", with: "_"))-"
-            if let old = try? FileManager.default.contentsOfDirectory(atPath: cacheFolder.path) {
-                for name in old where name.hasPrefix(prefix) { try? FileManager.default.removeItem(at: cacheFolder.appendingPathComponent(name)) }
+        if complete {
+            let cached = cacheURL(notebookId, stamp: stamp, kind: kind)
+            if let jpeg = QuartzRenderer.encodeImage(image, type: UTType.jpeg.identifier as CFString, quality: 0.86) {
+                let prefix = "\(kind.rawValue)-\(notebookId.replacingOccurrences(of: "/", with: "_"))-"
+                if let old = try? FileManager.default.contentsOfDirectory(atPath: cacheFolder.path) {
+                    for name in old where name.hasPrefix(prefix) { try? FileManager.default.removeItem(at: cacheFolder.appendingPathComponent(name)) }
+                }
+                try? jpeg.write(to: cached, options: .atomic)
             }
-            try? jpeg.write(to: cached, options: .atomic)
         }
-        return Rendered(image: NSImage(cgImage: image, size: NSSize(width: image.width / 2, height: image.height / 2)), complete: complete)
+        return Rendered(image: image, complete: complete)
     }
 
     /// The notebook's first live page with its own strokes, text boxes and images only.
@@ -150,15 +334,15 @@ final class MacThumbnails {
         let pageW = CGFloat(page.width)
         let pxW = kind == .card ? cardPixelWidth : 420
         let pxH = kind == .card ? (pxW * 10 / 16).rounded() : (pxW * 1.5).rounded()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: Int(pxW), height: Int(pxH), bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                                  space: space, bitmapInfo: bitmapInfo) else { return nil }
         ctx.interpolationQuality = .high
         ctx.setFillColor(CGColor(srgbRed: 0xFD / 255, green: 0xFD / 255, blue: 0xFB / 255, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: pxW, height: pxH))
         ctx.translateBy(x: 0, y: pxH)
 
-        // A PDF book's cover is its first page filling the cover, top-aligned (object-cover object-top).
         if kind == .cover, let ref = page.pdfRef, let doc = pdf, let p = doc.page(at: ref.page) {
             let box = p.getBoxRect(.mediaBox)
             let s = max(pxW / box.width, pxH / box.height)
@@ -169,8 +353,6 @@ final class MacThumbnails {
             return ctx.makeImage()
         }
 
-        // As the web's previews: no paper, only what's on the page over off-white; an empty page is
-        // a light dot grid (`radial-gradient(#d5dbe5 1px) 14px`) at the card's own scale.
         let hasInk = !page.strokes.isEmpty || !page.texts.isEmpty || !page.images.isEmpty
         if page.pdfRef == nil, printed == nil, !hasInk {
             let unit = pxW / 260
@@ -202,7 +384,6 @@ final class MacThumbnails {
         }
         QuartzRenderer.drawImages(page.images, in: ctx)
         QuartzRenderer.drawTextBoxes(page.texts, in: ctx)
-        // Highlighters first, as the canvas paints them; strokes wholly below the preview skipped.
         let visible = page.compiledStrokes.indices.filter { i in
             let spec = page.strokes[i]
             var minY = Double.infinity
@@ -249,16 +430,14 @@ struct NotebookThumbView: View {
         let box = thumbs.box(notebookId, stamp: stamp, kind: kind)
         ZStack {
             Pad.paper
-            if let image = box.image {
-                Image(nsImage: image)
+            if let cgImage = box.cgImage {
+                Image(decorative: cgImage, scale: 2.0)
                     .resizable()
-                    .interpolation(.high)
+                    .interpolation(.medium)
                     .aspectRatio(contentMode: .fill)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .transition(.opacity)
             }
         }
         .clipped()
-        .animation(.easeOut(duration: 0.15), value: box.image != nil)
     }
 }

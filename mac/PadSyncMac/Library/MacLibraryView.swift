@@ -22,9 +22,6 @@ struct MacLibraryView: View {
     @State private var dropTarget: String?
     @State private var fileDrop = false
     @State private var width: CGFloat = 1100
-    @State private var frames: [String: CGRect] = [:]
-    @State private var marquee: CGRect?
-    @State private var marqueeBase: Set<String> = []
     @State private var error: String?
     @FocusState private var gridFocused: Bool
     @FocusState private var searchFocused: Bool
@@ -80,73 +77,175 @@ struct MacLibraryView: View {
         let plain = folders.filter { $0.courseCode == nil }
         let notebooks = model.notebooks(in: current, query: query, sort: sort)
         let order = courses.map(\.id) + plain.map(\.id) + notebooks.map(\.id)
-        let nothingAtAll = model.snapshot.loaded && model.snapshot.notebooks.filter { !$0.onShelf }.isEmpty && model.snapshot.folders.isEmpty
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                VStack(alignment: .leading, spacing: 0) {
-                    header(nothingAtAll: nothingAtAll)
-                        .padding(.bottom, 24)
-                    if let error {
-                        Text(error)
-                            .font(Pad.sm).foregroundStyle(Pad.rose800)
-                            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Pad.rose50, in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Pad.rose200))
-                            .padding(.bottom, 16)
-                            .onTapGesture { self.error = nil }
-                    }
-                    banners
-                    importRow
-                    if !current.isEmpty || searching || model.snapshot.notebooks.isEmpty {
-                        EmptyView()
-                    } else {
-                        continueRow
-                    }
-                }
-                .frame(maxWidth: 1152, alignment: .leading)
-                .padding(.horizontal, 32)
-                .padding(.top, 36)
-                .frame(maxWidth: .infinity)
+        let nothingAtAll = model.snapshot.loaded && model.snapshot.nonShelfCount == 0 && model.snapshot.folders.isEmpty
+        let showEmpty = !model.snapshot.loaded || nothingAtAll || order.isEmpty
 
-                Section {
-                    content(courses: courses, plain: plain, notebooks: notebooks, order: order, nothingAtAll: nothingAtAll)
-                        .frame(maxWidth: 1152, alignment: .leading)
-                        .padding(.horizontal, 32)
-                        .padding(.bottom, selecting || cut != nil ? 120 : 64)
-                        .frame(maxWidth: .infinity)
-                } header: {
-                    if !nothingAtAll && model.snapshot.loaded { toolbar(order: order) }
-                }
-            }
-            .background {
-                // Clicking or dragging empty space: clears the selection, or draws a selection box.
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { clearSelection(); gridFocused = true }
-                    .gesture(marqueeGesture(order: order))
-            }
-            .overlay(alignment: .topLeading) {
-                if let marquee {
-                    Rectangle()
-                        .fill(Pad.brand500.opacity(0.1))
-                        .overlay(Rectangle().strokeBorder(Pad.brand500, lineWidth: 1))
-                        .frame(width: marquee.width, height: marquee.height)
-                        .offset(x: marquee.minX, y: marquee.minY)
-                        .allowsHitTesting(false)
-                }
-            }
-            .coordinateSpace(name: "library")
-            .onPreferenceChange(CardFramesKey.self) { frames = $0 }
+        let courseItems = courses.map { f in
+            let n = model.inside(f.id)
+            let metaText = (searching ? "In \(model.location(.folder(f))) · " : "") + plural(n, "item")
+            let activity = app.sources.runningJob(courseId: f.id).map(activityText)
+            return LibraryGridSnapshot.FolderItem(
+                id: f.id,
+                name: f.name,
+                courseCode: f.courseCode,
+                meta: metaText,
+                location: searching ? model.location(.folder(f)) : nil,
+                activity: activity
+            )
         }
-        .scrollContentBackground(.hidden)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        let plainItems = plain.map { f in
+            let n = model.inside(f.id)
+            let metaText = (searching ? "In \(model.location(.folder(f))) · " : "") + plural(n, "item")
+            let activity = app.sources.runningJob(courseId: f.id).map(activityText)
+            return LibraryGridSnapshot.FolderItem(
+                id: f.id,
+                name: f.name,
+                courseCode: f.courseCode,
+                meta: metaText,
+                location: searching ? model.location(.folder(f)) : nil,
+                activity: activity
+            )
+        }
+        let currentNow = now
+        let notebookItems = notebooks.map { nb in
+            let edited = Library.edited(model.snapshot.edited[nb.id] ?? nb.createdAt, now: currentNow).text
+            let metaText = "\(plural(model.snapshot.pages[nb.id] ?? 0, "section")) · \(edited)"
+            return LibraryGridSnapshot.NotebookItem(
+                id: nb.id,
+                title: nb.title,
+                meta: metaText,
+                location: searching ? model.location(.notebook(nb)) : nil,
+                stamp: stamp(nb),
+                isBook: nb.reading != nil
+            )
+        }
+
+        let selInOrder = order.filter(selected.contains)
+        let scope = searching ? model.snapshot.nonShelfCount : (model.snapshot.notebooksByFolder[current]?.count ?? 0)
+        let folderCount = courses.count + plain.count
+        let parts = [
+            folderCount > 0 ? plural(folderCount, "folder") : nil,
+            notebooks.count > 0 || folderCount == 0 ? "\(notebooks.count) of \(plural(scope, "notebook"))" : nil,
+        ].compactMap { $0 }
+        let countsText = parts.joined(separator: " · ").uppercased()
+            + (searching ? " FOUND IN ALL FOLDERS" : "")
+            + (searching && !current.isEmpty ? " · new items go to “\(model.snapshot.folderMap[current]?.name ?? "")”" : "")
+
+        let gridSnap = LibraryGridSnapshot(
+            courses: courseItems,
+            plainFolders: plainItems,
+            notebooks: notebookItems,
+            order: order,
+            isListView: view == "list",
+            searching: searching,
+            showEmptyState: showEmpty,
+            showEmptyFolderNote: !showEmpty && notebooks.isEmpty && !searching && !current.isEmpty,
+            showToolbar: !nothingAtAll && model.snapshot.loaded,
+            countsText: countsText,
+            countsAllSelected: !order.isEmpty && selInOrder.count == order.count,
+            countsAnySelected: !selInOrder.isEmpty,
+            selected: selected,
+            selecting: selecting,
+            cut: Set(cut ?? []),
+            dropTarget: dropTarget,
+            bottomPadding: selecting || cut != nil ? 120 : 64,
+            headerKey: 0,
+            toolbarKey: 0
+        )
+
+        let callbacks = LibraryGridCallbacks(
+            onClick: { id in
+                guard let item = model.item(id) else { return }
+                click(id, order: order, open: { open(item) })
+            },
+            onDoubleClick: { id in
+                guard let item = model.item(id) else { return }
+                open(item)
+            },
+            onToggle: { id in toggle(id) },
+            onToggleSelectAll: {
+                if selInOrder.count == order.count { clearSelection() } else { selected = Set(order) }
+            },
+            onClearSelection: { clearSelection(); gridFocused = true },
+            onSetSelection: { next, nextAnchor in
+                gridFocused = true
+                selected = next
+                if let nextAnchor { anchor = nextAnchor }
+            },
+            onOpenSources: { courseId in app.openSources(courseId: courseId) },
+            onMoveItems: { ids, to in moveTo(ids, to) },
+            onImportFiles: { urls, to in importFiles(urls, into: to.isEmpty ? current : to) },
+            onSetDropTarget: { target in dropTarget = target },
+            onFileDropTargeted: { active in fileDrop = active },
+            onDragIds: { id in selected.contains(id) ? order.filter(selected.contains) : [id] },
+            onBuildItemMenu: { id in buildItemNSMenu(menuIds(id)) },
+            onBuildPageMenu: { buildPageNSMenu(order: order) },
+            onWidthChanged: { w in width = w }
+        )
+
+        let headerView = VStack(alignment: .leading, spacing: 0) {
+            header(nothingAtAll: nothingAtAll)
+                .padding(.bottom, 24)
+            if let error {
+                Text(error)
+                    .font(Pad.sm).foregroundStyle(Pad.rose800)
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Pad.rose50, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Pad.rose200))
+                    .padding(.bottom, 16)
+                    .onTapGesture { self.error = nil }
+            }
+            banners
+            importRow
+            if !current.isEmpty || searching || model.snapshot.notebooks.isEmpty {
+                EmptyView()
+            } else {
+                continueRow
+            }
+        }
+        .frame(maxWidth: 1152, alignment: .leading)
+        .padding(.horizontal, 32)
+        .padding(.top, 36)
+        .frame(maxWidth: .infinity)
+
+        let emptyView = Group {
+            if !model.snapshot.loaded {
+                Text("Loading notebooks…").font(Pad.sm).foregroundStyle(Pad.slate500).frame(maxWidth: .infinity).padding(.vertical, 48)
+            } else if nothingAtAll {
+                firstNotebookCard
+            } else if searching {
+                VStack(spacing: 8) {
+                    Text("No matching notebooks").font(Pad.baseMedium).foregroundStyle(Pad.text)
+                    Text("Try another title or clear your search to see all your notebooks.").font(Pad.sm).foregroundStyle(Pad.slate500)
+                    Button("Clear search") { query = ""; searchFocused = true }.buttonStyle(.padSecondary).padding(.top, 8)
+                }
+                .frame(maxWidth: .infinity).padding(40).padCard().padding(.top, 24)
+            } else {
+                VStack(spacing: 8) {
+                    Text(current.isEmpty ? "Nothing at the top level" : "This folder is empty").font(Pad.baseMedium).foregroundStyle(Pad.text)
+                    Text("Drop PDFs here, use Import, or start a notebook. To bring in notebooks from elsewhere, select them and use Move to….")
+                        .font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 448)
+                    Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }
+                        .buttonStyle(.padPrimary).padding(.top, 12)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 48).padding(.horizontal, 24)
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Pad.border, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+                .padding(.top, 24)
+            }
+        }
+
+        return MacLibraryScrollView(
+            snapshot: gridSnap,
+            thumbs: app.thumbs,
+            callbacks: callbacks,
+            headerView: headerView,
+            toolbarView: toolbar(order: order),
+            emptyView: emptyView
+        )
         .focusable()
         .focused($gridFocused)
         .focusEffectDisabled()
         .onKeyPress(phases: .down) { press in handleKey(press, order: order) }
-        .onDrop(of: [.fileURL], isTargeted: $fileDrop) { providers in
-            LibraryDrag.handle(providers, onItems: { _ in }, onFiles: { importFiles($0, into: current) })
-        }
         .overlay {
             if fileDrop {
                 RoundedRectangle(cornerRadius: 16)
@@ -156,7 +255,6 @@ struct MacLibraryView: View {
                     .allowsHitTesting(false)
             }
         }
-        .contextMenu { pageMenu(order: order) }
     }
 
     // MARK: Header
@@ -165,7 +263,6 @@ struct MacLibraryView: View {
         let path = current.isEmpty ? [] : model.breadcrumb(for: current)
         let here = path.last
         let course = path.last { $0.courseCode != nil }
-        let live = model.snapshot.notebooks.filter { !$0.onShelf }
         let subtitle: String = {
             if let here {
                 let n = model.snapshot.notebooksByFolder[here.id]?.count ?? 0
@@ -173,7 +270,7 @@ struct MacLibraryView: View {
                 return ([plural(n, "notebook")] + (f > 0 ? [plural(f, "folder")] : [])).joined(separator: " · ")
             }
             let c = model.folders(in: "").filter { $0.courseCode != nil }.count
-            return ([plural(live.count, "notebook")] + (c > 0 ? [plural(c, "course")] : [])).joined(separator: " · ")
+            return ([plural(model.snapshot.nonShelfCount, "notebook")] + (c > 0 ? [plural(c, "course")] : [])).joined(separator: " · ")
         }()
         return HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
@@ -280,8 +377,7 @@ struct MacLibraryView: View {
     }
 
     private var continueRow: some View {
-        let live = model.snapshot.notebooks.filter { !$0.onShelf }
-        let recent = (!model.snapshot.folders.isEmpty || live.count > 3 || !model.opened.isEmpty) ? model.continueNotebooks() : []
+        let recent = (!model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3 || !model.opened.isEmpty) ? model.continueNotebooks() : []
         let cols = windowWidth >= 1280 ? 4 : windowWidth >= 640 ? 2 : 1
         return Group {
             if !recent.isEmpty {
@@ -337,96 +433,7 @@ struct MacLibraryView: View {
         .padding(.bottom, 8)
     }
 
-    // MARK: Content
-
-    @ViewBuilder
-    private func content(courses: [LibraryFolder], plain: [LibraryFolder], notebooks: [LibraryNotebook], order: [String], nothingAtAll: Bool) -> some View {
-        if !model.snapshot.loaded {
-            Text("Loading notebooks…").font(Pad.sm).foregroundStyle(Pad.slate500).frame(maxWidth: .infinity).padding(.vertical, 48)
-        } else if nothingAtAll {
-            firstNotebookCard
-        } else if order.isEmpty {
-            if searching {
-                VStack(spacing: 8) {
-                    Text("No matching notebooks").font(Pad.baseMedium).foregroundStyle(Pad.text)
-                    Text("Try another title or clear your search to see all your notebooks.").font(Pad.sm).foregroundStyle(Pad.slate500)
-                    Button("Clear search") { query = ""; searchFocused = true }.buttonStyle(.padSecondary).padding(.top, 8)
-                }
-                .frame(maxWidth: .infinity).padding(40).padCard().padding(.top, 24)
-            } else {
-                VStack(spacing: 8) {
-                    Text(current.isEmpty ? "Nothing at the top level" : "This folder is empty").font(Pad.baseMedium).foregroundStyle(Pad.text)
-                    Text("Drop PDFs here, use Import, or start a notebook. To bring in notebooks from elsewhere, select them and use Move to….")
-                        .font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 448)
-                    Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }
-                        .buttonStyle(.padPrimary).padding(.top, 12)
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 48).padding(.horizontal, 24)
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Pad.border, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
-                .padding(.top, 24)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                if view == "list" || searching {
-                    countsLine(folders: courses.count + plain.count, shown: notebooks.count, order: order)
-                }
-                if view == "list" {
-                    VStack(spacing: 0) {
-                        ForEach(Array((courses + plain).enumerated()), id: \.element.id) { i, f in
-                            listRow(.folder(f), order: order, last: i == courses.count + plain.count - 1 && notebooks.isEmpty)
-                        }
-                        ForEach(Array(notebooks.enumerated()), id: \.element.id) { i, nb in
-                            listRow(.notebook(nb), order: order, last: i == notebooks.count - 1)
-                        }
-                    }
-                    .padCard()
-                } else {
-                    let nbCols = windowWidth >= 1280 ? 4 : windowWidth >= 1024 ? 3 : windowWidth >= 640 ? 2 : 1
-                    let courseCols = windowWidth >= 1280 ? 3 : windowWidth >= 640 ? 2 : 1
-                    if !courses.isEmpty {
-                        GroupHeading(label: "Courses", count: courses.count).padding(.top, 20).padding(.bottom, 12)
-                        grid(cols: courseCols) { ForEach(courses) { folderCard($0, order: order) } }
-                    }
-                    if !plain.isEmpty {
-                        GroupHeading(label: "Folders", count: plain.count).padding(.top, courses.isEmpty ? 20 : 32).padding(.bottom, 12)
-                        grid(cols: nbCols) { ForEach(plain) { folderCard($0, order: order) } }
-                    }
-                    if !notebooks.isEmpty {
-                        GroupHeading(label: "Notebooks", count: notebooks.count).padding(.top, courses.isEmpty && plain.isEmpty ? 20 : 32).padding(.bottom, 12)
-                        grid(cols: nbCols) { ForEach(notebooks) { notebookCard($0, order: order) } }
-                    }
-                }
-                if notebooks.isEmpty && !searching && !current.isEmpty {
-                    Text("No notebooks in this folder yet.").font(Pad.sm).foregroundStyle(Pad.textFaint).frame(maxWidth: .infinity).padding(.top, 24)
-                }
-            }
-        }
-    }
-
-    private func grid<C: View>(cols: Int, @ViewBuilder _ content: () -> C) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: cols), alignment: .leading, spacing: 12, content: content)
-    }
-
-    private func countsLine(folders: Int, shown: Int, order: [String]) -> some View {
-        let scope = searching ? model.snapshot.notebooks.filter { !$0.onShelf }.count : (model.snapshot.notebooksByFolder[current]?.count ?? 0)
-        let parts = [folders > 0 ? plural(folders, "folder") : nil, shown > 0 || folders == 0 ? "\(shown) of \(plural(scope, "notebook"))" : nil].compactMap { $0 }
-        let sel = order.filter(selected.contains)
-        return HStack(spacing: 12) {
-            if view == "list" {
-                SelectCheck(selected: !sel.isEmpty, visible: true) {
-                    if sel.count == order.count { clearSelection() } else { selected = Set(order) }
-                }
-                .padding(.leading, 12)
-            }
-            (Text(parts.joined(separator: " · ").uppercased()).tracking(0.6)
-                + Text(searching ? " FOUND IN ALL FOLDERS" : "").tracking(0.6)
-                + Text(searching && !current.isEmpty ? " · new items go to “\(model.snapshot.folderMap[current]?.name ?? "")”" : ""))
-                .font(Pad.font(12, .medium))
-                .foregroundStyle(Pad.textFaint)
-        }
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-    }
+    // MARK: Empty State Card
 
     private var firstNotebookCard: some View {
         VStack(spacing: 8) {
@@ -447,84 +454,11 @@ struct MacLibraryView: View {
         .padding(.top, 32)
     }
 
-    // MARK: Cards
-
-    private func notebookCard(_ nb: LibraryNotebook, order: [String]) -> some View {
-        let isSel = selected.contains(nb.id)
-        return NotebookGridCard(notebook: nb, meta: meta(nb), location: searching ? model.location(.notebook(nb)) : nil,
-                                thumbs: app.thumbs, stamp: stamp(nb), selected: isSel, selecting: selecting,
-                                onToggle: { toggle(nb.id) }, menu: { itemMenu(menuIds(nb.id)) })
-            .modifier(chrome(nb.id, order: order, open: { open(.notebook(nb)) }))
-            .contextMenu { itemMenu(menuIds(nb.id)) }
-            .background(frameReader(nb.id))
-    }
-
-    private func folderCard(_ f: LibraryFolder, order: [String]) -> some View {
-        let isSel = selected.contains(f.id)
-        let n = model.inside(f.id)
-        let metaText = (searching ? "In \(model.location(.folder(f))) · " : "") + plural(n, "item")
-        let activity = app.sources.runningJob(courseId: f.id).map(activityText)
-        return Group {
-            if f.courseCode != nil {
-                CourseGridCard(folder: f, meta: metaText, activity: activity, selected: isSel, selecting: selecting, dropTarget: dropTarget == f.id,
-                               onToggle: { toggle(f.id) }, onSources: { app.openSources(courseId: f.id) }, menu: { itemMenu(menuIds(f.id)) })
-            } else {
-                FolderGridCard(folder: f, meta: metaText, activity: activity, selected: isSel, selecting: selecting, dropTarget: dropTarget == f.id,
-                               onToggle: { toggle(f.id) }, menu: { itemMenu(menuIds(f.id)) })
-            }
-        }
-        .modifier(chrome(f.id, order: order, open: { open(.folder(f)) }, folder: f.id))
-        .contextMenu { itemMenu(menuIds(f.id)) }
-        .background(frameReader(f.id))
-    }
-
-    private func listRow(_ item: MacLibraryModel.Item, order: [String], last: Bool) -> some View {
-        let isSel = selected.contains(item.id)
-        let metaText: String = switch item {
-        case .folder(let f): plural(model.inside(f.id), "item")
-        case .notebook(let nb): meta(nb)
-        }
-        let course: String? = if case .folder(let f) = item { f.courseCode } else { nil }
-        let activity = item.isFolder ? app.sources.runningJob(courseId: item.id).map(activityText) : nil
-        return LibraryListRow(item: item, meta: metaText, location: searching ? model.location(item) : nil, activity: activity,
-                              selected: isSel, selecting: selecting, dropTarget: dropTarget == item.id,
-                              onToggle: { toggle(item.id) }, onSources: course == nil ? nil : { app.openSources(courseId: item.id) },
-                              menu: { itemMenu(menuIds(item.id)) })
-            .overlay(alignment: .bottom) { if !last { Rectangle().fill(Pad.slate100).frame(height: 1) } }
-            .modifier(chrome(item.id, order: order, open: { open(item) }, folder: item.isFolder ? item.id : nil))
-            .contextMenu { itemMenu(menuIds(item.id)) }
-            .background(frameReader(item.id))
-    }
-
-    private func chrome(_ id: String, order: [String], open: @escaping () -> Void, folder: String? = nil) -> LibraryCardChrome {
-        LibraryCardChrome(
-            id: id,
-            selected: selected.contains(id),
-            cut: cut?.contains(id) ?? false,
-            onClick: { click(id, order: order, open: open) },
-            onDoubleClick: open,
-            dragIds: { selected.contains(id) ? order.filter(selected.contains) : [id] },
-            dropFolder: folder,
-            onDropItems: folder.map { f in { ids in moveTo(ids, f) } },
-            onDropFiles: folder.map { f in { urls in importFiles(urls, into: f) } },
-            dropTarget: $dropTarget
-        )
-    }
-
-    private func frameReader(_ id: String) -> some View {
-        GeometryReader { geo in
-            Color.clear.preference(key: CardFramesKey.self, value: [id: geo.frame(in: .named("library"))])
-        }
-    }
-
     // MARK: Text
 
     /// The preview's stamp: it changes with the newest edit and the amount of ink.
     private func stamp(_ nb: LibraryNotebook) -> Int64 { model.snapshot.thumbStamps[nb.id] ?? nb.createdAt }
     private func editedText(_ nb: LibraryNotebook) -> String { Library.edited(model.snapshot.edited[nb.id] ?? nb.createdAt, now: now).text }
-    private func meta(_ nb: LibraryNotebook) -> String {
-        "\(plural(model.snapshot.pages[nb.id] ?? 0, "section")) · \(editedText(nb))"
-    }
     private func activityText(_ job: MacSourcesModel.ActiveJob) -> String {
         var s = job.runningLabel + "…"
         if let d = job.progressDone, let t = job.progressTotal { s += " \(d)/\(t)\(job.progressStage == "weeks" ? " weeks" : "")" }
@@ -567,25 +501,6 @@ struct MacLibraryView: View {
 
     private func menuIds(_ id: String) -> [String] {
         selected.contains(id) ? Array(selected) : [id]
-    }
-
-    private func marqueeGesture(order: [String]) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named("library"))
-            .onChanged { g in
-                if marquee == nil {
-                    marqueeBase = NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift) ? selected : []
-                    gridFocused = true
-                }
-                let r = CGRect(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y),
-                               width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))
-                marquee = r
-                let hit = order.filter { frames[$0]?.intersects(r) ?? false }
-                selected = marqueeBase.union(hit)
-            }
-            .onEnded { _ in
-                marquee = nil
-                if let first = selected.first { anchor = first }
-            }
     }
 
     // MARK: - Keys (the web's: arrows, Space, Enter, F2, Delete, ⌘A, ⌘X, ⌘V, ⌘↑, Esc)
@@ -685,17 +600,90 @@ struct MacLibraryView: View {
         Button(role: .destructive) { dialog = .delete(ids) } label: { Label(one != nil ? "Delete…" : "Delete \(plural(all.count, "Item"))…", systemImage: "trash") }
     }
 
-    @ViewBuilder
-    private func pageMenu(order: [String]) -> some View {
-        Button { dialog = .newNotebook(under: current) } label: { Label("New Notebook", systemImage: "book.closed") }
-        Button { dialog = .newCourse(under: current) } label: { Label("New Course", systemImage: "graduationcap") }
-        Button { dialog = .folderName(under: current, group: nil) } label: { Label("New Folder", systemImage: "folder.badge.plus") }
+    /// Lazily builds the AppKit NSMenu for an item only when clicked or right-clicked (zero scroll cost).
+    private func buildItemNSMenu(_ ids: [String]) -> NSMenu {
+        let menu = NSMenu()
+        let all = model.items(ids)
+        let one = all.count == 1 ? all.first : nil
+        let ups = all.compactMap(model.parentFolder)
+        let upLabel = !ups.isEmpty && Set(ups).count == 1 ? "Move Up to \(ups[0].isEmpty ? "the Top Level" : model.folderName(ups[0]))" : "Move Up a Level"
+
+        func add(_ title: String, symbol: String, action: @escaping @MainActor () -> Void) {
+            let item = NSMenuItem(title: title, action: #selector(LibraryMenuTarget.invoke(_:)), keyEquivalent: "")
+            let target = LibraryMenuTarget(action: action)
+            item.target = target
+            item.representedObject = target
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            menu.addItem(item)
+        }
+
+        if let one {
+            add("Open", symbol: one.isFolder ? "folder" : "book.closed") { open(one) }
+            if case .notebook(let nb) = one {
+                add("Open in Web Editor", symbol: "globe") { app.openWeb("/notebook?id=\(nb.id)", title: "Web Editor") }
+            }
+            if case .folder(let f) = one {
+                add(f.courseCode != nil ? "Open Sources" : "Make It a Course…", symbol: "graduationcap") { app.openSources(courseId: f.id) }
+            }
+        }
+        if !all.isEmpty, all.allSatisfy({ $0.notebook?.reading != nil }) {
+            add("Move to Books", symbol: "book") {
+                let undo = model.setShelf(all.map(\.id), true)
+                showToast(all.count == 1 ? "Moved “\(all[0].name)” to Books" : "Moved \(plural(all.count, "book")) to Books", undo: undo)
+            }
+        }
+        menu.addItem(.separator())
+        if one != nil {
+            add("Rename…", symbol: "pencil") { dialog = .rename(ids[0]) }
+        }
+        if all.contains(where: { !$0.isFolder }) {
+            add("Export as PDF…", symbol: "arrow.down.doc") { app.exportNotebooksVectorPDF(all.filter { !$0.isFolder }.map(\.id)) }
+        }
+        add("Move to…", symbol: "folder") { dialog = .move(ids) }
+        add("Cut to Move Elsewhere", symbol: "scissors") { cut = ids; selected = [] }
+        if !ups.isEmpty {
+            add(upLabel, symbol: "arrow.up") { if let r = model.moveUp(ids) { movedToast(r.moved, target: r.target, undo: r.undo) } }
+        }
+        add(one != nil ? "New Folder with This" : "New Folder with \(plural(all.count, "Item"))", symbol: "folder.badge.plus") {
+            dialog = .folderName(under: current, group: ids)
+        }
+        menu.addItem(.separator())
+        if all.allSatisfy({ selected.contains($0.id) }) {
+            add(all.count == 1 ? "Deselect" : "Clear Selection", symbol: "xmark") {
+                selected.subtract(ids)
+                if selected.isEmpty { selectMode = false }
+            }
+        } else {
+            add("Select", symbol: "checkmark.circle") {
+                selectMode = true
+                selected.formUnion(ids)
+                anchor = ids.first
+            }
+        }
+        add(one != nil ? "Delete…" : "Delete \(plural(all.count, "Item"))…", symbol: "trash") { dialog = .delete(ids) }
+        return menu
+    }
+
+    private func buildPageNSMenu(order: [String]) -> NSMenu {
+        let menu = NSMenu()
+        func add(_ title: String, symbol: String, action: @escaping @MainActor () -> Void) {
+            let item = NSMenuItem(title: title, action: #selector(LibraryMenuTarget.invoke(_:)), keyEquivalent: "")
+            let target = LibraryMenuTarget(action: action)
+            item.target = target
+            item.representedObject = target
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            menu.addItem(item)
+        }
+        add("New Notebook", symbol: "book.closed") { dialog = .newNotebook(under: current) }
+        add("New Course", symbol: "graduationcap") { dialog = .newCourse(under: current) }
+        add("New Folder", symbol: "folder.badge.plus") { dialog = .folderName(under: current, group: nil) }
         if let cut, !cut.isEmpty {
-            Button { paste() } label: { Label("Paste \(plural(cut.count, "Item")) Here", systemImage: "doc.on.clipboard") }
+            add("Paste \(plural(cut.count, "Item")) Here", symbol: "doc.on.clipboard") { paste() }
         }
         if !order.isEmpty {
-            Button { selected = Set(order) } label: { Label("Select All", systemImage: "checkmark.circle") }
+            add("Select All", symbol: "checkmark.circle") { selected = Set(order) }
         }
+        return menu
     }
 
     // MARK: - Actions
@@ -971,11 +959,11 @@ private struct CrumbStyle: ButtonStyle {
     }
 }
 
-struct CardFramesKey: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
+@MainActor
+private final class LibraryMenuTarget: NSObject {
+    let action: @MainActor () -> Void
+    init(action: @escaping @MainActor () -> Void) { self.action = action }
+    @objc func invoke(_ sender: Any?) { action() }
 }
 
 func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String { "\(n) \(n == 1 ? one : (many ?? one + "s"))" }
