@@ -228,12 +228,12 @@ talk; the AI answers aloud, with subtitles that light up word by word.
 
 ### Where the speech happens
 
-**Spoken reply and visual reference.** On the Mac and in a browser, choose voice only for
-recall practice or include a reading reference with the next spoken question. The listening
-device sets `dialogueVisual` on that turn. The bridge asks for speech first, then a Markdown
-rule on its own line and a compact reference. Playback and captions stop at that rule even
-while the reference streams. The transcript folds when the reference appears. Older replies
-and replies without a rule keep their full transcript.
+**Spoken reply and visual reference.** On Mac and web, the tutor decides on each turn
+whether a reference would help. Recall practice and quick checks usually stay spoken.
+A formula, comparison or worked example can appear alongside the narration. The listening
+device sends `dialogueVisual` to indicate support. If the tutor adds a reference, a Markdown
+rule separates it from speech. Playback and captions stop at the rule, and the transcript
+folds when the reference appears. Voice-only turns keep their full transcript visible.
 
 **Native Mac dialogue** uses [[parakeet]] TDT v3 for transcription and [[kokoro]] for replies.
 The app starts two local copies of `bridge/transcribe.py` when dialogue opens so each can warm up

@@ -40,7 +40,7 @@ export interface JobOptions {
   account?: string;
   /** A turn of dialogue mode: the question was spoken and the answer is read aloud. */
   dialogue?: boolean;
-  /** A spoken reply followed by a silent Markdown reference. */
+  /** The client supports a silent Markdown reference when the tutor chooses to include one. */
   dialogueVisual?: boolean;
   /** A chat turn padSync added with background sub-agents' answers (bridge/harness.ts). */
   followup?: boolean;
@@ -576,7 +576,12 @@ export function dialogueParts(question: string, inline: { path: string; text: st
       : null,
     ...moving.map(fileBlock),
     o.visual
-      ? "For this turn give two parts. Start immediately with the short spoken reply above, without a label. Where useful, direct my attention to a named step or example in the reference. Then put exactly --- on a line by itself. Everything after that line is a silent visual reference. Start it with a short Markdown heading. Use the same named steps, a worked example, comparison table or display math as appropriate. Keep it to one glance, complement the narration, and leave any question you asked me unanswered. No preamble or code fence around the reference."
+      ? [
+          "Decide for this turn whether a silent visual reference would help. Never ask me to choose a format or announce your decision.",
+          "Start immediately with the short spoken reply, without a label. Default to voice only for Feynman practice, recall, quick checks, and conversational follow-ups. For voice only, stop after speaking with no separator.",
+          "Add a reference only when seeing something adds value, such as a formula, a comparison table, or steps of a worked example. Respect explicit requests to show something or keep it spoken. Never give away an answer I am trying to recall.",
+          "If including a reference, point to a specific named step or example aloud when useful. Then put exactly --- on a line by itself, followed by a short Markdown heading and a compact reference using the same labels. Complement the narration without repeating it.",
+        ].join("\n")
       : "This turn is voice only. Give just the spoken reply, without a visual reference or separator.",
     ...(o.notes ?? []),
     `What I just said:\n${question}`,

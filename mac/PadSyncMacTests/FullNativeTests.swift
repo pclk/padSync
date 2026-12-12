@@ -257,6 +257,7 @@ final class FullNativeTests: XCTestCase {
                 XCTAssertTrue(body["question"]?.string?.lowercased().contains("limit") == true)
                 XCTAssertEqual(body["context"]?["scope"]?.string, "section")
                 XCTAssertEqual(body["options"]?["dialogue"]?.bool, true)
+                XCTAssertEqual(body["options"]?["dialogueVisual"]?.bool, true)
             }
             if local {
                 let (data, response) = try await URLSession.shared.data(for: req)

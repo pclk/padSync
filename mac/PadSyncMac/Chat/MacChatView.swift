@@ -45,15 +45,6 @@ struct MacChatView: View {
                 .font(Pad.font(11, .medium)).lineLimit(1)
                 .padding(.horizontal, 16).padding(.vertical, 6)
             }
-            if model.dialogue.active {
-                Picker("Next reply", selection: $model.dialogueVisual) {
-                    Text("Voice only").tag(false)
-                    Text("Voice + reference").tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                .help("Choose what to include in the next spoken reply")
-                .padding(.horizontal, 12).padding(.vertical, 6)
-            }
             if model.dialogue.phase == .speaking {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "waveform").foregroundStyle(Pad.accent)

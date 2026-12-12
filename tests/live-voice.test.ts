@@ -105,7 +105,7 @@ describe("a Tier 1 turn", () => {
     const { pool, calls } = fakePool();
     let heard!: (s: string) => void;
     const said = new Promise<string>((r) => (heard = r));
-    const run = runLiveVoice({ pool, codex: () => null }, { ...base, said });
+    const run = runLiveVoice({ pool, codex: () => null }, { ...base, said, visual: true });
     await new Promise((r) => setTimeout(r, 10));
     expect(calls.order).toEqual(["warm"]);
     heard("look at this");
@@ -114,6 +114,7 @@ describe("a Tier 1 turn", () => {
     expect(t.images).toEqual([{ mime: "image/png", base64: Buffer.from("png-bytes").toString("base64") }]);
     expect(t.seed).toEqual([{ said: "earlier", reply: "before" }]);
     expect([t.model, t.effort]).toEqual(["claude-opus-5-5", "low"]);
+    expect(t.tail).toContain("Decide for this turn");
     expect(t.tail.endsWith("What I just said:\nlook at this")).toBe(true);
     expect((calls.warm[0] as { prefix: string }).prefix).toBe(t.prefix);
   });
@@ -163,12 +164,15 @@ describe("spoken reply and optional reading reference", () => {
     expect(dialoguePartsOf(spoken, true)).toEqual({ spoken, reference: null });
   });
 
-  it("switches the format per turn without changing the cached prefix", () => {
+  it("lets the tutor decide each turn while keeping legacy clients voice only", () => {
     const speech = dialogueParts("why", []);
     const dual = dialogueParts("why", [], { visual: true });
     expect(dual.prefix).toBe(speech.prefix);
     expect(speech.tail).toContain("voice only");
-    expect(dual.tail).toContain("silent visual reference");
+    expect(dual.tail).toContain("Decide for this turn");
+    expect(dual.tail).toContain("voice only for Feynman practice");
+    expect(dual.tail).toContain("no separator");
+    expect(dual.tail).toContain("Add a reference only when seeing something adds value");
     const options = cleanOptions("codex", { dialogue: true, dialogueVisual: true });
     expect(buildBundlePrompt("why", { dir: "/tmp/example", files: [] }, "codex", options)).toContain("exactly ---");
   });
