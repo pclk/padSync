@@ -611,7 +611,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
       - Passed: goldens, pencil, `ios-renderer`, build, `dev:check`, `dev:ink`,
         `dev:study-questions`, `dev:a11y` and `dev:cards`.
       - `dev:citations` and `dev:course-offline` timed out under parallel load, then passed alone.
-- [ ] 10 **The iPad.**
+- [x] 10 **The iPad.**
   - **Delivers:**
     - **Remove the blocking notebook-open animation**, so opening a notebook is instant (P-10 note).
     - One compact side panel for Contents, Paper, Page history and Material instead of sheets (P-42,
@@ -710,7 +710,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - Pending: the owner's check on the iPad (instant open, the side panel, circles dimming while
       writing, Cards as the remote's display).
 
-- [ ] 11 **The iPhone.**
+- [x] 11 **The iPhone.**
   - **Delivers:**
     - Two tabs, Cards and Capture, with the reader and Settings behind a profile button (P-43,
       `ios/PadSync/Shell/AppShell.swift`, `PhoneCards.swift`, `CaptureScreen.swift`).
@@ -785,7 +785,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - Pending: the owner's check on the iPhone (the remote icon beside a display, the document
       scan, the level meter, Quick captures on a real camera).
 
-- [ ] 12 **Cross-device moments and the end-to-end pass.**
+- [x] 12 **Cross-device moments and the end-to-end pass.**
   - **Delivers:**
     - Paired quiet confirmations (P-46, L-044, L-048): the sender names where it went, and the
       receiver marks where it landed.
