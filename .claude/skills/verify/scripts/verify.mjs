@@ -57,16 +57,16 @@ export function select(files, added = {}, { quick = false, platform = "darwin", 
     if (!hits.length) continue;
     for (const c of r.checks) want(c, `${r.why}: ${hits.slice(0, 3).join(", ")}${hits.length > 3 ? ` +${hits.length - 3}` : ""}`);
   }
-  // Two-device checks run against the last build: make sure there is a fresh one.
-  if ([...selected.keys()].some((c) => rules.checks[c]?.worker) && !selected.has("build")) want("build", "the local Worker serves the last build");
   for (const [c] of [...selected]) {
     const def = rules.checks[c];
     if (!def) { skipped.push({ check: c, reason: "unknown check id in verify-rules.json" }); selected.delete(c); continue; }
-    if (quick && def.fullOnly) { skipped.push({ check: c, reason: "--quick: related tests instead" }); selected.delete(c); continue; }
+    if (quick && def.fullOnly) { skipped.push({ check: c, reason: "--quick: full verification only" }); selected.delete(c); continue; }
     if (!quick && def.quickOnly) { selected.delete(c); continue; }
     if (quick && def.cost > 5) { skipped.push({ check: c, reason: `--quick: ~${def.cost} min (run without --quick before shipping)` }); selected.delete(c); continue; }
     if (def.mac && platform !== "darwin") { skipped.push({ check: c, reason: "needs macOS with Xcode" }); selected.delete(c); }
   }
+  // Two-device checks run against the last build: make sure there is a fresh one.
+  if ([...selected.keys()].some((c) => rules.checks[c]?.worker) && !selected.has("build")) want("build", "the local Worker serves the last build");
   const warnings = [];
   for (const w of rules.warnings ?? []) {
     const pathOk = !w.paths || files.some((f) => new RegExp(w.paths).test(f));
@@ -159,6 +159,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
   const results = [];
   let worker = null;
+  let browser;
   let failed = false;
   try {
     for (const p of plan) {
@@ -170,6 +171,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           if (worker.error) { results.push({ check: p.check, ok: false, detail: worker.error }); failed = true; worker = null; continue; }
         }
         env.BASE = worker.base;
+        if (!browser) {
+          try {
+            const { browserServer } = await import("../../../../scripts/two-device/devices.mjs");
+            browser = await browserServer({ headed: !!a.headed || !!process.env.HEADED });
+          } catch (error) {
+            results.push({ check: p.check, ok: false, detail: error.message });
+            failed = true;
+            continue;
+          }
+        }
+        env.PADSYNC_BROWSER_WS = browser.wsEndpoint();
+      }
+      // mac-unit just built this exact Debug target in the same derived data directory.
+      if (p.check === "mac-app" && !process.env.MAC_APP && results.some((r) => r.check === "mac-unit" && r.ok === true)) {
+        env.MAC_APP = path.join(REPO, "mac/build/Build/Products/Debug/padSync.app");
       }
       const r = await run("sh", ["-c", p.cmd], { env, timeout: 45 * 60_000 });
       const tail = `${r.stdout}\n${r.stderr}`.trim().split("\n");
@@ -179,7 +195,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       if (!ok && !p.flaky) failed = true;
     }
   } finally {
-    if (worker) await worker.stop();
+    await Promise.all([browser?.close(), worker?.stop()]);
   }
   emit({
     ok: !failed,
