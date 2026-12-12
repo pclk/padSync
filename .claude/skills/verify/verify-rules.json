@@ -59,6 +59,7 @@
     { "why": "Mac installer isolation",       "paths": "^\\.claude/skills/ship/scripts/(ship\\.mjs|install-mac\\.(swift|test\\.mjs))$", "checks": ["mac-install"] },
     { "why": "Mac E2E harness",               "paths": "^scripts/two-device/mac-(app|native-shell)\\.mjs$", "checks": ["mac-app"] },
     { "why": "local verification and deploy",  "paths": "^(\\.github/workflows/|\\.claude/skills/verify/|tests/.*\\.test\\.ts$)", "checks": ["unit"] },
+    { "why": "Native Mac following",         "paths": "^mac/PadSyncMac/Notebook/(NotebookFollow|MacNotebookCanvas|MacNotebookView)\\.swift$", "checks": ["dev:check", "dev:live"] },
     { "why": "Mac app",                       "paths": "^mac/(?!.*\\.md$)",                                  "checks": ["mac-build", "mac-unit", "mac-app"] },
     { "why": "the Mac app's web side",        "paths": "^src/lib/mac-(app|native)\\.ts$",                             "checks": ["mac-app"] },
     { "why": "page-awake gating",             "paths": "^src/", "diff": "pageAwake\\(",                                        "checks": ["mac-app"] },

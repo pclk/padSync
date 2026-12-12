@@ -157,9 +157,15 @@ final class HybridShellTests: XCTestCase {
                 let pageTop: CGFloat = y < 960 ? 28 : 1152
                 let signedOffset = y - pageTop
                 follow.receive(y: pageTop + signedOffset, stamp: Int64((now * 1000).rounded()),
-                               now: now, current: positions.last ?? 900, screen: 720)
+                               now: now, current: positions.last ?? 900, screen: 720,
+                               viewport: CGRect(x: 32, y: y + 24, width: 900, height: 720))
             }
-            if let y = follow.position(at: now) { positions.append(y) }
+            if let y = follow.position(at: now) {
+                positions.append(y)
+                let border = try XCTUnwrap(follow.viewport)
+                XCTAssertEqual(border.minY - y, 24, accuracy: 0.001)
+                XCTAssertEqual(border.height, 720)
+            }
         }
         XCTAssertGreaterThanOrEqual(positions.count, 121)
         for (a, b) in zip(positions, positions.dropFirst()) {
@@ -176,6 +182,24 @@ final class HybridShellTests: XCTestCase {
         XCTAssertTrue(follow.finished)
         follow.receive(y: 9000, stamp: 3000, now: 3, current: 1150, screen: 720)
         XCTAssertEqual(follow.position(at: 3), 9000)
+    }
+
+    func testFollowBorderWhenScrollIsClampedAndIPadZooms() throws {
+        var follow = NotebookFollow()
+        let first = CGRect(x: 32, y: 10, width: 900, height: 720)
+        let next = CGRect(x: 72, y: 24, width: 800, height: 640)
+        follow.receive(y: -14, stamp: 1000, now: 1, current: 0, screen: 720, viewport: first)
+        _ = follow.position(at: 1.05)
+        XCTAssertEqual(follow.viewport, first)
+        follow.receive(y: 0, stamp: 1100, now: 1.1, current: 0, screen: 720, viewport: next)
+        XCTAssertEqual(follow.position(at: 1.1225), 0)
+        let halfway = try XCTUnwrap(follow.viewport)
+        XCTAssertEqual(halfway.minY, 17, accuracy: 0.001)
+        XCTAssertEqual(halfway.minX, 52, accuracy: 0.001)
+        XCTAssertEqual(halfway.width, 850, accuracy: 0.001)
+        XCTAssertEqual(halfway.height, 680, accuracy: 0.001)
+        _ = follow.position(at: 1.15)
+        XCTAssertEqual(follow.viewport, next)
     }
 
     func testContextPageOrderAndBounds() {

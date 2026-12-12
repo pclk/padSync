@@ -242,7 +242,7 @@ struct MacNotebookView: View {
         let scope = model.chat.contextScope
         switch scope {
         case .none, .selection: return .none
-        case .screen: return .screen(model.remoteFollowTarget?.viewport)
+        case .screen: return .screen(remote: model.remoteFollowTarget != nil)
         case .wholeNotebook where !model.contextOptions.recent: return .all
         case .activePage where !model.contextOptions.recent:
             return .pages(Set([model.contextFocus].compactMap { $0 }))
@@ -272,7 +272,7 @@ struct MacNotebookView: View {
                     screen: iPadHere ? store.latestRemoteView?.screen ?? [:] : [:],
                     zoom: model.zoom,
                     scrollTarget: scrollTarget,
-                    following: model.followIPad,
+                    following: model.followIPad && iPadHere,
                     marker: contextMarker,
                     onColumn: { model.column = $0 },
                     onVisibleSectionChanged: { secId in

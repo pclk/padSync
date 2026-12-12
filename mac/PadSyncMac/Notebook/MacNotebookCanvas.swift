@@ -37,7 +37,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         case none
         case pages(Set<String>)
         case all
-        case screen(NotebookViewport?)
+        case screen(remote: Bool)
     }
 
     struct ScrollTarget: Equatable {
@@ -116,8 +116,6 @@ struct MacNotebookCanvas: NSViewRepresentable {
             column.updateLiveStrokes(liveStrokesBySection)
         }
 
-        column.updateIndicators(screen: screen)
-
         // Only push external zoom changes (toolbar +/- buttons) into NSScrollView; never overwrite
         // active trackpad pinch magnification or snap zoom back mid-scroll.
         if abs(zoom - context.coordinator.lastExternalZoom) > 0.005 {
@@ -130,7 +128,10 @@ struct MacNotebookCanvas: NSViewRepresentable {
 
         column.setMarker(marker)
         let coordinator = context.coordinator
-        if !following { coordinator.stopPlayback() }
+        if !following || scrollTarget?.stamp == nil {
+            coordinator.stopPlayback()
+            column.updateIndicators(screen: screen)
+        }
         guard let target = scrollTarget,
               let y = column.yOffset(for: target.sectionId, innerOffsetY: target.offsetY) else { return }
         // An artifact can finish after the last iPad sample. Re-anchor only if the page actually moved.
@@ -140,7 +141,9 @@ struct MacNotebookCanvas: NSViewRepresentable {
         coordinator.lastTargetY = y
         coordinator.lastScrollToken = target.token
         if let stamp = target.stamp {
-            if following { coordinator.follow(scroll, y: y - 24, stamp: stamp) }
+            if following {
+                coordinator.follow(scroll, y: y - 24, stamp: stamp, viewport: column.documentViewport(screen))
+            }
         } else {
             coordinator.stopPlayback()
             coordinator.move(scroll, y: y - 24)
@@ -157,14 +160,14 @@ struct MacNotebookCanvas: NSViewRepresentable {
         private var link: CADisplayLink?
         private weak var scrollView: NSScrollView?
 
-        func follow(_ scroll: NSScrollView, y: CGFloat, stamp: Int64) {
+        func follow(_ scroll: NSScrollView, y: CGFloat, stamp: Int64, viewport: CGRect?) {
             guard !isLiveScrolling, !isLiveMagnifying else { return }
             scrollView = scroll
             settleTask?.cancel()
             sectionReportTask?.cancel()
             lastReportedSection = nil
             let rect = scroll.documentVisibleRect
-            playback.receive(y: y, stamp: stamp, now: CACurrentMediaTime(), current: rect.minY, screen: rect.height)
+            playback.receive(y: y, stamp: stamp, now: CACurrentMediaTime(), current: rect.minY, screen: rect.height, viewport: viewport)
             guard link == nil, !playback.finished else { return }
             let display = scroll.displayLink(target: self, selector: #selector(tick(_:)))
             display.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
@@ -178,6 +181,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 return
             }
             move(scrollView, y: y)
+            column?.displayViewport(playback.viewport)
             if playback.finished {
                 link?.invalidate()
                 link = nil
@@ -391,11 +395,27 @@ final class NotebookColumnView: NSView {
     private(set) var mountedPageViews: [String: SectionCanvasView] = [:]
     private var screen: [String: CGRect] = [:]
 
+    func documentViewport(_ regions: [String: CGRect]) -> CGRect? {
+        var rect = CGRect.null
+        for (id, region) in regions {
+            guard let frame = sectionFrames[id] else { continue }
+            rect = rect.union(region.offsetBy(dx: frame.minX, dy: frame.minY))
+        }
+        return rect.isNull ? nil : rect
+    }
+
+    func displayViewport(_ rect: CGRect?) {
+        updateIndicators(screen: rect.map { viewport(in: $0).regions } ?? [:])
+    }
+
     func updateIndicators(screen: [String: CGRect]) {
         guard self.screen != screen else { return }
         self.screen = screen
         for (id, view) in mountedPageViews {
             view.indicate(screen: screen[id], zoom: lastMagnification)
+            if marker == .screen(remote: true) {
+                updateMarker(id: id, page: view, visible: visibleRect)
+            }
         }
     }
 
@@ -667,14 +687,17 @@ final class NotebookColumnView: NSView {
         case .none: region = nil
         case .all: region = page.bounds
         case .pages(let ids): region = ids.contains(id) ? page.bounds : nil
-        case .screen(let remote): region = remote == nil ? local : remote?.regions[id]
+        case .screen(let remote): region = remote ? screen[id] : local
         }
         page.markContext(region, visible: local, zoom: lastMagnification)
     }
 
     func viewport() -> NotebookViewport {
+        viewport(in: visibleRect)
+    }
+
+    private func viewport(in visible: CGRect) -> NotebookViewport {
         var view = NotebookViewport()
-        let visible = visibleRect
         for i in intersectingRange(minY: visible.minY, maxY: visible.maxY) {
             let id = orderedIds[i]
             guard let frame = sectionFrames[id], frame.intersects(visible) else { continue }
