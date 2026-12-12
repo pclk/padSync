@@ -63,7 +63,7 @@ export function SyncBadge({ align = "end", side = false }: { align?: "start" | "
         <Icon name={d.icon} className={`${d.tone} ${d.view === "syncing" ? "motion-safe:animate-spin" : ""}`} />
       </button>
       {state.hydrating && (
-        <span data-sync-hydrating className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-brand-600 px-1 text-[9px] font-semibold leading-3 text-white tabular-nums">
+        <span data-sync-hydrating className="pointer-events-none absolute -bottom-1 left-1/2 -translate-x-1/2 rounded-full bg-brand-600 px-1 text-xs font-semibold leading-3 text-white tabular-nums">
           {hydrationPct(state.hydrating)}%
         </span>
       )}

@@ -82,7 +82,7 @@ export function ContextControls(p: Props) {
                   />
                   <span className="w-5 text-right tabular-nums text-slate-400">{i + 1}</span>
                   <span className="truncate">{s.data.title ?? (s.data.blocks.length ? "Untitled" : "Blank page")}</span>
-                  {s.id === p.currentId && <span className="ml-auto rounded bg-blue-50 px-1 text-[10px] text-blue-700">here</span>}
+                  {s.id === p.currentId && <span className="ml-auto rounded bg-blue-50 px-1 text-xs text-blue-700">here</span>}
                 </label>
               </li>
             ))}
@@ -95,7 +95,7 @@ export function ContextControls(p: Props) {
           <p className="text-slate-500">Highlight text below, and/or lasso ink on the page (L). Only the selection is sent.</p>
           <textarea
             readOnly
-            className="h-24 w-full resize-y rounded border border-slate-200 bg-slate-50 p-1 font-mono text-[11px]"
+            className="h-24 w-full resize-y rounded border border-slate-200 bg-slate-50 p-1 font-mono text-xs"
             value={p.source}
             aria-label="Section text to select from"
             onSelect={(e) => {
@@ -170,7 +170,7 @@ function PreviewFile({ f }: { f: BundleFile }) {
         (f.base64 != null ? (
           <img src={`data:${f.mime};base64,${f.base64}`} alt={f.path} className="mt-1 max-h-48 border border-slate-200" />
         ) : (
-          <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-1 text-[11px]">{f.text}</pre>
+          <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-1 text-xs">{f.text}</pre>
         ))}
     </li>
   );

@@ -22,7 +22,7 @@ export function ThreadSwitcher(p: ThreadListProps & { title: string }) {
         data-popover-trigger
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="flex h-8 max-w-full items-center gap-1 rounded-lg px-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-[15px]"
+        className="flex h-8 max-w-full items-center gap-1 rounded-lg px-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-base"
         onClick={() => setOpen(!open)}
       >
         <span className="truncate">{p.title || "New chat"}</span>

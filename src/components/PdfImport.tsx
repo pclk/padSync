@@ -307,7 +307,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
             onDragLeave={() => setOver(false)}
             onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-xl text-rose-600"><Icon name="upload" /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-rose-50 text-lg text-rose-600"><Icon name="upload" /></span>
             <p className="text-sm text-slate-600">{books ? 'Drop EPUBs, or PDFs to read as books, here — or anywhere on the shelf.' : 'Drop PDFs, EPUBs or padSync HTML pages here — or anywhere on the library.'}</p>
             <label className={`btn btn-primary ${busy ? 'pointer-events-none opacity-50' : ''}`}>
               <Icon name="upload" />Choose files
@@ -341,7 +341,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   return <div id="pdf-import" data-over={over} className="dropzone flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5"
     onDragOver={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); if (!busy) setOver(true); }} onDragLeave={() => setOver(false)}
     onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}>
-    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-xl text-rose-600"><Icon name="upload" /></span>
+    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-lg text-rose-600"><Icon name="upload" /></span>
     <div className="min-w-0 flex-1 basis-56">
       <p className="font-medium text-slate-900">Import {noun}</p>
       <p className="text-sm text-slate-500">{about}</p>

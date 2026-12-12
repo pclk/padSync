@@ -180,8 +180,8 @@ export function CourseBanner({ course, inside }: { course: FolderEntity; inside:
     : [plural(list.length, "file"), ...(pending.length ? pending : ["all processed"])].join(" · ");
   return (
     <Link to={sourcesHref(course.id)} data-no-marquee
-      className="card mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 p-4 transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px">
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-xl text-emerald-700"><Icon name="school" /></span>
+      className="card mb-6 flex flex-wrap items-center gap-x-4 gap-y-3 p-4 transition-[box-shadow,transform] hover:shadow-lift motion-safe:">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-lg text-emerald-700"><Icon name="school" /></span>
       <span className="min-w-0 flex-1 basis-56">
         <span className="block font-medium text-slate-900">{inside ? `${code} sources and study pages` : "Sources and study pages"}</span>
         <span className={`mt-0.5 flex min-w-0 items-center gap-1.5 text-sm ${job ? "text-brand-700" : pending.length ? "text-amber-700" : "text-slate-500"}`}>

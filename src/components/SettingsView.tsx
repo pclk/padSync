@@ -92,7 +92,7 @@ export default function SettingsView() {
     <main className="mx-auto max-w-5xl px-4 pb-24 pt-5 text-sm sm:px-8 sm:pt-8">
       <Link to="/" className="btn btn-ghost -ml-2 px-2 pointer-coarse:min-h-11"><Icon name="back" className="text-lg" />Library</Link>
       <header className="mb-6 mt-3 md:mb-10">
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Settings</h1>
         <p className="mt-1 text-slate-500">Your account, how writing feels, and the tools around your notebooks.</p>
       </header>
 
@@ -236,7 +236,7 @@ export function AccountSettings({ status }: { status: Status | null }) {
           </p>
         ) : status?.guest ? (
           <div className="flex flex-wrap items-center gap-3.5" data-guest-account>
-            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-amber-100 text-xl text-amber-700"><Icon name="user" /></span>
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-amber-100 text-lg text-amber-700"><Icon name="user" /></span>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-slate-900">Guest</span>
               <span className="block text-xs text-slate-500">Every screen opens, but nothing syncs and nothing leaves this browser. Notebooks made here stay in guest mode; asking the AI or the Mac needs an account.</span>
@@ -254,7 +254,7 @@ export function AccountSettings({ status }: { status: Status | null }) {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-3.5">
-            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-100 text-xl text-slate-400"><Icon name="user" /></span>
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-100 text-lg text-slate-400"><Icon name="user" /></span>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-slate-900">Not signed in</span>
               <span className="block text-xs text-slate-500">Sign in to sync notebooks between devices. Only @{status?.allowed ?? "…"} can sign in.</span>

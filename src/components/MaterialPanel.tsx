@@ -73,7 +73,7 @@ export function MaterialPanel({ notebookId, current, sections, packMap, visible,
           <div className="border-b border-slate-200 px-4 py-3">
             <div className="flex items-center gap-2">
               <h2 className="min-w-0 flex-1 truncate font-semibold text-slate-800">{page?.title || current.data.title}</h2>
-              {page && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${page.role === "question" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-600"}`}>{ROLE[page.role]}</span>}
+              {page && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${page.role === "question" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-600"}`}>{ROLE[page.role]}</span>}
             </div>
             {page?.chapter && <p className="mt-0.5 truncate text-xs text-slate-500">{page.chapter}</p>}
           </div>
@@ -171,8 +171,8 @@ function RefItem({ refItem, here, notebookId, open, onToggle, onJump }: {
       >
         <span className="min-w-0 flex-1">
           {refItem.label}
-          {target === null && <span className="block text-[11px] text-slate-400">In “{refItem.file}”: import it to open this</span>}
-          {elsewhere && <span className="block text-[11px] text-slate-400">In {refItem.file.replace(/\.pdf$/i, "")}</span>}
+          {target === null && <span className="block text-xs text-slate-400">In “{refItem.file}”: import it to open this</span>}
+          {elsewhere && <span className="block text-xs text-slate-400">In {refItem.file.replace(/\.pdf$/i, "")}</span>}
         </span>
         {target && <Icon name={open ? "chevronDown" : "chevronRight"} className="shrink-0 text-slate-400" />}
       </button>

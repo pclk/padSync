@@ -783,9 +783,9 @@ export default function Library() {
     );
 
     if (isFolder && course) return (
-      <li key={item.id} {...common} className={`group card relative flex flex-col transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative flex flex-col transition-[box-shadow,transform] hover:shadow-lift motion-safe: [-webkit-touch-callout:none] ${ring}`}>
         {opener("flex w-full flex-1 items-center gap-3 rounded-t-2xl p-4 pr-12 text-left", <>
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-xl text-emerald-700"><Icon name="school" /></span>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-lg text-emerald-700"><Icon name="school" /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium text-slate-900" title={name}>{name}</span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
@@ -806,9 +806,9 @@ export default function Library() {
     );
 
     if (isFolder) return (
-      <li key={item.id} {...common} className={`group card relative transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative transition-[box-shadow,transform] hover:shadow-lift motion-safe: [-webkit-touch-callout:none] ${ring}`}>
         {opener("flex w-full items-center gap-3 rounded-2xl p-3 pr-12 text-left", <>
-          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl ${course ? "bg-emerald-50 text-emerald-700" : "bg-brand-50 text-brand-600"}`}><Icon name={course ? "school" : "folder"} /></span>
+          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg ${course ? "bg-emerald-50 text-emerald-700" : "bg-brand-50 text-brand-600"}`}><Icon name={course ? "school" : "folder"} /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium text-slate-900" title={name}>{name}</span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
@@ -824,13 +824,13 @@ export default function Library() {
     );
 
     return (
-      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-0.5 [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe: [-webkit-touch-callout:none] ${ring}`}>
         {opener("block rounded-2xl", <>
           <div className="relative aspect-[16/10] overflow-hidden border-b border-slate-100 bg-[#fdfdfb]">
             <NotebookThumb notebookId={item.id} stamp={edited === undefined ? undefined : edited.get(item.id) ?? item.data.createdAt} />
             {isSel && <div className="absolute inset-0 bg-brand-500/10" />}
             {item.data.reading && (
-              <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium text-on-accent backdrop-blur"><Icon name="book" />Book</span>
+              <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-on-accent backdrop-blur"><Icon name="book" />Book</span>
             )}
           </div>
           <div className="py-2.5 pl-3.5 pr-11">
@@ -933,7 +933,7 @@ export default function Library() {
                 ))}
               </nav>
             )}
-            <h1 id="library-title" className="flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-3xl font-semibold tracking-tight text-slate-900">
+            <h1 id="library-title" className="flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-2xl font-semibold tracking-tight text-slate-900">
               {here?.data.name ?? "All notebooks"}
               {here?.data.course?.code && !here.data.name.includes(here.data.course.code) && <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-sm font-semibold tracking-normal text-emerald-700">{here.data.course.code}</span>}
             </h1>
@@ -1001,7 +1001,7 @@ export default function Library() {
                 const loc = folderOf(nb, byId) ? where(nb) : "";
                 const stamp = edited === undefined ? undefined : edited.get(nb.id) ?? nb.data.createdAt;
                 return (
-                  <li key={nb.id} className="group card overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:hover:-translate-y-px">
+                  <li key={nb.id} className="group card overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:">
                     <Link
                       to={`/notebook?id=${nb.id}`}
                       onClick={() => markOpened(nb.id)}
@@ -1216,7 +1216,7 @@ export function ItemMenu<A extends string = MenuAction>({ x, y, entries, onPick,
     <div ref={ref} role="menu" data-no-marquee className="card fixed z-50 min-w-52 p-1 shadow-lift" style={{ left: x, top: y }}>
       {entries.map((m) => (
         <button key={m.id} type="button" role="menuitem" onClick={() => { onClose(); onPick(m.id); }}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors hover:bg-slate-100 focus:bg-slate-100 pointer-coarse:py-3 pointer-coarse:text-[15px] ${m.danger ? "text-rose-700" : "text-slate-700"}`}>
+          className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm outline-none transition-colors hover:bg-slate-100 focus:bg-slate-100 pointer-coarse:py-3 pointer-coarse:text-base ${m.danger ? "text-rose-700" : "text-slate-700"}`}>
           <Icon name={m.icon} className="shrink-0" />
           <span className="flex-1">{m.label}</span>
           {m.hint && <span className="pl-4 text-xs text-slate-400 pointer-coarse:hidden">{m.hint}</span>}

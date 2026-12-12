@@ -74,7 +74,7 @@ function ConversationView(p: {
       >
         {!p.turns.length && !p.loading && !p.outgoing ? (
           <div className="flex min-h-full flex-col items-center justify-center px-6 py-10 text-center">
-            <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-xl text-brand-600">
+            <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-lg text-brand-600">
               <Icon name="sparkles" />
             </span>
             <h2 className="text-lg font-semibold text-slate-900">{p.readingCompanion ? "What caught your attention?" : "What are we working on?"}</h2>
@@ -85,7 +85,7 @@ function ConversationView(p: {
               {suggestions.map(({ label, text }) => (
                 <button
                   key={label}
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-card transition-colors hover:bg-slate-50 hover:text-slate-900 pointer-coarse:px-4 pointer-coarse:py-2.5 pointer-coarse:text-[15px]"
+                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-card transition-colors hover:bg-slate-50 hover:text-slate-900 pointer-coarse:px-4 pointer-coarse:py-2.5 pointer-coarse:text-base"
                   onClick={() => p.suggest(text)}
                 >
                   {label}
@@ -147,7 +147,7 @@ function OutgoingTurn({ o }: { o: Outgoing }) {
     <article className="space-y-3" data-outgoing-turn>
       {o.question && (
         <div className="flex flex-col items-end gap-1">
-          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-[15px] leading-6 text-slate-900 opacity-80">{o.question}</div>
+          <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-base leading-6 text-slate-900 opacity-80">{o.question}</div>
         </div>
       )}
       <p role="status" className="chat-thinking flex items-center gap-2 text-sm text-slate-500">

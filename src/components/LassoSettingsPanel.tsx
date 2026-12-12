@@ -16,7 +16,7 @@ export function LassoSettingsPanel({ ipad, compact = false }: { ipad: boolean; c
     [order[i], order[i + d]] = [order[i + d], order[i]];
     update({ order });
   };
-  const hint = compact ? "text-[11px]" : "text-xs";
+  const hint = compact ? "text-xs" : "text-xs";
 
   return (
     <div className="space-y-4">
@@ -79,7 +79,7 @@ export function LassoSettingsPanel({ ipad, compact = false }: { ipad: boolean; c
                     <Icon name={info.icon} className={`shrink-0 text-lg ${shown ? "text-slate-600" : "text-slate-300"}`} />
                     <span className="min-w-0 flex-1 pl-1">
                       <span className={`block truncate text-sm ${shown ? "text-slate-800" : "text-slate-400"}`}>{info.label}</span>
-                      {!compact && <span className="block truncate text-[11px] text-slate-500">{info.hint}</span>}
+                      {!compact && <span className="block truncate text-xs text-slate-500">{info.hint}</span>}
                     </span>
                     <button className="icon-btn h-11 w-10" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${info.label} up`}>
                       <Icon name="arrowUp" />

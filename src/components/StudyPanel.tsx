@@ -80,7 +80,7 @@ function Record({ notebookId, courseId, concept, label, phase, data }: { noteboo
           <TaskModelPicker task="studyRecord" />
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{STUDY_PHASES[phase].name}</div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">{STUDY_PHASES[phase].name}</div>
           <div className="mt-0.5 font-semibold text-slate-900">
             <span className="mr-1.5 font-mono text-xs text-slate-400">{concept.startsWith("review-") ? "" : concept}</span>
             {concept.startsWith("review-") ? "The week's review" : label}
@@ -95,7 +95,7 @@ function Record({ notebookId, courseId, concept, label, phase, data }: { noteboo
                 I&apos;m satisfied with this
               </label>
               {data.satisfied?.ai !== undefined && (
-                <span className={`rounded-full px-2 py-0.5 text-[11px] ${data.satisfied.ai ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+                <span className={`rounded-full px-2 py-0.5 text-xs ${data.satisfied.ai ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
                   AI: {data.satisfied.ai ? "you explained it" : "not yet"}
                 </span>
               )}
@@ -106,7 +106,7 @@ function Record({ notebookId, courseId, concept, label, phase, data }: { noteboo
 
         {data.summary && (
           <div className="rounded-xl border border-slate-200 bg-white p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Where you are</div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">Where you are</div>
             <p className="mt-1 text-sm leading-relaxed text-slate-700">{data.summary}</p>
             {data.interpretation && <p className="mt-1 text-xs text-slate-500">What clicked: {data.interpretation}</p>}
             {!!data.links?.length && <p className="mt-1 text-xs text-slate-500">You keep connecting it to: {data.links.join(", ")}</p>}
@@ -171,14 +171,14 @@ function Record({ notebookId, courseId, concept, label, phase, data }: { noteboo
 function Items({ title, empty, items, onTick, children }: { title: string; empty: string; items: { id: string; text: string }[]; onTick(id: string): void; children?: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
         {title} {!!items.length && <span className="tabular-nums text-slate-400">{items.length}</span>}
       </div>
       {items.length ? (
         <ul className="mt-1.5 space-y-1.5">
           {items.map((x) => (
             <li key={x.id} className="flex items-start gap-2 text-sm text-slate-800">
-              <button className="icon-btn mt-0.5 h-5 w-5 shrink-0 rounded border border-slate-300 text-[10px] text-transparent hover:text-emerald-600" aria-label={`Done: ${x.text}`} onClick={() => onTick(x.id)}>
+              <button className="icon-btn mt-0.5 h-5 w-5 shrink-0 rounded border border-slate-300 text-xs text-transparent hover:text-emerald-600" aria-label={`Done: ${x.text}`} onClick={() => onTick(x.id)}>
                 <Icon name="check" />
               </button>
               <span>{x.text}</span>

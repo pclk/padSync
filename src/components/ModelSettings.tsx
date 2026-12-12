@@ -170,12 +170,12 @@ export function ModelSettings() {
                           <span className="flex items-center gap-1.5 text-slate-800">
                             <span className="truncate font-medium">{m.label}</span>
                             {m.badge && (
-                              <span className="rounded-full bg-amber-50 px-1.5 text-[10px] font-medium text-amber-700">
+                              <span className="rounded-full bg-amber-50 px-1.5 text-xs font-medium text-amber-700">
                                 {m.badge}
                               </span>
                             )}
                             {m.more && (
-                              <span className="text-[10px] text-slate-400">More</span>
+                              <span className="text-xs text-slate-400">More</span>
                             )}
                           </span>
                           <span className="block truncate text-xs text-slate-500">

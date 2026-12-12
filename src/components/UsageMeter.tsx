@@ -34,7 +34,7 @@ export function UsageBars({ usage }: { usage: AccountUsage }) {
           </div>
         );
       })}
-      <p className="text-[11px] text-slate-400">
+      <p className="text-xs text-slate-400">
         {atLimit(usage) ? `At its limit${until ? `, usable again ${resetsIn(until)}` : ""} · ` : ""}
         {usage.plan ? `${usage.plan[0].toUpperCase()}${usage.plan.slice(1)} plan · ` : ""}read {readingAge(usage.at)}
       </p>
@@ -50,7 +50,7 @@ export function UsageChip({ usage }: { usage: AccountUsage | undefined }) {
   const windows = effectiveWindows(usage);
   const title = windows.map((w) => `${w.label}: ${Math.round(w.leftPercent)}% left${(w.usableAt ?? w.resetsAt) ? `, resets ${resetsIn(w.usableAt ?? w.resetsAt)}` : ""}`).join("\n");
   return (
-    <span className={`ml-auto shrink-0 text-[11px] tabular-nums ${TEXT[usageTone(left)]}`} title={`${title}\nRead ${readingAge(usage.at)}`}>
+    <span className={`ml-auto shrink-0 text-xs tabular-nums ${TEXT[usageTone(left)]}`} title={`${title}\nRead ${readingAge(usage.at)}`}>
       {atLimit(usage) ? `At limit${until ? ` · back ${resetsIn(until)}` : ""}` : `${windows.map((w) => `${shortWindow(w)} ${Math.round(w.leftPercent)}%`).join(" · ")} left`}
     </span>
   );

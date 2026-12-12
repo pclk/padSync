@@ -91,7 +91,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
             </button>
           ))}
         </div>
-        <p className="mb-3 text-[11px] text-slate-500">
+        <p className="mb-3 text-xs text-slate-500">
           {circle ? "Hold the circle and drag towards a tool to pick it; tap it for colours and sizes." : "Every tool, colour and size as a button."}
         </p>
         {circle && (
@@ -104,7 +104,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
                     {r.label}
                     <span className="flex items-baseline gap-2">
                       {layout.size[k] !== DEFAULT_RAIL.size[k] && (
-                        <button type="button" className="text-[11px] font-medium text-brand-600 hover:underline" onClick={() => setLayout({ ...layout, size: { ...layout.size, [k]: DEFAULT_RAIL.size[k] } })}>
+                        <button type="button" className="text-xs font-medium text-brand-600 hover:underline" onClick={() => setLayout({ ...layout, size: { ...layout.size, [k]: DEFAULT_RAIL.size[k] } })}>
                           Reset
                         </button>
                       )}
@@ -131,7 +131,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
             <button className="btn btn-secondary btn-sm h-11 w-full justify-center" onClick={onArrange}>
               <Icon name="layers" /> Move circles…
             </button>
-            <p className="mt-1 text-[11px] text-slate-500">
+            <p className="mt-1 text-xs text-slate-500">
               {CIRCLE_KEYS.some((k) => layout.free[k])
                 ? "Moved circles float where you put them; the others stay docked as set below."
                 : "Drag each circle anywhere on the screen. Until you do, they stay docked as set below."}
@@ -181,7 +181,7 @@ export function RailSettings({ layout, setLayout, anchor, onClose, initialTab = 
         <Link to="/settings#gestures" className="btn btn-secondary btn-sm mt-3 w-full justify-center">
           Touch gestures…
         </Link>
-        <p className="mt-2 text-[11px] text-slate-500">
+        <p className="mt-2 text-xs text-slate-500">
           Saved on this device only, so the iPad and the Mac each keep their own. Hidden tools still work from the keyboard. {circle ? "Presses just outside the circle still count." : "Taps near a button, or between buttons, go to the closest one."}
         </p>
       </div>
@@ -212,7 +212,7 @@ function PromptSettings({ prompts, shown }: { prompts: ChatPrompt[]; shown: bool
     });
   return (
     <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain p-3">
-      <p className="mb-2 text-[11px] text-slate-500">
+      <p className="mb-2 text-xs text-slate-500">
         Open the prompt menu from the <Icon name="message" className="inline align-[-2px]" /> button{shown ? "" : " (hidden: show Chat prompts on the Toolbar tab)"} or a gesture set to Prompt menu. Tap a prompt to change it. Prompts are saved on this device only.
       </p>
       {!prompts.length && (
@@ -225,7 +225,7 @@ function PromptSettings({ prompts, shown }: { prompts: ChatPrompt[]; shown: bool
               <Icon name={pr.icon} className="shrink-0 text-lg text-slate-600" />
               <button className="min-h-11 flex-1 truncate pl-1 text-left text-sm text-slate-800" onClick={() => setEditing(editing === pr.id ? null : pr.id)} aria-expanded={editing === pr.id}>
                 {pr.label}
-                <span className="ml-1.5 text-[11px] text-slate-400">{pr.voice ? "records" : pr.send ? "sends" : "to finish"}</span>
+                <span className="ml-1.5 text-xs text-slate-400">{pr.voice ? "records" : pr.send ? "sends" : "to finish"}</span>
               </button>
               <button className="icon-btn h-11 w-10" disabled={i === 0} onClick={() => move(pr.id, -1)} aria-label={`Move ${pr.label} up`}>
                 <Icon name="arrowUp" />

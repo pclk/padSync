@@ -439,7 +439,7 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
           aria-expanded={open}
           aria-label={scope === "section" ? "More context options" : `Context: ${chip}. More context options`}
           title={summary}
-          className={`ml-auto flex h-8 min-w-0 max-w-[12rem] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-[13px] ${scope === "section" ? "border-slate-200 text-slate-500 hover:bg-slate-100" : scope === "none" ? "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200" : "border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100"}`}
+          className={`ml-auto flex h-8 min-w-0 max-w-[12rem] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-sm ${scope === "section" ? "border-slate-200 text-slate-500 hover:bg-slate-100" : scope === "none" ? "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200" : "border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100"}`}
           onClick={() => setOpen(!open)}
         >
           <Icon name={scope === "section" ? "chevronDown" : active.icon} className="shrink-0" />

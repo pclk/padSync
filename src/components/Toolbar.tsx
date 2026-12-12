@@ -382,7 +382,7 @@ function ToolRail({ tool, colors, color, sizes, size, showColors, showSizes, pen
               aria-pressed={tool.kind === t.kind}
               {...penAttrs(t, penMenuOpen)}
               onClick={(e) => pick(t.kind, e.currentTarget)}
-              className={`flex h-11 w-11 items-center justify-center rounded-xl text-xl transition-colors ${tool.kind === t.kind ? "bg-brand-600 text-on-accent shadow-sm" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}
+              className={`flex h-11 w-11 items-center justify-center rounded-xl text-lg transition-colors ${tool.kind === t.kind ? "bg-brand-600 text-on-accent shadow-sm" : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"}`}
             >
               <Icon name={t.kind === "lasso" ? lassoIcon : t.icon} />
             </button>
@@ -450,7 +450,7 @@ function PromptButton({ prompts, onPrompt, onEmpty }: { prompts: ChatPrompt[]; o
     <>
       <button
         ref={ref}
-        className="icon-btn h-11 w-11 touch-none text-xl text-brand-700"
+        className="icon-btn h-11 w-11 touch-none text-lg text-brand-700"
         aria-label="Chat prompts"
         title="Chat prompts: tap to choose, or hold and drag towards one"
         aria-haspopup="menu"
@@ -506,7 +506,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
       </div>
       {open && <div className="truncate px-2 text-sm font-semibold text-slate-900" title={nav.title}>{nav.title}</div>}
       <div className={`flex items-center gap-1 ${open ? "justify-between px-1" : "flex-col"}`}>
-        <button className={`btn btn-ghost btn-sm tabular-nums text-slate-500 ${open ? "" : "px-0 text-[11px]"}`} onClick={nav.onZoomReset} title="Reset zoom">
+        <button className={`btn btn-ghost btn-sm tabular-nums text-slate-500 ${open ? "" : "px-0 text-xs"}`} onClick={nav.onZoomReset} title="Reset zoom">
           {Math.round(nav.zoom * 100)}%
         </button>
         <SyncBadge align="start" side />
@@ -523,7 +523,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
             onClick={(e) => pick(t.kind, e.currentTarget)}
             className={`flex h-10 shrink-0 items-center gap-2.5 rounded-xl text-sm transition-colors ${open ? "px-2.5" : "w-10 justify-center self-center"} ${tool.kind === t.kind ? "bg-brand-600 text-on-accent shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}
           >
-            <Icon name={t.kind === "lasso" ? lassoIcon : t.icon} className="shrink-0 text-xl" />
+            <Icon name={t.kind === "lasso" ? lassoIcon : t.icon} className="shrink-0 text-lg" />
             {open && <><span className="flex-1 truncate text-left font-medium">{t.label}</span><kbd className="text-xs opacity-60">{t.key}</kbd></>}
           </button>
         ))}
@@ -576,7 +576,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
           </div>
         ) : (
           <button
-            className="icon-btn h-10 w-10 text-[11px] font-semibold"
+            className="icon-btn h-10 w-10 text-xs font-semibold"
             onClick={() => nav.layout!.setMode(LAYOUT_MODES[(LAYOUT_MODES.indexOf(nav.layout!.mode) + 1) % LAYOUT_MODES.length])}
             title={`Layout: ${nav.layout.mode} (click to change)`}
             aria-label={`Layout: ${nav.layout.mode}`}

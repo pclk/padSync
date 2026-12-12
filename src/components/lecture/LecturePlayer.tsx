@@ -335,10 +335,10 @@ function PlayerView({ host, target, order, onOpen, src }: Props & { src: Source 
   return (
     <div className="flex min-h-0 flex-1 flex-col outline-none" tabIndex={-1} onKeyDown={onKey}>
       <div className="shrink-0 px-3 pb-2 pt-1">
-        <p className="truncate text-[11px] font-medium uppercase tracking-wider text-slate-400">
+        <p className="truncate text-xs font-medium uppercase tracking-wider text-slate-400">
           {module} · {src.label}
         </p>
-        <h2 className="truncate text-[15px] font-semibold leading-snug text-slate-900" title={src.title}>{src.title}</h2>
+        <h2 className="truncate text-base font-semibold leading-snug text-slate-900" title={src.title}>{src.title}</h2>
         {chapter && <p className="truncate text-xs text-slate-500">{chapter.title}</p>}
       </div>
 
@@ -521,7 +521,7 @@ function CtrlButton({ icon, label, onClick, disabled, big, small, filled }: { ic
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={`icon-btn shrink-0 ${big ? "size-11 text-xl text-slate-900" : small ? "size-8 text-base pointer-coarse:size-10" : "size-10 text-lg"}`}
+      className={`icon-btn shrink-0 ${big ? "size-11 text-lg text-slate-900" : small ? "size-8 text-base pointer-coarse:size-10" : "size-10 text-lg"}`}
     >
       <Icon name={icon} {...(filled ? { fill: "currentColor" } : {})} />
     </button>
@@ -536,7 +536,7 @@ function Chip({ icon, on, onClick, title, children }: { icon: IconName; on?: boo
       onClick={onClick}
       className="inline-flex h-8 items-center gap-1 rounded-full border border-slate-200 px-2.5 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 aria-pressed:border-brand-200 aria-pressed:bg-brand-50 aria-pressed:text-brand-700 pointer-coarse:h-9"
     >
-      <Icon name={icon} className="text-[13px]" />
+      <Icon name={icon} className="text-sm" />
       {children}
     </button>
   );
@@ -602,7 +602,7 @@ function SeekBar({ src, tl, t, onSeek }: { src: Source; tl: Timeline; t: number;
       </div>
       <div className="pointer-events-none absolute size-3.5 -translate-x-1/2 rounded-full border-2 border-white bg-brand-600 shadow" style={{ left: pct(t) }} />
       {hover && (
-        <div className="pointer-events-none absolute bottom-6 z-10 max-w-48 -translate-x-1/2 truncate rounded-md bg-slate-900 px-2 py-1 text-[11px] text-white" style={{ left: hover.x }}>
+        <div className="pointer-events-none absolute bottom-6 z-10 max-w-48 -translate-x-1/2 truncate rounded-md bg-slate-900 px-2 py-1 text-xs text-white" style={{ left: hover.x }}>
           <b className="tabular-nums">{fmt(hover.v)}</b> {hc?.title}
         </div>
       )}
@@ -656,7 +656,7 @@ function Examples({ src, tl, t, focus, playExample, prefs, setPrefs }: { src: So
               <button onClick={() => playExample(e)} className="flex w-full items-baseline gap-3 text-left">
                 <span className="w-11 shrink-0 text-right text-xs tabular-nums text-slate-400">{fmt(tl.toVirtual(e.start))}</span>
                 <span className="min-w-0 flex-1">
-                  {e.ref && <span className="mr-1 rounded bg-amber-100 px-1 py-px text-[11px] font-semibold text-amber-800">{e.ref}</span>}
+                  {e.ref && <span className="mr-1 rounded bg-amber-100 px-1 py-px text-xs font-semibold text-amber-800">{e.ref}</span>}
                   <span className="text-slate-800">{exampleTitle(e)}</span>
                   {e.summary && <span className="mt-0.5 block text-xs text-slate-500">{e.summary}</span>}
                 </span>
@@ -667,7 +667,7 @@ function Examples({ src, tl, t, focus, playExample, prefs, setPrefs }: { src: So
                     key={r}
                     aria-pressed={rated[k] === r}
                     onClick={() => ratings.set(k, rated[k] === r ? null : r)}
-                    className="rounded-full border border-slate-200 px-2 py-0.5 text-[11px] text-slate-500 hover:text-slate-800 aria-pressed:border-transparent aria-pressed:bg-slate-900 aria-pressed:text-[var(--surface)]"
+                    className="rounded-full border border-slate-200 px-2 py-0.5 text-xs text-slate-500 hover:text-slate-800 aria-pressed:border-transparent aria-pressed:bg-slate-900 aria-pressed:text-[var(--surface)]"
                   >
                     {RATING_LABEL[r]}
                   </button>
@@ -792,7 +792,7 @@ function Edits({ src, tl, rate, prefs, setPrefs, keepCuts, setKeepCuts, seek, pa
               />
               <button className="min-w-0 flex-1 text-left" onClick={() => seek(c.start)}>
                 <span className="block text-slate-800">{c.reason}</span>
-                <span className="block text-[11px] text-slate-500">{fmt(c.start)} · {fmt(c.end - c.start)} · {CATEGORY_LABEL[c.category] ?? c.category}</span>
+                <span className="block text-xs text-slate-500">{fmt(c.start)} · {fmt(c.end - c.start)} · {CATEGORY_LABEL[c.category] ?? c.category}</span>
               </button>
             </li>
           ))}
@@ -818,7 +818,7 @@ function Fact({ label, value, strong }: { label: string; value: string; strong?:
   return (
     <div className="border-r border-slate-100 px-2 py-2 last:border-0">
       <div className={`text-sm font-semibold tabular-nums ${strong ? "text-brand-700" : "text-slate-800"}`}>{value}</div>
-      <div className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</div>
+      <div className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</div>
     </div>
   );
 }

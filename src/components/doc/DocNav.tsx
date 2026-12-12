@@ -39,7 +39,7 @@ export function DocNav({ chapters }: { chapters: DocChapter[] }) {
   }, [open]);
 
   const list = (
-    <ol className="space-y-0.5 text-[13.5px]">
+    <ol className="space-y-0.5 text-sm">
       {chapters.map((c, i) => {
         const current = c.id === active.chapter;
         return (
@@ -61,7 +61,7 @@ export function DocNav({ chapters }: { chapters: DocChapter[] }) {
                       href={`#${s.id}`}
                       onClick={() => setOpen(false)}
                       aria-current={active.section === s.id ? "location" : undefined}
-                      className="-ml-px block border-l-2 border-transparent py-1 pl-4 pr-2 text-[13px] text-slate-500 transition-colors hover:text-slate-900 aria-[current=location]:border-brand-600 aria-[current=location]:font-medium aria-[current=location]:text-brand-700"
+                      className="-ml-px block border-l-2 border-transparent py-1 pl-4 pr-2 text-sm text-slate-500 transition-colors hover:text-slate-900 aria-[current=location]:border-brand-600 aria-[current=location]:font-medium aria-[current=location]:text-brand-700"
                     >
                       {s.title}
                     </a>
@@ -78,7 +78,7 @@ export function DocNav({ chapters }: { chapters: DocChapter[] }) {
   return (
     <>
       <nav aria-label="Guide contents" className="sticky top-[57px] hidden max-h-[calc(100dvh-57px)] w-64 shrink-0 overflow-y-auto py-10 pr-2 lg:block">
-        <p className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Contents</p>
+        <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Contents</p>
         {list}
       </nav>
       <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 lg:hidden">

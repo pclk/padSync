@@ -16,7 +16,27 @@ extension Color {
     /// amber-300 in dark; plain orange fails contrast on white.
     static let warning = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.988, green: 0.827, blue: 0.302, alpha: 1) : UIColor(red: 0.706, green: 0.325, blue: 0.035, alpha: 1) })
     /// The desk behind pages and cards (`--color-canvas`).
-    static let canvas = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : UIColor(red: 0.914, green: 0.922, blue: 0.937, alpha: 1) })
+    static let canvas = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x0E0F12) : UIColor(red: 0.914, green: 0.922, blue: 0.937, alpha: 1) })
+    /// Layered charcoal (owner's answer P-01), the same steps as `--chrome-bg`, `--surface` and
+    /// `--surface-muted` in globals.css and `Pad.chrome` / `Pad.surface` on the Mac. Screens that
+    /// draw their own background use these instead of the system's pure black.
+    static let chrome = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x121317) : UIColor(padHex: 0xF6F7F9) })
+    static let surface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x1A1C21) : .white })
+    static let elevated = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x202228) : UIColor(padHex: 0xF8FAFC) })
+    /// A card's hairline: cards sit apart by tone, not outline.
+    static let cardBorder = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.05) : UIColor(red: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.07) })
+}
+
+extension UIColor {
+    convenience init(padHex hex: UInt32) {
+        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
+
+/// Motion only for continuity, never longer than this, and never holding the user up (P-10).
+enum PadMotion {
+    static let duration: Double = 0.16
+    static let standard = Animation.easeOut(duration: duration)
 }
 
 extension View {

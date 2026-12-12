@@ -318,8 +318,8 @@ function Summary({ title, session, now, note, children }: { title: string; sessi
   const mins = Math.max(1, Math.round((Math.max(session.last, n ? session.last : now) - session.start) / 60_000));
   return (
     <div className="card-enter my-3 flex flex-1 flex-col justify-center gap-4 rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-card" role="status">
-      <Icon name="cards" className="mx-auto text-3xl text-slate-300" />
-      <h2 className="text-xl font-semibold text-slate-900">{title}</h2>
+      <Icon name="cards" className="mx-auto text-2xl text-slate-300" />
+      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
       {n > 0 && (
         <>
           <p className="text-slate-600">{n} card{n === 1 ? "" : "s"} in {mins} min</p>
@@ -340,7 +340,7 @@ function Summary({ title, session, now, note, children }: { title: string; sessi
 function Message({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-      <Icon name="cards" className="mb-3 text-3xl text-slate-300" />
+      <Icon name="cards" className="mb-3 text-2xl text-slate-300" />
       <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
       <p className="mt-1 text-sm text-slate-500">{children}</p>
     </div>

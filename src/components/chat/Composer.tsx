@@ -367,7 +367,7 @@ export function Composer(
           aria-label="Message"
           rows={1}
           placeholder="Ask anything about your notes…"
-          className="block max-h-[40vh] min-h-[3.25rem] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 text-slate-900 outline-none placeholder:text-slate-400 pointer-coarse:text-base"
+          className="block max-h-[40vh] min-h-[3.25rem] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-base leading-6 text-slate-900 outline-none placeholder:text-slate-400 pointer-coarse:text-base"
           value={p.draft}
           onPaste={(e) => {
             const images = Array.from(e.clipboardData.files).filter((file) =>

@@ -337,7 +337,7 @@ function ConceptTree({ concepts, course }: { concepts: CourseConcept[]; course: 
           <ul className="max-h-96 overflow-auto rounded-lg border border-slate-100 p-1 text-sm">
             {(ranked ?? []).map((p) => (
               <li key={p.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded px-1.5 py-1 hover:bg-slate-50">
-                <span className={`w-16 shrink-0 rounded-full px-2 py-0.5 text-center text-[11px] font-medium ${LEVEL[p.level][1]}`}>{LEVEL[p.level][0]}</span>
+                <span className={`w-16 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-medium ${LEVEL[p.level][1]}`}>{LEVEL[p.level][0]}</span>
                 <span className="w-14 shrink-0 font-mono text-xs text-slate-400">{p.id}</span>
                 <span className="min-w-0 flex-1 text-slate-800">{p.label}</span>
                 <span className="text-xs text-slate-500">
@@ -417,7 +417,7 @@ function Proposal({ course, proposal, onDone, onAgain, busy }: { course: FolderE
             )}
             <span className="w-14 shrink-0 font-mono text-xs text-slate-400">{c.id}</span>
             <span className={added.has(c.id) ? "text-slate-900" : "text-slate-500"}>{c.label}</span>
-            {added.has(c.id) && <span className="rounded-full bg-sky-100 px-1.5 text-[11px] text-sky-800">new</span>}
+            {added.has(c.id) && <span className="rounded-full bg-sky-100 px-1.5 text-xs text-sky-800">new</span>}
             {c.week !== undefined && <span className="ml-auto shrink-0 text-xs text-slate-400">week {c.week}</span>}
           </li>
         ))}

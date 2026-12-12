@@ -61,9 +61,9 @@ export function ModelPicker(p: {
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5 font-medium text-slate-800">
             {m.label}
-            {m.badge && <span className="rounded-full bg-amber-50 px-1.5 text-[10px] font-medium text-amber-700">{m.badge}</span>}
-            {mine && <span className="rounded-full bg-brand-50 px-1.5 text-[10px] font-medium text-brand-700">Default</span>}
-            {!mine && account.defaultModel === m.id && <span className="text-[10px] font-normal text-slate-400">CLI default</span>}
+            {m.badge && <span className="rounded-full bg-amber-50 px-1.5 text-xs font-medium text-amber-700">{m.badge}</span>}
+            {mine && <span className="rounded-full bg-brand-50 px-1.5 text-xs font-medium text-brand-700">Default</span>}
+            {!mine && account.defaultModel === m.id && <span className="text-xs font-normal text-slate-400">CLI default</span>}
           </span>
           {(m.description || m.contextWindow) && (
             <span className="block truncate text-xs text-slate-500">
@@ -84,7 +84,7 @@ export function ModelPicker(p: {
         aria-haspopup="menu"
         aria-expanded={open}
         title={[current.account?.label, current.account?.detail].filter(Boolean).join(" · ")}
-        className="flex h-8 min-w-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-[13px]"
+        className="flex h-8 min-w-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-sm"
         onClick={(e) => {
           if (!open) setPlace(placeMenu(e.currentTarget));
           setOpen(!open);
@@ -139,7 +139,7 @@ export function ModelPicker(p: {
                 <div key={a.id} className="mb-1">
                   <div className="flex items-baseline gap-2 px-2.5 pb-0.5 pt-2">
                     <span className="text-xs font-semibold text-slate-700">{a.label}</span>
-                    {a.detail && <span className="truncate text-[11px] text-slate-400">{a.detail}</span>}
+                    {a.detail && <span className="truncate text-xs text-slate-400">{a.detail}</span>}
                     <LiveUsageChip account={a.id} />
                   </div>
                   {main.map((m) => row(a, m))}

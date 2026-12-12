@@ -21,6 +21,10 @@
   --color-backdrop: rgb(15 23 42 / 0.3);
   --shadow-card: 0 1px 2px var(--shadow-color-soft), 0 1px 3px var(--shadow-color);
   --shadow-lift: 0 4px 12px var(--shadow-color-strong), 0 1px 3px var(--shadow-color);
+  /* Cards sit apart by tone; the outline is a hairline (P-01). */
+  --card-border: rgb(15 23 42 / 0.07);
+  /* Motion only for continuity, never longer than this (P-10). */
+  --motion: 160ms;
 }
 
 /* Semantic chrome tokens. Defined on .paper too, so inside a page they pick up its light palette. */
@@ -75,15 +79,15 @@
    shades → light) themes every Tailwind utility in the chrome without touching each component. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  /* Pure black behind everything (OLED), surfaces included; borders and the slate steps above
-     black set panels and controls apart. */
-  --chrome-bg: #000;
+  /* Layered charcoal (owner's answer P-01): the window, then surfaces one tone up, separated by tone
+     rather than outlines. Keep in step with PadTheme.swift and PadUI.swift. */
+  --chrome-bg: #121317;
   --chrome-fg: #e6e9ef;
-  --color-white: #000;
-  --color-slate-50: #1b212b;
-  --color-slate-100: #222a35;
-  --color-slate-200: #2d3542;
-  --color-slate-300: #3b4453;
+  --color-white: #1a1c21;
+  --color-slate-50: #202228;
+  --color-slate-100: #26292f;
+  --color-slate-200: #2e3139;
+  --color-slate-300: #3c404a;
   --color-slate-400: #687385;
   --color-slate-500: #8a95a6;
   --color-slate-600: #a5afbe;
@@ -128,8 +132,9 @@
   --color-indigo-50: #1a1c3d;
   --color-indigo-700: #a5abff;
   --color-violet-800: #c7b2ff;
-  --color-canvas: #000;
+  --color-canvas: #0e0f12;
   --color-backdrop: rgb(0 0 0 / 0.55);
+  --card-border: rgb(255 255 255 / 0.05);
   --shadow-color-soft: rgb(0 0 0 / 0.25);
   --shadow-color: rgb(0 0 0 / 0.3);
   --shadow-color-strong: rgb(0 0 0 / 0.4);
@@ -444,6 +449,16 @@ pre,
 }
 .side-panel .chat-prose {
   font-size: 15px;
+}
+/* Links inside prose are underlined before hover (L-029). */
+.chat-prose a[href] {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+}
+.chat-prose a[href]:hover {
+  text-decoration-color: currentColor;
 }
 .chat-prose pre {
   position: relative;
@@ -824,7 +839,7 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 /* The chat's message box (Composer.tsx): focus shows on the whole rounded box as a soft accent
    glow, not as an outline around the text inside it. */
 .composer {
-  transition: border-color 180ms ease, box-shadow 220ms ease;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 .composer:not([data-dragging]):focus-within {
   border-color: color-mix(in srgb, var(--color-brand-500) 40%, transparent);
@@ -870,7 +885,7 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 
 @layer components {
   .card {
-    border: 1px solid var(--border);
+    border: 1px solid var(--card-border);
     border-radius: 1rem;
     background: var(--surface);
     box-shadow: var(--shadow-card);
@@ -890,8 +905,20 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
     white-space: nowrap;
     transition: background-color 120ms, border-color 120ms, color 120ms, box-shadow 120ms;
   }
+  /* Unavailable: a neutral fill and a readable muted label, not a faded accent (L-009, L-212). */
   .btn:disabled {
-    opacity: 0.45;
+    cursor: default;
+    box-shadow: none;
+  }
+  .btn-primary:disabled,
+  .btn-secondary:disabled {
+    border-color: transparent;
+    background: var(--surface-sunken);
+    color: var(--text-faint);
+  }
+  .btn-ghost:disabled,
+  .btn-danger:disabled {
+    color: var(--text-faint);
   }
   .btn-sm {
     min-height: 1.875rem;

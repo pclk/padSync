@@ -152,7 +152,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
       - `markdown-streaming`'s timing test passes when run alone; it fails only under full-suite load.
       - `visual-compiler`'s PNG rasterise test fails in this environment and was not investigated.
 
-- [ ] 2 **Design tokens on all three platforms.**
+- [x] 2 **Design tokens on all three platforms.**
   - **Delivers:**
     - One token set: charcoal surfaces in 3–4 elevations, one indigo accent, status red, amber and
       green, a type scale of 4–5 sizes, spacing, radii, a focus ring that differs from the selection
@@ -167,6 +167,26 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - Paper keeps its own whites (L-355).
   - **Gate:** `npm test`, `npm run typecheck`, the Mac Swift build, the iOS build,
     `npm run check:golden` (paper must not change).
+  - **Done (2026-12-12).**
+    - Dark mode is layered charcoal on every platform: the window `#121317`, surfaces `#1A1C21`,
+      then `#202228` / `#26292F`, with the canvas at `#0E0F12`.
+    - Cards have a hairline outline (`--card-border` / `Pad.cardBorder`) and no longer lift on hover.
+    - Disabled buttons use a neutral fill with a muted label instead of fading (L-009, L-212).
+    - The active segment uses an elevated fill (L-325), and links in chat prose are underlined (L-029).
+    - The Mac snaps every `Pad.font` size to five steps (11/12/13/15/22) and gains `Pad.numbers` for
+      tabular figures.
+    - The web's UI text snaps to `xs`/`sm`/`base`/`lg`/`2xl`, applied to 136 class uses in 40 files.
+      Content components (paper, cards, print) keep their sizes.
+    - iOS gains `Color.chrome/surface/elevated/cardBorder` and `PadMotion`.
+    - The focus ring was already outside the control, so L-008 holds.
+    - Screenshot: the library on the native Mac now shows charcoal, not black
+      (`/tmp/padsync-redesign/s2/`).
+    - Files: `src/globals.css`, `mac/PadSyncMac/Design/PadTheme.swift`, `ios/PadSync/UI/PadUI.swift`,
+      40 files in `src/components/**`.
+    - Checks:
+      - verify --quick: `dev:citations` and `dev:course-offline` timed out under parallel load, then
+        passed when rerun alone. Everything else passed.
+      - The Mac and iOS (iPad simulator) builds succeeded.
 
 - [ ] 3 **Shared components.**
   - **Delivers:** components built from the tokens, in `src/components` and Swift.
@@ -382,3 +402,15 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
 - **1 gate, 2026-12-12** (passed;  2 files changed, 51 insertions(+), 24 deletions(-)):
   - `node .claude/skills/dev-docs-sync/scripts/docs-check.mjs check` → exit 0 in 0 s: ✓ terms used in chapters exist in terms.json: 110 terms / ✓ terms.json entries complete / ✓ code paths named in chapters exist
   - Files: `docs/developer/00-philosophy.md`, `docs/developer/02-data-model.md`
+
+- **2 gate, 2026-12-12** (FAILED;  43 files changed, 255 insertions(+), 182 deletions(-)):
+  - `npm run typecheck` → exit 1 in 1 s: bridge/visual-compiler.ts(291,20): error TS2307: Cannot find module '@resvg/resvg-js' or its corresponding type declarations.
+  - `npm run lint` → exit 0 in 9 s: ✖ 5 problems (0 errors, 5 warnings)
+  - `npm run check:golden` → exit 0 in 1 s: > padsync@0.1.0 check:golden /  Test Files  13 passed (13) /       Tests  13 passed (13)
+  - `npx vitest run tests/mac-app.test.ts tests/agent-skills.test.ts` → exit 0 in 0 s:  Test Files  2 passed (2) /       Tests  52 passed (52)
+  - Files: `ios/PadSync/UI/PadUI.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `src/components/Bookshelf.tsx`, `src/components/ContextControls.tsx`, `src/components/LassoSettingsPanel.tsx`, `src/components/Library.tsx`, `src/components/LibraryNav.tsx`, `src/components/MaterialPanel.tsx`, `src/components/ModelSettings.tsx`, `src/components/PaperPicker.tsx`, `src/components/PdfImport.tsx`, `src/components/PenSettings.tsx`, `src/components/RadialFan.tsx`, `src/components/RailSettings.tsx`, `src/components/SettingsView.tsx`, `src/components/SidePanel.tsx`, `src/components/StudyPanel.tsx`, `src/components/SyncBadge.tsx`, `src/components/SyncTimingSettings.tsx`, `src/components/Toolbar.tsx` and 23 more
+
+- **2 gate, 2026-12-12** (passed;  44 files changed, 282 insertions(+), 182 deletions(-)):
+  - `npm run typecheck` → exit 0 in 4 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
+  - `npm run check:golden` → exit 0 in 2 s: > padsync@0.1.0 check:golden /  Test Files  13 passed (13) /       Tests  13 passed (13)
+  - Files: `docs/ui-redesign-plan.md`, `ios/PadSync/UI/PadUI.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `src/components/Bookshelf.tsx`, `src/components/ContextControls.tsx`, `src/components/LassoSettingsPanel.tsx`, `src/components/Library.tsx`, `src/components/LibraryNav.tsx`, `src/components/MaterialPanel.tsx`, `src/components/ModelSettings.tsx`, `src/components/PaperPicker.tsx`, `src/components/PdfImport.tsx`, `src/components/PenSettings.tsx`, `src/components/RadialFan.tsx`, `src/components/RailSettings.tsx`, `src/components/SettingsView.tsx`, `src/components/SidePanel.tsx`, `src/components/StudyPanel.tsx`, `src/components/SyncBadge.tsx`, `src/components/SyncTimingSettings.tsx` and 24 more

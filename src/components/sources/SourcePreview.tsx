@@ -100,7 +100,7 @@ function TextPreview({ url, markdown, onText, children }: { url: string; markdow
   if (markdown) return children(text);
   return (
     <div className="mx-auto max-w-3xl p-6 pointer-coarse:p-8">
-      <pre className="overflow-x-auto whitespace-pre-wrap rounded-2xl border border-slate-200 bg-white p-5 text-[13px] leading-relaxed text-slate-800">{text}</pre>
+      <pre className="overflow-x-auto whitespace-pre-wrap rounded-2xl border border-slate-200 bg-white p-5 text-sm leading-relaxed text-slate-800">{text}</pre>
     </div>
   );
 }
@@ -234,7 +234,7 @@ function PdfPage({ doc, n, width, ratio, root, onVisible }: { doc: PDFDocumentPr
   return (
     <div ref={box} data-page={n} className="relative mx-auto mb-4 bg-white shadow-card" style={{ width, height: h }}>
       {near && <canvas ref={canvas} className="block h-full w-full" />}
-      <span className="absolute -left-1 top-1 -translate-x-full text-[11px] tabular-nums text-slate-400">{n}</span>
+      <span className="absolute -left-1 top-1 -translate-x-full text-xs tabular-nums text-slate-400">{n}</span>
     </div>
   );
 }

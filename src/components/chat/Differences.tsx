@@ -42,7 +42,7 @@ export function Differences({ points, subtasks, accounts, leadLabel, open, onOpe
                 <span className="block break-words text-slate-800">“{p.claim}”</span>
                 <span className="mt-0.5 block text-xs text-slate-500">{p.positions.length} views · decided on what&apos;s {p.support === "sources" ? "in your sources" : p.support === "models" ? "agreed by most models" : "not checked"}</span>
               </span>
-              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${TONE[p.support]}`}>{SUPPORT_LABEL[p.support]}</span>
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${TONE[p.support]}`}>{SUPPORT_LABEL[p.support]}</span>
             </button>
             {open === i && (
               <div className="space-y-2 border-t border-amber-100 px-3 py-2">

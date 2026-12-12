@@ -133,7 +133,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
     <div data-no-marquee>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Books</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Books</h1>
           {!!books.length && (
             <p className="mt-1 text-sm text-slate-500">
               {[plural(books.length, "book"), tally("reading") && `${tally("reading")} reading`, tally("finished") && `${tally("finished")} finished`].filter(Boolean).join(" · ")}
@@ -200,7 +200,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
             <ul aria-label="Books" className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {shown.map((b) => (
                 <li key={b.id} className="group flex min-w-0 flex-col" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, book: b }); }}>
-                  {opener(b, "relative block aspect-[2/3] overflow-hidden rounded-lg shadow-card transition-[box-shadow,transform] hover:shadow-lift motion-safe:group-hover:-translate-y-0.5",
+                  {opener(b, "relative block aspect-[2/3] overflow-hidden rounded-lg shadow-card transition-[box-shadow,transform] hover:shadow-lift motion-safe:group-",
                     <BookCover book={b} pages={pages?.get(b.id)} edited={edited} />)}
                   {bar(b, "mt-2")}
                   <div className="mt-1.5 flex items-start gap-1">
@@ -235,8 +235,8 @@ function BookCover({ book, pages, edited }: { book: NotebookEntity; pages: Pages
   return (
     <div aria-hidden className="absolute inset-0 flex flex-col justify-between p-3 text-white" style={{ background: COVERS[h % COVERS.length] }}>
       <span className="absolute inset-y-0 left-2 w-px bg-white/20" />
-      <span className="line-clamp-5 font-serif text-[15px] font-semibold leading-snug">{book.data.title}</span>
-      {book.data.reading?.author && <span className="line-clamp-2 text-[11px] uppercase tracking-wide text-white/75">{book.data.reading.author}</span>}
+      <span className="line-clamp-5 font-serif text-base font-semibold leading-snug">{book.data.title}</span>
+      {book.data.reading?.author && <span className="line-clamp-2 text-xs uppercase tracking-wide text-white/75">{book.data.reading.author}</span>}
     </div>
   );
 }

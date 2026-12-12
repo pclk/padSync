@@ -103,7 +103,7 @@ export function MarkdownPreview({ text, path, url, fileUrl, onOpenPath }: {
   };
 
   const toc = (
-    <ul className="space-y-0.5 text-[13px]">
+    <ul className="space-y-0.5 text-sm">
       {outline.map((h) => (
         <li key={h.id}>
           <button
@@ -176,7 +176,7 @@ export function MarkdownPreview({ text, path, url, fileUrl, onOpenPath }: {
           </article>
           {outline.length > 1 && (
             <nav aria-label="Outline" className="sticky top-20 hidden max-h-[calc(100dvh-7rem)] w-56 shrink-0 self-start overflow-y-auto @4xl:block">
-              <p className="mb-2 px-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">On this page</p>
+              <p className="mb-2 px-2.5 text-xs font-semibold uppercase tracking-wide text-slate-400">On this page</p>
               {toc}
             </nav>
           )}
@@ -194,7 +194,7 @@ function SourceView({ text }: { text: string }) {
   const lines = text.split("\n").length;
   return (
     <div className="mx-auto max-w-5xl p-5 @lg:p-8">
-      <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-white font-mono text-[13px] leading-6">
+      <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-white font-mono text-sm leading-6">
         <pre aria-hidden className="shrink-0 select-none border-r border-slate-100 bg-slate-50 px-3 py-4 text-right text-slate-400">
           {Array.from({ length: lines }, (_, i) => i + 1).join("\n")}
         </pre>

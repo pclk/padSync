@@ -47,7 +47,7 @@ export function PaperPicker({ value, onChange, sizes = true, presets = true }: {
         <div role="radiogroup" aria-label="Paper" className="space-y-2.5">
           {GROUPS.map((g) => (
             <div key={g}>
-              <div className="mb-1 text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{g}</div>
+              <div className="mb-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">{g}</div>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {TEMPLATE_IDS.filter((t) => PAPER_PATTERNS[t].group === g).map((t: Template) => (
                   <button key={t} type="button" role="radio" aria-checked={value.template === t} title={PAPER_PATTERNS[t].hint}
@@ -104,7 +104,7 @@ export function PaperPicker({ value, onChange, sizes = true, presets = true }: {
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-xs font-medium text-slate-800">{PAGE_SIZES[z].label}</span>
-                    <span className="block truncate text-[11px] text-slate-500">{PAGE_SIZES[z].hint}</span>
+                    <span className="block truncate text-xs text-slate-500">{PAGE_SIZES[z].hint}</span>
                   </span>
                 </button>
               );

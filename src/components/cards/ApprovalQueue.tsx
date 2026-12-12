@@ -246,7 +246,7 @@ function Candidate(p: { card: CardEntity; position: string; view: string; large:
         </div>
       ) : (
         <div className={`space-y-3 ${p.large ? "card-stage py-4" : ""}`}>
-          {card.data.type === "cloze" ? <ClozeText text={front} n={null} revealed /> : <CardText text={front} className="text-xl" />}
+          {card.data.type === "cloze" ? <ClozeText text={front} n={null} revealed /> : <CardText text={front} className="text-lg" />}
           {(card.data.type !== "cloze" || back.trim()) && <div className="border-t border-slate-100 pt-3"><CardText text={back} /></div>}
         </div>
       )}

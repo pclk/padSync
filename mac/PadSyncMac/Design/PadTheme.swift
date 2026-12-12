@@ -1,18 +1,19 @@
 import AppKit
 import SwiftUI
 
-/// padSync's web design system (src/globals.css) for the native Mac shell: the same palette in both
-/// themes (dark is the web's OLED black with slate steps), the same cards, buttons, fields,
-/// segmented controls and chips, so a native screen looks like its web page. Change both together.
+/// padSync's design system (src/globals.css) for the native Mac shell: the same palette in both
+/// themes (dark is layered charcoal, owner's answer P-01), one indigo accent with red, amber and
+/// green for status only (P-02), one sans-serif scale of five sizes (P-40), and motion of 160 ms or
+/// less, used only for continuity (P-10). Change it together with globals.css and ios/PadSync/UI/PadUI.swift.
 enum Pad {
     // MARK: Palette (light | dark), the Tailwind steps the web uses after its dark remap.
 
-    static let chrome = dyn(0xF6F7F9, 0x000000)
-    static let surface = dyn(0xFFFFFF, 0x000000)
-    static let slate50 = dyn(0xF8FAFC, 0x1B212B)
-    static let slate100 = dyn(0xF1F5F9, 0x222A35)
-    static let slate200 = dyn(0xE2E8F0, 0x2D3542)
-    static let slate300 = dyn(0xCBD5E1, 0x3B4453)
+    static let chrome = dyn(0xF6F7F9, 0x121317)
+    static let surface = dyn(0xFFFFFF, 0x1A1C21)
+    static let slate50 = dyn(0xF8FAFC, 0x202228)
+    static let slate100 = dyn(0xF1F5F9, 0x26292F)
+    static let slate200 = dyn(0xE2E8F0, 0x2E3139)
+    static let slate300 = dyn(0xCBD5E1, 0x3C404A)
     static let slate400 = dyn(0x94A3B8, 0x687385)
     static let slate500 = dyn(0x64748B, 0x8A95A6)
     static let slate600 = dyn(0x475569, 0xA5AFBE)
@@ -46,6 +47,10 @@ enum Pad {
     /// The page preview's paper behind a thumbnail (`bg-[#fdfdfb]`), light in both themes.
     static let paper = Color(red: 0xFD / 255, green: 0xFD / 255, blue: 0xFB / 255)
     static let backdrop = dyn(0x0F172A, 0x000000, lightAlpha: 0.3, darkAlpha: 0.55)
+    /// A card's hairline: cards sit apart by tone, not outline (`--card-border`).
+    static let cardBorder = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.05)
+    /// The longest transition anywhere (`--motion`, P-10).
+    static let motion: Double = 0.16
     static let shadowSoft = dyn(0x0F172A, 0x000000, lightAlpha: 0.04, darkAlpha: 0.25)
     static let shadow = dyn(0x0F172A, 0x000000, lightAlpha: 0.06, darkAlpha: 0.3)
     static let shadowStrong = dyn(0x0F172A, 0x000000, lightAlpha: 0.08, darkAlpha: 0.4)
@@ -58,6 +63,8 @@ enum Pad {
     static var textMuted: Color { slate600 }
     static var textFaint: Color { slate400 }
     static var accent: Color { brand600 }
+    /// The active segment: a clear elevated fill in dark mode (L-325).
+    static let segmentOn = dyn(0xFFFFFF, 0x2A2D36)
 
     static func dyn(_ light: UInt32, _ dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -66,16 +73,31 @@ enum Pad {
         })
     }
 
-    // MARK: Type (Tailwind sizes in CSS px = points)
+    // MARK: Type: five sizes (P-40). Weight carries hierarchy; any other size snaps to the nearest step.
 
-    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
-    /// text-xs
-    static let xs = font(12)
-    /// text-sm
-    static let sm = font(14)
-    static let smMedium = font(14, .medium)
-    static let base = font(16)
-    static let baseMedium = font(16, .medium)
+    static let caption: CGFloat = 11
+    static let small: CGFloat = 12
+    static let body: CGFloat = 13
+    static let title: CGFloat = 15
+    static let largeTitle: CGFloat = 22
+
+    static func step(_ size: CGFloat) -> CGFloat {
+        switch size {
+        case ..<11.5: caption
+        case ..<12.5: small
+        case ..<14.5: body
+        case ..<19: title
+        default: largeTitle
+        }
+    }
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: step(size), weight: weight) }
+    /// Counts, progress and times: tabular numerals so they don't jitter.
+    static func numbers(_ size: CGFloat = 12, _ weight: Font.Weight = .medium) -> Font { font(size, weight).monospacedDigit() }
+    static let xs = font(small)
+    static let sm = font(body)
+    static let smMedium = font(body, .medium)
+    static let base = font(title)
+    static let baseMedium = font(title, .medium)
 }
 
 extension NSColor {
@@ -87,7 +109,7 @@ extension NSColor {
 // MARK: - Card
 
 /// `.card`: 1px border, 16pt corners, the surface, a soft shadow; with `hover`, the lift the web
-/// cards get under the pointer (`hover:shadow-lift hover:-translate-y-px`).
+/// cards get under the pointer (`hover:shadow-lift`); cards no longer move (P-10).
 struct PadCardModifier: ViewModifier {
     var radius: CGFloat = 16
     var hover = false
@@ -107,7 +129,7 @@ struct PadCardModifier: ViewModifier {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(selected ? Pad.brand500 : dropTarget ? Pad.brand500 : Pad.border, lineWidth: 1)
+                    .strokeBorder(selected ? Pad.brand500 : dropTarget ? Pad.brand500 : Pad.cardBorder, lineWidth: 1)
             }
             .overlay {
                 if selected {
@@ -117,7 +139,6 @@ struct PadCardModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .offset(y: up ? -lift : 0)
             .animation(.easeOut(duration: 0.12), value: up)
             .onHover { hovering = $0 }
     }
@@ -165,15 +186,17 @@ private struct PadButtonBody: View {
                     RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous).strokeBorder(stroke, lineWidth: 1)
                 }
             }
-            .shadow(color: kind == .primary ? Pad.shadowStrong : .clear, radius: 1, y: 1)
-            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.45)
+            .shadow(color: kind == .primary && enabled ? Pad.shadowStrong : .clear, radius: 1, y: 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
             .contentShape(Rectangle())
             .onHover { hovering = $0 && enabled }
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 
+    // Unavailable: a neutral fill and a muted, readable label, not a faded accent (L-009, L-212).
     private var foreground: Color {
-        switch kind {
+        if !enabled { return Pad.textFaint }
+        return switch kind {
         case .primary: Pad.onAccent
         case .secondary: Pad.textBody
         case .ghost: pressed ? Pad.surface : hovering ? Pad.text : Pad.textMuted
@@ -182,7 +205,8 @@ private struct PadButtonBody: View {
     }
 
     private var background: Color {
-        switch kind {
+        if !enabled { return kind == .primary || kind == .secondary ? Pad.slate100 : .clear }
+        return switch kind {
         case .primary: hovering ? Pad.dyn(0x2B40B8, 0x3F56D6) : Pad.accent
         case .secondary: hovering ? Pad.slate50 : Pad.surface
         case .ghost: pressed ? Pad.text : hovering ? Pad.slate100 : .clear
@@ -192,7 +216,8 @@ private struct PadButtonBody: View {
     }
 
     private var stroke: Color? {
-        switch kind {
+        if !enabled { return nil }
+        return switch kind {
         case .secondary: hovering ? Pad.slate400 : Pad.borderStrong
         case .dangerOutline: Pad.rose200
         default: nil
@@ -316,7 +341,8 @@ struct PadSegmented<Value: Hashable>: View {
                     .foregroundStyle(on ? Pad.text : Pad.textMuted)
                     .padding(.horizontal, iconOnly ? 8 : 10.5)
                     .frame(height: 28)
-                    .background(on ? Pad.surface : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(on ? Pad.segmentOn : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay { if on { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Pad.cardBorder) } }
                     .shadow(color: on ? Pad.shadowStrong : .clear, radius: 1, y: 1)
                     .contentShape(Rectangle())
                 }

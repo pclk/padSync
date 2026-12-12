@@ -23,7 +23,7 @@ import { Icon, type IconName } from "../Icons";
 
 function Action({ icon, label, onClick, done }: { icon: IconName; label: string; onClick(): void; done?: boolean }) {
   return (
-    <button aria-label={label} title={label} className="icon-btn h-7 w-7 rounded-lg text-[15px] pointer-coarse:h-10 pointer-coarse:w-10 pointer-coarse:text-[17px]" onClick={onClick}>
+    <button aria-label={label} title={label} className="icon-btn h-7 w-7 rounded-lg text-base pointer-coarse:h-10 pointer-coarse:w-10 pointer-coarse:text-base" onClick={onClick}>
       <Icon name={done ? "tick" : icon} />
     </button>
   );
@@ -390,7 +390,7 @@ function MessageView({
             </div>
           ) : (
             <div
-              className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-[15px] leading-6 text-slate-900"
+              className="max-w-[85%] whitespace-pre-wrap break-words rounded-3xl bg-slate-100 px-4 py-2.5 text-base leading-6 text-slate-900"
               onClick={() => {
                 if (window.matchMedia("(hover: none)").matches && !window.getSelection()?.toString()) setRevealed(!revealed);
               }}
@@ -421,7 +421,7 @@ function MessageView({
 
       {/* Assistant */}
       <div className="group/reply flex gap-3">
-        <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-200 text-[13px] ${active ? "text-brand-600" : "text-slate-500"}`}>
+        <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-slate-200 text-sm ${active ? "text-brand-600" : "text-slate-500"}`}>
           <Icon name="sparkles" className={active ? "animate-pulse motion-reduce:animate-none" : ""} />
         </span>
         <div className="min-w-0 flex-1 space-y-2">

@@ -117,7 +117,7 @@ function ChoiceRow({ field, config, disabled, onPick }: { field: ChoiceField; co
           title={share == null ? undefined : `About ${pct(share)} of the plan per person with this choice`}
           className="flex-col! items-center! gap-0! px-2.5! py-1! disabled:cursor-default">
           <span>{label}</span>
-          {share != null && <span className="text-[10px] font-normal tabular-nums text-slate-400">{pct(share)}</span>}
+          {share != null && <span className="text-xs font-normal tabular-nums text-slate-400">{pct(share)}</span>}
         </button>;
       })}
     </div>
@@ -180,7 +180,7 @@ function MeasuredLags() {
       {any ? <button type="button" className="text-xs font-medium text-brand-600 hover:underline" onClick={() => { clearLags(); setStats({}); }}>Reset</button> : null}
     </div>
     <div className="overflow-hidden rounded-xl border border-slate-200">
-      <div className="grid grid-cols-[minmax(0,1fr)_4rem_4rem] gap-x-2 border-b border-slate-100 bg-slate-50 px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+      <div className="grid grid-cols-[minmax(0,1fr)_4rem_4rem] gap-x-2 border-b border-slate-100 bg-slate-50 px-3.5 py-1.5 text-xs font-medium uppercase tracking-wide text-slate-400">
         <span>On this device, last 24 h</span><span className="text-right">Typical</span><span className="whitespace-nowrap text-right">Slow 5%</span>
       </div>
       {LAGS.map(([k, label, hint]) => {
@@ -188,7 +188,7 @@ function MeasuredLags() {
         return <div key={k} className="grid grid-cols-[minmax(0,1fr)_4rem_4rem] items-center gap-x-2 border-b border-slate-100 px-3.5 py-2 last:border-0">
           <span className="min-w-0">
             <span className="block text-sm text-slate-800">{label}</span>
-            <span className="block text-[11px] leading-snug text-slate-500">{hint}</span>
+            <span className="block text-xs leading-snug text-slate-500">{hint}</span>
           </span>
           <span className="text-right text-sm font-medium tabular-nums text-slate-800">{s ? ms(s.median) : '—'}</span>
           <span className="text-right text-sm tabular-nums text-slate-500">{s ? ms(s.p95) : '—'}</span>

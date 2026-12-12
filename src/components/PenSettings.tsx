@@ -127,7 +127,7 @@ export function PenSettings({ tool, setTool, anchor, onClose }: Props) {
         </button>
 
         <div id="pen-fine-tune" hidden={!fineTune}>
-          <p className="mb-1 text-[11px] text-slate-500">Smoothness and Pressure above move several of these at once.</p>
+          <p className="mb-1 text-xs text-slate-500">Smoothness and Pressure above move several of these at once.</p>
           <div role="tablist" aria-label="Pen setting groups" className="sticky -top-3 z-10 -mx-3 mb-3 flex overflow-x-auto border-b border-slate-100 bg-white px-2">
             {PEN_GROUPS.map((g) => {
               const dirty = g.params.some((p) => p.key in overrides);
@@ -147,7 +147,7 @@ export function PenSettings({ tool, setTool, anchor, onClose }: Props) {
           </div>
           {PEN_GROUPS.map((g) => (
             <div key={g.tab} role="tabpanel" aria-label={g.title} hidden={tab !== g.tab}>
-              {g.note && <p className="mb-3 text-[11px] text-slate-500">{g.note}</p>}
+              {g.note && <p className="mb-3 text-xs text-slate-500">{g.note}</p>}
               {g.params.map((spec) => (
                 <Param key={spec.key} spec={spec} value={params[spec.key]} onChange={(v) => update({ ...params, [spec.key]: v })} />
               ))}
@@ -162,7 +162,7 @@ export function PenSettings({ tool, setTool, anchor, onClose }: Props) {
 function Param({ spec, value, onChange }: { spec: PenParamSpec; value: PenParams[keyof PenParams]; onChange: (v: PenParams[keyof PenParams]) => void }) {
   const def = DEFAULT_PEN[spec.key];
   const reset = value !== def && (
-    <button className="text-[11px] font-medium text-brand-600 hover:underline" onClick={() => onChange(def)} aria-label={`Reset ${spec.label}`}>
+    <button className="text-xs font-medium text-brand-600 hover:underline" onClick={() => onChange(def)} aria-label={`Reset ${spec.label}`}>
       Reset
     </button>
   );
@@ -176,7 +176,7 @@ function Param({ spec, value, onChange }: { spec: PenParamSpec; value: PenParams
             <input type="checkbox" className="switch" checked={value as boolean} onChange={(e) => onChange(e.target.checked)} aria-label={spec.label} />
           </span>
         </label>
-        <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{spec.help}</p>
+        <p className="mt-0.5 text-xs leading-snug text-slate-500">{spec.help}</p>
       </div>
     );
   }
@@ -196,7 +196,7 @@ function Param({ spec, value, onChange }: { spec: PenParamSpec; value: PenParams
             </select>
           </span>
         </label>
-        <p className="mt-0.5 text-[11px] leading-snug text-slate-500">{spec.help}</p>
+        <p className="mt-0.5 text-xs leading-snug text-slate-500">{spec.help}</p>
       </div>
     );
   }
@@ -219,12 +219,12 @@ function Param({ spec, value, onChange }: { spec: PenParamSpec; value: PenParams
               onChange={(e) => set(Number(e.target.value))}
               aria-label={`${spec.label} value`}
             />
-            <span className="w-5 text-[11px] text-slate-400">{spec.unit}</span>
+            <span className="w-5 text-xs text-slate-400">{spec.unit}</span>
           </span>
         </span>
       </div>
       <input type="range" min={spec.min} max={spec.max} step={spec.step} value={n} onChange={(e) => set(Number(e.target.value))} className="h-7 w-full" aria-label={spec.label} />
-      <p className="text-[11px] leading-snug text-slate-500">{spec.help}</p>
+      <p className="text-xs leading-snug text-slate-500">{spec.help}</p>
     </div>
   );
 }
@@ -245,7 +245,7 @@ function Slider(p: { label: string; low: string; high: string; value: number; on
         className="mt-1 h-8 w-full"
         aria-label={p.label}
       />
-      <span className="flex justify-between text-[11px] text-slate-400">
+      <span className="flex justify-between text-xs text-slate-400">
         <span>{p.low}</span>
         <span>{p.high}</span>
       </span>

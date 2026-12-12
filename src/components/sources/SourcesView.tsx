@@ -189,7 +189,7 @@ export default function SourcesView() {
                 <Icon name="back" />
               </Link>
               <div className="min-w-0 flex-1">
-                <h1 className="truncate text-[15px] font-semibold leading-5 text-slate-900" title={folder.data.name}>{folder.data.name}</h1>
+                <h1 className="truncate text-base font-semibold leading-5 text-slate-900" title={folder.data.name}>{folder.data.name}</h1>
                 <p className="truncate text-xs text-slate-500">{code ? `${code} · ${live.length} file${live.length === 1 ? "" : "s"}` : "Sources"}</p>
               </div>
               <SyncBadge align="start" />
@@ -252,7 +252,7 @@ export default function SourcesView() {
                 if (!list.length) return null;
                 return (
                   <section key={key} aria-labelledby={`grp-${i}`}>
-                    <h2 id={`grp-${i}`} className="sticky top-0 z-10 flex items-center gap-1.5 bg-white/95 px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 backdrop-blur">
+                    <h2 id={`grp-${i}`} className="sticky top-0 z-10 flex items-center gap-1.5 bg-white/95 px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500 backdrop-blur">
                       <Icon name={icon} className="text-slate-400" />
                       <span className="truncate">{label}</span> <span className="tabular-nums font-medium text-slate-400">{list.length}</span>
                     </h2>
@@ -304,7 +304,7 @@ export default function SourcesView() {
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2">
                     <span className="truncate text-sm font-semibold text-slate-900" title={file.data.path}>{file.data.name}</span>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${STATE[file.data.state][1]}`}>{STATE[file.data.state][0]}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATE[file.data.state][1]}`}>{STATE[file.data.state][0]}</span>
                   </span>
                   <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
                     <span className="truncate">{[dirOf(file.data.path), size(file.data.size), file.data.processed && `processed ${new Date(file.data.processed.at).toLocaleDateString()}`, file.data.processed?.units !== undefined && `${file.data.processed.units} unit${file.data.processed.units === 1 ? "" : "s"}`, file.data.state === "failed" && file.data.error].filter(Boolean).join(" · ")}</span>
@@ -378,7 +378,7 @@ export default function SourcesView() {
               />
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-slate-500">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-xl text-slate-500"><Icon name={host.status === "loading" ? "refresh" : "wifiOff"} className={host.status === "loading" ? "animate-spin motion-reduce:animate-none" : ""} /></span>
+                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-lg text-slate-500"><Icon name={host.status === "loading" ? "refresh" : "wifiOff"} className={host.status === "loading" ? "animate-spin motion-reduce:animate-none" : ""} /></span>
                 <p className="max-w-sm">{host.status === "loading" ? "Finding the Mac…" : host.status === "error" ? host.error : "The Mac's bridge isn't reachable, so its files can't be shown. Is it awake, with the bridge running?"}</p>
               </div>
             )}
@@ -396,8 +396,8 @@ export default function SourcesView() {
                 {(["chat", "pages", "orphans"] as const).map((t) => (
                   <button key={t} role="tab" aria-selected={tab === t} className="flex-1 justify-center whitespace-nowrap pointer-coarse:py-2" onClick={() => setTab(t)}>
                     {t === "chat" ? "Chat" : t === "pages" ? "Study pages" : "Orphans"}
-                    {t === "pages" && !!pickedLive.length && <span className="rounded-full bg-brand-600 px-1.5 text-[10px] font-semibold tabular-nums text-on-accent">{pickedLive.length}</span>}
-                    {t === "orphans" && !!tray?.length && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold tabular-nums text-amber-800">{tray.length}</span>}
+                    {t === "pages" && !!pickedLive.length && <span className="rounded-full bg-brand-600 px-1.5 text-xs font-semibold tabular-nums text-on-accent">{pickedLive.length}</span>}
+                    {t === "orphans" && !!tray?.length && <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold tabular-nums text-amber-800">{tray.length}</span>}
                   </button>
                 ))}
               </div>
@@ -429,7 +429,7 @@ export default function SourcesView() {
                 <p className="mb-3 text-sm text-slate-500">Sections left empty when their source was removed. Their ink is kept; put one back to see it in its notebook.</p>
                 {!tray?.length && (
                   <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
-                    <Icon name="archive" className="mx-auto mb-2 text-xl" />
+                    <Icon name="archive" className="mx-auto mb-2 text-lg" />
                     Nothing here.
                   </div>
                 )}
@@ -488,12 +488,12 @@ function SourceRow({ source: s, showDir, open, onOpen, picked, onPick }: { sourc
       </label>
       <button className="min-w-0 flex-1 py-0.5 text-left" onClick={onOpen} aria-current={open ? "true" : undefined} title={s.data.path}>
         <span className={`block truncate ${open ? "font-medium text-brand-800" : s.data.state === "deleted" ? "text-slate-400 line-through" : "text-slate-800"}`}>{s.data.name}</span>
-        <span className="flex min-w-0 items-center gap-1 text-[11px] text-slate-500">
+        <span className="flex min-w-0 items-center gap-1 text-xs text-slate-500">
           <Icon name={CLASS_ICON[s.data.class]} className="shrink-0 text-slate-400" />
           <span className="truncate">{[dir, size(s.data.size)].filter(Boolean).join(" · ")}</span>
         </span>
       </button>
-      <span className={`flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${tone}`}>
+      <span className={`flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-medium ${tone}`}>
         <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${dot}`} />{label}
       </span>
     </li>
@@ -571,7 +571,7 @@ function EmptyPreview({
     return (
       <div className="flex min-h-full items-center justify-center p-6 sm:p-8">
         <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
-          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-xl text-brand-600"><Icon name="school" /></span>
+          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-lg text-brand-600"><Icon name="school" /></span>
           <h2 className="text-lg font-semibold text-slate-900">Set up {code}</h2>
           <p className="mt-1 text-sm text-slate-500">Follow these four steps to turn your course files into weekly study notebooks.</p>
           <ol className="mt-5 space-y-3" data-testid="sources-checklist">
@@ -622,7 +622,7 @@ function EmptyPreview({
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors enabled:hover:border-slate-300 enabled:hover:bg-slate-50 disabled:opacity-60"
               >
                 <span className="flex items-center gap-1.5 text-xs text-slate-500"><span aria-hidden className={`h-1.5 w-1.5 rounded-full ${STATE[st][2]}`} />{STATE[st][0]}</span>
-                <span className="mt-0.5 block text-xl font-semibold tabular-nums text-slate-900">{counts[st]}</span>
+                <span className="mt-0.5 block text-lg font-semibold tabular-nums text-slate-900">{counts[st]}</span>
               </button>
             </li>
           ))}
@@ -644,7 +644,7 @@ function CourseSetup({ folder }: { folder: FolderEntity }) {
         if (ok) void putEntities([{ ...folder, data: { ...folder.data, course: { code: code.trim() } } }]);
       }}
     >
-      <span className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-xl text-emerald-700"><Icon name="school" /></span>
+      <span className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-lg text-emerald-700"><Icon name="school" /></span>
       <h2 className="font-semibold text-slate-900">Make this folder a course</h2>
       <p className="mt-1 text-sm text-slate-500">
         Its files go in a folder of this name on the Mac: <code className="rounded bg-slate-100 px-1">~/padSync/Courses/{code.trim() || "…"}/</code>

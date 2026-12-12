@@ -264,7 +264,7 @@ export function SidePanel(p: Props) {
               </button>
               {showSolution && (
                 <div
-                  className="prose-pad mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-[14px]"
+                  className="prose-pad mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
                   dangerouslySetInnerHTML={{ __html: renderMarkdown(current.data.solution) }}
                 />
               )}
@@ -396,7 +396,7 @@ export function SidePanel(p: Props) {
           <nav aria-label="Outline" className="space-y-2">
             <div className="flex items-center gap-2 pr-1">
               <GroupLabel>Outline</GroupLabel>
-              <span className="ml-auto text-[11px] tabular-nums text-slate-400">{p.sections.length} {p.sections.length === 1 ? "section" : "sections"}</span>
+              <span className="ml-auto text-xs tabular-nums text-slate-400">{p.sections.length} {p.sections.length === 1 ? "section" : "sections"}</span>
               {p.desktop && (
                 <div ref={actionsRef} className="relative">
                   <button data-popover-trigger className="icon-btn size-8" aria-label="Section actions" aria-expanded={actionsOpen} onClick={() => setActionsOpen(!actionsOpen)}>
@@ -422,10 +422,10 @@ export function SidePanel(p: Props) {
                       className={`relative flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors pointer-coarse:py-2.5 ${here ? "bg-brand-50 font-medium text-brand-800" : "text-slate-700 hover:bg-slate-50"}`}
                     >
                       {here && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand-600" />}
-                      <span className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] tabular-nums ${here ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-500"}`}>{i + 1}</span>
+                      <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs tabular-nums ${here ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-500"}`}>{i + 1}</span>
                       <span className={`min-w-0 flex-1 truncate ${title ? "" : "text-slate-400"}`}>{title ?? (s.data.blocks.length ? "Untitled" : "Blank page")}</span>
                       {p.ipad?.data.sectionId === s.id && (
-                        <span className="flex shrink-0 items-center gap-1 rounded-full bg-brand-100 px-1.5 py-0.5 text-[10px] font-medium text-brand-700">
+                        <span className="flex shrink-0 items-center gap-1 rounded-full bg-brand-100 px-1.5 py-0.5 text-xs font-medium text-brand-700">
                           <Icon name="tablet" />iPad
                         </span>
                       )}
@@ -452,14 +452,14 @@ const EMPTY = new Map<string, PackPage>();
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col-reverse items-center border-slate-100 px-2 py-2.5 text-center [&:nth-child(-n+3)]:border-b [&:not(:nth-child(3n))]:border-r">
-      <dt className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{label}</dt>
-      <dd className="text-[15px] font-semibold tabular-nums text-slate-800">{value}</dd>
+      <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</dt>
+      <dd className="text-base font-semibold tabular-nums text-slate-800">{value}</dd>
     </div>
   );
 }
 
 function GroupLabel({ children }: { children: React.ReactNode }) {
-  return <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{children}</p>;
+  return <p className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{children}</p>;
 }
 
 /** The section in view: where it sits, its title, and what can be done to it. */
@@ -467,7 +467,7 @@ function SectionCard({ eyebrow, title, children }: { eyebrow: string; title: str
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
       <header className="px-4 pb-3 pt-3.5">
-        <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{eyebrow}</p>
+        <p className="text-xs font-medium uppercase tracking-wider text-slate-400">{eyebrow}</p>
         <h2 className="mt-0.5 text-base font-semibold leading-snug text-slate-900">{title}</h2>
       </header>
       {children}

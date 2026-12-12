@@ -406,7 +406,7 @@ function Asking({ large, title, undo, item, retention, rate }: { large: boolean;
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="mx-auto max-w-md px-6 py-16 text-center">
-      <Icon name="cards" className="mx-auto mb-3 text-3xl text-slate-300" />
+      <Icon name="cards" className="mx-auto mb-3 text-2xl text-slate-300" />
       <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
       <p className="mt-1 text-sm text-slate-500">{children}</p>
     </div>

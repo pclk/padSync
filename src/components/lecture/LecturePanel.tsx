@@ -112,7 +112,7 @@ function Status({ state, retry }: { state: ReturnType<typeof useLecternHost>[0];
   if (state.status === "loading") return <p className="p-8 text-center text-slate-500">Looking for your lectures…</p>;
   return (
     <div className="m-3 rounded-xl border border-slate-200 bg-[var(--surface)] p-5 text-center shadow-card">
-      <span className="mx-auto grid size-11 place-items-center rounded-full bg-slate-100 text-xl text-slate-500">
+      <span className="mx-auto grid size-11 place-items-center rounded-full bg-slate-100 text-lg text-slate-500">
         <Icon name="video" />
       </span>
       <h2 className="mt-3 font-semibold text-slate-900">{state.status === "error" ? "Couldn't reach padSync" : "Lectures are offline"}</h2>
@@ -133,7 +133,7 @@ function PageLinks({ links, onPlay, compact }: { links: LecternLink[]; onPlay: (
       <div className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-1.5 [scrollbar-width:none]">
         {links.map((l) => (
           <button key={l.path} onClick={() => onPlay(l)} title={l.label} className="inline-flex max-w-56 shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100 pointer-coarse:py-1.5">
-            <Icon name="play" fill="currentColor" className="shrink-0 text-[10px]" />
+            <Icon name="play" fill="currentColor" className="shrink-0 text-xs" />
             <span className="truncate">{l.label.replace(/^▶\s*/, "")}</span>
           </button>
         ))}
@@ -145,7 +145,7 @@ function PageLinks({ links, onPlay, compact }: { links: LecternLink[]; onPlay: (
         {links.map((l) => (
           <li key={l.path} className="border-b border-amber-200/70 last:border-0">
             <button onClick={() => onPlay(l)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left hover:bg-amber-100/70">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-amber-400 text-[11px] text-white"><Icon name="play" fill="currentColor" className="ml-px" /></span>
+              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-amber-400 text-xs text-white"><Icon name="play" fill="currentColor" className="ml-px" /></span>
               <span className="min-w-0 flex-1 text-xs leading-snug text-amber-950">{l.label.replace(/^▶\s*/, "")}</span>
             </button>
           </li>
@@ -201,7 +201,7 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
               {hits.hits.map((h, i) => (
                 <li key={i} className="border-b border-slate-100 last:border-0">
                   <button onClick={() => onPlay({ module: h.module, id: h.source, t: h.start })} className="w-full px-3 py-2.5 text-left hover:bg-slate-50">
-                    <span className="block text-[11px] font-medium text-slate-400">{h.module} · {h.sourceLabel ?? h.sourceTitle} · {fmt(h.start)}</span>
+                    <span className="block text-xs font-medium text-slate-400">{h.module} · {h.sourceLabel ?? h.sourceTitle} · {fmt(h.start)}</span>
                     <span className="mt-0.5 block text-xs leading-relaxed text-slate-700">…{h.text}…</span>
                   </button>
                 </li>
@@ -216,7 +216,7 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
             <button onClick={onResume} className="flex w-full items-center gap-3 rounded-xl bg-brand-600 px-3 py-2.5 text-left text-on-accent shadow-card">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white/20"><Icon name="play" fill="currentColor" className="ml-0.5" /></span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[11px] font-medium uppercase tracking-wider opacity-80">Now playing</span>
+                <span className="block text-xs font-medium uppercase tracking-wider opacity-80">Now playing</span>
                 <span className="block truncate font-medium">{playingSource.label} · {playingSource.title}</span>
               </span>
             </button>
@@ -235,7 +235,7 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
                       <button onClick={() => onPlay({ module, id })} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-[var(--surface)] p-2.5 text-left shadow-card hover:border-slate-300">
                         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-600"><Icon name="play" fill="currentColor" className="ml-0.5" /></span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-[11px] font-medium text-slate-400">{module} · {s.label}</span>
+                          <span className="block text-xs font-medium text-slate-400">{module} · {s.label}</span>
                           <span className="block truncate font-medium text-slate-800">{s.title}</span>
                           <Progress value={s.duration ? e.t / s.duration : 0} />
                         </span>
@@ -260,7 +260,7 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
                   return (
                     <li key={m.code} className="overflow-hidden rounded-xl border border-slate-200 bg-[var(--surface)] shadow-card">
                       <button aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : m.code)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
-                        <span className="grid h-10 min-w-10 shrink-0 place-items-center rounded-lg bg-slate-900 px-1.5 text-[10px] font-bold tracking-tight text-[var(--surface)]">{m.code}</span>
+                        <span className="grid h-10 min-w-10 shrink-0 place-items-center rounded-lg bg-slate-900 px-1.5 text-xs font-bold tracking-tight text-[var(--surface)]">{m.code}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate font-medium text-slate-800">{m.title}</span>
                           <span className="block text-xs text-slate-500">{m.sources.length} recordings · {done} watched</span>
@@ -275,14 +275,14 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
                             return (
                               <li key={s.id} className="border-b border-slate-100 last:border-0">
                                 <button onClick={() => onPlay({ module: m.code, id: s.id })} className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-slate-50 pointer-coarse:py-2.5">
-                                  <span className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] ${e?.done ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-500"}`}>
-                                    {e?.done ? <Icon name="check" /> : <Icon name="play" fill="currentColor" className="ml-px text-[9px]" />}
+                                  <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs ${e?.done ? "bg-emerald-500 text-white" : "bg-slate-100 text-slate-500"}`}>
+                                    {e?.done ? <Icon name="check" /> : <Icon name="play" fill="currentColor" className="ml-px text-xs" />}
                                   </span>
                                   <span className="min-w-0 flex-1">
                                     <span className="block truncate text-slate-800">{!s.title.startsWith(s.label) && <span className="text-slate-400">{s.label} </span>}{s.title}</span>
                                     {!e?.done && e && e.t > 30 && <Progress value={s.duration ? e.t / s.duration : 0} />}
                                   </span>
-                                  <span className="shrink-0 text-[11px] tabular-nums text-slate-400">{Math.round(s.condensedMinutes)} min</span>
+                                  <span className="shrink-0 text-xs tabular-nums text-slate-400">{Math.round(s.condensedMinutes)} min</span>
                                 </button>
                               </li>
                             );
@@ -295,7 +295,7 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
               </ul>
             )}
           </Group>
-          <p className="px-1 text-[11px] text-slate-400">Streaming from {host.device ?? "your Mac"} through the padSync bridge.</p>
+          <p className="px-1 text-xs text-slate-400">Streaming from {host.device ?? "your Mac"} through the padSync bridge.</p>
         </>
       )}
     </div>
@@ -305,7 +305,7 @@ function Home({ host, library, links, playing, onPlay, onResume }: {
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <section className="space-y-2">
-      <p className="px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
+      <p className="px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{label}</p>
       {children}
     </section>
   );

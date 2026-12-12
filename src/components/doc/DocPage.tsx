@@ -24,7 +24,7 @@ export function DocPage() {
           <Icon name="back" />
           <span className="hidden sm:inline">Library</span>
         </Link>
-        <h1 className="truncate text-[15px] font-semibold text-slate-900">padSync developer guide</h1>
+        <h1 className="truncate text-base font-semibold text-slate-900">padSync developer guide</h1>
         <span className="ml-auto hidden text-xs text-slate-500 sm:inline">
           {chapters.length} chapters · {Math.round(words / 230)} min read
         </span>

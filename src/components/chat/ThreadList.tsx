@@ -61,7 +61,7 @@ function Row(p: ThreadListProps & { t: ThreadSummary }) {
           title={[t.preview, relativeTime(t.lastMessageAt ?? t.updatedAt, p.now)].filter(Boolean).join(" · ")}
           onClick={() => p.select(t.id)}
         >
-          <span className={`min-w-0 flex-1 truncate text-sm pointer-coarse:text-[15px] ${t.id === p.selected ? "font-medium text-slate-900" : "text-slate-700"}`}>
+          <span className={`min-w-0 flex-1 truncate text-sm pointer-coarse:text-base ${t.id === p.selected ? "font-medium text-slate-900" : "text-slate-700"}`}>
             {t.title || "New chat"}
           </span>
           {running ? (
@@ -112,7 +112,7 @@ export function ThreadList(p: ThreadListProps) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="space-y-2 p-2">
         <button
-          className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 pointer-coarse:h-11 pointer-coarse:text-[15px]"
+          className="flex h-9 w-full items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100 pointer-coarse:h-11 pointer-coarse:text-base"
           onClick={p.create}
         >
           <Icon name="compose" /> New chat <span className="kbd ml-auto">⌥N</span>
@@ -131,7 +131,7 @@ export function ThreadList(p: ThreadListProps) {
         </label>
         <div className="segmented flex w-full" role="tablist" aria-label="Filter threads">
           {FILTERS.map(([v, label]) => (
-            <button key={v} role="tab" aria-selected={p.filter === v} className="flex-1 justify-center !px-1 text-xs pointer-coarse:py-2 pointer-coarse:text-[13px]" onClick={() => p.setFilter(v)}>
+            <button key={v} role="tab" aria-selected={p.filter === v} className="flex-1 justify-center !px-1 text-xs pointer-coarse:py-2 pointer-coarse:text-sm" onClick={() => p.setFilter(v)}>
               {label}
             </button>
           ))}
@@ -148,7 +148,7 @@ export function ThreadList(p: ThreadListProps) {
           const heading = g !== groups[i - 1];
           return (
             <div key={t.id}>
-              {heading && <p className="px-2.5 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{g}</p>}
+              {heading && <p className="px-2.5 pb-1 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-400">{g}</p>}
               <Row {...p} t={t} />
             </div>
           );

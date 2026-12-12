@@ -122,7 +122,7 @@ function Review({ text, cards, jobId, done }: { text: string; cards: Map<string,
         >
           <div className="mt-1"><RemoteStatus /></div>
           {change ? <Proposal key={index} change={change} /> : (
-            <p className="my-8 text-xl text-slate-700">{picked.length} of {total} approved.</p>
+            <p className="my-8 text-lg text-slate-700">{picked.length} of {total} approved.</p>
           )}
           <div className="mt-6 flex flex-wrap items-center gap-2">
             <button type="button" className="btn btn-ghost" disabled={!index} onClick={back}>Back <kbd className="opacity-60">Z</kbd></button>
