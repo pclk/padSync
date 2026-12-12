@@ -1,0 +1,364 @@
+# The UI redesign: implementation plan
+
+Status: **planned** (2026-12-12). Nothing built yet. Owner: Wei Heng.
+
+The owner answered the panel's UI design questionnaire (`docs/ui-design-questionnaire.md`). Every
+answer is in `docs/ui-design-questionnaire.csv`, in the `answer` and `answer_text` columns. A
+question settled by a philosophy reads `P-13=B`, and its text names the philosophy. This plan turns
+those answers into ordered steps. When a step says "per H-077", that question's row in the CSV is the
+specification. Its `current_behavior` column says what changes, and its screenshot shows the screen
+today.
+
+The first priority is the native Mac app (`mac/`), which the owner judged cluttered and
+confusing. The shared design language comes first, because every screen is built from it. Then the
+Mac's structure, then each Mac screen, then the iPad, iPhone and web.
+
+## 1. What the owner decided
+
+**The look (applies to every device)**
+- **Visual style.** Layered charcoal surfaces with few borders (P-01). Use one indigo accent, with
+  red, amber and green kept for status only. Icons are monochrome (P-02).
+- **Type.** One sans-serif font in 4–5 sizes, using weight for hierarchy and tabular numerals for
+  numbers. Serif type appears only in content (P-40).
+- **Detail at rest.** Screens are calm until the user acts: a title and one line of metadata, with
+  actions appearing on hover, focus or selection (P-03).
+- **Counts.** Show a count only when it's non-zero and something is waiting for the user (P-04).
+- **Status.** Say nothing while everything is healthy; one compact entry appears when something
+  needs attention (P-07).
+- **Feedback.** The result is the confirmation. A brief toast with Undo appears only for moves,
+  deletes and cross-device actions (P-08).
+- **Deleting.** Never ask first. Delete at once with Undo, and keep everything in Recently deleted
+  for 30 days (P-19). The owner chose this over the panel's choice, which confirmed big deletions.
+- **Errors.** Show them inline at the thing that failed, with one fix (P-29).
+- **Empty screens.** One line and one action (P-17).
+- **Motion.** Minimal and short (≤200 ms), used only for continuity (P-10). The owner added:
+  **no animation may hold up the user. Opening a notebook on the iPad is one that does, so it has
+  to go.**
+- **Names.** One plain vocabulary on every device (P-05). Everyday words replace technical terms,
+  which stay only in diagnostics (P-06).
+- **Dates.** Short and relative, with the exact time on hover (P-41).
+- **Accessibility.** Best effort (P-11). The owner chose this over the panel's choice, which was
+  strict everywhere except the iPad canvas.
+
+**The Mac**
+- **Sidebar.** A short fixed list (Library, Cards with one count, Chats), then courses and folders
+  as one tree. Settings, Sources, the guide and Recently deleted move to a footer menu or ⌘K (P-13).
+- **Native and web.** One app with no web/native switch and no "web" labels (P-14).
+- **Keyboard.** ⌘K reaches everything. Shortcuts are shown in menus, tooltips and a ? sheet rather
+  than printed on screen (P-12).
+- **Library.**
+  - Works like Finder: one click selects, a double click opens, and search covers this folder first,
+    then everywhere. The Move picker filters as you type and lists recent places first (P-47).
+  - Finder-style selection with ⌘-click and ⇧-click. **The owner added drag-to-select** (P-20).
+  - Home leads with the collection, with Today and Continue in one slim strip (P-15).
+  - One tree for everything: a course is a folder with extras, and books sit with their course
+    (P-16).
+  - Creating something asks only for a name and a preset, with the rest folded away (P-18).
+- **Notebook.**
+  - The toolbar keeps three controls (Follow, Contents and chat) plus a ⋯ menu (P-21).
+  - Following starts automatically and pauses visibly (P-22).
+  - The split between paper and chat is adjustable, and the sidebar hides automatically (P-23).
+  - Contents is a collapsible outline, and Back returns to exactly where you came from (P-48).
+- **Chat.**
+  - The composer shows one context chip and a quiet model menu (P-24).
+  - Suggested prompts are fewer, quieter and match the page (P-25).
+  - Voice has one button with clear states (P-26).
+  - Changes the AI returns are reviewed in a dedicated view (P-27).
+  - Chats are listed globally as well as in each notebook (P-49).
+- **AI work.** One summary line while the AI works; details one click away (P-09).
+- **Cards.** Cards opens on Review, and Approve becomes an inbox (P-50). Review runs in focus mode
+  (P-33). Approving is a keyboard triage queue (P-34). Editing happens in a list with an inline
+  editor beside it (P-35).
+- **Books.** The shelf is grouped by reading state (P-39).
+- **Sources.** A course page with tabs (P-38).
+- **Settings.**
+  - Settings gets its own window, or a pane that replaces the sidebar, and has search (P-36).
+  - Technical detail goes behind Advanced (P-37).
+- **Bridge.** The bridge's controls live in the menu bar only (P-31). The owner chose this over the
+  panel's choice, which showed an "AI on this Mac" status in the window.
+- **Background work.** Everything running in the background appears in one activity centre (P-28).
+- **Notifications.** Only for something that needs the user, and only when they're away (P-30).
+- **First run.** A short guided setup, then a clean app (P-32).
+
+**Other devices**
+- **Navigation.** Each device is shaped by its role and uses the same names (P-45).
+- **Cross-device moments.** Quiet confirmations on both devices (P-46).
+- **iPad.** One compact side panel replaces the sheets (P-42). The single questions decide the
+  rest.
+- **iPhone.** Two tabs, Cards first: Cards and Capture (P-43).
+- **Web tab.** A faithful but lighter fallback (P-44).
+
+**Single questions.** The owner answered 111 of the 114. Each answer matches the panel's
+recommendation. Three are unanswered and take the panel's recommendation unless the owner says
+otherwise:
+- L-410: the paper swatch on the iPad Continue pill.
+- L-421: the long toggle label in the iPad circle panel.
+- L-435: the iPad Cards deck picker label.
+
+## 2. Where answers pull against each other, and how this plan resolves them
+
+| Answers | Tension | Resolution |
+| --- | --- | --- |
+| H-091 (pulsing remote icon) and P-10, P-07 | A pulse is motion at rest | The icon appears while a display is nearby and pulses once when it appears, then stays still. |
+| L-422 (captions under the 4 action icons) and P-03 | Captions add detail at rest | Captions stay, because they're in the circle panel, which is open only on demand. |
+| L-469 (green live dot) and P-02, P-07 | Status colour at rest | Allowed: green is a status colour and the dot is the only status on that pill. |
+| H-100 ("explaining how to create a course") and P-17 | More than one line | One line and one action, with the folder-linking step in the action's setup. |
+| P-31 (bridge in the menu bar only) and P-07, P-29 | Where AI-unavailable shows in the window | The window shows a bridge problem only inline, where it blocks something (a chat reply, a job), and its one fix opens the menu-bar item. |
+| P-09 (one summary line) and principle 4 | The philosophy says to show everything | Principle 4 is rewritten in step 1: everything is still recorded and one click away, but folded by default. |
+| L-417, L-419, M-161 and the circles being off-limits | They change the circles' look | The owner chose them, so they're in. Their gestures, positions and drawing feel don't change. |
+
+## 3. Constraints
+
+- The iPad's full-screen paper, its circles' gestures and native smoothness must not regress
+  (`docs/native-app-plan-baselines.md`). Run the native stability scenarios after any change to
+  `ios/PadSync/Notebook`.
+- Inspiration comes from commercial apps known for their interfaces (Linear, Things 3, Superhuman,
+  Raycast, Craft, Mochi), not from Apple's guidelines.
+- The browser tab stays supported (AGENTS.md). A Mac-only change needs a fallback in the tab.
+- Each step that touches the Mac runs `npm run check:mac-app`. Steps that touch following, chat
+  hand-off or synced settings also run `npm run check:devices`.
+- Ship each finished step (memory: the owner tests only in production). Use
+  `ship.mjs --targets mac --config Release` for `mac/`, and the iPad and iPhone targets for `ios/`.
+- Take before-and-after screenshots with the screenshot-tour skill. For the native Mac app, drive its
+  test control server (`-nativeShell -testControlPort`), as the questionnaire's `mac-native-*`
+  shots did.
+
+## 4. Steps
+
+Each step lists what it delivers, which questions it covers (by philosophy or ID), its acceptance
+checks and its gate. Tick a step only with its evidence recorded beneath it.
+
+- [ ] 1 **Principles and vocabulary.**
+  - **Delivers:**
+    - Rewrite `docs/developer/00-philosophy.md`. Principle 4 becomes "record everything, fold it by
+      default" (P-09). Principle 5 gains the rules from P-03, P-04, P-07, P-08, P-17, P-19 and P-10,
+      including the owner's no-blocking-animation note. The Mac role changes for P-22 (follow
+      automatically) and P-31 (the bridge in the menu bar).
+    - Write one shared vocabulary list in `terms.json`, or a new `docs/developer/ui-vocabulary.md`,
+      covering P-05, P-06, L-020, L-074, L-085, L-090, L-113, L-152 and L-242–L-250.
+    - Use the dev-docs-sync skill.
+  - **Acceptance:** every name in the vocabulary list maps to the old name on each device.
+  - **Gate:** `npm run build:doc` (or the /doc build), `npm test`.
+
+- [ ] 2 **Design tokens on all three platforms.**
+  - **Delivers:**
+    - One token set: charcoal surfaces in 3–4 elevations, one indigo accent, status red, amber and
+      green, a type scale of 4–5 sizes, spacing, radii, a focus ring that differs from the selection
+      fill (L-008), a disabled style (L-009, L-212) and ≤200 ms motion.
+    - Put the tokens in `src/globals.css` (CSS variables), `mac/PadSyncMac/Design/PadTheme.swift`
+      and `ios/PadSync/UI/PadUI.swift`.
+    - Remove pure-black surfaces and outline-only cards.
+  - **Covers:** P-01, P-02, P-40, L-001, L-002, L-008, L-009, L-011, L-015, L-018, L-029, L-201,
+    L-325.
+  - **Acceptance:**
+    - Screenshots of every Mac screen show no `#000` background and no more than one accent hue.
+    - Paper keeps its own whites (L-355).
+  - **Gate:** `npm test`, `npm run typecheck`, the Mac Swift build, the iOS build,
+    `npm run check:golden` (paper must not change).
+
+- [ ] 3 **Shared components.**
+  - **Delivers:** components built from the tokens, in `src/components` and Swift.
+    - A toast with Undo (P-08, P-19).
+    - An inline error with one fix (P-29).
+    - A one-line empty state (P-17).
+    - A hover-revealed row menu (P-03, L-016).
+    - A count badge that hides at zero (P-04).
+    - A relative date with the exact time on hover (P-41).
+    - A skeleton row (M-076).
+  - **Acceptance:** each component is used at least once, with an old copy removed.
+  - **Gate:** `npm test`, `npm run typecheck`, the Mac build.
+
+- [ ] 4 **The Mac shell.**
+  - **Delivers:**
+    - A new sidebar in `MacSidebar.swift` and `MacShellView.swift` (P-13): Library, Cards and Chats,
+      then the collection tree, then a footer menu (Settings, Sources, Guide, Recently deleted).
+    - The brand becomes a compact logo (L-001, L-408 on the iPad).
+    - Remove the Web shell switch and its labels (P-14, H-026). Web-only pages open inside the
+      native window.
+    - A fresh window opens on the last workspace (H-025).
+    - ⌘K command palette and a ? shortcut sheet (P-12, L-028), with the shortcut list in
+      `MainMenu.swift`.
+    - Status silent when healthy (P-07): remove the sync tick and the bridge state from the window.
+    - The activity centre for running work (P-28), as a toolbar item that appears only while
+      something runs.
+    - The bridge only in `BridgeMenu.swift` (P-31). Its problems show inline where they block
+      something.
+    - Notifications only when the user is away and something needs a decision (P-30, `Notifier.swift`).
+  - **Acceptance:**
+    - The sidebar has at most 3 fixed items above the tree.
+    - No "web" or "bridge" word appears in the main window when everything is healthy.
+    - ⌘K opens every destination and the main actions.
+  - **Gate:** the Mac build, `npm run check:mac-app`, before-and-after screenshots.
+
+- [ ] 5 **The Mac library.**
+  - **Delivers:** changes in `MacLibraryView.swift`, `LibraryCards.swift`, `LibraryDialogs.swift`,
+    `MacLibraryModel.swift` and `MacLibraryActions.swift`.
+    - Home is the collection with one slim Today/Continue strip (P-15).
+    - One tree in which a course is a folder with a badge and the graduation cap everywhere (P-16,
+      M-033, L-184).
+    - Finder-style click and double-click, breadcrumbs (L-206), scoped search with "everywhere"
+      second (P-47, L-203, L-017, L-154).
+    - ⌘/⇧-click and **drag-to-select**, with a contextual bar at 2 or more items (P-20).
+    - Rename inline (M-066).
+    - After import, stay in the folder and highlight (M-068).
+    - New course ends on an add-files/start-notebook welcome (M-067).
+    - A course name example of "Data Structures" and a Suggested label for the code, with the exact
+      rule shown when a code is invalid (L-179–L-181).
+    - The new-notebook dialog asks for a name and a preset, with the rest folded away (P-18).
+    - Move picker:
+      - type-to-filter with recent places first (L-213)
+      - "Already here" (L-182)
+      - double-click selects (L-183)
+      - "Move here" (L-185)
+      - "Back to destinations" (L-186)
+      - "Create folder" (L-187)
+      - footer buttons on the right (L-214)
+    - Delete without a dialog, with an Undo toast (P-19).
+    - Sort labels (L-074, L-152) and one remembered grid/list choice (L-155).
+    - A book glyph on tiles (L-158).
+    - A New submenu in the blank-area menu (L-159).
+    - List rows show a page preview (L-208).
+    - Skeleton loading (M-076).
+  - **Acceptance:** before-and-after screenshots of the library's `mac-native-library-*` and
+    `mac-native-books` / `recently-deleted` states. Every covered question's chosen behaviour is
+    visible or checked through the test control server.
+  - **Gate:** the Mac build, `npm run check:mac-app`, a Mac library scroll benchmark showing no
+    regression from the CALayer grid (`ac9b0cf1` on main).
+
+- [ ] 6 **The Mac notebook and chat.**
+  - **Delivers:** changes in `MacNotebookView.swift`, `MacChatView.swift`, `MacChatModel.swift` and
+    the web chat components that the tab shares.
+    - The toolbar holds Follow, Contents, chat and ⋯, with zoom on ⌘± (P-21).
+    - Following starts automatically and shows a "Paused · Resume" chip (P-22).
+    - The sidebar hides automatically, with a draggable split and collapsible chat (P-23).
+    - The Contents outline gets a filter, a current-page check and "Page n" rows (P-48, L-223–L-225).
+    - A page divider (L-232) and the active page at the midpoint (L-233).
+    - The composer has one context chip, a quiet model menu, and Return for a new line with
+      ⌘Return to send (P-24, M-102).
+    - Two or three contextual prompt links (P-25).
+    - One voice button with states (P-26).
+    - The AI's work is folded to one line, with details on click (P-09).
+    - Returned changes open in a review view with per-page Accept and Reject (P-27).
+    - A global Chats destination, with pinned chats in a group, branch-from-here and copy as Markdown
+      (P-49, L-241–L-245).
+    - "Waiting for your Mac…" (L-250).
+  - **Acceptance:**
+    - Two-device check: the iPad writes and the Mac follows unprompted. Scrolling pauses following,
+      and Resume rejoins.
+    - The chat shows one activity line per turn, and the details open.
+  - **Gate:** the Mac build, `npm test`, `npm run check:devices`, `npm run check:mac-app`.
+
+- [ ] 7 **Mac Cards and Books.**
+  - **Delivers:** changes in `MacCardsView.swift`, `MacCardsModel.swift` and `MacBookshelfView.swift`.
+    - Cards opens on Review, and Approve becomes an inbox that shows only when cards wait (P-50).
+    - Review runs in focus mode (P-33).
+    - Approving is a one-card triage queue with its evidence, single keys and Undo (P-34).
+    - Browsing is a list with a live inline editor (P-35).
+    - Draft, Needs review and Added labels (H-009).
+    - The bookshelf is grouped by Reading, Unread and Finished, with one Import (P-39), and shows
+      "Book title" while renaming (L-190).
+  - **Acceptance:** screenshots of `cards-review`, `cards-approve`, `cards-browse` and `books`.
+    Review and Approve work from the keyboard alone.
+  - **Gate:** the Mac build, `npm run check:mac-app`, `npm test` (cards).
+
+- [ ] 8 **Mac Sources and Settings.**
+  - **Delivers:**
+    - `MacSourcesView.swift`: a course page with Files, Study pages and Setup tabs. The preview
+      opens only for a selected file (P-38, L-398).
+    - `MacSettingsView.swift`:
+      - its own pane, replacing the sidebar, with search (P-36)
+      - Advanced for technical details (P-37)
+      - theme rows (L-355–L-357)
+      - follow-delay wording (L-358, L-359)
+      - "Open full settings" (L-372)
+    - First-run guided setup in 3–4 steps, then a clean app (P-32).
+  - **Acceptance:** screenshots of `sources-course`, `sources-root` and `settings`. No server host,
+    store path or token appears outside Advanced.
+  - **Gate:** the Mac build, `npm run check:mac-app`, `npm test`.
+
+- [ ] 9 **The web tab follows the Mac.**
+  - **Delivers:** the browser tab takes the new structure and names with fewer extras (P-44). This
+    covers:
+    - `AppShell.tsx`, `LibraryNav.tsx`, `Library.tsx` and `SettingsView.tsx`
+    - `src/components/cards` and `src/components/sources`
+    - `/doc` from Settings and Help only (H-098)
+    - `/doc` search, chapter toggles, progress line, dotted terms and heading links (M-194, M-195,
+      L-492–L-495)
+    - a `/sources` empty state (H-100)
+    - signed-out Settings (M-196)
+    - a notebook loading skeleton (M-191)
+    - L-497 and L-499
+  - **Acceptance:** screenshots of `mac--*` and `ipad-web--*` from the screenshot-tour skill.
+  - **Gate:** `npm test`, `npm run typecheck`, `npm run check:golden`, `npm run check:devices`.
+
+- [ ] 10 **The iPad.**
+  - **Delivers:**
+    - **Remove the blocking notebook-open animation**, so opening a notebook is instant (P-10 note).
+    - One compact side panel for Contents, Paper, Page history and Material instead of sheets (P-42,
+      `ContentsSheet.swift`, `PaperSheet.swift`, `PageHistorySheet.swift`, `MaterialSheet.swift`).
+    - Library:
+      - ink thumbnails, with Continue hidden below 5 notebooks (H-077)
+      - portrait 3:4 tiles (L-411)
+      - a sort label (L-412)
+      - Clear search (L-414)
+    - Tool circle panel:
+      - drawing essentials only, with gesture toggles moved to Settings (H-078)
+      - captions on its 4 icons (L-422)
+      - "More" (L-423)
+    - Circles:
+      - Tool circle largest (L-417)
+      - dim while writing (L-419)
+      - Reset and Done while arranging (M-161)
+    - A scope chip in the prompt fan (M-160).
+    - A collapsible ExamBar with amber and red timing (M-166, L-432).
+    - ReplyViewer copy and follow-up by voice (M-167).
+    - A syncing-notebook loading state (M-169).
+    - "Back to Library" (L-433).
+    - Swipe Done and Skip on Today (M-174).
+    - Cards becomes a big-screen display for the iPhone remote (H-082).
+  - **Acceptance:**
+    - Native stability scenarios pass, and the Pencil replay shows no regression.
+    - Opening a notebook shows ink at once (measure the open time before and after).
+  - **Gate:**
+    - the iOS build
+    - the ink-bug skill's native scenarios and regression ledger
+    - `npm run check:devices`
+    - **Pending:** a device check by the owner on the iPad.
+
+- [ ] 11 **The iPhone.**
+  - **Delivers:**
+    - Two tabs, Cards and Capture, with the reader and Settings behind a profile button (P-43,
+      `ios/PadSync/Shell/AppShell.swift`, `PhoneCards.swift`, `CaptureScreen.swift`).
+    - The remote icon in the top left while a display is nearby (H-091; one pulse on appearance,
+      see §2).
+    - The camera opens at once (H-092).
+    - Saving goes to a Quick captures inbox, with Move (H-093).
+    - A bottom toast with Undo (M-180).
+    - A document-scan toggle (M-183).
+    - A recording waveform (M-185).
+    - Card stamps in the corner (L-464).
+    - Remote status text after 3 seconds (L-466).
+    - Capture pill: a live dot, a Change chevron, glass side buttons, recents first and Latest page
+      (L-469–L-474).
+    - Notification recovery (L-476).
+  - **Acceptance:** simulator screenshots from the screenshot-tour skill.
+  - **Gate:**
+    - the iOS build
+    - `npm run check:devices` (the remote)
+    - **Pending:** a device check by the owner on the iPhone.
+
+- [ ] 12 **Cross-device moments and the end-to-end pass.**
+  - **Delivers:**
+    - Paired quiet confirmations (P-46, L-044, L-048): the sender names where it went, and the
+      receiver marks where it landed.
+    - Same names, icons and order on every device (P-45).
+    - Rerun the questionnaire's screenshot tour and set each screen beside its "before" shot in one
+      HTML sheet.
+  - **Acceptance:** the full `/verify --run`. Every High question's chosen behaviour is checked
+    against the new screenshots, and any that aren't met are listed.
+  - **Gate:** `/verify --run`, `npm run check:devices`, `npm run check:mac-app`.
+
+## 5. Progress log
+
+(Record each step's outcome, changed files, commands and results here, as `docs/mac-native-plan.md`
+does.)
