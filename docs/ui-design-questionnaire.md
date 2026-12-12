@@ -1,5 +1,8 @@
 # UI design questionnaire
 
+**Answered** (2026-12-12). The owner's answers are in the CSV's `answer` and `answer_text` columns,
+and `ui-redesign-plan.md` turns them into steps.
+
 `ui-design-questionnaire.csv` holds 796 UI design decisions for the owner to answer before the
 redesign: 100 High, 197 Medium and 499 Low. Three models wrote the questions, each covering a
 separate area: GPT 6.2 Astra (the Mac shell, library, notebook and chat), GPT 6.1 Sol (Mac Cards,
@@ -17,7 +20,8 @@ override any of them. Answers save in the browser as you go. *Copy answers* puts
 as Markdown, to paste back to Claude; *Export CSV* and *Save JSON* keep a file. Keys: J and K move,
 1–6 choose an option, R takes the recommendation, N adds a note.
 
-In the CSV, the `philosophy` column names the philosophy that settles each question.
+In the CSV, the `philosophy` column names the philosophy that settles each question. `answer` holds
+the owner's choice: `P-13=B` for a question settled by a philosophy, or an option letter.
 
 ### Working from the CSV alone
 
