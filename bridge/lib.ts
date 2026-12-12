@@ -119,7 +119,8 @@ export interface BridgeConfig {
   subagents?: { perAccount?: number; total?: number };
   /**
    * Tier 1 live voice (bridge/live-voice.ts): spoken turns on warm workers. `false` sends every turn
-   * one-shot as before; `claudeModel` (default haiku) and `codexModel` pick the fast models.
+   * one-shot as before. Turns run on the chat's own model and effort; `claudeModel`, `codexModel` and
+   * `effort` override them.
    */
   liveVoice?: false | { claudeModel?: string; codexModel?: string; effort?: string };
 }

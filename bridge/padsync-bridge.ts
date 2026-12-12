@@ -811,7 +811,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
             },
             log,
           }, {
-            route: tier.route, job, said: words ?? job.question, files: job.files ?? [], dir: d.dir, account: o.account, env: env as NodeJS.ProcessEnv,
+            route: tier.route, job, said: words ?? job.question, files: job.files ?? [], dir: d.dir, account: o.account, model: o.model, effort: o.effort, env: env as NodeJS.ProcessEnv,
             config: cfg.liveVoice || undefined, codexCwd: codexVoiceCwd, signal: abort.signal, timeoutMs: JOB_TIMEOUT_MS,
             onText: (t) => {
               mark("first_text");
@@ -985,7 +985,7 @@ async function run() {
       // Its optional flags are checked when the first worker starts, not here.
       const flags = () => probeClaudeFlags(cfg.claudeBin).then((f) => (log(`voice: claude has ${[...f].join(" ") || "none of the optional flags"}`), f));
       voicePool = new VoicePool({ bin: cfg.claudeBin, flags, leftPercent, log });
-      log(`voice: warm Claude workers on (${cfg.liveVoice?.claudeModel ?? "haiku"})`);
+      log(`voice: warm Claude workers on (${cfg.liveVoice?.claudeModel ?? "the chat's model"})`);
     }
     if (agents.includes("codex")) codexVoiceCwd = await mkdtemp(join(tmpdir(), "padsync-codex-voice-"));
   }

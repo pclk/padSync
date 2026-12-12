@@ -312,8 +312,8 @@ Chat jobs run at one of two speeds (`bridge/live-voice.ts`):
 
 - **Tier 1, live voice.** A spoken dialogue turn on Claude goes to a **warm worker**
   (`bridge/voice-pool.ts`): one `claude` process kept running per active notebook section, fed one
-  stream-json message per turn on [[stdin]], on a fast model (`haiku`, low [[effort]]; the
-  `liveVoice` setting changes it). It starts while your words are still being transcribed, runs in
+  stream-json message per turn on [[stdin]], on the model you picked in the chat, at the
+  same [[effort]] as a one-shot spoken turn (the `liveVoice` setting can override either). It starts while your words are still being transcribed, runs in
   a private temporary folder with an empty `.git/HEAD` and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` (no
   project's CLAUDE.md gets in), never with `--bare` (that would need an API key instead of your
   login), and is closed after 4.5 minutes idle, when you move to another section, or when the bridge

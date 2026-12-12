@@ -28,9 +28,6 @@ import { parseClaudeLine } from "./lib.ts";
 export const VOICE_TTL_MS = 270_000;
 /** How many earlier turns a restarted worker is shown. */
 export const REPLAY_TURNS = 6;
-/** The fast model and effort a spoken turn runs on (Tier 1); config `voice.model` overrides the model. */
-export const VOICE_MODEL = "haiku";
-export const VOICE_EFFORT = "low";
 /** A login with less than this share of its plan left takes no more voice turns. */
 export const MIN_LEFT_PERCENT = 1;
 
@@ -78,11 +75,13 @@ export function probeClaudeFlags(bin = "claude", timeoutMs = 10_000): Promise<Se
  * The worker's arguments. Optional flags missing from this Claude Code are left out (a warm worker
  * still works without them, only with less caching or saved sessions). Never `--bare`.
  */
-export function voiceWorkerArgs(o: { model: string; effort: string; mcpConfig: string; flags?: Set<string> }): string[] {
+export function voiceWorkerArgs(o: { model?: string; effort?: string; mcpConfig: string; flags?: Set<string> }): string[] {
   const has = (f: string) => !o.flags || o.flags.has(f);
   return [
     "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-    "--model", o.model, "--effort", o.effort,
+    // The chat's own model and effort: none given means the CLI's default, as on the one-shot path.
+    ...(o.model ? ["--model", o.model] : []),
+    ...(o.effort ? ["--effort", o.effort] : []),
     // Read only: the page comes in the messages; Read is there for a file named in the tail.
     "--tools", "Read", "--allowedTools", "Read",
     "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch",
@@ -330,7 +329,7 @@ export class VoicePool {
     const f = this.o.flags;
     this.flags ??= typeof f === "function" ? f().catch(() => new Set<string>()) : Promise.resolve(f);
     const flags = await this.flags;
-    const args = [...(this.o.prefixArgs ?? []), ...voiceWorkerArgs({ model: t.model ?? this.o.model ?? VOICE_MODEL, effort: t.effort ?? this.o.effort ?? VOICE_EFFORT, mcpConfig, flags })];
+    const args = [...(this.o.prefixArgs ?? []), ...voiceWorkerArgs({ model: t.model ?? this.o.model, effort: t.effort ?? this.o.effort, mcpConfig, flags })];
     const env = { ...(t.env ?? process.env), CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1" };
     const doSpawn: SpawnFn = this.o.spawn ?? ((bin, a, o) => spawn(bin, a, { cwd: o.cwd, env: o.env, stdio: ["pipe", "pipe", "pipe"] }));
     const child = doSpawn(this.o.bin ?? "claude", args, { cwd: dir, env });
