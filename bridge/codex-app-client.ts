@@ -119,12 +119,14 @@ export class CodexAppClient {
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       buffer += chunk;
+      let start = 0;
       let i: number;
-      while ((i = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, i).trim();
-        buffer = buffer.slice(i + 1);
+      while ((i = buffer.indexOf("\n", start)) >= 0) {
+        const line = buffer.slice(start, i).trim();
+        start = i + 1;
         if (line) this.onLine(line);
       }
+      if (start > 0) buffer = buffer.slice(start);
     });
     child.stderr?.on("data", () => {});
     child.stdin?.on("error", () => {});

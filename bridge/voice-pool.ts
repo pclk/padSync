@@ -249,12 +249,13 @@ export class VoicePool {
     const left = this.o.leftPercent?.(t.account);
     if (left !== undefined && left < MIN_LEFT_PERCENT) throw new VoiceQuotaError(t.account, left);
     // Another section: its worker goes (one warm conversation at a time by default).
+    // Detached after synchronous removal from this.workers so spawning the next worker isn't blocked up to 3s.
     const max = Math.max(1, this.o.maxWorkers ?? 1);
-    for (const k of this.keys()) if (k !== t.key && this.workers.size >= max) await this.close(k, "section switch");
+    for (const k of this.keys()) if (k !== t.key && this.workers.size >= max) void this.close(k, "section switch");
     const prefixHash = hash(t.prefix);
     const had = this.workers.get(t.key);
     // The page changed under it: start over with the new prefix (and the conversation replayed).
-    if (had && had.prefixHash !== prefixHash) await this.close(t.key, "page changed");
+    if (had && had.prefixHash !== prefixHash) void this.close(t.key, "page changed");
     return prefixHash;
   }
 
@@ -339,12 +340,14 @@ export class VoicePool {
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       buffer += chunk;
+      let start = 0;
       let i: number;
-      while ((i = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, i).trim();
-        buffer = buffer.slice(i + 1);
+      while ((i = buffer.indexOf("\n", start)) >= 0) {
+        const line = buffer.slice(start, i).trim();
+        start = i + 1;
         if (line) w.listener?.(line);
       }
+      if (start > 0) buffer = buffer.slice(start);
     });
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (c: string) => (w.stderr = (w.stderr + c).slice(-2000)));

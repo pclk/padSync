@@ -122,14 +122,33 @@ export function planRaster(pageW: number, pageH: number, box: CropBox, dpi = MAX
 
 export type ExtractRun = (args: string[]) => Promise<string>;
 
+interface CropCacheEntry {
+  path: string;
+  sha256: string;
+  width: number;
+  height: number;
+  pageWidth: number;
+  pageHeight: number;
+}
+const cropCache = new Map<string, CropCacheEntry>();
+const MAX_CROP_CACHE = 64;
+
 /**
  * A box of a PDF page as a PNG in `outDir`, named by its SHA-256 (the same crop is one file).
  * `run` runs bridge/extract.py (pipeline.ts runExtract); it enforces the same limits.
  */
-export async function cropPdf(file: string, page: number, box: CropBox, o: { outDir: string; run: ExtractRun; dpi?: number; maxLongSidePx?: number }): Promise<{ path: string; sha256: string; width: number; height: number; pageWidth: number; pageHeight: number }> {
+export async function cropPdf(file: string, page: number, box: CropBox, o: { outDir: string; run: ExtractRun; dpi?: number; maxLongSidePx?: number }): Promise<{ path: string; sha256: string; width: number; height: number; pageWidth: number; pageHeight: number; bytes?: Buffer }> {
   if (!Number.isInteger(page) || page < 1 || page > 10_000) throw new Error("page must be a page number.");
   const dpi = Math.min(MAX_DPI, Math.max(36, o.dpi ?? MAX_DPI));
   const side = Math.min(MAX_LONG_SIDE, Math.max(64, Math.floor(o.maxLongSidePx ?? MAX_LONG_SIDE)));
+  const srcStat = await stat(file).catch(() => null);
+  const cacheKey = srcStat ? `${file}\0${srcStat.mtimeMs}\0${srcStat.size}\0${page}\0${box.x},${box.y},${box.w},${box.h}\0${dpi}\0${side}\0${o.outDir}` : null;
+  if (cacheKey) {
+    const hit = cropCache.get(cacheKey);
+    if (hit && (await stat(hit.path).then(() => true, () => false))) {
+      return hit;
+    }
+  }
   await mkdir(o.outDir, { recursive: true, mode: 0o700 });
   const tmp = join(o.outDir, `crop-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.png`);
   try {
@@ -140,7 +159,12 @@ export async function cropPdf(file: string, page: number, box: CropBox, o: { out
     const path = join(o.outDir, `${sha256}.png`);
     if (await stat(path).then(() => true, () => false)) await rm(tmp, { force: true });
     else await rename(tmp, path);
-    return { path, sha256, width: out.width, height: out.height, pageWidth: out.pageWidth, pageHeight: out.pageHeight };
+    const entry: CropCacheEntry = { path, sha256, width: out.width, height: out.height, pageWidth: out.pageWidth, pageHeight: out.pageHeight };
+    if (cacheKey) {
+      if (cropCache.size >= MAX_CROP_CACHE) cropCache.delete(cropCache.keys().next().value!);
+      cropCache.set(cacheKey, entry);
+    }
+    return { ...entry, bytes };
   } finally {
     await rm(tmp, { force: true }).catch(() => {});
   }
@@ -293,8 +317,8 @@ export function loadResvg(): Promise<Resvg | null> {
 }
 
 /** The SVG rasterised to a PNG (null without resvg). External resources are never loaded. */
-export async function rasterizeSvg(svg: string): Promise<{ png: Uint8Array; width: number; height: number } | null> {
-  assertSafeSvg(svg);
+export async function rasterizeSvg(svg: string, opts?: { trusted?: boolean }): Promise<{ png: Uint8Array; width: number; height: number } | null> {
+  if (!opts?.trusted) assertSafeSvg(svg);
   const R = await loadResvg();
   if (!R) return null;
   const img = new R(svg, { font: resvgFontOpts(), imageRendering: 0, shapeRendering: 2, textRendering: 1 }).render();
@@ -337,11 +361,12 @@ export async function buildFigure(o: {
   const title = String(o.title ?? "Figure").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120) || "Figure";
   const file = await resolveAsset(o.manifest, o.assetId);
   const crop = await cropPdf(file, page, box, { outDir: o.outDir, run: o.run, dpi: o.dpi, maxLongSidePx: o.maxLongSidePx });
-  const cropBytes = await readFile(crop.path);
-  const inline = compileAnnotationSvg({ width: crop.width, height: crop.height, href: `data:image/png;base64,${cropBytes.toString("base64")}`, annotations });
+  const cropBytes = crop.bytes ?? (await readFile(crop.path));
   const linked = compileAnnotationSvg({ width: crop.width, height: crop.height, href: `${crop.sha256}.png`, annotations });
+  // Validate the small linked SVG before inlining the trusted base64 crop, avoiding regex scans over multi-MB data URIs.
   assertSafeSvg(linked);
-  const raster = await rasterizeSvg(inline);
+  const inline = compileAnnotationSvg({ width: crop.width, height: crop.height, href: `data:image/png;base64,${cropBytes.toString("base64")}`, annotations });
+  const raster = await rasterizeSvg(inline, { trusted: true });
   let pngPath = crop.path, pngSha256 = crop.sha256;
   const writes: Promise<void>[] = [];
   if (raster) {

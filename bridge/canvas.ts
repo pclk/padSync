@@ -100,11 +100,21 @@ export async function pullCanvas(cfg: CanvasConfig, course: string, folder: stri
     return out;
   };
 
-  // Files, in Canvas's folders.
+  // Fetch folders, files, and announcements concurrently.
+  const [foldersRes, filesRes, announcementsRes] = await Promise.allSettled([
+    list<CFolder>(`/courses/${id}/folders`),
+    list<CFile>(`/courses/${id}/files`),
+    list<CAnnouncement>(`/announcements?context_codes[]=course_${id}&start_date=2000-01-01`),
+  ]);
+
+  // Files, in Canvas's folders (bounded concurrency = 4).
   try {
-    const folders = new Map((await list<CFolder>(`/courses/${id}/folders`)).map((f) => [f.id, f.full_name.replace(/^course files\/?/, "")]));
-    const files = (await list<CFile>(`/courses/${id}/files`)).filter((f) => !f.locked_for_user && !f.hidden_for_user);
+    if (foldersRes.status === "rejected") throw foldersRes.reason;
+    if (filesRes.status === "rejected") throw filesRes.reason;
+    const folders = new Map(foldersRes.value.map((f) => [f.id, f.full_name.replace(/^course files\/?/, "")]));
+    const files = filesRes.value.filter((f) => !f.locked_for_user && !f.hidden_for_user);
     report.files = files.length;
+    const toDownload: { f: CFile; rel: string }[] = [];
     for (const f of files) {
       if (opts.signal?.aborted) break;
       if (f.size > MAX_CANVAS_FILE) {
@@ -117,33 +127,44 @@ export async function pullCanvas(cfg: CanvasConfig, course: string, folder: stri
       if (known && known.updated_at === f.updated_at && known.size === f.size && (await exists(join(folder, rel)))) continue;
       // A file of yours already at that path stays: Canvas's copy gets its own name.
       if (!known && (await exists(join(folder, rel)))) rel = rel.replace(/(\.[^./]+)?$/, (ext) => ` (Canvas)${ext}`);
-      opts.progress?.(`Canvas: ${f.display_name}`);
-      const res = await fetchImpl(f.url, { headers, signal: opts.signal });
-      if (!res.ok) {
-        report.errors.push(`${f.display_name}: HTTP ${res.status}`);
-        continue;
-      }
-      await writeAtomic(join(folder, rel), new Uint8Array(await res.arrayBuffer()));
-      state.files[f.id] = { path: rel, updated_at: f.updated_at, size: f.size };
-      report.downloaded.push(rel);
+      toDownload.push({ f, rel });
     }
+    let nextIdx = 0;
+    const workers = Array.from({ length: Math.min(4, toDownload.length) }, async () => {
+      while (nextIdx < toDownload.length && !opts.signal?.aborted) {
+        const { f, rel } = toDownload[nextIdx++];
+        opts.progress?.(`Canvas: ${f.display_name}`);
+        const res = await fetchImpl(f.url, { headers, signal: opts.signal });
+        if (!res.ok) {
+          report.errors.push(`${f.display_name}: HTTP ${res.status}`);
+          continue;
+        }
+        await writeAtomic(join(folder, rel), new Uint8Array(await res.arrayBuffer()));
+        state.files[f.id] = { path: rel, updated_at: f.updated_at, size: f.size };
+        report.downloaded.push(rel);
+      }
+    });
+    await Promise.all(workers);
   } catch (e) {
     if ((e as Error).name !== "AbortError") report.errors.push(`files: ${(e as Error).message}${/HTTP (403|404)/.test((e as Error).message) ? " (the course's Files may be hidden from students; download them by hand)" : ""}`);
   }
 
   // Announcements, one Markdown file each: dates and changes in them are admin sources.
   try {
-    const items = await list<CAnnouncement>(`/announcements?context_codes[]=course_${id}&start_date=2000-01-01`);
-    for (const a of items) {
-      const text = `# ${a.title}\n\nPosted ${a.posted_at ?? "(no date)"} on Canvas.\n\n${htmlToText(a.message ?? "")}\n`;
-      const hash = createHash("sha256").update(text).digest("hex");
-      const known = state.announcements[a.id];
-      if (known?.hash === hash) continue;
-      const rel = known?.path ?? `Canvas/Announcements/${(a.posted_at ?? "").slice(0, 10) || "undated"} ${safeName(a.title).slice(0, 80)}.md`;
-      await writeAtomic(join(folder, rel), text);
-      state.announcements[a.id] = { path: rel, hash };
-      report.announcements++;
-    }
+    if (announcementsRes.status === "rejected") throw announcementsRes.reason;
+    const items = announcementsRes.value;
+    await Promise.all(
+      items.map(async (a) => {
+        const text = `# ${a.title}\n\nPosted ${a.posted_at ?? "(no date)"} on Canvas.\n\n${htmlToText(a.message ?? "")}\n`;
+        const hash = createHash("sha256").update(text).digest("hex");
+        const known = state.announcements[a.id];
+        if (known?.hash === hash) return;
+        const rel = known?.path ?? `Canvas/Announcements/${(a.posted_at ?? "").slice(0, 10) || "undated"} ${safeName(a.title).slice(0, 80)}.md`;
+        await writeAtomic(join(folder, rel), text);
+        state.announcements[a.id] = { path: rel, hash };
+        report.announcements++;
+      }),
+    );
   } catch (e) {
     if ((e as Error).name !== "AbortError") report.errors.push(`announcements: ${(e as Error).message}`);
   }

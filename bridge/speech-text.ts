@@ -86,27 +86,32 @@ export const FIRST_CLAUSE_MIN = 24;
  * FIRST_CLAUSE_MIN characters in. It depends only on the text up to it, however much of the
  * reply has arrived, so the device and the Mac cut it the same.
  */
+const SENTENCE_RE = /[^.!?\n]*(?:[.!?]+(?=\s|$)|\n)/g;
+const FIRST_SENTENCE_RE = /[^.!?\n]*(?:[.!?]+(?=\s|$)|\n)/;
+const CLAUSE_RE = /[,;:](?=\s)|\s[\u2014\u2013](?=\s)/g;
+
 export function nextSentences(text: string, from: number, done: boolean): { sentences: string[]; offset: number } {
-  const rest = text.slice(from);
+  const rest = from === 0 ? text : text.slice(from);
   const sentences: string[] = [];
-  const re = /[^.!?\n]*(?:[.!?]+(?=\s|$)|\n)/g;
+  SENTENCE_RE.lastIndex = 0;
   let used = 0;
-  if (from === 0) {
-    const clause = /[,;:](?=\s)|\s[\u2014\u2013](?=\s)/g;
-    clause.lastIndex = FIRST_CLAUSE_MIN;
-    const c = clause.exec(rest);
-    const sentence = /[^.!?\n]*(?:[.!?]+(?=\s|$)|\n)/.exec(rest);
-    const sentenceEnd = sentence ? sentence.index + sentence[0].length : Infinity;
-    if (c && c.index + c[0].length <= sentenceEnd) {
-      const s = rest.slice(0, c.index + c[0].length).trim();
-      if (s) sentences.push(s);
-      used = c.index + c[0].length;
-      re.lastIndex = used;
+  if (from === 0 && rest.length > FIRST_CLAUSE_MIN) {
+    CLAUSE_RE.lastIndex = FIRST_CLAUSE_MIN;
+    const c = CLAUSE_RE.exec(rest);
+    if (c) {
+      const sentence = FIRST_SENTENCE_RE.exec(rest);
+      const sentenceEnd = sentence ? sentence.index + sentence[0].length : Infinity;
+      if (c.index + c[0].length <= sentenceEnd) {
+        const s = rest.slice(0, c.index + c[0].length).trim();
+        if (s) sentences.push(s);
+        used = c.index + c[0].length;
+        SENTENCE_RE.lastIndex = used;
+      }
     }
   }
-  for (let m = re.exec(rest); m; m = re.exec(rest)) {
+  for (let m = SENTENCE_RE.exec(rest); m; m = SENTENCE_RE.exec(rest)) {
     if (!m[0]) {
-      re.lastIndex++;
+      SENTENCE_RE.lastIndex++;
       continue;
     }
     // A sentence end at the very end of streamed text might be "3." of "3.5": wait for more.
