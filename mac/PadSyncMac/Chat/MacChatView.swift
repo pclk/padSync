@@ -36,17 +36,7 @@ struct MacChatView: View {
     private var headerBar: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Menu {
-                    Button { model.startNewThread() } label: { Label("New chat", systemImage: "square.and.pencil") }
-                    // Pinned chats in their own group (L-241).
-                    let pinned = model.threads.filter(\.pinned), rest = model.threads.filter { !$0.pinned }
-                    if !pinned.isEmpty {
-                        Section("Pinned") { ForEach(pinned) { threadItem($0) } }
-                    }
-                    if !rest.isEmpty {
-                        Section(pinned.isEmpty ? "" : "Recent") { ForEach(rest) { threadItem($0) } }
-                    }
-                } label: {
+                PadDropdown(items: threadItems, width: 300) {
                     HStack(spacing: 5) {
                         Image(systemName: "bubble.left").foregroundStyle(Pad.brand700)
                         Text(model.selectedThread?.title ?? "New chat").font(Pad.baseMedium).foregroundStyle(Pad.text).lineLimit(1)
@@ -54,7 +44,6 @@ struct MacChatView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .help("This notebook's chats")
 
                 Spacer()
@@ -96,10 +85,50 @@ struct MacChatView: View {
         }
     }
 
-    private func threadItem(_ t: MacChatModel.ThreadRow) -> some View {
-        Button { Task { await model.selectThread(t.id) } } label: {
-            if t.id == model.selectedThreadId { Label(t.title, systemImage: "checkmark") } else { Text(t.title) }
+    private var threadItems: [PadDropdownItem] {
+        var items = [PadDropdownItem(id: "new", title: "New chat", icon: "square.and.pencil") {
+            model.startNewThread()
+        }]
+        for pinned in [true, false] {
+            let threads = model.threads.filter { $0.pinned == pinned }
+            for (index, thread) in threads.enumerated() {
+                items.append(PadDropdownItem(id: "chat:" + thread.id, title: thread.title,
+                    heading: index == 0 ? (pinned ? "Pinned" : "Recent") : nil,
+                    selected: thread.id == model.selectedThreadId) {
+                    Task { await model.selectThread(thread.id) }
+                })
+            }
         }
+        return items
+    }
+
+    private var modelItems: [PadDropdownItem] {
+        var agents: [String] = []
+        for choice in model.catalog where !agents.contains(choice.agent) { agents.append(choice.agent) }
+        return agents.flatMap { agent in
+            model.catalog.filter { $0.agent == agent }.enumerated().map { index, choice in
+                PadDropdownItem(id: choice.id, title: choice.label,
+                    heading: index == 0 ? agent.capitalized : nil,
+                    selected: choice.agent == model.selectedAgent && choice.model == model.selectedModel
+                        && choice.account == model.selectedAccount) {
+                    model.selectedAgent = choice.agent
+                    model.selectedModel = choice.model
+                    model.selectedAccount = choice.account
+                    model.selectedEffort = nil
+                }
+            }
+        }
+    }
+
+    private var sourceItems: [PadDropdownItem] {
+        [
+            PadDropdownItem(id: "sources", title: "Sources", icon: "doc.text", selected: model.contextScope != .none) {
+                model.contextScope = .activePage
+            },
+            PadDropdownItem(id: "none", title: "No context", icon: "bubble.left", selected: model.contextScope == .none) {
+                model.contextScope = .none
+            }
+        ]
     }
 
     private var currentModelLabel: String {
@@ -303,31 +332,28 @@ struct MacChatView: View {
                 if let notebook {
                     NotebookContextPicker(book: notebook, chat: model)
                 } else {
-                    Toggle("Sources", isOn: Binding(get: { model.contextScope != .none },
-                        set: { model.contextScope = $0 ? .activePage : .none }))
-                        .toggleStyle(.button).controlSize(.small)
-                }
-                Menu {
-                    ForEach(model.catalog) { c in
-                        Button {
-                            model.selectedAgent = c.agent
-                            model.selectedModel = c.model
-                            model.selectedAccount = c.account
-                            model.selectedEffort = nil
-                        } label: {
-                            if model.selectedAgent == c.agent && model.selectedModel == c.model && model.selectedAccount == c.account { Label(c.label, systemImage: "checkmark") } else { Text(c.label) }
+                    PadDropdown(items: sourceItems, width: 220, edge: .top) {
+                        HStack(spacing: 4) {
+                            Image(systemName: model.contextScope == .none ? "bubble.left" : "doc.text")
+                            Text(model.contextScope == .none ? "No context" : "Sources")
+                            Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
                         }
+                        .font(Pad.font(12, .medium)).foregroundStyle(Pad.textBody)
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(Pad.slate100, in: Capsule())
                     }
-                } label: {
+                    .fixedSize()
+                    .help("What's sent with the question")
+                }
+                PadDropdown(items: modelItems, width: 290, edge: .top) {
                     HStack(spacing: 3) {
                         Text(currentModelLabel).lineLimit(1).truncationMode(.middle)
                         Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
                     }
-                    .font(Pad.font(12)).foregroundStyle(Pad.textFaint)
+                    .font(Pad.font(12, .medium)).foregroundStyle(Pad.textMuted)
                     .padding(.horizontal, 6).frame(height: 26)
                     .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .help("Model")
                 Spacer()
                 VoiceButton(dialogue: model.dialogue)
