@@ -149,6 +149,12 @@ final class MacAppModel {
         let cards = self.cards
         today.newPerDay = { cards.newPerDay }
 
+        settings.onChatSettingsChanged = { [weak self] in
+            guard let self else { return }
+            for chat in [self.sources.chat] + self.notebookCache.values.map(\.chat) {
+                chat.applySettings(self.settings)
+            }
+        }
         store.onChatOrJobHint = { [weak self] msg in
             guard let self else { return }
             self.sources.handleJobHint(msg)

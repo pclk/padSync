@@ -71,7 +71,7 @@ The app fixes that, and adds what a tab can't do:
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
 | `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
 | `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (`AVAudioEngine` VAD + `AVSpeechSynthesizer` streaming TTS). |
-| `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`: Account, Appearance, Default AI Model, Sync, Bridge Tokens). |
+| `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`) manage local appearance, library and notebook preferences, synced AI models and sub-agents, Canvas status and bridge tokens. `MacTimingSettings` edits shared sync presets and timings for admins. Gesture and lasso controls open in the web editor. |
 | `PadSyncMac/Sources/` | `MacSourcesModel` and `MacSourcesView` (GRDB course sources, direct-from-disk `PDFKit`/`AVKit`/`MacRichText` preview, Pipeline job runner & watcher). |
 | `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView` + `CATiledLayer` + split settled/live CoreGraphics ink) and `MacNotebookView` (with native `MacChatView` split panel and Quartz vector PDF export). |
 | `PadSyncMac/Web/` | `WebController` (lazy scoped web view), `ArtifactMaker` (canonical layouts for iPad), `NativeBridge` (`padsyncMacNative` PDFKit/Quartz offloads) and `QuartzRenderer`. |
