@@ -187,7 +187,10 @@ async function bridgeBusy() {
   // speech worker (transcribe.py, up for the bridge's life) and the warm live-voice workers (claude
   // with stream-json input, codex app-server), which idle between turns and restart on their own.
   const idle = /cloudflared|bridge\/transcribe\.py|parakeet-mlx|--input-format stream-json|codex app-server/;
-  const busy = rows.filter((r) => kids.has(r.pid) && r.pid !== s.pid && /\b(claude|codex|agy|antigravity|gemini|python3?|yt-dlp|ffmpeg|whisper)\b/.test(r.cmd) && !idle.test(r.cmd));
+  // …and their own helpers (the speech worker's multiprocessing resource tracker).
+  const idlePids = new Set(rows.filter((r) => kids.has(r.pid) && idle.test(r.cmd)).map((r) => r.pid));
+  for (let more = true; more;) { more = false; for (const r of rows) if (idlePids.has(r.ppid) && !idlePids.has(r.pid)) { idlePids.add(r.pid); more = true; } }
+  const busy = rows.filter((r) => kids.has(r.pid) && r.pid !== s.pid && !idlePids.has(r.pid) && /\b(claude|codex|agy|antigravity|gemini|python3?|yt-dlp|ffmpeg|whisper)\b/.test(r.cmd));
   return { status: s, busy };
 }
 
