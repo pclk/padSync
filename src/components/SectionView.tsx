@@ -334,11 +334,13 @@ export const SectionView = memo(function SectionView(p: Props) {
           data-sent-to-ai
           data-page-overlay
           className={`sent-band pointer-events-none absolute inset-x-0 z-10 ${p.sentY0 === undefined ? "sent-band-whole" : ""}`}
-          style={{ top: p.sentY0 ?? 0, height: (p.sentY1 ?? height) - (p.sentY0 ?? 0), "--sent-line": `${2 / p.zoom}px`, "--sent-out": `${12 / p.zoom}px` } as CSSProperties}
+          style={{ top: p.sentY0 ?? 0, height: (p.sentY1 ?? height) - (p.sentY0 ?? 0), "--sent-line": `${1 / p.zoom}px`, "--sent-out": `${4 / p.zoom}px` } as CSSProperties}
         >
-          <span className="sent-band-label absolute right-0 top-0 origin-top-right whitespace-nowrap rounded-bl-md bg-brand-600 px-1.5 py-0.5 text-[11px] font-semibold text-white" style={{ transform: `scale(${1 / p.zoom})` }}>
-            Sent to AI
-          </span>
+          {((p.sentY1 ?? height) - (p.sentY0 ?? 0)) * p.zoom >= 32 && (
+            <span className="sent-band-label absolute origin-top-right whitespace-nowrap rounded-full bg-white/95 px-2 py-1 text-[11px] font-medium leading-4 text-brand-700 shadow-sm" style={{ top: 6 / p.zoom, right: 6 / p.zoom, transform: `scale(${1 / p.zoom})` }}>
+              Sent to AI
+            </span>
+          )}
         </div>
       )}
       {p.ipadHere && (
@@ -347,10 +349,10 @@ export const SectionView = memo(function SectionView(p: Props) {
           aria-hidden
           data-ipad-here
           data-page-overlay
-          className="pointer-events-none absolute z-10 border-amber-500"
-          style={{ inset: -6 / p.zoom, borderWidth: 2.5 / p.zoom, borderStyle: "solid", borderRadius: 8 / p.zoom }}
+          className="pointer-events-none absolute z-10 border-amber-500/65"
+          style={{ inset: -7 / p.zoom, borderWidth: 1 / p.zoom, borderStyle: "solid", borderRadius: 8 / p.zoom }}
         >
-          <span className="absolute bottom-full left-0 origin-bottom-left whitespace-nowrap rounded-md bg-amber-500 px-1.5 py-0.5 text-[11px] font-semibold text-white" style={{ transform: `scale(${1 / p.zoom})`, marginBottom: 3 / p.zoom }}>
+          <span className="absolute origin-top-left whitespace-nowrap rounded-full bg-amber-50/95 px-2 py-1 text-[11px] font-medium leading-4 text-amber-900 shadow-sm" style={{ transform: `scale(${1 / p.zoom})`, top: 12 / p.zoom, left: 12 / p.zoom }}>
             iPad
           </span>
         </div>

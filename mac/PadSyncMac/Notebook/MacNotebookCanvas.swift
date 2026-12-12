@@ -23,16 +23,27 @@ struct MacNotebookCanvas: NSViewRepresentable {
     let liveStrokesBySection: [String: [QuartzRenderer.StrokeSpec]]
     let zoom: CGFloat
     let scrollTarget: ScrollTarget?
+    var following = false
+    var marker: ContextMarker = .none
+    var onColumn: (NotebookColumnView) -> Void = { _ in }
     let onVisibleSectionChanged: (String) -> Void
     var onZoomChanged: (CGFloat) -> Void = { _ in }
     /// The person scrolled the Mac themselves (a trackpad or wheel scroll, not a jump): following
     /// pauses (P-22).
     var onUserScroll: (Bool) -> Void = { _ in }
 
+    enum ContextMarker: Equatable {
+        case none
+        case pages(Set<String>)
+        case all
+        case screen(NotebookViewport?)
+    }
+
     struct ScrollTarget: Equatable {
         let sectionId: String
         let offsetY: Double
         let token: Int
+        var stamp: Int64?
     }
 
     func makeCoordinator() -> Coordinator {
@@ -59,6 +70,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
 
         let document = NotebookColumnView(frame: NSRect(x: 0, y: 0, width: 1440, height: 1200))
         scroll.documentView = document
+        onColumn(document)
         scroll.magnification = zoom
 
         scroll.contentView.postsBoundsChangedNotifications = true
@@ -113,30 +125,85 @@ struct MacNotebookCanvas: NSViewRepresentable {
             }
         }
 
-        if let target = scrollTarget, context.coordinator.lastScrollToken != target.token {
-            context.coordinator.lastScrollToken = target.token
-            if let y = column.yOffset(for: target.sectionId, innerOffsetY: CGFloat(target.offsetY)) {
-                scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, y - 24)))
-                scroll.reflectScrolledClipView(scroll.contentView)
-                column.handleViewportChange(
-                    visibleRect: scroll.documentVisibleRect,
-                    magnification: scroll.magnification,
-                    backingScale: backingScale,
-                    isLiveScrolling: false,
-                    isLiveMagnifying: false
-                )
-                context.coordinator.scheduleSettleRefresh(for: scroll)
-            }
+        column.setMarker(marker)
+        let coordinator = context.coordinator
+        if !following { coordinator.stopPlayback() }
+        guard let target = scrollTarget,
+              let y = column.yOffset(for: target.sectionId, innerOffsetY: target.offsetY) else { return }
+        // An artifact can finish after the last iPad sample. Re-anchor only if the page actually moved.
+        let reflowed = structureChanged && following && target.stamp != nil && coordinator.lastTargetY != y
+        guard coordinator.lastScrollToken != target.token || reflowed else { return }
+        if reflowed { coordinator.stopPlayback() }
+        coordinator.lastTargetY = y
+        coordinator.lastScrollToken = target.token
+        if let stamp = target.stamp {
+            if following { coordinator.follow(scroll, y: y - 24, stamp: stamp) }
+        } else {
+            coordinator.stopPlayback()
+            coordinator.move(scroll, y: y - 24)
         }
+    }
+
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.stopPlayback()
     }
 
     @MainActor
     final class Coordinator: NSObject {
+        private var playback = NotebookFollow()
+        private var link: CADisplayLink?
+        private weak var scrollView: NSScrollView?
+
+        func follow(_ scroll: NSScrollView, y: CGFloat, stamp: Int64) {
+            guard !isLiveScrolling, !isLiveMagnifying else { return }
+            scrollView = scroll
+            settleTask?.cancel()
+            sectionReportTask?.cancel()
+            lastReportedSection = nil
+            let rect = scroll.documentVisibleRect
+            playback.receive(y: y, stamp: stamp, now: CACurrentMediaTime(), current: rect.minY, screen: rect.height)
+            guard link == nil, !playback.finished else { return }
+            let display = scroll.displayLink(target: self, selector: #selector(tick(_:)))
+            display.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+            link = display
+            display.add(to: .main, forMode: .common)
+        }
+
+        @objc private func tick(_ display: CADisplayLink) {
+            guard let scrollView, let y = playback.position(at: display.targetTimestamp) else {
+                stopPlayback()
+                return
+            }
+            move(scrollView, y: y)
+            if playback.finished {
+                link?.invalidate()
+                link = nil
+                scheduleSettleRefresh(for: scrollView)
+            }
+        }
+
+        func move(_ scroll: NSScrollView, y: CGFloat) {
+            let clip = scroll.contentView
+            var bounds = clip.bounds
+            bounds.origin.y = y
+            let point = clip.constrainBoundsRect(bounds).origin
+            guard point != clip.bounds.origin else { return }
+            clip.scroll(to: point)
+            scroll.reflectScrolledClipView(clip)
+        }
+
+        func stopPlayback() {
+            link?.invalidate()
+            link = nil
+            playback = NotebookFollow()
+        }
+
         var onVisibleSectionChanged: (String) -> Void
         var onZoomChanged: (CGFloat) -> Void
         var onUserScroll: (Bool) -> Void = { _ in }
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         weak var column: NotebookColumnView?
+        var lastTargetY: CGFloat?
         var lastScrollToken: Int = -1
         var lastSectionsRevision: Int = -1
         var lastDocumentsRevision: Int = -1
@@ -175,9 +242,10 @@ struct MacNotebookCanvas: NSViewRepresentable {
                         visibleRect: visible,
                         magnification: scrollView.magnification,
                         backingScale: backingScale,
-                        isLiveScrolling: self.isLiveScrolling,
+                        isLiveScrolling: self.isLiveScrolling || self.link != nil,
                         isLiveMagnifying: self.isLiveMagnifying
                     )
+                    guard self.link == nil else { return }
                     self.scheduleSectionReport(for: scrollView)
                     if !self.isLiveScrolling && !self.isLiveMagnifying {
                         self.scheduleSettleRefresh(for: scrollView)
@@ -191,6 +259,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.stopPlayback()
                     self?.isLiveScrolling = true
                     self?.settleTask?.cancel()
                     self?.onUserScroll(true)
@@ -217,6 +286,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    self?.stopPlayback()
                     self?.isLiveMagnifying = true
                     self?.settleTask?.cancel()
                 }
@@ -567,6 +637,39 @@ final class NotebookColumnView: NSView {
         }
     }
 
+    private var marker: MacNotebookCanvas.ContextMarker = .none
+
+    func setMarker(_ next: MacNotebookCanvas.ContextMarker) {
+        guard marker != next else { return }
+        marker = next
+        for (id, page) in mountedPageViews {
+            updateMarker(id: id, page: page, visible: visibleRect)
+        }
+    }
+
+    private func updateMarker(id: String, page: SectionCanvasView, visible: CGRect) {
+        let local = visible.offsetBy(dx: -page.frame.minX, dy: -page.frame.minY)
+        let region: CGRect?
+        switch marker {
+        case .none: region = nil
+        case .all: region = page.bounds
+        case .pages(let ids): region = ids.contains(id) ? page.bounds : nil
+        case .screen(let remote): region = remote == nil ? local : remote?.regions[id]
+        }
+        page.markContext(region, visible: local, zoom: lastMagnification)
+    }
+
+    func viewport() -> NotebookViewport {
+        var view = NotebookViewport()
+        let visible = visibleRect
+        for i in intersectingRange(minY: visible.minY, maxY: visible.maxY) {
+            let id = orderedIds[i]
+            guard let frame = sectionFrames[id], frame.intersects(visible) else { continue }
+            view.regions[id] = frame.intersection(visible).offsetBy(dx: -frame.minX, dy: -frame.minY)
+        }
+        return view
+    }
+
     func yOffset(for sectionId: String, innerOffsetY: CGFloat) -> CGFloat? {
         guard let f = sectionFrames[sectionId] else { return nil }
         return f.minY + innerOffsetY
@@ -650,7 +753,7 @@ final class NotebookColumnView: NSView {
                 docKey: "art:\(rev)",
                 document: doc,
                 pageNumber: 1,
-                targetSize: frame.size
+                targetSize: CGSize(width: frame.width, height: sec.artifactHeight ?? frame.height)
             )
         }
         return nil
@@ -682,6 +785,7 @@ final class NotebookColumnView: NSView {
             view.frame = targetFrame
         }
 
+        updateMarker(id: id, page: view, visible: rawVisible)
         let isOnScreen = targetFrame.intersects(rawVisible)
         let pdfSource = resolvePDFSource(for: sec, frame: targetFrame)
         view.configure(
@@ -793,7 +897,7 @@ final class SectionCanvasView: NSView {
         layer?.backgroundColor = NSColor.white.cgColor
         layer?.cornerRadius = 6
         layer?.shadowColor = NSColor.black.cgColor
-        layer?.shadowOpacity = 0.12
+        layer?.shadowOpacity = 0.07
         layer?.shadowRadius = 8
         layer?.shadowOffset = CGSize(width: 0, height: -2)
         updateShadowPath()
@@ -814,6 +918,22 @@ final class SectionCanvasView: NSView {
     override func layout() {
         super.layout()
         updateShadowPath()
+    }
+
+    // Keep the context mark above every content layer and out of PDF exports and snapshots.
+    private var contextMark: ContextMark?
+
+    func markContext(_ rect: CGRect?, visible: CGRect, zoom: CGFloat) {
+        guard let area = rect?.intersection(bounds), area.intersects(visible), zoom > 0 else {
+            if contextMark?.isHidden == false { contextMark?.isHidden = true }
+            return
+        }
+        if contextMark == nil {
+            let mark = ContextMark(frame: area)
+            addSubview(mark, positioned: .above, relativeTo: contentContainer)
+            contextMark = mark
+        }
+        contextMark?.show(area: area, visible: visible, zoom: zoom)
     }
 
     private func updateShadowPath() {
@@ -871,6 +991,48 @@ final class SectionCanvasView: NSView {
         pageView.prepareForReuse()
         settledInkView.prepareForReuse()
         liveInkView.configure(liveStrokes: [])
+    }
+}
+
+/// The capsule uses the font's intrinsic size with insets on all sides, independent of zoom.
+@MainActor
+private final class ContextMark: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    private let badge = NSView()
+    private let label = NSTextField(labelWithString: "Sent to AI")
+    private var lastZoom: CGFloat = 0
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.borderColor = NSColor(hex: 0x6875ED).withAlphaComponent(0.55).cgColor
+        badge.wantsLayer = true
+        badge.layer?.backgroundColor = NSColor(hex: 0xEDF0FF).cgColor
+        label.textColor = NSColor(hex: 0x3745B7)
+        badge.addSubview(label)
+        addSubview(badge)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(area: CGRect, visible: CGRect, zoom: CGFloat) {
+        let changed = frame != area || lastZoom != zoom
+        if isHidden { isHidden = false }
+        if changed {
+            lastZoom = zoom
+            frame = area
+            layer?.borderWidth = 0.85 / zoom
+            layer?.cornerRadius = min(6, 5 / zoom)
+            label.font = .systemFont(ofSize: 11 / zoom, weight: .medium)
+            label.sizeToFit()
+            label.setFrameOrigin(CGPoint(x: 7 / zoom, y: 3 / zoom))
+            let size = CGSize(width: label.frame.maxX + 7 / zoom, height: label.frame.maxY + 3 / zoom)
+            badge.frame = CGRect(origin: CGPoint(x: bounds.width - size.width - 8 / zoom, y: 8 / zoom), size: size)
+            badge.layer?.cornerRadius = size.height / 2
+        }
+        let fits = bounds.contains(badge.frame) && visible.contains(badge.frame.offsetBy(dx: area.minX, dy: area.minY))
+        if badge.isHidden == fits { badge.isHidden = !fits }
     }
 }
 

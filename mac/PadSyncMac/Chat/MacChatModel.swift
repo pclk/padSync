@@ -10,17 +10,49 @@ import PadModel
 @MainActor @Observable
 final class MacChatModel {
     enum ContextScope: String, CaseIterable, Identifiable {
-        case activePage = "Current page"
+        case activePage = "This page"
+        case above = "Page + above"
+        case below = "Page + below"
+        case screen = "Screen"
+        case selection = "Selection"
+        case picked = "Pick pages"
         case wholeNotebook = "Whole notebook"
-        case none = "No page context"
+        case none = "No pages"
         var id: String { rawValue }
-        /// The composer's one context chip (P-24).
-        var chip: String {
+        var chip: String { rawValue }
+        var wireName: String {
             switch self {
-            case .activePage: "This page"
-            case .wholeNotebook: "Whole notebook"
-            case .none: "No pages"
+            case .activePage, .above, .below, .screen: "section"
+            case .picked: "sections"
+            case .selection: "selection"
+            case .wholeNotebook: "notebook"
+            case .none: "none"
             }
+        }
+    }
+
+    struct Attachment {
+        var files: [JSONValue] = []
+        var label = "No context"
+        var ids: [String] = []
+        var scope = "none"
+        var allowEdits = false
+
+        var tokens: Int64?
+        var bytes: Int {
+            files.reduce(0) { $0 + JSJSON.fileBytes(text: $1["text"]?.string, base64: $1["base64"]?.string) }
+        }
+
+        func metadata(extraBytes: Int = 0) throws -> JSONValue {
+            let size = bytes
+            guard size + extraBytes <= AskBundles.maxBytes, files.count + (extraBytes > 0 ? 1 : 0) <= AskBundles.maxFiles, ids.count <= 2000 else {
+                throw MacChatClient.Failure.server("Context is too large. Pick fewer pages or turn off page images.")
+            }
+            return .object([
+                "scope": .string(scope), "sectionIds": .array(ids.map(JSONValue.string)),
+                "label": .string(String(label.prefix(240))), "bytes": .int(Int64(size)),
+                "tokens": .int(tokens ?? Int64((size + 3) / 4))
+            ])
         }
     }
 
@@ -132,7 +164,7 @@ final class MacChatModel {
     let dialogue = MacDialogueEngine()
 
     /// Optional closure that supplies native notebook/source context files when sending a turn.
-    @ObservationIgnored var contextProvider: ((ContextScope) async -> (files: [JSONValue], label: String))?
+    @ObservationIgnored var contextProvider: ((ContextScope) async throws -> Attachment)?
     @ObservationIgnored private let client: MacChatClient
     @ObservationIgnored private var sinceRev: Int?
     @ObservationIgnored private var since: String?
@@ -318,14 +350,8 @@ final class MacChatModel {
         outgoing = OutgoingTurn(question: question, stage: "Preparing context…", startedAt: .now)
 
         do {
-            var files: [JSONValue] = []
-            var label = "No context"
-            if let provider = contextProvider, contextScope != .none {
-                let built = await provider(contextScope)
-                files = built.files
-                label = built.label
-            }
-
+            let bundle = try await contextProvider?(contextScope) ?? Attachment()
+            let ctx = try bundle.metadata()
             let tid: String
             if let existing = selectedThreadId {
                 tid = existing
@@ -341,12 +367,8 @@ final class MacChatModel {
             }
 
             outgoing?.stage = "Sending…"
-            let ctx: JSONValue = .object([
-                "scope": .string(contextScope.rawValue),
-                "label": .string(label),
-                "files": .int(Int64(files.count)),
-            ])
-            let turn = try await client.sendTurn(threadId: tid, question: question, files: files, context: ctx)
+            let turn = try await client.sendTurn(threadId: tid, question: question, files: bundle.files,
+                context: ctx, options: selectedOptions.merging(["allowEdits": .bool(bundle.allowEdits)]) { _, new in new })
             outgoing = nil
             turns = ChatTurns.merge(turns, [turn])
             await refreshSelectedThread()
@@ -360,7 +382,7 @@ final class MacChatModel {
     private func sendVoiceUtterance(_ wavData: Data) async {
         let b64 = wavData.base64EncodedString()
         let audioFile: JSONValue = .object([
-            "path": .string("voice/utterance.wav"),
+            "path": .string("voice-message.wav"),
             "mime": .string("audio/wav"),
             "base64": .string(b64),
         ])
@@ -375,16 +397,11 @@ final class MacChatModel {
                 tid = newId
                 selectedThreadId = newId
             }
-            var files: [JSONValue] = [audioFile]
-            if let provider = contextProvider, contextScope != .none {
-                files.append(contentsOf: await provider(contextScope).files)
-            }
+            let bundle = try await contextProvider?(contextScope) ?? Attachment()
             let turn = try await client.sendTurn(
-                threadId: tid,
-                question: "",
-                files: files,
-                context: .object(["scope": .string("dialogue"), "label": .string("Voice dialogue")]),
-                options: ["dialogue": .bool(true)]
+                threadId: tid, question: "", files: [audioFile] + bundle.files,
+                context: try bundle.metadata(extraBytes: b64.utf8.count),
+                options: selectedOptions.merging(["dialogue": .bool(true), "allowEdits": .bool(bundle.allowEdits)]) { _, new in new }
             )
             outgoing = nil
             turns = ChatTurns.merge(turns, [turn])

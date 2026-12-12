@@ -19,7 +19,7 @@ final class MacNotebookModel {
         let title: String
         let template: String
         let width: Double
-        let height: Double
+        var height: Double
         let pdfRef: QuartzRenderer.PdfPageRef?
         let strokes: [QuartzRenderer.StrokeSpec]
         let compiledStrokes: [QuartzRenderer.CompiledStroke]
@@ -29,6 +29,8 @@ final class MacNotebookModel {
         let layoutRevision: String?
         /// O(1) fingerprint of settled ink/text/images so `SectionSettledInkView` skips redundant redraws.
         let settledKey: String
+        var lastActivity: Int64 = 0
+        var artifactHeight: Double?
     }
 
     let notebookId: String
@@ -49,6 +51,7 @@ final class MacNotebookModel {
     var showChatPanel = UserDefaults.standard.object(forKey: "padsync.mac.showChat") as? Bool ?? true
     var pausedForScroll = false
     var activeSectionId: String?
+    @ObservationIgnored weak var column: NotebookColumnView?
 
     @ObservationIgnored private let store: MacStore
     @ObservationIgnored private let artifactMaker: ArtifactMaker
@@ -62,73 +65,13 @@ final class MacNotebookModel {
         self.store = store
         self.artifactMaker = artifactMaker
         self.chat.contextProvider = { [weak self] scope in
-            guard let self else { return ([], "No context") }
-            return await self.buildChatContext(scope: scope)
+            guard let self else { return .init() }
+            return try await self.buildChatContext(scope: scope)
         }
         observeNotebook()
     }
 
-    /// Assembles native chat context files (section text + PNG capture via `QuartzRenderer.renderPNG`)
-    /// completely in Swift—zero WebKit/Dexie/base64 bridge round-trips.
-    func buildChatContext(scope: MacChatModel.ContextScope) async -> (files: [JSONValue], label: String) {
-        guard scope != .none else { return ([], "No context") }
-        let targetSections: [SectionBundle]
-        if scope == .activePage, let active = sections.first(where: { $0.id == activeSectionId }) ?? sections.first {
-            targetSections = [active]
-        } else {
-            targetSections = Array(sections.prefix(8))
-        }
-        guard !targetSections.isEmpty else { return ([], "Empty notebook") }
-
-        let pdfs = pdfDocuments.mapValues(SendablePDFDoc.init)
-        let arts = artifactDocuments.mapValues(SendablePDFDoc.init)
-        let rendered: [JSONValue] = await Task.detached(priority: .userInitiated) {
-            var files: [JSONValue] = []
-            for sec in targetSections {
-                var textParts: [String] = ["# \(sec.title)"]
-                for t in sec.texts where !t.text.isEmpty { textParts.append(t.text) }
-                if let pdfText = sec.entity.data["pdf"]?["text"]?.string, !pdfText.isEmpty {
-                    textParts.append(pdfText)
-                }
-                if textParts.count > 1 {
-                    files.append(.object([
-                        "path": .string("pages/page-\(sec.index + 1).md"),
-                        "text": .string(textParts.joined(separator: "\n\n")),
-                    ]))
-                }
-                // Capture PNG snapshot for active page (or first 3 pages in whole-notebook scope) so the AI sees ink.
-                if files.count < 6 {
-                    var effectivePDF = sec.pdfRef
-                    if effectivePDF == nil, let rev = sec.layoutRevision, arts[rev] != nil {
-                        effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: sec.width, height: sec.height)
-                    }
-                    let spec = QuartzRenderer.PageSpec(
-                        width: sec.width,
-                        height: sec.height,
-                        template: sec.template,
-                        pdf: effectivePDF,
-                        strokes: sec.strokes,
-                        texts: sec.texts,
-                        images: sec.images
-                    )
-                    if let png = QuartzRenderer.renderPNG(page: spec, scale: 1.0, pdfProvider: { key in
-                        key.hasPrefix("art:") ? arts[String(key.dropFirst(4))]?.document : pdfs[key]?.document
-                    }) {
-                        files.append(.object([
-                            "path": .string("pages/page-\(sec.index + 1).png"),
-                            "mime": .string("image/png"),
-                            "base64": .string(png.base64EncodedString()),
-                        ]))
-                    }
-                }
-            }
-            return files
-        }.value
-        let label = scope == .activePage
-            ? (targetSections.first?.title ?? "Current page")
-            : "\(targetSections.count) page\(targetSections.count == 1 ? "" : "s")"
-        return (rendered, label)
-    }
+    var contextOptions = NotebookContextOptions()
 
     deinit { observation?.cancel() }
 
@@ -311,13 +254,14 @@ final class MacNotebookModel {
         let settledKey = "\(sec.hlc)|\(secStrokes.count)|\(secTexts.count)|\(secImages.count)|\(maxChildHLC)"
 
         let inkBottom = Self.maxStrokeY(strokes)
-        let textBottom = texts.map { $0.y + 80 }.max() ?? 0
+        let textBottom = texts.map { $0.y + 120 }.max() ?? 0
         let imageBottom = images.map { $0.y + $0.h }.max() ?? 0
-        let minH = d["minHeight"]?.double ?? 1100
+        let minH = d["minHeight"]?.double ?? 0
         let hasPrinted = LayoutRevision.hasPrintedContent(d)
         let rev = hasPrinted ? LayoutRevision.revision(d, index: index) : nil
-        let cachedArtHeight = rev.flatMap { LayoutArtifacts.cached($0)?.geometry.snapshotHeight } ?? 0
-        let height = ceil(max(minH, pdfRef?.height ?? 0, cachedArtHeight, inkBottom + 48, textBottom + 48, imageBottom + 48))
+        let geometry = rev.flatMap { LayoutArtifacts.cached($0)?.geometry }
+        // Match iPad SectionView growth so signed offsets agree across page boundaries.
+        let height = ceil(max(minH, pdfRef?.height ?? 0, (geometry?.contentHeight ?? 0) + 80, inkBottom + 360, textBottom + 200, imageBottom + 200))
 
         return SectionBundle(
             id: sec.id,
@@ -334,7 +278,9 @@ final class MacNotebookModel {
             images: images,
             hasPrintedContent: hasPrinted,
             layoutRevision: rev,
-            settledKey: settledKey
+            settledKey: settledKey,
+            lastActivity: HLC.wall(max(sec.hlc, maxChildHLC)) ?? 0,
+            artifactHeight: geometry?.snapshotHeight
         )
     }
 
@@ -386,6 +332,12 @@ final class MacNotebookModel {
                     CGPDFDocument(art.pdf as CFURL).map(SendablePDFDoc.init)
                 }.value
                 if let box {
+                    // First open can precede the layout artifact. Adopt its real height once ready.
+                    if let i = self.sections.firstIndex(where: { $0.layoutRevision == rev }) {
+                        self.sections[i].artifactHeight = art.geometry.snapshotHeight
+                        let h = ceil(art.geometry.contentHeight + 80)
+                        if self.sections[i].height < h { self.sections[i].height = h }
+                    }
                     self.artifactDocuments[rev] = box.document
                     self.documentsRevision &+= 1
                 }
@@ -424,7 +376,7 @@ final class MacNotebookModel {
             let specs: [QuartzRenderer.PageSpec] = snapshotSections.map { sec in
                 var effectivePDF = sec.pdfRef
                 if effectivePDF == nil, let rev = sec.layoutRevision, arts[rev] != nil {
-                    effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: sec.width, height: sec.height)
+                    effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: sec.width, height: sec.artifactHeight ?? sec.height)
                 }
                 return QuartzRenderer.PageSpec(
                     width: sec.width,
@@ -464,7 +416,7 @@ final class MacNotebookModel {
         let png = await Task.detached(priority: .userInitiated) { () -> Data? in
             var effectivePDF = target.pdfRef
             if effectivePDF == nil, let rev = target.layoutRevision, arts[rev] != nil {
-                effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: target.width, height: target.height)
+                effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: target.width, height: target.artifactHeight ?? target.height)
             }
             let spec = QuartzRenderer.PageSpec(
                 width: target.width,

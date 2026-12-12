@@ -44,13 +44,15 @@ struct MacNotebookView: View {
                     }
                     .overlay(alignment: .top) { followChip }
                 if model.showChatPanel {
-                    MacChatView(model: model.chat, onOpenWebFallback: onOpenWebEditor, onReview: onOpenReview)
+                    MacChatView(model: model.chat, notebook: model, onOpenWebFallback: onOpenWebEditor, onReview: onOpenReview)
                         .frame(minWidth: 340, idealWidth: model.iPadRecentlyActive ? 460 : 540, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
         .onAppear {
-            if let initialSectionId {
+            if initialSectionId == nil, let remote = model.remoteFollowTarget {
+                jumpTo(sectionId: remote.sectionId, offsetY: remote.offsetY, stamp: remote.at)
+            } else if let initialSectionId {
                 jumpTo(sectionId: initialSectionId, offsetY: 0)
             }
         }
@@ -61,7 +63,7 @@ struct MacNotebookView: View {
         }
         .onChange(of: store.latestRemoteView) { _, next in
             guard model.followIPad, let next, next.notebookId == model.notebookId else { return }
-            jumpTo(sectionId: next.sectionId, offsetY: next.offsetY)
+            jumpTo(sectionId: next.sectionId, offsetY: next.offsetY, stamp: next.at)
         }
     }
 
@@ -73,7 +75,7 @@ struct MacNotebookView: View {
         model.pausedForScroll = false
         model.followIPad = true
         if let v = store.latestRemoteView, v.notebookId == model.notebookId {
-            jumpTo(sectionId: v.sectionId, offsetY: v.offsetY)
+            jumpTo(sectionId: v.sectionId, offsetY: v.offsetY, stamp: v.at)
         }
     }
 
@@ -199,6 +201,20 @@ struct MacNotebookView: View {
         return min(1.5, max(0.25, (width - 64) / page))
     }
 
+    private var contextMarker: MacNotebookCanvas.ContextMarker {
+        guard model.showChatPanel else { return .none }
+        let scope = model.chat.contextScope
+        switch scope {
+        case .none, .selection: return .none
+        case .screen: return .screen(model.remoteFollowTarget?.viewport)
+        case .wholeNotebook where !model.contextOptions.recent: return .all
+        case .activePage where !model.contextOptions.recent:
+            return .pages(Set([model.contextFocus].compactMap { $0 }))
+        case .picked where !model.contextOptions.recent: return .pages(model.contextOptions.picked)
+        default: return .pages(Set(model.contextPages(scope, view: .init()).map(\.id)))
+        }
+    }
+
     private var canvasPane: some View {
         let liveMap = Dictionary(grouping: store.liveStrokes.values.filter { $0.notebookId == model.notebookId }, by: \.sectionId)
             .mapValues { frames in
@@ -219,8 +235,11 @@ struct MacNotebookView: View {
                     liveStrokesBySection: liveMap,
                     zoom: model.zoom,
                     scrollTarget: scrollTarget,
+                    following: model.followIPad,
+                    marker: contextMarker,
+                    onColumn: { model.column = $0 },
                     onVisibleSectionChanged: { secId in
-                        model.activeSectionId = secId
+                        if model.remoteFollowTarget == nil { model.activeSectionId = secId }
                     },
                     onZoomChanged: { nextZoom in
                         if abs(model.zoom - nextZoom) > 0.005 {
@@ -237,9 +256,9 @@ struct MacNotebookView: View {
         }
     }
 
-    private func jumpTo(sectionId: String, offsetY: Double) {
+    private func jumpTo(sectionId: String, offsetY: Double, stamp: Int64? = nil) {
         scrollToken += 1
-        scrollTarget = MacNotebookCanvas.ScrollTarget(sectionId: sectionId, offsetY: offsetY, token: scrollToken)
+        scrollTarget = MacNotebookCanvas.ScrollTarget(sectionId: sectionId, offsetY: offsetY, token: scrollToken, stamp: stamp)
         model.activeSectionId = sectionId
     }
 }

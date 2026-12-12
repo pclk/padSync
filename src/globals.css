@@ -653,8 +653,9 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
    covers the writing in a screenshot or a shared screen. A part of a page (the iPad's screen)
    keeps its top and bottom where that part starts and ends. */
 .sent-band {
-  --sent-edge: color-mix(in srgb, var(--color-brand-500) 60%, transparent);
-  background: color-mix(in srgb, var(--color-brand-500) 5%, transparent);
+  --sent-edge: color-mix(in srgb, var(--color-brand-500) 48%, transparent);
+  border-radius: var(--sent-out);
+  background: color-mix(in srgb, var(--color-brand-500) 2%, transparent);
   box-shadow: inset 0 0 0 var(--sent-line) var(--sent-edge);
 }
 .page-wrap:hover .sent-band {
