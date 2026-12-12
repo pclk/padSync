@@ -128,7 +128,7 @@ otherwise:
 Each step lists what it delivers, which questions it covers (by philosophy or ID), its acceptance
 checks and its gate. Tick a step only with its evidence recorded beneath it.
 
-- [ ] **Step 1: Principles and vocabulary.**
+- [ ] 1 **Principles and vocabulary.**
   - **Delivers:**
     - Rewrite `docs/developer/00-philosophy.md`. Principle 4 becomes "record everything, fold it by
       default" (P-09). Principle 5 gains the rules from P-03, P-04, P-07, P-08, P-17, P-19 and P-10,
@@ -140,7 +140,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Acceptance:** every name in the vocabulary list maps to the old name on each device.
   - **Gate:** `npm run build:doc` (or the /doc build), `npm test`.
 
-- [ ] **Step 2: Design tokens on all three platforms.**
+- [ ] 2 **Design tokens on all three platforms.**
   - **Delivers:**
     - One token set: charcoal surfaces in 3–4 elevations, one indigo accent, status red, amber and
       green, a type scale of 4–5 sizes, spacing, radii, a focus ring that differs from the selection
@@ -156,7 +156,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Gate:** `npm test`, `npm run typecheck`, the Mac Swift build, the iOS build,
     `npm run check:golden` (paper must not change).
 
-- [ ] **Step 3: Shared components.**
+- [ ] 3 **Shared components.**
   - **Delivers:** components built from the tokens, in `src/components` and Swift.
     - A toast with Undo (P-08, P-19).
     - An inline error with one fix (P-29).
@@ -168,7 +168,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Acceptance:** each component is used at least once, with an old copy removed.
   - **Gate:** `npm test`, `npm run typecheck`, the Mac build.
 
-- [ ] **Step 4: The Mac shell.**
+- [ ] 4 **The Mac shell.**
   - **Delivers:**
     - A new sidebar in `MacSidebar.swift` and `MacShellView.swift` (P-13): Library, Cards and Chats,
       then the collection tree, then a footer menu (Settings, Sources, Guide, Recently deleted).
@@ -190,7 +190,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - ⌘K opens every destination and the main actions.
   - **Gate:** the Mac build, `npm run check:mac-app`, before-and-after screenshots.
 
-- [ ] **Step 5: The Mac library.**
+- [ ] 5 **The Mac library.**
   - **Delivers:** changes in `MacLibraryView.swift`, `LibraryCards.swift`, `LibraryDialogs.swift`,
     `MacLibraryModel.swift` and `MacLibraryActions.swift`.
     - Home is the collection with one slim Today/Continue strip (P-15).
@@ -225,7 +225,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Gate:** the Mac build, `npm run check:mac-app`, a Mac library scroll benchmark showing no
     regression from the CALayer grid (`ac9b0cf1` on main).
 
-- [ ] **Step 6: The Mac notebook and chat.**
+- [ ] 6 **The Mac notebook and chat.**
   - **Delivers:** changes in `MacNotebookView.swift`, `MacChatView.swift`, `MacChatModel.swift` and
     the web chat components that the tab shares.
     - The toolbar holds Follow, Contents, chat and ⋯, with zoom on ⌘± (P-21).
@@ -248,7 +248,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - The chat shows one activity line per turn, and the details open.
   - **Gate:** the Mac build, `npm test`, `npm run check:devices`, `npm run check:mac-app`.
 
-- [ ] **Step 7: Mac Cards and Books.**
+- [ ] 7 **Mac Cards and Books.**
   - **Delivers:** changes in `MacCardsView.swift`, `MacCardsModel.swift` and `MacBookshelfView.swift`.
     - Cards opens on Review, and Approve becomes an inbox that shows only when cards wait (P-50).
     - Review runs in focus mode (P-33).
@@ -261,7 +261,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     Review and Approve work from the keyboard alone.
   - **Gate:** the Mac build, `npm run check:mac-app`, `npm test` (cards).
 
-- [ ] **Step 8: Mac Sources and Settings.**
+- [ ] 8 **Mac Sources and Settings.**
   - **Delivers:**
     - `MacSourcesView.swift`: a course page with Files, Study pages and Setup tabs. The preview
       opens only for a selected file (P-38, L-398).
@@ -276,7 +276,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     store path or token appears outside Advanced.
   - **Gate:** the Mac build, `npm run check:mac-app`, `npm test`.
 
-- [ ] **Step 9: The web tab follows the Mac.**
+- [ ] 9 **The web tab follows the Mac.**
   - **Delivers:** the browser tab takes the new structure and names with fewer extras (P-44). This
     covers:
     - `AppShell.tsx`, `LibraryNav.tsx`, `Library.tsx` and `SettingsView.tsx`
@@ -291,7 +291,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Acceptance:** screenshots of `mac--*` and `ipad-web--*` from the screenshot-tour skill.
   - **Gate:** `npm test`, `npm run typecheck`, `npm run check:golden`, `npm run check:devices`.
 
-- [ ] **Step 10: The iPad.**
+- [ ] 10 **The iPad.**
   - **Delivers:**
     - **Remove the blocking notebook-open animation**, so opening a notebook is instant (P-10 note).
     - One compact side panel for Contents, Paper, Page history and Material instead of sheets (P-42,
@@ -325,7 +325,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - `npm run check:devices`
     - **Pending:** a device check by the owner on the iPad.
 
-- [ ] **Step 11: The iPhone.**
+- [ ] 11 **The iPhone.**
   - **Delivers:**
     - Two tabs, Cards and Capture, with the reader and Settings behind a profile button (P-43,
       `ios/PadSync/Shell/AppShell.swift`, `PhoneCards.swift`, `CaptureScreen.swift`).
@@ -347,7 +347,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - `npm run check:devices` (the remote)
     - **Pending:** a device check by the owner on the iPhone.
 
-- [ ] **Step 12: Cross-device moments and the end-to-end pass.**
+- [ ] 12 **Cross-device moments and the end-to-end pass.**
   - **Delivers:**
     - Paired quiet confirmations (P-46, L-044, L-048): the sender names where it went, and the
       receiver marks where it landed.
