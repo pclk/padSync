@@ -87,7 +87,7 @@ describe("a Tier 1 turn", () => {
   const base = {
     route: "claude-pool" as const, job: { notebookId: "nb", sectionId: "s1", history: [{ question: "earlier", output: "before" }] },
     files: [{ path: "notebook.md", mime: "text/markdown" as const, text: page.text }, { path: "ink.png", mime: "image/png" as const }],
-    dir, env: {}, codexCwd: dir, onText: () => {},
+    dir, env: {}, codexCwd: dir, onText: () => {}, model: "claude-opus-5-5", effort: "low",
   };
   const fakePool = (over: Partial<VoicePool> = {}) => {
     const calls: { warm: unknown[]; turn: unknown[]; order: string[] } = { warm: [], turn: [], order: [] };
@@ -112,9 +112,19 @@ describe("a Tier 1 turn", () => {
     const t = calls.turn[0] as { prefix: string; tail: string; images: { mime: string }[]; seed: unknown[]; model: string; effort: string };
     expect(t.images).toEqual([{ mime: "image/png", base64: Buffer.from("png-bytes").toString("base64") }]);
     expect(t.seed).toEqual([{ said: "earlier", reply: "before" }]);
-    expect([t.model, t.effort]).toEqual(["haiku", "low"]);
+    expect([t.model, t.effort]).toEqual(["claude-opus-5-5", "low"]);
     expect(t.tail.endsWith("What I just said:\nlook at this")).toBe(true);
     expect((calls.warm[0] as { prefix: string }).prefix).toBe(t.prefix);
+  });
+
+  it("runs on the chat's own model (not a fixed fast one) unless config overrides it, and keys the worker by it", async () => {
+    const { pool, calls } = fakePool();
+    await runLiveVoice({ pool, codex: () => null }, { ...base, said: "hi" });
+    await runLiveVoice({ pool, codex: () => null }, { ...base, said: "hi", model: "claude-sonnet-5-5" });
+    await runLiveVoice({ pool, codex: () => null }, { ...base, said: "hi", config: { claudeModel: "haiku" } });
+    const turns = calls.turn as { key: string; model?: string }[];
+    expect(turns.map((t) => t.model)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5", "haiku"]);
+    expect(new Set(turns.map((t) => t.key)).size).toBe(3);
   });
 
   it("falls back to one-shot when the worker fails before saying anything, or there's no pool", async () => {

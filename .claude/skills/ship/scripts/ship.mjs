@@ -183,8 +183,14 @@ async function bridgeBusy() {
   const kids = new Set([s.pid]);
   let grew = true;
   while (grew) { grew = false; for (const r of rows) if (kids.has(r.ppid) && !kids.has(r.pid)) { kids.add(r.pid); grew = true; } }
-  // Tunnels and helpers run all the time; an agent CLI or the pipeline is a job.
-  const busy = rows.filter((r) => kids.has(r.pid) && r.pid !== s.pid && /\b(claude|codex|agy|antigravity|gemini|python3?|yt-dlp|ffmpeg|whisper)\b/.test(r.cmd) && !/cloudflared/.test(r.cmd));
+  // Tunnels and helpers run all the time; an agent CLI or the pipeline is a job. Not a job: the
+  // speech worker (transcribe.py, up for the bridge's life) and the warm live-voice workers (claude
+  // with stream-json input, codex app-server), which idle between turns and restart on their own.
+  const idle = /cloudflared|bridge\/transcribe\.py|parakeet-mlx|--input-format stream-json|codex app-server/;
+  // …and their own helpers (the speech worker's multiprocessing resource tracker).
+  const idlePids = new Set(rows.filter((r) => kids.has(r.pid) && idle.test(r.cmd)).map((r) => r.pid));
+  for (let more = true; more;) { more = false; for (const r of rows) if (idlePids.has(r.ppid) && !idlePids.has(r.pid)) { idlePids.add(r.pid); more = true; } }
+  const busy = rows.filter((r) => kids.has(r.pid) && r.pid !== s.pid && !idlePids.has(r.pid) && /\b(claude|codex|agy|antigravity|gemini|python3?|yt-dlp|ffmpeg|whisper)\b/.test(r.cmd));
   return { status: s, busy };
 }
 

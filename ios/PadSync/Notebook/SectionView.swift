@@ -932,7 +932,10 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     private func drawUnderLayers() {
         let size = CGSize(width: Self.pageWidth, height: height)
         let scale = window?.screen.scale ?? 2
-        let sig = "\(Int(height))|\(scale)|\(context.layers.activeLayerId)|\(context.layers.overlayOpacity)|"
+        // Every part of the layer view that decides a stroke's role: showing or overlaying a layer
+        // alone (the active one unchanged) must redraw too.
+        let v = context.layers
+        let sig = "\(Int(height))|\(scale)|\(v.activeLayerId)|\(v.overlayOpacity)|\(v.hiddenLayerIds.sorted())|\(v.overlayLayerIds.sorted())|"
             + underStrokes.map { "\($0.id):\($0.hlc)" }.joined(separator: ",")
         if sig == underLayersSig {
             faintInk.alpha = context.layers.overlayOpacity

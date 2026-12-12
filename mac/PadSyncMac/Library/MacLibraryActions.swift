@@ -37,7 +37,7 @@ extension MacLibraryModel {
 
     func item(_ id: String) -> Item? {
         if let f = snapshot.folderMap[id] { return .folder(f) }
-        if let n = snapshot.notebooks.first(where: { $0.id == id }) { return .notebook(n) }
+        if let n = snapshot.notebookMap[id] { return .notebook(n) }
         return nil
     }
 

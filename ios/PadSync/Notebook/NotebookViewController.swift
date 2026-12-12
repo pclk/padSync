@@ -306,8 +306,11 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         handoff = nil
         // Closing: written now, so whoever opens it next (here or on the Mac) reads this place.
         savePosition(now: true)
-        publishPresence(now: true)
         presenceTimer?.invalidate()
+        // Only while no other notebook has taken the screen: opening notebook B closes A after B
+        // appeared, and A's place written then would send a following Mac back to A.
+        if Self.onScreen == nil || Self.onScreen === self { publishPresence(now: true) }
+        if Self.onScreen === self { Self.onScreen = nil }
     }
 
     func stop() {
@@ -368,6 +371,7 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             loadPackMap()
         }
         layoutColumn()
+        let wasRestored = restored
         if !restored, !next.isEmpty { restorePosition() }
         applyPendingTarget()
         if let id = scrollToSection, let i = sections.firstIndex(where: { $0.id == id }) {
@@ -376,6 +380,8 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
             scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: max(0, y)), animated: true)
         }
         reportPosition()
+        // The first place in this notebook, once its pages are laid out (they can arrive after it appeared).
+        if !wasRestored, restored, Self.onScreen === self { publishPresence(now: true) }
     }
 
     private static let addButtonHeight: CGFloat = 60
@@ -617,6 +623,10 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         mountVisible()
+        Self.onScreen = self
+        // Where the iPad is now, at once: a following Mac goes to this notebook without waiting for a
+        // scroll (and the notebook closed for it can't have the last word; see viewDidDisappear).
+        if restored { publishPresence(now: true) }
         let activity = Handoff.activity(notebookId: context.notebookId, sectionId: currentSection()?.id, title: notebookTitle())
         handoff = activity
         activity.becomeCurrent()
@@ -630,6 +640,9 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
         if let i = args.firstIndex(of: "-demo"), i + 1 < args.count { demo(args[i + 1]) }
         #endif
     }
+
+    /// The editor on screen: a closing one doesn't publish presence over the one that replaced it.
+    private static weak var onScreen: NotebookViewController?
 
     #if DEBUG
     /// The editor on screen, for the harness's control server (TestControlServer).

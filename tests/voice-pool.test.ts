@@ -84,12 +84,12 @@ describe("the warm voice worker", () => {
 
   it("starts isolated: a private folder with an empty .git/HEAD, CLAUDE.md files off, never --bare", async () => {
     const pool = make();
-    await pool.turn(turn("iso", "hello"));
+    await pool.turn(turn("iso", "hello", { model: "claude-opus-5-5", effort: "low" }));
     const start = events("iso").find((e) => e.start);
     expect(start.git).toBe(true);
     expect(start.mds).toBe("1");
     expect(start.args).not.toContain("--bare");
-    expect(start.args).toEqual(expect.arrayContaining(["--input-format", "stream-json", "--model", "haiku", "--effort", "low", "--strict-mcp-config", "--no-session-persistence"]));
+    expect(start.args).toEqual(expect.arrayContaining(["--input-format", "stream-json", "--model", "claude-opus-5-5", "--effort", "low", "--strict-mcp-config", "--no-session-persistence"]));
     expect(statSync(start.cwd).mode & 0o777).toBe(0o700);
   });
 
@@ -155,6 +155,12 @@ describe("its pieces", () => {
     expect(a).toContain("--include-partial-messages");
     expect(a).not.toContain("--bare");
     expect(voiceWorkerArgs({ model: "haiku", effort: "low", mcpConfig: "m" })).toContain("--exclude-dynamic-system-prompt-sections");
+  });
+
+  it("has no fixed fast model: with none picked, the CLI's default model and effort", () => {
+    const a = voiceWorkerArgs({ mcpConfig: "m" });
+    expect(a).not.toContain("--model");
+    expect(a).not.toContain("--effort");
   });
 
   it("checks the optional flags once, lazily, from --help", async () => {

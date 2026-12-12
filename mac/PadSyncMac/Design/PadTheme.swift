@@ -99,8 +99,12 @@ struct PadCardModifier: ViewModifier {
     func body(content: Content) -> some View {
         let up = hover && hovering
         content
-            .background(dropTarget ? Pad.brand50 : Pad.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .background {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(dropTarget ? Pad.brand50 : Pad.surface)
+                    .shadow(color: up ? Pad.shadowStrong : Pad.shadow, radius: up ? 6 : 1.5, y: up ? 4 : 1)
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(selected ? Pad.brand500 : dropTarget ? Pad.brand500 : Pad.border, lineWidth: 1)
@@ -113,8 +117,6 @@ struct PadCardModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .shadow(color: up ? Pad.shadowStrong : Pad.shadowSoft, radius: up ? 6 : 1, y: up ? 4 : 1)
-            .shadow(color: Pad.shadow, radius: 1.5, y: 1)
             .offset(y: up ? -lift : 0)
             .animation(.easeOut(duration: 0.12), value: up)
             .onHover { hovering = $0 }

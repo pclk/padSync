@@ -1,8 +1,8 @@
 // Dual-speed routing for chat jobs (docs/developer/09-chat-and-voice.md, "Live voice").
 //
 //   Tier 1, live voice: a spoken dialogue turn goes to a warm worker — Claude's voice pool
-//     (bridge/voice-pool.ts, haiku at low effort unless configured) or Codex's app server
-//     (bridge/codex-app-client.ts, low effort). Antigravity keeps its one-shot path (only ever
+//     (bridge/voice-pool.ts) or Codex's app server (bridge/codex-app-client.ts), on the model and
+//     effort the chat picked (config `liveVoice.claudeModel` / `codexModel` / `effort` override them). Antigravity keeps its one-shot path (only ever
 //     the student's explicit choice), and so does a turn whose lead has the sub-agent tools.
 //   Tier 2, background and heavy: everything else — proof checks by sub-agents (spawn_agent), the
 //     study record's reading, solution plans, diagnostics, transfer practice, visual annotation,
@@ -18,7 +18,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { type Agent, type JobFile, type RunResult, MAX_INLINE_IMAGE, attachedImages, dialogueParts, inlineTexts, safeJoin } from "./lib.ts";
 import { mentionsHandwriting } from "./speech-text.ts";
-import { type VoiceImage, type VoicePool, VoiceQuotaError, VOICE_EFFORT, VOICE_MODEL } from "./voice-pool.ts";
+import { type VoiceImage, type VoicePool, VoiceQuotaError } from "./voice-pool.ts";
 import type { CodexAppClient } from "./codex-app-client.ts";
 
 export type Tier = "live-voice" | "background";
@@ -66,6 +66,9 @@ export interface LiveVoiceTurn {
   files: JobFile[];
   dir: string;
   account?: string;
+  /** The model and effort the chat picked (the one-shot path's), used unless config overrides them. */
+  model?: string;
+  effort?: string;
   env: NodeJS.ProcessEnv;
   config?: LiveVoiceConfig;
   /** Codex's working folder for its threads (stable: a job folder goes when the job ends). */
@@ -81,12 +84,13 @@ export interface LiveVoiceTurn {
 export async function runLiveVoice(deps: LiveVoiceDeps, t: LiveVoiceTurn): Promise<RunResult | null> {
   const inline = inlineTexts(t.files);
   const imagePaths = attachedImages(t.files);
-  const key = [t.job.notebookId, t.job.sectionId ?? "", t.route, t.account ?? ""].join("|");
+  const model = t.config?.claudeModel ?? t.model;
+  const effort = t.config?.effort ?? t.effort;
+  // The model is part of the key: picking another one in the chat starts a worker on it.
+  const key = [t.job.notebookId, t.job.sectionId ?? "", t.route, t.account ?? "", t.route === "codex-app" ? t.config?.codexModel ?? t.model ?? "" : model ?? "", effort ?? ""].join("|");
   const seed = (t.job.history ?? []).slice(-6).map((h) => ({ said: h.question, reply: h.output }));
   // The prefix doesn't depend on the words: a Claude worker starts while they're transcribed.
   const { prefix } = dialogueParts("", inline);
-  const model = t.config?.claudeModel ?? VOICE_MODEL;
-  const effort = t.config?.effort ?? VOICE_EFFORT;
   const account = t.account ?? "claude";
   let warming: Promise<unknown> = Promise.resolve();
   if (t.route === "claude-pool" && deps.pool) {
@@ -95,7 +99,7 @@ export async function runLiveVoice(deps: LiveVoiceDeps, t: LiveVoiceTurn): Promi
   } else if (t.route === "codex-app") {
     // The app server and its thread start beside the transcription (the prefix is the thread's instructions).
     const c = deps.codex(t.account);
-    if (c?.available) void c.warm({ key: `${key}|codex`, prefix, cwd: t.codexCwd, model: t.config?.codexModel }).catch(() => false);
+    if (c?.available) void c.warm({ key: `${key}|codex`, prefix, cwd: t.codexCwd, model: t.config?.codexModel ?? t.model }).catch(() => false);
   }
   // Preload & base64-encode any page images in parallel while Whisper transcribes `t.said`.
   const imagesPromise: Promise<VoiceImage[]> = t.route === "claude-pool" && imagePaths.length
@@ -147,7 +151,7 @@ async function codexTurn(client: CodexAppClient, t: LiveVoiceTurn, said: string,
   const { prefix, tail } = dialogueParts(said, inline, { notes: note ? [note] : [] });
   const r = await client.turn({
     key: `${key}|codex`, prefix, tail, images: imagePaths.map((p) => join(t.dir, p)), cwd: t.codexCwd,
-    model: t.config?.codexModel, effort: t.config?.effort ?? VOICE_EFFORT,
+    model: t.config?.codexModel ?? t.model, effort: t.config?.effort ?? t.effort,
     onText: t.onText, onTool: t.onTool, signal: t.signal, timeoutMs: t.timeoutMs,
   });
   if (!r) return null;
