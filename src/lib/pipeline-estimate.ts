@@ -1,4 +1,6 @@
 import { PRESETS, type Processing } from "./course-processing";
+import type { RunRecord } from "./course-jobs";
+import type { RunPhase } from "./run-steps";
 import type { CourseConcept, SourceEntity } from "./types";
 
 // What a Process run will cost before it starts (docs/developer/10-courses-and-pipeline.md, "Choosing a processing preset"): AI calls and
@@ -29,6 +31,11 @@ export interface RunEstimate {
   /** Approximate tokens in the source text alone, before prompts, images and writing. */
   sourceTokens: number;
   writingCalls: number;
+  /** Task content, excluding CLI context, hidden thinking and optional maths transcription. */
+  inputTokens: [number, number];
+  outputTokens: [number, number];
+  reasoningTokens?: number;
+  mathsTokens: { input: number; output: number };
   /** Weeks likely to be touched. */
   weeks: number;
 }
@@ -36,10 +43,13 @@ export interface RunEstimate {
 const pagesOf = (size: number) => Math.max(1, Math.round(size / PDF_PAGE_BYTES));
 
 /** The AI calls and minutes processing these sources will take, low to high, with the weeks they touch written again. */
-export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate): RunEstimate {
+export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate, runs: RunRecord[] = []): RunEstimate {
   let reading = 0;
   let mathsHigh = 0;
   let characters = 0;
+  let outlinePages = 0;
+  let outlineCalls = 0;
+  let mathsPages = 0;
   const partSize = settings.smallParts ? PART_CHARS / 2 : PART_CHARS;
   for (const { data: d } of sources) {
     const pdf = /\.pdf$/i.test(d.path);
@@ -50,8 +60,15 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
     const read = outline ? Math.ceil(pages / 4) : pages;
     const chars = video ? PART_CHARS * d.size / VIDEO_BYTES_PER_HOUR : pdf || outline ? read * PAGE_CHARS : d.size;
     characters += chars;
-    reading += Math.max(1, Math.ceil(chars / partSize)) + (outline ? Math.ceil(pages / 120) : 0);
-    if (pdf && d.class !== "admin" && !video) mathsHigh += Math.ceil(Math.ceil(read / MATHS_BATCH) * MATHS_READS);
+    reading += Math.max(1, Math.ceil(chars / partSize));
+    if (outline) {
+      outlinePages += pages;
+      outlineCalls += Math.ceil(pages / 120);
+    }
+    if (pdf && d.class !== "admin" && !video && settings.model?.agent !== "antigravity") {
+      mathsHigh += Math.ceil(Math.ceil(read / MATHS_BATCH) * MATHS_READS);
+      mathsPages += read;
+    }
   }
   const weeks = new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined));
   const weekCount = weeks.size || (concepts.length ? 1 : 0);
@@ -61,12 +78,62 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
   const batches = weekCount ? Math.ceil(concepts.length / weekCount / 2) : 0;
   const writingWeeks = settings.commentary ? touched : 0;
   const writingCalls = writingWeeks * (batches + 2);
-  const calls = reading + writingCalls;
+  const calls = reading + outlineCalls + writingCalls;
+  // Workload scenarios, not billing limits. Reading repeats the topic tree and
+  // instructions per part. Book outlines sample up to 600 characters per page.
+  const sourceTokens = Math.ceil(characters / 4);
+  const treeTokens = Math.ceil(JSON.stringify(concepts).length / 4);
+  const textIn = sourceTokens + reading * (treeTokens + 800) + outlinePages * 150 + outlineCalls * (treeTokens + 200);
+  const topics = weekCount ? Math.ceil(writingWeeks * concepts.length / weekCount) : 0;
+  // Sparse vs dense extraction. Include the selected passages as evidence in
+  // writing and the resulting claims again in verification (bridge/compose.ts).
+  function workload(dense: boolean) {
+    const passages = Math.ceil(sourceTokens * (dense ? 0.35 : 0.1)) + reading * 100;
+    const prose = topics * (dense ? 1200 : 400);
+    const writingIn = writingWeeks ? 2 * passages + prose + writingWeeks * (batches * 1200 + 600) : 0;
+    return { input: textIn + writingIn, output: passages + outlinePages * 10 + prose + writingWeeks * (dense ? 900 : 300) };
+  }
+  const low = workload(false);
+  const high = workload(true);
+  const reasoningTokens = estimateReasoning(settings, runs, {
+    breakdown: reading, outline: outlineCalls, write: batches * writingWeeks, summary: writingWeeks, check: writingWeeks,
+  });
   const minutes = (maths: number) => calls ? Math.max(1, Math.round(
-    (reading + maths / 3 + writingWeeks * (Math.ceil(batches / WRITERS) + 2)) * SECONDS_PER_CALL / 60,
+    (reading + outlineCalls + maths / 3 + writingWeeks * (Math.ceil(batches / WRITERS) + 2)) * SECONDS_PER_CALL / 60,
   )) : 0;
   return { calls: [calls, calls + mathsHigh], minutes: [minutes(0), minutes(mathsHigh)], weeks: touched,
-    sourceTokens: Math.ceil(characters / 4), writingCalls };
+    sourceTokens, writingCalls, inputTokens: [low.input, high.input], outputTokens: [low.output, high.output], reasoningTokens,
+    // Same 1,600 tokens per image as chat-cost.ts. Keep this scenario separate
+    // so a regular PDF is not automatically priced as a scan.
+    mathsTokens: { input: Math.ceil(mathsPages * MATHS_READS * 1600), output: Math.ceil(mathsPages * MATHS_READS * PAGE_CHARS / 4) },
+  };
+}
+
+/** Hidden reasoning has no fixed ratio to the answer. Estimate only from this
+ * course's reported counts for the same explicit model, effort and kinds of work. */
+function estimateReasoning(settings: Processing, runs: RunRecord[], work: Partial<Record<RunPhase, number>>) {
+  const choice = settings.model;
+  if (!choice?.options.model) return;
+  const history = runs.filter(({ model, tokenUsage }) => model?.agent === choice.agent
+    && model.options.model === choice.options.model && model.options.effort === choice.options.effort
+    && tokenUsage && tokenUsage.reported === tokenUsage.calls);
+  let total = 0;
+  let samples = 0;
+  for (const [phase, needed] of Object.entries(work)) {
+    if (!needed) continue;
+    let tokens = 0;
+    let calls = 0;
+    for (const run of history) {
+      const group = run.tokenUsage?.phases?.[phase as RunPhase];
+      if (group?.reasoning === undefined) continue;
+      tokens += group.reasoning;
+      calls += group.calls;
+    }
+    if (!calls) return;
+    samples += calls;
+    total += needed * tokens / calls;
+  }
+  return samples >= 3 ? Math.round(total) : undefined;
 }
 
 /** "About 12 AI calls, ~9 min" or "About 12–40 AI calls, 9–25 min". */

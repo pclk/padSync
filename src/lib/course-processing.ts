@@ -1,4 +1,5 @@
-import type { ModelChoice } from "./chat-ui";
+import type { CatalogAccount, DisabledModels } from "./chat-types";
+import { chooseModel, filterEnabledAccounts, type ModelChoice } from "./chat-ui";
 
 export const PRESETS = {
   saver: { label: "Saver", commentary: false, plainFirst: false, smallParts: false, fullBooks: false },
@@ -25,4 +26,20 @@ export function processingFor(prefs: ProcessingPreferences, preset = prefs.selec
     fullBooks: custom?.fullBooks ?? base.fullBooks,
     model: custom?.model,
   };
+}
+
+// Suggestions are opt-in. Prefer the current login when it offers the model.
+const SUGGESTIONS = {
+  saver: ["claude", "claude-haiku-5-5", "low"],
+  moderate: ["claude", "claude-sonnet-5-5", "medium"],
+  high: ["codex", "gpt-6.3-astra", "high"],
+} as const;
+
+export function suggestedProcessingModel(preset: Preset, accounts: CatalogAccount[], disabled: DisabledModels, preferred?: string) {
+  const [agent, id, effort] = SUGGESTIONS[preset];
+  const eligible = filterEnabledAccounts(accounts, disabled).filter((a) => a.agent === agent &&
+    a.models.some((m) => m.id === id && m.efforts.includes(effort)));
+  const account = eligible.find((a) => a.id === preferred) ?? eligible.find((a) => a.id === agent) ?? eligible[0];
+  if (!account) return;
+  return chooseModel({ effort }, account, { id, efforts: [effort] });
 }

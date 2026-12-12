@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROCESSING, PRESETS, processingFor } from "@/lib/course-processing";
+import { DEFAULT_PROCESSING, PRESETS, processingFor, suggestedProcessingModel } from "@/lib/course-processing";
 import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
 import type { CourseConcept, SourceEntity } from "@/lib/types";
 
@@ -34,7 +34,7 @@ describe("estimateRun", () => {
 describe("course processing presets", () => {
   it("defaults to checked writing with an early preview and handles an empty queue", () => {
     expect(processingFor(DEFAULT_PROCESSING)).toMatchObject({ commentary: true, plainFirst: true, fullBooks: false, smallParts: false });
-    expect(estimateRun([], concepts)).toMatchObject({ calls: [0, 0], minutes: [0, 0], sourceTokens: 0 });
+    expect(estimateRun([], concepts)).toMatchObject({ calls: [0, 0], minutes: [0, 0], sourceTokens: 0, inputTokens: [0, 0], outputTokens: [0, 0] });
   });
 
   it("compares reading, writing, maths and whole book coverage for the same files", () => {
@@ -42,6 +42,10 @@ describe("course processing presets", () => {
     const saver = estimateRun(files, concepts, PRESETS.saver);
     const moderate = estimateRun(files, concepts, PRESETS.moderate);
     const high = estimateRun(files, concepts, PRESETS.high);
+    expect(moderate.inputTokens[0]).toBeGreaterThan(saver.inputTokens[0]);
+    expect(high.outputTokens[1]).toBeGreaterThan(moderate.outputTokens[1]);
+    expect(high.mathsTokens.input).toBeGreaterThan(0);
+    expect(estimateRun(files, concepts, { ...PRESETS.high, model: { agent: "antigravity", options: {} } }).mathsTokens.input).toBe(0);
     expect(saver.writingCalls).toBe(0);
     expect(saver.calls[0]).toBe(6); // Three outline calls plus three reading calls.
     expect(moderate.calls[0]).toBe(saver.calls[0] + moderate.writingCalls);
@@ -51,4 +55,27 @@ describe("course processing presets", () => {
     expect(high.calls[1]).toBeGreaterThan(moderate.calls[1]);
     expect(estimateRun(files, concepts, processingFor({ selected: "high", overrides: { high: { commentary: false, fullBooks: false, smallParts: false } } }))).toEqual(saver);
   });
+});
+
+it("only forecasts thinking with enough matching history for each stage", () => {
+  const model = { agent: "codex" as const, options: { model: "gpt-6.3-astra", effort: "high" } };
+  const files = [src("notes.txt", 300)];
+  const counts = { input: 1000, output: 400, reasoning: 300, calls: 3 };
+  const run = { jobId: "j", kind: "process" as const, at: 1, model, tokenUsage: { ...counts, reported: 3, phases: { breakdown: counts } } };
+  const saver = { ...PRESETS.saver, model };
+  expect(estimateRun(files, concepts, saver, [run]).reasoningTokens).toBe(100);
+  expect(estimateRun(files, concepts, { ...saver, commentary: true }, [run]).reasoningTokens).toBeUndefined();
+  expect(estimateRun(files, concepts, saver, [{ ...run, model: { ...model, options: { ...model.options, effort: "low" } } }]).reasoningTokens).toBeUndefined();
+  counts.calls = 2;
+  run.tokenUsage.calls = run.tokenUsage.reported = 2;
+  expect(estimateRun(files, concepts, saver, [run]).reasoningTokens).toBeUndefined();
+});
+
+it("recommends only enabled models with the requested effort, preferring the current login", () => {
+  const id = "gpt-6.3-astra";
+  const accounts = ["codex", "work"].map((label) => ({ id: label, label, agent: "codex" as const, models: [{ id, label: id, efforts: ["high"] }] }));
+  expect(suggestedProcessingModel("high", accounts, {}, "work")?.options).toEqual({ account: "work", model: id, effort: "high" });
+  accounts[0].models[0].efforts = ["low"];
+  expect(suggestedProcessingModel("high", accounts, { work: [id] })).toBeUndefined();
+  expect(suggestedProcessingModel("moderate", accounts, {})).toBeUndefined();
 });

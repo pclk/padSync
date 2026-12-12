@@ -1,7 +1,7 @@
 import { useAccountUsage, atLimit, blockedUntil, effectiveWindows, resetsIn, readingAge } from "@/lib/account-usage";
-import { describeModel, modelChoice } from "@/lib/chat-ui";
-import { courseKeys, useCourseValue } from "@/lib/course-jobs";
-import { DEFAULT_PROCESSING, PRESETS, processingFor, type Preset, type Processing } from "@/lib/course-processing";
+import { describeModel, modelChoice, sameModel } from "@/lib/chat-ui";
+import { courseKeys, useCourseValue, type RunRecord } from "@/lib/course-jobs";
+import { DEFAULT_PROCESSING, PRESETS, processingFor, suggestedProcessingModel, type Preset, type Processing } from "@/lib/course-processing";
 import { estimateRun, type RunEstimate } from "@/lib/pipeline-estimate";
 import { taskModel, useModelCatalog, useTaskModel } from "@/lib/task-models";
 import type { CourseConcept, SourceEntity } from "@/lib/types";
@@ -10,11 +10,21 @@ import { ModelPicker } from "../chat/ModelPicker";
 const range = ([low, high]: [number, number]) => low === high ? String(low) : `${low}–${high}`;
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 2 });
 
+function tokenRange(values: [number, number]) {
+  const [low, high] = values.map((n) => compact.format(n));
+  return low === high ? low : `${low}–${high}`;
+}
+
 function Estimate({ estimate }: { estimate: RunEstimate }) {
   return (
-    <span className="text-xs tabular-nums text-slate-600">
-      <strong className="font-semibold text-slate-800">{range(estimate.calls)} {estimate.calls[1] === 1 ? "call" : "calls"}</strong>
-      {" · "}{range(estimate.minutes)} min · {compact.format(estimate.sourceTokens)} source tokens
+    <span className="grid grid-cols-[auto_auto_auto] gap-3 text-xs tabular-nums text-slate-500">
+      {[
+        ["Input", tokenRange(estimate.inputTokens)],
+        ["Output", tokenRange(estimate.outputTokens)],
+        ["Thinking", estimate.reasoningTokens === undefined ? "—" : compact.format(estimate.reasoningTokens)],
+      ].map(([label, value]) => (
+        <span key={label}>{label}<strong className="block whitespace-nowrap font-semibold text-slate-800">{value}</strong></span>
+      ))}
     </span>
   );
 }
@@ -37,7 +47,11 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
   const { account } = describeModel(accounts, choice);
   const reading = usage.find((x) => x.account === (choice.options.account ?? account?.id ?? choice.agent) && x.agent === choice.agent);
   const tight = reading && effectiveWindows(reading).sort((a, b) => a.leftPercent - b.leftPercent)[0];
-  const estimate = estimateRun(sources, concepts, settings);
+  const [runs] = useCourseValue<RunRecord[]>(courseKeys(courseId).runs, []);
+  const forecast = (config: Processing) => estimateRun(sources, concepts, { ...config, model: config.model ?? base }, runs);
+  const estimate = forecast(settings);
+  const suggestion = fallback ? undefined : suggestedProcessingModel(current, accounts, disabled, account?.id);
+  const recommended = suggestion && describeModel(accounts, suggestion);
   const options = [
     ["commentary", "Write and check explanations, weekly summaries and personal study notes"],
     ["plainFirst", "Show source pages while writing, except on weeks with ink"],
@@ -48,7 +62,7 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
     <div className="space-y-2 border-b border-slate-100 p-3 text-xs text-slate-600" data-estimate>
       <div className="flex flex-wrap items-center justify-between gap-1">
         <h3 className="font-semibold text-slate-800">Processing preset</h3>
-        <span>{sources.length ? `Estimates for ${sources.length} file${sources.length === 1 ? "" : "s"}` : "No files selected for processing"}</span>
+        <span>{sources.length ? `Estimated tokens for ${sources.length} file${sources.length === 1 ? "" : "s"}` : "No files selected for processing"}</span>
       </div>
       <div className="space-y-1" role="group" aria-label="Processing preset">
         {(Object.keys(PRESETS) as Preset[]).map((key) => {
@@ -64,11 +78,16 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
                 {prefs.overrides[key] ? " · Custom" : key === "moderate" ? " · Recommended" : ""}
                 <span className="block truncate">{model.label}{model.effort && ` · ${model.effort}`}</span>
               </span>
-              {!!sources.length && <Estimate estimate={estimateRun(sources, concepts, config)} />}
+              {!!sources.length && <Estimate estimate={selected ? estimate : forecast(config)} />}
             </button>
           );
         })}
       </div>
+      {!!sources.length && <p className="tabular-nums">
+        ~{range(estimate.minutes)} min · {range(estimate.calls)} {estimate.calls[1] === 1 ? "call" : "calls"}
+        {estimate.reasoningTokens === undefined && " · Thinking needs matching run history"}
+        {!!estimate.mathsTokens.input && <span className="block">If all pages need maths transcription, add ~{compact.format(estimate.mathsTokens.input)} input and ~{compact.format(estimate.mathsTokens.output)} output tokens.</span>}
+      </p>}
       <p aria-live="polite">
         {settings.commentary ? "Checked explanations and summaries." : "Source passages only. No generated explanations or personal notes."}
         {settings.plainFirst && " Early preview."} {settings.smallParts ? "Shorter reading batches." : "Standard reading batches."}
@@ -81,6 +100,10 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
         <span>{reading && atLimit(reading) ? `At limit · usable again ${resetsIn(blockedUntil(reading))}`
           : reading && tight ? `${Math.round(tight.leftPercent)}% left · ${tight.label} · read ${readingAge(reading.at)}` : "No quota reading"}</span>
       </div>
+      {suggestion && recommended && <p>
+        Recommended for {PRESETS[current].label} · {recommended.label} · {recommended.effort} · {recommended.account?.label}{" "}
+        {sameModel(choice, suggestion) ? "✓" : <button type="button" className="font-medium text-brand-700" onClick={() => change({ model: modelChoice(suggestion) })}>Use recommendation</button>}
+      </p>}
       <details>
         <summary className="cursor-pointer font-medium text-brand-700">Customize {PRESETS[current].label}</summary>
         <div className="mt-2 space-y-2 rounded-lg bg-slate-50 p-3">
@@ -96,10 +119,11 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
       </details>
       {!!sources.length && <details>
         <summary className="cursor-pointer">How usage is estimated</summary>
-        <p className="mt-1">{estimate.writingCalls} calls for writing and checks included across about {estimate.weeks} weeks.
-          {!concepts.length && " Approve topics to include writing."} Ranges allow for maths pages. Source tokens cover extracted text only, at roughly four characters per token.
-          Images, prompts, output and reasoning use additional tokens. Cache hits can reduce usage, and personal notes, retries and sub-agents can add calls.
-          Time assumes 45 seconds per call with some parallel work. Quota shows the last reported balance. A call has no fixed quota cost.</p>
+        <div className="mt-1 space-y-1">
+          <p>About {compact.format(estimate.sourceTokens)} source tokens at four characters per token. Input includes instructions, topics and repeated evidence. Output assumes 10–35% of the text is selected, plus 400–1,200 tokens per topic when writing explanations.</p>
+          <p>Thinking is estimated separately from at least three reported calls covering the same stages, model and effort in recent course runs. A dash means there isn’t enough data.</p>
+          <p>Time assumes 45 seconds per call with some parallel work, including {estimate.writingCalls} writing and checking calls. {!concepts.length && "Approve topics to include writing."} Call and time ranges allow for maths pages. Caching, tool context, retries, personal notes and extra agents can change usage. Tokens don’t predict subscription quota.</p>
+        </div>
       </details>}
     </div>
   );

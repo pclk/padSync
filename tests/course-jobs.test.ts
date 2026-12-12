@@ -92,8 +92,10 @@ describe("course jobs", () => {
     expect(inFlight().map((j) => j.id)).toEqual([ja, jb]);
 
     // B finishes first: its proposal is kept for review, A goes on.
-    finish(jb, proposal([{ id: "C1", label: "Limits" }]));
+    const tokenUsage = { calls: 1, reported: 1, input: 435, output: 60, phases: {} };
+    finish(jb, { ...proposal([{ id: "C1", label: "Limits" }]), tokenUsage });
     await pollCourseJobs();
+    expect(stored(courseKeys(b.id).runs)[0]).toMatchObject({ jobId: jb, tokenUsage });
     expect(stored(courseKeys(b.id).proposal)).toMatchObject({ jobId: jb, result: { proposal: { added: ["C1"] } } });
     expect(stored(courseKeys(a.id).proposal)).toBeNull();
     expect(inFlight().map((j) => j.id)).toEqual([ja]);

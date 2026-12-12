@@ -29,6 +29,7 @@ export interface PipelineResult {
   version: 1;
   step: PipelineStep;
   course: string;
+  tokenUsage?: import("../../bridge/pipeline-tokens").PipelineUsage;
   proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[] };
   processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
