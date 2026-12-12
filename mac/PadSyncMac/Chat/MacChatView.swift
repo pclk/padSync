@@ -15,7 +15,9 @@ struct MacChatView: View {
     var ipadPages: String?
     var contextPages: String?
 
-    @State private var expandedThinking: Set<Int> = []
+    @AppStorage("mac.chat.readingSize") private var readingSize = 16
+    @State private var following = true
+    @State private var scrolling = false
     @State private var copiedTurn: Int?
     @FocusState private var writing: Bool
 
@@ -43,6 +45,19 @@ struct MacChatView: View {
                 .font(Pad.font(11, .medium)).lineLimit(1)
                 .padding(.horizontal, 16).padding(.vertical, 6)
             }
+            if model.dialogue.phase == .speaking {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "waveform").foregroundStyle(Pad.accent)
+                    Text(model.dialogue.caption.isEmpty ? "Preparing speech…" : model.dialogue.caption)
+                        .font(.system(size: CGFloat(readingSize))).lineSpacing(3)
+                        .lineLimit(4).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Interrupt") { model.interruptDialogue() }
+                        .buttonStyle(.pad(.secondary, small: true))
+                        .help("Stop playback and listen for your next question")
+                }
+                .padding(12).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 12)
+            }
             composerArea
         }
         .background(Pad.surface)
@@ -66,6 +81,18 @@ struct MacChatView: View {
                 .help("This notebook's chats")
 
                 Spacer()
+
+                Menu {
+                    Picker("Text size", selection: $readingSize) {
+                        ForEach([14, 16, 18, 20], id: \.self) { size in Text("\(size) pt").tag(size) }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Image(systemName: "textformat.size")
+                }
+                .menuStyle(.button).buttonStyle(PadIconButtonStyle(size: 30)).menuIndicator(.hidden).fixedSize()
+                .help("Chat text size")
+                .accessibilityLabel("Chat text size")
 
                 if model.selectedThread != nil {
                     Menu {
@@ -162,7 +189,7 @@ struct MacChatView: View {
     private var conversationArea: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 24) {
                     if model.turns.isEmpty && model.outgoing == nil {
                         // One line, and at most two quiet suggestions that fit what's attached (P-17, P-25).
                         VStack(spacing: 14) {
@@ -181,7 +208,7 @@ struct MacChatView: View {
 
                     ForEach(Array(model.turns.enumerated()), id: \.offset) { idx, turn in
                         turnView(turn, isLast: idx == model.turns.count - 1)
-                            .id("turn-\(idx)")
+                            .id(turn["jobId"]?.string ?? "turn-\(idx)")
                     }
 
                     if let out = model.outgoing {
@@ -189,30 +216,43 @@ struct MacChatView: View {
                             userBubble(out.question)
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text(out.stage)
-                                    .font(.caption)
-                                    .foregroundStyle(Pad.textMuted)
+                                Text(out.stage).font(Pad.sm).foregroundStyle(Pad.textBody)
+                                Text(out.startedAt, style: .timer).font(Pad.sm).monospacedDigit()
+                                    .multilineTextAlignment(.trailing).foregroundStyle(Pad.textMuted)
                             }
                             .padding(.leading, 4)
                         }
                         .id("outgoing")
                     }
+                    Color.clear.frame(height: 1).id("latest")
                 }
-                .padding(16)
+                .padding(.horizontal, 18).padding(.top, 16)
             }
             .scrollContentBackground(.hidden)
-            .onChange(of: model.turns.count) { _, count in
-                if count > 0 {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        proxy.scrollTo("turn-\(count - 1)", anchor: .bottom)
-                    }
-                }
+            .onScrollPhaseChange { _, phase in
+                scrolling = phase == .interacting || phase == .decelerating
             }
-            .onChange(of: model.outgoing) { _, out in
-                if out != nil {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        proxy.scrollTo("outgoing", anchor: .bottom)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY
+            } action: { _, distance in
+                if scrolling || distance < 24 { following = distance < 24 }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
+                if following && !scrolling { proxy.scrollTo("latest", anchor: .bottom) }
+            }
+            .onChange(of: model.selectedThreadId) { _, _ in following = true }
+            .onChange(of: model.outgoing != nil) { _, sending in
+                if sending { following = true; proxy.scrollTo("latest", anchor: .bottom) }
+            }
+            .overlay(alignment: .bottom) {
+                if !following {
+                    Button {
+                        following = true
+                        proxy.scrollTo("latest", anchor: .bottom)
+                    } label: {
+                        Label("Jump to latest", systemImage: "arrow.down")
                     }
+                    .buttonStyle(.borderedProminent).clipShape(Capsule()).padding(.bottom, 6)
                 }
             }
         }
@@ -233,24 +273,14 @@ struct MacChatView: View {
                 userBubble(question)
             }
 
-            // The AI's work: one line while it works, a short summary after, details on click (P-09).
             let subtasks = turn["subtasks"]?.array ?? []
-            if !thinking.isEmpty || !subtasks.isEmpty {
-                ActivityLine(turnNum: turnNum, live: live, thinking: thinking, subtasks: subtasks, open: Binding(
-                    get: { expandedThinking.contains(turnNum) },
-                    set: { if $0 { expandedThinking.insert(turnNum) } else { expandedThinking.remove(turnNum) } }))
+            if live || !thinking.isEmpty || !subtasks.isEmpty {
+                ActivityLine(turn: turn, live: live, thinking: thinking, subtasks: subtasks,
+                             size: CGFloat(readingSize - 1), following: $following)
             }
-
-            // Main streamed reply
             if !output.isEmpty {
-                MacRichTextView(markdown: output, fontSize: 14)
-            } else if live {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text(status == "queued" ? "Waiting for your Mac…" : "Answering…")
-                        .font(.caption)
-                        .foregroundStyle(Pad.textMuted)
-                }
+                MacRichTextView(markdown: output, fontSize: CGFloat(readingSize))
+                    .lineSpacing(4)
             }
 
             // What the AI sent back is reviewed in its own view (P-27, L-275).
@@ -309,13 +339,13 @@ struct MacChatView: View {
     private func userBubble(_ text: String) -> some View {
         HStack {
             Spacer(minLength: 28)
-            Text(text)
-                .font(Pad.sm)
+            Text(text).lineSpacing(3)
+                .font(.system(size: CGFloat(readingSize)))
                 .foregroundStyle(Pad.text)
                 .textSelection(.enabled)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -327,17 +357,17 @@ struct MacChatView: View {
             // Return makes a new line; ⌘Return sends (M-102).
             // The hidden text sizes the editor: one line empty, up to eight as you type.
             Text(model.draft.isEmpty ? " " : model.draft + " ")
-                .font(Pad.sm).lineLimit(1...8).padding(.horizontal, 5).padding(.vertical, 8)
+                .font(.system(size: CGFloat(readingSize))).lineLimit(1...8).padding(.horizontal, 5).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(0).accessibilityHidden(true)
                 .overlay(alignment: .topLeading) {
                     ZStack(alignment: .topLeading) {
                         if model.draft.isEmpty {
-                            Text("Ask anything…").font(Pad.sm).foregroundStyle(Pad.textFaint).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)
+                            Text("Ask anything…").font(.system(size: CGFloat(readingSize))).foregroundStyle(Pad.textMuted).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)
                         }
                         TextEditor(text: $model.draft)
                             .focused($writing)
-                            .font(Pad.sm)
+                            .font(.system(size: CGFloat(readingSize)))
                             .foregroundStyle(Pad.text)
                             .scrollContentBackground(.hidden)
                             .scrollIndicators(.never)
@@ -439,65 +469,85 @@ struct MacChatView: View {
     }
 }
 
-/// One line for the AI's work in a turn (P-09): what it's doing while live ("Thinking…", "Asking 2
-/// other models…"), then "Thought for 12 s · 2 other models consulted". Click for the thinking and
-/// each model's card. Everything stays recorded; nothing is unfolded by default.
+/// Keep the latest progress visible without letting a long activity log displace the answer.
 private struct ActivityLine: View {
-    let turnNum: Int
+    let turn: JSONValue
     let live: Bool
     let thinking: String
     let subtasks: [JSONValue]
-    @Binding var open: Bool
+    let size: CGFloat
+    @Binding var following: Bool
+    @State private var open = false
+    @State private var firstSeen = Date()
+
+    private var label: String {
+        if live {
+            switch turn["status"]?.string {
+            case "queued": return "Waiting for your Mac"
+            case "uploading": return "Uploading"
+            default: break
+            }
+            if !(turn["output"]?.string ?? "").isEmpty { return "Writing reply" }
+            if let task = subtasks.first(where: { ["queued", "running"].contains($0["status"]?.string ?? "") }) {
+                return task["title"]?.string ?? "Consulting another model"
+            }
+            return thinking.isEmpty ? "Working" : "Thinking"
+        }
+        var parts: [String] = []
+        if let start = turn["trace"]?["bridge.agent_spawn"]?.jsNumber,
+           let answer = turn["trace"]?["bridge.answer_start"]?.jsNumber, answer > start {
+            parts.append("Thought for \(max(1, Int(((answer - start) / 1000).rounded()))) s")
+        }
+        if !subtasks.isEmpty { parts.append("\(subtasks.count) other model\(subtasks.count == 1 ? "" : "s")") }
+        return parts.isEmpty ? "Activity" : parts.joined(separator: " · ")
+    }
 
     var body: some View {
-        let running = subtasks.filter { ["running", "queued"].contains($0["status"]?.string ?? "running") }.count
-        let label: String = {
-            if live {
-                if running > 0 { return "Asking \(running == 1 ? "another model" : "\(running) other models")…" }
-                return "Thinking…"
-            }
-            var parts: [String] = []
-            if !thinking.isEmpty { parts.append("Thought it through") }
-            if !subtasks.isEmpty { parts.append(subtasks.count == 1 ? "1 other model consulted" : "\(subtasks.count) other models consulted") }
-            return parts.joined(separator: " · ")
-        }()
-        VStack(alignment: .leading, spacing: 6) {
-            Button { open.toggle() } label: {
-                HStack(spacing: 6) {
-                    if live { ProgressView().controlSize(.mini) }
-                    Text(label).font(Pad.font(12, .medium))
-                    Image(systemName: open ? "chevron.down" : "chevron.right").font(Pad.font(9, .semibold))
+        let details = !thinking.isEmpty || !subtasks.isEmpty
+        VStack(alignment: .leading, spacing: 9) {
+            Button {
+                // Keep the start of a long disclosure in view for reading.
+                if !open { following = false }
+                open.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    if live { ProgressView().controlSize(.small) }
+                    Text(label).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                    if live {
+                        let start = turn["createdAt"]?.string.flatMap { try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+                        Text(start ?? firstSeen, style: .timer).monospacedDigit().font(Pad.sm)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    if details { Image(systemName: open ? "chevron.down" : "chevron.right").font(Pad.xs) }
                 }
-                .foregroundStyle(Pad.textMuted)
-                .contentShape(Rectangle())
+                .foregroundStyle(Pad.textBody).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .help(open ? "Hide the details" : "Show the thinking and each model consulted")
+            .buttonStyle(.plain).disabled(!details)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                VStack(alignment: .leading, spacing: 8) {
-                    if !thinking.isEmpty {
-                        MacRichTextView(markdown: thinking, fontSize: 12.5)
-                            .foregroundStyle(Pad.textMuted)
-                    }
-                    ForEach(Array(subtasks.enumerated()), id: \.offset) { _, sub in
-                        let role = sub["role"]?.string, model = sub["model"]?.string
-                        let status = sub["status"]?.string ?? "running"
-                        HStack(spacing: 8) {
-                            if status == "running" || status == "queued" { ProgressView().controlSize(.mini) }
-                            else { Image(systemName: status == "done" ? "checkmark.circle" : "xmark.circle").font(Pad.font(11)).foregroundStyle(status == "done" ? Pad.textMuted : Pad.amber700) }
-                            // Its role first, then its model (L-271); no role reads "Background task" (L-253).
-                            Text([role ?? "Background task", model].compactMap { $0 }.joined(separator: " · ")).font(Pad.font(12, .medium))
-                            Spacer()
-                            Text(status == "done" ? "Finished" : status == "cancelled" ? "Stopped" : status.capitalized).font(Pad.font(11)).foregroundStyle(Pad.textFaint)
+                if !thinking.isEmpty { MacRichTextView(markdown: thinking, fontSize: size).lineSpacing(3) }
+                ForEach(Array(subtasks.enumerated()), id: \.offset) { _, task in
+                    let name = task["title"]?.string ?? task["role"]?.string ?? "Background task"
+                    let result = task["error"]?.string ?? task["output"]?.string ?? ""
+                    DisclosureGroup {
+                        MacRichTextView(markdown: result, fontSize: size).lineSpacing(3)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(name).font(Pad.baseMedium)
+                            Text([task["model"]?.string, task["status"]?.string?.capitalized]
+                                .compactMap { $0 }.joined(separator: " · ")).font(Pad.sm)
                         }
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 8))
                     }
+                    .disabled(result.isEmpty)
                 }
-                .padding(.leading, 10)
-                .overlay(alignment: .leading) { Rectangle().fill(Pad.cardBorder).frame(width: 2) }
+            } else if live && !thinking.isEmpty && (turn["output"]?.string ?? "").isEmpty {
+                Text(String(thinking.suffix(480)).trimmingCharacters(in: .whitespacesAndNewlines))
+                    .font(.system(size: size)).lineSpacing(3).lineLimit(4).truncationMode(.head)
+                    .foregroundStyle(Pad.textBody)
             }
         }
+        .padding(live || open ? 12 : 0)
+        .background(live || open ? Pad.slate50 : Color.clear, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

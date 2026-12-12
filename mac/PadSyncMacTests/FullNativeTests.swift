@@ -164,6 +164,26 @@ final class FullNativeTests: XCTestCase {
         XCTAssertTrue(chat.exportTranscriptMarkdown().contains("SVD factors a matrix."))
     }
 
+    func testRoomStreamPreservesMetadataAndRejectsGaps() async {
+        let chat = MacChatModel(scopeId: "nb", client: MacChatClient { _ in
+            (Data(#"{"turns":[{"turn":1,"jobId":"j","question":"Why?","rev":1,"status":"running","output":"👋","thinking":"A","thinkingRev":1}]}"#.utf8), 200)
+        })
+        await chat.selectThread("thread")
+        func frame(_ rev: Int, offset: Int = 1, thinkingRev: Int = 1, job: String = "j") -> JSONValue {
+            JSONValue(any: ["jobId": job, "turn": 1, "rev": rev, "status": "running",
+                            "updatedAt": "now", "outputRev": 0, "thinkingRev": thinkingRev,
+                            "output": ["offset": offset, "text": "!"], "thinking": ["offset": 1, "text": "B"]])
+        }
+        XCTAssertTrue(chat.applyStreamDelta(frame(2)))
+        XCTAssertTrue(chat.applyStreamDelta(frame(1, offset: 0)))
+        XCTAssertFalse(chat.applyStreamDelta(frame(3, offset: 4)))
+        XCTAssertFalse(chat.applyStreamDelta(frame(3, thinkingRev: 2)))
+        XCTAssertFalse(chat.applyStreamDelta(frame(3, job: "other")))
+        XCTAssertEqual(chat.turns.first?["question"]?.string, "Why?")
+        XCTAssertEqual(chat.turns.first?["output"]?.string, "👋!")
+        XCTAssertEqual(chat.turns.first?["thinking"]?.string, "AB")
+    }
+
     func testDialogueTapOffMain() async throws {
         let collector = AudioSampleCollector()
         collector.beginCapture()

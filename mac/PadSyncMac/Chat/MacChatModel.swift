@@ -241,6 +241,7 @@ final class MacChatModel {
     func handleRoomHint(_ msg: [String: Any]) {
         guard active else { return }
         if let tid = msg["threadId"] as? String, tid == selectedThreadId {
+            if let delta = msg["delta"], applyStreamDelta(JSONValue(any: delta)) { return }
             Task { await refreshSelectedThread() }
         } else if (msg["t"] as? String) == "chat" {
             Task {
@@ -248,6 +249,30 @@ final class MacChatModel {
                 await refreshThreads(selectFirstIfNeeded: false)
             }
         }
+    }
+
+    /// Room frames contain just the two text streams. Keep the question, attachments and
+    /// other metadata from the poll. A gap or a new job needs the authoritative turn.
+    func applyStreamDelta(_ delta: JSONValue) -> Bool {
+        guard let job = delta["jobId"]?.string, let number = delta["turn"],
+              let old = turns.first(where: { $0["turn"] == number && $0["jobId"]?.string == job }),
+              case .object(var next) = old, let rev = delta["rev"]?.jsNumber else { return false }
+        if let known = old["rev"]?.jsNumber, known >= rev { return true }
+        // Completion carries extra fields (files, trace, errors) only available on fetch.
+        guard delta["status"]?.string == "running" else { return false }
+        for key in ["output", "thinking"] {
+            guard let offset = delta[key]?["offset"]?.jsNumber, offset >= 0,
+                  offset <= Double(old[key]?.string?.unicodeScalars.count ?? 0),
+                  let text = delta[key]?["text"]?.string, let revision = delta[key + "Rev"],
+                  offset == 0 || (old[key + "Rev"]?.jsNumber ?? 0) == revision.jsNumber else { return false }
+            next[key] = .string(text)
+            next[key + "Offset"] = delta[key]?["offset"]
+            next[key + "Rev"] = revision
+        }
+        for key in ["rev", "updatedAt", "status"] { next[key] = delta[key] }
+        turns = ChatTurns.merge(turns, [.object(next)])
+        updateSpeech()
+        return true
     }
 
     // MARK: - Threads & Catalog
@@ -338,6 +363,7 @@ final class MacChatModel {
                 since: full || turns.isEmpty ? nil : since,
                 from: full || turns.isEmpty ? nil : ChatTurns.pollCursor(turns)
             )
+            guard tid == selectedThreadId else { return }
             let incoming = res["turns"]?.array ?? []
             let merged = ChatTurns.merge(turns, incoming)
             let rejected = incoming.contains { t in
@@ -358,19 +384,22 @@ final class MacChatModel {
             since = res["now"]?.string
             error = nil
 
-            // Feed newly streamed sentences into native AVSpeechSynthesizer when Dialogue is active.
-            if dialogue.active, let spokenJob, let last = merged.last(where: { $0["jobId"]?.string == spokenJob }) {
-                let output = last["output"]?.string ?? ""
-                let status = last["status"]?.string ?? ""
-                let done = !["queued", "running", "uploading"].contains(status)
-                dialogue.speakIncremental(replyText: output, finished: done)
-                if done {
-                    self.spokenJob = nil
-                    if dialogue.phase == .thinking { dialogue.resumeListening() }
-                }
-            }
+            updateSpeech()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    private func updateSpeech() {
+        if dialogue.active, let spokenJob, let last = turns.last(where: { $0["jobId"]?.string == spokenJob }) {
+            let output = last["output"]?.string ?? ""
+            let status = last["status"]?.string ?? ""
+            let done = !["queued", "running", "uploading"].contains(status)
+            dialogue.speakIncremental(replyText: output, finished: done)
+            if done {
+                self.spokenJob = nil
+                if dialogue.phase == .thinking { dialogue.resumeListening() }
+            }
         }
     }
 
