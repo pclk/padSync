@@ -108,9 +108,12 @@ struct MacChatView: View {
             model.catalog.filter { $0.agent == agent }.enumerated().map { index, choice in
                 PadDropdownItem(id: choice.id, title: choice.label,
                     heading: index == 0 ? agent.capitalized : nil,
-                    selected: choice.agent == model.selectedAgent && choice.model == model.selectedModel) {
+                    selected: choice.agent == model.selectedAgent && choice.model == model.selectedModel
+                        && choice.account == model.selectedAccount) {
                     model.selectedAgent = choice.agent
                     model.selectedModel = choice.model
+                    model.selectedAccount = choice.account
+                    model.selectedEffort = nil
                 }
             }
         }
@@ -133,7 +136,7 @@ struct MacChatView: View {
     }
 
     private var currentModelLabel: String {
-        if let hit = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel }) {
+        if let hit = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }) {
             return hit.label
         }
         return model.selectedModel.isEmpty ? model.selectedAgent.capitalized : model.selectedModel

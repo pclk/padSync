@@ -2,7 +2,7 @@ import PadModel
 import SwiftUI
 
 /// The native Cards screen (owner's answers P-50, P-33, P-34, P-35):
-/// - **Review** is the place: it opens straight into a focus mode, with the card centred, a thin
+/// - **Review** keeps the sidebar and deck controls visible, with the card centred, a thin
 ///   progress line, ratings only after the answer shows, and Esc to leave.
 /// - **To approve** is an inbox that appears only while cards wait: one card at a time with its
 ///   evidence beside it; A approves, X excludes, E changes it, ⌘Z undoes the last decision.
@@ -17,8 +17,6 @@ struct MacCardsView: View {
     @Bindable var model: MacCardsModel
     let notebooks: [LibraryNotebook]
     @Binding var tab: Tab
-    /// The shell hides its sidebar while this is true (focus mode, P-33).
-    @Binding var focus: Bool
     let onOpenWebCards: () -> Void
     let onLeave: () -> Void
 
@@ -35,11 +33,12 @@ struct MacCardsView: View {
         let card: ReviewCard?
     }
 
-    private var reviewing: Bool { tab == .review && model.queueResult.queue.first != nil }
-
     var body: some View {
         VStack(spacing: 0) {
-            if !reviewing { topBar }
+            ViewThatFits(in: .horizontal) {
+                topBar(compact: false)
+                topBar(compact: true)
+            }
             ZStack {
                 switch tab {
                 case .review: reviewView
@@ -49,9 +48,6 @@ struct MacCardsView: View {
             }
         }
         .background(Pad.chrome)
-        .onAppear { focus = reviewing }
-        .onDisappear { focus = false }
-        .onChange(of: reviewing) { _, on in focus = on }
         .onChange(of: model.queueResult.queue.first?.card.id) { _, _ in revealed = false }
         .onChange(of: tab) { _, _ in revealed = false }
         .overlay {
@@ -72,28 +68,31 @@ struct MacCardsView: View {
 
     // MARK: - Top bar
 
-    private var topBar: some View {
+    private func topBar(compact: Bool) -> some View {
         let pending = model.pendingCards.count
         return PadTopBar {
-            Text("Cards").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
+            if !compact {
+                Text("Cards").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
+            }
             PadSegmented(selection: $tab, items: [
                 .init(value: .review, label: "Review", icon: nil, help: "Study this deck"),
                 .init(value: .browse, label: "Browse", icon: nil, help: "Every card in this deck"),
             ])
             PadSelect(selection: $model.deckNotebookId,
                       options: [("", "All notebooks")] + notebooks.filter { !$0.onShelf }.map { ($0.id, $0.title) },
-                      width: 150)
+                      width: compact ? 108 : 150)
             Spacer()
             // The inbox shows only while cards wait (P-50, P-04).
             if pending > 0 || tab == .approve {
                 Button { tab = tab == .approve ? .review : .approve } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "tray").font(Pad.font(12))
-                        Text("To approve")
+                        if !compact { Text("To approve") }
                         PadCount(value: pending, tint: Pad.amber600)
                     }
                 }
                 .buttonStyle(.pad(.ghost, small: true, pressed: tab == .approve))
+                .accessibilityLabel("To approve, \(pending)")
                 .help("AI-made cards waiting for you")
             }
             Button { editing = Editing(card: nil) } label: { Image(systemName: "plus") }
@@ -108,7 +107,7 @@ struct MacCardsView: View {
         }
     }
 
-    // MARK: - Review (focus mode)
+    // MARK: - Review
 
     @ViewBuilder
     private var reviewView: some View {
@@ -116,25 +115,16 @@ struct MacCardsView: View {
         if let item = result.queue.first {
             let total = model.reviewedInSession + result.queue.count
             VStack(spacing: 0) {
-                // A thin progress line; nothing else at the top but a way out.
                 ZStack(alignment: .leading) {
                     Rectangle().fill(Pad.slate100)
                     Rectangle().fill(Pad.accent).frame(width: nil).scaleEffect(x: total > 0 ? CGFloat(model.reviewedInSession) / CGFloat(total) : 0, anchor: .leading)
                 }
                 .frame(height: 2)
                 HStack {
-                    Color.clear.frame(width: 64, height: 1)
                     Button(action: onLeave) { Image(systemName: "xmark") }
                         .buttonStyle(.padIcon(size: 28))
                         .keyboardShortcut(.cancelAction)
                         .help("Leave review (Esc)")
-                    Button { tab = .browse } label: { Label("Browse", systemImage: "list.bullet.rectangle") }
-                        .buttonStyle(.pad(.ghost, small: true))
-                    if !model.pendingCards.isEmpty {
-                        Button { tab = .approve } label: {
-                            Label("To approve (\(model.pendingCards.count))", systemImage: "tray")
-                        }.buttonStyle(.pad(.ghost, small: true))
-                    }
                     Spacer()
                     if model.lastUndo != nil {
                         Button {
@@ -151,38 +141,43 @@ struct MacCardsView: View {
                 .padding(.horizontal, 12)
                 .frame(height: 40)
                 .background(WindowDragArea())
-                Spacer(minLength: 16)
-                VStack(spacing: 22) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        MacRichTextView(markdown: renderFront(item, revealed: revealed), fontSize: 20)
-                        if revealed, !item.card.back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Rectangle().fill(Pad.cardBorder).frame(height: 1)
-                            MacRichTextView(markdown: item.card.back, fontSize: 17)
+                GeometryReader { space in
+                    ScrollView {
+                        VStack(spacing: 22) {
+                            VStack(alignment: .leading, spacing: 18) {
+                                MacRichTextView(markdown: renderFront(item, revealed: revealed), fontSize: 20)
+                                if revealed, !item.card.back.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    Rectangle().fill(Pad.cardBorder).frame(height: 1)
+                                    MacRichTextView(markdown: item.card.back, fontSize: 17)
+                                }
+                            }
+                            .padding(36)
+                            .frame(maxWidth: 720, minHeight: min(280, space.size.height * 0.7), alignment: .topLeading)
+                            .padCard(radius: 14)
+                            if !revealed {
+                                Button { revealed = true } label: { Text("Show answer").frame(minWidth: 160) }
+                                    .buttonStyle(.padPrimary)
+                                    .keyboardShortcut(.space, modifiers: [])
+                                    .help("Show the answer (Space)")
+                            } else {
+                                HStack(spacing: 8) {
+                                    gradeButton("Again", key: "1", grade: .again, item: item)
+                                    gradeButton("Hard", key: "2", grade: .hard, item: item)
+                                    gradeButton("Good", key: "3", grade: .good, item: item)
+                                    gradeButton("Easy", key: "4", grade: .easy, item: item)
+                                }
+                                .background {
+                                    Button("") { try? model.answer(item, grade: .good); revealed = false }
+                                        .keyboardShortcut(.space, modifiers: []).hidden()
+                                }
+                            }
                         }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 16)
+                        .frame(maxWidth: .infinity, minHeight: space.size.height)
                     }
-                    .padding(36)
-                    .frame(maxWidth: 720, minHeight: 280, alignment: .topLeading)
-                    .padCard(radius: 14)
-                    if !revealed {
-                        Button { revealed = true } label: { Text("Show answer").frame(minWidth: 160) }
-                            .buttonStyle(.padPrimary)
-                            .keyboardShortcut(.space, modifiers: [])
-                            .help("Show the answer (Space)")
-                    } else {
-                        HStack(spacing: 8) {
-                            gradeButton("Again", key: "1", grade: .again, item: item)
-                            gradeButton("Hard", key: "2", grade: .hard, item: item)
-                            gradeButton("Good", key: "3", grade: .good, item: item)
-                            gradeButton("Easy", key: "4", grade: .easy, item: item)
-                        }
-                        .background {
-                            Button("") { try? model.answer(item, grade: .good); revealed = false }
-                                .keyboardShortcut(.space, modifiers: []).hidden()
-                        }
-                    }
+                    .id(item.card.id)
                 }
-                .padding(.horizontal, 24)
-                Spacer(minLength: 40)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -217,7 +212,7 @@ struct MacCardsView: View {
                 Text(title).font(Pad.smMedium).foregroundStyle(Self.gradeColor(grade))
                 Text(model.intervalLabel(for: item, grade: grade)).font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textMuted)
             }
-            .frame(width: 92)
+            .frame(maxWidth: 92)
             .padding(.vertical, 4)
         }
         .buttonStyle(.padSecondary)

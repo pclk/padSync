@@ -27,7 +27,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
     var onZoomChanged: (CGFloat) -> Void = { _ in }
     /// The person scrolled the Mac themselves (a trackpad or wheel scroll, not a jump): following
     /// pauses (P-22).
-    var onUserScroll: () -> Void = {}
+    var onUserScroll: (Bool) -> Void = { _ in }
 
     struct ScrollTarget: Equatable {
         let sectionId: String
@@ -134,7 +134,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
     final class Coordinator: NSObject {
         var onVisibleSectionChanged: (String) -> Void
         var onZoomChanged: (CGFloat) -> Void
-        var onUserScroll: () -> Void = {}
+        var onUserScroll: (Bool) -> Void = { _ in }
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         weak var column: NotebookColumnView?
         var lastScrollToken: Int = -1
@@ -193,7 +193,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.isLiveScrolling = true
                     self?.settleTask?.cancel()
-                    self?.onUserScroll()
+                    self?.onUserScroll(true)
                 }
             })
 
@@ -205,6 +205,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, let scrollView else { return }
                     self.isLiveScrolling = false
+                    self.onUserScroll(false)
                     self.flushSectionReport(for: scrollView)
                     self.runSettleRefresh(for: scrollView)
                 }

@@ -61,6 +61,41 @@ final class MacChatModel {
         let agent: String
         let model: String
         let label: String
+        var account: String = ""
+        var efforts: [String] = []
+        var more = false
+        var isWork: Bool { account == "work" || account.hasSuffix("_work") }
+
+        var fullRange: JSONValue {
+            .object(["min": .string(efforts.first ?? "low"), "max": .string(efforts.last ?? "ultra")])
+        }
+
+        var options: [String: JSONValue] {
+            var result: [String: JSONValue] = [:]
+            if !model.isEmpty { result["model"] = .string(model) }
+            if !account.isEmpty && account != "claude" { result["account"] = .string(account) }
+            return result
+        }
+
+        static func choices(_ catalog: JSONValue, disabled: JSONValue?) -> [Self] {
+            var choices: [Self] = []
+            for acc in catalog["accounts"]?.array ?? [] {
+                guard let agent = acc["agent"]?.string else { continue }
+                let account = acc["id"]?.string ?? agent
+                let hidden = disabled?[account]?.array ?? []
+                for m in acc["models"]?.array ?? [] {
+                    guard let mid = m["id"]?.string ?? m.string, !hidden.contains(.string(mid)) else { continue }
+                    let id = "\(account):\(mid)"
+                    guard !choices.contains(where: { $0.id == id }) else { continue }
+                    let label = (acc["label"]?.string ?? agent.capitalized) + " · " + (m["label"]?.string ?? mid)
+                    let order = ["low", "medium", "high", "xhigh", "max", "ultra"]
+                    let efforts = order.filter { m["efforts"]?.array?.contains(.string($0)) == true }
+                    choices.append(Self(id: id, agent: agent, model: mid, label: label,
+                                        account: account, efforts: efforts, more: m["more"]?.bool == true))
+                }
+            }
+            return choices
+        }
     }
 
     let scopeId: String
@@ -85,6 +120,14 @@ final class MacChatModel {
     var contextScope: ContextScope = .activePage
     var selectedAgent: String = "claude"
     var selectedModel: String = ""
+    var selectedAccount = ""
+    var selectedEffort: String?
+
+    var selectedOptions: [String: JSONValue] {
+        var options = CatalogChoice(id: "", agent: selectedAgent, model: selectedModel, label: "", account: selectedAccount).options
+        if let selectedEffort { options["effort"] = .string(selectedEffort) }
+        return options
+    }
 
     let dialogue = MacDialogueEngine()
 
@@ -154,25 +197,30 @@ final class MacChatModel {
     // MARK: - Threads & Catalog
 
     func loadCatalogAndPrefs() async {
+        let prefs = try? await client.getPrefs()["prefs"]
         if let cat = try? await client.getCatalog() {
-            var choices: [CatalogChoice] = []
-            for acc in cat["accounts"]?.array ?? [] {
-                let agent = acc["agent"]?.string ?? "claude"
-                for m in acc["models"]?.array ?? [] {
-                    let mid = m["id"]?.string ?? m.string ?? ""
-                    let label = m["label"]?.string ?? (mid.isEmpty ? agent.capitalized : "\(agent.capitalized) · \(mid)")
-                    let key = "\(agent):\(mid)"
-                    if !choices.contains(where: { $0.id == key }) {
-                        choices.append(CatalogChoice(id: key, agent: agent, model: mid, label: label))
-                    }
-                }
-            }
-            if !choices.isEmpty { catalog = choices }
+            let choices = CatalogChoice.choices(cat, disabled: prefs?["chat.disabledModels"])
+            if cat["accounts"]?.array?.contains(where: { $0["models"]?.array?.isEmpty == false }) == true { catalog = choices }
         }
-        if let prefs = try? await client.getPrefs(),
-           let def = prefs["prefs"]?["chat.defaultModel"]?.object {
-            if let a = def["agent"]?.string { selectedAgent = a }
-            if let m = def["options"]?["model"]?.string { selectedModel = m }
+        if let prefs { applyDefault(prefs["chat.defaultModel"]) }
+    }
+
+    func applySettings(_ settings: MacSettingsModel) {
+        if !settings.allModels.isEmpty { catalog = settings.catalog }
+        applyDefault(settings.prefs["chat.defaultModel"])
+    }
+
+    private func applyDefault(_ value: JSONValue?) {
+        if let def = value?.object {
+            selectedAgent = def["agent"]?.string ?? "claude"
+            selectedModel = def["options"]?["model"]?.string ?? ""
+            selectedAccount = def["options"]?["account"]?.string ?? selectedAgent
+            selectedEffort = def["options"]?["effort"]?.string
+        } else {
+            selectedAgent = "claude"
+            selectedAccount = "claude"
+            selectedModel = ""
+            selectedEffort = nil
         }
     }
 
@@ -283,9 +331,7 @@ final class MacChatModel {
                 tid = existing
             } else {
                 outgoing?.stage = "Creating chat…"
-                var opts: [String: JSONValue] = [:]
-                if !selectedModel.isEmpty { opts["model"] = .string(selectedModel) }
-                let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: opts)
+                let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: selectedOptions)
                 guard let newId = created["id"]?.string else {
                     throw MacChatClient.Failure.server("Server did not return a thread id.")
                 }
@@ -324,9 +370,7 @@ final class MacChatModel {
             if let existing = selectedThreadId {
                 tid = existing
             } else {
-                var opts: [String: JSONValue] = [:]
-                if !selectedModel.isEmpty { opts["model"] = .string(selectedModel) }
-                let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: opts)
+                let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: selectedOptions)
                 guard let newId = created["id"]?.string else { return }
                 tid = newId
                 selectedThreadId = newId

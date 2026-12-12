@@ -171,6 +171,53 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(s2, ["First sentence.", "Trailing"])
     }
 
+    func testSharedMacSettings() async throws {
+        let store = MacStore(database: try AppDatabase.inMemory(), transport: StubSyncTransport())
+        let client = MacChatClient { req in
+            switch (req.url?.path, req.httpMethod) {
+            case ("/api/chat/catalog", _):
+                return (Data(#"{"accounts":[{"id":"codex","agent":"codex","models":[{"id":"m","efforts":["high","low"]}]},{"id":"codex_work","agent":"codex","models":[{"id":"m"}]}]}"#.utf8), 200)
+            case ("/api/prefs", "GET"):
+                return (Data(#"{"prefs":{"ai.subagents":{"maxRunning":2},"chat.defaultModel":{"agent":"codex","options":{"account":"codex_work","model":"m","effort":"high"}}}}"#.utf8), 200)
+            case ("/api/sync-config", "GET"):
+                return (Data(#"{"admin":true,"followMs":100}"#.utf8), 200)
+            case ("/api/sync-config", "PUT"):
+                let body = try JSONValue.parse(XCTUnwrap(req.httpBody))
+                XCTAssertEqual(body, .object(["followMs": .int(33)]))
+                return (Data(#"{"error":"Rejected"}"#.utf8), 403)
+            default: return (Data("{}".utf8), 200)
+            }
+        }
+        let settings = MacSettingsModel(store: store, client: client)
+        await settings.refresh()
+        XCTAssertEqual(settings.catalog.count, 2)
+        let personal = try XCTUnwrap(settings.catalog.first)
+        XCTAssertEqual(settings.allowedModels["codex"]?["m"]?["min"], .string("low"))
+        XCTAssertNil(settings.allowedModels["codex_work"])
+        await settings.setRange(personal, nil)
+        XCTAssertTrue(settings.allowedModels.isEmpty)
+        XCTAssertEqual(settings.prefs["ai.subagents"]?["maxRunning"], .int(2))
+        await settings.setEnabled(personal, false)
+        XCTAssertEqual(settings.catalog.map(\.account), ["codex_work"])
+        let chat = MacChatModel(scopeId: "test", client: client)
+        await chat.loadCatalogAndPrefs()
+        XCTAssertEqual(chat.catalog.count, 2)
+        XCTAssertEqual(chat.selectedOptions["account"], .string("codex_work"))
+        XCTAssertEqual(chat.selectedOptions["effort"], .string("high"))
+        await settings.savePreference("chat.defaultModel", .null)
+        chat.applySettings(settings)
+        XCTAssertTrue(chat.selectedOptions.isEmpty)
+        await settings.saveTiming(["followMs": 33])
+        XCTAssertEqual(settings.error, "Rejected")
+        XCTAssertEqual(settings.timings["followMs"], .int(100))
+        for (_, preset) in MacTimingSettings.presets {
+            XCTAssertEqual(preset.count, 5)
+            for field in MacTimingSettings.fields where !field.choices.isEmpty {
+                XCTAssertTrue(field.choices.contains { $0.0 == preset[field.id] })
+            }
+        }
+    }
+
     func testNativeSettingsRefreshAndTokens() async throws {
         let db = try AppDatabase.inMemory()
         let store = MacStore(database: db, transport: StubSyncTransport())
