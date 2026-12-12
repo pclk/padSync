@@ -1,11 +1,5 @@
 {
-  "$comment": "Which checks a change needs. Read by .claude/skills/verify/scripts/verify.mjs. `rules` map changed paths (regex) or diff text (`diff` regex, on added lines) to check ids; `checks` say how to run each. `ci` mirrors the change filters in .github/workflows/ci.yml: tests/agent-skills.test.ts fails if they drift apart. cost: rough minutes; checks run cheapest first.",
-  "ci": {
-    "devices": "^(src|worker|scripts/two-device|public)/|^package(-lock)?\\.json$|^(vite\\.config|index\\.html)",
-    "ios": "^ios/",
-    "mac": "^mac/",
-    "renderer": "^ios/(renderer|PadSync/Renderer)/"
-  },
+  "$comment": "Which checks a change needs. Read by .claude/skills/verify/scripts/verify.mjs. `rules` map changed paths (regex) or diff text (`diff` regex, on added lines) to check ids; `checks` say how to run each. Cost is estimated in minutes.",
   "checks": {
     "typecheck":        { "cmd": "npm run typecheck", "cost": 1 },
     "unit-related":     { "cmd": "npx vitest run {relatedTests}", "cost": 1, "quickOnly": true },
@@ -17,10 +11,11 @@
     "ios-renderer":     { "cmd": "npm run check:ios-renderer", "cost": 1 },
     "build":            { "cmd": "npm run build", "cost": 2 },
     "swift-packages":   { "cmd": "swift test --package-path ios/Packages/PadModel && swift test --package-path ios/Packages/PadData", "cost": 4, "mac": true },
-    "ios-unit":         { "cmd": "xcodebuild test -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' CODE_SIGNING_ALLOWED=NO -quiet", "cost": 10, "mac": true },
-    "mac-unit":         { "cmd": "xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS' -quiet", "cost": 5, "mac": true },
+    "ios-unit":         { "cmd": "cd ios && xcodegen && xcodebuild test -project PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' CODE_SIGNING_ALLOWED=NO -quiet", "cost": 10, "mac": true },
+    "mac-build":        { "cmd": "cd mac && xcodegen && xcodebuild build-for-testing -derivedDataPath build -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS' -quiet", "cost": 2, "mac": true, "quickOnly": true },
+    "mac-unit":         { "cmd": "cd mac && xcodegen && xcodebuild test -derivedDataPath build -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platform=macOS' -quiet", "cost": 5, "mac": true, "fullOnly": true },
     "dev:check":        { "cmd": "node scripts/two-device/check.mjs", "cost": 2, "worker": true },
-    "dev:live":         { "cmd": "node scripts/two-device/live.mjs", "cost": 2, "worker": true, "flaky": "timing bound ~3 s; CI doesn't gate on it" },
+    "dev:live":         { "cmd": "node scripts/two-device/live.mjs", "cost": 2, "worker": true, "flaky": "timing bound ~3 s" },
     "dev:ink":          { "cmd": "node scripts/two-device/ink.mjs", "cost": 2, "worker": true },
     "dev:subagents":    { "cmd": "node scripts/two-device/subagents.mjs", "cost": 2, "worker": true },
     "dev:cards":        { "cmd": "node scripts/two-device/cards.mjs && node scripts/two-device/cards-phone.mjs && node scripts/two-device/cards-phone-deck.mjs", "cost": 3, "worker": true },
@@ -32,7 +27,7 @@
     "dev:study-questions": { "cmd": "node scripts/two-device/study-questions.mjs", "cost": 2, "worker": true },
     "dev:a11y":         { "cmd": "node scripts/two-device/a11y-workflow.mjs", "cost": 2, "worker": true },
     "native-web":       { "cmd": "npm run check:native-web", "cost": 8, "mac": true, "worker": true },
-    "mac-app":          { "cmd": "npm run check:mac-app", "cost": 12, "mac": true, "worker": true, "visible": "opens a window on the Mac and parks it for 10 minutes" },
+    "mac-app":          { "cmd": "npm run check:mac-app", "cost": 2, "mac": true, "worker": true, "visible": "one Mac window for both shells, silent by default", "fullOnly": true },
     "native-harness":   { "cmd": "npm run check:native-harness", "cost": 15, "mac": true },
     "native-recovery":  { "cmd": "npm run check:native-recovery", "cost": 10, "mac": true },
     "native-artifacts": { "cmd": "node scripts/two-device/artifacts.mjs && node scripts/two-device/sheet-links.mjs", "cost": 8, "mac": true },
@@ -59,15 +54,17 @@
     { "why": "native app",                    "paths": "^ios/(?!.*\\.md$)",                                  "checks": ["ios-unit", "native-harness"] },
     { "why": "native store and migration",    "paths": "^ios/(PadSync/(Store|Data|Migration|Sync)|Packages/PadData)", "checks": ["native-recovery", "upgrade"] },
     { "why": "native eraser",                 "paths": "^ios/PadSync/.*(Eraser|Ink|Canvas|Section)", "checks": ["native-near-miss"] },
-    { "why": "Mac app",                       "paths": "^mac/(?!.*\\.md$)",                                  "checks": ["mac-unit", "mac-app"] },
-    { "why": "the Mac app's web side",        "paths": "^src/lib/mac-app\\.ts$",                             "checks": ["mac-app"] },
-    { "why": "page-awake gating",             "diff": "pageAwake\\(",                                        "checks": ["mac-app"] },
-    { "why": "two-device harness itself",     "paths": "^scripts/two-device/(lib|devices|serve|compare|fault-proxy)\\.mjs$", "checks": ["unit-related", "dev:check"] },
+    { "why": "Mac E2E harness",               "paths": "^scripts/two-device/mac-(app|native-shell)\\.mjs$", "checks": ["mac-app"] },
+    { "why": "local verification and deploy",  "paths": "^(\\.github/workflows/|\\.claude/skills/verify/|tests/.*\\.test\\.ts$)", "checks": ["unit"] },
+    { "why": "Mac app",                       "paths": "^mac/(?!.*\\.md$)",                                  "checks": ["mac-build", "mac-unit", "mac-app"] },
+    { "why": "the Mac app's web side",        "paths": "^src/lib/mac-(app|native)\\.ts$",                             "checks": ["mac-app"] },
+    { "why": "page-awake gating",             "paths": "^src/", "diff": "pageAwake\\(",                                        "checks": ["mac-app"] },
+    { "why": "two-device harness itself",     "paths": "^scripts/two-device/(lib|devices|suite|serve|compare|fault-proxy)\\.mjs$", "checks": ["unit-related", "dev:check"] },
     { "why": "developer guide (/doc)",        "paths": "^docs/developer/",                                   "checks": ["build"] }
   ],
   "warnings": [
-    { "diff": "\\b(isMacApp|inMacApp|macApp\\(\\)|pageAwake)\\b", "message": "App-only behaviour added: AGENTS.md requires a browser-tab fallback or a stated reason. Say which." },
-    { "diff": "kind:\\s*['\"][a-z-]+['\"]|ENTITY_KINDS|KINDS\\s*=", "message": "Looks like a new entity kind: the Worker must accept it before any client sends it (ship worker first)." },
+    { "paths": "^src/", "diff": "\\b(isMacApp|inMacApp|macApp\\(\\)|pageAwake)\\b", "message": "App-only behaviour added: AGENTS.md requires a browser-tab fallback or a stated reason. Say which." },
+    { "paths": "^(src|ios|mac|worker|bridge)/", "diff": "kind:\\s*['\"][a-z-]+['\"]|ENTITY_KINDS|KINDS\\s*=", "message": "Looks like a new entity kind: the Worker must accept it before any client sends it (ship worker first)." },
     { "paths": "^src/lib/sync-policy\\.ts$", "diff": "DEFAULT_SYNC_CONFIG|SYNC_PRESETS", "message": "Sync defaults changed: saved timings override them on each device; also check Settings → Performance's cost forecast (src/lib/usage-forecast.ts)." }
   ]
 }

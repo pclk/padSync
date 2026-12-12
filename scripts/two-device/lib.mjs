@@ -2,6 +2,13 @@
 // tests/two-device-harness.test.ts can check them on any platform.
 import path from "node:path";
 
+/** Keep long waits and audible probes independent and explicitly requested. */
+export function macCheckOptions(args, parkOverride) {
+  const parkMs = Number(parkOverride ?? (args.includes("--soak") ? 600_000 : 0));
+  if (!Number.isSafeInteger(parkMs) || parkMs < 0) throw new Error("Invalid PARK_MS");
+  return { audio: args.includes("--audio"), parkMs };
+}
+
 /** Every descendant of `root` in a `ps -A -o pid=,ppid=` listing (children, grandchildren, ...). */
 export function descendantPids(psOutput, root) {
   const children = new Map();

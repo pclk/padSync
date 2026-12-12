@@ -5,7 +5,8 @@ padSync runs on an iPad (the native app in `ios/`) beside a Mac (this web app, i
 the iPad, chat hand-off, synced settings) must be checked with two signed-in devices against a local
 Worker: `scripts/two-device/README.md`, `npm run check:devices`. Guest mode syncs nothing, so it
 can't show these. Changes to the Mac app, `src/lib/mac-app.ts` or anything `pageAwake()` gates also
-need `npm run check:mac-app` (it opens a window on the Mac). The browser tab stays supported: a
+need `npm run check:mac-app` (one silent window covers native and web together).
+Run the ten-minute park (`-- --soak`) or audible probes (`-- --audio`) only when requested. The browser tab stays supported: a
 change that works only in the app needs a fallback in the tab, or a stated reason.
 
 ## Before every final reply
@@ -13,7 +14,8 @@ change that works only in the app needs a fallback in the tab, or a stated reaso
 The owner authorizes shipping each turn's completed changes without another confirmation,
 unless the current request says otherwise. Skip this workflow when the turn made no changes.
 
-1. Commit only this turn's work. Fetch the latest `origin/main` and integrate the work into
+1. Run `node .claude/skills/verify/scripts/verify.mjs --run` locally. GitHub Actions handles deployment.
+   Commit only this turn's work. Fetch the latest `origin/main` and integrate the work into
    `main` using the merge-threads workflow when working on a branch. Keep unrelated work out.
 2. Resolve conflicts while preserving both sides' intent. Run the applicable checks on the
    integrated result and fix failures. If the remote advances, integrate again and recheck.

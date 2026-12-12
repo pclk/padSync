@@ -217,6 +217,4 @@ app to Applications. Without a team it's signed to run on this Mac only, and doe
   `LibraryParityTests` (moves, groups, delete and Undo, courses, papers, previews).
 - **The web side** (`tests/mac-app.test.ts`, `tests/mac-native-bridge.test.ts`): telling the apps
   apart, `pageAwake`, notifications, desktop PDF options, and `padsyncMacNative` fallbacks.
-- **End to end**: `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) and
-  `node scripts/two-device/mac-native-shell.mjs` (Hybrid Native Shell sync + live `padsyncMacNative`
-  round-trip). See [Testing and operations](#md-testing-and-operations).
+- **End to end**: `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) checks native sync, the live `padsyncMacNative` PDF round-trip and web mode in one launch. See [Testing and operations](#md-testing-and-operations).

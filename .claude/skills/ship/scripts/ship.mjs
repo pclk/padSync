@@ -118,7 +118,7 @@ async function shipWorker() {
   if (!files.length) steps.push({ name: "push", ok: true, detail: "nothing new on main" });
   else steps.push({ name: "push", ok: true, detail: `${files.length} files` });
   if (files.length && !deployWillRun(files)) {
-    record("worker", "skipped", Date.now() - t0, "only iOS/Mac/docs changed: deploy.yml doesn't run (CI still tests them)");
+    record("worker", "skipped", Date.now() - t0, "only iOS/Mac/docs changed: deploy.yml doesn't run");
     return;
   }
   // Find the run for this commit.
