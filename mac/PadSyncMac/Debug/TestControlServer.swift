@@ -181,7 +181,7 @@ final class TestControlServer {
             }
             if let folder = body["folder"] as? String { m.currentFolderId = folder; m.route = .library }
             if let view = body["view"] as? String { UserDefaults.standard.set(view, forKey: "padsync.library.view") }
-            if let ids = body["select"] as? [String] { m.librarySelection = Set(ids); m.librarySelectMode = !ids.isEmpty }
+            if let ids = body["select"] as? [String] { m.librarySelection = Set(ids) }
             if let dialog = body["dialog"] as? String {
                 let ids = body["ids"] as? [String] ?? []
                 m.libraryDialog = switch dialog {
@@ -189,7 +189,6 @@ final class TestControlServer {
                 case "newCourse": .newCourse(under: m.currentFolderId)
                 case "newFolder": .folderName(under: m.currentFolderId, group: nil)
                 case "move": .move(ids)
-                case "delete": .delete(ids)
                 case "rename": ids.first.map { .rename($0) }
                 default: nil
                 }

@@ -9,7 +9,6 @@ enum LibraryDialog: Identifiable, Equatable {
     case folderName(under: String, group: [String]?)
     case rename(String)
     case move([String])
-    case delete([String])
 
     var id: String {
         switch self {
@@ -18,7 +17,6 @@ enum LibraryDialog: Identifiable, Equatable {
         case .folderName: "folder-name"
         case .rename(let id): "rename-\(id)"
         case .move: "move"
-        case .delete: "delete"
         }
     }
 }
@@ -68,31 +66,38 @@ struct NewNotebookDialog: View {
     @State private var pages = 1
     @State private var paper = MacPaper.Choice()
 
+    @State private var more = false
+
+    /// A name and a preset; pattern, colour, lines, size and pages are folded away (P-18).
     var body: some View {
-        PadDialog(title: "New notebook", width: 760, onClose: onCancel) {
+        PadDialog(title: "New notebook", width: more ? 760 : 480, onClose: onCancel) {
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .bottom, spacing: 12) {
-                        DialogField(label: "Title") { PadField(placeholder: "Untitled notebook", text: $title) { create() } }
-                        DialogField(label: "Pages") {
-                            HStack(spacing: 4) {
-                                Text("\(pages)").font(Pad.sm).foregroundStyle(Pad.text).frame(width: 28)
-                                Stepper("", value: $pages, in: 1...100).labelsHidden()
+                    DialogField(label: "Title") { PadField(placeholder: "Untitled notebook", text: $title) { create() } }
+                    PaperPicker(paper: $paper, details: false)
+                    DisclosureGroup(isExpanded: $more) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            PaperPicker(paper: $paper, details: true)
+                            DialogField(label: "Pages") {
+                                HStack(spacing: 4) {
+                                    Text("\(pages)").font(Pad.numbers(13, .regular)).foregroundStyle(Pad.text).frame(width: 28)
+                                    Stepper("", value: $pages, in: 1...100).labelsHidden()
+                                }
                             }
-                            .padding(.horizontal, 10)
-                            .frame(height: 38)
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Pad.borderStrong))
                         }
-                        .frame(width: 112)
+                        .padding(.top, 10)
+                    } label: {
+                        Text("Customise paper and pages").font(Pad.smMedium).foregroundStyle(Pad.textMuted)
                     }
-                    PaperPicker(paper: $paper)
                 }
                 .frame(maxWidth: .infinity)
-                VStack(spacing: 8) {
-                    PaperPreview(paper: paper)
-                    Text("New pages you add later use this paper too.").font(Pad.xs).foregroundStyle(Pad.slate500).multilineTextAlignment(.center)
+                if more {
+                    VStack(spacing: 8) {
+                        PaperPreview(paper: paper)
+                        Text("New pages you add later use this paper too.").font(Pad.xs).foregroundStyle(Pad.slate500).multilineTextAlignment(.center)
+                    }
+                    .frame(width: 220)
                 }
-                .frame(width: 220)
             }
             .padding(.top, 16)
             DialogButtons(confirm: "Create notebook", enabled: true, onCancel: onCancel, onConfirm: create)
@@ -103,16 +108,24 @@ struct NewNotebookDialog: View {
     private func create() { onCreate(title.trimmingCharacters(in: .whitespaces), paper, pages) }
 }
 
-/// Presets, then pattern, colour, lines and size (PaperPicker.tsx).
+/// Presets (`details: false`), or pattern, colour, lines and size (`details: true`), as PaperPicker.tsx.
 struct PaperPicker: View {
     @Binding var paper: MacPaper.Choice
+    var details = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        if !details {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Start from").font(Pad.smMedium).foregroundStyle(Pad.slate800)
+                Text("Paper").font(Pad.smMedium).foregroundStyle(Pad.slate800)
                 FlowChips(items: MacPaper.presets.map { ($0.label, $0.paper == paper) }) { i in paper = MacPaper.presets[i].paper }
             }
+        } else {
+            detailRows
+        }
+    }
+
+    private var detailRows: some View {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Pattern").font(Pad.smMedium).foregroundStyle(Pad.slate800)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
@@ -264,6 +277,15 @@ struct NewCourseDialog: View {
         let cleaned = String(first.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0) }.prefix(64))
         return cleaned.isEmpty ? "COURSE" : cleaned
     }
+    /// The exact rule a code breaks (L-181), or nil.
+    static func codeProblem(_ code: String) -> String? {
+        if code.count > 64 { return "64 characters at most (this one has \(code.count))." }
+        if let first = code.unicodeScalars.first, !CharacterSet.alphanumerics.contains(first) { return "Start with a letter or digit." }
+        if let bad = code.unicodeScalars.first(where: { !(CharacterSet.alphanumerics.contains($0) || " ._-".unicodeScalars.contains($0)) }) {
+            return "“\(Character(bad))” isn't allowed: use letters, digits, spaces, . _ or -."
+        }
+        return codeOK(code) ? nil : "Use letters, digits, spaces, . _ or -."
+    }
     static func codeOK(_ code: String) -> Bool {
         code.range(of: "^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$", options: .regularExpression) != nil
     }
@@ -276,14 +298,22 @@ struct NewCourseDialog: View {
         PadDialog(title: "New course", onClose: onCancel) {
             VStack(alignment: .leading, spacing: 12) {
                 DialogField(label: "Course name") {
-                    PadField(placeholder: "e.g. CS2040S Data Structures", text: $name) { if ok { onCreate(trimmedName, trimmedCode) } }
+                    PadField(placeholder: "Data Structures", text: $name) { if ok { onCreate(trimmedName, trimmedCode) } }
                 }
                 DialogField(label: "Course code") {
-                    PadField(placeholder: "e.g. CS2040S", text: Binding(get: { code }, set: { customCode = $0 }))
+                    PadField(placeholder: "CS2040S", text: Binding(get: { code }, set: { customCode = $0 }))
+                        .overlay(alignment: .trailing) {
+                            // A code worked out from the name says so until edited (L-180).
+                            if customCode == nil && !code.isEmpty {
+                                Text("Suggested").font(Pad.font(11, .medium)).foregroundStyle(Pad.textFaint)
+                                    .padding(.horizontal, 6).padding(.vertical, 1)
+                                    .background(Pad.slate100, in: Capsule()).padding(.trailing, 8).allowsHitTesting(false)
+                            }
+                        }
                     (Text("Files go in ") + Text("~/padSync/Courses/\(trimmedCode.isEmpty ? "…" : trimmedCode)/").font(Pad.font(12).monospaced()) + Text(" on the Mac."))
                         .font(Pad.xs).foregroundStyle(Pad.slate500)
-                    if !trimmedCode.isEmpty && !Self.codeOK(trimmedCode) {
-                        Text("Letters, digits, spaces and . _ - only.").font(Pad.xs).foregroundStyle(Pad.rose700)
+                    if !trimmedCode.isEmpty, let problem = Self.codeProblem(trimmedCode) {
+                        Text(problem).font(Pad.xs).foregroundStyle(Pad.rose700)
                     }
                 }
             }
@@ -325,6 +355,8 @@ struct MoveDialog: View {
     let onMove: (String) -> Void
     @State private var to: String?
     @State private var adding: String?
+    @State private var filter = ""
+    @FocusState private var filterFocused: Bool
 
     var body: some View {
         let items = model.items(ids)
@@ -332,52 +364,65 @@ struct MoveDialog: View {
         let from = froms.count == 1 ? froms.first : nil
         let rows = destinationRows(items)
         let target = to ?? from
-        let canMove = target.map { !model.movable(items, to: $0).isEmpty } ?? false
+        let canMove = target.map { $0 != from && !model.movable(items, to: $0).isEmpty } ?? false
         let title = items.count == 1 ? "Move “\(items[0].name)”" : "Move \(plural(items.count, "item"))"
         PadDialog(title: title, onClose: onCancel) {
+            // Type to filter, recent places first (L-213), so a move takes a few keystrokes.
+            PadField(placeholder: "Filter folders", text: $filter, icon: "magnifyingglass") { if canMove, let target { onMove(target) } }
+                .focused($filterFocused)
+                .padding(.top, 12)
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(rows, id: \.id) { r in
-                        let on = target == r.id
-                        HStack(spacing: 8) {
-                            Image(systemName: r.id.isEmpty ? "book.closed" : "folder").font(Pad.font(13))
-                            Text(r.name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                            if r.id == from { Text("Current").font(Pad.xs).foregroundStyle(Pad.textFaint) }
+                    ForEach(rows, id: \.key) { r in
+                        if r.id == nil {
+                            Text(r.name).font(Pad.font(11, .medium)).foregroundStyle(Pad.textFaint).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.top, 6)
+                        } else {
+                            let id = r.id!
+                            let on = target == id
+                            let isCourse = model.snapshot.folderMap[id]?.courseCode != nil
+                            HStack(spacing: 8) {
+                                Image(systemName: id.isEmpty ? "books.vertical" : isCourse ? "graduationcap" : "folder").font(Pad.font(13)).foregroundStyle(Pad.textMuted)
+                                Text(r.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                                if id == from { Text("Already here").font(Pad.xs).foregroundStyle(Pad.textFaint) }
+                            }
+                            .font(Pad.sm)
+                            .foregroundStyle(on ? Pad.text : Pad.textBody)
+                            .padding(.leading, 8 + CGFloat(r.depth) * 16)
+                            .padding(.trailing, 8)
+                            .frame(height: 30)
+                            .background(on ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .contentShape(Rectangle())
+                            // A click (or double-click) only selects; Move here confirms (L-183).
+                            .onTapGesture { to = id }
                         }
-                        .font(Pad.sm)
-                        .foregroundStyle(on ? Pad.brand800 : Pad.textBody)
-                        .padding(.leading, 8 + CGFloat(r.depth) * 16)
-                        .padding(.trailing, 8)
-                        .frame(height: 34)
-                        .background(on ? Pad.brand50 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { if !model.movable(items, to: r.id).isEmpty { onMove(r.id) } }
-                        .simultaneousGesture(TapGesture().onEnded { to = r.id })
                     }
                 }
                 .padding(4)
             }
             .frame(maxHeight: 320)
             .fixedSize(horizontal: false, vertical: true)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pad.border))
-            .padding(.top, 16)
+            .background(Pad.chrome, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(.top, 8)
             if let adding {
                 HStack(spacing: 8) {
                     PadField(placeholder: "Folder name", text: Binding(get: { adding }, set: { self.adding = $0 })) { create() }
-                    Button("Cancel") { self.adding = nil }.buttonStyle(.padSecondary)
-                    Button("Create", action: create).buttonStyle(.padSecondary).disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Back to destinations") { self.adding = nil }.buttonStyle(.pad(.ghost, small: true))
+                    Button("Create folder", action: create).buttonStyle(.pad(.secondary, small: true)).disabled(adding.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 .padding(.top, 8)
             } else {
-                Button { adding = "" } label: {
-                    Label("New folder in \(target.map { $0.isEmpty ? "the top level" : "“\(model.snapshot.folderMap[$0]?.name ?? "")”" } ?? "the top level")", systemImage: "folder.badge.plus")
-                }
-                .buttonStyle(.pad(.ghost, small: true))
-                .padding(.top, 8)
+                Button { adding = "" } label: { Label("New folder here…", systemImage: "folder.badge.plus") }
+                    .buttonStyle(.pad(.ghost, small: true))
+                    .padding(.top, 8)
             }
-            DialogButtons(confirm: target == nil ? "Choose a folder" : "Move to \(target!.isEmpty ? "top level" : "“\(model.snapshot.folderMap[target!]?.name ?? "")”")",
-                          enabled: canMove, onCancel: onCancel) { if let target { onMove(target) } }
+            if let target {
+                // The chosen place in full above a short button (L-185).
+                Text(target.isEmpty ? "Library (top level)" : model.breadcrumb(for: target).map(\.name).joined(separator: " › "))
+                    .font(Pad.xs).foregroundStyle(Pad.textMuted).lineLimit(1).truncationMode(.head).padding(.top, 12)
+            }
+            DialogButtons(confirm: "Move here", enabled: canMove, onCancel: onCancel) { if let target { onMove(target) } }
         }
+        .onAppear { filterFocused = true }
     }
 
     private func create() {
@@ -386,13 +431,33 @@ struct MoveDialog: View {
         if let id = try? model.createFolder(name: name, parentId: to ?? "") { to = id }
     }
 
-    private func destinationRows(_ items: [MacLibraryModel.Item]) -> [(id: String, name: String, depth: Int)] {
-        var rows: [(id: String, name: String, depth: Int)] = [("", "All notebooks (top level)", 0)]
+    /// Recent places first (where recently opened notebooks live), then the whole tree; a filter
+    /// shows matching folders flat, with their path.
+    private func destinationRows(_ items: [MacLibraryModel.Item]) -> [(key: String, id: String?, name: String, depth: Int)] {
         let folders = model.snapshot.folderMap
         func blocked(_ id: String) -> Bool { items.contains { $0.isFolder && Library.isWithin(id, $0.id, folders: folders) } }
+        let q = filter.trimmingCharacters(in: .whitespaces).localizedLowercase
+        if !q.isEmpty {
+            return model.snapshot.folders.filter { !blocked($0.id) && $0.name.localizedLowercase.contains(q) }
+                .map { (key: $0.id, id: Optional($0.id), name: model.breadcrumb(for: $0.id).map(\.name).joined(separator: " › "), depth: 0) }
+        }
+        var rows: [(key: String, id: String?, name: String, depth: Int)] = []
+        let recentIds = model.snapshot.notebooks
+            .sorted { (model.opened[$0.id] ?? 0) > (model.opened[$1.id] ?? 0) }
+            .prefix(12)
+            .map { Library.folderOf($0.folderId, folders: folders) }
+            .filter { !$0.isEmpty && !blocked($0) }
+        var seen = Set<String>()
+        let recent = recentIds.filter { seen.insert($0).inserted }.prefix(3)
+        if !recent.isEmpty {
+            rows.append((key: "h-recent", id: nil, name: "Recent", depth: 0))
+            for id in recent { rows.append((key: "r-\(id)", id: id, name: folders[id]?.name ?? "", depth: 0)) }
+            rows.append((key: "h-all", id: nil, name: "All folders", depth: 0))
+        }
+        rows.append((key: "", id: "", name: "Library (top level)", depth: 0))
         func walk(_ parent: String, _ depth: Int) {
             for f in model.folders(in: parent) where !blocked(f.id) {
-                rows.append((f.id, f.name, depth))
+                rows.append((key: f.id, id: f.id, name: f.name, depth: depth))
                 walk(f.id, depth + 1)
             }
         }
@@ -401,34 +466,3 @@ struct MoveDialog: View {
     }
 }
 
-// MARK: - Delete
-
-struct DeleteDialog: View {
-    let model: MacLibraryModel
-    let ids: [String]
-    let onCancel: () -> Void
-    let onDelete: () -> Void
-
-    var body: some View {
-        let items = model.items(ids)
-        let folders = items.filter(\.isFolder)
-        let notebooks = items.count - folders.count
-        let kept = folders.reduce(0) { $0 + model.inside($1.id) }
-        let title = items.count == 1 ? "Delete “\(items.first?.name ?? "")”?" : "Delete \(plural(items.count, "item"))?"
-        PadDialog(title: title, onClose: onCancel) {
-            VStack(alignment: .leading, spacing: 4) {
-                if notebooks > 0 {
-                    Text(notebooks == 1 && items.count == 1 ? "The notebook and its pages are removed from all your devices." : "\(plural(notebooks, "notebook")) and their pages are removed from all your devices.")
-                }
-                if !folders.isEmpty {
-                    Text(kept > 0 ? "Nothing else inside \(folders.count == 1 ? "the folder" : "these folders") is deleted: it moves up a level." : folders.count == 1 ? "The folder is empty." : "The folders are removed.")
-                }
-                Text("You can undo this for a few seconds, and restore it from Recently Deleted for 30 days.")
-            }
-            .font(Pad.sm)
-            .foregroundStyle(Pad.slate500)
-            .padding(.top, 8)
-            DialogButtons(confirm: "Delete", kind: .dangerOutline, icon: "trash", enabled: true, onCancel: onCancel, onConfirm: onDelete)
-        }
-    }
-}

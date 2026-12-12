@@ -18,6 +18,7 @@ enum MacRoute: Hashable {
     case notebook(id: String, sectionId: String?)
     case sources(courseId: String?)
     case settings
+    case chats
     case web(path: String, title: String)
 
     /// Maps any `padsync://` or site path into the native shell's route.
@@ -51,6 +52,8 @@ enum MacRoute: Hashable {
             return .sources(courseId: cid)
         case "/settings":
             return .settings
+        case "/chats":
+            return .chats
         case "/doc":
             return .web(path: path, title: "Developer Guide")
         default:
@@ -73,6 +76,8 @@ enum MacRoute: Hashable {
             return cid.map { "/sources?course=\($0)" } ?? "/sources"
         case .settings:
             return "/settings"
+        case .chats:
+            return "/chats"
         case .web(let path, _):
             return path
         }
@@ -91,7 +96,32 @@ final class MacAppModel {
     let thumbs: MacThumbnails
     let webController: WebController
 
-    var route: MacRoute = .library
+    /// Where you are. A fresh window starts on the last place used on this Mac (H-025); web pages
+    /// and notebooks that no longer exist fall back to the library.
+    var route: MacRoute = .library {
+        didSet {
+            if case .web = route {} else { UserDefaults.standard.set(route.webPath, forKey: Self.lastRouteKey) }
+            // Back from a notebook returns exactly where you came from (P-48).
+            if case .notebook = route {
+                if case .notebook = oldValue {} else { backRoute = oldValue; backFolderId = currentFolderId }
+            }
+        }
+    }
+    private var backRoute: MacRoute = .library
+    private var backFolderId = ""
+
+    /// Leaves a notebook for the place it was opened from: the same folder, Cards, Sources…
+    func goBack() {
+        currentFolderId = backFolderId
+        route = backRoute
+    }
+    static let lastRouteKey = "padsync.lastRoute"
+    /// ⌘K and the ⌘/ shortcuts sheet (P-12).
+    var paletteOpen = false
+    var shortcutsOpen = false
+    /// A screen that wants the whole window (card review's focus mode, P-33; an open notebook, P-23)
+    /// hides the sidebar while it's shown.
+    var focusMode = false
     var currentFolderId: String = ""
     var cardsTab: MacCardsView.Tab = .review
     /// The library's open dialog; the sidebar opens New course and New folder here too.
@@ -125,6 +155,16 @@ final class MacAppModel {
         }
     }
 
+    /// Puts the window back where it was last used (H-025). Called once the library has loaded, so a
+    /// notebook that was deleted meanwhile falls back to the library.
+    func restoreLastRoute() {
+        guard route == .library, let path = UserDefaults.standard.string(forKey: Self.lastRouteKey), path != "/" else { return }
+        let next = MacRoute.from(path: path)
+        if case .notebook(let id, _) = next, !library.snapshot.notebooks.contains(where: { $0.id == id }) { return }
+        if case .web = next { return }
+        navigate(to: path)
+    }
+
     func navigate(to path: String) {
         let next = MacRoute.from(path: path)
         if case .cards(let t) = next { cardsTab = t }
@@ -144,6 +184,13 @@ final class MacAppModel {
     func openNotebook(_ id: String, sectionId: String? = nil) {
         library.markOpened(id)
         route = .notebook(id: id, sectionId: sectionId)
+    }
+
+    /// Opens a chat from the Chats list: its notebook, with that chat selected (P-49).
+    func openChat(threadId: String, notebookId: String) {
+        let chat = notebookModel(for: notebookId).chat
+        openNotebook(notebookId)
+        Task { await chat.selectThread(threadId) }
     }
 
     func openWeb(_ path: String, title: String = "padSync") {

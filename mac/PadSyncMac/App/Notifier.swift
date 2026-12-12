@@ -27,7 +27,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body
-        content.sound = notice.kind == "reply" ? .default : nil
+        // Only what needs you, while you're away, grouped by task, and silent by default (P-30).
+        content.sound = nil
         content.threadIdentifier = notice.kind
         if let path = notice.path { content.userInfo = ["path": path] }
         let request = UNNotificationRequest(identifier: notice.id, content: content, trigger: nil)

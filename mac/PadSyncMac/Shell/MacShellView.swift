@@ -5,7 +5,6 @@ import SwiftUI
 /// Root SwiftUI view for the Hybrid Native Mac Shell.
 struct MacShellView: View {
     @Bindable var app: MacAppModel
-    let onSwitchToWebMode: () -> Void
     let onSignIn: () -> Void
 
     @AppStorage("padsync.sidebar.visible") private var sidebarVisible = true
@@ -19,16 +18,15 @@ struct MacShellView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if sidebarVisible {
+            // An open notebook takes the whole window; the sidebar hides on its own (P-23).
+            if sidebarVisible && !app.focusMode && !isNotebookRoute {
                 MacSidebar(
                     app: app,
-                    onSwitchToWebMode: onSwitchToWebMode,
                     onSignIn: onSignIn,
                     onNewCourse: { app.route = .library; app.libraryDialog = .newCourse(under: "") },
                     onNewFolder: { app.route = .library; app.libraryDialog = .folderName(under: "", group: nil) }
                 )
-                .frame(width: 256)
-                .transition(.move(edge: .leading))
+                .frame(width: 240)
             }
             VStack(spacing: 0) {
                 if case .web = app.route {
@@ -40,19 +38,23 @@ struct MacShellView: View {
             }
             .overlay(alignment: .top) {
                 // Pages with open space at the top drag from there; screens with a top bar drag from the bar.
-                if isLibraryGroup || app.route == .settings { WindowDragArea().frame(height: 28) }
+                if isLibraryGroup || app.route == .settings || app.route == .chats { WindowDragArea().frame(height: 28) }
             }
         }
         .background(Pad.chrome)
         .ignoresSafeArea(.container, edges: .top)
-        .background {
-            // ⌃⌘S hides or shows the sidebar, as in other Mac apps.
-            Button("") { withAnimation(.easeOut(duration: 0.18)) { sidebarVisible.toggle() } }
-                .keyboardShortcut("s", modifiers: [.command, .control])
-                .hidden()
+        .overlay(alignment: .top) {
+            if app.paletteOpen {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.001).onTapGesture { app.paletteOpen = false }
+                    MacCommandPalette(app: app).padding(.top, 90)
+                }
+            }
         }
+        .sheet(isPresented: $app.shortcutsOpen) { MacShortcutsSheet(app: app) }
         .onAppear { trackMounted(app.route) }
         .onChange(of: app.route) { _, next in trackMounted(next) }
+        .onChange(of: app.library.snapshot.loaded) { _, loaded in if loaded { app.restoreLastRoute() } }
     }
 
     private func trackMounted(_ route: MacRoute) {
@@ -95,7 +97,7 @@ struct MacShellView: View {
                     store: app.store,
                     webController: app.webController,
                     initialSectionId: nb.sectionId,
-                    onBackToLibrary: { app.route = .library },
+                    onBackToLibrary: { app.goBack() },
                     onOpenWebEditor: { app.openWeb("/notebook?id=\(nb.id)", title: "Web Editor") }
                 )
                 .id(nb.id)
@@ -126,6 +128,10 @@ struct MacShellView: View {
                 .opacity(app.route == .settings ? 1 : 0)
                 .allowsHitTesting(app.route == .settings)
                 .zIndex(app.route == .settings ? 1 : 0)
+            }
+
+            if app.route == .chats {
+                MacChatsView(app: app).zIndex(1)
             }
 
             // Scoped WebView (only when explicitly on /doc or web fallback route)
@@ -162,6 +168,10 @@ struct MacShellView: View {
     }
 
     private var isLibrary: Bool { app.route == .library }
+    private var isNotebookRoute: Bool {
+        if case .notebook = app.route { return true }
+        return false
+    }
     private var isCardsReview: Bool {
         if case .cards(let t) = app.route { return t == .review || t == .browse }
         return false

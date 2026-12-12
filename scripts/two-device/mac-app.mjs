@@ -266,7 +266,7 @@ try {
   const made = tokens.filter((t) => / bridge$/.test(t.name) && t.name !== "Mac app check bridge").sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
   if (made) await api("DELETE", `/api/tokens/${made.id}`);
   const revoked = await act("bridgeStatus", { repository: root });
-  check(revoked.health === "tokenRejected" && revoked.summary?.[0] === "Bridge token rejected", "revoking its token in Settings shows in the bridge's status", revoked.summary?.slice(0, 2).join(" · "));
+  check(revoked.health === "tokenRejected" && revoked.summary?.[0] === "This Mac's sign-in was rejected", "revoking its token in Settings shows in the bridge's status", revoked.summary?.slice(0, 2).join(" · "));
 } finally {
   app?.kill("SIGTERM");
   await ipad?.close();

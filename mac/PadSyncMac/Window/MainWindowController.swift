@@ -70,7 +70,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         case .native:
             let host = nativeHost ?? NSHostingView(rootView: MacShellView(
                 app: appModel,
-                onSwitchToWebMode: { [weak self] in self?.setShellMode(.web) },
                 onSignIn: { [weak self] in self?.onSignIn() }
             ))
             nativeHost = host

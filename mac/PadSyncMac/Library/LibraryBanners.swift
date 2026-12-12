@@ -81,35 +81,32 @@ struct CourseBanner: View {
             live.isEmpty ? "No files yet. Put them in ~/padSync/Courses/\(code)/ on the Mac, then update sources."
                 : ([live.count == 1 ? "1 file" : "\(live.count) files"] + (pending.isEmpty ? ["all processed"] : pending)).joined(separator: " · ")
         } else { "…" }
+        // One slim line, not a card (P-15, P-03): where the course's files stand, and one way in.
         Button(action: onOpen) {
-            HStack(spacing: 16) {
-                PadIconTile(icon: "graduationcap", tint: Pad.emerald700, fill: Pad.emerald50)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(inside ? "\(code) sources and study pages" : "Sources and study pages").font(Pad.baseMedium).foregroundStyle(Pad.text)
-                    if job != nil {
-                        ActivityLabel(text: status, font: Pad.sm)
-                    } else {
-                        Text(status).font(Pad.sm).foregroundStyle(pending.isEmpty ? Pad.slate500 : Pad.amber700).lineLimit(2)
-                    }
+            HStack(spacing: 8) {
+                Image(systemName: "graduationcap").font(Pad.font(12)).foregroundStyle(Pad.textMuted)
+                Text(inside ? "\(code) sources" : "Sources").font(Pad.smMedium).foregroundStyle(Pad.text)
+                if job != nil {
+                    ActivityLabel(text: status, font: Pad.sm)
+                } else {
+                    Text(status).font(Pad.sm).foregroundStyle(pending.isEmpty ? Pad.textMuted : Pad.amber700).lineLimit(1).truncationMode(.middle)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 4) {
-                    Text("Open sources")
-                    Image(systemName: "chevron.right").font(Pad.font(11, .semibold))
+                Spacer(minLength: 8)
+                HStack(spacing: 3) {
+                    Text("Open")
+                    Image(systemName: "chevron.right").font(Pad.font(10, .semibold))
                 }
                 .font(Pad.smMedium)
-                .foregroundStyle(Pad.textBody)
-                .padding(.horizontal, 13.5)
-                .frame(height: 36)
-                .background(hovering ? Pad.slate50 : Pad.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(hovering ? Pad.slate400 : Pad.borderStrong))
+                .foregroundStyle(hovering ? Pad.text : Pad.textMuted)
             }
-            .padding(16)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padCard(hover: true)
         .onHover { hovering = $0 }
+        .help("Open this course's files, study pages and setup")
     }
 }
 
@@ -141,5 +138,75 @@ struct ResumeBanner: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Pad.brand200))
             .task(id: key) { page = await today.remotePage() }
         }
+    }
+}
+
+/// The library home's one slim strip (owner's answer P-15): today's next step with Start, then up to
+/// three notebooks to continue, the iPad's first when you can resume there. The collection stays
+/// above the fold.
+struct HomeStrip: View {
+    let today: MacTodayModel
+    let continueItems: [LibraryNotebook]
+    let resumeTitle: String?
+    let resumeDevice: String
+    let onOpenActivity: (DailyActivity) -> Void
+    let onOpenNotebook: (String) -> Void
+    let onResume: () -> Void
+    @State private var showToday = false
+
+    var body: some View {
+        let next = today.left.first
+        if (today.loaded && !today.activities.isEmpty) || !continueItems.isEmpty || resumeTitle != nil {
+            HStack(spacing: 10) {
+                if today.loaded, !today.activities.isEmpty {
+                    Button { showToday.toggle() } label: {
+                        HStack(spacing: 6) {
+                            Text("Today").font(Pad.smMedium).foregroundStyle(Pad.text)
+                            Text(next.map { "\($0.title) · ~\(today.minutesLeft) min" } ?? "All done").font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(1)
+                            Image(systemName: "chevron.down").font(Pad.font(9, .semibold)).foregroundStyle(Pad.textFaint)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Today's study session")
+                    .popover(isPresented: $showToday, arrowEdge: .bottom) {
+                        DailySessionCard(today: today, onOpen: { a in showToday = false; onOpenActivity(a) }).frame(width: 420).padding(4)
+                    }
+                    if let next, next.status == "pending" {
+                        Button("Start") { today.mark(next, "active"); onOpenActivity(next) }.buttonStyle(.pad(.primary, small: true))
+                    }
+                    if !continueItems.isEmpty || resumeTitle != nil {
+                        Rectangle().fill(Pad.cardBorder).frame(width: 1, height: 18).padding(.horizontal, 4)
+                    }
+                }
+                if let resumeTitle {
+                    chip(resumeTitle, icon: "ipad.landscape", help: "Continue where you were on your \(resumeDevice)", action: onResume)
+                }
+                ForEach(continueItems.prefix(resumeTitle == nil ? 3 : 2)) { nb in
+                    chip(nb.title, icon: "doc.text", help: "Continue \(nb.title)") { onOpenNotebook(nb.id) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .padCard(radius: 10)
+        }
+    }
+
+    private func chip(_ title: String, icon: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .labelStyle(PadLabelStyle(spacing: 5))
+                .font(Pad.sm)
+                .foregroundStyle(Pad.textBody)
+                .lineLimit(1)
+                .frame(maxWidth: 200, alignment: .leading)
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 }

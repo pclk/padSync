@@ -39,7 +39,7 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
         guard !checking else { return }
         guard let location else {
             status = nil
-            lastError = "Choose the padSync folder in Set Up Bridge…"
+            lastError = "Choose the padSync folder in Set Up AI on This Mac…"
             setIcon(nil)
             return
         }
@@ -56,9 +56,9 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
     private func setIcon(_ health: Bridge.Status.Health?) {
         let symbol: String, label: String
         switch health {
-        case .working: symbol = "brain"; label = "Bridge running"
-        case .none: symbol = "brain"; label = "Bridge status unknown"
-        default: symbol = "exclamationmark.triangle"; label = "Bridge needs attention"
+        case .working: symbol = "brain"; label = "AI is ready on this Mac"
+        case .none: symbol = "brain"; label = "Checking AI on this Mac"
+        default: symbol = "exclamationmark.triangle"; label = "AI on this Mac needs attention"
         }
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         image?.isTemplate = true
@@ -70,7 +70,7 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let lines = status?.summary ?? [lastError ?? "Checking the bridge…"]
+        let lines = status?.summary ?? [lastError ?? "Checking AI on this Mac…"]
         for (i, line) in lines.enumerated() {
             let entry = NSMenuItem(title: line, action: nil, keyEquivalent: "")
             entry.isEnabled = false
@@ -80,12 +80,12 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
         if checking { menu.addItem(disabled: "Checking…") }
         menu.addItem(.separator())
         menu.addItem(action: "Show padSync", #selector(show), target: self)
-        let restart = menu.addItem(action: "Restart Bridge", #selector(restartBridge), target: self)
+        let restart = menu.addItem(action: "Restart AI on This Mac", #selector(restartBridge), target: self)
         restart.isEnabled = status?.installed == true
-        menu.addItem(action: status?.setUp == true ? "Set Up Bridge Again…" : "Set Up Bridge…", #selector(setUp), target: self)
-        let log = menu.addItem(action: "Open Bridge Log", #selector(openLog), target: self)
+        menu.addItem(action: status?.setUp == true ? "Reconfigure This Mac…" : "Set Up This Mac to Answer AI Requests…", #selector(setUp), target: self)
+        let log = menu.addItem(action: "View Diagnostic Log", #selector(openLog), target: self)
         log.isEnabled = FileManager.default.fileExists(atPath: Bridge.logURL.path)
-        menu.addItem(action: "Check Now", #selector(checkNow), target: self)
+        menu.addItem(action: "Refresh Status", #selector(checkNow), target: self)
         refresh()
     }
 
@@ -100,7 +100,7 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
     @objc private func restartBridge() {
         Task {
             let result = await Bridge.restart()
-            if result.code != 0 { report("Couldn't restart the bridge", result.output) }
+            if result.code != 0 { report("Couldn't restart AI on this Mac", result.output) }
             try? await Task.sleep(for: .seconds(2))
             refresh()
         }
@@ -112,7 +112,7 @@ final class BridgeMenu: NSObject, NSMenuDelegate {
         Task {
             guard let location = await chooseLocation() else { return }
             let confirm = NSAlert()
-            confirm.messageText = "Set up the bridge on this Mac?"
+            confirm.messageText = "Set up this Mac to answer AI requests?"
             confirm.informativeText = "padSync makes a device token for this Mac, saves it in ~/.config/padsync/bridge.json and installs the bridge as a background agent from \(location.repository)."
             confirm.addButton(withTitle: "Set Up")
             confirm.addButton(withTitle: "Cancel")

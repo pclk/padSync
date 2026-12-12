@@ -11,7 +11,7 @@ enum MainMenu {
         app.addItem(withTitle: "About padSync", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(item("Settings…", ",", #selector(AppDelegate.go(_:)), target, path: "/settings"))
-        app.addItem(item("Set Up Bridge…", "", #selector(AppDelegate.setUpBridge(_:)), target))
+        app.addItem(item("Set Up AI on This Mac…", "", #selector(AppDelegate.setUpBridge(_:)), target))
         app.addItem(.separator())
         let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
         services.submenu = NSMenu()
@@ -46,9 +46,9 @@ enum MainMenu {
 
         let view = submenu(main, "View")
         view.addItem(item("Reload Page", "r", #selector(AppDelegate.reloadPage(_:)), target))
-        let shell = item("Switch to Web Mode", "w", #selector(AppDelegate.toggleShellMode(_:)), target)
-        shell.keyEquivalentModifierMask = [.command, .option]
-        view.addItem(shell)
+        let sidebar = item("Toggle Sidebar", "s", #selector(AppDelegate.toggleSidebar(_:)), target)
+        sidebar.keyEquivalentModifierMask = [.command, .control]
+        view.addItem(sidebar)
         view.addItem(.separator())
         view.addItem(item("Actual Size", "0", #selector(AppDelegate.actualSize(_:)), target))
         view.addItem(item("Zoom In", "+", #selector(AppDelegate.zoomIn(_:)), target))
@@ -58,12 +58,14 @@ enum MainMenu {
         full.keyEquivalentModifierMask = [.command, .control]
 
         let go = submenu(main, "Go")
+        go.addItem(item("Go to or Do Anything…", "k", #selector(AppDelegate.openPalette(_:)), target))
+        go.addItem(.separator())
         go.addItem(item("Back", "[", #selector(AppDelegate.goBack(_:)), target))
         go.addItem(item("Forward", "]", #selector(AppDelegate.goForward(_:)), target))
         go.addItem(.separator())
         go.addItem(item("Library", "1", #selector(AppDelegate.go(_:)), target, path: "/"))
         go.addItem(item("Cards", "2", #selector(AppDelegate.go(_:)), target, path: "/cards"))
-        go.addItem(item("Cards to Approve", "3", #selector(AppDelegate.go(_:)), target, path: "/cards?tab=approve"))
+        go.addItem(item("To Approve", "3", #selector(AppDelegate.go(_:)), target, path: "/cards?tab=approve"))
         go.addItem(item("Settings", "4", #selector(AppDelegate.go(_:)), target, path: "/settings"))
 
         let window = submenu(main, "Window")
@@ -75,7 +77,8 @@ enum MainMenu {
         NSApp.windowsMenu = window
 
         let help = submenu(main, "Help")
-        help.addItem(item("padSync Developer Guide", "?", #selector(AppDelegate.go(_:)), target, path: "/doc"))
+        help.addItem(item("Keyboard Shortcuts", "/", #selector(AppDelegate.showShortcuts(_:)), target))
+        help.addItem(item("Help and Developer Documentation", "?", #selector(AppDelegate.go(_:)), target, path: "/doc"))
         NSApp.helpMenu = help
         return main
     }

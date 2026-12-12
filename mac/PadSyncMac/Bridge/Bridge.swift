@@ -68,11 +68,11 @@ enum Bridge {
         var summary: [String] {
             var lines: [String]
             switch health {
-            case .notSetUp: return ["Bridge not set up", "AI answers need the bridge on this Mac."]
-            case .tokenRejected: lines = ["Bridge token rejected", auth?.error ?? "Set it up again."]
-            case .notInstalled: lines = ["Bridge set up, not installed"]
-            case .stopped: lines = ["Bridge installed but not running"]
-            case .working: lines = ["Bridge running" + (pid.map { " (pid \($0))" } ?? "")]
+            case .notSetUp: return ["Set up this Mac to answer AI requests", "Chat replies and course jobs run on this Mac."]
+            case .tokenRejected: lines = ["This Mac's sign-in was rejected", auth?.error ?? "Reconfigure this Mac."]
+            case .notInstalled: lines = ["AI on this Mac is set up but not installed"]
+            case .stopped: lines = ["AI on this Mac is stopped"]
+            case .working: lines = ["AI is ready on this Mac" + (pid.map { " (pid \($0))" } ?? "")]
             }
             if let device = auth?.device { lines.append("Device: \(device)") }
             if let server { lines.append("Server: \(server)") }
@@ -90,7 +90,7 @@ enum Bridge {
     struct SetUpResult: Sendable { let ok: Bool; let title: String; let detail: String }
 
     /// Saves `token` for `server` (`setup`, the token on stdin) and, with `install`, installs the
-    /// launchd agent. The menu's Set Up Bridge… and the end-to-end check both come through here.
+    /// launchd agent. The menu's Set Up This Mac to Answer AI Requests… and the end-to-end check both come through here.
     static func setUp(_ location: Location, server: URL, token: String, install: Bool = true) async -> SetUpResult {
         let setup = await run(location, ["setup", "--server", server.absoluteString], input: token)
         guard setup.code == 0 else { return SetUpResult(ok: false, title: "The bridge's set-up failed", detail: setup.output) }

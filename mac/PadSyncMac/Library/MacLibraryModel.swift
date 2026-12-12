@@ -216,7 +216,13 @@ final class MacLibraryModel {
             return Library.select(snapshot.notebooksByFolder[folder] ?? [], query: "", sort: sort, edited: snapshot.edited)
         }
         let all = snapshot.notebooks.filter { !$0.onShelf }
-        return Library.select(all, query: query, sort: sort, edited: snapshot.edited)
+        let found = Library.select(all, query: query, sort: sort, edited: snapshot.edited)
+        guard !folder.isEmpty else { return found }
+        // Search the open folder first, then everywhere (P-47): matches inside it lead.
+        let fmap = snapshot.folderMap
+        let inside = found.filter { Library.isWithin(Library.folderOf($0.folderId, folders: fmap), folder, folders: fmap) }
+        let ids = Set(inside.map(\.id))
+        return inside + found.filter { !ids.contains($0.id) }
     }
 
     func books(query: String = "", sort: LibrarySort = .recent) -> [LibraryNotebook] {

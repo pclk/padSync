@@ -23,6 +23,7 @@ struct MacLibraryView: View {
     @State private var fileDrop = false
     @State private var width: CGFloat = 1100
     @State private var error: String?
+    @AppStorage("padsync.resume.dismissed") private var resumeDismissed = ""
     @FocusState private var gridFocused: Bool
     @FocusState private var searchFocused: Bool
 
@@ -55,7 +56,7 @@ struct MacLibraryView: View {
     var body: some View {
         Group {
             switch mode {
-            case .books: MacBookshelfView(app: app, onDelete: { dialog = .delete($0) }, onRename: { dialog = .rename($0) }, showToast: showToast)
+            case .books: MacBookshelfView(app: app, onDelete: { deleteNow($0) }, onRename: { dialog = .rename($0) }, showToast: showToast)
             case .deleted: deletedBody
             case .library: libraryBody
             }
@@ -122,14 +123,9 @@ struct MacLibraryView: View {
 
         let selInOrder = order.filter(selected.contains)
         let scope = searching ? model.snapshot.nonShelfCount : (model.snapshot.notebooksByFolder[current]?.count ?? 0)
-        let folderCount = courses.count + plain.count
-        let parts = [
-            folderCount > 0 ? plural(folderCount, "folder") : nil,
-            notebooks.count > 0 || folderCount == 0 ? "\(notebooks.count) of \(plural(scope, "notebook"))" : nil,
-        ].compactMap { $0 }
-        let countsText = parts.joined(separator: " · ").uppercased()
-            + (searching ? " FOUND IN ALL FOLDERS" : "")
-            + (searching && !current.isEmpty ? " · new items go to “\(model.snapshot.folderMap[current]?.name ?? "")”" : "")
+        // No informational totals (P-04); a search says how many it found and where it looked first.
+        let countsText = searching ? "\(plural(notebooks.count, "notebook")) found" + (current.isEmpty ? "" : ", this folder first") : ""
+        _ = scope
 
         let gridSnap = LibraryGridSnapshot(
             courses: courseItems,
@@ -187,21 +183,10 @@ struct MacLibraryView: View {
             header(nothingAtAll: nothingAtAll)
                 .padding(.bottom, 24)
             if let error {
-                Text(error)
-                    .font(Pad.sm).foregroundStyle(Pad.rose800)
-                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Pad.rose50, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Pad.rose200))
-                    .padding(.bottom, 16)
-                    .onTapGesture { self.error = nil }
+                PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.bottom, 16)
             }
             banners
             importRow
-            if !current.isEmpty || searching || model.snapshot.notebooks.isEmpty {
-                EmptyView()
-            } else {
-                continueRow
-            }
         }
         .frame(maxWidth: 1152, alignment: .leading)
         .padding(.horizontal, 32)
@@ -214,22 +199,24 @@ struct MacLibraryView: View {
             } else if nothingAtAll {
                 firstNotebookCard
             } else if searching {
-                VStack(spacing: 8) {
-                    Text("No matching notebooks").font(Pad.baseMedium).foregroundStyle(Pad.text)
-                    Text("Try another title or clear your search to see all your notebooks.").font(Pad.sm).foregroundStyle(Pad.slate500)
-                    Button("Clear search") { query = ""; searchFocused = true }.buttonStyle(.padSecondary).padding(.top, 8)
+                // Names the query and where it looked (L-017), with one way out (L-154: the query stays selected to edit).
+                PadEmpty(icon: "magnifyingglass", title: "No notebooks match “\(query.trimmingCharacters(in: .whitespaces))”",
+                         message: current.isEmpty ? "Searched your whole library on this Mac." : "Searched this folder, then your whole library.") {
+                    Button("Clear search") { query = ""; searchFocused = true }.buttonStyle(.padSecondary)
                 }
-                .frame(maxWidth: .infinity).padding(40).padCard().padding(.top, 24)
+                .padding(.top, 24)
+            } else if let course = model.snapshot.folderMap[current], course.courseCode != nil, model.inside(current) == 0 {
+                // A new course's welcome (M-067): its files, or a first notebook.
+                PadEmpty(icon: "graduationcap", title: "\(course.name) is ready",
+                         message: "Put its files in ~/padSync/Courses/\(course.courseCode ?? "")/ or start a notebook.") {
+                    Button("Open sources") { app.openSources(courseId: course.id) }.buttonStyle(.padPrimary)
+                    Button("New notebook") { dialog = .newNotebook(under: current) }.buttonStyle(.padSecondary)
+                }
+                .padding(.top, 24)
             } else {
-                VStack(spacing: 8) {
-                    Text(current.isEmpty ? "Nothing at the top level" : "This folder is empty").font(Pad.baseMedium).foregroundStyle(Pad.text)
-                    Text("Drop PDFs here, use Import, or start a notebook. To bring in notebooks from elsewhere, select them and use Move to….")
-                        .font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 448)
-                    Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }
-                        .buttonStyle(.padPrimary).padding(.top, 12)
+                PadEmpty(icon: "tray", title: current.isEmpty ? "Nothing at the top level" : "This folder is empty", message: "Drop PDFs here or start a notebook.") {
+                    Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }.buttonStyle(.padPrimary)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 48).padding(.horizontal, 24)
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Pad.border, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                 .padding(.top, 24)
             }
         }
@@ -263,20 +250,11 @@ struct MacLibraryView: View {
         let path = current.isEmpty ? [] : model.breadcrumb(for: current)
         let here = path.last
         let course = path.last { $0.courseCode != nil }
-        let subtitle: String = {
-            if let here {
-                let n = model.snapshot.notebooksByFolder[here.id]?.count ?? 0
-                let f = model.folders(in: here.id).count
-                return ([plural(n, "notebook")] + (f > 0 ? [plural(f, "folder")] : [])).joined(separator: " · ")
-            }
-            let c = model.folders(in: "").filter { $0.courseCode != nil }.count
-            return ([plural(model.snapshot.nonShelfCount, "notebook")] + (c > 0 ? [plural(c, "course")] : [])).joined(separator: " · ")
-        }()
         return HStack(alignment: .bottom, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 if !path.isEmpty {
                     HStack(spacing: 4) {
-                        ForEach([("", "All notebooks")] + path.dropLast().map { ($0.id, $0.name) }, id: \.0) { crumb in
+                        ForEach([("", "Library")] + path.dropLast().map { ($0.id, $0.name) }, id: \.0) { crumb in
                             Button(crumb.1) { app.currentFolderId = crumb.0 }
                                 .buttonStyle(CrumbStyle(drop: dropTarget == crumb.0))
                                 .help("Open folder, or drop items here to move them")
@@ -286,47 +264,46 @@ struct MacLibraryView: View {
                     }
                 }
                 HStack(spacing: 12) {
-                    Text(here?.name ?? "All notebooks")
-                        .font(Pad.font(30, .semibold))
-                        .tracking(-0.75)
+                    Text(here?.name ?? "Library")
+                        .font(Pad.font(Pad.largeTitle, .semibold))
+                        .tracking(-0.4)
                         .foregroundStyle(Pad.text)
                         .lineLimit(2)
-                    if let code = here?.courseCode, !(here?.name.contains(code) ?? false) {
-                        Text(code)
-                            .font(Pad.font(14, .semibold))
-                            .foregroundStyle(Pad.emerald700)
-                            .padding(.horizontal, 8).padding(.vertical, 2)
-                            .background(Pad.emerald50, in: RoundedRectangle(cornerRadius: 8))
+                    if let code = here?.courseCode {
+                        // The course's mark everywhere a course appears (M-033): cap and code.
+                        Label(code, systemImage: "graduationcap")
+                            .labelStyle(PadLabelStyle(spacing: 4))
+                            .font(Pad.font(12, .semibold))
+                            .foregroundStyle(Pad.textMuted)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 6))
                     }
-                }
-                if model.snapshot.loaded {
-                    Text(subtitle).font(Pad.sm).foregroundStyle(Pad.slate500)
                 }
             }
             Spacer(minLength: 12)
             HStack(spacing: 8) {
-                if let here, course == nil {
-                    Button { app.openSources(courseId: here.id) } label: { Label("Make it a course", systemImage: "graduationcap") }
-                        .buttonStyle(.padGhost)
-                        .help("Link this folder to a course folder on the Mac")
-                }
                 if !nothingAtAll {
-                    Button { pickAndImport(into: current, asBook: false) } label: { Label("Import", systemImage: "square.and.arrow.up") }
+                    // An arrow into a tray means Import everywhere (L-015).
+                    Button { pickAndImport(into: current, asBook: false) } label: { Label("Import…", systemImage: "tray.and.arrow.down") }
                         .buttonStyle(.padSecondary)
                         .help("Import PDFs or EPUBs")
                 }
-                newMenu
+                newMenu(makeCourse: course == nil ? here : nil)
             }
         }
     }
 
-    private var newMenu: some View {
+    private func newMenu(makeCourse folder: LibraryFolder?) -> some View {
         Menu {
             Button { dialog = .newNotebook(under: current) } label: { Label("Notebook", systemImage: "book.closed") }
                 .keyboardShortcut("n", modifiers: .command)
             Button { dialog = .newCourse(under: current) } label: { Label("Course", systemImage: "graduationcap") }
             Button { dialog = .folderName(under: current, group: nil) } label: { Label("Folder", systemImage: "folder.badge.plus") }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+            if let folder {
+                Divider()
+                Button { app.openSources(courseId: folder.id) } label: { Label("Make This Folder a Course…", systemImage: "graduationcap") }
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus").font(Pad.font(13, .semibold))
@@ -349,13 +326,14 @@ struct MacLibraryView: View {
             CourseBanner(course: course, inside: course.id != path.last?.id,
                          sources: app.sources.sourcesByCourse[course.id] ?? (app.sources.courses.isEmpty ? nil : []),
                          job: app.sources.runningJob(courseId: course.id)) { app.openSources(courseId: course.id) }
-                .padding(.bottom, 24)
-        } else {
-            ResumeBanner(today: app.today, title: { id in model.snapshot.notebooks.first { $0.id == id }?.title }) { resume() }
-                .padding(.bottom, app.today.remote == nil ? 0 : 16)
-        }
-        if current.isEmpty {
-            DailySessionCard(today: app.today) { a in app.navigate(to: a.route) }
+                .padding(.bottom, 16)
+        } else if current.isEmpty, !searching {
+            // Today and Continue, folded into one slim strip above the collection (P-15).
+            let remoteId = app.today.remote?["notebookId"]?.string
+            let resume = app.today.remoteKey.flatMap { $0 == resumeDismissed ? nil : remoteId }.flatMap { id in model.snapshot.notebooks.first { $0.id == id }?.title }
+            let recent = (!model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3 || !model.opened.isEmpty) ? model.continueNotebooks().filter { $0.id != remoteId } : []
+            HomeStrip(today: app.today, continueItems: recent, resumeTitle: resume, resumeDevice: app.today.remoteDeviceName,
+                      onOpenActivity: { a in app.navigate(to: a.route) }, onOpenNotebook: { app.openNotebook($0) }, onResume: { resume_() })
                 .padding(.bottom, 20)
         }
     }
@@ -370,30 +348,8 @@ struct MacLibraryView: View {
             .padding(.bottom, 16)
         }
         if let err = model.importError {
-            Label(err, systemImage: "exclamationmark.triangle.fill")
-                .font(Pad.sm).foregroundStyle(Pad.amber700)
+            PadInlineError(message: err.components(separatedBy: "\n").first ?? err, detail: err, fixTitle: "Try again") { pickAndImport(into: current, asBook: false) }
                 .padding(.bottom, 16)
-        }
-    }
-
-    private var continueRow: some View {
-        let recent = (!model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3 || !model.opened.isEmpty) ? model.continueNotebooks() : []
-        let cols = windowWidth >= 1280 ? 4 : windowWidth >= 640 ? 2 : 1
-        return Group {
-            if !recent.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Continue").font(Pad.font(14, .semibold)).foregroundStyle(Pad.slate700)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: cols), spacing: 12) {
-                        ForEach(recent) { nb in
-                            let loc = Library.folderOf(nb.folderId, folders: model.snapshot.folderMap).isEmpty ? nil : model.location(.notebook(nb))
-                            ContinueCard(notebook: nb, location: loc, editedAt: model.snapshot.edited[nb.id] ?? nb.createdAt, thumbs: app.thumbs, stamp: stamp(nb))
-                                .onTapGesture { app.openNotebook(nb.id) }
-                                .contextMenu { itemMenu([nb.id]) }
-                        }
-                    }
-                }
-                .padding(.bottom, 32)
-            }
         }
     }
 
@@ -401,14 +357,16 @@ struct MacLibraryView: View {
 
     private func toolbar(order: [String]) -> some View {
         HStack(spacing: 8) {
-            PadField(placeholder: app.currentFolderId.isEmpty ? "Search by title…" : "Search all notebooks…", text: $query, icon: "magnifyingglass")
+            // Searches this place first, then everywhere (P-47, L-203).
+            PadField(placeholder: current.isEmpty ? "Search Library…" : "Search in \(model.snapshot.folderMap[current]?.courseCode ?? model.snapshot.folderMap[current]?.name ?? "this folder")…", text: $query, icon: "magnifyingglass")
                 .focused($searchFocused)
                 .frame(maxWidth: 384)
             Spacer(minLength: 8)
             Picker("Sort by", selection: $sortRaw) {
-                Text("Recently edited").tag(LibrarySort.recent.rawValue)
-                Text("Newest first").tag(LibrarySort.newest.rawValue)
-                Text("Oldest first").tag(LibrarySort.oldest.rawValue)
+                // Edited date and Created date, each with a direction (L-152); Title A–Z (L-074).
+                Text("Edited date, newest").tag(LibrarySort.recent.rawValue)
+                Text("Created date, newest").tag(LibrarySort.newest.rawValue)
+                Text("Created date, oldest").tag(LibrarySort.oldest.rawValue)
                 Text("Title A–Z").tag(LibrarySort.title.rawValue)
             }
             .labelsHidden()
@@ -419,38 +377,22 @@ struct MacLibraryView: View {
                 .init(value: "grid", label: nil, icon: "square.grid.2x2", help: "Grid"),
                 .init(value: "list", label: nil, icon: "list.bullet", help: "List"),
             ], iconOnly: true)
-            Button(selectMode ? "Done" : "Select") {
-                if selectMode { clearSelection() } else { selectMode = true }
-            }
-            .buttonStyle(.pad(.ghost, pressed: selectMode))
         }
         .padding(.vertical, 10)
         .frame(maxWidth: 1152)
         .padding(.horizontal, 32)
         .frame(maxWidth: .infinity)
         .background(Pad.chrome)
-        .overlay(alignment: .bottom) { Rectangle().fill(Pad.border.opacity(0.7)).frame(height: 1) }
         .padding(.bottom, 8)
     }
 
     // MARK: Empty State Card
 
     private var firstNotebookCard: some View {
-        VStack(spacing: 8) {
-            PadIconTile(icon: "book.closed", size: 48).padding(.bottom, 8)
-            Text("Start your first notebook").font(Pad.font(18, .semibold)).foregroundStyle(Pad.text)
-            Text("Import PDFs to write on, start a blank notebook, or set up a course to bring in its files from the Mac.")
-                .font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 448)
-            HStack(spacing: 8) {
-                Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }.buttonStyle(.padPrimary)
-                Button { dialog = .newCourse(under: current) } label: { Label("New course", systemImage: "graduationcap") }.buttonStyle(.padSecondary)
-                Button { pickAndImport(into: current, asBook: false) } label: { Label("Import", systemImage: "square.and.arrow.up") }.buttonStyle(.padSecondary)
-            }
-            .padding(.top, 16)
+        PadEmpty(icon: "book.closed", title: "Start your first notebook", message: "Import PDFs to write on, or start a blank notebook.") {
+            Button { dialog = .newNotebook(under: current) } label: { Label("New notebook", systemImage: "plus") }.buttonStyle(.padPrimary)
+            Button { pickAndImport(into: current, asBook: false) } label: { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padSecondary)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 56).padding(.horizontal, 24)
-        .padCard()
         .padding(.top, 32)
     }
 
@@ -472,17 +414,14 @@ struct MacLibraryView: View {
         gridFocused = true
         let flags = NSEvent.modifierFlags
         let range = flags.contains(.shift), toggleKey = flags.contains(.command)
-        if !range && !toggleKey && !selecting {
-            open()
-            return
-        }
+        // Finder-style (P-20, P-47): a click selects, a double-click opens, ⌘ and ⇧ extend.
+        _ = open
         if range, let anchor, let a = order.firstIndex(of: anchor), let b = order.firstIndex(of: id) {
             let ids = order[min(a, b)...max(a, b)]
             selected = toggleKey ? selected.union(ids) : Set(ids)
-        } else if toggleKey || selectMode {
+        } else if toggleKey {
             toggle(id)
         } else {
-            // A plain click while others are selected selects just this one; double-click opens.
             selected = [id]
             anchor = id
         }
@@ -515,7 +454,7 @@ struct MacLibraryView: View {
             return .ignored
         case .delete, .deleteForward:
             guard !sel.isEmpty else { return .ignored }
-            dialog = .delete(sel)
+            deleteNow(sel)
             return .handled
         case .return:
             guard sel.count == 1, let item = model.item(sel[0]) else { return .ignored }
@@ -591,12 +530,7 @@ struct MacLibraryView: View {
         }
         Button { dialog = .folderName(under: current, group: ids) } label: { Label(one != nil ? "New Folder with This" : "New Folder with \(plural(all.count, "Item"))", systemImage: "folder.badge.plus") }
         Divider()
-        if all.allSatisfy({ selected.contains($0.id) }) {
-            Button { selected.subtract(ids); if selected.isEmpty { selectMode = false } } label: { Label(all.count == 1 ? "Deselect" : "Clear Selection", systemImage: "xmark") }
-        } else {
-            Button { selectMode = true; selected.formUnion(ids); anchor = ids.first } label: { Label("Select", systemImage: "checkmark.circle") }
-        }
-        Button(role: .destructive) { dialog = .delete(ids) } label: { Label(one != nil ? "Delete…" : "Delete \(plural(all.count, "Item"))…", systemImage: "trash") }
+        Button(role: .destructive) { deleteNow(ids) } label: { Label(one != nil ? "Delete" : "Delete \(plural(all.count, "Item"))", systemImage: "trash") }
     }
 
     /// Lazily builds the AppKit NSMenu for an item only when clicked or right-clicked (zero scroll cost).
@@ -647,19 +581,7 @@ struct MacLibraryView: View {
             dialog = .folderName(under: current, group: ids)
         }
         menu.addItem(.separator())
-        if all.allSatisfy({ selected.contains($0.id) }) {
-            add(all.count == 1 ? "Deselect" : "Clear Selection", symbol: "xmark") {
-                selected.subtract(ids)
-                if selected.isEmpty { selectMode = false }
-            }
-        } else {
-            add("Select", symbol: "checkmark.circle") {
-                selectMode = true
-                selected.formUnion(ids)
-                anchor = ids.first
-            }
-        }
-        add(one != nil ? "Delete…" : "Delete \(plural(all.count, "Item"))…", symbol: "trash") { dialog = .delete(ids) }
+        add(one != nil ? "Delete" : "Delete \(plural(all.count, "Item"))", symbol: "trash") { deleteNow(ids) }
         return menu
     }
 
@@ -673,9 +595,24 @@ struct MacLibraryView: View {
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             menu.addItem(item)
         }
-        add("New Notebook", symbol: "book.closed") { dialog = .newNotebook(under: current) }
-        add("New Course", symbol: "graduationcap") { dialog = .newCourse(under: current) }
-        add("New Folder", symbol: "folder.badge.plus") { dialog = .folderName(under: current, group: nil) }
+        // One New submenu first (L-159).
+        let newItem = NSMenuItem(title: "New", action: nil, keyEquivalent: "")
+        newItem.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        let sub = NSMenu()
+        func addSub(_ title: String, _ symbol: String, _ act: @escaping @MainActor () -> Void) {
+            let item = NSMenuItem(title: title, action: #selector(LibraryMenuTarget.invoke(_:)), keyEquivalent: "")
+            let target = LibraryMenuTarget(action: act)
+            item.target = target
+            item.representedObject = target
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            sub.addItem(item)
+        }
+        addSub("Notebook…", "book.closed") { dialog = .newNotebook(under: current) }
+        addSub("Course…", "graduationcap") { dialog = .newCourse(under: current) }
+        addSub("Folder…", "folder.badge.plus") { dialog = .folderName(under: current, group: nil) }
+        newItem.submenu = sub
+        menu.addItem(newItem)
+        menu.addItem(.separator())
         if let cut, !cut.isEmpty {
             add("Paste \(plural(cut.count, "Item")) Here", symbol: "doc.on.clipboard") { paste() }
         }
@@ -694,7 +631,7 @@ struct MacLibraryView: View {
         }
     }
 
-    private func resume() {
+    private func resume_() {
         Task {
             let lib = model
             guard let r = await app.today.resolveRemote(notebookExists: { id in lib.snapshot.notebooks.contains { $0.id == id } }) else { return }
@@ -751,7 +688,8 @@ struct MacLibraryView: View {
             for url in urls {
                 last = await model.importFile(url: url, folderId: folder.isEmpty ? nil : folder, asBook: asBook) ?? last
             }
-            if urls.count == 1, let last { app.openNotebook(last) }
+            // One import: stay here and highlight it (M-068).
+            if urls.count == 1, let last { selected = [last]; anchor = last; gridFocused = true }
         }
     }
 
@@ -772,7 +710,8 @@ struct MacLibraryView: View {
                 }
                 .frame(maxWidth: 576)
             }
-            if mode == .library && selecting { selectionBar }
+            // A contextual bar only when two or more are selected (P-20); one item uses its menu.
+            if mode == .library && selected.count >= 2 { selectionBar }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
@@ -785,10 +724,7 @@ struct MacLibraryView: View {
         let canMoveUp = model.items(sel).contains { model.parentFolder($0) != nil }
         let canExport = model.items(sel).contains { !$0.isFolder }
         return HStack(spacing: 4) {
-            Text(none ? "Select items" : "\(sel.count) selected").font(Pad.smMedium).foregroundStyle(Pad.slate800).padding(.horizontal, 8)
-            if sel.count < order.count {
-                Button("Select all") { selected = Set(order) }.buttonStyle(.pad(.ghost, small: true))
-            }
+            Text("\(sel.count) selected").font(Pad.numbers(13, .medium)).foregroundStyle(Pad.text).padding(.horizontal, 8)
             Spacer(minLength: 8)
             Button { dialog = .move(sel) } label: { Label("Move to…", systemImage: "folder") }.buttonStyle(.pad(.ghost, small: true)).disabled(none)
             Button { if let r = model.moveUp(sel) { movedToast(r.moved, target: r.target, undo: r.undo) } } label: { Label("Move up", systemImage: "arrow.up") }
@@ -797,7 +733,7 @@ struct MacLibraryView: View {
                 .buttonStyle(.pad(.ghost, small: true)).disabled(none).help("Put the selection in a new folder")
             Button { app.exportNotebooksVectorPDF(model.items(sel).filter { !$0.isFolder }.map(\.id)) } label: { Label("Export PDF", systemImage: "arrow.down.doc") }
                 .buttonStyle(.pad(.ghost, small: true)).disabled(none || !canExport).help("Export the selected notebooks as one PDF")
-            Button { dialog = .delete(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true)).disabled(none)
+            Button { deleteNow(sel) } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.pad(.danger, small: true)).disabled(none)
             Button { clearSelection() } label: { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 32)).help("Clear selection (Esc)")
         }
         .padding(8)
@@ -819,10 +755,11 @@ struct MacLibraryView: View {
             case .newCourse(let under):
                 NewCourseDialog(onCancel: close) { name, code in
                     close()
-                    if let id = try? model.createCourse(name: name, code: code, under: under) { app.openSources(courseId: id) }
+                    // Leave the owner in the new course, which offers files or a first notebook (M-067).
+                    if let id = try? model.createCourse(name: name, code: code, under: under) { app.currentFolderId = id; app.route = .library }
                 }
             case .folderName(let under, let group):
-                NameDialog(title: group.map { "New folder with \(plural($0.count, "item"))" } ?? "New folder", placeholder: "Folder name", confirm: "Create", initial: "", onCancel: close) { name in
+                NameDialog(title: group.map { "New folder with \(plural($0.count, "item"))" } ?? "New folder", placeholder: "Folder name", confirm: "Create folder", initial: "", onCancel: close) { name in
                     close()
                     if let group {
                         if let r = model.group(group, name: name, under: under) {
@@ -843,20 +780,21 @@ struct MacLibraryView: View {
                 }
             case .move(let ids):
                 MoveDialog(model: model, ids: ids, onCancel: close) { to in close(); moveTo(ids, to) }
-            case .delete(let ids):
-                DeleteDialog(model: model, ids: ids, onCancel: close) {
-                    close()
-                    let all = model.items(ids)
-                    // Leave a folder that is going away for the nearest one that stays.
-                    if !current.isEmpty, let gone = all.first(where: { $0.isFolder && Library.isWithin(current, $0.id, folders: model.snapshot.folderMap) }) {
-                        app.currentFolderId = model.parentOf(gone)
-                    }
-                    if let undo = model.delete(ids) {
-                        selected.subtract(ids)
-                        showToast(all.count == 1 ? "Deleted “\(all[0].name)”" : "Deleted \(plural(all.count, "item"))", undo: undo)
-                    }
-                }
             }
+        }
+    }
+
+    /// Deletes at once, with Undo, and keeps it in Recently deleted for 30 days (P-19): no dialog.
+    private func deleteNow(_ ids: [String]) {
+        let all = model.items(ids)
+        guard !all.isEmpty else { return }
+        // Leave a folder that is going away for the nearest one that stays.
+        if !current.isEmpty, let gone = all.first(where: { $0.isFolder && Library.isWithin(current, $0.id, folders: model.snapshot.folderMap) }) {
+            app.currentFolderId = model.parentOf(gone)
+        }
+        if let undo = model.delete(ids) {
+            selected.subtract(ids)
+            showToast(all.count == 1 ? "Deleted “\(all[0].name)”" : "Deleted \(plural(all.count, "item"))", undo: undo)
         }
     }
 
@@ -865,15 +803,10 @@ struct MacLibraryView: View {
     private var deletedBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Recently deleted").font(Pad.font(30, .semibold)).tracking(-0.75).foregroundStyle(Pad.text)
+                Text("Recently deleted").font(Pad.font(Pad.largeTitle, .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
                 Text("Deleted notebooks and folders stay here for 30 days.").font(Pad.sm).foregroundStyle(Pad.slate500).padding(.top, 4).padding(.bottom, 24)
                 if model.snapshot.deleted.isEmpty {
-                    VStack(spacing: 8) {
-                        PadIconTile(icon: "trash", tint: Pad.slate500, fill: Pad.slate100, size: 48).padding(.bottom, 8)
-                        Text("Nothing deleted").font(Pad.font(18, .semibold)).foregroundStyle(Pad.text)
-                        Text("What you delete on any device waits here before it's gone for good.").font(Pad.sm).foregroundStyle(Pad.slate500)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 56).padCard()
+                    PadEmpty(icon: "trash", title: "Nothing deleted", message: "What you delete on any device waits here for 30 days.") { EmptyView() }
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(model.snapshot.deleted.enumerated()), id: \.element.id) { i, item in
@@ -905,9 +838,9 @@ private struct DeletedRow: View {
         HStack(spacing: 12) {
             Image(systemName: item.isFolder ? "folder" : "book.closed")
                 .font(Pad.font(15))
-                .foregroundStyle(item.isFolder ? Pad.brand600 : Pad.slate500)
+                .foregroundStyle(Pad.textMuted)
                 .frame(width: 32, height: 32)
-                .background(item.isFolder ? Pad.brand50 : Pad.slate100, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.name).font(Pad.smMedium).foregroundStyle(Pad.text).lineLimit(1)
                 Text("Deleted \(Library.edited(item.deletedAt, now: Int64(Date.now.timeIntervalSince1970 * 1000)).text.replacingOccurrences(of: "Edited ", with: "")) · gone in \(days) day\(days == 1 ? "" : "s")")
@@ -924,7 +857,7 @@ private struct DeletedRow: View {
     }
 }
 
-/// A breadcrumb: muted text that underlines in brand blue on hover, and rings as a drop target.
+/// A breadcrumb: muted text with a subtle pill on hover, and a ring as a drop target.
 private struct CrumbStyle: ButtonStyle {
     let drop: Bool
     func makeBody(configuration: Configuration) -> some View {
@@ -937,11 +870,11 @@ private struct CrumbStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .font(Pad.sm)
-                .foregroundStyle(drop ? Pad.brand800 : hovering ? Pad.brand700 : Pad.slate500)
-                .underline(hovering)
+                .foregroundStyle(drop ? Pad.brand800 : hovering ? Pad.text : Pad.textMuted)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(drop ? Pad.brand100 : .clear, in: RoundedRectangle(cornerRadius: 6))
+                // A subtle pill on hover marks it as a link (L-206).
+                .background(drop ? Pad.brand100 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .overlay { if drop { RoundedRectangle(cornerRadius: 6).strokeBorder(Pad.brand500, lineWidth: 2) } }
                 .padding(.leading, -6)
                 .onHover { hovering = $0 }

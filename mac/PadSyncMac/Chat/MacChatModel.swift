@@ -14,6 +14,14 @@ final class MacChatModel {
         case wholeNotebook = "Whole notebook"
         case none = "No page context"
         var id: String { rawValue }
+        /// The composer's one context chip (P-24).
+        var chip: String {
+            switch self {
+            case .activePage: "This page"
+            case .wholeNotebook: "Whole notebook"
+            case .none: "No pages"
+            }
+        }
     }
 
     struct OutgoingTurn: Equatable, Sendable {
@@ -30,6 +38,7 @@ final class MacChatModel {
         let pinned: Bool
         let archived: Bool
         let updatedAt: String
+        let notebookId: String?
         let raw: JSONValue
 
         init?(json: JSONValue) {
@@ -42,6 +51,7 @@ final class MacChatModel {
             self.pinned = json["pinned"]?.bool ?? false
             self.archived = json["archived"]?.bool ?? false
             self.updatedAt = json["updatedAt"]?.string ?? ""
+            self.notebookId = json["notebookId"]?.string
             self.raw = json
         }
     }
@@ -66,6 +76,8 @@ final class MacChatModel {
     private(set) var error: String?
     func dismissError() { error = nil }
     private(set) var statusBanner: String?
+    /// After "Start new chat from here": the chat it came from, for a link back (L-243).
+    private(set) var branchedFrom: (id: String, title: String)?
 
     var draft: String = ""
     var searchQuery: String = ""
@@ -185,6 +197,7 @@ final class MacChatModel {
 
     func selectThread(_ id: String?) async {
         guard id != selectedThreadId else { return }
+        branchedFrom = nil
         selectedThreadId = id
         turns = []
         sinceRev = nil
@@ -196,6 +209,7 @@ final class MacChatModel {
     }
 
     func startNewThread() {
+        branchedFrom = nil
         selectedThreadId = nil
         turns = []
         sinceRev = nil
@@ -360,10 +374,12 @@ final class MacChatModel {
     func fork(uptoTurn: Int) async {
         guard let tid = selectedThreadId else { return }
         do {
+            let origin = (id: tid, title: selectedThread?.title ?? "the original chat")
             let forked = try await client.forkThread(threadId: tid, uptoTurn: uptoTurn)
             if let newId = forked["id"]?.string {
                 await refreshThreads(selectFirstIfNeeded: false)
                 await selectThread(newId)
+                branchedFrom = origin
             }
         } catch {
             self.error = error.localizedDescription

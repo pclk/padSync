@@ -2,71 +2,48 @@ import PadData
 import PadModel
 import SwiftUI
 
-/// The sidebar (src/components/LibraryNav.tsx): padSync and its sync state, All notebooks and
-/// Cards, the notebook open on the iPad, Courses, Books, Folders (each a drop target), and below
-/// them the Mac's own places: sources and pipeline, Recently deleted, the developer guide,
-/// Settings, and the switch to the web shell.
+/// The sidebar (owner's answer P-13): a short fixed list (Library, Cards with one count, Chats, the
+/// notebook on the iPad), then your courses and folders as one tree with Books at its end, then a
+/// footer with the account and one menu for Settings, Sources, Recently deleted and Help. Nothing
+/// reports health here: sync appears only when it needs you (P-07), running work only while it runs
+/// (P-28). The web/native switch is gone (P-14).
 struct MacSidebar: View {
     @Bindable var app: MacAppModel
-    let onSwitchToWebMode: () -> Void
     let onSignIn: () -> Void
     let onNewCourse: () -> Void
     let onNewFolder: () -> Void
     @State private var dropTarget: String?
+    @State private var showActivity = false
 
     private var model: MacLibraryModel { app.library }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WindowDragArea().frame(height: 36)
+            HStack(spacing: 8) {
+                Spacer()
+                SyncBadge(store: app.store)
+            }
+            .frame(height: 36)
+            .padding(.horizontal, 12)
+            .background(WindowDragArea())
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    brand
+                VStack(alignment: .leading, spacing: 18) {
                     VStack(spacing: 2) {
-                        row("All notebooks", icon: "book.closed", here: app.route == .library && app.currentFolderId.isEmpty,
-                            count: model.snapshot.loaded ? model.snapshot.notebooks.filter { !$0.onShelf }.count : nil, drop: "") {
+                        row("Library", icon: "books.vertical", here: app.route == .library && app.currentFolderId.isEmpty, drop: "") {
                             app.currentFolderId = ""
                             app.route = .library
                         }
                         let counts = app.cards.queueResult.counts
-                        row("Cards", icon: "rectangle.on.rectangle", here: isCards(.review) || isCards(.browse),
-                            badgeText: counts.due + counts.fresh > 0 ? "\(counts.due) due · \(counts.fresh) new" : nil) {
+                        row("Cards", icon: "rectangle.on.rectangle", here: isCards, count: counts.due + counts.fresh + app.store.pendingCardsCount) {
                             app.cardsTab = .review
                             app.route = .cards(.review)
                         }
-                        if app.store.pendingCardsCount > 0 || isCards(.approve) {
-                            row("Approve", icon: "checkmark.seal", here: isCards(.approve), badge: app.store.pendingCardsCount, badgeTint: Pad.amber600, indent: true) {
-                                app.cardsTab = .approve
-                                app.route = .cards(.approve)
-                            }
+                        row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
+                        if let id = model.ipadNotebookId, let nb = model.snapshot.notebooks.first(where: { $0.id == id }) {
+                            row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") { app.openNotebook(nb.id) }
                         }
                     }
-                    if let id = model.ipadNotebookId, let nb = model.snapshot.notebooks.first(where: { $0.id == id }) {
-                        IPadCard(title: nb.title) { app.openNotebook(nb.id) }
-                    }
-                    group("Courses", add: "New course", onAdd: onNewCourse) {
-                        let courses = topFolders.filter { $0.courseCode != nil }
-                        if courses.isEmpty {
-                            Text("A course keeps a class's notebooks with its files from the Mac.")
-                                .font(Pad.xs).foregroundStyle(Pad.textFaint).padding(.horizontal, 10)
-                        } else {
-                            VStack(spacing: 2) { ForEach(courses) { folderRows($0, depth: 0) } }
-                        }
-                    }
-                    group("Books", add: "Import book", onAdd: { app.route = .books }) {
-                        VStack(spacing: 2) {
-                            row("Bookshelf", icon: "book", iconTint: Pad.amber600, here: app.route == .books, count: model.snapshot.books.count) { app.route = .books }
-                            ForEach(readingBooks) { b in
-                                row(b.title, icon: nil, here: isNotebook(b.id), indent: true) { app.openNotebook(b.id) }
-                            }
-                        }
-                    }
-                    let plain = topFolders.filter { $0.courseCode == nil }
-                    if !plain.isEmpty {
-                        group("Folders", add: "New folder", onAdd: onNewFolder) {
-                            VStack(spacing: 2) { ForEach(plain) { folderRows($0, depth: 0) } }
-                        }
-                    }
+                    collections
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 16)
@@ -75,67 +52,73 @@ struct MacSidebar: View {
             footer
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Pad.surface)
-        .overlay(alignment: .trailing) { Rectangle().fill(Pad.border).frame(width: 1) }
+        .background(Pad.chrome)
+        .overlay(alignment: .trailing) { Rectangle().fill(Pad.cardBorder).frame(width: 1) }
     }
 
     // MARK: Pieces
 
-    private var brand: some View {
-        HStack(spacing: 10) {
-            PadLogo()
-            Text("padSync").font(Pad.font(18, .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
-            Spacer()
-            SyncBadge(store: app.store)
+    /// Courses and folders as one tree (P-16): courses first, then folders, then Books.
+    private var collections: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Collections").font(Pad.font(Pad.small, .medium)).foregroundStyle(Pad.textFaint)
+                Spacer()
+                Menu {
+                    Button("New Course…", action: onNewCourse)
+                    Button("New Folder…", action: onNewFolder)
+                } label: {
+                    Image(systemName: "plus").font(Pad.font(12, .medium)).foregroundStyle(Pad.textMuted).frame(width: 22, height: 22)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("New course or folder")
+            }
+            .padding(.horizontal, 10)
+            VStack(spacing: 2) {
+                ForEach(topFolders.sorted { ($0.courseCode != nil ? 0 : 1, $0.name.localizedLowercase) < ($1.courseCode != nil ? 0 : 1, $1.name.localizedLowercase) }) { folderRows($0, depth: 0) }
+                row("Books", icon: "book", here: app.route == .books) { app.route = .books }
+            }
         }
-        .padding(.horizontal, 6)
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Rectangle().fill(Pad.slate100).frame(height: 1).padding(.bottom, 10)
-            row("Sources and pipeline", icon: "cpu", here: isSources) { app.openSources() }
-            if !model.snapshot.deleted.isEmpty || app.route == .deleted {
-                row("Recently deleted", icon: "trash", here: app.route == .deleted, count: model.snapshot.deleted.count) { app.route = .deleted }
+        HStack(spacing: 6) {
+            if let login = MacAccount.shared.session?.login {
+                Label(login, systemImage: "person.crop.circle")
+                    .labelStyle(PadLabelStyle(spacing: 6))
+                    .lineLimit(1)
+                    .font(Pad.xs)
+                    .foregroundStyle(Pad.textMuted)
+            } else if app.store.sync.status == .needsLogin {
+                Button("Sign in with GitHub…", action: onSignIn).buttonStyle(.pad(.secondary, small: true))
             }
-            row("Developer guide", icon: "book.pages", here: isWebPrefix("/doc")) { app.openWeb("/doc", title: "Developer Guide") }
-            row("Settings", icon: "gearshape", here: app.route == .settings) { app.route = .settings }
-            HStack(spacing: 8) {
-                if let login = MacAccount.shared.session?.login {
-                    Label(login, systemImage: "person.crop.circle")
-                        .labelStyle(PadLabelStyle(spacing: 5))
-                        .lineLimit(1)
-                } else if app.store.sync.status == .needsLogin {
-                    Button("Sign in…", action: onSignIn).buttonStyle(.pad(.secondary, small: true))
+            Spacer()
+            if let job = runningJob {
+                Button { showActivity.toggle() } label: {
+                    ActivityLabel(text: "").frame(width: 22, height: 22)
                 }
-                Spacer()
-                Button("Web shell", action: onSwitchToWebMode)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Pad.brand700)
-                    .help("Switch to the web shell (⌘⌥W)")
+                .buttonStyle(.plain)
+                .help("\(job.runningLabel)…")
+                .popover(isPresented: $showActivity, arrowEdge: .top) { ActivityCentre(sources: app.sources, open: { app.openSources(courseId: $0) }) }
             }
-            .font(Pad.xs)
-            .foregroundStyle(Pad.slate500)
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
-    }
-
-    private func group<C: View>(_ title: String, add: String, onAdd: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title.uppercased()).font(Pad.font(12, .semibold)).tracking(0.6).foregroundStyle(Pad.textFaint)
-                Spacer()
-                Button(action: onAdd) { Image(systemName: "plus") }
-                    .buttonStyle(.padIcon(size: 24))
-                    .help(add)
-                    .padding(.trailing, -4)
+            Menu {
+                Button("Settings…") { app.route = .settings }.keyboardShortcut(",", modifiers: .command)
+                Button("Sources") { app.openSources() }
+                Button("Recently Deleted") { app.route = .deleted }
+                Divider()
+                Button("Help and Developer Documentation") { app.openWeb("/doc", title: "Help and developer documentation") }
+            } label: {
+                Image(systemName: "gearshape").font(Pad.font(13)).foregroundStyle(here(.settings) ? Pad.brand700 : Pad.textMuted).frame(width: 26, height: 26)
             }
-            .padding(.horizontal, 10)
-            content()
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Settings, Sources, Recently deleted, Help")
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     /// A folder's row, with its subfolders unfolded when the open folder is inside it.
@@ -145,7 +128,7 @@ struct MacSidebar: View {
         let here = (app.route == .library) && app.currentFolderId == f.id
         let course = f.courseCode != nil
         return AnyView(VStack(spacing: 2) {
-            row(f.name, icon: course ? "graduationcap" : "folder", iconTint: course ? Pad.emerald600 : Pad.textFaint, here: here,
+            row(f.name, icon: course ? "graduationcap" : "folder", here: here,
                 busy: app.sources.runningJob(courseId: f.id) != nil, drop: f.id, depth: depth) {
                 app.currentFolderId = f.id
                 app.route = .library
@@ -156,10 +139,10 @@ struct MacSidebar: View {
         })
     }
 
-    private func row(_ title: String, icon: String?, iconTint: Color? = nil, here: Bool, count: Int? = nil, badge: Int = 0, badgeText: String? = nil, badgeTint: Color = Pad.accent,
-                     busy: Bool = false, drop: String? = nil, indent: Bool = false, depth: Int = 0, action: @escaping () -> Void) -> some View {
-        SidebarRow(title: title, icon: icon, iconTint: iconTint, here: here, count: count, badge: badgeText ?? (badge > 0 ? "\(badge)" : nil), badgeTint: badgeTint, busy: busy,
-                   isDrop: drop != nil && dropTarget == drop, leading: (indent ? 22 : 0) + CGFloat(depth) * 14, action: action)
+    private func row(_ title: String, icon: String?, here: Bool, count: Int = 0, hint: String? = nil,
+                     busy: Bool = false, drop: String? = nil, depth: Int = 0, action: @escaping () -> Void) -> some View {
+        SidebarRow(title: title, icon: icon, here: here, count: count, hint: hint, busy: busy,
+                   isDrop: drop != nil && dropTarget == drop, leading: CGFloat(depth) * 14, action: action)
             .modifier(FolderDrop(folder: drop, onItems: drop.map { to in { ids in moveTo(ids, to) } },
                                  onFiles: drop.map { to in { urls in importFiles(urls, to) } }, dropTarget: $dropTarget))
     }
@@ -176,42 +159,30 @@ struct MacSidebar: View {
 
     private var topFolders: [LibraryFolder] { model.folders(in: "") }
 
-    /// The books being read, last opened first, so the one you're in is a click away.
-    private var readingBooks: [LibraryNotebook] {
-        model.snapshot.books
-            .filter { ($0.reading?["reached"]?.jsNumber ?? 0) > 0 && ($0.reading?["finishedAt"].map { $0 == .null } ?? true) }
-            .sorted { (model.opened[$0.id] ?? model.snapshot.edited[$0.id] ?? 0) > (model.opened[$1.id] ?? model.snapshot.edited[$1.id] ?? 0) }
-            .prefix(3)
-            .map { $0 }
+    private var runningJob: MacSourcesModel.ActiveJob? {
+        guard let job = app.sources.activeJob, job.running else { return nil }
+        return job
     }
 
-    private func isCards(_ tab: MacCardsView.Tab) -> Bool {
-        if case .cards(let t) = app.route { return t == tab }
+    private var isCards: Bool {
+        if case .cards = app.route { return true }
         return false
     }
+    private func here(_ route: MacRoute) -> Bool { app.route == route }
     private func isNotebook(_ id: String) -> Bool {
         if case .notebook(let current, _) = app.route { return current == id }
         return false
     }
-    private var isSources: Bool {
-        if case .sources = app.route { return true }
-        return false
-    }
-    private func isWebPrefix(_ prefix: String) -> Bool {
-        if case .web(let path, _) = app.route { return path.hasPrefix(prefix) }
-        return false
-    }
 }
 
-/// One sidebar row (`rowClass`): brand tint where you are, a soft fill on hover, a ring as a drop target.
+/// One sidebar row: a quiet fill where you are and on hover, a ring as a drop target. Icons are
+/// monochrome (P-02); a count shows only when something waits (P-04).
 private struct SidebarRow: View {
     let title: String
     let icon: String?
-    let iconTint: Color?
     let here: Bool
-    let count: Int?
-    let badge: String?
-    let badgeTint: Color
+    let count: Int
+    let hint: String?
     let busy: Bool
     let isDrop: Bool
     let leading: CGFloat
@@ -220,100 +191,97 @@ private struct SidebarRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
                 if let icon {
                     Image(systemName: icon)
                         .font(Pad.font(13))
-                        .foregroundStyle(iconTint ?? (here ? Pad.brand800 : Pad.textBody))
+                        .foregroundStyle(here ? Pad.text : Pad.textMuted)
                         .frame(width: 16)
                 }
-                Text(title).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
-                if busy {
-                    ActivityLabel(text: "").help("Working on the Mac")
-                }
-                if let badge {
-                    Text(badge)
-                        .font(Pad.font(11, .semibold).monospacedDigit())
-                        .foregroundStyle(Pad.onAccent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(badgeTint, in: Capsule())
-                } else if let count {
-                    Text("\(count)").font(Pad.font(12).monospacedDigit()).foregroundStyle(Pad.textFaint)
-                }
-            }
-            .font(Pad.font(14, here ? .medium : .regular))
-            .foregroundStyle(isDrop ? Pad.brand800 : here ? Pad.brand800 : Pad.textBody)
-            .padding(.leading, 10 + leading)
-            .padding(.trailing, 10)
-            .frame(height: 32)
-            .background(isDrop ? Pad.brand100 : here ? Pad.brand50 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay { if isDrop { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Pad.brand500, lineWidth: 2) } }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(title)
-    }
-}
-
-/// "On your iPad: <title> · Follow" — the notebook the iPad has open.
-private struct IPadCard: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovering = false
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "ipad.landscape")
-                    .font(Pad.font(12))
-                    .foregroundStyle(Pad.onAccent)
-                    .frame(width: 28, height: 28)
-                    .background(Pad.accent, in: Circle())
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("On your iPad").font(Pad.xs).foregroundStyle(Pad.brand700)
-                    Text(title).font(Pad.smMedium).foregroundStyle(Pad.brand800).lineLimit(1)
+                    if let hint { Text(hint).font(Pad.font(Pad.caption)).foregroundStyle(Pad.textFaint) }
+                    Text(title).lineLimit(1).truncationMode(.tail)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Follow").font(Pad.font(12, .medium)).foregroundStyle(Pad.brand800)
+                if busy { ActivityLabel(text: "").help("Working on the Mac") }
+                PadCount(value: count, tint: Pad.accent)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(hovering ? Pad.brand100 : Pad.brand50, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pad.brand200))
+            .font(Pad.font(Pad.body, here ? .medium : .regular))
+            .foregroundStyle(isDrop || here ? Pad.text : Pad.textBody)
+            .padding(.leading, 10 + leading)
+            .padding(.trailing, 8)
+            .frame(minHeight: 28)
+            .padding(.vertical, hint == nil ? 0 : 3)
+            .background(isDrop ? Pad.brand100 : here ? Pad.slate100 : hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay { if isDrop { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Pad.brand500, lineWidth: 2) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("Open \(title) and follow the iPad")
+        .help(hint.map { "\($0): \(title)" } ?? title)
     }
 }
 
-/// The sync state as an icon (SyncBadge.tsx): a green tick when synced; click to sync now.
+/// Everything running in the background, in one place (P-28): each job with its progress and Cancel.
+private struct ActivityCentre: View {
+    let sources: MacSourcesModel
+    let open: (String) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Running").font(Pad.font(Pad.small, .semibold)).foregroundStyle(Pad.textMuted)
+            if let job = sources.activeJob, job.running {
+                let course = sources.courses.first { $0.id == job.courseId }?.name ?? "Course"
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("\(job.runningLabel) · \(course)").font(Pad.smMedium).foregroundStyle(Pad.text).lineLimit(1)
+                        Spacer()
+                        Button("Open") { open(job.courseId) }.buttonStyle(.pad(.ghost, small: true))
+                        Button("Cancel") { Task { await sources.cancelActiveJob() } }.buttonStyle(.pad(.ghost, small: true))
+                    }
+                    if let done = job.progressDone, let total = job.progressTotal, total > 0 {
+                        ProgressView(value: Double(done), total: Double(total)).progressViewStyle(.linear).tint(Pad.accent)
+                        Text("\(done) of \(total)\(job.progressStage.map { " · \($0)" } ?? "")").font(Pad.numbers(11, .regular)).foregroundStyle(Pad.textFaint)
+                    } else {
+                        ProgressView().progressViewStyle(.linear).tint(Pad.accent)
+                    }
+                }
+            } else {
+                Text("Nothing is running.").font(Pad.sm).foregroundStyle(Pad.textMuted)
+            }
+        }
+        .padding(14)
+        .frame(width: 320)
+    }
+}
+
+/// Sync's one status entry, shown only when something needs you (P-07): offline, signed out or an
+/// error. Healthy (synced, syncing, live) shows nothing. Click to sync now.
 struct SyncBadge: View {
     let store: MacStore
     var body: some View {
-        let (icon, tint, label) = state
-        Button { store.sync.requestSync(after: 0, reason: "manual") } label: {
-            Image(systemName: icon)
-                .font(Pad.font(15, .medium))
-                .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .contentShape(Rectangle())
+        if let (icon, tint, label) = problem {
+            Button { store.sync.requestSync(after: 0, reason: "manual") } label: {
+                Label(label, systemImage: icon)
+                    .labelStyle(PadLabelStyle(spacing: 5))
+                    .font(Pad.font(Pad.small, .medium))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .background(Pad.slate100, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("\(label) — click to try again")
         }
-        .buttonStyle(.plain)
-        .help("\(label) — click to sync now")
     }
 
-    private var state: (String, Color, String) {
-        if store.socketStatus == .live { return ("checkmark.circle", Pad.emerald500, "Synced, live") }
+    private var problem: (String, Color, String)? {
+        if store.socketStatus == .live { return nil }
         switch store.sync.status {
-        case .synced, .idle: return ("checkmark.circle", Pad.emerald500, "Synced")
-        case .syncing: return ("arrow.triangle.2.circlepath.circle", Pad.brand500, "Syncing…")
-        case .offline: return ("wifi.slash", Pad.amber600, "Offline")
-        case .needsLogin: return ("person.crop.circle.badge.exclamationmark", Pad.amber600, "Sign in to sync")
-        case .localOnly: return ("internaldrive", Pad.slate500, "Local only")
-        case .error: return ("exclamationmark.circle", Pad.rose600, "Sync error")
+        case .synced, .idle, .syncing, .localOnly: return nil
+        case .offline: return ("wifi.slash", Pad.amber700, "Offline")
+        case .needsLogin: return ("person.crop.circle.badge.exclamationmark", Pad.amber700, "Sign in to sync")
+        case .error: return ("exclamationmark.circle", Pad.rose600, "Can't sync")
         }
     }
 }

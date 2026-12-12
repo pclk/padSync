@@ -25,6 +25,9 @@ struct MacNotebookCanvas: NSViewRepresentable {
     let scrollTarget: ScrollTarget?
     let onVisibleSectionChanged: (String) -> Void
     var onZoomChanged: (CGFloat) -> Void = { _ in }
+    /// The person scrolled the Mac themselves (a trackpad or wheel scroll, not a jump): following
+    /// pauses (P-22).
+    var onUserScroll: () -> Void = {}
 
     struct ScrollTarget: Equatable {
         let sectionId: String
@@ -50,7 +53,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         scroll.drawsBackground = true
         // The desk behind the pages (`--color-canvas`): light grey, black in dark mode, as on the web.
         scroll.backgroundColor = NSColor(name: nil) { a in
-            a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: 0x000000) : NSColor(hex: 0xE9EBEF)
+            a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: 0x0E0F12) : NSColor(hex: 0xE9EBEF)
         }
         scroll.wantsLayer = true
 
@@ -67,6 +70,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         guard let column = scroll.documentView as? NotebookColumnView else { return }
         context.coordinator.onVisibleSectionChanged = onVisibleSectionChanged
         context.coordinator.onZoomChanged = onZoomChanged
+        context.coordinator.onUserScroll = onUserScroll
 
         let backingScale = scroll.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let usesRevisions = (sectionsRevision != 0 || documentsRevision != 0)
@@ -130,6 +134,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
     final class Coordinator: NSObject {
         var onVisibleSectionChanged: (String) -> Void
         var onZoomChanged: (CGFloat) -> Void
+        var onUserScroll: () -> Void = {}
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         weak var column: NotebookColumnView?
         var lastScrollToken: Int = -1
@@ -188,6 +193,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     self?.isLiveScrolling = true
                     self?.settleTask?.cancel()
+                    self?.onUserScroll()
                 }
             })
 

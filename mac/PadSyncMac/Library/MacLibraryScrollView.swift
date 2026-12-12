@@ -7,12 +7,13 @@ import UniformTypeIdentifiers
 // MARK: - Dynamic NSColor palette matching PadTheme (light | dark)
 
 enum PadNS {
-    static let chrome = dyn(0xF6F7F9, 0x000000)
-    static let surface = dyn(0xFFFFFF, 0x000000)
-    static let slate50 = dyn(0xF8FAFC, 0x1B212B)
-    static let slate100 = dyn(0xF1F5F9, 0x222A35)
-    static let slate200 = dyn(0xE2E8F0, 0x2D3542)
-    static let slate300 = dyn(0xCBD5E1, 0x3B4453)
+    // Layered charcoal, as `Pad` (PadTheme.swift): keep the two in step.
+    static let chrome = dyn(0xF6F7F9, 0x121317)
+    static let surface = dyn(0xFFFFFF, 0x1A1C21)
+    static let slate50 = dyn(0xF8FAFC, 0x202228)
+    static let slate100 = dyn(0xF1F5F9, 0x26292F)
+    static let slate200 = dyn(0xE2E8F0, 0x2E3139)
+    static let slate300 = dyn(0xCBD5E1, 0x3C404A)
     static let slate400 = dyn(0x94A3B8, 0x687385)
     static let slate500 = dyn(0x64748B, 0x8A95A6)
     static let slate600 = dyn(0x475569, 0xA5AFBE)
@@ -31,7 +32,8 @@ enum PadNS {
     static let shadow = dyn(0x0F172A, 0x000000, lightAlpha: 0.06, darkAlpha: 0.30)
     static let shadowStrong = dyn(0x0F172A, 0x000000, lightAlpha: 0.10, darkAlpha: 0.45)
 
-    static var border: NSColor { slate200 }
+    /// Cards sit apart by tone; their outline is a hairline (`Pad.cardBorder`).
+    static let border = dyn(0x0F172A, 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.05)
     static var borderStrong: NSColor { slate300 }
     static var text: NSColor { slate900 }
     static var textMuted: NSColor { slate600 }
@@ -103,7 +105,7 @@ struct ResolvedLibraryPalette {
                 checkmarkImg: renderSymbol("checkmark", size: 10, weight: .bold, color: .white, canvas: 14),
                 ellipsisMutedImg: renderSymbol("ellipsis", size: 14, weight: .semibold, color: PadNS.textMuted, canvas: 20),
                 ellipsisTextImg: renderSymbol("ellipsis", size: 14, weight: .semibold, color: PadNS.text, canvas: 20),
-                bookWhiteImg: renderSymbol("book", size: 10, weight: .medium, color: .white, canvas: 12),
+                bookWhiteImg: renderSymbol("book", size: 11, weight: .regular, color: PadNS.textMuted, canvas: 13),
                 folderMutedImg: renderSymbol("folder", size: 11, weight: .regular, color: PadNS.slate500, canvas: 13)
             )
         }
@@ -987,7 +989,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 rowData = .init(id: f.id, name: f.name, meta: f.meta, location: f.location, activity: f.activity, kind: .folder, isFolder: true)
             } else {
                 let nb = snap.notebooks[idx - foldersTotal]
-                rowData = .init(id: nb.id, name: nb.title, meta: nb.meta, location: nb.location, activity: nil, kind: nb.isBook ? .book : .notebook, isFolder: false)
+                rowData = .init(id: nb.id, name: nb.title, meta: nb.meta, location: nb.location, activity: nil, kind: nb.isBook ? .book : .notebook, isFolder: false, stamp: nb.stamp)
             }
 
             needed.insert(rowData.id)
@@ -1001,6 +1003,7 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 }
             } else {
                 let v = listRowPool.popLast() ?? ListRowNSView()
+                v.thumbs = thumbs
                 v.docView = self
                 v.isLiveScrolling = isLiveScrolling
                 v.frame = rect
@@ -1302,6 +1305,7 @@ private final class NotebookCardLayer: CALayer {
     private let selectedTintLayer = CALayer()
     private let hairlineLayer = CALayer()
 
+    private var isBookCard = false
     private let bookBadgeLayer = CALayer()
     private let bookIconLayer = CALayer()
     private let bookTextLayer = CATextLayer()
@@ -1367,10 +1371,10 @@ private final class NotebookCardLayer: CALayer {
         cardLayer.addSublayer(hairlineLayer)
 
         bookBadgeLayer.isGeometryFlipped = true
-        bookBadgeLayer.backgroundColor = NSColor.black.withAlphaComponent(0.6).cgColor
-        bookBadgeLayer.cornerRadius = 9
+        // A small book glyph beside the title (L-158), not a badge over the page preview.
+        bookBadgeLayer.backgroundColor = NSColor.clear.cgColor
         bookBadgeLayer.isHidden = true
-        bookIconLayer.frame = CGRect(x: 8, y: 3, width: 12, height: 12)
+        bookIconLayer.frame = CGRect(x: 0, y: 2, width: 13, height: 13)
         bookIconLayer.contentsGravity = .resizeAspect
         bookBadgeLayer.addSublayer(bookIconLayer)
         bookTextLayer.string = "Book"
@@ -1378,7 +1382,8 @@ private final class NotebookCardLayer: CALayer {
         bookTextLayer.fontSize = 11
         bookTextLayer.foregroundColor = NSColor.white.cgColor
         bookTextLayer.contentsScale = 2
-        bookTextLayer.frame = CGRect(x: 24, y: 2, width: 32, height: 14)
+        bookTextLayer.frame = .zero
+        bookTextLayer.isHidden = true
         bookBadgeLayer.addSublayer(bookTextLayer)
         cardLayer.addSublayer(bookBadgeLayer)
 
@@ -1490,6 +1495,8 @@ private final class NotebookCardLayer: CALayer {
 
         titleLayer.string = item.title
         metaLayer.string = item.meta
+        let bookChanged = isBookCard != item.isBook
+        isBookCard = item.isBook
         bookBadgeLayer.isHidden = !item.isBook
 
         if let loc = item.location {
@@ -1523,7 +1530,7 @@ private final class NotebookCardLayer: CALayer {
             }
         }
 
-        if bounds.size != lastLayoutSize || locChanged {
+        if bounds.size != lastLayoutSize || locChanged || bookChanged {
             layoutSublayersForSize(bounds.size)
         }
     }
@@ -1548,11 +1555,11 @@ private final class NotebookCardLayer: CALayer {
 
         checkRect = CGRect(x: 10, y: 10, width: 24, height: 24)
         checkLayer.frame = checkRect
-        bookBadgeLayer.frame = CGRect(x: w - 62 - 10, y: 10, width: 62, height: 18)
-
         let footerY = thumbH + 1 + 10
         let textW = max(20, w - 14 - 38)
-        titleLayer.frame = CGRect(x: 14, y: footerY, width: textW, height: 20)
+        let bookInset: CGFloat = isBookCard ? 18 : 0
+        bookBadgeLayer.frame = CGRect(x: 14, y: footerY + 2, width: 14, height: 16)
+        titleLayer.frame = CGRect(x: 14 + bookInset, y: footerY, width: textW - bookInset, height: 20)
         if hasLocation {
             locationIconLayer.frame = CGRect(x: 14, y: footerY + 23, width: 13, height: 13)
             locationTextLayer.frame = CGRect(x: 31, y: footerY + 22, width: max(0, textW - 17), height: 15)
@@ -1735,9 +1742,12 @@ private final class GroupHeadingNSView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    /// A group heading. No count beside it: totals are informational, not waiting for you (P-04).
     func configure(label: String, count: Int) {
         titleLabel.stringValue = label
-        chipLabel.stringValue = "\(count)"
+        chipLabel.stringValue = ""
+        chipLabel.isHidden = true
+        chipBg.isHidden = true
         layoutLabels()
     }
 
@@ -2055,8 +2065,8 @@ private final class FolderCardNSView: BaseCardNSView {
 
     override func refreshAppearance() {
         super.refreshAppearance()
-        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.brand50, for: self)
-        iconView.contentTintColor = PadNS.brand600
+        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
+        iconView.contentTintColor = PadNS.slate500
         titleLabel.textColor = PadNS.text
         metaLabel.textColor = isActivity ? PadNS.brand700 : PadNS.slate500
         checkButton.refreshAppearance()
@@ -2231,8 +2241,8 @@ private final class CourseCardNSView: BaseCardNSView {
 
     override func refreshAppearance() {
         super.refreshAppearance()
-        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.emerald50, for: self)
-        iconView.contentTintColor = PadNS.emerald700
+        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
+        iconView.contentTintColor = PadNS.slate500
         titleLabel.textColor = PadNS.text
         codeBg.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
         codeLabel.textColor = PadNS.slate600
@@ -2362,9 +2372,13 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         let activity: String?
         let kind: Kind
         let isFolder: Bool
+        /// A notebook's preview stamp: the row shows a tiny page preview (L-208).
+        var stamp: Int64? = nil
     }
 
     weak var docView: LibraryDocumentView?
+    weak var thumbs: MacThumbnails?
+    private var previewGen = 0
     var isLiveScrolling = false {
         didSet {
             if isLiveScrolling && isHovering { isHovering = false; refreshAppearance() }
@@ -2470,6 +2484,30 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         case .notebook: Self.notebookSym
         }
 
+        // A notebook's row shows a crisp mini page preview instead of a glyph (L-208).
+        previewGen &+= 1
+        let gen = previewGen
+        if let stamp = data.stamp, let thumbs {
+            iconView.isHidden = true
+            iconTile.layer?.contentsGravity = .resizeAspectFill
+            iconTile.layer?.masksToBounds = true
+            if let hit = thumbs.cachedCGImage(data.id, stamp: stamp, kind: .card) {
+                iconTile.layer?.contents = hit
+            } else {
+                iconTile.layer?.contents = nil
+                thumbs.requestCGImage(data.id, stamp: stamp, kind: .card) { [weak self] img in
+                    guard let self, self.previewGen == gen else { return }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.iconTile.layer?.contents = img
+                    CATransaction.commit()
+                }
+            }
+        } else {
+            iconView.isHidden = false
+            iconTile.layer?.contents = nil
+        }
+
         titleLabel.stringValue = data.name
         if let loc = data.location {
             locationLabel.isHidden = false
@@ -2495,7 +2533,7 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         let w = bounds.width
         let h = bounds.height
         checkButton.frame = CGRect(x: 12, y: (h - 24) / 2, width: 24, height: 24)
-        iconTile.frame = CGRect(x: 48, y: (h - 32) / 2, width: 32, height: 32)
+        iconTile.frame = data?.stamp != nil ? CGRect(x: 52, y: (h - 32) / 2, width: 26, height: 32) : CGRect(x: 48, y: (h - 32) / 2, width: 32, height: 32)
         moreButton.frame = CGRect(x: w - 32 - 8, y: (h - 32) / 2, width: 32, height: 32)
 
         var rightX = w - 48
@@ -2532,12 +2570,10 @@ private final class ListRowNSView: NSView, NSDraggingSource {
         dividerLayer.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
         if let kind = data?.kind {
             switch kind {
-            case .course:
-                iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.emerald50, for: self)
-                iconView.contentTintColor = PadNS.emerald700
-            case .folder:
-                iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.brand50, for: self)
-                iconView.contentTintColor = PadNS.brand600
+            // Monochrome icons (P-02): colour is kept for status.
+            case .course, .folder:
+                iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
+                iconView.contentTintColor = PadNS.slate500
             case .notebook, .book:
                 iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
                 iconView.contentTintColor = PadNS.slate500

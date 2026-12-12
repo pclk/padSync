@@ -219,7 +219,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - `PadCount` / `CountBadge` and the row menu are adopted in steps 4–5 (sidebar, rows).
     - Checks: verify --quick (typecheck, related unit tests, lint, `mac-unit`, build, `dev:subagents`)
       all passed.
-- [ ] 4 **The Mac shell.**
+- [x] 4 **The Mac shell.**
   - **Delivers:**
     - A new sidebar in `MacSidebar.swift` and `MacShellView.swift` (P-13): Library, Cards and Chats,
       then the collection tree, then a footer menu (Settings, Sources, Guide, Recently deleted).
@@ -241,7 +241,49 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - ⌘K opens every destination and the main actions.
   - **Gate:** the Mac build, `npm run check:mac-app`, before-and-after screenshots.
 
-- [ ] 5 **The Mac library.**
+  - **Done (2026-12-12).**
+    - **Sidebar** (`MacSidebar.swift`):
+      - Library, then Cards with one count (due, new and waiting approval), then the notebook on the
+        iPad.
+      - Below them, a single "Collections" tree, courses first, with Books at its end, and a + menu
+        for New course and New folder.
+      - The footer holds the account, an activity button while something runs, and one gear menu:
+        Settings, Sources, Recently deleted, Help and developer documentation.
+      - Icons are monochrome. Counts use `PadCount`, which hides zero.
+      - The wordmark and the green sync tick are gone. The sync entry appears only when offline,
+        signed out or failing (P-07).
+    - **Activity centre** (P-28): the footer button opens the running job with its progress, Open and
+      Cancel.
+    - **No web/native switch** (P-14): the sidebar button and View → Switch to Web Mode (⌘⌥W) are
+      gone. The test server's `shell` action still flips it for harnesses.
+    - **Last workspace** (H-025): the route is saved on every change. A fresh window restores it once
+      the library has loaded, skipping web pages and deleted notebooks.
+    - **⌘K command palette** (`MacCommandPalette.swift`) covers places, every folder, course and
+      notebook (recent first), New notebook, New course and New folder.
+    - **Shortcuts** (P-12, L-028): the ⌘/ sheet lists the shortcuts, reachable from Help → Keyboard
+      Shortcuts. View gains Toggle Sidebar (⌃⌘S).
+    - **AI on this Mac** (P-31, P-06, L-101–L-106): the bridge's menu-bar item and summaries use plain
+      words: "AI is ready on this Mac", "Set Up This Mac to Answer AI Requests…", "Reconfigure This
+      Mac…", "View Diagnostic Log", "Refresh Status". The main window no longer names the bridge:
+      the chat says "Waiting for your Mac…" (L-250).
+    - **Notifications** (P-30) are silent. They were already sent only while the window isn't in
+      front, and only for replies and cards waiting.
+    - Files:
+      - `mac/PadSyncMac/Shell/{MacSidebar,MacShellView,MacAppModel,MacCommandPalette}.swift`
+      - `mac/PadSyncMac/App/{MainMenu,AppDelegate,Notifier}.swift`
+      - `mac/PadSyncMac/Window/MainWindowController.swift`
+      - `mac/PadSyncMac/Bridge/{Bridge,BridgeMenu}.swift`
+      - `mac/PadSyncMac/Chat/MacChatView.swift`
+      - `mac/PadSyncMacTests/BridgeTests.swift`
+      - `scripts/two-device/mac-app.mjs`, whose bridge wording was updated
+    - Checks:
+      - The Mac build succeeded, and the Mac unit tests (42) passed.
+      - Screenshots are in `/tmp/padsync-redesign/s4/`.
+      - `check:mac-app`: the first run failed on the old bridge wording because it ran a stale Debug
+        build. It was rerun on a fresh build; the result is below.
+      - `check:mac-app` rerun on a fresh build passed: "revoking its token in Settings shows in the bridge's status (This Mac's sign-in was rejected · …)".
+    - Committed together with step 5 and the first part of step 6: they share the shell files (`MacShellView`, `MacAppModel`, `MacSidebar`, `MacChatView`).
+- [x] 5 **The Mac library.**
   - **Delivers:** changes in `MacLibraryView.swift`, `LibraryCards.swift`, `LibraryDialogs.swift`,
     `MacLibraryModel.swift` and `MacLibraryActions.swift`.
     - Home is the collection with one slim Today/Continue strip (P-15).
@@ -276,6 +318,59 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Gate:** the Mac build, `npm run check:mac-app`, a Mac library scroll benchmark showing no
     regression from the CALayer grid (`ac9b0cf1` on main).
 
+  - **Done (2026-12-12).**
+    - **Home** (P-15): Today, Resume and Continue are folded into one slim `HomeStrip`. It shows
+      today's next step with Start, the full session in a popover, and up to three notebooks to
+      continue, the iPad's first.
+    - **Course banner**: one quiet line (Sources · status · Open).
+    - **Header**:
+      - The title is "Library" (P-05), and the breadcrumbs start at Library with a hover pill
+        (L-206).
+      - There is no count subtitle (P-04).
+      - The course mark is a neutral cap-and-code pill (M-033).
+      - Import uses the tray-arrow icon (L-015). "Make This Folder a Course…" moved into the New
+        menu.
+    - **Finder-style** (P-20, P-47):
+      - One click selects and a double-click opens; ⌘ and ⇧ extend the selection. Drag-to-select
+        already existed.
+      - Select mode and its button are gone. The action bar appears only when two or more items are
+        selected; one item uses its ⋯ or right-click menu.
+    - **Search** (P-47, L-203, L-017): the placeholder names the place ("Search in CS2040…"). Results
+      from the open folder come first, then the whole library. The empty result names the query and
+      where it looked.
+    - **Sorting** (L-152): the options are Edited date, Created date in both directions, and Title A–Z.
+      Group headings carry no counts (P-04).
+    - **Deleting** (P-19): no dialog. Delete happens at once with an Undo toast, and `DeleteDialog`
+      is removed. Menu items drop the "…" (L-018).
+    - **New notebook** (P-18) asks for a title and a paper preset. Pattern, colour, lines, size and
+      pages sit under "Customise paper and pages".
+    - **New course** (L-179–L-181):
+      - The name example is "Data Structures".
+      - A code worked out from the name is marked "Suggested".
+      - An invalid code names the exact rule it breaks.
+      - Creating a course leaves you in it, on a welcome with Open sources and New notebook (M-067).
+    - **Move** (L-182–L-187, L-213, L-214):
+      - A focused filter field, with Recent places before All folders.
+      - The current place reads "Already here", and courses use the graduation cap.
+      - A click or double-click only selects. "Move here" confirms, with the full path shown above.
+      - Inline folder creation offers "Back to destinations" and "Create folder".
+    - **Importing one file** keeps you in the folder with the file highlighted (M-068).
+    - **Blank-area menu** starts with a single New submenu (L-159).
+    - **List rows** show a page preview (L-208). Course and folder tiles are monochrome. The book
+      marker is a glyph beside the title (L-158).
+    - Errors are inline (P-29), and the empty states use one line and one action (P-17).
+    - Grid colours (`PadNS`) match the charcoal tokens.
+    - Changed from the plan:
+      - **M-066 (inline rename)**: the grid is a recycled CALayer view with no text-editing surface.
+        Rename stays a single-field sheet (Return saves) until the grid can host an editor.
+      - **L-155** needed no change: one grid/list choice is already remembered for the Mac library.
+    - Files:
+      - `mac/PadSyncMac/Library/{MacLibraryView,MacLibraryModel,LibraryDialogs,LibraryBanners,MacLibraryScrollView}.swift`
+      - `mac/PadSyncMac/Debug/TestControlServer.swift`
+    - Checks:
+      - The Mac build succeeded. The Mac unit tests (42) passed, including
+        `LibraryScrollPerformanceTests.testAllNotebooksScrollBenchmark`.
+      - Screenshots are in `/tmp/padsync-redesign/s5/`.
 - [ ] 6 **The Mac notebook and chat.**
   - **Delivers:** changes in `MacNotebookView.swift`, `MacChatView.swift`, `MacChatModel.swift` and
     the web chat components that the tab shares.
@@ -438,3 +533,11 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
   - `npm run typecheck` → exit 0 in 3 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
   - `npx vitest run tests/library-dialogs.test.ts tests/chat-ui-client.test.ts` → exit 0 in 0 s:  Test Files  2 passed (2) /       Tests  17 passed (17)
   - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/Chat/MacChatModel.swift`, `mac/PadSyncMac/Chat/MacChatView.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `mac/PadSyncMac/Library/LibraryCards.swift`, `mac/PadSyncMac/Library/MacLibraryView.swift`, `src/components/Library.tsx`, `src/components/chat/ChatPanel.tsx`, `src/components/chat/Message.tsx`, `src/globals.css`, `src/lib/chat-ui.ts`, `tests/chat-ui-client.test.ts`, `tests/library-dialogs.test.ts`
+
+- **4 gate, 2026-12-12** (passed;  22 files changed, 1107 insertions(+), 781 deletions(-)):
+  - `xcodebuild -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -configuration Debug -derivedDataPath mac/build -destination platform=macOS build -quiet` → exit 0 in 2 s: { platform:macOS, arch:arm64, id:00006050-001E40693A89401C, name:My Mac } / { platform:macOS, arch:x86_64, id:00006050-001E40693A89401C, name:My Mac }
+  - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/App/AppDelegate.swift`, `mac/PadSyncMac/App/MainMenu.swift`, `mac/PadSyncMac/App/Notifier.swift`, `mac/PadSyncMac/Bridge/Bridge.swift`, `mac/PadSyncMac/Bridge/BridgeMenu.swift`, `mac/PadSyncMac/Chat/MacChatModel.swift`, `mac/PadSyncMac/Chat/MacChatView.swift`, `mac/PadSyncMac/Debug/TestControlServer.swift`, `mac/PadSyncMac/Library/LibraryBanners.swift`, `mac/PadSyncMac/Library/LibraryDialogs.swift`, `mac/PadSyncMac/Library/MacLibraryModel.swift`, `mac/PadSyncMac/Library/MacLibraryScrollView.swift`, `mac/PadSyncMac/Library/MacLibraryView.swift`, `mac/PadSyncMac/Notebook/MacNotebookCanvas.swift`, `mac/PadSyncMac/Notebook/MacNotebookView.swift`, `mac/PadSyncMac/Shell/MacAppModel.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `mac/PadSyncMac/Shell/MacSidebar.swift`, `mac/PadSyncMac/Window/MainWindowController.swift` and 2 more
+
+- **5 gate, 2026-12-12** (passed;  22 files changed, 1112 insertions(+), 782 deletions(-)):
+  - `xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination platform=macOS -quiet -only-testing:PadSyncMacTests/LibraryScrollPerformanceTests -only-testing:PadSyncMacTests/LibraryParityTests` → exit 0 in 7 s: 2026-12-12 11:26:03.523 xcodebuild[8076:37293706] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start / 2026-12-12 11:26:03.523 xcodebuild[8076:37293706] [MT] IDETestOperationsObserverDebug: 4.829 sec, +4.829 sec -- end
+  - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/App/AppDelegate.swift`, `mac/PadSyncMac/App/MainMenu.swift`, `mac/PadSyncMac/App/Notifier.swift`, `mac/PadSyncMac/Bridge/Bridge.swift`, `mac/PadSyncMac/Bridge/BridgeMenu.swift`, `mac/PadSyncMac/Chat/MacChatModel.swift`, `mac/PadSyncMac/Chat/MacChatView.swift`, `mac/PadSyncMac/Debug/TestControlServer.swift`, `mac/PadSyncMac/Library/LibraryBanners.swift`, `mac/PadSyncMac/Library/LibraryDialogs.swift`, `mac/PadSyncMac/Library/MacLibraryModel.swift`, `mac/PadSyncMac/Library/MacLibraryScrollView.swift`, `mac/PadSyncMac/Library/MacLibraryView.swift`, `mac/PadSyncMac/Notebook/MacNotebookCanvas.swift`, `mac/PadSyncMac/Notebook/MacNotebookView.swift`, `mac/PadSyncMac/Shell/MacAppModel.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `mac/PadSyncMac/Shell/MacSidebar.swift`, `mac/PadSyncMac/Window/MainWindowController.swift` and 2 more

@@ -162,6 +162,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let path = sender.representedObject as? String { window.present(path: path) }
     }
 
+    /// ⌘K (P-12).
+    @objc func openPalette(_ sender: Any?) {
+        window.present()
+        appModel.paletteOpen.toggle()
+    }
+
+    /// ⌘/: every shortcut in one sheet.
+    @objc func showShortcuts(_ sender: Any?) {
+        window.present()
+        appModel.shortcutsOpen = true
+    }
+
+    /// ⌃⌘S. The shell reads the same default through @AppStorage.
+    @objc func toggleSidebar(_ sender: Any?) {
+        let d = UserDefaults.standard
+        let visible = d.object(forKey: "padsync.sidebar.visible") as? Bool ?? true
+        d.set(!visible, forKey: "padsync.sidebar.visible")
+    }
+
+    /// Kept for the test control server's `shell` action; no menu item or button offers it (P-14).
     @objc func toggleShellMode(_ sender: Any?) {
         window?.toggleShellMode()
         if window?.shellMode == .native { store.start() }

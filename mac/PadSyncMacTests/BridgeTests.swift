@@ -21,7 +21,7 @@ final class BridgeTests: XCTestCase {
         let json = #"(node:1) ExperimentalWarning: type stripping"# + "\n" + #"{"setUp":true,"server":"https://p.siew.dev","config":"/c","installed":true,"running":true,"pid":42,"logFile":"/l","auth":{"ok":true,"device":"MacBook bridge"},"agents":{"claude":"2.1 (Claude Code)","codex":null},"accounts":[{"id":"claude","label":"Claude · Personal","models":1}],"sources":"/s"}"#
         let status = try XCTUnwrap(Bridge.Status.parse(json))
         XCTAssertEqual(status.health, .working)
-        XCTAssertEqual(status.summary, ["Bridge running (pid 42)", "Device: MacBook bridge", "Server: https://p.siew.dev", "Agents: claude", "Not found: codex", "Claude · Personal: 1 model"])
+        XCTAssertEqual(status.summary, ["AI is ready on this Mac (pid 42)", "Device: MacBook bridge", "Server: https://p.siew.dev", "Agents: claude", "Not found: codex", "Claude · Personal: 1 model"])
     }
 
     func testHealthInOrderOfWhatToFixFirst() throws {
