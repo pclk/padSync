@@ -88,6 +88,9 @@ export interface PipelineRequest {
   previous?: Concept[];
   /** The week's writing between the quotes (bridge/compose.ts; default on). Off: the sources as they are. */
   commentary?: boolean;
+  /** Read shorter sections per call, or include every chapter of long books. */
+  smallParts?: boolean;
+  fullBooks?: boolean;
   /** Concepts highest priority first, as padSync works it out (src/lib/priority.ts): the Overview's order. */
   priority?: { id: string; level: "high" | "medium" | "low" }[];
   /** What's open in each studied concept's record (src/lib/study.ts), for its For-you block (plan 2.3). */
@@ -845,9 +848,11 @@ export async function loadBreakdown(work: string, fingerprint: string): Promise<
  * parents, weeks), the file's class (admin files also give events) and the breakdown instructions.
  * A cached breakdown made from anything else is made again.
  */
-export function breakdownInputHash(concepts: Pick<Concept, "id" | "label" | "parent" | "week">[], sourceClass: string) {
+export function breakdownInputHash(concepts: Pick<Concept, "id" | "label" | "parent" | "week">[], sourceClass: string, reading: Pick<PipelineRequest, "smallParts" | "fullBooks"> = {}) {
   const tree = [...concepts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(({ id, label, parent, week }) => ({ id, label, parent, week }));
-  return createHash("sha256").update(JSON.stringify({ v: BREAKDOWN_VERSION, sourceClass, concepts: tree, prompt: breakdownPrompt.toString() })).digest("hex");
+  return createHash("sha256").update(JSON.stringify({ v: BREAKDOWN_VERSION, sourceClass, concepts: tree, prompt: breakdownPrompt.toString(),
+    // Keep the existing hash for standard reads. A different scope must never reuse a partial read.
+    ...(reading.smallParts ? { smallParts: true } : {}), ...(reading.fullBooks ? { fullBooks: true } : {}) })).digest("hex");
 }
 
 // ── The agent's instructions (the pipeline's skill) ─────────────────────────────────────────
@@ -1178,7 +1183,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     /** A cached breakdown to reuse: never for a file you asked to reprocess, nor one made from another tree, class or version. */
     const reusable = async (s: PipelineSource) => {
       const prev = await loadBreakdown(work, s.fingerprint);
-      return prev && !want?.has(s.id) && prev.inputHash === breakdownInputHash(req.concepts, s.class) ? prev : null;
+      return prev && !want?.has(s.id) && prev.inputHash === breakdownInputHash(req.concepts, s.class, req) ? prev : null;
     };
     // Only those without one need their text (which stays cached either way).
     const unread: PipelineSource[] = [];
@@ -1201,7 +1206,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
           const { pages, times, figures, ocr } = await textOf(s, file);
           const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
-          const selected = book ? await selectBookPages(pages, tree, deps.agent, deps.progress, { name: s.name, outcome: deps.outcome }) : null;
+          const selected = book && !req.fullBooks ? await selectBookPages(pages, tree, deps.agent, deps.progress, { name: s.name, outcome: deps.outcome }) : null;
           const originals = new Map<number, string>();
           /** Pages whose text is now a checked transcription (Markdown with LaTeX). */
           const transcribed = new Set<number>();
@@ -1286,7 +1291,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
           if (video && !pages.length) throw new Error("no speech found in the recording");
           const included = pages.map((_, index) => index).filter((index) => !selected || selected.has(index + 1));
-          const parts = chunkPages(included.map((index) => pages[index]), CHUNK_CHARS, (k) => {
+          const parts = chunkPages(included.map((index) => pages[index]), req.smallParts ? CHUNK_CHARS / 2 : CHUNK_CHARS, (k) => {
             const index = included[k];
             return video ? clock(times?.[index]?.[0] ?? 0) : `page ${index + 1}`;
           });
@@ -1321,7 +1326,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               delete unit.solution;
             }
           }
-          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash: breakdownInputHash(req.concepts, s.class), ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
+          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash: breakdownInputHash(req.concepts, s.class, req), ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
           // Made again for the same file: what it had before counts as touched, so pages drop what moved.
           if (prev) touch(prev.units);
           await writeJson(join(work, "units", `${s.fingerprint}.json`), b);

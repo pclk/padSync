@@ -26,7 +26,9 @@ export function taskModel(task: Task): ModelChoice {
 
 /** A job's model choice (null: following the chat's default), kept in step with the server. */
 export function useTaskModel(task: Task): [ModelChoice | null, (next: ModelChoice | null) => Promise<void>] {
-  const [choice, setChoice] = useState<ModelChoice | null>(() => stored(task));
+  // A newly synced chat default can change the effective model even when choice stays null.
+  const [{ choice }, setState] = useState(() => ({ choice: stored(task) }));
+  const setChoice = (value: ModelChoice | null) => setState({ choice: value });
   useEffect(() => {
     let live = true;
     api

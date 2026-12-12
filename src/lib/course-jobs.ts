@@ -1,4 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
+import { taskModel } from "./task-models";
 import { db } from "./db";
 import { applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, saveScan, summary } from "./sources";
@@ -38,6 +40,8 @@ export interface CourseJob {
   count?: number;
   /** A job queued by the one before it for what that one left (plan 3.1): how many links so far. */
   chain?: number;
+  /** Freeze the resolved model and reading choices across reloads and follow-up jobs. */
+  processing?: Processing;
 }
 
 /** At most this many jobs follow each other on their own before waiting for you. */
@@ -111,6 +115,7 @@ export const LABELS: Record<CourseJobKind, { running: string; done: string; fail
 
 /** Keys a course's results live under; the same keys the panels used before this module. */
 export const courseKeys = (courseId: string) => ({
+  processing: `padsync.pipeline.processing.${courseId}`,
   proposal: `padsync.pipeline.proposal.${courseId}`,
   /** A finished job that would change pages, ink or cards already there: applied once reviewed (FT-022). */
   refresh: `padsync.pipeline.refresh.${courseId}`,
@@ -227,21 +232,34 @@ async function coursePriority(folder: FolderEntity) {
   return list.map((p) => ({ id: p.id, level: p.level }));
 }
 
+export function courseProcessing(courseId: string) {
+  return processingFor(read(courseKeys(courseId).processing, DEFAULT_PROCESSING));
+}
+
 /** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number } = {}) {
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing } = {}) {
+  const selected = opts.processing ?? courseProcessing(folder.id);
+  const processing = { ...selected, commentary: extra.commentary ?? selected.commentary, model: selected.model ?? taskModel("pipeline") };
+  if (step !== "concepts") {
+    extra = { ...extra, commentary: processing.commentary };
+    if (step === "process") {
+      extra.smallParts = selected.smallParts;
+      extra.fullBooks = selected.fullBooks;
+    }
+  }
   // The pages come out in priority order (the Overview reads most important first).
   if (step !== "concepts" && !extra.priority) extra = { ...extra, priority: await coursePriority(folder).catch(() => undefined) };
   // What each studied concept has open, for its For-you block (src/lib/for-you.ts).
-  if (step !== "concepts" && !extra.study) extra = { ...extra, study: studyOpen(await courseStudy(folder.id).catch(() => [])) };
+  if (step !== "concepts" && processing.commentary && !extra.study) extra = { ...extra, study: studyOpen(await courseStudy(folder.id).catch(() => [])) };
   // The urgent weeks first (plan 3.1), and a Process run's new weeks as plain pages at once (3.2).
   if (step !== "concepts" && !extra.urgency) {
     const urgency = folder.data.course ? weekUrgency(folder.data.course) : undefined;
     if (urgency) extra = { ...extra, urgency };
   }
-  if (step === "process" && extra.commentary !== false && extra.plainFirst === undefined) {
-    extra = { ...extra, plainFirst: true, inkWeeks: await weeksWithInk(folder.id).catch(() => []) };
+  if (step === "process" && processing.commentary && (extra.plainFirst ?? selected.plainFirst)) {
+    extra = { ...extra, plainFirst: true, inkWeeks: extra.inkWeeks ?? await weeksWithInk(folder.id).catch(() => []) };
   }
-  const id = await requestPipeline(folder, step, extra);
+  const id = await requestPipeline(folder, step, extra, {}, processing.model);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   let count: number | undefined;
   if (step === "process") {
@@ -251,7 +269,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
       (s) => (want ? want.has(s.id) : s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed") && s.data.state !== "deleted",
     ).length;
   }
-  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
+  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
   return id;
 }
 
@@ -386,7 +404,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   const next = job.kind === "concepts" ? [] : chainedWeeks(result);
   if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
     const folder = await course(job.courseId);
-    if (folder) await startPipeline(folder, "pages", { weeksToRender: next }, { chain: (job.chain ?? 0) + 1 }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next }, { chain: (job.chain ?? 0) + 1, processing: job.processing }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
   }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });

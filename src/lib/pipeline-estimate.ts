@@ -1,9 +1,10 @@
+import { PRESETS, type Processing } from "./course-processing";
 import type { CourseConcept, SourceEntity } from "./types";
 
-// What a Process run will cost before it starts (docs/developer/10-courses-and-pipeline.md, "Before a run"): AI calls and
+// What a Process run will cost before it starts (docs/developer/10-courses-and-pipeline.md, "Choosing a processing preset"): AI calls and
 // time, as a range from the files' sizes. padSync doesn't see the files' pages, so the range spans
-// "no page needs reading as maths" to "every page does" (bridge/math-pages.ts), and a book's
-// outline call (bridge/book-outline.ts) stands in for its pages. Rough on purpose: it says what
+// "no page needs reading as maths" to "every page does" (bridge/math-pages.ts), with outlines
+// for long books (bridge/book-outline.ts). Rough on purpose: it says what
 // kind of run this is (a few minutes or an hour), not what it will cost to the call.
 
 /** Bytes per PDF page: the median of 40 course PDFs (CS1231S, MA1521) was 33 KB; slides with pictures run far bigger. */
@@ -25,50 +26,47 @@ const BOOK_RE = /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i;
 export interface RunEstimate {
   calls: [number, number];
   minutes: [number, number];
-  /** Weeks whose pages are written again afterwards. */
+  /** Approximate tokens in the source text alone, before prompts, images and writing. */
+  sourceTokens: number;
+  writingCalls: number;
+  /** Weeks likely to be touched. */
   weeks: number;
 }
 
 const pagesOf = (size: number) => Math.max(1, Math.round(size / PDF_PAGE_BYTES));
 
 /** The AI calls and minutes processing these sources will take, low to high, with the weeks they touch written again. */
-export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[]): RunEstimate {
-  let low = 0;
-  let high = 0;
+export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate): RunEstimate {
+  let reading = 0;
   let mathsHigh = 0;
-  for (const s of sources) {
-    const d = s.data;
-    if (d.class === "video") {
-      const calls = Math.max(1, Math.ceil(d.size / VIDEO_BYTES_PER_HOUR));
-      low += calls;
-      high += calls;
-      continue;
-    }
+  let characters = 0;
+  const partSize = settings.smallParts ? PART_CHARS / 2 : PART_CHARS;
+  for (const { data: d } of sources) {
     const pdf = /\.pdf$/i.test(d.path);
+    const video = d.class === "video";
     const pages = pdf ? pagesOf(d.size) : Math.max(1, Math.round(d.size / PAGE_CHARS));
-    const book = pages >= 80 && BOOK_RE.test(d.path);
-    // A book: an outline call, then about a quarter of it read (what teaches or helps the course's concepts).
-    const read = book ? Math.ceil(pages / 4) : pages;
-    const parts = Math.max(1, Math.ceil((read * PAGE_CHARS) / PART_CHARS));
-    low += parts + (book ? 1 : 0);
-    high += parts + (book ? 1 : 0);
-    if (pdf && d.class !== "admin") {
-      const maths = Math.ceil((read / MATHS_BATCH) * MATHS_READS);
-      high += maths;
-      mathsHigh += maths;
-    }
+    const outline = !video && !settings.fullBooks && pages >= 80 && BOOK_RE.test(d.path);
+    // An outline per 120 pages, then roughly a quarter of the book read in detail.
+    const read = outline ? Math.ceil(pages / 4) : pages;
+    const chars = video ? PART_CHARS * d.size / VIDEO_BYTES_PER_HOUR : pdf || outline ? read * PAGE_CHARS : d.size;
+    characters += chars;
+    reading += Math.max(1, Math.ceil(chars / partSize)) + (outline ? Math.ceil(pages / 120) : 0);
+    if (pdf && d.class !== "admin" && !video) mathsHigh += Math.ceil(Math.ceil(read / MATHS_BATCH) * MATHS_READS);
   }
-  // The weeks these sources are likely about: all of them, when nothing says otherwise (a re-render is cheap, from the cache).
   const weeks = new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined));
-  const perWeek = sources.length ? Math.min(weeks.size, Math.max(1, Math.ceil(sources.length / 3))) : 0;
-  const conceptsPerWeek = weeks.size ? concepts.length / weeks.size : 0;
-  // Each concept written and checked, plus the week's own writing.
-  const writing = Math.round(perWeek * (conceptsPerWeek * 2 + 2));
-  low += writing;
-  high += writing;
-  // Maths batches run 3 at a time, a week's writing 2 at a time (bridge/compose.ts WRITERS).
-  const minutes = (calls: number, maths: number) => Math.max(1, Math.round(((calls - maths - writing) * SECONDS_PER_CALL + (maths * SECONDS_PER_CALL) / 3 + (writing * SECONDS_PER_CALL) / WRITERS) / 60));
-  return { calls: [low, high], minutes: [minutes(low, 0), minutes(high, mathsHigh)], weeks: perWeek };
+  const weekCount = weeks.size || (concepts.length ? 1 : 0);
+  const touched = sources.length ? Math.min(weekCount, Math.ceil(sources.length / 3)) : 0;
+  // compose.ts packs up to four concepts per call, then summarises and checks each week.
+  // Use two per batch as a midpoint, since evidence size is unknown before reading.
+  const batches = weekCount ? Math.ceil(concepts.length / weekCount / 2) : 0;
+  const writingWeeks = settings.commentary ? touched : 0;
+  const writingCalls = writingWeeks * (batches + 2);
+  const calls = reading + writingCalls;
+  const minutes = (maths: number) => calls ? Math.max(1, Math.round(
+    (reading + maths / 3 + writingWeeks * (Math.ceil(batches / WRITERS) + 2)) * SECONDS_PER_CALL / 60,
+  )) : 0;
+  return { calls: [calls, calls + mathsHigh], minutes: [minutes(0), minutes(mathsHigh)], weeks: touched,
+    sourceTokens: Math.ceil(characters / 4), writingCalls };
 }
 
 /** "About 12 AI calls, ~9 min" or "About 12–40 AI calls, 9–25 min". */
