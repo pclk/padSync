@@ -34,7 +34,7 @@ final class ShellUITests: XCTestCase {
     func testLibraryNotebookRoundTrip() throws {
         try XCTSkipUnless(isPad, "Making and organising notebooks is the iPad's")
         let app = launch()
-        if !isPad { app.tabBars.buttons["Library"].tap() }
+        if !isPad { openPhoneLibrary(app) }
         XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Nothing here yet"].waitForExistence(timeout: 5))
 
@@ -75,7 +75,7 @@ final class ShellUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]
         app.launch()
-        if !isPad { app.tabBars.buttons["Library"].tap() }
+        if !isPad { openPhoneLibrary(app) }
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
@@ -96,7 +96,7 @@ extension ShellUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]
         app.launch()
-        app.tabBars.buttons["Library"].tap()
+        openPhoneLibrary(app)
         XCTAssertFalse(app.buttons["New"].exists, "no making notebooks on the phone")
         let folder = app.descendants(matching: .any).matching(identifier: "folder:CS1231S").firstMatch
         XCTAssertTrue(folder.waitForExistence(timeout: 10))
@@ -135,7 +135,7 @@ final class PhoneCardsUITests: XCTestCase {
         XCTAssertTrue(shows(card, "Answer shown"), "the answer")
         card.swipeRight(velocity: .fast)
         XCTAssertTrue(app.staticTexts["2 left"].waitForExistence(timeout: 5), "answered Good")
-        app.buttons["Undo answer"].tap()
+        app.buttons["Undo"].tap()
         XCTAssertTrue(app.staticTexts["3 left"].waitForExistence(timeout: 5), "taken back")
         for _ in 0..<3 {
             card.tap()
@@ -179,11 +179,11 @@ final class PadCardsUITests: XCTestCase {
     }
 }
 
-/// Capture on the iPhone (plan 10.2): no page open elsewhere, so the page is picked, then a photo
-/// (the simulator's stand-in) is saved to it.
+/// Capture on the iPhone (plan 10.2, H-093): no page open elsewhere, so the photo (the simulator's
+/// stand-in) goes to Quick captures at once, then Move sends it to a page picked after.
 final class PhoneCaptureUITests: XCTestCase {
     @MainActor
-    func testPickAPageAndSaveAPhoto() throws {
+    func testQuickCaptureThenMove() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "Capture is the iPhone's")
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-noResume", "-seedCards", "-captureTestPhoto"]
@@ -192,14 +192,16 @@ final class PhoneCaptureUITests: XCTestCase {
         let shutter = app.buttons["capture.shutter"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         shutter.tap()
-        XCTAssertTrue(app.buttons["Deck"].waitForExistence(timeout: 5), "the picker, as no page is open elsewhere")
+        let status = app.staticTexts["capture.status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.label.hasPrefix("Photo saved for Quick captures"), status.label)
+        app.buttons["capture.move"].tap()
+        XCTAssertTrue(app.buttons["Deck"].waitForExistence(timeout: 5))
         app.buttons["Deck"].tap()
         XCTAssertTrue(app.buttons["Page 1"].waitForExistence(timeout: 5))
         app.buttons["Page 1"].tap()
-        shutter.tap()
-        let status = app.staticTexts["capture.status"]
-        XCTAssertTrue(status.waitForExistence(timeout: 5))
-        XCTAssertTrue(status.label.hasPrefix("Photo saved for Deck · Page 1"), status.label)
+        let moved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Moved to Deck · Page 1'")).firstMatch
+        XCTAssertTrue(moved.waitForExistence(timeout: 5), status.label)
     }
 }
 
@@ -237,4 +239,15 @@ final class NotebookOpenTimingUITests: XCTestCase {
         print("notebook-open-ms: \(ms)")
         XCTContext.runActivity(named: "notebook-open-ms \(ms)") { _ in }
     }
+}
+
+/// The phone's library is behind the Account button on Cards (P-43).
+@MainActor
+func openPhoneLibrary(_ app: XCUIApplication) {
+    let account = app.buttons["Account"].firstMatch
+    XCTAssertTrue(account.waitForExistence(timeout: 10), "the Account button")
+    account.tap()
+    let library = app.buttons["Library"].firstMatch
+    XCTAssertTrue(library.waitForExistence(timeout: 5))
+    library.tap()
 }

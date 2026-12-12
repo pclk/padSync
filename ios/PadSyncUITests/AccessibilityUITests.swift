@@ -168,10 +168,13 @@ final class AccessibilityUITests: XCTestCase {
         app.tabBars.buttons["Capture"].tap()
         XCTAssertTrue(app.buttons["capture.shutter"].waitForExistence(timeout: 10))
         try audit(app, "Capture")
-        app.tabBars.buttons["Library"].tap()
+        app.tabBars.buttons["Cards"].tap()
+        openPhoneLibrary(app)
         sleep(1)
         try audit(app, "Library")
-        let settings = app.buttons.matching(NSPredicate(format: "label == 'Settings'")).firstMatch
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Account"].firstMatch.tap()
+        let settings = app.buttons["Settings"].firstMatch
         if settings.waitForExistence(timeout: 3) {
             settings.tap()
             sleep(1)

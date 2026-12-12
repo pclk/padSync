@@ -7,7 +7,7 @@ import UIKit
 /// is made. It is written to this phone's store at once under an id made from the capture's own id,
 /// so however often sync retries it lands once, in that section, even if the iPad turned the page.
 struct CaptureTarget: Equatable, Sendable {
-    enum From: String, Sendable { case ipad, desktop, picked }
+    enum From: String, Sendable { case ipad, desktop, picked, inbox }
     var notebookId: String
     var sectionId: String
     var notebookTitle: String
@@ -128,6 +128,40 @@ enum Capture {
                                         "fontSize": .int(16), "color": .string("#334155"), "audio": .string(src)]),
                          hlc: "", deleted: false, dirty: true)
         return try database.save([row])[0]
+    }
+
+    /// The Quick captures notebook's last page (H-093): where a capture goes when no page is open on
+    /// the iPad or Mac and none was picked, so the shutter never waits on a choice. Made on first use.
+    static let inboxTitle = "Quick captures"
+
+    @MainActor static func inbox(library: LibraryModel, database: AppDatabase, known: String?) -> CaptureTarget? {
+        let live = { (id: String) in library.snapshot.notebooks.contains { $0.id == id } }
+        let id = known.flatMap { live($0) ? $0 : nil }
+            ?? library.snapshot.notebooks.first { $0.title == inboxTitle }?.id
+            ?? (try? library.createNotebook(title: inboxTitle, folder: nil, paper: nil))
+        guard let id else { return nil }
+        return try? database.writer.read { db in
+            guard let page = try AppDatabase.liveSections(db, notebookId: id).last else { return nil }
+            var t = try describe(db, notebookId: id, sectionId: page.id)
+            t?.from = .inbox
+            return t
+        }
+    }
+
+    /// Moves a capture to another page: a copy there under a new id, below what's on it, and the
+    /// original deleted, so sync carries both. Returns the copy's id.
+    static func move(_ id: String, to target: CaptureTarget, database: AppDatabase) throws -> String {
+        guard var row = try database.writer.read({ try Entity.filter(key: id).fetchOne($0) }), !row.deleted else { return id }
+        let capture = newId()
+        let moved = row.kind == .image ? imageId(capture) : voiceId(capture)
+        let y = try database.writer.read { try freeY($0, sectionId: target.sectionId) }
+        var copy = Entity(id: moved, kind: row.kind, notebookId: target.notebookId, parentId: target.sectionId, data: row.data,
+                          hlc: "", deleted: false, dirty: true)
+        copy.data["y"] = .number(y)
+        row.deleted = true
+        row.dirty = true
+        _ = try database.save([copy, row])
+        return moved
     }
 
     /// Captures this phone made that sync hasn't sent yet.

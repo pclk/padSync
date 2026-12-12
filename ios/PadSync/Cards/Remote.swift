@@ -65,17 +65,19 @@ struct PhoneRemoteView: View {
     @State private var listener: UUID?
     @State private var lastSeen = Date.distantPast
     @State private var display: (id: String, focused: Bool)?
+    /// No screen answered within 3 s: say what to check (L-466).
+    @State private var slow = false
 
     var body: some View {
         VStack(spacing: 12) {
             HStack(spacing: 8) {
                 Circle().fill(found ? Color.green : Color.secondary.opacity(0.4)).frame(width: 10, height: 10)
-                Text(found ? "Screen connected" : "Looking for your Mac or iPad…").font(.headline)
+                Text(found ? "Screen connected" : "Connecting to your Mac or iPad…").font(.headline)
                 Spacer()
                 Button("Done", action: close).accessibilityIdentifier("remote.done")
             }
             HStack {
-                Text(offer?.title ?? (found ? "" : "Open Cards on the Mac or iPad, signed in to the same account."))
+                Text(offer?.title ?? (found || !slow ? "" : "Open Cards on the Mac or iPad, signed in to the same account."))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
                 if let label = offer?.labels[.undo] {
@@ -119,6 +121,10 @@ struct PhoneRemoteView: View {
         .padding()
         .background(Color(uiColor: .secondarySystemBackground))
         .task { await run() }
+        .task {
+            try? await Task.sleep(for: .seconds(3))
+            slow = true
+        }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false

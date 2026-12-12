@@ -452,6 +452,12 @@ final class VoiceRecorder: NSObject {
     private let url = FileManager.default.temporaryDirectory.appendingPathComponent("voice-message.m4a")
     var duration: TimeInterval { recorder?.currentTime ?? 0 }
     var isRecording: Bool { recorder != nil }
+    /// The input level now, 0 (silence, -50 dB and below) to 1 (full scale), for a meter.
+    var level: Float {
+        guard let recorder else { return 0 }
+        recorder.updateMeters()
+        return max(0, min(1, (recorder.averagePower(forChannel: 0) + 50) / 50))
+    }
     /// A call, Siri or another app took the microphone mid-recording: the recording is dropped
     /// (the microphone released), and this says so (FT-009).
     var onInterrupted: () -> Void = {}
@@ -483,6 +489,7 @@ final class VoiceRecorder: NSObject {
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 22_050, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000,
         ]
         let r = try AVAudioRecorder(url: url, settings: settings)
+        r.isMeteringEnabled = true
         guard r.record() else { throw ChatClient.Failure.server("Couldn't start recording.") }
         recorder = r
     }

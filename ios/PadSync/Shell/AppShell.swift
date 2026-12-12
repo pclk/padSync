@@ -112,50 +112,51 @@ struct FolderNode: Identifiable, Hashable {
     }
 }
 
-/// The iPhone: cards first, then capture and the library (plan §3.3).
+/// Where the iPhone's Account button leads, pushed over Cards.
+enum PhonePlace: Hashable { case library, settings }
+
+/// A folder in the phone's library, pushed by its id.
+struct PhoneFolder: Hashable { let id: String }
+
+/// The iPhone (owner's answer P-43): two tabs, Cards first, then Capture. The read-only library
+/// and Settings are behind the Account button on Cards.
 struct PhoneShell: View {
     @Environment(AppModel.self) private var model
     @State private var tab = 0
+    @State private var path = NavigationPath()
 
     var body: some View {
+        let library = model.library
         TabView(selection: $tab) {
             Tab("Cards", systemImage: "rectangle.on.rectangle.angled", value: 0) {
-                NavigationStack { PhoneCardsScreen() }
+                NavigationStack(path: $path) {
+                    PhoneCardsScreen { path.append($0) }
+                        .navigationDestination(for: PhonePlace.self) { place in
+                            switch place {
+                            case .library:
+                                LibraryContentView(library: library, folder: "") { path.append(PhoneFolder(id: $0)) }
+                                    .navigationTitle("Library")
+                            case .settings:
+                                SettingsScreen()
+                            }
+                        }
+                        .navigationDestination(for: PhoneFolder.self) { f in
+                            LibraryContentView(library: library, folder: f.id) { path.append(PhoneFolder(id: $0)) }
+                                .navigationTitle(library.folderMap[f.id]?.name ?? "Folder")
+                        }
+                }
             }
             Tab("Capture", systemImage: "camera", value: 1) {
-                NavigationStack { CaptureScreen() }
-            }
-            Tab("Library", systemImage: "books.vertical", value: 2) {
-                PhoneLibrary()
+                NavigationStack { CaptureScreen(active: tab == 1) }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .onChange(of: model.shellRequest) { _, r in
             guard let r else { return }
-            tab = r == .capture ? 1 : r == .library ? 2 : 0
+            tab = r == .capture ? 1 : 0
+            path = NavigationPath()
+            if r == .library { path.append(PhonePlace.library) }
             model.shellRequest = nil
-        }
-    }
-}
-
-/// The phone's library: browse and search, notebooks open in the read-only reader.
-struct PhoneLibrary: View {
-    @Environment(AppModel.self) private var model
-    @State private var path: [String] = []
-
-    var body: some View {
-        NavigationStack(path: $path) {
-            LibraryContentView(library: model.library, folder: "") { path.append($0) }
-                .navigationTitle("Library")
-                .navigationDestination(for: String.self) { folder in
-                    LibraryContentView(library: model.library, folder: folder) { path.append($0) }
-                        .navigationTitle(model.library.folderMap[folder]?.name ?? "Folder")
-                }
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink { SettingsScreen() } label: { Label("Settings", systemImage: "person.crop.circle") }
-                    }
-                }
         }
     }
 }

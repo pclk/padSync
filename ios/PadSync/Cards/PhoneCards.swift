@@ -54,11 +54,15 @@ enum PhoneCardsTab: String { case review, approve }
 
 struct PhoneCardsScreen: View {
     @Environment(AppModel.self) private var model
+    /// Pushes the library or Settings (PhoneShell).
+    var open: (PhonePlace) -> Void = { _ in }
     @State private var tab = PhoneCardsTab.review
     @AppStorage("padsync.cards.sessionGoal") private var goal = SessionGoal.open
     @State private var menu = false
-    @State private var undo: (label: String, run: () -> Void)?
+    @State private var undo: UndoToast?
     @State private var remote = false
+    /// Bumped when the remote icon appears, so it pulses once and then stays still (§2, H-091).
+    @State private var remotePulse = 0
 
     var body: some View {
         let cards = model.cards
@@ -81,13 +85,24 @@ struct PhoneCardsScreen: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("cards.menu")
             }
-            if let undo {
+            // A Mac or iPad shows Cards: drive it from here (H-091).
+            if model.remote.screenNearby {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Undo", systemImage: "arrow.uturn.backward") { undo.run() }.accessibilityLabel("Undo \(undo.label)")
+                    Button { remote = true } label: {
+                        Image(systemName: "iphone.radiowaves.left.and.right")
+                            .symbolEffect(.pulse, options: .nonRepeating, value: remotePulse)
+                    }
+                    .accessibilityLabel("Use this phone as the remote")
+                    .accessibilityIdentifier("cards.remoteOffer")
+                    .onAppear { remotePulse += 1 }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Cards menu", systemImage: "ellipsis.circle") { menu = true }
+                Menu {
+                    Button("Library", systemImage: "books.vertical") { open(.library) }
+                    Button("Settings", systemImage: "gearshape") { open(.settings) }
+                } label: { Label("Account", systemImage: "person.crop.circle") }
             }
         }
         .safeAreaInset(edge: .top) {
@@ -98,16 +113,8 @@ struct PhoneCardsScreen: View {
                     .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 10)).padding(.horizontal)
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            // A Mac or iPad shows Cards: offer to drive it, without interrupting the card.
-            if model.remote.screenNearby {
-                Button { remote = true } label: {
-                    Label("A screen nearby shows Cards: use this phone as the remote", systemImage: "iphone.radiowaves.left.and.right").font(.footnote)
-                }
-                .buttonStyle(.bordered).padding(.bottom, 4)
-                .accessibilityIdentifier("cards.remoteOffer")
-            }
-        }
+        // Undo within thumb reach, saying what it takes back (M-180).
+        .overlay(alignment: .bottom) { UndoToastView(toast: $undo) }
         .sheet(isPresented: $menu) {
             CardsMenu(cards: cards, tab: $tab, goal: $goal, library: model.library, remote: { menu = false; remote = true }).presentationDetents([.medium, .large])
         }
@@ -183,7 +190,7 @@ struct CardsMenu: View {
 struct PhoneReview: View {
     let cards: CardsModel
     let goal: SessionGoal
-    @Binding var undo: (label: String, run: () -> Void)?
+    @Binding var undo: UndoToast?
     var onApprove: () -> Void
     @State private var session = ReviewSession.load()
     @State private var last: CardsModel.Answered?
@@ -229,7 +236,7 @@ struct PhoneReview: View {
         .padding(.bottom, 8)
         .animation(.snappy(duration: 0.25), value: item?.stateId)
         .onChange(of: session) { _, s in s.save() }
-        .onChange(of: last) { _, a in undo = a.map { a in ("answer", { takeBack(a) }) } }
+        .onChange(of: last) { _, a in undo = a.map { a in UndoToast(message: "Marked \(a.grade.label)") { takeBack(a) } } }
         .onDisappear { undo = nil }
     }
 
@@ -372,7 +379,7 @@ struct EmptyMessage: View {
 
 struct PhoneApprove: View {
     let cards: CardsModel
-    @Binding var undo: (label: String, run: () -> Void)?
+    @Binding var undo: UndoToast?
     var onReview: () -> Void
     @State private var asking: Entity?
     @State private var error = ""
@@ -452,10 +459,8 @@ struct PhoneApprove: View {
         do {
             let before = try cards.decide(card, changes)
             error = ""
-            undo = (label, {
-                try? cards.restore(before)
-                undo = nil
-            })
+            let message = switch label { case "approve": "Approved"; case "exclude": "Excluded"; default: "Change requested" }
+            undo = UndoToast(message: message) { try? cards.restore(before) }
         } catch {
             self.error = error.localizedDescription
         }
@@ -531,9 +536,15 @@ struct SwipeCard<Content: View, Footer: View>: View {
             .overlay {
                 if let side, offset.width != 0 {
                     RoundedRectangle(cornerRadius: 24).stroke(side.tone.opacity(progress), lineWidth: 3)
-                    Text(side.label).font(.title3.weight(.bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 6).background(side.tone, in: .capsule)
+                }
+            }
+            // The stamp in the top corner the card swings away from, clear of the text (L-464).
+            .overlay(alignment: offset.width < 0 ? .topTrailing : .topLeading) {
+                if let side, offset.width != 0 {
+                    Text(side.label).font(.headline.weight(.bold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 5).background(side.tone, in: .capsule)
                         .opacity(progress).scaleEffect(0.8 + 0.2 * progress)
+                        .padding(14)
                 }
             }
             .shadow(color: .black.opacity(0.08), radius: 14, y: 4)

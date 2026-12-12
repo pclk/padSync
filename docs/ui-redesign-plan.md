@@ -701,6 +701,12 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
         13–30 ms.
       - iPad UI tests pass, including `PadCardsUITests`, `ShellUITests`,
         `AccessibilityUITests/testPadScreens` and `NotebookOpenTimingUITests`.
+      - Full verify (`--run`): native near-miss, the whole iOS test suite and the native harness
+        pass.
+      - Two-device checks on a private Worker: check, live, ink, subagents, cards, capture and
+        study-questions pass. course-offline, citations, resume and problem-sheet failed while iOS
+        builds and UI tests ran beside them. Run again on a quiet machine with a fresh build, all
+        four pass.
     - Pending: the owner's check on the iPad (instant open, the side panel, circles dimming while
       writing, Cards as the remote's display).
 
@@ -725,6 +731,59 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - the iOS build
     - `npm run check:devices` (the remote)
     - **Pending:** a device check by the owner on the iPhone.
+  - **Done (2026-12-12), apart from the owner's device check.**
+    - **Two tabs** (P-43): Cards and Capture. Library and Settings are behind the Account button
+      on Cards and open over it, so a notebook opened from the library still covers everything.
+      Shortcuts to `/` push the library.
+    - **The remote icon** (H-091) sits in the top left while a Mac or iPad shows Cards. It pulses
+      once when it appears, then stays still (§2). The bottom offer is gone.
+    - **The camera** (H-092) starts the moment Capture is tapped, without waiting for the page to
+      be found. It starts only then: the tab view builds both tabs at launch, so before this the
+      permission prompt could come up over Cards. Checked on a simulator with permissions reset:
+      launching shows Cards with no prompt.
+    - **Quick captures** (H-093): with no page open on the iPad or Mac and none picked, a photo or
+      voice note goes straight to the last page of a "Quick captures" notebook, made on first use.
+      The status line then offers Move, which copies it to a picked page and deletes the original,
+      so sync carries both.
+    - **Undo** (M-180) is a bottom toast saying what it takes back ("Marked Good", "Approved",
+      "Excluded", "Change requested").
+    - **Capture controls:**
+      - Flash and a document-scan toggle at the top right (M-183). The scan uses VisionKit's
+        document camera and is hidden where it isn't supported, such as the simulator.
+      - A live level meter in the recording pill (M-185).
+      - Glass circles behind the photo and microphone buttons (L-471).
+      - "Open Settings" under the camera-denied message (L-472, P-29).
+    - **Card stamps** sit in the top corner the card swings away from (L-464).
+    - **The remote** says "Connecting to your Mac or iPad…" and shows the troubleshooting line
+      only after 3 s without a screen (L-466).
+    - **The capture pill** has a green live dot when the page is open on the iPad or Mac now, and
+      a chevron after Change (L-469, L-470).
+    - **The page picker** lists recently edited notebooks first and has a Latest page row
+      (L-473, L-474).
+    - **Blocked notifications** show a warning icon and an amber line above the fix (L-476).
+    - Files:
+      - `ios/PadSync/Shell/AppShell.swift`, `ios/PadSync/Cards/{PhoneCards,Remote}.swift`
+      - `ios/PadSync/Capture/{CaptureScreen,CaptureModel,DocumentScanner}.swift`
+      - `ios/PadSync/Controls/Prompts.swift` (the recorder's level),
+        `ios/PadSync/Settings/SettingsScreen.swift`
+      - `ios/PadSyncUITests/{ShellUITests,AccessibilityUITests}.swift`: the library through
+        Account, Undo by its toast, and `PhoneCaptureUITests` rewritten for Quick captures then
+        Move.
+    - Checks:
+      - The iOS build passes for iPhone and iPad.
+      - iPhone UI tests (iPhone Air simulator) pass: `PhoneCardsUITests`,
+        `PhoneCaptureUITests/testQuickCaptureThenMove`, `ShellUITests` (browse, read, search) and
+        `AccessibilityUITests/testPhoneScreens`. The first audit run failed only because a fresh
+        simulator showed the system camera prompt; once answered, it passes.
+      - Full verify: the whole iOS test suite, the native harness, the web build and `dev:capture`
+        pass.
+      - Screenshot tour (`iphone-sim`: library, cards, capture). The capture shot shows the live
+        dot, Change with its chevron and the glass side buttons. All three shots are covered by a
+        system camera prompt left on that shared simulator by the first tour run, from before the
+        camera-start fix. It stays after reinstalling and granting access, and only goes when the
+        prompt is answered on screen.
+    - Pending: the owner's check on the iPhone (the remote icon beside a display, the document
+      scan, the level meter, Quick captures on a real camera).
 
 - [ ] 12 **Cross-device moments and the end-to-end pass.**
   - **Delivers:**
@@ -799,3 +858,7 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
   - `xcodebuild -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build -quiet` → exit 0 in 3 s
   - `npm run test:pencil` → exit 0 in 1 s: > padsync@0.1.0 test:pencil /  Test Files  4 passed (4) /       Tests  57 passed (57)
   - Files: `.claude/skills/ink-bug/scripts/ink-repro.mjs`, `docs/ui-redesign-plan.md`, `ios/PadSync/Cards/CardsBrowser.swift`, `ios/PadSync/Cards/Remote.swift`, `ios/PadSync/Chat/ReplyViewer.swift`, `ios/PadSync/Controls/Fan.swift`, `ios/PadSync/Controls/ToolCircles.swift`, `ios/PadSync/Library/LibraryView.swift`, `ios/PadSync/Notebook/ExamBar.swift`, `ios/PadSync/Notebook/MaterialSheet.swift`, `ios/PadSync/Notebook/NotebookScreen.swift`, `ios/PadSync/Notebook/NotebookViewController.swift`, `ios/PadSync/Notebook/PaperSheet.swift`, `ios/PadSync/Notebook/SectionView.swift`, `ios/PadSync/PadSyncApp.swift`, `ios/PadSync/Settings/WritingSettingsScreen.swift`, `ios/PadSync/Today/TodayView.swift`, `ios/PadSyncUITests/ShellUITests.swift`
+
+- **11 gate, 2026-12-12** (passed;  10 files changed, 356 insertions(+), 98 deletions(-)):
+  - `xcodebuild -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPhone Air' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build -quiet` → exit 0 in 7 s: error: the following command failed with exit code 0 but produced no further output / error: the following command failed with exit code 0 but produced no further output
+  - Files: `docs/ui-redesign-plan.md`, `ios/PadSync/Capture/CaptureModel.swift`, `ios/PadSync/Capture/CaptureScreen.swift`, `ios/PadSync/Cards/PhoneCards.swift`, `ios/PadSync/Cards/Remote.swift`, `ios/PadSync/Controls/Prompts.swift`, `ios/PadSync/Settings/SettingsScreen.swift`, `ios/PadSync/Shell/AppShell.swift`, `ios/PadSyncUITests/AccessibilityUITests.swift`, `ios/PadSyncUITests/ShellUITests.swift`

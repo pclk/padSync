@@ -91,7 +91,11 @@ struct RemindersSection: View {
                 }
             }))
             if on && allowed == false {
-                Button("Allow notifications in Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Notifications are blocked for padSync in iOS Settings.", systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(Color.warning)
+                    Button("Allow notifications in Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
+                }
             }
         } header: {
             Text("Reminders")
