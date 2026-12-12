@@ -6,4 +6,9 @@ import { defineConfig } from "vite";
 // PADSYNC_STATE_DIR (local runs only): where the local Durable Object and R2 keep their state, so a
 // harness run can use a room of its own and throw it away (scripts/two-device/native-harness.mjs).
 const stateDir = process.env.PADSYNC_STATE_DIR;
-export default defineConfig({ publicDir: "../out", plugins: [cloudflare(stateDir ? { persistState: { path: stateDir } } : {})] });
+// Parallel previews otherwise race for the same first free inspector port (9229+).
+// Interactive development keeps its debugger. Private test Workers don't need one.
+export default defineConfig({
+  publicDir: "../out",
+  plugins: [cloudflare(stateDir ? { persistState: { path: stateDir }, inspectorPort: false } : {})],
+});

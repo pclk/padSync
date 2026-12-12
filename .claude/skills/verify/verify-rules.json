@@ -37,6 +37,7 @@
   },
   "rules": [
     { "why": "web app code",                  "paths": "^src/",                                              "checks": ["typecheck", "unit-related", "unit", "lint", "build"] },
+    { "why": "local Worker preview",          "paths": "^worker/vite\\.config\\.ts$", "checks": ["dev:check"] },
     { "why": "Worker code",                   "paths": "^worker/src/",                                       "checks": ["typecheck", "unit-related", "unit", "lint", "dev:check"] },
     { "why": "bridge code",                   "paths": "^bridge/",                                           "checks": ["typecheck", "unit-related", "unit", "lint"] },
     { "why": "tests changed",                 "paths": "^tests/.*\\.test\\.ts$",                             "checks": ["unit-related"] },
