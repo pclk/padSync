@@ -30,17 +30,23 @@ function Root() {
   );
 }
 
-const lazyScreen = (load: () => Promise<ComponentType>) => lazy(async () => ({ default: await load() }));
+/** A route whose screen is loaded on first use (the `screen("/…")` form is also checked by tests/offline-build.test.ts). */
+const screen = (path: string, load: () => Promise<ComponentType>) => {
+  const Component = lazy(async () => ({ default: await load() }));
+  return <Route key={path} path={path} element={<Component />} />;
+};
 
-const Library = lazyScreen(async () => (await import("@/components/Library")).default);
-const NotebookEditor = lazyScreen(async () => (await import("@/components/NotebookEditor")).default);
-const CardsView = lazyScreen(async () => (await import("@/components/cards/CardsView")).default);
-const SourcesView = lazyScreen(async () => (await import("@/components/sources/SourcesView")).default);
-const SettingsView = lazyScreen(async () => (await import("@/components/SettingsView")).default);
-const ReviewView = lazyScreen(async () => (await import("@/components/ReviewView")).default);
-const PencilLab = lazyScreen(async () => (await import("@/components/PencilLab")).default);
-const PencilTestView = lazyScreen(async () => (await import("@/components/PencilTestView")).default);
-const DocPage = lazyScreen(async () => (await import("@/components/doc/DocPage")).DocPage);
+const appScreens = [
+  screen("/", async () => (await import("@/components/Library")).default),
+  screen("/notebook", async () => (await import("@/components/NotebookEditor")).default),
+  screen("/cards", async () => (await import("@/components/cards/CardsView")).default),
+  screen("/sources", async () => (await import("@/components/sources/SourcesView")).default),
+  screen("/settings", async () => (await import("@/components/SettingsView")).default),
+  screen("/review", async () => (await import("@/components/ReviewView")).default),
+  screen("/pencil-lab", async () => (await import("@/components/PencilLab")).default),
+  screen("/pencil-test", async () => (await import("@/components/PencilTestView")).default),
+];
+const docScreen = screen("/doc", async () => (await import("@/components/doc/DocPage")).DocPage);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -48,18 +54,9 @@ createRoot(document.getElementById("root")!).render(
       <Routes>
         <Route element={<Root />}>
           {/* Sync, the device-settings backup and the job collectors run whichever screen is open. */}
-          <Route element={<AppShell />}>
-            <Route path="/" element={<Library />} />
-            <Route path="/notebook" element={<NotebookEditor />} />
-            <Route path="/cards" element={<CardsView />} />
-            <Route path="/sources" element={<SourcesView />} />
-            <Route path="/settings" element={<SettingsView />} />
-            <Route path="/review" element={<ReviewView />} />
-            <Route path="/pencil-lab" element={<PencilLab />} />
-            <Route path="/pencil-test" element={<PencilTestView />} />
-          </Route>
+          <Route element={<AppShell />}>{appScreens}</Route>
           {/* The developer guide reads no local data, so it starts none of the app's services. */}
-          <Route path="/doc" element={<DocPage />} />
+          {docScreen}
           {/* The retired /import and /prompt, and any address that isn't a screen. */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

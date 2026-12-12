@@ -69,9 +69,11 @@ export function htmlToText(html: string) {
     .trim();
 }
 
+let tmpSeq = 0;
+
 async function writeAtomic(file: string, data: Uint8Array | string) {
   await mkdir(dirname(file), { recursive: true });
-  const tmp = join(dirname(file), `.${process.pid}.${Date.now()}.download`);
+  const tmp = join(dirname(file), `.${process.pid}.${Date.now()}.${++tmpSeq}.download`);
   await writeFile(tmp, data);
   await rename(tmp, file);
 }
@@ -129,10 +131,12 @@ export async function pullCanvas(cfg: CanvasConfig, course: string, folder: stri
       if (!known && (await exists(join(folder, rel)))) rel = rel.replace(/(\.[^./]+)?$/, (ext) => ` (Canvas)${ext}`);
       toDownload.push({ f, rel });
     }
+    const downloadedByIdx: (string | undefined)[] = new Array(toDownload.length);
     let nextIdx = 0;
     const workers = Array.from({ length: Math.min(4, toDownload.length) }, async () => {
       while (nextIdx < toDownload.length && !opts.signal?.aborted) {
-        const { f, rel } = toDownload[nextIdx++];
+        const slot = nextIdx++;
+        const { f, rel } = toDownload[slot];
         opts.progress?.(`Canvas: ${f.display_name}`);
         const res = await fetchImpl(f.url, { headers, signal: opts.signal });
         if (!res.ok) {
@@ -141,10 +145,11 @@ export async function pullCanvas(cfg: CanvasConfig, course: string, folder: stri
         }
         await writeAtomic(join(folder, rel), new Uint8Array(await res.arrayBuffer()));
         state.files[f.id] = { path: rel, updated_at: f.updated_at, size: f.size };
-        report.downloaded.push(rel);
+        downloadedByIdx[slot] = rel;
       }
     });
     await Promise.all(workers);
+    for (const rel of downloadedByIdx) if (rel) report.downloaded.push(rel);
   } catch (e) {
     if ((e as Error).name !== "AbortError") report.errors.push(`files: ${(e as Error).message}${/HTTP (403|404)/.test((e as Error).message) ? " (the course's Files may be hidden from students; download them by hand)" : ""}`);
   }
