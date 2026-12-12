@@ -519,15 +519,11 @@ struct PadSelect<Value: Hashable>: View {
     var small = false
 
     var body: some View {
-        Menu {
-            ForEach(options.indices, id: \.self) { i in
-                Button {
-                    selection = options[i].value
-                } label: {
-                    if options[i].value == selection { Label(options[i].label, systemImage: "checkmark") } else { Text(options[i].label) }
-                }
+        PadDropdown(items: options.enumerated().map { index, option in
+            PadDropdownItem(id: String(index), title: option.label, selected: option.value == selection) {
+                selection = option.value
             }
-        } label: {
+        }, width: max(width ?? 0, 210)) {
             HStack(spacing: 8) {
                 Text(options.first { $0.value == selection }?.label ?? "")
                     .lineLimit(1)
@@ -542,9 +538,6 @@ struct PadSelect<Value: Hashable>: View {
             .overlay(RoundedRectangle(cornerRadius: small ? 8 : 10, style: .continuous).strokeBorder(Pad.borderStrong))
             .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
         .fixedSize()
     }
 }

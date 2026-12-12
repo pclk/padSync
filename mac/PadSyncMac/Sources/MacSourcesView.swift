@@ -63,20 +63,18 @@ struct MacSourcesView: View {
     private func header(_ current: Tab) -> some View {
         let course = model.selectedCourse
         return HStack(spacing: 12) {
-            Menu {
-                ForEach(model.courses) { c in
-                    Button { model.selectedCourseId = c.id } label: {
-                        if c.id == model.selectedCourseId { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
-                    }
+            PadDropdown(items: model.courses.map { course in
+                PadDropdownItem(id: course.id, title: course.name, detail: course.courseCode,
+                                selected: course.id == model.selectedCourseId) {
+                    model.selectedCourseId = course.id
                 }
-            } label: {
+            }, width: 280) {
                 HStack(spacing: 6) {
                     Text(course?.name ?? "Course").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
                     Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
                 }
                 .contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .help("Choose the course")
             if let code = course?.courseCode {
                 Label(code, systemImage: "graduationcap").labelStyle(PadLabelStyle(spacing: 4))
