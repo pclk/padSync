@@ -22,11 +22,12 @@ struct NotebookViewport: Equatable, Sendable {
 /// Play sender timestamps one frame behind, with a little room for packet jitter.
 /// Positions are absolute document coordinates, so changing page IDs never resets playback.
 struct NotebookFollow {
-    private var samples: [(time: Double, y: CGFloat)] = []
+    private var samples: [(time: Double, y: CGFloat, viewport: CGRect?)] = []
+    private(set) var viewport: CGRect?
     private var lastStamp: Int64?
     private var lastArrival = -Double.infinity
 
-    mutating func receive(y: CGFloat, stamp: Int64, now: Double, current: CGFloat, screen: CGFloat) {
+    mutating func receive(y: CGFloat, stamp: Int64, now: Double, current: CGFloat, screen: CGFloat, viewport target: CGRect? = nil) {
         let elapsed = now - lastArrival
         let interval = (Double(stamp) - Double(lastStamp ?? stamp)) / 1000
         if elapsed < 0.25 && interval <= 0 { return }
@@ -34,23 +35,32 @@ struct NotebookFollow {
         lastArrival = now
         let delay = min(0.10, max(0.045, interval + 0.012))
         if abs(y - current) > screen * 2 {
-            samples = [(now, y)]
+            samples = [(now, y, target)]
         } else if let last = samples.last, elapsed < 0.25, interval < 0.25 {
             let due = min(now + delay + 0.025, max(now + 0.008, last.time + interval))
-            samples.append((max(last.time + 0.001, due), y))
+            samples.append((max(last.time + 0.001, due), y, target))
             // A hidden window can keep receiving frames while its display link is suspended.
             if samples.count > 32 { samples.removeFirst(samples.count - 32) }
         } else {
-            samples = [(now, current), (now + 0.045, y)]
+            let start = viewport ?? target?.offsetBy(dx: 0, dy: current - y)
+            samples = [(now, current, start), (now + 0.045, y, target)]
         }
     }
 
     mutating func position(at time: Double) -> CGFloat? {
         while samples.count > 1 && samples[1].time <= time { samples.removeFirst() }
         guard let a = samples.first else { return nil }
+        viewport = a.viewport
         guard samples.count > 1 else { samples.removeAll(); return a.y }
         let b = samples[1]
-        return a.y + (b.y - a.y) * max(0, (time - a.time) / (b.time - a.time))
+        let t = max(0, (time - a.time) / (b.time - a.time))
+        func mix(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * t }
+        // Interpolate the whole screen before clipping to pages, even when the probe page changes.
+        if let from = a.viewport, let to = b.viewport {
+            viewport = CGRect(x: mix(from.minX, to.minX), y: mix(from.minY, to.minY),
+                              width: mix(from.width, to.width), height: mix(from.height, to.height))
+        }
+        return mix(a.y, b.y)
     }
 
     var finished: Bool { samples.isEmpty }
