@@ -88,15 +88,30 @@ describe("streaming chat markdown", () => {
 
   it("does much less work than rendering every prefix whole", () => {
     const steps = prefixes(REPLY.replace(/expected/g, "expected!"), 250);
-    const time = (f: () => void) => {
-      const t = performance.now();
-      f();
-      return performance.now() - t;
+    // Other worktrees can preempt this worker for longer than a render.
+    // Measure CPU spent on this thread and use the median to limit GC noise.
+    const now = () => {
+      const cpu = process.threadCpuUsage?.();
+      return cpu ? (cpu.user + cpu.system) / 1000 : performance.now();
     };
-    // Uncached whole renders: each prefix is new text.
-    const whole = time(() => steps.forEach((p, i) => renderChatMarkdown(`${p}\n\n<!-- ${i} -->`)));
-    const streaming = time(() => steps.forEach((p) => renderChatMarkdown(`${p}`, { streaming: true })));
-    console.log(`250 increments of a ${REPLY.length}-character reply: whole ${whole.toFixed(1)} ms, streaming ${streaming.toFixed(1)} ms`);
+    const time = (f: () => void) => {
+      const t = now();
+      f();
+      return now() - t;
+    };
+    const wholeTimes = [], streamingTimes = [];
+    for (let round = 0; round < 3; round++) {
+      // Same text for both paths, unique per round so whole renders stay uncached.
+      const inputs = steps.map((p) => `# ${round} ${p}`);
+      const whole = () => inputs.forEach((p) => renderChatMarkdown(p));
+      const stream = () => inputs.forEach((p) => renderChatMarkdown(p, { streaming: true }));
+      if (round % 2 === 0) wholeTimes.push(time(whole));
+      streamingTimes.push(time(stream));
+      if (round % 2 === 1) wholeTimes.push(time(whole));
+    }
+    const whole = wholeTimes.sort((a, b) => a - b)[1];
+    const streaming = streamingTimes.sort((a, b) => a - b)[1];
+    console.log(`250 increments, median ms: whole ${whole.toFixed(1)}, streaming ${streaming.toFixed(1)}`);
     expect(streaming).toBeLessThan(whole);
   });
 });

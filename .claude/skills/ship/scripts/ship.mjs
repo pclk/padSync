@@ -14,7 +14,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { cap, config, emit, git, gitState, parseArgs, readState, REPO, run, until, wait, writeState } from "../../_lib/padsync.mjs";
+import { cap, config, emit, git, gitState, parseArgs, readState, REPO, run, until, writeState } from "../../_lib/padsync.mjs";
 import { installTo } from "./install.mjs";
 import { deployWillRun, remindersFor, targetsFor } from "./ship-lib.mjs";
 
@@ -239,13 +239,9 @@ async function shipMac() {
     record("mac", false, Date.now() - t0, `build failed: ${errs.join(" | ") || "see log"}`);
     return;
   }
-  await run("osascript", ["-e", 'tell application id "' + (cfg.macBundleId ?? "") + '" to quit'], { quiet: true, timeout: 15_000 });
-  await run("pkill", ["-x", "padSync"], { quiet: true });
-  await wait(1000);
   const built = path.join(macDir, "build/Build/Products/Release/padSync.app");
-  const cp = await run("ditto", [built, "/Applications/padSync.app"], { timeout: 120_000 });
-  if (cp.code !== 0) { record("mac", false, Date.now() - t0, `copy: ${cap(cp.stderr, 300)}`); return; }
-  await run("open", ["/Applications/padSync.app"], { quiet: true });
+  const install = await run("swift", [path.join(import.meta.dirname, "install-mac.swift"), built, "/Applications/padSync.app"], { timeout: 210_000 });
+  if (install.code !== 0) { record("mac", false, Date.now() - t0, `install: ${cap(install.stderr, 500)}`); return; }
   record("mac", true, Date.now() - t0, "built Release, installed in /Applications, relaunched");
 }
 

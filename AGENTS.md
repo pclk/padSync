@@ -9,6 +9,16 @@ need `npm run check:mac-app` (one silent window covers native and web together).
 Run the ten-minute park (`-- --soak`) or audible probes (`-- --audio`) only when requested. The browser tab stays supported: a
 change that works only in the app needs a fallback in the tab, or a stated reason.
 
+## Parallel worktrees
+
+Use one worktree per task. For a focused Mac check run
+`node .claude/skills/verify/scripts/verify.mjs --run --only mac-app`. It builds the web app,
+starts a private Worker and runs `npm run check:mac-app`. A passing full verify that includes
+`mac-app` already covers this check. Keep the default random control port. Use the current
+ship script for installs. Never quit by app name or bundle ID, which also closes other agents' tests.
+If a check fails, inspect its log and exit signal before retrying. If the same failure recurs,
+change the diagnosis or setup before another run. Keep the required full verification before shipping.
+
 ## Before every final reply
 
 The owner authorizes shipping each turn's completed changes without another confirmation,

@@ -103,25 +103,34 @@ const freePort = () => new Promise((ok) => { const s = net.createServer(); s.lis
 /** A local Worker on a free port with a fresh room; { base, stop } or { error }. Used by screenshot-tour too. */
 export async function startWorker() {
   if (!existsSync(path.join(REPO, "worker/.dev.vars"))) return { error: "worker/.dev.vars is missing (test secrets; see scripts/two-device/README.md)" };
-  // serve.mjs uses PORT and PORT+1 (its vite preview).
-  let port = await freePort();
-  while (port > 65000) port = await freePort();
+  const vitePort = await freePort();
   const stateDir = mkdtempSync(path.join(os.tmpdir(), "padsync-verify-room-"));
-  const proc = spawn(process.execPath, [path.join(REPO, "scripts/two-device/serve.mjs")], { cwd: REPO, env: { ...process.env, PORT: String(port), PADSYNC_STATE_DIR: stateDir }, stdio: ["ignore", "pipe", "pipe"] });
+  // Let the OS bind the proxy atomically. Only our child can signal readiness,
+  // even if a different checkout is already answering /health nearby.
+  const proc = spawn(process.execPath, [path.join(REPO, "scripts/two-device/serve.mjs")], {
+    cwd: REPO, stdio: ["ignore", "pipe", "pipe", "ipc"],
+    env: { ...process.env, PORT: "0", PADSYNC_VITE_PORT: String(vitePort), PADSYNC_STATE_DIR: stateDir },
+  });
   let out = "";
   proc.stdout.on("data", (c) => { out += c; });
   proc.stderr.on("data", (c) => { out += c; });
-  const up = await until(async () => {
-    try { return (await fetch(`http://localhost:${port}/health`, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; }
-  }, 90_000, 1000);
+  const ready = await new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ error: "Worker startup timed out after 90 s" }), 90_000);
+    const finish = (result) => { clearTimeout(timer); resolve(result); };
+    proc.once("message", finish);
+    proc.once("error", (error) => finish({ error: error.message }));
+    proc.once("close", (code, signal) => finish({ error: `Worker exited during startup (${signal ?? code})` }));
+  });
+  const stopped = () => proc.exitCode !== null || proc.signalCode !== null;
   const stop = async () => {
-    proc.kill("SIGINT");
-    await until(() => proc.exitCode !== null, 10_000, 250);
-    if (proc.exitCode === null) proc.kill("SIGKILL");
+    if (!stopped()) {
+      proc.kill("SIGINT");
+      if (!await until(stopped, 10_000, 100)) proc.kill("SIGKILL");
+    }
     rmSync(stateDir, { recursive: true, force: true });
   };
-  if (!up) { await stop(); return { error: `the local Worker didn't come up in 90 s: ${out.slice(-600)}` }; }
-  return { base: `http://localhost:${port}`, stop };
+  if (ready.error) { await stop(); return { error: `${ready.error}: ${out.slice(-600)}` }; }
+  return { base: ready.base, stop };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -135,9 +144,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const files = a.files ? list("files") : await changedFiles(base);
   const diff = a.files ? "" : `${(await git(["diff", "-U0", `${base}...HEAD`])).out}\n${(await git(["diff", "-U0", "HEAD"])).out}`;
   const { selected, skipped, warnings } = select(files, addedByFile(diff), { quick: !!a.quick, platform: process.platform });
-  for (const c of list("include")) if (RULES.checks[c] && !selected.has(c)) selected.set(c, new Set(["--include"]));
+  const only = list("only");
+  for (const c of [...list("include"), ...only]) {
+    if (!Object.hasOwn(RULES.checks, c) || (RULES.checks[c].mac && process.platform !== "darwin")) {
+      emit({ ok: false, next: [`Unknown or unavailable check: ${c}`] });
+      process.exit(1);
+    }
+    if (!selected.has(c)) selected.set(c, new Set([only.includes(c) ? "--only" : "--include"]));
+  }
+  if (only.length) for (const c of [...selected.keys()]) if (!only.includes(c)) selected.delete(c);
+  if ([...selected.keys()].some((c) => RULES.checks[c].worker) && !selected.has("build")) {
+    selected.set("build", new Set(["the local Worker serves the last build"]));
+  }
   for (const c of list("skip")) if (selected.delete(c)) skipped.push({ check: c, reason: "--skip" });
-  if (a.only) for (const c of [...selected.keys()]) if (!list("only").includes(c)) selected.delete(c);
 
   // Related tests for the quick unit run.
   let related = [];
@@ -164,6 +183,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   try {
     for (const p of plan) {
       if (failed && !a["keep-going"]) { results.push({ check: p.check, ok: "skipped", detail: "an earlier check failed" }); continue; }
+      if (!a["json-only"]) console.error(`→ ${p.check}`);
       const env = { ...(a.headed ? { HEADED: "1" } : {}) };
       if (RULES.checks[p.check].worker) {
         if (!worker) {
@@ -205,6 +225,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     skipped,
     warnings,
     steps: results.map((r) => ({ name: r.check, ok: r.ok, detail: r.detail })),
-    next: failed ? ["Fix the first failure and rerun with --only <check> until it passes, then the full --run"] : warnings.length ? ["Address the warnings in your summary to the user"] : [],
+    next: failed ? [`Inspect the log, fix the cause, then rerun with --only ${results.find((r) => r.ok === false).check}. Avoid unchanged retries.`] : warnings.length ? ["Address the warnings in your summary to the user"] : [],
   });
 }
