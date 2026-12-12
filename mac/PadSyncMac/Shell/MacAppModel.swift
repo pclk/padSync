@@ -146,6 +146,7 @@ final class MacAppModel {
         self.today = MacTodayModel(database: store.database, sync: store.sync)
         self.thumbs = MacThumbnails(store: store)
 
+        webController.onCourseJobs = { [weak self] in self?.sources.updateJobs($0) }
         let cards = self.cards
         today.newPerDay = { cards.newPerDay }
 
@@ -157,7 +158,6 @@ final class MacAppModel {
         }
         store.onChatOrJobHint = { [weak self] msg in
             guard let self else { return }
-            self.sources.handleJobHint(msg)
             self.sources.chat.handleRoomHint(msg)
             for nb in self.notebookCache.values {
                 nb.chat.handleRoomHint(msg)

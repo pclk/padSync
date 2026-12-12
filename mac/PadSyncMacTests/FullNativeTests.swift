@@ -369,7 +369,40 @@ final class FullNativeTests: XCTestCase {
 
     // MARK: - Tier 3: Native Course Sources & Pipeline
 
-    func testNativeSourcesReadAndProgressParsing() async throws {
+    func testSourceImportNeverOverwrites() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        XCTAssertThrowsError(try MacSourcesModel.courseDirectory("../escape", home: home))
+        let folder = try MacSourcesModel.courseDirectory("CS3230", home: home)
+        let source = home.appendingPathComponent("Week 1.txt")
+        try Data("original".utf8).write(to: source)
+        XCTAssertTrue(MacSourcesModel.importFiles([source], into: folder).isEmpty)
+        try Data("revision".utf8).write(to: source)
+        XCTAssertEqual(MacSourcesModel.importFiles([source], into: folder).count, 1)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("Week 1.txt")), Data("original".utf8))
+        XCTAssertEqual(try Data(contentsOf: source), Data("revision".utf8))
+    }
+
+    func testSourceBoardResetsSelectionAndTracksCourseJobs() throws {
+        let model = MacSourcesModel(database: try AppDatabase.inMemory())
+        model.selectedCourseId = "one"
+        model.selectedSourceId = "lecture"
+        model.previewedTextContext = "old"
+        model.stateFilter = "failed"
+        model.searchQuery = "lecture"
+        model.selectedCourseId = "two"
+        XCTAssertNil(model.selectedSourceId)
+        XCTAssertNil(model.previewedTextContext)
+        XCTAssertEqual(model.stateFilter, "all")
+        XCTAssertEqual(model.searchQuery, "")
+        model.updateJobs([["id": "j", "courseId": "one", "kind": "process", "status": "running", "done": 2, "total": 5]])
+        XCTAssertNil(model.runningJob(courseId: "two"))
+        XCTAssertEqual(model.runningJob(courseId: "one")?.progressDone, 2)
+        model.updateJobs([])
+        XCTAssertNil(model.activeJob)
+    }
+
+    func testNativeSourcesAndMaterials() async throws {
         let db = try AppDatabase.inMemory()
         let course = Entity(
             id: "course-1",
@@ -378,7 +411,9 @@ final class FullNativeTests: XCTestCase {
             parentId: "",
             data: .object([
                 "name": .string("Algorithms"),
-                "course": .object(["code": .string("CS3230")]),
+                "course": .object(["code": .string("CS3230"), "concepts": .array([
+                    .object(["id": .string("C1"), "label": .string("Sorting"), "week": .int(1)])
+                ])]),
             ]),
             hlc: "",
             deleted: false,
@@ -400,25 +435,25 @@ final class FullNativeTests: XCTestCase {
             deleted: false,
             dirty: false
         )
-        try db.save([course, source])
+        let folder = Entity(id: "week", kind: .folder, notebookId: "", parentId: "",
+                            data: .object(["folderId": .string(course.id)]), hlc: "", deleted: false, dirty: false)
+        let page = Entity(id: "overview", kind: .notebook, notebookId: "overview", parentId: "",
+                          data: .object(["folderId": .string(folder.id), "doc": .string("cs3230/w01/overview")]),
+                          hlc: "", deleted: false, dirty: false)
+        let notes = Entity(id: "notes", kind: .notebook, notebookId: "notes", parentId: "",
+                           data: .object(["folderId": .string(course.id)]), hlc: "", deleted: false, dirty: false)
+        try db.save([course, source, folder, page, notes])
 
-        let (courses, grouped) = try await db.writer.read { try MacSourcesModel.read($0) }
+        let (courses, grouped, materials) = try await db.writer.read { try MacSourcesModel.read($0) }
         XCTAssertEqual(courses.count, 1)
         XCTAssertEqual(courses.first?.courseCode, "CS3230")
+        XCTAssertEqual(materials[course.id]?.topics.first?.label, "Sorting")
+        XCTAssertEqual(materials[course.id]?.notebooks.map(\.id), ["overview"])
         XCTAssertEqual(grouped["course-1"]?.count, 1)
         XCTAssertEqual(grouped["course-1"]?.first?.previewKind, .pdf)
 
         let url = MacSourcesModel.localFileURL(courseCode: "CS3230", relativePath: "Week 1/week1-slides.pdf", homeDirectory: URL(fileURLWithPath: "/Users/test"))
         XCTAssertEqual(url.path, "/Users/test/padSync/Courses/CS3230/Week 1/week1-slides.pdf")
-
-        let p1 = MacSourcesModel.parseProgress("Starting...\n(3/12) Week 2\n")
-        XCTAssertEqual(p1?.done, 2)
-        XCTAssertEqual(p1?.total, 12)
-        XCTAssertEqual(p1?.stage, "weeks")
-
-        let p2 = MacSourcesModel.parseProgress("(5/8) lecture5.pdf")
-        XCTAssertEqual(p2?.done, 4)
-        XCTAssertEqual(p2?.stage, "sources")
     }
 
     // MARK: - Release Benchmarks (Actual Before vs After Measurements)

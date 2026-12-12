@@ -23,6 +23,7 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
     var loadedWebView: WKWebView? { _web }
     /// A notification the page asked for (it only asks while nobody looks at the window).
     var onNotify: (PageNotice) -> Void = { _ in }
+    var onCourseJobs: ([[String: Any]]) -> Void = { _ in }
     var onBadge: (Int) -> Void = { _ in }
     var onTitle: (String) -> Void = { _ in }
 
@@ -151,6 +152,8 @@ final class WebController: NSObject, WKNavigationDelegate, WKUIDelegate, WKScrip
         switch type {
         case "notify":
             if let notice = PageNotice(body) { onNotify(notice) }
+        case "courseJobs":
+            if let jobs = body["jobs"] as? [[String: Any]] { onCourseJobs(jobs) }
         case "badge":
             if let n = (body["count"] as? NSNumber)?.intValue { onBadge(max(0, n)) }
         default:

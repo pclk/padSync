@@ -3,153 +3,333 @@ import AVKit
 import PDFKit
 import SwiftUI
 
-/// A course's page (owner's answer P-38): pick the course once, then tabs for its Files, Study
-/// pages and Setup. A file's preview opens only when one is selected; the course chat is a pane you
-/// show when you want it. Files preview natively from ~/padSync/Courses/<code>/.
+/// The course board stays in place while the user previews a file or reviews a proposed update.
 struct MacSourcesView: View {
     @Bindable var model: MacSourcesModel
-    let onOpenWebSources: (String) -> Void
-    var onBack: () -> Void = {}
-    /// Makes a course: the empty page's one action (P-17).
-    var onNewCourse: () -> Void = {}
+    let web: WebController
+    let createCourse: (String, String) throws -> String
+    let openNotebook: (String) -> Void
 
-    enum Tab: String, CaseIterable {
-        case files = "Files"
-        case pages = "Study pages"
-        case setup = "Setup"
+    private enum Panel: String, Identifiable {
+        case course, materials, preview, chat
+        var id: String { rawValue }
     }
 
-    @State private var tab: Tab?
-    @State private var showChat = false
+    @State private var panel: Panel?
+    @State private var importing = false
+    @State private var message: String?
+    @State private var needsScan = Set<String>()
+    @State private var showTopics = false
+    @State private var showAllPages = false
+
+    private var files: [MacSourcesModel.SourceItem] { model.sourcesByCourse[model.selectedCourseId] ?? [] }
+    private var code: String { model.selectedCourse?.courseCode ?? "" }
 
     var body: some View {
-        Group {
-            if model.courses.isEmpty {
-                PadEmpty(icon: "graduationcap", title: "No courses yet", message: "A course is a folder with its files.") {
-                    Button("New Course…", action: onNewCourse).buttonStyle(.pad(.primary, small: true))
-                }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            header
+            if let error = model.statusError { PadInlineError(message: error).padding() }
+            if model.selectedCourse == nil {
+                PadEmpty(icon: "graduationcap", title: "Prepare your first course",
+                         message: "Create a course, add your syllabus and lectures, then make weekly study pages.") {
+                    Button("New course…") { panel = .course }.buttonStyle(.pad(.primary))
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let files = model.sourcesByCourse[model.selectedCourseId] ?? []
-                let current = tab ?? (files.isEmpty ? .setup : .files)
-                VStack(spacing: 0) {
-                    header(current)
-                    HStack(spacing: 0) {
-                        switch current {
-                        case .files:
-                            fileList(files).frame(width: model.selectedSource == nil ? nil : 320)
-                                .frame(maxWidth: model.selectedSource == nil ? .infinity : 320)
-                            if model.selectedSource != nil {
-                                Rectangle().fill(Pad.cardBorder).frame(width: 1)
-                                previewPane.frame(maxWidth: .infinity, maxHeight: .infinity)
+                GeometryReader { geometry in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            courseHeading
+                            nextStep
+                            if geometry.size.width >= 790 {
+                                HStack(alignment: .top, spacing: 18) {
+                                    fileList
+                                    studyMaterials.frame(width: min(360, geometry.size.width * 0.37))
+                                }
+                            } else {
+                                studyMaterials
+                                fileList
                             }
-                        case .pages:
-                            ScrollView { pipelinePane.frame(maxWidth: 680).padding(24).frame(maxWidth: .infinity) }
-                        case .setup:
-                            ScrollView { setUpCard.frame(maxWidth: .infinity) }
                         }
-                        if showChat {
-                            Rectangle().fill(Pad.cardBorder).frame(width: 1)
-                            MacChatView(model: model.chat).frame(width: 400)
-                        }
-                    }
+                        .frame(maxWidth: 1160)
+                        .padding(24)
+                        .frame(maxWidth: .infinity)
+                    }.id(model.selectedCourseId)
                 }
             }
         }
         .background(Pad.chrome)
-        .onChange(of: model.selectedCourseId) { _, _ in tab = nil }
-    }
-
-    private func header(_ current: Tab) -> some View {
-        let course = model.selectedCourse
-        return HStack(spacing: 12) {
-            PadDropdown(items: model.courses.map { course in
-                PadDropdownItem(id: course.id, title: course.name, detail: course.courseCode,
-                                selected: course.id == model.selectedCourseId) {
-                    model.selectedCourseId = course.id
-                }
-            }, width: 280) {
-                HStack(spacing: 6) {
-                    Text(course?.name ?? "Course").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
-                    Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
-                }
-                .contentShape(Rectangle())
-            }
-            .help("Choose the course")
-            if let code = course?.courseCode {
-                Label(code, systemImage: "graduationcap").labelStyle(PadLabelStyle(spacing: 4))
-                    .font(Pad.font(12, .semibold)).foregroundStyle(Pad.textMuted)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 6))
-            }
-            Spacer()
-            PadSegmented(selection: Binding(get: { current }, set: { tab = $0 }), items: Tab.allCases.map { .init(value: $0, label: $0.rawValue, icon: nil, help: $0.rawValue) })
-            Spacer()
-            Button { showChat.toggle() } label: { Label("Chat", systemImage: "bubble.left") }
-                .buttonStyle(.pad(.ghost, small: true, pressed: showChat))
-                .help("Course chat")
+        .onChange(of: model.selectedCourseId) { _, _ in
+            showTopics = false
+            showAllPages = false
         }
-        .padding(.horizontal, 16)
-        .frame(height: 56)
-        .background { WindowDragArea() }
-        .background(Pad.surface)
-        .overlay(alignment: .bottom) { Rectangle().fill(Pad.cardBorder).frame(height: 1) }
+        .onChange(of: model.selectedSourceId) { _, id in
+            if id == nil && panel == .preview { panel = nil }
+        }
+        .sheet(item: $panel, onDismiss: { model.selectedSourceId = nil }) { item in
+            switch item {
+            case .course:
+                NewCourseDialog(onCancel: { panel = nil }) { name, code in
+                    panel = nil
+                    do { model.selectedCourseId = try createCourse(name, code) }
+                    catch { message = error.localizedDescription }
+                }
+            case .preview:
+                previewPane.frame(minWidth: 540, idealWidth: 840, minHeight: 400, idealHeight: 680)
+            case .chat:
+                VStack(spacing: 0) {
+                    sheetHeader("Course chat")
+                    MacChatView(model: model.chat)
+                }.frame(minWidth: 460, idealWidth: 580, minHeight: 420, idealHeight: 650)
+            case .materials:
+                VStack(spacing: 0) {
+                    sheetHeader("Update course materials")
+                    ScopedWebView(controller: web, path: "/sources?course=\(model.selectedCourseId)&panel=materials")
+                }.frame(minWidth: 560, idealWidth: 780, minHeight: 420, idealHeight: 660)
+            }
+        }
+        .alert("Course files", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK") { message = nil }
+        } message: { Text(message ?? "") }
     }
 
-    // MARK: - Files
+    private func sheetHeader(_ title: String) -> some View {
+        PadTopBar(height: 48) {
+            Text(title).font(Pad.smMedium)
+            Spacer()
+            Button("Done") { panel = nil }.buttonStyle(.pad(.secondary, small: true)).keyboardShortcut(.cancelAction)
+        }
+    }
 
-    private func fileList(_ files: [MacSourcesModel.SourceItem]) -> some View {
-        let code = model.selectedCourse?.courseCode ?? ""
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button { Task { await model.startJob(kind: "scan") } } label: { Label("Scan folder", systemImage: "arrow.triangle.2.circlepath") }
-                    .buttonStyle(.pad(.secondary, small: true))
-                    .disabled(model.activeJob?.running == true)
-                    .help("Look for new, changed and removed files in ~/padSync/Courses/\(code)/")
-                Button {
-                    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("padSync/Courses/\(code)")
-                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(url)
-                } label: { Label("Open folder", systemImage: "folder") }
+    private var header: some View {
+        PadTopBar {
+            Text("Sources").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
+            if model.selectedCourse != nil {
+                Image(systemName: "chevron.right").foregroundStyle(Pad.textFaint)
+                PadDropdown(items: model.courses.map { course in
+                    PadDropdownItem(id: course.id, title: course.name, detail: course.courseCode,
+                                    selected: course.id == model.selectedCourseId) { model.selectedCourseId = course.id }
+                }, width: 280) {
+                    HStack(spacing: 6) {
+                        Text(code).font(Pad.smMedium).lineLimit(1)
+                        Image(systemName: "chevron.down").font(Pad.font(10, .semibold))
+                    }.foregroundStyle(Pad.brand700).contentShape(Rectangle())
+                }.help("Switch course")
+            }
+            Spacer()
+            if model.selectedCourse != nil {
+                Button { panel = .chat } label: { Image(systemName: "bubble.left") }
+                    .buttonStyle(.padIcon).help("Course chat")
+                Button { panel = .course } label: { Label("New course", systemImage: "plus") }
                     .buttonStyle(.pad(.ghost, small: true))
-                    .help("~/padSync/Courses/\(code)/")
+            }
+        }
+    }
+
+    private var courseHeading: some View {
+        HStack(spacing: 12) {
+            Text(model.selectedCourse?.name ?? "").font(Pad.font(24, .semibold)).foregroundStyle(Pad.text)
+                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                do { NSWorkspace.shared.open(try MacSourcesModel.courseDirectory(code)) }
+                catch { message = error.localizedDescription }
+            } label: { Image(systemName: "folder") }
+                .buttonStyle(.padIcon).help("Open ~/padSync/Courses/\(code) in Finder")
+            Button(action: chooseFiles) {
+                Label(importing ? "Copying…" : "Import files…", systemImage: "square.and.arrow.down")
+            }.buttonStyle(.pad(files.isEmpty ? .primary : .secondary, small: true)).disabled(importing)
+        }
+    }
+
+    private func chooseFiles() {
+        let picker = NSOpenPanel()
+        picker.allowsMultipleSelection = true
+        picker.canChooseDirectories = false
+        picker.prompt = "Copy to \(code)"
+        picker.message = "Copies files to ~/padSync/Courses/\(code). To replace a file, use Finder."
+        guard picker.runModal() == .OK else { return }
+        let id = model.selectedCourseId
+        let urls = picker.urls
+        do {
+            let folder = try MacSourcesModel.courseDirectory(code)
+            importing = true
+            Task {
+                let errors = await Task.detached(priority: .userInitiated) {
+                    MacSourcesModel.importFiles(urls, into: folder)
+                }.value
+                importing = false
+                if !errors.isEmpty { message = errors.joined(separator: "\n") }
+                if errors.count < urls.count { needsScan.insert(id) }
+            }
+        } catch { message = error.localizedDescription }
+    }
+
+    private var nextStep: some View {
+        let live = files.filter { $0.state != "deleted" }
+        let pending = live.filter { ["new", "changed", "failed"].contains($0.state) }.count
+        let failed = live.filter { $0.state == "failed" }.count
+        let approved = !model.currentMaterials.topics.isEmpty
+        let job = model.runningJob(courseId: model.selectedCourseId)
+        let title: String
+        let detail: String
+        let action: String
+        if let job {
+            title = job.runningLabel
+            detail = job.status == "away" ? "Waiting for the Mac bridge." : "You can switch courses while this runs."
+            action = "View progress"
+        } else if needsScan.contains(model.selectedCourseId) {
+            title = "Files copied to \(code)"
+            detail = "Scan the folder to add the files to this course and check for changes."
+            action = "Review import"
+        } else if live.isEmpty {
+            title = "Start with the syllabus"
+            detail = "Import the syllabus, schedule and lecture files. If they’re already in the course folder, scan it now."
+            action = "Scan folder…"
+        } else if !approved {
+            title = "Build your topic outline"
+            detail = "Propose concepts from the syllabus, then approve the topics you want to study."
+            action = "Review topics…"
+        } else if pending > 0 {
+            title = "\(plural(pending, "file")) to process"
+            detail = failed > 0
+                ? "\(failed) failed last time. Check the file errors below before retrying."
+                : "Turn new and changed files into weekly Overview and Reference pages."
+            action = "Update pages…"
+        } else {
+            title = "No files waiting to be processed"
+            detail = "When lectures change, replace files in Finder or import new ones, then scan the folder again."
+            action = "Check for updates…"
+        }
+        return HStack(spacing: 16) {
+            PadIconTile(icon: job != nil ? "clock" : live.isEmpty ? "tray.and.arrow.down" : "book.pages",
+                        tint: Pad.brand700, fill: Pad.surface)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(Pad.font(16, .semibold)).foregroundStyle(Pad.brand800)
+                Text(detail).font(Pad.sm).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
+                if let done = job?.progressDone, let total = job?.progressTotal, total > 0 {
+                    ProgressView(value: Double(done), total: Double(total)).tint(Pad.accent)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Button(action) { panel = .materials }.buttonStyle(.pad(.primary, small: true))
+        }
+        .padding(18).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16))
+        .onChange(of: job?.kind) { _, kind in
+            if kind == "scan" { needsScan.remove(model.selectedCourseId) }
+        }
+    }
+
+    private var studyMaterials: some View {
+        let materials = model.currentMaterials
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Study pages").font(Pad.font(16, .semibold))
                 Spacer()
-                if !files.isEmpty {
-                    PadSelect(selection: $model.stateFilter, options: [("all", "All"), ("new", "New"), ("changed", "Changed"), ("processed", "Processed"), ("failed", "Failed")], small: true)
+                Button("Manage…") { panel = .materials }.buttonStyle(.pad(.ghost, small: true))
+            }
+            if materials.notebooks.isEmpty {
+                materialHint("Overview", "A reading guide before each lecture.", "sunrise")
+                materialHint("Reference", "Definitions and results to revisit after class.", "books.vertical")
+            } else {
+                ForEach(materials.notebooks.prefix(showAllPages ? materials.notebooks.count : 6)) { notebook in
+                    Button { openNotebook(notebook.id) } label: {
+                        HStack {
+                            Image(systemName: "book.closed").foregroundStyle(Pad.brand700)
+                            Text(notebook.title).font(Pad.smMedium).lineLimit(2)
+                            Spacer()
+                            Image(systemName: "arrow.up.right").foregroundStyle(Pad.textMuted)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                if materials.notebooks.count > 6 {
+                    Button(showAllPages ? "Show fewer" : "Show all \(materials.notebooks.count) notebooks") {
+                        showAllPages.toggle()
+                    }.buttonStyle(.pad(.ghost, small: true))
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-            if !files.isEmpty {
-                PadField(placeholder: "Filter files…", text: $model.searchQuery, icon: "magnifyingglass").padding(.horizontal, 12).padding(.top, 8)
-            }
-            if let job = model.activeJob, job.running, job.courseId == model.selectedCourse?.id { jobCard(job).padding(12) }
-            if files.isEmpty {
-                PadEmpty(icon: "folder", title: "No files yet", message: "Put files in ~/padSync/Courses/\(code)/, then Scan folder.") { EmptyView() }
-                Spacer()
+            Divider()
+            if materials.topics.isEmpty {
+                materialHint("Topics", "Approve the outline before generating pages.", "list.bullet.indent")
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 1) {
-                        ForEach(model.filteredSources) { item in
-                            SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) {
-                                model.selectedSourceId = model.selectedSourceId == item.id ? nil : item.id
+                DisclosureGroup(isExpanded: $showTopics) {
+                    ForEach(materials.topics) { topic in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(topic.id).foregroundStyle(Pad.textMuted)
+                            Text(topic.label).frame(maxWidth: .infinity, alignment: .leading)
+                            if let week = topic.week { Text("W\(week)").foregroundStyle(Pad.textMuted) }
+                        }.font(Pad.xs).padding(.top, 6)
+                    }
+                } label: { Text("\(plural(materials.topics.count, "approved topic"))").font(Pad.smMedium) }
+            }
+        }
+        .foregroundStyle(Pad.text).padding(16).frame(maxWidth: .infinity, alignment: .leading).padCard()
+    }
+
+    private func materialHint(_ name: String, _ detail: String, _ icon: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            PadIconTile(icon: icon, size: 32)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(Pad.smMedium)
+                Text(detail).font(Pad.xs).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var filters: [(value: String, label: String, count: Int)] {
+        let counts = Dictionary(grouping: files, by: \.state).mapValues(\.count)
+        let states = ["new", "changed", "failed", "processed", "deleted"]
+        return [("all", "All", files.count)] + states.compactMap { state in
+            guard let count = counts[state] ?? (model.stateFilter == state ? 0 : nil) else { return nil }
+            return (state, state == "deleted" ? "Missing" : state.capitalized, count)
+        }
+    }
+
+    private var fileList: some View {
+        let shown = model.filteredSources
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Course files").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
+                PadChip(text: String(files.filter { $0.state != "deleted" }.count))
+                Spacer()
+                Button { panel = .materials } label: { Label("Scan…", systemImage: "arrow.triangle.2.circlepath") }
+                    .buttonStyle(.pad(.ghost, small: true))
+            }
+            if files.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "folder.badge.plus").font(Pad.font(28)).foregroundStyle(Pad.brand500)
+                    Text("No files scanned yet").font(Pad.smMedium)
+                    Text("~/padSync/Courses/\(code)").font(Pad.xs).foregroundStyle(Pad.textMuted).textSelection(.enabled)
+                }.padding(.vertical, 34).frame(maxWidth: .infinity)
+            } else {
+                PadField(placeholder: "Search files…", text: $model.searchQuery, icon: "magnifyingglass")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 5) {
+                        ForEach(filters, id: \.value) { option in
+                            PadFilterChip(label: option.label, count: option.count, on: model.stateFilter == option.value) {
+                                model.stateFilter = option.value
                             }
-                            .contextMenu {
-                                if let url = model.localURL(for: item) {
-                                    Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                                    Button("Open with Default App") { NSWorkspace.shared.open(url) }
-                                }
+                        }
+                    }.fixedSize()
+                    PadSelect(selection: $model.stateFilter, options: filters.map { ($0.value, "\($0.label) · \($0.count)") }, small: true)
+                }
+                if shown.isEmpty {
+                    Text("No matching files").font(Pad.sm).foregroundStyle(Pad.textMuted).padding()
+                }
+                LazyVStack(spacing: 2) {
+                    ForEach(shown) { item in
+                        SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) {
+                            model.selectedSourceId = item.id
+                            panel = .preview
+                        }
+                        .contextMenu {
+                            if let url = model.localURL(for: item) {
+                                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                                Button("Open with Default App") { NSWorkspace.shared.open(url) }
                             }
                         }
                     }
-                    .padding(8)
                 }
             }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).padCard()
     }
-
-    // MARK: - Middle: the file, or how to set the course up
 
     @ViewBuilder
     private var previewPane: some View {
@@ -163,7 +343,9 @@ struct MacSourcesView: View {
                         Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: { Image(systemName: "folder") }
                             .buttonStyle(.padIcon).help("Reveal in Finder")
                     }
-                    Button { model.selectedSourceId = nil } label: { Image(systemName: "xmark") }
+                    Button { panel = .chat } label: { Image(systemName: "bubble.left") }
+                        .buttonStyle(.padIcon).help("Ask about this file")
+                    Button { panel = nil } label: { Image(systemName: "xmark") }
                         .buttonStyle(.padIcon).help("Close the preview")
                 } else {
                     Text("Preview").font(Pad.smMedium).foregroundStyle(Pad.text)
@@ -210,111 +392,6 @@ struct MacSourcesView: View {
         }
     }
 
-    /// "Set up CS2040S": the four steps from files to weekly study notebooks.
-    private var setUpCard: some View {
-        let code = model.selectedCourse?.courseCode ?? "the course"
-        let steps: [(String, String)] = [
-            ("Put files in the Mac folder", "Drop the syllabus, slides and readings into ~/padSync/Courses/\(code)/."),
-            ("Scan folder", "So padSync lists every file."),
-            ("Propose concepts", "Build and approve the concept tree from the syllabus in Study pages."),
-            ("Process files", "Turn new and changed files into each week's Overview and Reference notebooks."),
-        ]
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("Set up \(code)").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
-            Text("Four steps from course files to weekly study notebooks.").font(Pad.sm).foregroundStyle(Pad.textMuted).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 14) {
-                ForEach(steps.indices, id: \.self) { i in
-                    HStack(alignment: .top, spacing: 12) {
-                        Text("\(i + 1)").font(Pad.numbers(12, .medium)).foregroundStyle(Pad.textMuted)
-                            .frame(width: 24, height: 24).background(Pad.slate100, in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(steps[i].0).font(Pad.smMedium).foregroundStyle(Pad.text)
-                            Text(steps[i].1).font(Pad.xs).foregroundStyle(Pad.slate500)
-                        }
-                    }
-                }
-            }
-            .padding(.top, 20)
-            // The two notebook names, introduced with an example (L-398).
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 6) {
-                    (Text("Overview").fontWeight(.semibold) + Text(": read before the lecture. The week's ideas in order, e.g. “Week 3 · Hashing: why tables, how collisions are handled.”"))
-                    (Text("Reference").fontWeight(.semibold) + Text(": read after. Every definition and result, each quote checked against your files."))
-                }
-                .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(.top, 6)
-            } label: {
-                Text("What are Overview and Reference?").font(Pad.xs).foregroundStyle(Pad.textMuted)
-            }
-            .padding(.top, 16)
-        }
-        .padding(24)
-        .frame(maxWidth: 512, alignment: .leading)
-        .padCard()
-        .padding(24)
-    }
-
-    // MARK: - Study pages
-
-    private var pipelinePane: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if let err = model.statusError {
-                    PadInlineError(message: err)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Button { Task { await model.startJob(kind: "process") } } label: { Label("Process files", systemImage: "arrow.triangle.2.circlepath") }
-                                .buttonStyle(.pad(.primary, small: true))
-                            Button("Propose concepts") { Task { await model.startJob(kind: "concepts") } }.buttonStyle(.pad(.secondary, small: true))
-                                .help("Build the concept tree from the syllabus")
-                            Button("Update page layout") { Task { await model.startJob(kind: "pages") } }.buttonStyle(.pad(.secondary, small: true))
-                        }
-                    }
-                    .padding(14)
-                    Rectangle().fill(Pad.border).frame(height: 1)
-                    Text("Everything is filed under the course's concepts, proposed from the syllabus.")
-                        .font(Pad.sm).foregroundStyle(Pad.textMuted).padding(14)
-                }
-                .padCard()
-                .disabled(model.activeJob?.running == true)
-                if let job = model.activeJob { jobCard(job) }
-            }
-            .padding(12)
-        }
-    }
-
-    private func jobCard(_ job: MacSourcesModel.ActiveJob) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                if job.running { ActivityLabel(text: job.runningLabel + "…", font: Pad.smMedium) } else {
-                    // Sentence case with a result verb (L-400); a failure names the action (L-039).
-                    Text(job.resultLabel).font(Pad.smMedium).foregroundStyle(job.status == "error" ? Pad.rose700 : Pad.text)
-                }
-                Spacer()
-                if job.running {
-                    Button("Cancel") { Task { await model.cancelActiveJob() } }.buttonStyle(.pad(.ghost, small: true))
-                }
-            }
-            if let done = job.progressDone, let total = job.progressTotal, total > 0 {
-                ProgressView(value: Double(done), total: Double(total)).tint(Pad.accent)
-                Text("\(done) of \(total) \(job.progressStage ?? "items")").font(Pad.numbers(11, .regular)).foregroundStyle(Pad.textMuted)
-            }
-            if let err = job.error, !err.isEmpty { PadInlineError(message: err.components(separatedBy: "\n").first ?? err, detail: err) }
-            // The raw log is diagnostics: folded away (P-06).
-            if !job.output.isEmpty { DisclosureGroup("Log") {
-                ScrollView {
-                    Text(job.output).font(Pad.font(11).monospaced()).foregroundStyle(Pad.textMuted).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 220)
-                .padding(8)
-                .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 8))
-            }.font(Pad.xs).foregroundStyle(Pad.textMuted) }
-        }
-        .padding(14)
-        .padCard(radius: 12)
-    }
-
     private func icon(for item: MacSourcesModel.SourceItem) -> String {
         switch item.previewKind {
         case .pdf: "doc.richtext"
@@ -339,7 +416,12 @@ private struct SourceRow: View {
                 Image(systemName: icon).font(Pad.font(13)).foregroundStyle(selected ? Pad.brand700 : Pad.textFaint).frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.name).font(Pad.font(13, .medium)).foregroundStyle(selected ? Pad.brand800 : Pad.text).lineLimit(1)
-                    Text(item.path).font(Pad.font(11)).foregroundStyle(Pad.slate500).lineLimit(1).truncationMode(.middle)
+                    if let error = item.raw.data["error"]?.string, item.state == "failed" {
+                        Text(error).font(Pad.xs).foregroundStyle(Pad.rose700).lineLimit(2).help(error)
+                    } else {
+                        Text(item.name == item.path ? ByteCountFormatter.string(fromByteCount: item.sizeBytes, countStyle: .file) : item.path)
+                            .font(Pad.font(11)).foregroundStyle(Pad.slate500).lineLimit(1).truncationMode(.middle)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 let (fg, bg): (Color, Color) = switch item.state {
@@ -349,7 +431,7 @@ private struct SourceRow: View {
                 case "failed": (Pad.rose700, Pad.rose50)
                 default: (Pad.slate500, Pad.slate100)
                 }
-                PadChip(text: item.state.capitalized, capsule: false, color: fg, fill: bg)
+                PadChip(text: item.state == "deleted" ? "Missing" : item.state.capitalized, capsule: false, color: fg, fill: bg)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(selected ? Pad.brand50 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

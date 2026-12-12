@@ -30,8 +30,14 @@ Code in the app: `src/lib/sources.ts`, `src/lib/pipeline.ts`, `src/lib/pipeline-
 
 ## Making a course
 
-Open a library folder, choose **Sources** under its name, then **Make it a course**. The course code
-is the name of its folder on the Mac:
+In the native Mac app, open **Sources** and choose **New course**. **Import files** copies files
+into the default course folder. To replace an existing file, open the folder in Finder and replace
+it there. Choose **Scan** on the board, then **Scan folder** in the update panel. Propose concepts
+from the syllabus, approve the topics, then process the files. The board lists the weekly notebooks
+and any files that need attention. When new lectures arrive, repeat the scan and processing steps.
+
+In the browser, open a library folder, choose **Sources** under its name, then **Make it a course**.
+The course code names its folder on the Mac.
 
 ```
 ~/padSync/Courses/CS1231S/          ("sources": { "root": "…" } in bridge.json moves it)
