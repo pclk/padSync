@@ -499,7 +499,7 @@ export function Composer(
             ) : (
               <button
                 aria-label={p.busy ? "Sending" : "Send"}
-                title="Send (Enter)"
+                title="Send (⌘Return)"
                 disabled={!canSend}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition-[opacity,background-color] hover:opacity-85 disabled:bg-slate-300 disabled:opacity-100 pointer-coarse:h-10 pointer-coarse:w-10"
                 onClick={() => void send()}

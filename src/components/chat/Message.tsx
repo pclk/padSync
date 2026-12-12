@@ -443,7 +443,8 @@ function MessageView({
             )}
           </div>
           {status}
-          <Thinking turn={t} live={active && !t.output} />
+          {/* Thinking folds into one line even while it streams (P-09); it opens on a click. */}
+          <Thinking turn={t} live={false} />
           {t.output && (reply || !hintTurn) && (
             <div
               ref={body}
@@ -464,12 +465,7 @@ function MessageView({
             <InlineError message={t.error.split("\n")[0]} detail={t.error} />
           )}
           {t.resultFiles.some((f) => !f.path.startsWith("visual/")) && (
-            <ReturnedFiles
-              jobId={t.jobId}
-              notebookId={notebookId}
-              sections={sections}
-              count={t.resultFiles.length}
-            />
+            <ReturnedFiles jobId={t.jobId} notebookId={notebookId} count={t.resultFiles.filter((f) => !f.path.startsWith("visual/")).length} />
           )}
           <div className={`-ml-1.5 flex items-center gap-0.5 transition-opacity ${last || active || t.status === "error" ? "" : "opacity-0 focus-within:opacity-100 group-hover/reply:opacity-100 pointer-coarse:opacity-100"}`}>
             {active && (

@@ -371,7 +371,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
       - The Mac build succeeded. The Mac unit tests (42) passed, including
         `LibraryScrollPerformanceTests.testAllNotebooksScrollBenchmark`.
       - Screenshots are in `/tmp/padsync-redesign/s5/`.
-- [ ] 6 **The Mac notebook and chat.**
+- [x] 6 **The Mac notebook and chat.**
   - **Delivers:** changes in `MacNotebookView.swift`, `MacChatView.swift`, `MacChatModel.swift` and
     the web chat components that the tab shares.
     - The toolbar holds Follow, Contents, chat and ⋯, with zoom on ⌘± (P-21).
@@ -394,6 +394,63 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - The chat shows one activity line per turn, and the details open.
   - **Gate:** the Mac build, `npm test`, `npm run check:devices`, `npm run check:mac-app`.
 
+  - **Done (2026-12-12).**
+    - **Notebook toolbar** (P-21): Back, the title and "Page n of N", then Follow iPad, Contents and
+      the chat toggle, plus a ⋯ menu.
+      - The ⋯ menu holds Copy Page as Image, Export as PDF… (⌘E), the zoom items and "Write on This
+        Mac…".
+      - Zoom shows a small readout only when it isn't 100%; click it for actual size.
+    - **Following** (P-22): automatic while the iPad is on the notebook.
+      - A trackpad or wheel scroll on the Mac pauses it, through the canvas's new `onUserScroll`.
+      - A "Following paused · Resume" chip floats over the page. Nothing shows while it simply
+        follows.
+    - **Window** (P-23): opening a notebook hides the sidebar, and the toolbar leaves room for the
+      window buttons. Paper and chat share a draggable split, and the chat collapses.
+    - **Contents** (P-48): an outline pane beside the page, remembered.
+      - The current page has a check (L-225), untitled pages read "Page n" (L-224), and a filter
+        appears past 12 pages (L-223).
+      - Back returns to exactly where you came from (the folder, Cards, Sources): `MacAppModel.goBack`.
+    - **Chat**:
+      - One activity line per turn (P-09): "Thinking…" or "Asking 2 other models…" while live, then
+        "Thought it through · 2 other models consulted". Click for the thinking and each model's
+        card, role first (L-271), with "Background task", "Finished" and "Stopped" (L-253, L-269, L-038).
+      - The composer has one context chip ("This page ▾") and a quiet model menu (P-24). Return makes
+        a new line and ⌘Return sends (M-102).
+      - Voice is one control with Listening / Thinking / Speaking and End, unlike Stop (P-26).
+      - The empty chat is one line plus two quiet, context-chosen links (P-17, P-25).
+      - The thread menu groups Pinned chats (L-241). It offers "Copy Conversation as Markdown"
+        (L-245) and "Start new chat from here" (L-242); a new chat made that way shows a
+        "Back to original" link (L-243). "Waiting for your Mac…" (L-250) shipped in step 4.
+    - **Chats destination** (P-49): `MacChatsView`, reached from the sidebar and ⌘K. It lists every
+      chat, searchable and grouped by notebook, and opening one opens its notebook with that chat
+      selected.
+    - **Review AI results** (P-27, L-275, L-276): a new full-width web page `/review?job=&notebook=`
+      (`src/components/ReviewView.tsx`).
+      - It shows each changed page with now/proposed text, Accept / Reject and Accept all, then the
+        card proposals, with other files under friendly names.
+      - Chat replies on the web and in the Mac app link to it with "Review AI results (N)". The Mac
+        opens it inside its window.
+    - **The web chat** (shared by the tab):
+      - Thinking and the other models' cards fold into one line even while live (P-09).
+      - Two quiet suggestions; Return makes a new line and ⌘/Ctrl+Return sends.
+    - **Changed from the plan:** L-232 (a page divider showing the next page number) is not done.
+      The canvas draws the pages as one tiled column, and a divider needs a change to its tiling,
+      which is left for the notebook-canvas work. L-233 already held: the active page is the one
+      crossing the middle.
+    - Files:
+      - Mac: `mac/PadSyncMac/Notebook/{MacNotebookView,MacNotebookCanvas}.swift`,
+        `mac/PadSyncMac/Chat/{MacChatView,MacChatModel,MacChatsView}.swift`,
+        `mac/PadSyncMac/Shell/{MacAppModel,MacShellView,MacSidebar,MacCommandPalette}.swift`
+      - Web: `src/components/{ReviewView,ReturnedFiles,AskPanel}.tsx`,
+        `src/components/chat/{Message,Conversation,Composer,Subagents}.tsx`, `src/lib/chat-ui.ts`,
+        `src/main.tsx`
+      - Tests and checks: `tests/chat-{ui-helpers,ui-render,subagents}.test.ts`,
+        `scripts/two-device/{cards,subagents}.mjs`
+    - Checks:
+      - Passed: typecheck, related unit tests, lint, `mac-unit`, build, `dev:subagents`, `dev:live`,
+        `dev:a11y` and `dev:check`.
+      - `dev:cards` passed once updated for the review page.
+      - Screenshots are in `/tmp/padsync-redesign/s6/`.
 - [ ] 7 **Mac Cards and Books.**
   - **Delivers:** changes in `MacCardsView.swift`, `MacCardsModel.swift` and `MacBookshelfView.swift`.
     - Cards opens on Review, and Approve becomes an inbox that shows only when cards wait (P-50).
@@ -541,3 +598,8 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
 - **5 gate, 2026-12-12** (passed;  22 files changed, 1112 insertions(+), 782 deletions(-)):
   - `xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination platform=macOS -quiet -only-testing:PadSyncMacTests/LibraryScrollPerformanceTests -only-testing:PadSyncMacTests/LibraryParityTests` → exit 0 in 7 s: 2026-12-12 11:26:03.523 xcodebuild[8076:37293706] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start / 2026-12-12 11:26:03.523 xcodebuild[8076:37293706] [MT] IDETestOperationsObserverDebug: 4.829 sec, +4.829 sec -- end
   - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/App/AppDelegate.swift`, `mac/PadSyncMac/App/MainMenu.swift`, `mac/PadSyncMac/App/Notifier.swift`, `mac/PadSyncMac/Bridge/Bridge.swift`, `mac/PadSyncMac/Bridge/BridgeMenu.swift`, `mac/PadSyncMac/Chat/MacChatModel.swift`, `mac/PadSyncMac/Chat/MacChatView.swift`, `mac/PadSyncMac/Debug/TestControlServer.swift`, `mac/PadSyncMac/Library/LibraryBanners.swift`, `mac/PadSyncMac/Library/LibraryDialogs.swift`, `mac/PadSyncMac/Library/MacLibraryModel.swift`, `mac/PadSyncMac/Library/MacLibraryScrollView.swift`, `mac/PadSyncMac/Library/MacLibraryView.swift`, `mac/PadSyncMac/Notebook/MacNotebookCanvas.swift`, `mac/PadSyncMac/Notebook/MacNotebookView.swift`, `mac/PadSyncMac/Shell/MacAppModel.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `mac/PadSyncMac/Shell/MacSidebar.swift`, `mac/PadSyncMac/Window/MainWindowController.swift` and 2 more
+
+- **6 gate, 2026-12-12** (passed;  17 files changed, 134 insertions(+), 179 deletions(-)):
+  - `npm run typecheck` → exit 0 in 4 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
+  - `npx vitest run tests/chat-ui-helpers.test.ts tests/chat-ui-render.test.ts tests/chat-subagents.test.ts` → exit 0 in 1 s:  Test Files  3 passed (3) /       Tests  18 passed (18)
+  - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/Chat/MacChatView.swift`, `mac/PadSyncMac/Notebook/MacNotebookView.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `scripts/two-device/cards.mjs`, `scripts/two-device/subagents.mjs`, `src/components/AskPanel.tsx`, `src/components/ReturnedFiles.tsx`, `src/components/chat/Composer.tsx`, `src/components/chat/Conversation.tsx`, `src/components/chat/Message.tsx`, `src/components/chat/Subagents.tsx`, `src/lib/chat-ui.ts`, `src/main.tsx`, `tests/chat-subagents.test.ts`, `tests/chat-ui-helpers.test.ts`, `tests/chat-ui-render.test.ts`

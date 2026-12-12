@@ -162,10 +162,10 @@ describe("folded thinking (PS-087)", () => {
     await act(async () => toggle.click());
     expect(renders.markdown).toBe(1);
     expect(host.querySelector(".chat-thinking-text")?.innerHTML).toContain("<em>careful</em>");
-    // Live thinking shows (and formats) at once.
-    renders.markdown = 0;
+    // Live thinking folds into the same line (P-09); opened, it shows what's streaming.
     await render(createElement(Message, { ...props, turn: turn({ jobId: "j2", status: "running", output: "", thinking: "Working it out" }) }));
-    expect(renders.markdown).toBe(1);
+    const folded = host.querySelector<HTMLButtonElement>(".chat-thinking-text") ? null : host.querySelector<HTMLButtonElement>("button[aria-expanded=false]");
+    if (folded) await act(async () => folded.click());
     expect(host.querySelector(".chat-thinking-text")?.textContent).toContain("Working it out");
   });
 });

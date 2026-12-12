@@ -12,6 +12,7 @@ struct MacNotebookView: View {
     let initialSectionId: String?
     let onBackToLibrary: () -> Void
     let onOpenWebEditor: () -> Void
+    var onOpenReview: (String) -> Void = { _ in }
 
     @State private var scrollTarget: MacNotebookCanvas.ScrollTarget?
     @State private var scrollToken = 0
@@ -35,7 +36,7 @@ struct MacNotebookView: View {
                     .frame(minWidth: 376, maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .top) { followChip }
                 if model.showChatPanel {
-                    MacChatView(model: model.chat, onOpenWebFallback: onOpenWebEditor)
+                    MacChatView(model: model.chat, onOpenWebFallback: onOpenWebEditor, onReview: onOpenReview)
                         .frame(minWidth: 340, idealWidth: model.iPadRecentlyActive ? 460 : 540, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -83,6 +84,8 @@ struct MacNotebookView: View {
     private var toolbar: some View {
         let pageIndex = model.sections.firstIndex { $0.id == model.activeSectionId }
         return PadTopBar {
+            // The sidebar hides in a notebook (P-23): leave room for the window's buttons.
+            Color.clear.frame(width: 64, height: 1)
             Button(action: onBackToLibrary) { Image(systemName: "chevron.left") }
                 .buttonStyle(.padIcon)
                 .help("Back")

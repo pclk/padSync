@@ -76,6 +76,8 @@ try {
   await ipad.page.screenshot({ path: path.join(shots, "ipad-running.png") });
 
   // 2. A stop on the iPad reaches the bridge with its next card update, and both show it stopping.
+  // The cards fold into one line (P-09): open it, then stop one.
+  await ipad.page.getByRole("button", { name: /other models…/ }).first().click();
   await ipad.page.getByRole("button", { name: "Stop Check part 1" }).click();
   const heard = await until(async () => (await api("POST", `/api/bridge/jobs/${job.id}/subtasks`, { subtasks: [] }, bridge)).cancel?.includes("t1"), 10_000);
   check(!!heard, "a stop on the iPad reaches the Mac's bridge", heard ? `${heard.ms} ms` : "never asked");

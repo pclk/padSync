@@ -69,7 +69,7 @@ try {
   await button(screen, "Show chat").click();
   await screen.locator("[data-chat-switcher] > button").first().click();
   await screen.getByRole("dialog", { name: "Chats" }).getByText(notebook).click();
-  await button(screen, "Show 1 returned file").click();
+  await screen.getByRole("link", { name: "Review AI results (1)" }).click();
   await button(screen, "Review proposals").click();
   const dialog = screen.getByRole("dialog");
   await dialog.getByText(cards[0].front, { exact: true }).waitFor();
@@ -89,7 +89,8 @@ try {
   await screen.getByText("Applied 2 card changes.").waitFor();
   console.log("✓ Phone swipes (and Back) chose two of three proposals, applied on the Mac");
 
-  // The chat stays open: the remote keeps working beside it.
+  // The review is its own page (P-27): back to Cards, where the remote keeps working beside the chat.
+  await screen.goBack();
   await screen.getByRole("tab", { name: "Review", exact: true }).click();
   const face = screen.getByTestId("review-card");
   await face.waitFor();

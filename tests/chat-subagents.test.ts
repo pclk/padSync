@@ -25,7 +25,7 @@ describe("sub-agent cards", () => {
 
   it("offer stop only while one works, and open a finished one to its answer", () => {
     const html = renderToStaticMarkup(createElement(SubagentCards, { jobId: "j", accounts, subtasks: [sub({ progress: "step 2" }), sub({ id: "t2", status: "done", output: "**Holds**", background: true })] }));
-    expect(html).toContain("1 sub-agent working…");
+    expect(html).toContain("Asking another model…");
     expect(html.match(/aria-label="Stop /g)).toHaveLength(1);
     expect(html).toContain("step 2");
     expect(html).toContain("answers in a new message");

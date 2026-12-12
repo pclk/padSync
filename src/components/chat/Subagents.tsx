@@ -37,13 +37,17 @@ export function SubagentCards({ jobId, subtasks, accounts }: { jobId: string; su
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
   const running = subtasks.filter(live).length;
+  // One line, folded by default (P-09): every card stays recorded and one click away.
+  const [shown, setShown] = useState(false);
+  const n = running || subtasks.length;
   return (
-    <div className="space-y-1.5" aria-label="Sub-agents">
-      <p className="flex items-center gap-1.5 text-xs text-slate-500">
+    <div className="space-y-1.5" aria-label="Other models consulted">
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className="-ml-1 flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-xs text-slate-500 hover:text-slate-800">
         <Icon name="layers" />
-        {running ? `${running} sub-agent${running === 1 ? "" : "s"} working…` : `Consulted ${subtasks.length} sub-agent${subtasks.length === 1 ? "" : "s"}`}
-      </p>
-      <ul className="space-y-1.5">
+        {running ? `Asking ${n === 1 ? "another model" : `${n} other models`}…` : `${n === 1 ? "1 other model" : `${n} other models`} consulted`}
+        <Icon name={shown ? "chevronDown" : "chevronRight"} />
+      </button>
+      <ul className="space-y-1.5" hidden={!shown}>
         {subtasks.map((s) => (
           <li key={s.id} className="rounded-xl border border-slate-200 bg-white text-sm" data-subtask={s.id} data-status={s.status}>
             <div className="flex items-center gap-2 px-3 py-2">

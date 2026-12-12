@@ -8,12 +8,8 @@ import { Message } from "./Message";
 import { Icon } from "../Icons";
 import type { Outgoing } from "./useChat";
 
-const SUGGESTIONS = [
-  "Explain this step by step",
-  "Check my working",
-  "Quiz me on this",
-  "Summarise the key ideas",
-];
+// At most two, quiet, about what's attached (P-25).
+const SUGGESTIONS = ["Explain this page", "Check my working"];
 
 /** Re-renders when its turns or handlers change, not when the composer below it does. */
 export const Conversation = memo(ConversationView);
@@ -74,18 +70,13 @@ function ConversationView(p: {
       >
         {!p.turns.length && !p.loading && !p.outgoing ? (
           <div className="flex min-h-full flex-col items-center justify-center px-6 py-10 text-center">
-            <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-lg text-brand-600">
-              <Icon name="sparkles" />
-            </span>
-            <h2 className="text-lg font-semibold text-slate-900">{p.readingCompanion ? "What caught your attention?" : "What are we working on?"}</h2>
-            <p className="mt-1 max-w-xs text-sm text-slate-500">
-              {p.readingCompanion ? "Explore the passage at your reading place." : p.intro?.text ?? "Ask about the page you are writing on. The section the iPad is on is sent along by default."}
-            </p>
-            <div className="mt-5 flex max-w-md flex-wrap justify-center gap-2">
-              {suggestions.map(({ label, text }) => (
+            {/* One line and at most two quiet suggestions (P-17, P-25). */}
+            <h2 className="text-base font-semibold text-slate-900">{p.readingCompanion ? "What caught your attention?" : p.intro?.text ?? "Ask about this page."}</h2>
+            <div className="mt-3 flex max-w-md flex-wrap justify-center gap-4">
+              {suggestions.slice(0, 2).map(({ label, text }) => (
                 <button
                   key={label}
-                  className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 shadow-card transition-colors hover:bg-slate-50 hover:text-slate-900 pointer-coarse:px-4 pointer-coarse:py-2.5 pointer-coarse:text-base"
+                  className="text-sm text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-slate-900 pointer-coarse:py-2 pointer-coarse:text-base"
                   onClick={() => p.suggest(text)}
                 >
                   {label}

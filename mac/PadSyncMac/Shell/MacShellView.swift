@@ -98,7 +98,8 @@ struct MacShellView: View {
                     webController: app.webController,
                     initialSectionId: nb.sectionId,
                     onBackToLibrary: { app.goBack() },
-                    onOpenWebEditor: { app.openWeb("/notebook?id=\(nb.id)", title: "Web Editor") }
+                    onOpenWebEditor: { app.openWeb("/notebook?id=\(nb.id)", title: "Write on this Mac") },
+                    onOpenReview: { job in app.openWeb("/review?job=\(job)&notebook=\(nb.id)", title: "Review AI results") }
                 )
                 .id(nb.id)
                 .opacity(showingNb ? 1 : 0)

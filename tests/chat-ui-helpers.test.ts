@@ -105,11 +105,13 @@ describe("Chat UI helpers", () => {
     data.set("padsync.chat.draft.a", "invalid");
     expect(readDraft("a", storage)).toBe("");
   });
-  it("handles Enter, Shift+Enter, command Enter, Escape and IME", () => {
-    expect(composerAction({ key: "Enter" }, false)).toBe("send");
+  it("handles Enter (a new line), command or control Enter (send), Escape and IME", () => {
+    expect(composerAction({ key: "Enter" }, false)).toBe("none");
     expect(composerAction({ key: "Enter", shiftKey: true }, false)).toBe(
       "none",
     );
+    expect(composerAction({ key: "Enter", metaKey: true }, false)).toBe("send");
+    expect(composerAction({ key: "Enter", ctrlKey: true }, false)).toBe("send");
     expect(
       composerAction({ key: "Enter", metaKey: true, shiftKey: true }, false),
     ).toBe("send");

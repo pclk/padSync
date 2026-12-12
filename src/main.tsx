@@ -40,6 +40,7 @@ const router = createBrowserRouter([
           screen("/cards", async () => (await import("@/components/cards/CardsView")).default),
           screen("/sources", async () => (await import("@/components/sources/SourcesView")).default),
           screen("/settings", async () => (await import("@/components/SettingsView")).default),
+          screen("/review", async () => (await import("@/components/ReviewView")).default),
           screen("/pencil-lab", async () => (await import("@/components/PencilLab")).default),
           screen("/pencil-test", async () => (await import("@/components/PencilTestView")).default),
         ],

@@ -95,13 +95,15 @@ export function composerAction(
     key: string;
     shiftKey?: boolean;
     metaKey?: boolean;
+    ctrlKey?: boolean;
     isComposing?: boolean;
   },
   empty: boolean,
 ) {
   if (e.isComposing) return "none";
   if (e.key === "Escape" && empty) return "stop";
-  if (e.key === "Enter" && (e.metaKey || !e.shiftKey)) return "send";
+  // Return makes a new line in a long question; ⌘Return (Ctrl+Enter elsewhere) sends (M-102).
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return "send";
   return "none";
 }
 export function exportMarkdown(thread: ThreadSummary, turns: Turn[]) {

@@ -8,6 +8,8 @@ import SwiftUI
 struct MacChatView: View {
     @Bindable var model: MacChatModel
     var onOpenWebFallback: (() -> Void)? = nil
+    /// Opens the dedicated review of what a turn sent back (P-27), by job id.
+    var onReview: ((String) -> Void)? = nil
 
     @State private var expandedThinking: Set<Int> = []
     @State private var copiedTurn: Int?
@@ -202,6 +204,12 @@ struct MacChatView: View {
                 }
             }
 
+            // What the AI sent back is reviewed in its own view (P-27, L-275).
+            let returned = (turn["resultFiles"]?.array ?? []).filter { !($0["path"]?.string ?? "").hasPrefix("visual/") }
+            if !live, !returned.isEmpty, let job = turn["jobId"]?.string, let onReview {
+                Button("Review AI results (\(returned.count))") { onReview(job) }.buttonStyle(.pad(.secondary, small: true))
+            }
+
             if let errMsg, !errMsg.isEmpty {
                 PadInlineError(message: errMsg.components(separatedBy: "\n").first ?? errMsg, detail: errMsg)
             }
@@ -268,19 +276,24 @@ struct MacChatView: View {
         let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 0) {
             // Return makes a new line; ⌘Return sends (M-102).
-            ZStack(alignment: .topLeading) {
-                Text(model.draft.isEmpty ? " " : model.draft + " ")
-                    .font(Pad.sm).lineLimit(1...8).padding(.horizontal, 5).padding(.vertical, 8)
-                    .opacity(0).accessibilityHidden(true)
-                if model.draft.isEmpty {
-                    Text("Ask anything…").font(Pad.sm).foregroundStyle(Pad.textFaint).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)
+            // The hidden text sizes the editor: one line empty, up to eight as you type.
+            Text(model.draft.isEmpty ? " " : model.draft + " ")
+                .font(Pad.sm).lineLimit(1...8).padding(.horizontal, 5).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(0).accessibilityHidden(true)
+                .overlay(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        if model.draft.isEmpty {
+                            Text("Ask anything…").font(Pad.sm).foregroundStyle(Pad.textFaint).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)
+                        }
+                        TextEditor(text: $model.draft)
+                            .font(Pad.sm)
+                            .foregroundStyle(Pad.text)
+                            .scrollContentBackground(.hidden)
+                            .scrollIndicators(.never)
+                            .padding(.top, 8)
+                    }
                 }
-                TextEditor(text: $model.draft)
-                    .font(Pad.sm)
-                    .foregroundStyle(Pad.text)
-                    .scrollContentBackground(.hidden)
-                    .scrollIndicators(.never)
-            }
             .padding(.horizontal, 10)
             .padding(.top, 8)
 

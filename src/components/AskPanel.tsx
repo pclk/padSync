@@ -113,12 +113,7 @@ export function EarlierQuestions({
 
             {j.error && <p className="mt-1 text-xs text-rose-700">{j.error}</p>}
             {j.status === "done" && !!j.resultFiles?.length && (
-              <ReturnedFiles
-                jobId={j.id}
-                notebookId={notebookId}
-                sections={sections}
-                count={j.resultFiles.length}
-              />
+              <ReturnedFiles jobId={j.id} notebookId={notebookId} count={j.resultFiles.length} />
             )}
             <div className="mt-2 flex gap-2 text-xs">
               {j.output && (
