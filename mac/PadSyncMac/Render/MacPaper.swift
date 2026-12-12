@@ -195,39 +195,74 @@ enum MacPaper {
     ]
 
     /// Fills `(0, 0, width, height)` of a top-down page-unit context with the paper and its pattern.
+    /// Batches all tile geometry into per-role CGPaths and clips iteration to the dirty clip rect,
+    /// turning 3,400–9,300 individual CGColor + draw calls per page into 1–2 batched draws.
     static func draw(in ctx: CGContext, width: CGFloat, height: CGFloat, template: String, color: String? = nil, weight: String? = nil) {
         ctx.saveGState()
+        let pageRect = CGRect(x: 0, y: 0, width: width, height: height)
+        let clip = ctx.boundingBoxOfClipPath
+        let visible = (clip.isNull || clip.isInfinite || clip.isEmpty) ? pageRect : pageRect.intersection(clip)
         ctx.setFillColor(cg(paperHex(color)))
-        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.fill(visible.isEmpty ? pageRect : visible)
         let p = pattern(template)
-        if let tile = p.tile, tile.size.width > 0, tile.size.height > 0 {
-            ctx.clip(to: CGRect(x: 0, y: 0, width: width, height: height))
+        if let tile = p.tile, tile.size.width > 0, tile.size.height > 0, !visible.isEmpty {
+            ctx.clip(to: pageRect)
+            let tw = tile.size.width
+            let th = tile.size.height
             // Tiles repeat from their offset in both directions, like a CSS background.
-            let startX = tile.offset.x.truncatingRemainder(dividingBy: tile.size.width) - (tile.offset.x > 0 ? tile.size.width : 0)
-            let startY = tile.offset.y.truncatingRemainder(dividingBy: tile.size.height) - (tile.offset.y > 0 ? tile.size.height : 0)
+            let baseX = tile.offset.x.truncatingRemainder(dividingBy: tw) - (tile.offset.x > 0 ? tw : 0)
+            let baseY = tile.offset.y.truncatingRemainder(dividingBy: th) - (tile.offset.y > 0 ? th : 0)
+            let firstCol = floor((visible.minX - baseX) / tw)
+            let firstRow = floor((visible.minY - baseY) / th)
+            let startX = baseX + firstCol * tw
+            let startY = baseY + firstRow * th
+            let maxX = visible.maxX
+            let maxY = visible.maxY
+
+            // Group fill shapes by role and stroke shapes by (role, width) so we resolve CGColor once per group.
+            var fillPaths: [Role: CGMutablePath] = [:]
+            struct StrokeKey: Hashable { let role: Role; let widthBits: UInt64 }
+            var strokePaths: [StrokeKey: (role: Role, width: CGFloat, path: CGMutablePath)] = [:]
+
             var y = startY
-            while y < height {
+            while y < maxY {
                 var x = startX
-                while x < width {
+                while x < maxX {
                     for shape in tile.shapes {
                         switch shape {
                         case let .rect(sx, sy, w, h, role):
-                            ctx.setFillColor(cg(lineHex(role, weight: weight)))
-                            ctx.fill(CGRect(x: x + sx, y: y + sy, width: w, height: h))
+                            let path = fillPaths[role] ?? { let p = CGMutablePath(); fillPaths[role] = p; return p }()
+                            path.addRect(CGRect(x: x + sx, y: y + sy, width: w, height: h))
                         case let .dot(sx, sy, r, role):
-                            ctx.setFillColor(cg(lineHex(role, weight: weight)))
-                            ctx.fillEllipse(in: CGRect(x: x + sx - r, y: y + sy - r, width: 2 * r, height: 2 * r))
+                            let path = fillPaths[role] ?? { let p = CGMutablePath(); fillPaths[role] = p; return p }()
+                            path.addEllipse(in: CGRect(x: x + sx - r, y: y + sy - r, width: 2 * r, height: 2 * r))
                         case let .line(x1, y1, x2, y2, w, role):
-                            ctx.setStrokeColor(cg(lineHex(role, weight: weight)))
-                            ctx.setLineWidth(w)
-                            ctx.move(to: CGPoint(x: x + x1, y: y + y1))
-                            ctx.addLine(to: CGPoint(x: x + x2, y: y + y2))
-                            ctx.strokePath()
+                            let key = StrokeKey(role: role, widthBits: Double(w).bitPattern)
+                            let entry = strokePaths[key] ?? {
+                                let p = CGMutablePath()
+                                let e = (role, w, p)
+                                strokePaths[key] = e
+                                return e
+                            }()
+                            entry.path.move(to: CGPoint(x: x + x1, y: y + y1))
+                            entry.path.addLine(to: CGPoint(x: x + x2, y: y + y2))
                         }
                     }
-                    x += tile.size.width
+                    x += tw
                 }
-                y += tile.size.height
+                y += th
+            }
+
+            for (role, path) in fillPaths {
+                ctx.setFillColor(cg(lineHex(role, weight: weight)))
+                ctx.addPath(path)
+                ctx.fillPath()
+            }
+            for (_, entry) in strokePaths {
+                ctx.setStrokeColor(cg(lineHex(entry.role, weight: weight)))
+                ctx.setLineWidth(entry.width)
+                ctx.addPath(entry.path)
+                ctx.strokePath()
             }
         }
         for d in p.decor {

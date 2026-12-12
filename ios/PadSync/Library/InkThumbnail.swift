@@ -30,19 +30,26 @@ struct InkThumbnail: View {
     @MainActor static func render(_ id: String, stamp: Int64, database: AppDatabase) async -> UIImage? {
         let key = "\(id):\(stamp)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        let rows: [Entity]? = try? await database.writer.read { db in
-            guard let first = try AppDatabase.liveSections(db, notebookId: id).first else { return [] }
-            return try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [first.id])
-        }
-        guard let rows, !rows.isEmpty else { return nil }
-        let strokes = rows.compactMap { StrokeCodec.stroke(id: $0.id, data: $0.data) }
-        guard !strokes.isEmpty else { return nil }
-        let drawing = PKDrawing(strokes: strokes)
         let width = SectionView.pageWidth
         let rect = CGRect(x: 0, y: 0, width: width, height: width * 4 / 3)
-        let traits = UITraitCollection(userInterfaceStyle: .light)
-        var out: UIImage?
-        traits.performAsCurrent { out = drawing.image(from: rect, scale: 0.25) }
+        // Decode strokes and rasterize PKDrawing off @MainActor so opening/scrolling the Library never hitches.
+        let out: UIImage? = await Task.detached(priority: .utility) {
+            let rows: [Entity]? = try? await database.writer.read { db in
+                guard let first = try AppDatabase.liveSections(db, notebookId: id).first else { return [] }
+                return try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE parentId = ? AND kind = 'stroke' AND deleted = 0", arguments: [first.id])
+            }
+            guard let rows, !rows.isEmpty else { return nil }
+            let strokes = rows.compactMap { row -> PKStroke? in
+                guard let s = StrokeCodec.stroke(id: row.id, data: row.data), s.renderBounds.intersects(rect) else { return nil }
+                return s
+            }
+            guard !strokes.isEmpty else { return nil }
+            let drawing = PKDrawing(strokes: strokes)
+            let traits = UITraitCollection(userInterfaceStyle: .light)
+            var rendered: UIImage?
+            traits.performAsCurrent { rendered = drawing.image(from: rect, scale: 0.25) }
+            return rendered
+        }.value
         if let out { cache.setObject(out, forKey: key) }
         return out
     }

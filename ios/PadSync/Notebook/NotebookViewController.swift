@@ -791,12 +791,24 @@ final class NotebookViewController: UIViewController, UIScrollViewDelegate {
     }
 
     /// The section under a line 30% down the viewport, and how far its top is above the viewport.
+    /// Binary-searches monotonic `tops` in O(log N) instead of O(N) on every 120 Hz scroll frame.
     private func currentSection() -> (id: String, offsetY: CGFloat)? {
+        guard !tops.isEmpty else { return nil }
         let zoom = scrollView.zoomScale
         let top = scrollView.contentOffset.y / zoom
         let probe = top + scrollView.bounds.height / zoom * 0.3
-        guard let i = tops.lastIndex(where: { $0 <= probe }) ?? tops.indices.first else { return nil }
-        return (sections[i].id, top - tops[i])
+        var lo = 0, hi = tops.count - 1
+        var idx = 0
+        while lo <= hi {
+            let mid = (lo + hi) >> 1
+            if tops[mid] <= probe {
+                idx = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return (sections[idx].id, top - tops[idx])
     }
 
     /// What the screen shows, zoom included: each section's visible part and the visible width.

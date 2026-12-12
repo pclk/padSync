@@ -443,6 +443,19 @@ interface TileProps {
 const sameTile = (a: TileProps, b: TileProps) =>
   a.top === b.top && a.height === b.height && a.zoom === b.zoom && a.hidden === b.hidden && a.controller === b.controller && sameVersions(a.strokes, b.strokes);
 
+// Shared IntersectionObserver across all InkTile instances (avoids 20-40 separate observers).
+const tileListeners = new WeakMap<Element, (visible: boolean) => void>();
+let sharedTileIO: IntersectionObserver | null = null;
+function getTileIO(): IntersectionObserver {
+  if (!sharedTileIO) {
+    // Half a screen of ink ready either side; every tile kept is a bitmap of up to ~37 MB.
+    sharedTileIO = new IntersectionObserver((entries) => {
+      for (const entry of entries) tileListeners.get(entry.target)?.(entry.isIntersecting);
+    }, { rootMargin: "50% 0px" });
+  }
+  return sharedTileIO;
+}
+
 const InkTile = memo(function InkTile({ top, height, strokes, zoom, hidden, controller }: TileProps) {
   const holder = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -451,10 +464,13 @@ const InkTile = memo(function InkTile({ top, height, strokes, zoom, hidden, cont
   useEffect(() => {
     const el = holder.current;
     if (!el) return;
-    // Half a screen of ink ready either side; every tile kept is a bitmap of up to ~37 MB.
-    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: "50% 0px" });
+    const io = getTileIO();
+    tileListeners.set(el, setVisible);
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      tileListeners.delete(el);
+      io.unobserve(el);
+    };
   }, []);
 
   // What the bitmap currently shows, so a new stroke on top can be painted alone.
@@ -482,29 +498,28 @@ const InkTile = memo(function InkTile({ top, height, strokes, zoom, hidden, cont
       ctx.setTransform(scale, 0, 0, scale, 0, -top * scale);
       paintStrokes(ctx, list);
     };
+    // Compute delta once (shared between the fast-path check and paint()).
+    const prev = painted.current;
+    const cachedDelta = prev && prev.scale === scale && prev.hidden === hidden && c.width === w && c.height === h ? paintDelta(prev.strokes, shown) : null;
     const paint = () => {
       const started = debugNow();
-      const prev = painted.current;
       // Null once Safari's canvas memory is spent; skip rather than throw and take the page down.
       const ctx = c.getContext("2d");
       if (!ctx) return;
-      const delta = prev && prev.scale === scale && prev.hidden === hidden && c.width === w && c.height === h ? paintDelta(prev.strokes, shown) : null;
-      if (!delta) {
+      if (!cachedDelta) {
         if (c.width !== w) c.width = w;
         if (c.height !== h) c.height = h;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, w, h);
       }
-      draw(ctx, delta ?? shown);
-      done(delta ?? shown, started);
+      draw(ctx, cachedDelta ?? shown);
+      done(cachedDelta ?? shown, started);
     };
-    if (!painted.current || painted.current.scale === scale) {
+    if (!prev || prev.scale === scale) {
       // A stroke just drawn (its outline seeded at commit), a small tile, or one whose outlines are
       // ready paints now, in this frame. A big tile with outlines still to compute paints once
       // they are, computed a few ms per frame (tile-warm.ts).
-      const prev = painted.current;
-      const appending = !!prev && prev.scale === scale && prev.hidden === hidden && c.width === w && c.height === h && !!paintDelta(prev.strokes, shown);
-      if (appending || shown.length <= WARM_SYNC_MAX || shown.every(hasCachedPath)) return void paint();
+      if (cachedDelta || shown.length <= WARM_SYNC_MAX || shown.every(hasCachedPath)) return void paint();
       return warmThenPaint(shown, paint, () => {
         const box = el.getBoundingClientRect();
         return box.bottom >= 0 && box.top <= window.innerHeight;

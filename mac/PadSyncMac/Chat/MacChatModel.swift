@@ -235,8 +235,9 @@ final class MacChatModel {
         guard !active else { return }
         active = true
         Task {
-            await loadCatalogAndPrefs()
-            await refreshThreads(selectFirstIfNeeded: true)
+            async let catTask: Void = loadCatalogAndPrefs()
+            async let threadsTask: Void = refreshThreads(selectFirstIfNeeded: true)
+            _ = await (catTask, threadsTask)
             startPolling()
         }
     }
@@ -290,8 +291,11 @@ final class MacChatModel {
     // MARK: - Threads & Catalog
 
     func loadCatalogAndPrefs() async {
-        let prefs = try? await client.getPrefs()["prefs"]
-        if let cat = try? await client.getCatalog() {
+        async let prefsReq = try? client.getPrefs()
+        async let catReq = try? client.getCatalog()
+        let (prefsResp, cat) = await (prefsReq, catReq)
+        let prefs = prefsResp?["prefs"]
+        if let cat {
             let choices = CatalogChoice.choices(cat, disabled: prefs?["chat.disabledModels"])
             if cat["accounts"]?.array?.contains(where: { $0["models"]?.array?.isEmpty == false }) == true { catalog = choices }
         }

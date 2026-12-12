@@ -7,11 +7,11 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { checker, harness, until } from "./native-harness.mjs";
+import { checker, freePort, harness, until } from "./native-harness.mjs";
 
 const { check, done } = checker();
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-const PORT = Number(process.env.CONTROL_PORT ?? 47812);
+const PORT = Number(process.env.CONTROL_PORT) || await freePort();
 const h = await harness();
 const api = (p, init = {}) => fetch(`${h.macBase}${p}`, { ...init, headers: { cookie: `padsync_session=${h.session}`, "content-type": "application/json", ...(init.headers ?? {}) } });
 const ctl = async (route, body) => {

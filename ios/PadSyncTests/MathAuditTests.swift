@@ -23,7 +23,7 @@ final class MathAuditTests: XCTestCase {
             widest = max(widest, r.image.size.width)
         }
         let report: [String: Any] = ["total": all.count, "failed": failed.count, "failures": failed, "widestPt": widest]
-        let out = FileManager.default.temporaryDirectory.appendingPathComponent("math-audit.json")
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("math-audit-\(UUID().uuidString).json")
         try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: out)
         print("MathAudit: \(all.count - failed.count)/\(all.count) typeset; failed: \(failed) — \(out.path)")
         // Unsupported maths falls back to an artifact made where it renders (the Mac); the audit

@@ -84,9 +84,13 @@ import { PLAN_OUT_FILE, planCacheKey, planOutFile, readCachedPlan, writeCachedPl
 import { leftNow, MIN_LEFT_PERCENT_FOR_VOICE } from "./usage-windows.ts";
 
 const VERSION = "0.6.0";
-const POLL_MS = 3000;
+const envMs = (name: string, fallback: number) => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+const POLL_MS = envMs("PADSYNC_BRIDGE_POLL_MS", 3000);
 // For a while after a job, poll faster: a follow-up question in the same chat is likely.
-const FOLLOW_UP_POLL_MS = 1000;
+const FOLLOW_UP_POLL_MS = envMs("PADSYNC_BRIDGE_FOLLOW_UP_POLL_MS", 1000);
 const FOLLOW_UP_MS = 5 * 60_000;
 // With the room's socket open a new job wakes the bridge at once, so polling is only a rare backup
 // (each claim is a Worker request). padSync tells the bridge is away from a turn left queued, not from claims.
@@ -98,14 +102,14 @@ const DIALOGUE_LIVE_POLL_MS = 5000;
 const DIALOGUE_FOR_MS = 90_000;
 const MAX_BACKOFF_MS = 60_000;
 // How often new text goes to padSync while the agent writes (only the new part is sent).
-const FLUSH_MS = 250;
+const FLUSH_MS = envMs("PADSYNC_BRIDGE_FLUSH_MS", 250);
 /** Sentences of a dialogue reply voiced ahead of the device; it asks for any beyond these itself. */
 const VOICE_AHEAD_MAX = 12;
 // padSync's choice, from each claim (its performance preset): Saver sends less often, Fast more.
 let flushMs = FLUSH_MS;
 // Even with no new text, check in this often: it is how a silent agent learns it was cancelled,
 // and it keeps the job from looking stale (and being reclaimed) during long thinking.
-const HEARTBEAT_MS = 5000;
+const HEARTBEAT_MS = envMs("PADSYNC_BRIDGE_HEARTBEAT_MS", 5000);
 const JOB_TIMEOUT_MS = 15 * 60_000;
 // A job directory this old cannot belong to a live job (they time out after JOB_TIMEOUT_MS).
 const STALE_JOB_DIR_MS = 60 * 60_000;
@@ -1147,7 +1151,7 @@ async function run() {
       const claimSent = Date.now();
       const full = courseRuns.size >= maxCourseJobs;
       active = api.claim(agents, info, full ? features.filter((f) => !COURSE_FEATURES.includes(f)) : features, [...courseRuns.keys()]).then(async ({ job, serverTime, flushMs: chosen }) => {
-        if (typeof chosen === "number" && chosen >= 50 && chosen <= 2000) flushMs = chosen;
+        if (!process.env.PADSYNC_BRIDGE_FLUSH_MS && typeof chosen === "number" && chosen >= 50 && chosen <= 2000) flushMs = chosen;
         if (!job) return false;
         const claimed = Date.now();
         // Server clock minus ours, from this round trip, so traces line up across machines.

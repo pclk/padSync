@@ -56,6 +56,7 @@ final class MacCardsModel {
                 for try await _ in stamps {
                     let value = try await database.writer.read { try Self.read($0) }
                     guard let self else { break }
+                    self.snapshotVersion &+= 1
                     self.snapshot = value
                 }
             } catch {}
@@ -94,9 +95,24 @@ final class MacCardsModel {
         deckNotebookId.isEmpty ? snapshot.reviewCards : snapshot.reviewCards.filter { $0.notebookId == deckNotebookId }
     }
 
+    private struct QueueCacheKey: Equatable {
+        let snapshotVersion: Int
+        let deckNotebookId: String
+        let newPerDay: Int
+        let now: Int64
+    }
+    @ObservationIgnored private var snapshotVersion: Int = 0
+    @ObservationIgnored private var cachedQueueKey: QueueCacheKey?
+    @ObservationIgnored private var cachedQueueValue: (queue: [QueueItem], counts: QueueCounts)?
+
     var queueResult: (queue: [QueueItem], counts: QueueCounts) {
+        let key = QueueCacheKey(snapshotVersion: snapshotVersion, deckNotebookId: deckNotebookId, newPerDay: newPerDay, now: now)
+        if let cached = cachedQueueValue, cachedQueueKey == key { return cached }
         let allIntroduced = Cards.introducedToday(snapshot.schedules.values, now: now)
-        return Cards.queue(deckReviewCards, states: snapshot.schedules, now: now, newPerDay: newPerDay, introducedToday: allIntroduced)
+        let result = Cards.queue(deckReviewCards, states: snapshot.schedules, now: now, newPerDay: newPerDay, introducedToday: allIntroduced)
+        cachedQueueKey = key
+        cachedQueueValue = result
+        return result
     }
 
     var pendingCards: [ReviewCard] {

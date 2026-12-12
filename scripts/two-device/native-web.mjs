@@ -4,10 +4,11 @@
 // against the local Worker (README.md):
 //   node scripts/two-device/native-web.mjs        (npm run check:native-web)
 import { spawn, execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { BASE, importFile, mac, rows, sessionToken, until } from "./devices.mjs";
+import { acquireSimulator } from "./sim-pool.mjs";
 
 const failures = [];
 const check = (ok, what, detail = "") => {
@@ -20,16 +21,7 @@ const work = mkdtempSync(path.join(os.tmpdir(), "padsync-native-web-"));
 const coord = path.join(work, "coord");
 execFileSync("mkdir", ["-p", coord]);
 
-/** An available iPad simulator: SIMULATOR_ID, else the first one on the newest iOS. */
-function simulator() {
-  if (process.env.SIMULATOR_ID) return process.env.SIMULATOR_ID;
-  const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
-  for (const runtime of Object.keys(devices).filter((r) => r.includes("iOS")).sort().reverse()) {
-    const ipad = devices[runtime].find((d) => d.name.startsWith("iPad"));
-    if (ipad) return ipad.udid;
-  }
-  throw new Error("No iPad simulator: install one in Xcode, or set SIMULATOR_ID.");
-}
+const sim = acquireSimulator("native-web");
 
 const file = path.join(work, "native.html");
 writeFileSync(file, `<!doctype html><html><head><title>Native check</title><meta name="padsync-doc" content="check/native"></head><body><section data-concept="N1" data-title="Native"><h2>Native</h2><p>The iPad writes beside this.</p></section></body></html>`);
@@ -53,7 +45,8 @@ try {
   };
   const log = path.join(work, "xcodebuild.log");
   console.log(`xcodebuild log: ${log}`);
-  xcode = spawn("sh", ["-c", `xcodebuild test -project PadSync.xcodeproj -scheme PadSync -destination "platform=iOS Simulator,id=${simulator()}" CODE_SIGNING_ALLOWED=NO -only-testing:PadSyncTests/NativeWebSyncTests > "${log}" 2>&1`], { cwd: ios, env, stdio: "ignore" });
+  const derived = path.join(ios, "build");
+  xcode = spawn("sh", ["-c", `xcodebuild test -project PadSync.xcodeproj -scheme PadSync -derivedDataPath "${derived}" -destination "platform=iOS Simulator,id=${sim.udid}" CODE_SIGNING_ALLOWED=NO -only-testing:PadSyncTests/NativeWebSyncTests > "${log}" 2>&1`], { cwd: ios, env, stdio: "ignore" });
   const finished = new Promise((done) => xcode.on("exit", (code) => done(code)));
 
   // 1. The stroke: the same entity on the Mac, live.
@@ -76,6 +69,8 @@ try {
 } finally {
   if (xcode && xcode.exitCode === null) xcode.kill("SIGTERM");
   await browser.close();
+  sim.release();
+  rmSync(work, { recursive: true, force: true });
 }
 if (failures.length) {
   console.log(`${failures.length} failed`);

@@ -29,7 +29,7 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 out({ type: "system", subtype: "init" });
 out({ type: "assistant", message: { content: [{ type: "text", text: "Checking line 3" }] } });
 if (prompt.includes("HANG")) await new Promise((r) => setTimeout(r, 60000));
-await new Promise((r) => setTimeout(r, 1500));
+await new Promise((r) => setTimeout(r, 450));
 out({ type: "result", subtype: "success", is_error: false, result: "image=" + sawImage + " context=" + sawContext });
 `;
 
@@ -64,7 +64,17 @@ async function startBridge() {
   const cfg = join(dir, "bridge.json");
   await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude }), { mode: 0o600 });
   bridge = spawn(process.execPath, [join(__dirname, "..", "bridge", "padsync-bridge.ts"), "run"], {
-    env: { ...process.env, TMPDIR: jobTmp, PADSYNC_BRIDGE_CONFIG: cfg, PADSYNC_SERVER: "", PADSYNC_TOKEN: "" },
+    env: {
+      ...process.env,
+      TMPDIR: jobTmp,
+      PADSYNC_BRIDGE_CONFIG: cfg,
+      PADSYNC_SERVER: "",
+      PADSYNC_TOKEN: "",
+      PADSYNC_BRIDGE_POLL_MS: "150",
+      PADSYNC_BRIDGE_FOLLOW_UP_POLL_MS: "100",
+      PADSYNC_BRIDGE_FLUSH_MS: "40",
+      PADSYNC_BRIDGE_HEARTBEAT_MS: "150",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   bridge.stdout!.on("data", (d) => (logs += d));
@@ -82,7 +92,7 @@ async function waitFor<T>(fn: () => Promise<T>, ok: (v: T) => boolean, ms = 15_0
     const v = await fn();
     if (ok(v)) return v;
     if (Date.now() > end) throw new Error(`timed out; last=${JSON.stringify(v)}\nbridge logs:\n${logs}`);
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 25));
   }
 }
 
@@ -185,7 +195,7 @@ describe("bridge end to end, against the Worker", () => {
     const pids = await agentRuns();
     expect(pids).toHaveLength(1);
     await waitFor(async () => pids.filter(alive), (l) => l.length === 0, 5000);
-    await new Promise((r) => setTimeout(r, 1500));
+    await new Promise((r) => setTimeout(r, 450));
     expect((await job(id)).status).toBe("cancelled");
   });
 

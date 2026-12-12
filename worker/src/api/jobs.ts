@@ -600,7 +600,15 @@ export const jobs: Area = {
      */
     update(room: RoomContext, a: { id: string; deviceId: string; u: JobUpdate }): UpdateResult {
       const { u } = a;
-      const found = room.sql.exec<JobRow>("select * from jobs where id = ? and claimed_by = ? and status = 'running'", a.id, a.deviceId).toArray()[0];
+      const finishing = u.status !== undefined;
+      // On streaming chunks (!finishing), avoid reading multi-MB image/context/files blobs from SQLite.
+      const found = room.sql.exec<JobRow>(
+        finishing
+          ? "select * from jobs where id = ? and claimed_by = ? and status = 'running'"
+          : "select id, kind, notebook_id, section_id, thread_id, turn, agent, question, transcribed, attachments, options, status, claim_id, output, thinking, error, finished_at, result_files, trace from jobs where id = ? and claimed_by = ? and status = 'running'",
+        a.id,
+        a.deviceId,
+      ).toArray()[0];
       const r = found && holdsClaim(found, u.claimId) ? found : undefined;
       if (!r) {
         const cur = room.sql.exec<{ status: JobStatus; claim_id: string | null }>("select status, claim_id from jobs where id = ? and claimed_by = ?", a.id, a.deviceId).toArray()[0];
@@ -613,39 +621,56 @@ export const jobs: Area = {
         return { ok: false, reason: "not_claimed" };
       }
       const now = room.now();
-      const finishing = u.status !== undefined;
-      const needsTranscript = !r.transcribed && parse<{ path: string }[]>(r.attachments, []).some((f) => /^voice-message\./.test(f.path));
+      const needsTranscript = !r.transcribed && u.question !== undefined && parse<{ path: string }[]>(r.attachments, []).some((f) => /^voice-message\./.test(f.path));
       const transcript = u.question !== undefined && needsTranscript;
       const trace: Record<string, number> = { ...parse(r.trace, {}), ...(u.trace ?? {}) };
       if (r.output === "" && (u.output ?? u.append ?? "") !== "" && trace["server.first_output"] === undefined) trace["server.first_output"] = now;
       if (finishing) trace["server.finished"] = now;
       const status = u.status ?? r.status;
-      const output = cpLeft(u.output ?? r.output + (u.append ?? ""), MAX_OUTPUT);
-      const thinking = cpLeft(u.thinking ?? r.thinking + (u.thinkingAppend ?? ""), MAX_THINKING);
+      const rawOutput = u.output ?? (u.append ? r.output + u.append : r.output);
+      const output = rawOutput.length <= MAX_OUTPUT ? rawOutput : cpLeft(rawOutput, MAX_OUTPUT);
+      const rawThinking = u.thinking ?? (u.thinkingAppend ? r.thinking + u.thinkingAppend : r.thinking);
+      const thinking = rawThinking.length <= MAX_THINKING ? rawThinking : cpLeft(rawThinking, MAX_THINKING);
       // A full resend that only extends the text is still the same text; anything else replaces it.
       const outputReplaced = u.output !== undefined && !output.startsWith(r.output);
       const thinkingReplaced = u.thinking !== undefined && !thinking.startsWith(r.thinking);
       room.transaction(() => {
-        room.sql.exec(
-          `update jobs set question = ?, transcribed = ?, trace = ?, output = ?, thinking = ?, status = ?, error = ?, updated_at = ?,
-             finished_at = ?, image = ?, context = ?, files = ?, result_files = ?, output_rev = output_rev + ?, thinking_rev = thinking_rev + ? where id = ?`,
-          transcript ? u.question! : r.question,
-          r.transcribed || transcript ? 1 : 0,
-          JSON.stringify(trace),
-          output,
-          thinking,
-          status,
-          u.error ?? r.error,
-          now,
-          finishing ? now : r.finished_at,
-          finishing ? null : r.image,
-          finishing ? "" : r.context,
-          finishing ? null : r.files,
-          u.files ? JSON.stringify(u.files) : r.result_files,
-          outputReplaced ? 1 : 0,
-          thinkingReplaced ? 1 : 0,
-          a.id,
-        );
+        if (finishing) {
+          room.sql.exec(
+            `update jobs set question = ?, transcribed = ?, trace = ?, output = ?, thinking = ?, status = ?, error = ?, updated_at = ?,
+               finished_at = ?, image = null, context = '', files = null, result_files = ?, output_rev = output_rev + ?, thinking_rev = thinking_rev + ? where id = ?`,
+            transcript ? u.question! : r.question,
+            r.transcribed || transcript ? 1 : 0,
+            JSON.stringify(trace),
+            output,
+            thinking,
+            status,
+            u.error ?? r.error,
+            now,
+            now,
+            u.files ? JSON.stringify(u.files) : r.result_files,
+            outputReplaced ? 1 : 0,
+            thinkingReplaced ? 1 : 0,
+            a.id,
+          );
+        } else {
+          room.sql.exec(
+            `update jobs set question = ?, transcribed = ?, trace = ?, output = ?, thinking = ?, status = ?, error = ?, updated_at = ?,
+               result_files = ?, output_rev = output_rev + ?, thinking_rev = thinking_rev + ? where id = ?`,
+            transcript ? u.question! : r.question,
+            r.transcribed || transcript ? 1 : 0,
+            JSON.stringify(trace),
+            output,
+            thinking,
+            status,
+            u.error ?? r.error,
+            now,
+            u.files ? JSON.stringify(u.files) : r.result_files,
+            outputReplaced ? 1 : 0,
+            thinkingReplaced ? 1 : 0,
+            a.id,
+          );
+        }
         if (r.thread_id) {
           if (u.question !== undefined)
             room.sql.exec("update chat_threads set title = ?, updated_at = ? where id = ? and title = ''", cpLeft(u.question.split("\n")[0], 60), now, r.thread_id);
@@ -666,16 +691,19 @@ export const jobs: Area = {
         // While it streams, the new text goes with the hint. A finish (result files, times) or a
         // transcribed question is fetched.
         const streaming = r.thread_id && !finishing && u.question === undefined;
-        const part = (next: string, prev: string, replaced: boolean) => {
-          const offset = replaced ? 0 : cpLength(prev);
+        const part = (next: string, prev: string, replaced: boolean, appended?: string) => {
+          if (replaced) return { offset: 0, text: next };
+          const offset = cpLength(prev);
+          // Fast path: pure append without truncation avoids re-scanning next from index 0.
+          if (appended !== undefined && next.length === prev.length + appended.length) return { offset, text: appended };
           return { offset, text: offset ? cpSlice(next, offset) : next };
         };
         if (!r.thread_id) jobHint(room, r);
-        const after = room.sql.exec<{ rev: number; output_rev: number; thinking_rev: number }>("select rev, output_rev, thinking_rev from jobs where id = ?", r.id).toArray()[0];
+        const revs = room.sql.exec<{ rev: number; output_rev: number; thinking_rev: number }>("select rev, output_rev, thinking_rev from jobs where id = ?", r.id).toArray()[0];
         chatHint(room, r.thread_id, streaming ? {
-          jobId: r.id, turn: r.turn!, status, updatedAt: iso(now)!, rev: after.rev, outputRev: after.output_rev, thinkingRev: after.thinking_rev,
-          output: part(output, r.output, u.output !== undefined),
-          thinking: part(thinking, r.thinking, u.thinking !== undefined),
+          jobId: r.id, turn: r.turn!, status, updatedAt: iso(now)!, rev: revs.rev, outputRev: revs.output_rev, thinkingRev: revs.thinking_rev,
+          output: part(output, r.output, u.output !== undefined, u.append),
+          thinking: part(thinking, r.thinking, u.thinking !== undefined, u.thinkingAppend),
         } : undefined);
       }
       if (finishing) wakeIfThreadWaiting(room, r.thread_id);

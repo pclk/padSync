@@ -70,9 +70,24 @@ final class CardsModel {
         retention = (0.7...0.99).contains(r) ? r : FSRS.defaultRetention
         newPerDay = CardReminders.storedNewPerDay
         observation = Task { [weak self, database] in
-            let values = ValueObservation.tracking { db in try Self.read(db) }.removeDuplicates().values(in: database.writer)
+            // Gate on a lightweight stamp query so Apple Pencil strokes & presence heartbeats
+            // never trigger full card/cardstate table reads + JSON decoding.
+            let stamps = ValueObservation.tracking { db -> String in
+                let row = try Row.fetchOne(db, sql: """
+                    SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
+                    WHERE kind IN ('card', 'cardstate')
+                    """)
+                return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
+            }.removeDuplicates().values(in: database.writer)
             do {
-                for try await value in values { self?.snapshot = value }
+                for try await _ in stamps {
+                    let value = try await database.writer.read { try Self.read($0) }
+                    guard let self else { break }
+                    if value != self.snapshot {
+                        self.snapshotVersion &+= 1
+                        self.snapshot = value
+                    }
+                }
             } catch {}
         }
         ticker = Task { [weak self] in
@@ -114,14 +129,12 @@ final class CardsModel {
     var schedules: [String: CardSchedule] { snapshot.schedules }
 
     private struct QueueCacheKey: Equatable {
-        var cardsCount: Int
-        var statesCount: Int
-        var firstHlc: String
-        var lastHlc: String
+        var snapshotVersion: Int
         var deck: String
         var now: Int64
         var newPerDay: Int
     }
+    @ObservationIgnored private var snapshotVersion: Int = 0
     @ObservationIgnored private var cachedQueueKey: QueueCacheKey?
     @ObservationIgnored private var cachedQueueValue: (queue: [QueueItem], counts: QueueCounts)?
     @ObservationIgnored private var cachedNextDueKey: QueueCacheKey?
@@ -129,10 +142,7 @@ final class CardsModel {
 
     private func currentCacheKey() -> QueueCacheKey {
         QueueCacheKey(
-            cardsCount: snapshot.cards.count,
-            statesCount: snapshot.states.count,
-            firstHlc: snapshot.cards.first?.hlc ?? "",
-            lastHlc: snapshot.states.values.first?.hlc ?? "",
+            snapshotVersion: snapshotVersion,
             deck: deck,
             now: now,
             newPerDay: newPerDay

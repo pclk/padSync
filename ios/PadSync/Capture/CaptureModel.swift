@@ -80,12 +80,14 @@ enum Capture {
         format.scale = 1
         let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         // Encode lazily: stop at the first format that fits instead of running PNG + 3x JPEG upfront.
-        let encoders: [(String, () -> Data?)] = [
-            ("image/png", { scaled.pngData() }),
-            ("image/jpeg", { scaled.jpegData(compressionQuality: 0.85) }),
-            ("image/jpeg", { scaled.jpegData(compressionQuality: 0.7) }),
-            ("image/jpeg", { scaled.jpegData(compressionQuality: 0.5) }),
-        ]
+        // Large camera photos (>800k px) almost always exceed the 1.1 MB cap as PNG, so start with JPEG.
+        var encoders: [(String, () -> Data?)] = []
+        if size.width * size.height <= 800_000 {
+            encoders.append(("image/png", { scaled.pngData() }))
+        }
+        encoders.append(("image/jpeg", { scaled.jpegData(compressionQuality: 0.85) }))
+        encoders.append(("image/jpeg", { scaled.jpegData(compressionQuality: 0.7) }))
+        encoders.append(("image/jpeg", { scaled.jpegData(compressionQuality: 0.5) }))
         for (type, makeData) in encoders {
             guard let data = makeData() else { continue }
             // Fast raw-size pre-check before allocating the base64 String.

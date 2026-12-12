@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 
 /**
  * A section's place in the notebook column (PS-107). Mounted, it holds the SectionView and notes its
@@ -8,7 +8,7 @@ import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
  * `scale`: layout pixels per notebook unit (the zoom when each section scales itself, else 1).
  * Heights are kept in notebook units so a zoom change doesn't invalidate them.
  */
-export function SectionSlot({ id, mounted, scale, estimate, heights, register, topInset, children }: {
+export const SectionSlot = memo(function SectionSlot({ id, mounted, scale, estimate, heights, register, topInset, children }: {
   id: string;
   mounted: boolean;
   scale: number;
@@ -74,7 +74,7 @@ export function SectionSlot({ id, mounted, scale, estimate, heights, register, t
       {mounted ? children : null}
     </div>
   );
-}
+});
 
 let anchoring: boolean | undefined;
 /** Whether the browser keeps the page still itself when content above the screen changes size. */

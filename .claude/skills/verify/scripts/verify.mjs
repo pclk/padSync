@@ -101,7 +101,7 @@ async function changedFiles(base) {
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
 /** A local Worker on a free port with a fresh room; { base, stop } or { error }. Used by screenshot-tour too. */
-export async function startWorker() {
+export async function startWorker(extraEnv = {}) {
   if (!existsSync(path.join(REPO, "worker/.dev.vars"))) return { error: "worker/.dev.vars is missing (test secrets; see scripts/two-device/README.md)" };
   const vitePort = await freePort();
   const stateDir = mkdtempSync(path.join(os.tmpdir(), "padsync-verify-room-"));
@@ -109,7 +109,7 @@ export async function startWorker() {
   // even if a different checkout is already answering /health nearby.
   const proc = spawn(process.execPath, [path.join(REPO, "scripts/two-device/serve.mjs")], {
     cwd: REPO, stdio: ["ignore", "pipe", "pipe", "ipc"],
-    env: { ...process.env, PORT: "0", PADSYNC_VITE_PORT: String(vitePort), PADSYNC_STATE_DIR: stateDir },
+    env: { ...process.env, ...extraEnv, PORT: "0", PADSYNC_VITE_PORT: String(vitePort), PADSYNC_STATE_DIR: stateDir },
   });
   let out = "";
   proc.stdout.on("data", (c) => { out += c; });
@@ -176,55 +176,131 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(0);
   }
 
-  const results = [];
-  let worker = null;
-  let browser;
+  const results = new Array(plan.length);
+  const indexByCheck = new Map(plan.map((p, i) => [p.check, i]));
+  const workers = [];
+  let browser = null;
   let failed = false;
-  try {
-    for (const p of plan) {
-      if (failed && !a["keep-going"]) { results.push({ check: p.check, ok: "skipped", detail: "an earlier check failed" }); continue; }
-      if (!a["json-only"]) console.error(`→ ${p.check}`);
-      const env = { ...(a.headed ? { HEADED: "1" } : {}) };
-      if (RULES.checks[p.check].worker) {
-        if (!worker) {
-          worker = await startWorker();
-          if (worker.error) { results.push({ check: p.check, ok: false, detail: worker.error }); failed = true; worker = null; continue; }
-        }
-        env.BASE = worker.base;
-        if (!browser) {
-          try {
-            const { browserServer } = await import("../../../../scripts/two-device/devices.mjs");
-            browser = await browserServer({ headed: !!a.headed || !!process.env.HEADED });
-          } catch (error) {
-            results.push({ check: p.check, ok: false, detail: error.message });
-            failed = true;
-            continue;
-          }
-        }
-        env.PADSYNC_BROWSER_WS = browser.wsEndpoint();
+  const keepGoing = !!a["keep-going"];
+
+  const runCheck = async (p, extraEnv = {}) => {
+    const idx = indexByCheck.get(p.check);
+    if (failed && !keepGoing) {
+      results[idx] = { check: p.check, ok: "skipped", detail: "an earlier check failed" };
+      return false;
+    }
+    if (!a["json-only"]) console.error(`→ ${p.check}`);
+    const env = { ...(a.headed ? { HEADED: "1" } : {}), ...extraEnv };
+    let sim = null;
+    try {
+      if (p.check === "ios-unit" && !process.env.SIMULATOR_ID) {
+        const { acquireSimulator } = await import("../../../../scripts/two-device/sim-pool.mjs");
+        sim = acquireSimulator("ios-unit");
+        env.PADSYNC_IOS_SIMULATOR = sim.udid;
       }
-      // mac-unit just built this exact Debug target in the same derived data directory.
-      if (p.check === "mac-app" && !process.env.MAC_APP && results.some((r) => r.check === "mac-unit" && r.ok === true)) {
+      if (p.check === "mac-app" && !process.env.MAC_APP && results.some((r) => r?.check === "mac-unit" && r.ok === true)) {
         env.MAC_APP = path.join(REPO, "mac/build/Build/Products/Debug/padSync.app");
       }
       const r = await run("sh", ["-c", p.cmd], { env, timeout: 45 * 60_000 });
       const tail = `${r.stdout}\n${r.stderr}`.trim().split("\n");
       const fails = tail.filter((l) => /^\s*(✗|FAIL|×)|\berror\b|failed|Error:/i.test(l)).slice(0, 8);
       const ok = r.code === 0;
-      results.push({ check: p.check, ok: ok || (p.flaky ? "skipped" : false), ms: r.ms, detail: ok ? tail.filter((l) => /passed|✓|Tests|checks?/i.test(l)).slice(-1)[0]?.slice(0, 200) ?? "passed" : (fails.join(" | ") || tail.slice(-6).join(" | ")).slice(0, 1200) });
+      results[idx] = { check: p.check, ok: ok || (p.flaky ? "skipped" : false), ms: r.ms, detail: ok ? tail.filter((l) => /passed|✓|Tests|checks?/i.test(l)).slice(-1)[0]?.slice(0, 200) ?? "passed" : (fails.join(" | ") || tail.slice(-6).join(" | ")).slice(0, 1200) };
       if (!ok && !p.flaky) failed = true;
+      return ok;
+    } finally {
+      sim?.release();
     }
+  };
+
+  const runPool = async (items, concurrency, fn) => {
+    let next = 0;
+    const tasks = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (next < items.length) {
+        const item = items[next++];
+        await fn(item);
+      }
+    });
+    await Promise.all(tasks);
+  };
+
+  try {
+    // Phase 1: run non-worker checks in parallel (build starts first so worker checks can overlap!).
+    const nonWorker = plan.filter((p) => !RULES.checks[p.check].worker);
+    const workerChecks = plan.filter((p) => RULES.checks[p.check].worker);
+    const buildItem = nonWorker.find((p) => p.check === "build");
+    const otherNonWorker = nonWorker.filter((p) => p.check !== "build");
+
+    // Start non-worker checks concurrently (bounded to 4 to avoid thrashing CPU/Xcode).
+    const nonWorkerDone = runPool(otherNonWorker, 4, (p) => runCheck(p));
+
+    // If we have a build, run it right away; once build passes, worker checks can overlap with slow unit/xcode checks.
+    let buildOk = true;
+    if (buildItem) buildOk = await runCheck(buildItem);
+
+    if (workerChecks.length && buildOk && (!failed || keepGoing)) {
+      // Build the Worker bundle once, start a shared Playwright browser server, then give each
+      // concurrent worker slot its own isolated room so parallel dev:* checks never collide.
+      const firstWorker = await startWorker();
+      if (firstWorker.error) {
+        for (const p of workerChecks) results[indexByCheck.get(p.check)] = { check: p.check, ok: false, detail: firstWorker.error };
+        failed = true;
+      } else {
+        workers.push(firstWorker);
+        let browserErr = null;
+        try {
+          const { browserServer } = await import("../../../../scripts/two-device/devices.mjs");
+          browser = await browserServer({ headed: !!a.headed || !!process.env.HEADED });
+        } catch (error) {
+          browserErr = error.message;
+        }
+        if (browserErr) {
+          for (const p of workerChecks) results[indexByCheck.get(p.check)] = { check: p.check, ok: false, detail: browserErr };
+          failed = true;
+        } else {
+          const ws = browser.wsEndpoint();
+          const macAppChecks = workerChecks.filter((p) => p.check === "mac-app");
+          const devChecks = workerChecks.filter((p) => p.check !== "mac-app");
+          const poolSize = Math.min(3, devChecks.length);
+          // Spawn extra isolated rooms for parallel slots (worker bundle is already built).
+          const extraWorkers = await Promise.all(
+            Array.from({ length: Math.max(0, poolSize - 1) }, () => startWorker({ PADSYNC_WORKER_BUILT: "1" })),
+          );
+          const roomPool = [firstWorker, ...extraWorkers.filter((w) => !w.error)];
+          workers.push(...extraWorkers.filter((w) => !w.error));
+          let nextDev = 0;
+          await Promise.all(roomPool.map(async (w) => {
+            while (nextDev < devChecks.length) {
+              const p = devChecks[nextDev++];
+              await runCheck(p, { BASE: w.base, PADSYNC_BROWSER_WS: ws });
+            }
+          }));
+          // Wait for mac-unit before mac-app so mac-app can reuse its Debug build.
+          if (macAppChecks.length) {
+            await nonWorkerDone;
+            for (const p of macAppChecks) await runCheck(p, { BASE: firstWorker.base, PADSYNC_BROWSER_WS: ws });
+          }
+        }
+      }
+    } else if (workerChecks.length) {
+      for (const p of workerChecks) {
+        results[indexByCheck.get(p.check)] = { check: p.check, ok: "skipped", detail: "an earlier check failed" };
+      }
+    }
+
+    await nonWorkerDone;
   } finally {
-    await Promise.all([browser?.close(), worker?.stop()]);
+    await Promise.all([browser?.close(), ...workers.map((w) => w.stop())]);
   }
+  const finalResults = results.filter(Boolean);
   emit({
     ok: !failed,
     base: base.slice(0, 12),
     files: files.length,
-    results,
+    results: finalResults,
     skipped,
     warnings,
-    steps: results.map((r) => ({ name: r.check, ok: r.ok, detail: r.detail })),
-    next: failed ? [`Inspect the log, fix the cause, then rerun with --only ${results.find((r) => r.ok === false).check}. Avoid unchanged retries.`] : warnings.length ? ["Address the warnings in your summary to the user"] : [],
+    steps: finalResults.map((r) => ({ name: r.check, ok: r.ok, detail: r.detail })),
+    next: failed ? [`Inspect the log, fix the cause, then rerun with --only ${finalResults.find((r) => r.ok === false)?.check}. Avoid unchanged retries.`] : warnings.length ? ["Address the warnings in your summary to the user"] : [],
   });
 }

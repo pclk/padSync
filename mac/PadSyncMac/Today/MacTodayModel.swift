@@ -24,12 +24,12 @@ final class MacTodayModel {
     init(database: AppDatabase, sync: SyncEngine) {
         self.database = database
         self.sync = sync
-        // Courses, notebooks, study records, cards and presence feed the plan; ink doesn't.
+        // Courses, notebooks, study records, and cards feed the plan; ink and presence heartbeats don't.
         observation = Task { [weak self, database] in
             let stamps = ValueObservation.tracking { db -> String in
                 let row = try Row.fetchOne(db, sql: """
                     SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
-                    WHERE kind IN ('folder', 'notebook', 'study', 'card', 'cardstate', 'presence')
+                    WHERE kind IN ('folder', 'notebook', 'study', 'card', 'cardstate')
                     """)
                 return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
             }.removeDuplicates().values(in: database.writer)
