@@ -773,7 +773,9 @@ struct MacLibraryView: View {
                 }
             case .rename(let id):
                 let item = model.item(id)
-                NameDialog(title: item?.isFolder == true ? "Rename folder" : "Rename notebook", placeholder: item?.isFolder == true ? "Folder name" : "Notebook title",
+                // A shelved book is renamed by its book title (L-190).
+                let isBook = item?.notebook?.onShelf == true
+                NameDialog(title: item?.isFolder == true ? "Rename folder" : isBook ? "Rename book" : "Rename notebook", placeholder: item?.isFolder == true ? "Folder name" : isBook ? "Book title" : "Notebook title",
                            confirm: "Rename", initial: item?.name ?? "", onCancel: close) { name in
                     close()
                     if item?.isFolder == true { try? model.renameFolder(id: id, name: name) } else { try? model.renameNotebook(id: id, title: name) }

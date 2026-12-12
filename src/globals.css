@@ -962,10 +962,11 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
     background: var(--surface-sunken);
     color: var(--text);
   }
+  /* On is a quiet fill, not an inverted pill. */
   .btn-ghost[aria-pressed="true"],
   .btn-ghost[aria-expanded="true"] {
-    background: var(--text);
-    color: var(--surface);
+    background: var(--surface-sunken);
+    color: var(--text);
   }
   .btn-danger {
     color: var(--danger);

@@ -38,20 +38,27 @@ struct MacBookshelfView: View {
                 if books.isEmpty {
                     emptyShelf
                 } else {
-                    if let current { continueCard(current).padding(.bottom, 32) }
                     toolbar.padding(.bottom, 16)
                     let shown = self.shown
                     if shown.isEmpty {
-                        VStack(spacing: 8) {
-                            Text("No books here").font(Pad.baseMedium).foregroundStyle(Pad.text)
-                            Text(query.isEmpty ? "Nothing on the shelf matches this filter." : "Try another title or author.").font(Pad.sm).foregroundStyle(Pad.slate500)
-                            Button("Show all books") { query = ""; filter = "all" }.buttonStyle(.padSecondary).padding(.top, 8)
+                        PadEmpty(icon: "magnifyingglass", title: "No books match “\(query)”", message: "Searched titles and authors.") {
+                            Button("Clear search") { query = "" }.buttonStyle(.padSecondary)
                         }
-                        .frame(maxWidth: .infinity).padding(40).padCard().padding(.top, 16)
                     } else {
+                        // Grouped by reading state (P-39): Reading, Unread, Finished, each only when it has books.
                         let cols = windowWidth >= 1280 ? 5 : windowWidth >= 1024 ? 4 : windowWidth >= 640 ? 3 : 2
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: cols), alignment: .leading, spacing: 24) {
-                            ForEach(shown) { bookTile($0) }
+                        VStack(alignment: .leading, spacing: 28) {
+                            ForEach([(Library.BookState.reading, "Reading"), (.unread, "Unread"), (.finished, "Finished")], id: \.1) { state, label in
+                                let group = shown.filter { progress($0).state == state }
+                                if !group.isEmpty {
+                                    VStack(alignment: .leading, spacing: 12) {
+                                        Text(label).font(Pad.font(Pad.body, .semibold)).foregroundStyle(Pad.textBody)
+                                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: cols), alignment: .leading, spacing: 24) {
+                                            ForEach(group) { bookTile($0) }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -84,40 +91,27 @@ struct MacBookshelfView: View {
     private var header: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Books").font(Pad.font(30, .semibold)).tracking(-0.75).foregroundStyle(Pad.text)
-                if !books.isEmpty {
-                    let reading = books.filter { progress($0).state == .reading }.count
-                    let finished = books.filter { progress($0).state == .finished }.count
-                    Text(([plural(books.count, "book")] + (reading > 0 ? ["\(reading) reading"] : []) + (finished > 0 ? ["\(finished) finished"] : [])).joined(separator: " · "))
-                        .font(Pad.sm).foregroundStyle(Pad.slate500)
-                }
+                Text("Books").font(Pad.font(Pad.largeTitle, .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
             }
             Spacer()
-            Button(action: importBook) { Label("Import book", systemImage: "square.and.arrow.up") }.buttonStyle(.padPrimary)
+            // One Import action (P-39), with the tray icon used for Import everywhere (L-015).
+            if !books.isEmpty {
+                Button(action: importBook) { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padSecondary)
+            }
         }
     }
 
     private var emptyShelf: some View {
-        VStack(spacing: 8) {
-            PadIconTile(icon: "book", tint: Pad.amber700, fill: Pad.amber50, size: 48).padding(.bottom, 8)
-            Text("Your shelf is empty").font(Pad.font(18, .semibold)).foregroundStyle(Pad.text)
-            Text("Import a DRM-free EPUB, or a PDF to read as a book. Each one gets a notes margin for the Pencil and a reading companion that never looks past where you've read. Drop files anywhere here.")
-                .font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 448)
-            Button(action: importBook) { Label("Import book", systemImage: "square.and.arrow.up") }.buttonStyle(.padPrimary).padding(.top, 16)
+        PadEmpty(icon: "book", title: "No books yet", message: "Import an EPUB or a PDF, or drop it here.") {
+            Button(action: importBook) { Label("Import…", systemImage: "tray.and.arrow.down") }.buttonStyle(.padPrimary)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 56).padding(.horizontal, 24).padCard().padding(.top, 8)
+        .padding(.top, 8)
     }
 
     private var toolbar: some View {
         HStack(spacing: 8) {
             PadField(placeholder: "Search titles and authors…", text: $query, icon: "magnifyingglass").frame(maxWidth: 384)
             Spacer(minLength: 8)
-            PadSegmented(selection: $filter, items: [
-                .init(value: "all", label: "All", icon: nil, help: "All books"),
-                .init(value: "reading", label: "Reading", icon: nil, help: "Books you're reading"),
-                .init(value: "unread", label: "Not started", icon: nil, help: "Books not started"),
-                .init(value: "finished", label: "Finished", icon: nil, help: "Finished books"),
-            ])
             Picker("Sort by", selection: $sort) {
                 Text("Recently read").tag("recent")
                 Text("Title A–Z").tag("title")
@@ -127,7 +121,6 @@ struct MacBookshelfView: View {
             .labelsHidden().pickerStyle(.menu).fixedSize()
         }
         .padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Rectangle().fill(Pad.border.opacity(0.7)).frame(height: 1) }
     }
 
     private func continueCard(_ b: LibraryNotebook) -> some View {

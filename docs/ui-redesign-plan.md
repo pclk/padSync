@@ -451,7 +451,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
         `dev:a11y` and `dev:check`.
       - `dev:cards` passed once updated for the review page.
       - Screenshots are in `/tmp/padsync-redesign/s6/`.
-- [ ] 7 **Mac Cards and Books.**
+- [x] 7 **Mac Cards and Books.**
   - **Delivers:** changes in `MacCardsView.swift`, `MacCardsModel.swift` and `MacBookshelfView.swift`.
     - Cards opens on Review, and Approve becomes an inbox that shows only when cards wait (P-50).
     - Review runs in focus mode (P-33).
@@ -464,6 +464,44 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     Review and Approve work from the keyboard alone.
   - **Gate:** the Mac build, `npm run check:mac-app`, `npm test` (cards).
 
+  - **Done (2026-12-12).**
+    - **Cards layout** (P-50): Cards opens on Review.
+      - Browse is a toggle beside the deck picker.
+      - "To approve" is an inbox button with an amber count, shown only while cards wait or while
+        it's open.
+      - The Cards chat moved into ⋯. Review / Browse / Approve are no longer segments.
+    - **Review focus mode** (P-33): the sidebar and the top bar hide.
+      - The card sits centred, with a thin progress line, × to leave (Esc), Undo (⌘Z) and a change
+        pencil.
+      - The ratings appear only after Show answer. Each grade's name has its own colour: Again rose,
+        Hard amber, Good emerald, Easy indigo (L-090).
+      - The printed hint lines are gone; the shortcuts are in the ⌘/ sheet.
+    - **To approve** (P-34): one card at a time with an Evidence panel beside it (the source quote,
+      cite, why, deck).
+      - The groups sit behind one filter menu ("Needs approval ▾", L-287).
+      - A approves, X excludes, E opens Change…, and ⌘Z undoes the last decision. ← and → move,
+        and D deletes.
+      - Printed keycaps are gone; each action's tooltip names its key.
+    - **Browse** (P-35): two panes. The list (with "Needs approval" and "Excluded" chips) sits
+      beside an inline editor for the selected card. It saves 600 ms after you stop typing and shows
+      a rendered preview.
+    - The Cards view now mounts only while shown, so its single-key shortcuts can't act on other
+      screens.
+    - **Books** (P-39):
+      - Grouped into Reading, Unread and Finished, each shown only when it has books.
+      - One Import… (tray icon); the empty shelf is one line and one action.
+      - The filter segments, the count subtitle and the Continue card are gone.
+      - Renaming a shelved book says "Book title" (L-190).
+    - The "pressed" ghost button (Follow iPad, Contents, To approve, Browse) is now a quiet fill
+      instead of an inverted white pill, on both the Mac and the web.
+    - **Changed from the plan:** H-009's "Draft, Needs review, Added" labels apply to AI results.
+      For cards the vocabulary (L-287) says "Needs approval", which this step uses.
+    - Files: `mac/PadSyncMac/Cards/MacCardsView.swift`, `mac/PadSyncMac/Library/{MacBookshelfView,MacLibraryView}.swift`,
+      `mac/PadSyncMac/Shell/MacShellView.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `src/globals.css`.
+    - Checks:
+      - The Mac build succeeded, and the Mac unit tests (42) passed.
+      - Screenshots of `cards-review`, `cards-approve`, `cards-browse` and `books` are in
+        `/tmp/padsync-redesign/s7/`.
 - [ ] 8 **Mac Sources and Settings.**
   - **Delivers:**
     - `MacSourcesView.swift`: a course page with Files, Study pages and Setup tabs. The preview
@@ -603,3 +641,8 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
   - `npm run typecheck` → exit 0 in 4 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
   - `npx vitest run tests/chat-ui-helpers.test.ts tests/chat-ui-render.test.ts tests/chat-subagents.test.ts` → exit 0 in 1 s:  Test Files  3 passed (3) /       Tests  18 passed (18)
   - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/Chat/MacChatView.swift`, `mac/PadSyncMac/Notebook/MacNotebookView.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `scripts/two-device/cards.mjs`, `scripts/two-device/subagents.mjs`, `src/components/AskPanel.tsx`, `src/components/ReturnedFiles.tsx`, `src/components/chat/Composer.tsx`, `src/components/chat/Conversation.tsx`, `src/components/chat/Message.tsx`, `src/components/chat/Subagents.tsx`, `src/lib/chat-ui.ts`, `src/main.tsx`, `tests/chat-subagents.test.ts`, `tests/chat-ui-helpers.test.ts`, `tests/chat-ui-render.test.ts`
+
+- **7 gate, 2026-12-12** (passed;  7 files changed, 369 insertions(+), 196 deletions(-)):
+  - `npx vitest run tests/cards` → exit 0 in 3 s:  Test Files  3 passed (3) /       Tests  17 passed (17)
+  - `npm run check:golden` → exit 0 in 1 s: > padsync@0.1.0 check:golden /  Test Files  13 passed (13) /       Tests  13 passed (13)
+  - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/Cards/MacCardsView.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `mac/PadSyncMac/Library/MacBookshelfView.swift`, `mac/PadSyncMac/Library/MacLibraryView.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `src/globals.css`

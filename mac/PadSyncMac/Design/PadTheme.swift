@@ -199,7 +199,7 @@ private struct PadButtonBody: View {
         return switch kind {
         case .primary: Pad.onAccent
         case .secondary: Pad.textBody
-        case .ghost: pressed ? Pad.surface : hovering ? Pad.text : Pad.textMuted
+        case .ghost: pressed || hovering ? Pad.text : Pad.textMuted
         case .danger, .dangerOutline: Pad.rose700
         }
     }
@@ -209,7 +209,8 @@ private struct PadButtonBody: View {
         return switch kind {
         case .primary: hovering ? Pad.dyn(0x2B40B8, 0x3F56D6) : Pad.accent
         case .secondary: hovering ? Pad.slate50 : Pad.surface
-        case .ghost: pressed ? Pad.text : hovering ? Pad.slate100 : .clear
+        // On (pressed) is a quiet fill, not an inverted pill.
+        case .ghost: pressed ? Pad.slate200 : hovering ? Pad.slate100 : .clear
         case .danger: hovering ? Pad.rose50 : .clear
         case .dangerOutline: hovering ? Pad.rose50 : Pad.surface
         }

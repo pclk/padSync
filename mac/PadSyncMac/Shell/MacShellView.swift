@@ -19,7 +19,7 @@ struct MacShellView: View {
     var body: some View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
-            if sidebarVisible && !app.focusMode && !isNotebookRoute {
+            if sidebarVisible && !(app.focusMode && isCards) && !isNotebookRoute {
                 MacSidebar(
                     app: app,
                     onSignIn: onSignIn,
@@ -76,13 +76,16 @@ struct MacShellView: View {
             .allowsHitTesting(isLibraryGroup)
             .zIndex(isLibraryGroup ? 1 : 0)
 
-            // Cards (lazily mounted on first visit, then kept alive)
-            if mountedCards || isCards {
+            // Cards is mounted only while shown: its single-key shortcuts (Space, 1–4, A, X, E, arrows)
+            // must not act on other screens.
+            if isCards {
                 MacCardsView(
                     model: app.cards,
                     notebooks: app.library.snapshot.notebooks,
                     tab: $app.cardsTab,
-                    onOpenWebCards: { app.openWeb(app.route.webPath, title: "Cards Chat") }
+                    focus: Binding(get: { isCards && app.focusMode }, set: { app.focusMode = $0 && isCards }),
+                    onOpenWebCards: { app.openWeb(app.route.webPath, title: "Cards Chat") },
+                    onLeave: { app.cardsTab = .review; app.route = .library }
                 )
                 .opacity(isCards ? 1 : 0)
                 .allowsHitTesting(isCards)
