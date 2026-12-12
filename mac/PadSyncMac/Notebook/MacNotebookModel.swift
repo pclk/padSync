@@ -37,6 +37,7 @@ final class MacNotebookModel {
     let chat: MacChatModel
     private(set) var title: String = "Notebook"
     private(set) var sections: [SectionBundle] = []
+    @ObservationIgnored private var sectionIndex: [String: Int] = [:]
     private(set) var sectionsRevision: Int = 0
     private(set) var pdfDocuments: [String: CGPDFDocument] = [:]
     private(set) var artifactDocuments: [String: CGPDFDocument] = [:]
@@ -68,10 +69,16 @@ final class MacNotebookModel {
             guard let self else { return .init() }
             return try await self.buildChatContext(scope: scope)
         }
+        chat.onToggleDialogue = { [weak self] on in self?.setDialogue(on) }
         observeNotebook()
     }
 
     var contextOptions = NotebookContextOptions()
+
+    func screenPages(_ view: LiveViewFrame) -> [SectionBundle] {
+        let ids = view.screen.isEmpty ? [view.sectionId] : Array(view.screen.keys)
+        return ids.compactMap { sectionIndex[$0] }.sorted().map { sections[$0] }
+    }
 
     deinit { observation?.cancel() }
 
@@ -106,6 +113,7 @@ final class MacNotebookModel {
                     }
                     guard let self else { break }
                     self.title = nbTitle
+                    self.sectionIndex = Dictionary(uniqueKeysWithValues: bundles.enumerated().map { ($1.id, $0) })
                     self.sections = bundles
                     self.sectionsRevision &+= 1
                     self.loaded = true
@@ -440,5 +448,67 @@ final class MacNotebookModel {
             try? await Task.sleep(for: .seconds(1.8))
             if statusMessage == "Copied page image" { statusMessage = nil }
         }
+    }
+}
+
+
+// MARK: - The iPad's notebook mic and subtitles (src/lib/dialogue.ts)
+extension MacNotebookModel {
+    private func publish(_ id: String, _ fields: [String: JSONValue], deleted: Bool = false) {
+        var data = fields
+        data["at"] = .int(Int64(Date.now.timeIntervalSince1970 * 1000))
+        if id.hasPrefix("dialogue-status-") {
+            var frame = data.mapValues(\.any)
+            frame["t"] = "dialogue"
+            frame["notebookId"] = notebookId
+            _ = store.socket.sendFrame(frame)
+        }
+        let row = Entity(id: id, kind: .presence, notebookId: notebookId, parentId: "",
+                         data: .object(data), hlc: "", deleted: deleted, dirty: true)
+        do {
+            try store.database.save([row])
+            store.sync.requestSync(reason: "dialogue")
+        } catch { chat.error = error.localizedDescription }
+    }
+
+    func setDialogue(_ on: Bool) {
+        publish("dialogue-on-\(notebookId)", ["deviceKind": .string("dialogue"), "on": .bool(on),
+                                            "by": .string(store.database.device)])
+    }
+
+    func publishFocus(closed: Bool = false) {
+        let device = store.database.device
+        publish("chatfocus-\(device)", ["deviceKind": .string("chat"), "device": .string(device),
+                                       "chatThreadId": .string(chat.selectedThreadId ?? "")], deleted: closed)
+    }
+
+    func publishStatus(closed: Bool = false) {
+        let device = store.database.device
+        let engine = chat.dialogue
+        let phase = closed || engine.phase == .idle ? "off" : engine.phase == .recording ? "hearing" : engine.phase.rawValue
+        publish("dialogue-status-\(device)", ["deviceKind": .string("dialogue"), "device": .string(device),
+            "phase": .string(phase), "caption": .string(closed ? "" : String(engine.caption.prefix(2000)))])
+    }
+
+    func observeDialogue() async {
+        let key = "dialogue-on-\(notebookId)"
+        let controls = ValueObservation.tracking { db in
+            try Entity.fetchOne(db, key: key)
+        }.removeDuplicates().values(in: store.database.writer)
+        do {
+            for try await row in controls {
+                guard !Task.isCancelled, let row, !row.deleted,
+                      row.data["deviceKind"]?.string == "dialogue",
+                      let sender = row.data["by"]?.string, sender != store.database.device else { continue }
+                if row.data["on"]?.bool != true {
+                    chat.stopDialogue()
+                } else if let at = row.data["at"]?.double,
+                          abs(Date.now.timeIntervalSince1970 * 1000 - at) < 30_000 {
+                    // Never open the microphone for an old switch left on after a crash.
+                    if row.data["interrupt"] != nil { chat.interruptDialogue() }
+                    else { chat.dialogue.start() }
+                }
+            }
+        } catch { if !Task.isCancelled { chat.error = error.localizedDescription } }
     }
 }

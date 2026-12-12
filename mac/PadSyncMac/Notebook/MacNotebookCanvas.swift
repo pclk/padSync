@@ -21,6 +21,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
     let artifactDocuments: [String: CGPDFDocument]
     var documentsRevision: Int = 0
     let liveStrokesBySection: [String: [QuartzRenderer.StrokeSpec]]
+    var screen: [String: CGRect] = [:]
     let zoom: CGFloat
     let scrollTarget: ScrollTarget?
     var following = false
@@ -114,6 +115,8 @@ struct MacNotebookCanvas: NSViewRepresentable {
         } else {
             column.updateLiveStrokes(liveStrokesBySection)
         }
+
+        column.updateIndicators(screen: screen)
 
         // Only push external zoom changes (toolbar +/- buttons) into NSScrollView; never overwrite
         // active trackpad pinch magnification or snap zoom back mid-scroll.
@@ -386,6 +389,16 @@ final class NotebookColumnView: NSView {
     private var liveStrokesBySection: [String: [QuartzRenderer.StrokeSpec]] = [:]
 
     private(set) var mountedPageViews: [String: SectionCanvasView] = [:]
+    private var screen: [String: CGRect] = [:]
+
+    func updateIndicators(screen: [String: CGRect]) {
+        guard self.screen != screen else { return }
+        self.screen = screen
+        for (id, view) in mountedPageViews {
+            view.indicate(screen: screen[id], zoom: lastMagnification)
+        }
+    }
+
     private var reusePool: [SectionCanvasView] = []
     private var prefetchTokens: [String: MacPDFPageCache.RenderToken] = [:]
 
@@ -786,6 +799,7 @@ final class NotebookColumnView: NSView {
         }
 
         updateMarker(id: id, page: view, visible: rawVisible)
+        view.indicate(screen: screen[id], zoom: lastMagnification)
         let isOnScreen = targetFrame.intersects(rawVisible)
         let pdfSource = resolvePDFSource(for: sec, frame: targetFrame)
         view.configure(
@@ -883,6 +897,12 @@ final class SectionCanvasView: NSView {
     private let settledInkView: SectionSettledInkView
     private let liveInkView = SectionLiveInkView()
 
+    private let ipadMarker = PageMarker("iPad", color: .systemOrange)
+
+    func indicate(screen: CGRect?, zoom: CGFloat) {
+        ipadMarker.show(screen?.intersection(bounds), zoom: zoom, right: false)
+    }
+
     /// Exposed for unit tests to verify settled ink is not invalidated by live stroke updates.
     var settledRedrawRequests: Int { settledInkView.redrawRequests }
     var liveRedrawRequests: Int { liveInkView.redrawRequests }
@@ -911,6 +931,7 @@ final class SectionCanvasView: NSView {
             child.autoresizingMask = [.width, .height]
             contentContainer.addSubview(child)
         }
+        addSubview(ipadMarker)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -1570,5 +1591,40 @@ private final class SectionLiveInkView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard !liveStrokes.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
         QuartzRenderer.drawStrokes(liveStrokes, in: ctx)
+    }
+}
+
+/// Screen-space strokes and labels, independent of the cached page and exported snapshots.
+private final class PageMarker: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    private let label: NSTextField
+
+    init(_ title: String, color: NSColor) {
+        label = NSTextField(labelWithString: title)
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.borderColor = color.cgColor
+        label.drawsBackground = true
+        label.backgroundColor = color
+        label.textColor = .white
+        label.alignment = .center
+        isHidden = true
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ rect: CGRect?, zoom: CGFloat, right: Bool) {
+        guard let rect, !rect.isEmpty else { isHidden = true; return }
+        let unit = 1 / max(0.25, zoom)
+        let next = right ? rect.insetBy(dx: -4 * unit, dy: -4 * unit) : rect
+        guard isHidden || frame != next || layer?.borderWidth != 2 * unit else { return }
+        isHidden = false
+        frame = next
+        layer?.borderWidth = 2 * unit
+        label.font = .systemFont(ofSize: 11 * unit, weight: .semibold)
+        let width = (right ? 76 : 42) * unit
+        label.frame = CGRect(x: right ? bounds.width - width : 0, y: 0, width: width, height: 17 * unit)
     }
 }

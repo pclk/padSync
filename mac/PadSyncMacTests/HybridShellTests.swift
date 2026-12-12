@@ -278,6 +278,71 @@ final class HybridShellTests: XCTestCase {
         XCTAssertNil(options.inkSelection([outside]))
     }
 
+    func testContextFollowsIPadUntilPaused() async throws {
+        let db = try AppDatabase.inMemory()
+        let store = MacStore(database: db, transport: StubTransport())
+        try db.save(["a", "b"].map { id in
+            Entity(id: id, kind: .section, notebookId: "book", parentId: "", data: .object([:]),
+                   hlc: "", deleted: false, dirty: true)
+        })
+        let model = MacNotebookModel(notebookId: "book", store: store, artifactMaker: ArtifactMaker())
+        for _ in 0..<50 where !model.loaded { try await Task.sleep(for: .milliseconds(20)) }
+        model.activeSectionId = "a"
+        store.socket.onView(["notebookId": "book", "sectionId": "b", "deviceKind": "ipad"])
+        let context = try await model.buildChatContext(scope: .activePage)
+        XCTAssertEqual(context.ids, ["b"])
+        XCTAssertTrue(context.files.contains { $0["path"]?.string?.hasPrefix("renders/02-") == true })
+        model.followIPad = false
+        XCTAssertEqual(model.contextSections(.activePage).first?.id, "a")
+        XCTAssertTrue(model.contextSections(.none).isEmpty)
+        XCTAssertEqual(model.contextSections(.wholeNotebook).count, 2)
+    }
+
+    func testNativeDialogueAcrossLocalWorker() async throws {
+        guard Server.testBase?.host == "localhost", Server.testSession != nil else {
+            throw XCTSkip("Requires a signed-in local two-device Worker")
+        }
+        let mac = MacStore(database: try .inMemory())
+        let peer = MacStore(database: try .inMemory())
+        let id = UUID().uuidString
+        let notebook = MacNotebookModel(notebookId: id, store: mac, artifactMaker: ArtifactMaker())
+        let remote = MacNotebookModel(notebookId: id, store: peer, artifactMaker: ArtifactMaker())
+        // Simulate a denied request. A test should never open the user's microphone.
+        notebook.chat.dialogue.microphoneAccess = { false }
+        let listening = Task { await notebook.observeDialogue() }
+        mac.start()
+        peer.start()
+        defer { listening.cancel(); mac.stop(); peer.stop() }
+        for _ in 0..<100 where !mac.socket.isLive || !peer.socket.isLive {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(mac.socket.isLive && peer.socket.isLive)
+        notebook.publishFocus()
+        remote.setDialogue(true)
+        XCTAssertTrue(peer.socket.sendFrame(["t": "view", "device": peer.database.device, "deviceKind": "ipad",
+            "notebookId": id, "sectionId": "page", "offsetY": 40, "at": Int64(Date.now.timeIntervalSince1970 * 1000),
+            "view": ["x0": 0, "x1": 900, "slices": [["sectionId": "page", "y0": 40, "y1": 500, "h": 1100]]]]))
+        for _ in 0..<100 where notebook.chat.dialogue.lastError == nil || notebook.remoteFollowTarget == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(notebook.remoteFollowTarget?.screen["page"], CGRect(x: 0, y: 40, width: 900, height: 460))
+        XCTAssertNotNil(notebook.chat.dialogue.lastError)
+        XCTAssertFalse(notebook.chat.dialogue.active)
+        notebook.setDialogue(false)
+        notebook.publishStatus()
+        let device = mac.database.device
+        for _ in 0..<100 {
+            let received = try await peer.database.writer.read { db in
+                try Entity.fetchOne(db, key: "dialogue-on-\(id)")?.data["on"]?.bool == false
+                    && Entity.fetchOne(db, key: "chatfocus-\(device)")?.notebookId == id
+                    && Entity.fetchOne(db, key: "dialogue-status-\(device)")?.data["phase"]?.string == "off"
+            }
+            if received { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Peer did not receive Mac focus and dialogue status")
+    }
+
     func testMacStoreLiveInkAndRemoteViewFollow() throws {
         let db = try AppDatabase.inMemory()
         let store = MacStore(database: db, transport: StubTransport())
@@ -305,5 +370,13 @@ final class HybridShellTests: XCTestCase {
         store.socket.onView(["t": "view", "notebookId": "nb-1", "sectionId": "sec-2", "deviceKind": "ipad", "offsetY": 240, "at": 1234])
         XCTAssertEqual(store.latestRemoteView?.sectionId, "sec-2")
         XCTAssertEqual(store.latestRemoteView?.offsetY, 240)
+        store.socket.onView(["notebookId": "nb-1", "sectionId": "sec-2", "deviceKind": "ipad", "at": 1240,
+                             "view": ["x0": 75, "x1": 800, "slices": [
+                                ["sectionId": "sec-2", "y0": 240, "y1": 1100],
+                                ["sectionId": "sec-3", "y0": 0, "y1": 120]]]])
+        XCTAssertEqual(store.latestRemoteView?.screen["sec-2"], CGRect(x: 75, y: 240, width: 725, height: 860))
+        XCTAssertEqual(store.latestRemoteView?.screen["sec-3"], CGRect(x: 75, y: 0, width: 725, height: 120))
+        store.socket.onView(["notebookId": "nb-1", "sectionId": "older", "deviceKind": "ipad", "at": 1230])
+        XCTAssertEqual(store.latestRemoteView?.sectionId, "sec-2")
     }
 }

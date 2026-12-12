@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import GRDB
 import PadData
 import PadModel
@@ -161,6 +162,85 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(chat.turns.first?["output"]?.string, "SVD factors a matrix.")
         XCTAssertEqual(chat.turns.first?["status"]?.string, "done")
         XCTAssertTrue(chat.exportTranscriptMarkdown().contains("SVD factors a matrix."))
+    }
+
+    func testDialogueTapOffMain() async throws {
+        let collector = AudioSampleCollector()
+        collector.beginCapture()
+        // Install on main, deliver on a background queue just like AVAudioEngine.
+        let tap = collector.makeTap()
+        let wav = try await Task.detached {
+            let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+            let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 960))
+            buffer.frameLength = 960
+            buffer.floatChannelData?[0].initialize(repeating: 0.25, count: 960)
+            tap(buffer, AVAudioTime(sampleTime: 0, atRate: 48000))
+            XCTAssertEqual(collector.latestRMS(), 0.25, accuracy: 0.001)
+            return try XCTUnwrap(collector.finishWAV())
+        }.value
+        XCTAssertEqual(wav.count, 44 + 320 * 2)
+        XCTAssertTrue(wav.starts(with: Data("RIFF".utf8)))
+    }
+
+    func testDialogueKeepsSpeechOnsetAndResamplesBluetooth() throws {
+        let collector = AudioSampleCollector()
+        for _ in 0..<3 {
+            collector.append(samples: [0.5, 0.25], count: 2, sampleRate: 8000, rms: 0.4)
+        }
+        collector.beginCapture()
+        collector.append(samples: [0, 0], count: 2, sampleRate: 8000, rms: 0)
+        let wav = try XCTUnwrap(collector.finishWAV())
+        XCTAssertEqual(wav.count, 44 + 12 * 2)
+        XCTAssertEqual(Array(wav[24..<28]), [128, 62, 0, 0])
+        XCTAssertNotEqual(wav[44], 0)
+    }
+
+    func testLocalSpeechRoundTripAndTranscriptOnlyUpload() async throws {
+        guard ProcessInfo.processInfo.environment["PADSYNC_TEST_SPEECH"] == "1" else {
+            throw XCTSkip("Requires local MLX speech models")
+        }
+        let voice = LocalSpeech(.voice)
+        defer { voice.stop() }
+        let speech = try await voice.synthesize("Can you explain the definition of a limit?")
+        let sound = try AVAudioPlayer(data: speech)
+        XCTAssertGreaterThan(sound.duration, 1)
+        // Kokoro outputs 24 kHz 16-bit mono WAV. Feed the same PCM path used by the mic.
+        let collector = AudioSampleCollector()
+        let samples: [Float] = speech.dropFirst(44).withUnsafeBytes { bytes in
+            bytes.bindMemory(to: Int16.self).map { Float($0) / 32768 }
+        }
+        collector.beginCapture()
+        collector.append(samples: samples, count: samples.count, sampleRate: 24000, rms: 0.1)
+        let wav = try XCTUnwrap(collector.finishWAV())
+
+        // With the two-device harness, also validate the payload against the real Worker.
+        let local = Server.testBase?.host == "localhost" && Server.testSession != nil
+        let client = MacChatClient { req in
+            if req.url?.path.hasSuffix("/turns") == true {
+                let body = try JSONValue.parse(XCTUnwrap(req.httpBody))
+                XCTAssertEqual(body["files"]?.array?.count, 1)
+                XCTAssertEqual(body["files"]?.array?.first?["mime"]?.string, "text/markdown")
+                XCTAssertTrue(body["question"]?.string?.lowercased().contains("limit") == true)
+                XCTAssertEqual(body["context"]?["scope"]?.string, "section")
+                XCTAssertEqual(body["options"]?["dialogue"]?.bool, true)
+            }
+            if local {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+            }
+            return (Data(#"{"thread":{"id":"th"},"turn":{"turn":1,"jobId":"voice","status":"queued"}}"#.utf8), 200)
+        }
+        let chat = MacChatModel(scopeId: "test-voice", client: client)
+        chat.contextProvider = { _ in
+            .init(files: [.object(["path": .string("pages/page-1.md"), "text": .string("Page"),
+                                   "mime": .string("text/markdown")])],
+                  label: "Page", ids: ["p"], scope: "section")
+        }
+        defer { chat.dialogue.microphone.stop() }
+        await chat.sendVoiceUtterance(wav)
+        XCTAssertNil(chat.error)
+        XCTAssertNotNil(chat.turns.first?["jobId"]?.string)
+        if local, let id = chat.selectedThreadId { try await client.deleteThread(id: id) }
     }
 
     func testDialogueSentenceExtraction() {

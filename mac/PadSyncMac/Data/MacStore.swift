@@ -51,6 +51,7 @@ struct LiveViewFrame: Sendable, Equatable {
     let viewport: NotebookViewport
     let offsetY: Double
     let at: Int64
+    var screen: [String: CGRect] { viewport.regions }
 }
 
 /// The native macOS offline-first store & real-time sync coordinator (`PadData` + GRDB SQLite).
@@ -210,6 +211,25 @@ final class MacStore {
         ensureStaleStrokeCleanerRunning()
     }
 
+    /// The iPad might already be stationary when the Mac opens the notebook.
+    func observeSavedView() async {
+        let rows = ValueObservation.tracking { db in
+            try Entity.fetchOne(db, sql: """
+                SELECT * FROM entity WHERE kind = 'presence' AND deleted = 0 AND id LIKE 'presence-%'
+                AND json_extract(data, '$.deviceKind') = 'ipad'
+                ORDER BY json_extract(data, '$.at') DESC LIMIT 1
+                """)
+        }.removeDuplicates().values(in: database.writer)
+        do {
+            for try await row in rows {
+                guard let row, var msg = row.data.any as? [String: Any],
+                      let at = row.data["at"]?.double, Date.now.timeIntervalSince1970 * 1000 - at < 120_000 else { continue }
+                msg["notebookId"] = row.notebookId
+                handleViewFrame(msg)
+            }
+        } catch { if !Task.isCancelled { storageError = error.localizedDescription } }
+    }
+
     private func handleViewFrame(_ msg: [String: Any]) {
         guard let notebookId = msg["notebookId"] as? String,
               let sectionId = msg["sectionId"] as? String else { return }
@@ -219,6 +239,7 @@ final class MacStore {
         let offsetY = (msg["offsetY"] as? NSNumber)?.doubleValue ?? 0
         let device = msg["device"] as? String ?? "ipad"
         let at = (msg["at"] as? NSNumber)?.int64Value ?? Int64(Date.now.timeIntervalSince1970 * 1000)
+        guard at >= (latestRemoteView?.at ?? 0) else { return }
         latestRemoteView = LiveViewFrame(
             device: device,
             deviceKind: deviceKind,

@@ -8,11 +8,11 @@ struct NotebookViewport: Equatable, Sendable {
 
     init(_ value: Any?) {
         guard let view = value as? [String: Any], let slices = view["slices"] as? [[String: Any]],
-              let left = view["x0"] as? Double, let right = view["x1"] as? Double,
+              let left = (view["x0"] as? NSNumber)?.doubleValue, let right = (view["x1"] as? NSNumber)?.doubleValue,
               left.isFinite, right.isFinite, right > left else { return }
         for slice in slices {
-            guard let id = slice["sectionId"] as? String, let top = slice["y0"] as? Double,
-                  let bottom = slice["y1"] as? Double, top.isFinite, bottom.isFinite,
+            guard let id = slice["sectionId"] as? String, let top = (slice["y0"] as? NSNumber)?.doubleValue,
+                  let bottom = (slice["y1"] as? NSNumber)?.doubleValue, top.isFinite, bottom.isFinite,
                   bottom > top, (bottom - top).isFinite, (right - left).isFinite else { continue }
             regions[id] = CGRect(x: left, y: top, width: right - left, height: bottom - top)
         }

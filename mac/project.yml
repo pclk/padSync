@@ -27,6 +27,8 @@ targets:
     platform: macOS
     sources:
       - path: PadSyncMac
+      - path: ../bridge/transcribe.py
+        buildPhase: resources
       - path: MarkdownReader
         type: folder
         buildPhase: resources

@@ -9,6 +9,7 @@
 # Protocol: one JSON object per line.
 #   In:  {"id", "path", "prompt"?}               → {"id", "text"}
 #        {"id", "path", "timed": true}           → {"id", "text", "segments": [[start, end, text]…], "words": [[start, end, word]…]}
+#        {"id", "wav": "<base64 PCM WAV>"}       → {"id", "text"} (native Mac, in memory)
 #        {"id", "speak": "text", "voice"?}       → {"id", "audio": "<base64 WAV, 24 kHz mono 16-bit>"}
 #        {"id", "warm": true}                    → {"id", "text": ""} (a turn is coming: run Whisper once)
 #   Out: {"ready": true} once warmed up; {"id", "error"} when something fails. Every reply carries
@@ -120,6 +121,19 @@ class Models:
             return self.parakeet().transcribe(path).text.strip()
         return self._whisper_audio(load_fast_audio(path), prompt)
 
+    def native_voice(self, wav):
+        # The native mic already produces mono PCM. Skip a temp file and ffmpeg.
+        import mlx.core as mx
+        import numpy as np
+        from parakeet_mlx.audio import get_logmel
+        model = self.parakeet()
+        with wave.open(io.BytesIO(wav), "rb") as w:
+            if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, model.preprocessor_config.sample_rate):
+                raise ValueError("Expected 16 kHz mono PCM")
+            pcm = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+        audio = mx.array(pcm).astype(mx.float32) / 32768.0
+        return model.generate(get_logmel(audio, model.preprocessor_config))[0].text.strip()
+
     def warm_voice(self, seconds=0.5):
         if self.whisper:
             self._whisper_audio(silence_array(seconds))
@@ -147,6 +161,12 @@ class Models:
         if os.environ.get("PADSYNC_SPEECH_ROLE") == "lectures":
             return
         # The first run of each compiles its Metal kernels; do it before any real turn.
+        if os.environ.get("PADSYNC_SPEECH_ROLE") == "native-tts":
+            self.speak("Ready.")
+            return
+        if os.environ.get("PADSYNC_SPEECH_ROLE") == "native":
+            self.native_voice(wav_bytes(bytes(32000), 16000))
+            return  # Native Kokoro warms independently of the microphone.
         self.warm_voice(1.0)
         if os.environ.get("PADSYNC_TTS") != "0":
             try:
@@ -204,6 +224,9 @@ def main():
                 # weights and kernels had gone cold. Half a second of silence brings them back.
                 models.warm_voice(0.5)
                 say({"id": req.get("id"), "text": "", "ms": ms()})
+            elif "wav" in req:
+                text = models.native_voice(base64.b64decode(req["wav"], validate=True))
+                say({"id": req.get("id"), "text": text, "ms": ms()})
             elif "speak" in req:
                 audio = models.speak(str(req["speak"])[:2000], req.get("voice"))
                 say({"id": req.get("id"), "audio": audio, "ms": ms()})

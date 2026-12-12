@@ -12,6 +12,9 @@ struct MacChatView: View {
     /// Opens the dedicated review of what a turn sent back (P-27), by job id.
     var onReview: ((String) -> Void)? = nil
 
+    var ipadPages: String?
+    var contextPages: String?
+
     @State private var expandedThinking: Set<Int> = []
     @State private var copiedTurn: Int?
     @FocusState private var writing: Bool
@@ -23,7 +26,23 @@ struct MacChatView: View {
                 PadInlineError(message: err.components(separatedBy: "\n").first ?? err, detail: err, fixTitle: "Dismiss") { model.dismissError() }
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
+            if let error = model.dialogue.lastError {
+                Text(error).font(Pad.xs).foregroundStyle(Pad.amber700).padding(10)
+            }
             conversationArea
+            if let contextPages {
+                HStack(spacing: 12) {
+                    if let ipadPages {
+                        Label("iPad · \(ipadPages)", systemImage: "ipad.landscape")
+                            .foregroundStyle(Pad.amber700)
+                    }
+                    Label("Sent to AI · \(contextPages)", systemImage: "doc.text")
+                        .foregroundStyle(Pad.accent)
+                    Spacer(minLength: 0)
+                }
+                .font(Pad.font(11, .medium)).lineLimit(1)
+                .padding(.horizontal, 16).padding(.vertical, 6)
+            }
             composerArea
         }
         .background(Pad.surface)
@@ -356,7 +375,7 @@ struct MacChatView: View {
                 }
                 .help("Model")
                 Spacer()
-                VoiceButton(dialogue: model.dialogue)
+                VoiceButton(dialogue: model.dialogue, toggle: model.toggleDialogue)
                 if model.isStreaming {
                     Button { Task { await model.stopActiveTurn() } } label: {
                         Image(systemName: "stop.fill").font(Pad.font(11)).foregroundStyle(Pad.text)
@@ -486,8 +505,9 @@ private struct ActivityLine: View {
 /// It looks nothing like Stop reply.
 private struct VoiceButton: View {
     let dialogue: MacDialogueEngine
+    let toggle: () -> Void
     var body: some View {
-        Button { dialogue.toggle() } label: {
+        Button(action: toggle) {
             if dialogue.active {
                 HStack(spacing: 5) {
                     Image(systemName: "waveform").font(Pad.font(11))

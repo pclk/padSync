@@ -75,6 +75,11 @@ extension MacNotebookModel {
         }
     }
 
+    func contextSections(_ scope: MacChatModel.ContextScope) -> [SectionBundle] {
+        let view = scope == .screen ? (remoteFollowTarget?.viewport ?? column?.viewport() ?? .init()) : .init()
+        return contextPages(scope, view: view)
+    }
+
     func buildChatContext(scope: MacChatModel.ContextScope) async throws -> MacChatModel.Attachment {
         guard scope != .none else { return .init() }
         let options = contextOptions

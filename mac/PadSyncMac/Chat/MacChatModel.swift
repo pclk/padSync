@@ -140,7 +140,7 @@ final class MacChatModel {
         CatalogChoice(id: "codex:default", agent: "codex", model: "", label: "Codex (default)"),
     ]
     private(set) var loadingThreads = false
-    private(set) var error: String?
+    var error: String?
     func dismissError() { error = nil }
     private(set) var statusBanner: String?
     /// After "Start new chat from here": the chat it came from, for a link back (L-243).
@@ -163,6 +163,28 @@ final class MacChatModel {
 
     let dialogue = MacDialogueEngine()
 
+    @ObservationIgnored private var voiceSend: Task<Void, Never>?
+    @ObservationIgnored private var spokenJob: String?
+    @ObservationIgnored var onToggleDialogue: ((Bool) -> Void)?
+
+    func toggleDialogue() {
+        voiceSend?.cancel()
+        dialogue.toggle()
+        spokenJob = nil
+        onToggleDialogue?(dialogue.active)
+    }
+
+    func stopDialogue() {
+        voiceSend?.cancel()
+        spokenJob = nil
+        dialogue.stop()
+    }
+
+    func interruptDialogue() {
+        spokenJob = nil
+        dialogue.resumeListening()
+    }
+
     /// Optional closure that supplies native notebook/source context files when sending a turn.
     @ObservationIgnored var contextProvider: ((ContextScope) async throws -> Attachment)?
     @ObservationIgnored private let client: MacChatClient
@@ -175,8 +197,9 @@ final class MacChatModel {
         self.scopeId = scopeId
         self.client = client
         dialogue.onUtteranceRecorded = { [weak self] wav in
-            Task { @MainActor [weak self] in
-                await self?.sendVoiceUtterance(wav)
+            self?.voiceSend = Task { @MainActor [weak self] in
+                guard let self, self.dialogue.active else { return }
+                await self.sendVoiceUtterance(wav)
             }
         }
     }
@@ -210,7 +233,8 @@ final class MacChatModel {
         active = false
         pollTask?.cancel()
         pollTask = nil
-        dialogue.stop()
+        if dialogue.active { onToggleDialogue?(false) }
+        stopDialogue()
     }
 
     /// Called immediately when `MacStore.socket` receives a `{t: "chat"}` or `{t: "job"}` hint.
@@ -282,7 +306,11 @@ final class MacChatModel {
         turns = []
         sinceRev = nil
         since = nil
-        dialogue.resetTurnSpeech()
+        spokenJob = nil
+        voiceSend?.cancel()
+        if dialogue.active && (dialogue.phase == .thinking || dialogue.phase == .speaking) {
+            dialogue.resumeListening()
+        } else { dialogue.resetTurnSpeech() }
         if id != nil {
             await refreshSelectedThread(full: true)
         }
@@ -294,7 +322,11 @@ final class MacChatModel {
         turns = []
         sinceRev = nil
         since = nil
-        dialogue.resetTurnSpeech()
+        spokenJob = nil
+        voiceSend?.cancel()
+        if dialogue.active && (dialogue.phase == .thinking || dialogue.phase == .speaking) {
+            dialogue.resumeListening()
+        } else { dialogue.resetTurnSpeech() }
     }
 
     func refreshSelectedThread(full: Bool = false) async {
@@ -327,12 +359,14 @@ final class MacChatModel {
             error = nil
 
             // Feed newly streamed sentences into native AVSpeechSynthesizer when Dialogue is active.
-            if dialogue.active, let last = merged.last {
+            if dialogue.active, let spokenJob, let last = merged.last(where: { $0["jobId"]?.string == spokenJob }) {
                 let output = last["output"]?.string ?? ""
                 let status = last["status"]?.string ?? ""
-                let done = ["done", "error", "cancelled"].contains(status)
-                if !output.isEmpty {
-                    dialogue.speakIncremental(replyText: output, finished: done)
+                let done = !["queued", "running", "uploading"].contains(status)
+                dialogue.speakIncremental(replyText: output, finished: done)
+                if done {
+                    self.spokenJob = nil
+                    if dialogue.phase == .thinking { dialogue.resumeListening() }
                 }
             }
         } catch {
@@ -369,6 +403,7 @@ final class MacChatModel {
             outgoing?.stage = "Sending…"
             let turn = try await client.sendTurn(threadId: tid, question: question, files: bundle.files,
                 context: ctx, options: selectedOptions.merging(["allowEdits": .bool(bundle.allowEdits)]) { _, new in new })
+            if dialogue.active { spokenJob = turn["jobId"]?.string }
             outgoing = nil
             turns = ChatTurns.merge(turns, [turn])
             await refreshSelectedThread()
@@ -379,35 +414,52 @@ final class MacChatModel {
         }
     }
 
-    private func sendVoiceUtterance(_ wavData: Data) async {
-        let b64 = wavData.base64EncodedString()
-        let audioFile: JSONValue = .object([
-            "path": .string("voice-message.wav"),
-            "mime": .string("audio/wav"),
-            "base64": .string(b64),
-        ])
-        outgoing = OutgoingTurn(question: "🎙 Spoken turn…", stage: "Uploading audio…", startedAt: .now)
+    private func prepareContext() async throws -> Attachment {
+        guard contextScope != .none, let contextProvider else { return Attachment() }
+        return try await contextProvider(contextScope)
+    }
+
+    func sendVoiceUtterance(_ wavData: Data) async {
+        outgoing = OutgoingTurn(question: "Spoken turn", stage: "Transcribing on this Mac…", startedAt: .now)
         do {
+            async let page = prepareContext()
+            #if DEBUG
+            dialogue.benchmarkMark?("transcribing")
+            #endif
+            let text = try await dialogue.microphone.transcribe(wavData)
+            #if DEBUG
+            dialogue.benchmarkMark?("transcribed")
+            #endif
+            let bundle = try await page
+            let metadata = try bundle.metadata()
+            try Task.checkCancellation()
+            outgoing = OutgoingTurn(question: text, stage: "Sending…", startedAt: .now)
             let tid: String
             if let existing = selectedThreadId {
                 tid = existing
             } else {
                 let created = try await client.createThread(notebookId: scopeId, agent: selectedAgent, options: selectedOptions)
-                guard let newId = created["id"]?.string else { return }
+                guard let newId = created["id"]?.string else { throw MacChatClient.Failure.server("Missing thread id") }
+                try Task.checkCancellation()
                 tid = newId
                 selectedThreadId = newId
             }
-            let bundle = try await contextProvider?(contextScope) ?? Attachment()
             let turn = try await client.sendTurn(
-                threadId: tid, question: "", files: [audioFile] + bundle.files,
-                context: try bundle.metadata(extraBytes: b64.utf8.count),
+                threadId: tid,
+                question: String(text.prefix(4000)),
+                files: bundle.files,
+                context: metadata,
                 options: selectedOptions.merging(["dialogue": .bool(true), "allowEdits": .bool(bundle.allowEdits)]) { _, new in new }
             )
+            try Task.checkCancellation()
+            if dialogue.active { spokenJob = turn["jobId"]?.string }
             outgoing = nil
             turns = ChatTurns.merge(turns, [turn])
             await refreshSelectedThread()
         } catch {
             outgoing = nil
+            guard !Task.isCancelled else { return }
+            dialogue.resumeListening()
             self.error = error.localizedDescription
         }
     }

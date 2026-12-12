@@ -43,7 +43,7 @@ export function checker() {
 // ---------------------------------------------------------------------------------------------
 // The Worker: a room of its own (a fresh state directory), restartable from a saved copy.
 
-const freePort = () => new Promise((ok) => {
+export const freePort = () => new Promise((ok) => {
   const s = net.createServer();
   s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); });
 });

@@ -28,6 +28,18 @@ struct MacNotebookView: View {
         return v.notebookId == model.notebookId
     }
 
+    private func pageRange(_ pages: [MacNotebookModel.SectionBundle]) -> String {
+        guard let first = pages.first, let last = pages.last else { return "No pages" }
+        if last.index - first.index + 1 != pages.count { return "\(pages.count) selected pages" }
+        return first.index == last.index ? "Page \(first.index + 1)" : "Pages \(first.index + 1)–\(last.index + 1)"
+    }
+
+    private var ipadPages: String? {
+        guard iPadHere, let view = store.latestRemoteView else { return nil }
+        let pages = model.screenPages(view)
+        return pages.isEmpty ? nil : pageRange(pages)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             toolbar
@@ -44,11 +56,35 @@ struct MacNotebookView: View {
                     }
                     .overlay(alignment: .top) { followChip }
                 if model.showChatPanel {
-                    MacChatView(model: model.chat, notebook: model, onOpenWebFallback: onOpenWebEditor, onReview: onOpenReview)
+                    MacChatView(model: model.chat, notebook: model, onOpenWebFallback: onOpenWebEditor, onReview: onOpenReview,
+                                ipadPages: ipadPages, contextPages: pageRange(model.contextSections(model.chat.contextScope)))
+                        .task { await model.observeDialogue() }
+                        .task(id: model.chat.selectedThreadId) {
+                            while !Task.isCancelled {
+                                model.publishFocus()
+                                try? await Task.sleep(for: .seconds(300))
+                            }
+                        }
+                        .task(id: model.chat.dialogue.phase) {
+                            model.publishStatus()
+                            while !Task.isCancelled && model.chat.dialogue.active {
+                                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                                model.publishStatus()
+                            }
+                        }
+                        .onChange(of: model.chat.dialogue.caption) { model.publishStatus() }
+                        .onChange(of: model.chat.dialogue.lastError) { _, error in
+                            if error != nil { model.setDialogue(false) }
+                        }
+                        .onDisappear {
+                            model.publishFocus(closed: true)
+                            model.publishStatus(closed: true)
+                        }
                         .frame(minWidth: 340, idealWidth: model.iPadRecentlyActive ? 460 : 540, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
+        .task { await store.observeSavedView() }
         .onAppear {
             if initialSectionId == nil, let remote = model.remoteFollowTarget {
                 jumpTo(sectionId: remote.sectionId, offsetY: remote.offsetY, stamp: remote.at)
@@ -233,6 +269,7 @@ struct MacNotebookView: View {
                     artifactDocuments: model.artifactDocuments,
                     documentsRevision: model.documentsRevision,
                     liveStrokesBySection: liveMap,
+                    screen: iPadHere ? store.latestRemoteView?.screen ?? [:] : [:],
                     zoom: model.zoom,
                     scrollTarget: scrollTarget,
                     following: model.followIPad,

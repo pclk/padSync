@@ -14,6 +14,7 @@
     "serve:devices": "node scripts/two-device/serve.mjs",
     "check:native-web": "node scripts/two-device/native-web.mjs",
     "check:mac-app": "node scripts/two-device/mac-app.mjs",
+    "bench:dialogue": "node scripts/two-device/dialogue-benchmark.mjs",
     "check:native-harness": "node scripts/two-device/ft001-native-mac-harness.mjs && node scripts/two-device/ft002-concurrent-lasso-undo.mjs && node scripts/two-device/ft003-offline-rollback-lifecycle.mjs && node scripts/two-device/ft004-fault-injection.mjs",
     "check:upgrade": "node scripts/two-device/upgrade.mjs && node scripts/two-device/upgrade.mjs --from 5316d8bc^",
     "check:native-recovery": "node scripts/two-device/ft014-history-restore.mjs && node scripts/two-device/ft037-layers.mjs",
