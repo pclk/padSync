@@ -35,6 +35,7 @@ final class MacNotebookModel {
     let chat: MacChatModel
     private(set) var title: String = "Notebook"
     private(set) var sections: [SectionBundle] = []
+    @ObservationIgnored private var sectionIndex: [String: Int] = [:]
     private(set) var sectionsRevision: Int = 0
     private(set) var pdfDocuments: [String: CGPDFDocument] = [:]
     private(set) var artifactDocuments: [String: CGPDFDocument] = [:]
@@ -61,23 +62,33 @@ final class MacNotebookModel {
         self.store = store
         self.artifactMaker = artifactMaker
         self.chat.contextProvider = { [weak self] scope in
-            guard let self else { return ([], "No context") }
+            guard let self else { return .init() }
             return await self.buildChatContext(scope: scope)
         }
+        chat.onToggleDialogue = { [weak self] on in self?.setDialogue(on) }
         observeNotebook()
     }
 
-    /// Assembles native chat context files (section text + PNG capture via `QuartzRenderer.renderPNG`)
-    /// completely in Swift—zero WebKit/Dexie/base64 bridge round-trips.
-    func buildChatContext(scope: MacChatModel.ContextScope) async -> (files: [JSONValue], label: String) {
-        guard scope != .none else { return ([], "No context") }
-        let targetSections: [SectionBundle]
-        if scope == .activePage, let active = sections.first(where: { $0.id == activeSectionId }) ?? sections.first {
-            targetSections = [active]
-        } else {
-            targetSections = Array(sections.prefix(8))
+    // Both the page indicators and the upload use the same selection. While following,
+    // the Mac viewport's centre can be a different page from the iPad's anchor.
+    func contextSections(_ scope: MacChatModel.ContextScope) -> [SectionBundle] {
+        switch scope {
+        case .none: return []
+        case .wholeNotebook: return Array(sections.prefix(8))
+        case .activePage:
+            let id = remoteFollowTarget?.sectionId ?? activeSectionId
+            return (id.flatMap { sectionIndex[$0] }.map { sections[$0] } ?? sections.first).map { [$0] } ?? []
         }
-        guard !targetSections.isEmpty else { return ([], "Empty notebook") }
+    }
+
+    func screenPages(_ view: LiveViewFrame) -> [SectionBundle] {
+        let ids = view.screen.isEmpty ? [view.sectionId] : Array(view.screen.keys)
+        return ids.compactMap { sectionIndex[$0] }.sorted().map { sections[$0] }
+    }
+
+    func buildChatContext(scope: MacChatModel.ContextScope) async -> MacChatModel.PageContext {
+        let targetSections = contextSections(scope)
+        guard !targetSections.isEmpty else { return .init() }
 
         let pdfs = pdfDocuments.mapValues(SendablePDFDoc.init)
         let arts = artifactDocuments.mapValues(SendablePDFDoc.init)
@@ -92,11 +103,12 @@ final class MacNotebookModel {
                 if textParts.count > 1 {
                     files.append(.object([
                         "path": .string("pages/page-\(sec.index + 1).md"),
+                        "mime": .string("text/markdown"),
                         "text": .string(textParts.joined(separator: "\n\n")),
                     ]))
                 }
-                // Capture PNG snapshot for active page (or first 3 pages in whole-notebook scope) so the AI sees ink.
-                if files.count < 6 {
+                // Include a snapshot for the first three pages and any page without a text attachment.
+                if sec.index < 3 || scope == .activePage || textParts.count == 1 {
                     var effectivePDF = sec.pdfRef
                     if effectivePDF == nil, let rev = sec.layoutRevision, arts[rev] != nil {
                         effectivePDF = QuartzRenderer.PdfPageRef(documentId: "art:\(rev)", page: 1, pdfWidth: sec.width, height: sec.height)
@@ -126,7 +138,8 @@ final class MacNotebookModel {
         let label = scope == .activePage
             ? (targetSections.first?.title ?? "Current page")
             : "\(targetSections.count) page\(targetSections.count == 1 ? "" : "s")"
-        return (rendered, label)
+        return .init(files: rendered, label: label, scope: scope == .activePage ? "section" : "notebook",
+                     sectionIds: targetSections.map(\.id))
     }
 
     deinit { observation?.cancel() }
@@ -162,6 +175,7 @@ final class MacNotebookModel {
                     }
                     guard let self else { break }
                     self.title = nbTitle
+                    self.sectionIndex = Dictionary(uniqueKeysWithValues: bundles.enumerated().map { ($1.id, $0) })
                     self.sections = bundles
                     self.sectionsRevision &+= 1
                     self.loaded = true
@@ -487,5 +501,67 @@ final class MacNotebookModel {
             try? await Task.sleep(for: .seconds(1.8))
             if statusMessage == "Copied page image" { statusMessage = nil }
         }
+    }
+}
+
+
+// MARK: - The iPad's notebook mic and subtitles (src/lib/dialogue.ts)
+extension MacNotebookModel {
+    private func publish(_ id: String, _ fields: [String: JSONValue], deleted: Bool = false) {
+        var data = fields
+        data["at"] = .int(Int64(Date.now.timeIntervalSince1970 * 1000))
+        if id.hasPrefix("dialogue-status-") {
+            var frame = data.mapValues(\.any)
+            frame["t"] = "dialogue"
+            frame["notebookId"] = notebookId
+            _ = store.socket.sendFrame(frame)
+        }
+        let row = Entity(id: id, kind: .presence, notebookId: notebookId, parentId: "",
+                         data: .object(data), hlc: "", deleted: deleted, dirty: true)
+        do {
+            try store.database.save([row])
+            store.sync.requestSync(reason: "dialogue")
+        } catch { chat.error = error.localizedDescription }
+    }
+
+    func setDialogue(_ on: Bool) {
+        publish("dialogue-on-\(notebookId)", ["deviceKind": .string("dialogue"), "on": .bool(on),
+                                            "by": .string(store.database.device)])
+    }
+
+    func publishFocus(closed: Bool = false) {
+        let device = store.database.device
+        publish("chatfocus-\(device)", ["deviceKind": .string("chat"), "device": .string(device),
+                                       "chatThreadId": .string(chat.selectedThreadId ?? "")], deleted: closed)
+    }
+
+    func publishStatus(closed: Bool = false) {
+        let device = store.database.device
+        let engine = chat.dialogue
+        let phase = closed || engine.phase == .idle ? "off" : engine.phase == .recording ? "hearing" : engine.phase.rawValue
+        publish("dialogue-status-\(device)", ["deviceKind": .string("dialogue"), "device": .string(device),
+            "phase": .string(phase), "caption": .string(closed ? "" : String(engine.caption.prefix(2000)))])
+    }
+
+    func observeDialogue() async {
+        let key = "dialogue-on-\(notebookId)"
+        let controls = ValueObservation.tracking { db in
+            try Entity.fetchOne(db, key: key)
+        }.removeDuplicates().values(in: store.database.writer)
+        do {
+            for try await row in controls {
+                guard !Task.isCancelled, let row, !row.deleted,
+                      row.data["deviceKind"]?.string == "dialogue",
+                      let sender = row.data["by"]?.string, sender != store.database.device else { continue }
+                if row.data["on"]?.bool != true {
+                    chat.stopDialogue()
+                } else if let at = row.data["at"]?.double,
+                          abs(Date.now.timeIntervalSince1970 * 1000 - at) < 30_000 {
+                    // Never open the microphone for an old switch left on after a crash.
+                    if row.data["interrupt"] != nil { chat.interruptDialogue() }
+                    else { chat.dialogue.start() }
+                }
+            }
+        } catch { if !Task.isCancelled { chat.error = error.localizedDescription } }
     }
 }

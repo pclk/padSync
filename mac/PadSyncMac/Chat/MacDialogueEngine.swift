@@ -2,11 +2,9 @@ import AVFoundation
 import Foundation
 import Observation
 
-/// Native macOS spoken dialogue engine using `AVAudioEngine` (low-latency PCM capture + RMS VAD)
-/// and `AVSpeechSynthesizer` (sentence-by-sentence streaming TTS), eliminating WebKit `MediaRecorder`,
-/// `speechSynthesis`, and autoplay/window-parking quirks.
+/// Native audio capture with local Parakeet transcription and Kokoro playback.
 @MainActor @Observable
-final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
+final class MacDialogueEngine {
     enum Phase: String, Sendable {
         case idle
         case listening
@@ -17,10 +15,31 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
 
     private(set) var active = false
     private(set) var phase: Phase = .idle
+    private(set) var caption = ""
+    @ObservationIgnored var microphoneAccess: () async -> Bool = {
+        await AVCaptureDevice.requestAccess(for: .audio)
+    }
+    @ObservationIgnored private var session = UUID()
     private(set) var level: Float = 0
     private(set) var lastError: String?
 
+    #if DEBUG
+    // Supply PCM at the same tap boundary as AVAudioEngine. A benchmark must
+    // never open the physical microphone or play a reply through the speakers.
+    @ObservationIgnored var benchmarkInput: ((@escaping AudioSampleCollector.Tap) -> Void)?
+    @ObservationIgnored var benchmarkMark: ((String) -> Void)?
+    var benchmarkVoiceComputeMs: Double? { voice.lastComputeMs }
+    var benchmarkPlaybackTime: TimeInterval { player?.currentTime ?? 0 }
+    #endif
+
     @ObservationIgnored var onUtteranceRecorded: ((Data) -> Void)?
+    @ObservationIgnored let microphone = LocalSpeech(.microphone)
+    @ObservationIgnored private let voice = LocalSpeech(.voice)
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var playback: Task<Void, Never>?
+    @ObservationIgnored private var sentences: [String] = []
+    @ObservationIgnored private var replyFinished = false
+    @ObservationIgnored private var systemVoice = false
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private let sampleBuffer = AudioSampleCollector()
@@ -28,11 +47,6 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
     @ObservationIgnored private var speechStartAt: Date?
     @ObservationIgnored private var lastVoiceAt: Date?
     @ObservationIgnored private var vadTimer: Task<Void, Never>?
-
-    override init() {
-        super.init()
-        synthesizer.delegate = self
-    }
 
     func toggle() {
         if active { stop() } else { start() }
@@ -42,41 +56,118 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
         guard !active else { return }
         lastError = nil
         active = true
-        beginListening()
+        session = UUID()
+        let current = session
+        Task { [weak self] in
+            let allowed = await self?.microphoneAccess() == true
+            guard let self, self.active, current == self.session else { return }
+            guard allowed else {
+                self.lastError = "Allow microphone access for padSync in System Settings → Privacy & Security → Microphone."
+                self.stop()
+                return
+            }
+            do { try self.microphone.start() }
+            catch {
+                self.lastError = error.localizedDescription
+                self.stop()
+                return
+            }
+            self.systemVoice = (try? self.voice.start()) == nil
+            self.beginListening()
+        }
     }
 
     func stop() {
         active = false
-        vadTimer?.cancel()
-        vadTimer = nil
+        caption = ""
         stopEngine()
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        resetTurnSpeech()
+        microphone.stop()
+        voice.stop()
         phase = .idle
         level = 0
-        spokenSentenceCount = 0
     }
 
-    /// Streams newly completed sentences from an assistant reply directly to `AVSpeechSynthesizer`.
     func speakIncremental(replyText: String, finished: Bool) {
         guard active else { return }
-        let sentences = Self.extractSpeakableSentences(replyText, includeTrailing: finished)
-        guard sentences.count > spokenSentenceCount else { return }
-
-        if phase == .listening || phase == .recording || phase == .thinking {
+        replyFinished = finished
+        let parts = Self.extractSpeakableSentences(replyText, includeTrailing: finished)
+        if parts.count > spokenSentenceCount {
             stopEngine()
             phase = .speaking
+            sentences.append(contentsOf: parts.dropFirst(spokenSentenceCount))
+            spokenSentenceCount = parts.count
         }
-        let voice = Self.preferredVoice()
-        for sentence in sentences[spokenSentenceCount...] {
-            let utt = AVSpeechUtterance(string: sentence)
-            utt.voice = voice
-            utt.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
-            synthesizer.speak(utt)
+        guard playback == nil, phase == .speaking else { return }
+        playback = Task { [weak self] in await self?.playSentences() }
+    }
+
+    /// Synthesize one sentence ahead, in order. Only reopen the mic when both
+    /// the stream and playback are finished, including gaps between deltas.
+    private func playSentences() async {
+        while !Task.isCancelled {
+            // A new delta can arrive during playback. Start preparing it immediately.
+            guard !sentences.isEmpty else {
+                if !isPlaying { break }
+                try? await Task.sleep(for: .milliseconds(15))
+                continue
+            }
+            let text = sentences.removeFirst()
+            #if DEBUG
+            benchmarkMark?("synthesis")
+            #endif
+            let data = systemVoice ? nil : try? await voice.synthesize(text)
+            await waitForSilence()
+            guard !Task.isCancelled else { return }
+            caption = text
+            let audio = data.flatMap { try? AVAudioPlayer(data: $0) }
+            #if DEBUG
+            if benchmarkInput != nil { audio?.volume = 0 }
+            #endif
+            if let audio, audio.play() {
+                player = audio
+            } else {
+                #if DEBUG
+                if benchmarkInput != nil {
+                    lastError = "Kokoro playback failed"
+                    stop()
+                    return
+                }
+                #endif
+                systemVoice = true
+                let utterance = AVSpeechUtterance(string: text)
+                utterance.voice = Self.preferredVoice()
+                synthesizer.speak(utterance)
+            }
         }
-        spokenSentenceCount = sentences.count
+        guard !Task.isCancelled else { return }
+        playback = nil
+        player = nil
+        caption = ""
+        if active && replyFinished { beginListening() }
+    }
+
+    private var isPlaying: Bool { player?.isPlaying == true || synthesizer.isSpeaking }
+
+    private func waitForSilence() async {
+        while !Task.isCancelled && isPlaying {
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
+    func resumeListening() {
+        guard active, phase != .idle else { return }
+        resetTurnSpeech()
+        beginListening()
     }
 
     func resetTurnSpeech() {
+        playback?.cancel()
+        playback = nil
+        player?.stop()
+        player = nil
+        sentences.removeAll()
+        replyFinished = false
         spokenSentenceCount = 0
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
@@ -86,30 +177,29 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
     private func beginListening() {
         guard active else { return }
         stopEngine()
+        caption = ""
         sampleBuffer.reset()
         speechStartAt = nil
         lastVoiceAt = nil
         phase = .listening
 
+        #if DEBUG
+        if let benchmarkInput {
+            benchmarkInput(sampleBuffer.makeTap())
+            startVADLoop()
+            return
+        }
+        #endif
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             lastError = "No microphone input available."
-            active = false
-            phase = .idle
+            stop()
             return
         }
 
-        let collector = sampleBuffer
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-            guard let ch = buffer.floatChannelData?[0] else { return }
-            let count = Int(buffer.frameLength)
-            var sumSq: Float = 0
-            for i in 0..<count { sumSq += ch[i] * ch[i] }
-            let rms = sqrt(sumSq / max(1, Float(count)))
-            collector.append(samples: ch, count: count, sampleRate: format.sampleRate, rms: rms)
-        }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: sampleBuffer.makeTap())
 
         do {
             try engine.start()
@@ -117,12 +207,13 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
             startVADLoop()
         } catch {
             lastError = error.localizedDescription
-            active = false
-            phase = .idle
+            stop()
         }
     }
 
     private func stopEngine() {
+        vadTimer?.cancel()
+        vadTimer = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
@@ -134,7 +225,7 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
         vadTimer = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(60))
-                guard let self, self.active else { break }
+                guard !Task.isCancelled, let self, self.active else { break }
                 let rms = self.sampleBuffer.latestRMS()
                 let nextLevel = min(1, rms * 14)
                 if abs(nextLevel - self.level) > 0.015 || (nextLevel == 0 && self.level != 0) {
@@ -151,12 +242,12 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
                     }
                     self.lastVoiceAt = now
                 } else if let started = self.speechStartAt, let last = self.lastVoiceAt {
-                    // End utterance after 1.0 s of silence (if at least 0.35 s of speech was captured).
-                    if now.timeIntervalSince(last) >= 1.0 {
+                    // Allow short answers and leave room for natural pauses.
+                    if now.timeIntervalSince(last) >= 0.65 {
                         let duration = last.timeIntervalSince(started)
                         self.speechStartAt = nil
                         self.lastVoiceAt = nil
-                        if duration >= 0.35, let wav = self.sampleBuffer.finishWAV() {
+                        if duration >= 0.18, let wav = self.sampleBuffer.finishWAV() {
                             self.stopEngine()
                             self.phase = .thinking
                             self.spokenSentenceCount = 0
@@ -168,17 +259,6 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    // MARK: - AVSpeechSynthesizerDelegate
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor [weak self] in
-            guard let self, self.active else { return }
-            if !self.synthesizer.isSpeaking {
-                self.beginListening()
             }
         }
     }
@@ -232,16 +312,35 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
 }
 
 /// Thread-safe PCM sample collector that outputs a standard 16-bit mono WAV blob for bridge ASR.
-private final class AudioSampleCollector: @unchecked Sendable {
+final class AudioSampleCollector: @unchecked Sendable {
+    typealias Tap = @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void
     private let lock = NSLock()
     private var capturing = false
     private var samples: [Int16] = []
+    // Keep the last two tap buffers so level polling cannot clip the first syllable.
+    private var previous: [Int16] = []
+    private var recent: [Int16] = []
     private var sampleRate: Double = 44100
     private var rms: Float = 0
+
+    // AVAudioEngine invokes the tap on its audio queue. Construct it outside the
+    // main actor so Swift never inserts an executor check on the audio thread.
+    func makeTap() -> Tap {
+        { @Sendable [self] buffer, _ in
+            guard let ch = buffer.floatChannelData?[0] else { return }
+            let count = Int(buffer.frameLength)
+            var sumSq: Float = 0
+            for i in 0..<count { sumSq += ch[i] * ch[i] }
+            append(samples: ch, count: count, sampleRate: buffer.format.sampleRate,
+                   rms: sqrt(sumSq / max(1, Float(count))))
+        }
+    }
 
     func reset() {
         lock.lock()
         capturing = false
+        previous.removeAll(keepingCapacity: true)
+        recent.removeAll(keepingCapacity: true)
         samples.removeAll(keepingCapacity: true)
         rms = 0
         lock.unlock()
@@ -250,7 +349,7 @@ private final class AudioSampleCollector: @unchecked Sendable {
     func beginCapture() {
         lock.lock()
         capturing = true
-        samples.removeAll(keepingCapacity: true)
+        samples = previous + recent
         lock.unlock()
     }
 
@@ -258,11 +357,14 @@ private final class AudioSampleCollector: @unchecked Sendable {
         lock.lock()
         self.rms = rms
         self.sampleRate = sampleRate
-        if capturing && self.samples.count < Int(sampleRate * 60) {
-            self.samples.reserveCapacity(self.samples.count + count)
+        if !capturing {
+            swap(&previous, &recent)
+            recent.removeAll(keepingCapacity: true)
+        }
+        if !capturing || samples.count < Int(sampleRate * 60) {
             for i in 0..<count {
-                let clamped = max(-1.0, min(1.0, ptr[i]))
-                self.samples.append(Int16(clamped * Float(Int16.max)))
+                let value = Int16(max(-1, min(1, ptr[i])) * Float(Int16.max))
+                if capturing { samples.append(value) } else { recent.append(value) }
             }
         }
         lock.unlock()
@@ -283,12 +385,11 @@ private final class AudioSampleCollector: @unchecked Sendable {
         lock.unlock()
 
         guard !rawPcm.isEmpty else { return nil }
-        // Downsample to 16 kHz mono PCM so uploads are 3x smaller and bridge/transcribe.py
-        // reads the WAV directly without spawning an ffmpeg subprocess.
+        // The local worker accepts 16 kHz mono PCM, including from Bluetooth mics.
         let targetRate: UInt32 = 16000
         let pcm: [Int16]
         let rate: UInt32
-        if rawRate > 16500 {
+        if rawRate != Double(targetRate) {
             let ratio = rawRate / Double(targetRate)
             let outCount = max(1, Int(Double(rawPcm.count) / ratio))
             var resampled: [Int16] = []

@@ -35,6 +35,13 @@ permission, and the first dialogue turn asks for the microphone.
 
 `PADSYNC_HOST` in `Config/Base.xcconfig` is the deployment it shows (`p.siew.dev`).
 
+## Local dialogue on Apple silicon
+
+Install `uv` and run `scripts/prepare-mac-speech.sh` from the repository root once, or after clearing
+the model cache. This downloads the speech dependencies and warms both models with synthetic audio.
+The native app runs them offline. Set `TEST_RUNNER_PADSYNC_TEST_SPEECH=1` when running the tests to
+exercise Kokoro synthesis, Parakeet transcription and the outgoing chat request.
+
 ## Tests
 
 ```bash

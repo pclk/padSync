@@ -103,8 +103,9 @@ final class MacSourcesModel {
         self.client = client
         self.chat = MacChatModel(scopeId: "sources")
         self.chat.contextProvider = { [weak self] _ in
-            guard let self else { return ([], "No context") }
-            return self.buildSourceChatContext()
+            guard let self else { return .init() }
+            let context = self.buildSourceChatContext()
+            return .init(files: context.files, label: context.label, scope: "sources")
         }
         observeSources()
     }
@@ -310,7 +311,7 @@ final class MacSourcesModel {
         var files: [JSONValue] = []
         if let src = selectedSource, let text = previewedTextContext, !text.isEmpty {
             files.append(.object([
-                "path": .string("source/\(src.name).txt"),
+                "path": .string("source/preview.txt"), "mime": .string("text/plain"),
                 "text": .string(String(text.prefix(40_000))),
             ]))
             return (files, src.name)
@@ -318,7 +319,7 @@ final class MacSourcesModel {
         let names = filteredSources.prefix(50).map { "- \($0.path) [\($0.state)]" }.joined(separator: "\n")
         if !names.isEmpty {
             files.append(.object([
-                "path": .string("course-files.md"),
+                "path": .string("course-files.md"), "mime": .string("text/markdown"),
                 "text": .string("# Course files\n\n\(names)"),
             ]))
         }

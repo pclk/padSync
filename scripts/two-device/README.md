@@ -127,3 +127,28 @@ serves the build it installed until every tab closes.
 `sectionOnScreen` and `setSyncConfig(patch)` (returns the `restore()` to run in `finally`). Pure
 helpers live in `lib.mjs`, tested by `tests/two-device-harness.test.ts`. Drive the iPad page as the iPad (scroll it, prompt from it) and assert on the
 Mac page, or the other way round. The native app is covered by the three-store harness above (not the Pencil hardware itself), and the Mac bridge (AI replies, lecture playback) needs a real bridge.
+
+## Native dialogue benchmark
+
+Run `npm run bench:dialogue` on an Apple silicon Mac with Xcode, XcodeGen, the local Worker
+dependencies and test secrets above. Run `scripts/prepare-mac-speech.sh` once to cache the models.
+Use `DIALOGUE_ROUNDS=3 npm run bench:dialogue` for 18 turns in one session.
+
+The runner generates six 48 kHz questions with the macOS Samantha voice. Two signed-in native
+stores sync through a fresh local Worker. One acts as the iPad, creates a notebook, shares its
+viewport and toggles dialogue. The Mac plays the input into its audio tap at normal speed, detects
+silence, transcribes locally and submits the transcript with the rendered page. A scripted bridge
+claims the job, checks its contents and streams a fixed sentence. The test requires muted Kokoro
+playback to advance, a caption to arrive on the peer and the Mac to listen again before the next
+question. It fails on the system voice fallback. No physical microphone or external AI is used.
+
+The last successful report is `mac/build/dialogue-benchmark.json`. The first turn includes any
+remaining model startup and chat creation. The median and maximum cover later turns. Timings use
+the Mac's monotonic clock. Response time starts at the final input buffer above the speech threshold
+and ends when the muted playback clock advances. It includes silence detection, transcription,
+submission through bridge claim, scripted reply delivery and voice startup. Page rendering runs
+alongside transcription. The Parakeet and Kokoro compute measurements are taken inside the
+workers and are already included in transcription and voice startup respectively. The exact
+match count ignores punctuation and letter case. Listening-again time includes speaking the answer.
+These numbers exclude live model inference, internet latency and the physical speaker and
+microphone. The per-turn transcripts let you check recognition errors. See `mac/build/dialogue-benchmark.log` for test failures.

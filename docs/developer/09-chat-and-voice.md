@@ -228,8 +228,14 @@ talk; the AI answers aloud, with subtitles that light up word by word.
 
 ### Where the speech happens
 
-All speech runs on the Mac (`bridge/speech.ts`, driving `bridge/transcribe.py` as a long-lived
-worker so the models stay loaded):
+**Native Mac dialogue** uses [[parakeet]] TDT v3 for transcription and [[kokoro]] for replies.
+The app starts two local copies of `bridge/transcribe.py` when dialogue opens so each can warm up
+independently. After 650 ms of quiet, it passes 16 kHz mono audio through a private pipe. Only the
+transcript and selected context go to chat. Replies play sentence by sentence, with the system
+voice as a fallback. Ending dialogue stops both workers.
+
+**Browser dialogue and voice attachments** use the bridge on the Mac. The bridge keeps its
+models loaded through `bridge/speech.ts` and `bridge/transcribe.py`.
 
 - **Your voice** → text with [[whisper]] ([[stt]]), given a hint of the words you're studying.
   The transcript is kept verbatim, hesitations and self-corrections included, so the tutor can hear
@@ -240,7 +246,7 @@ worker so the models stay loaded):
   separate worker so transcribing an hour of lecture never delays a conversation.
 - **The AI's reply** → voice with [[kokoro]] ([[tts]]).
 
-The device records your voice, detects when you stop talking ([[vad]]: 700 ms of quiet ends your
+The browser records your voice, detects when you stop talking ([[vad]]: 700 ms of quiet ends your
 turn), and sends the recording as an attachment. The speech worker stops after a quiet spell and
 starts again on the next turn.
 
