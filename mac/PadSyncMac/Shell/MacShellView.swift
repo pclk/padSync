@@ -20,7 +20,7 @@ struct MacShellView: View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
             // Settings replaces the sidebar with its own list (P-36).
-            if sidebarVisible && !(app.focusMode && isCards) && !isNotebookRoute && app.route != .settings {
+            if sidebarVisible && !isNotebookRoute && app.route != .settings {
                 MacSidebar(
                     app: app,
                     onSignIn: onSignIn,
@@ -92,7 +92,6 @@ struct MacShellView: View {
                     model: app.cards,
                     notebooks: app.library.snapshot.notebooks,
                     tab: $app.cardsTab,
-                    focus: Binding(get: { isCards && app.focusMode }, set: { app.focusMode = $0 && isCards }),
                     onOpenWebCards: { app.openWeb(app.route.webPath, title: "Cards Chat") },
                     onLeave: { app.cardsTab = .review; app.route = .library }
                 )

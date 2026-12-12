@@ -126,9 +126,6 @@ final class MacAppModel {
     var shortcutsOpen = false
     /// The first-run setup (P-32), and Help → Set Up padSync….
     var showSetup = false
-    /// A screen that wants the whole window (card review's focus mode, P-33; an open notebook, P-23)
-    /// hides the sidebar while it's shown.
-    var focusMode = false
     var currentFolderId: String = ""
     var cardsTab: MacCardsView.Tab = .review
     /// The library's open dialog; the sidebar opens New course and New folder here too.
