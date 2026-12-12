@@ -351,31 +351,46 @@ public final class SyncEngine {
     /// Tests: called with `Thread.isMainThread` from the work that must stay off the main thread.
     public nonisolated(unsafe) static var workProbe: ((Bool) -> Void)?
 
-    /// Appends a JSON-escaped string literal (with surrounding quotes) to `out`.
+    /// Appends a JSON-escaped string literal (with surrounding quotes) to `out` using bulk slice copies.
     private nonisolated static func appendJSONString(_ s: String, to out: inout Data) {
         out.append(0x22) // "
-        for b in s.utf8 {
-            switch b {
-            case 0x22: out.append(contentsOf: [0x5c, 0x22]) // \"
-            case 0x5c: out.append(contentsOf: [0x5c, 0x5c]) // \\
-            case 0x08: out.append(contentsOf: [0x5c, 0x62]) // \b
-            case 0x0c: out.append(contentsOf: [0x5c, 0x66]) // \f
-            case 0x0a: out.append(contentsOf: [0x5c, 0x6e]) // \n
-            case 0x0d: out.append(contentsOf: [0x5c, 0x72]) // \r
-            case 0x09: out.append(contentsOf: [0x5c, 0x74]) // \t
-            case 0x00..<0x20:
-                let hex: [UInt8] = [0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0x39,0x61,0x62,0x63,0x64,0x65,0x66]
-                out.append(contentsOf: [0x5c, 0x75, 0x30, 0x30, hex[Int(b >> 4)], hex[Int(b & 0xf)]])
-            default:
-                out.append(b)
+        var str = s
+        str.withUTF8 { buf in
+            var start = 0
+            let count = buf.count
+            var i = 0
+            while i < count {
+                let b = buf[i]
+                if b >= 0x20 && b != 0x22 && b != 0x5c {
+                    i += 1
+                    continue
+                }
+                if i > start {
+                    out.append(buf.baseAddress! + start, count: i - start)
+                }
+                switch b {
+                case 0x22: out.append(contentsOf: [0x5c, 0x22])
+                case 0x5c: out.append(contentsOf: [0x5c, 0x5c])
+                case 0x08: out.append(contentsOf: [0x5c, 0x62])
+                case 0x0c: out.append(contentsOf: [0x5c, 0x66])
+                case 0x0a: out.append(contentsOf: [0x5c, 0x6e])
+                case 0x0d: out.append(contentsOf: [0x5c, 0x72])
+                case 0x09: out.append(contentsOf: [0x5c, 0x74])
+                default:
+                    let hex: [UInt8] = [0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38,0x39,0x61,0x62,0x63,0x64,0x65,0x66]
+                    out.append(contentsOf: [0x5c, 0x75, 0x30, 0x30, hex[Int(b >> 4)], hex[Int(b & 0xf)]])
+                }
+                i += 1
+                start = i
+            }
+            if count > start {
+                out.append(buf.baseAddress! + start, count: count - start)
             }
         }
         out.append(0x22) // "
     }
 
-    private nonisolated static func encodeRawEntity(_ e: AppDatabase.RawEntityRow) -> Data {
-        var out = Data()
-        out.reserveCapacity(e.dataBlob.count + 160)
+    private nonisolated static func appendRawEntity(_ e: AppDatabase.RawEntityRow, to out: inout Data) {
         out.append(contentsOf: #"{"id":"#.utf8); appendJSONString(e.id, to: &out)
         out.append(contentsOf: #","kind":"#.utf8); appendJSONString(e.kind.rawValue, to: &out)
         out.append(contentsOf: #","notebookId":"#.utf8); appendJSONString(e.notebookId, to: &out)
@@ -384,12 +399,9 @@ public final class SyncEngine {
         out.append(contentsOf: (e.deleted ? #","deleted":1,"data":"# : #","deleted":0,"data":"#).utf8)
         out.append(e.dataBlob)
         out.append(0x7d) // }
-        return out
     }
 
-    private nonisolated static func encodeRawEvent(_ e: AppDatabase.RawEventRow) -> Data {
-        var out = Data()
-        out.reserveCapacity(e.dataBlob.count + 160)
+    private nonisolated static func appendRawEvent(_ e: AppDatabase.RawEventRow, to out: inout Data) {
         out.append(contentsOf: #"{"id":"#.utf8); appendJSONString(e.id, to: &out)
         out.append(contentsOf: #","notebookId":"#.utf8); appendJSONString(e.notebookId, to: &out)
         out.append(contentsOf: #","sectionId":"#.utf8)
@@ -399,11 +411,10 @@ public final class SyncEngine {
         out.append(contentsOf: #","device":"#.utf8); appendJSONString(e.device, to: &out)
         out.append(contentsOf: #","data":"#.utf8); out.append(e.dataBlob)
         out.append(0x7d) // }
-        return out
     }
 
     /// Reads the next batch, sets aside rows too large to sync, keeps it within `pushBytes` (UTF-8,
-    /// envelope included) and encodes it directly from raw SQLite JSON blobs (zero parse/re-encode).
+    /// envelope included) and streams it directly into a single body buffer (zero per-row Data allocs).
     public nonisolated static func preparePush(_ db: AppDatabase) throws -> PreparedPush {
         workProbe?(Thread.isMainThread)
         let raw = try db.pendingRawBatch(entityLimit: entityBatch, eventLimit: eventBatch)
@@ -411,11 +422,13 @@ public final class SyncEngine {
         var tooLarge: [(id: String, hlc: String)] = []
         var candidates: [AppDatabase.RawEntityRow] = []
         candidates.reserveCapacity(raw.entities.count)
+        var estBytes = 256
         for e in raw.entities {
             if e.dataBlob.count > AppDatabase.maxRowBytes {
                 tooLarge.append((e.id, e.hlc))
             } else {
                 candidates.append(e)
+                estBytes += e.dataBlob.count + 160
             }
         }
         var heldCount = raw.heldCount
@@ -427,28 +440,12 @@ public final class SyncEngine {
         var eventsBytes = Data([0x5b]) // [
         for (i, ev) in raw.events.enumerated() {
             if i > 0 { eventsBytes.append(0x2c) }
-            eventsBytes.append(encodeRawEvent(ev))
+            appendRawEvent(ev, to: &eventsBytes)
         }
         eventsBytes.append(0x5d) // ]
 
-        // The push's UTF-8 bytes as sent: each row with its envelope and comma, after the request's own.
-        var used = 128 + eventsBytes.count
-        var chosen: [AppDatabase.RawEntityRow] = []
-        chosen.reserveCapacity(candidates.count)
-        var changesBytes = Data([0x5b]) // [
-        for (i, e) in candidates.enumerated() {
-            let encoded = encodeRawEntity(e)
-            let nextUsed = used + encoded.count + (i > 0 ? 1 : 0)
-            if i > 0 && nextUsed > pushBytes { break }
-            used = nextUsed
-            if i > 0 { changesBytes.append(0x2c) }
-            changesBytes.append(encoded)
-            chosen.append(e)
-        }
-        changesBytes.append(0x5d) // ]
-
         var body = Data()
-        body.reserveCapacity(changesBytes.count + eventsBytes.count + 160)
+        body.reserveCapacity(min(estBytes + eventsBytes.count, pushBytes + 1024))
         body.append(contentsOf: #"{"since":"#.utf8)
         body.append(contentsOf: String(raw.since).utf8)
         if let generation = raw.generation {
@@ -462,9 +459,25 @@ public final class SyncEngine {
             appendJSONString(mark.hlc, to: &body)
             body.append(0x7d)
         }
-        body.append(contentsOf: #","changes":"#.utf8)
-        body.append(changesBytes)
-        body.append(contentsOf: #","events":"#.utf8)
+        body.append(contentsOf: #","changes":["#.utf8)
+
+        // Stream entities directly into `body`, rolling back if the next row exceeds `pushBytes`.
+        var used = 128 + eventsBytes.count
+        var chosen: [AppDatabase.RawEntityRow] = []
+        chosen.reserveCapacity(candidates.count)
+        for (i, e) in candidates.enumerated() {
+            let markPos = body.count
+            if i > 0 { body.append(0x2c) }
+            appendRawEntity(e, to: &body)
+            let added = body.count - markPos
+            if i > 0 && used + added > pushBytes {
+                body.removeSubrange(markPos...)
+                break
+            }
+            used += added
+            chosen.append(e)
+        }
+        body.append(contentsOf: #"],"events":"#.utf8)
         body.append(eventsBytes)
         body.append(0x7d)
 

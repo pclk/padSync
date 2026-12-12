@@ -79,10 +79,18 @@ enum Capture {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        let tries: [(String, Data?)] = [("image/png", scaled.pngData()), ("image/jpeg", scaled.jpegData(compressionQuality: 0.85)),
-                                         ("image/jpeg", scaled.jpegData(compressionQuality: 0.7)), ("image/jpeg", scaled.jpegData(compressionQuality: 0.5))]
-        for (type, data) in tries {
-            guard let data else { continue }
+        // Encode lazily: stop at the first format that fits instead of running PNG + 3x JPEG upfront.
+        let encoders: [(String, () -> Data?)] = [
+            ("image/png", { scaled.pngData() }),
+            ("image/jpeg", { scaled.jpegData(compressionQuality: 0.85) }),
+            ("image/jpeg", { scaled.jpegData(compressionQuality: 0.7) }),
+            ("image/jpeg", { scaled.jpegData(compressionQuality: 0.5) }),
+        ]
+        for (type, makeData) in encoders {
+            guard let data = makeData() else { continue }
+            // Fast raw-size pre-check before allocating the base64 String.
+            let estBase64 = ((data.count + 2) / 3) * 4 + type.utf8.count + 13
+            if estBase64 > maxSrc { continue }
             let src = "data:\(type);base64,\(data.base64EncodedString())"
             if src.utf8.count <= maxSrc { return (src, Double(size.width), Double(size.height)) }
         }

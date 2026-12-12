@@ -15,7 +15,9 @@ public final class AppDatabase: Sendable {
         let existing = try writer.read { db in
             (
                 device: try Self.meta(db, "device")?.string,
-                newest: try String.fetchAll(db, sql: "SELECT hlc FROM entity WHERE hlc GLOB '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9]-?*' ORDER BY hlc DESC LIMIT 16")
+                // Range predicate >= '0' AND < ':' enables a direct B-tree index seek on entity_hlc
+                // (unlike leading-bracket GLOB '[0-9]...'), and HLC.isValid filters exact format below.
+                newest: try String.fetchAll(db, sql: "SELECT hlc FROM entity WHERE hlc >= '0' AND hlc < ':' ORDER BY hlc DESC LIMIT 16")
             )
         }
         let device: String
@@ -211,10 +213,11 @@ public final class AppDatabase: Sendable {
                 INSERT OR REPLACE INTO entity (id, kind, notebookId, parentId, data, hlc, deleted, dirty)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 1)
                 """)
+            let stamps = hlc.nowBatch(count: entities.count)
             var saved: [Entity] = []
             saved.reserveCapacity(entities.count)
-            for var e in entities {
-                e.hlc = hlc.now()
+            for (idx, var e) in entities.enumerated() {
+                e.hlc = stamps[idx]
                 e.dirty = true
                 try upsert.execute(arguments: [
                     e.id, e.kind.rawValue, e.notebookId, e.parentId,
@@ -425,8 +428,10 @@ public final class AppDatabase: Sendable {
             let end = min(start + chunkSize, changes.count)
             let ids = changes[start..<end].map(\.id)
             let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
-            let rows = try Row.fetchAll(db, sql: "SELECT id, hlc FROM entity WHERE id IN (\(placeholders))", arguments: StatementArguments(ids))
-            for r in rows { existing[r["id"]] = r["hlc"] }
+            let rows = try Row.fetchCursor(db, sql: "SELECT id, hlc FROM entity WHERE id IN (\(placeholders))", arguments: StatementArguments(ids))
+            while let r = try rows.next() {
+                existing[r[0] as String] = r[1] as String
+            }
             start = end
         }
         let upsert = try db.cachedStatement(sql: """
@@ -435,10 +440,24 @@ public final class AppDatabase: Sendable {
             """)
         var applied: [Entity] = []
         applied.reserveCapacity(changes.count)
+        var maxValidHlc: String?
         for var remote in changes {
-            hlc.observe(remote.hlc)
+            let validRemote = HLC.isValid(remote.hlc)
+            if validRemote {
+                if let cur = maxValidHlc {
+                    if HLC.isNewer(remote.hlc, than: cur) { maxValidHlc = remote.hlc }
+                } else {
+                    maxValidHlc = remote.hlc
+                }
+            }
             let local = existing[remote.id]
-            let wins = local.map { HLC.supersedes(remote.hlc, $0) || ($0 == remote.hlc && sent[remote.id] == remote.hlc) } ?? true
+            let wins: Bool
+            if let local {
+                wins = (validRemote && (!HLC.isValid(local) || HLC.isNewer(remote.hlc, than: local)))
+                    || (local == remote.hlc && sent[remote.id] == remote.hlc)
+            } else {
+                wins = true
+            }
             guard wins else { continue }
             remote.dirty = false
             try upsert.execute(arguments: [
@@ -448,6 +467,7 @@ public final class AppDatabase: Sendable {
             existing[remote.id] = remote.hlc
             applied.append(remote)
         }
+        if let maxValidHlc { hlc.observe(maxValidHlc) }
         return applied
     }
 

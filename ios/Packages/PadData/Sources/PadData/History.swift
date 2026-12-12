@@ -194,21 +194,34 @@ extension AppDatabase {
     /// The page's versions on this iPad: its rows (deleted too) and the versions kept here.
     public func localHistory(notebookId: String, sectionId: String) throws -> [HistoryVersion] {
         try writer.read { db in
-            let rows = try Entity.fetchAll(db, sql: """
-                SELECT * FROM entity WHERE id = ? AND notebookId = ? AND kind IN ('stroke', 'textbox', 'image', 'section')
+            let entityStmt = try db.cachedStatement(sql: """
+                SELECT id, kind, notebookId, parentId, data, hlc, deleted, dirty FROM entity
+                WHERE id = ? AND notebookId = ? AND kind IN ('stroke', 'textbox', 'image', 'section')
                 UNION ALL
-                SELECT * FROM entity WHERE notebookId = ? AND parentId = ? AND id != ? AND kind IN ('stroke', 'textbox', 'image', 'section')
-                """, arguments: [sectionId, notebookId, notebookId, sectionId, sectionId])
-            let kept = try Row.fetchAll(db, sql: """
-                SELECT * FROM revision WHERE entityId = ? AND notebookId = ?
+                SELECT id, kind, notebookId, parentId, data, hlc, deleted, dirty FROM entity
+                WHERE notebookId = ? AND parentId = ? AND id != ? AND kind IN ('stroke', 'textbox', 'image', 'section')
+                """)
+            let revStmt = try db.cachedStatement(sql: """
+                SELECT entityId, kind, notebookId, parentId, data, hlc, deleted FROM revision
+                WHERE entityId = ? AND notebookId = ?
                 UNION ALL
-                SELECT * FROM revision WHERE parentId = ? AND notebookId = ? AND entityId != ?
-                """, arguments: [sectionId, notebookId, sectionId, notebookId, sectionId])
-                .compactMap { r -> HistoryVersion? in
-                    guard let kind = Entity.Kind(rawValue: r["kind"]), let data = try? JSONValue.parse(r["data"]) else { return nil }
-                    return HistoryVersion(id: r["entityId"], kind: kind, notebookId: r["notebookId"], parentId: r["parentId"], data: data, hlc: r["hlc"], deleted: r["deleted"])
-                }
-            return rows.map(HistoryVersion.init) + kept
+                SELECT entityId, kind, notebookId, parentId, data, hlc, deleted FROM revision
+                WHERE parentId = ? AND notebookId = ? AND entityId != ?
+                """)
+            var out: [HistoryVersion] = []
+            let entityCursor = try Row.fetchCursor(entityStmt, arguments: [sectionId, notebookId, notebookId, sectionId, sectionId])
+            while let r = try entityCursor.next() {
+                guard let kind = Entity.Kind(rawValue: r[1] as String),
+                      let data = try? JSONValue.parse(r[4] as Data) else { continue }
+                out.append(HistoryVersion(id: r[0], kind: kind, notebookId: r[2], parentId: r[3], data: data, hlc: r[5], deleted: r[6]))
+            }
+            let revCursor = try Row.fetchCursor(revStmt, arguments: [sectionId, notebookId, sectionId, notebookId, sectionId])
+            while let r = try revCursor.next() {
+                guard let kind = Entity.Kind(rawValue: r[1] as String),
+                      let data = try? JSONValue.parse(r[4] as Data) else { continue }
+                out.append(HistoryVersion(id: r[0], kind: kind, notebookId: r[2], parentId: r[3], data: data, hlc: r[5], deleted: r[6]))
+            }
+            return out
         }
     }
 
