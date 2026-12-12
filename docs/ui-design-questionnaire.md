@@ -10,6 +10,17 @@ window size, and `ipad-sim` / `iphone-sim` are the native apps in simulators.
 
 ## How to answer
 
+Open **`ui-design-questionnaire.html`** in a browser. It groups the questions into **50 philosophies**,
+single stances that settle 682 of the questions at once, followed by the **114 single questions** that
+don't fit a philosophy: 164 decisions in all. Expand a philosophy to see the questions it settles and
+override any of them. Answers save in the browser as you go. *Copy answers* puts them on the clipboard
+as Markdown, to paste back to Claude; *Export CSV* and *Save JSON* keep a file. Keys: J and K move,
+1–6 choose an option, R takes the recommendation, N adds a note.
+
+In the CSV, the `philosophy` column names the philosophy that settles each question.
+
+### Working from the CSV alone
+
 1. **Answer the High questions first, in order.** Within each tier the questions are sorted with
    structure first: shared across devices, then the Mac's global layout and sidebar, then each
    screen, then the iPad, iPhone and web.
