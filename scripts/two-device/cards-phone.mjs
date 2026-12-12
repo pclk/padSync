@@ -2,7 +2,7 @@
 // with no network, approving, and the answers reaching the Mac; then a Mac showing Cards offered as the
 // screen, and the remote falling back to the phone when there's none.
 import assert from "node:assert/strict";
-import { BASE, devices, offlineReady, sessionToken } from "./devices.mjs";
+import { BASE, devices, offlineReady, rows, sessionToken } from "./devices.mjs";
 
 const notebook = "solo-" + Date.now();
 const { mac, ipad: phone, close } = await devices({ phone: true });
@@ -61,14 +61,8 @@ async function review(q, reveal, rate) {
 /** The Mac's rows of a kind in this notebook (polled until `ok`, as they arrive by sync). */
 async function macRows(kind, ok) {
   for (let i = 0; i < 60; i++) {
-    const rows = await screen.evaluate(async ([nb, k]) => {
-      const db = await new Promise((resolve) => { const q = indexedDB.open("padsync"); q.onsuccess = () => resolve(q.result); });
-      const q = db.transaction("entities").objectStore("entities").index("kind").getAll(k);
-      const all = await new Promise((resolve) => { q.onsuccess = () => resolve(q.result); });
-      db.close();
-      return all.filter((r) => r.notebookId === nb);
-    }, [notebook, kind]).catch(() => []);
-    if (ok(rows)) return rows;
+    const current = await rows(screen, notebook, kind);
+    if (ok(current)) return current;
     await screen.waitForTimeout(500);
   }
   throw new Error(`the Mac never had the phone's ${kind} rows`);

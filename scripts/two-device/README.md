@@ -56,6 +56,12 @@ simulator.
 
 ## The Mac app
 
+For concurrent worktrees use `node .claude/skills/verify/scripts/verify.mjs --run --only mac-app`.
+It includes the web build and private Worker. Leave `BASE`, `CONTROL_PORT` and `MAC_APP` unset.
+Use the ship script for Release installs. It serializes replacement of the installed bundle while
+other worktrees can keep building and testing. An unexpected Debug exit prints its PID, signal or
+exit code, and control port. Check for an older installer if the signal was SIGTERM.
+
 `npm run check:mac-app` (`mac-app.mjs`, macOS with Xcode) runs the real Mac app (a Debug build from
 `mac/`, rebuilt incrementally with `xcodegen` and `xcodebuild`; `MAC_APP` to use another)
 signed in to the local Worker with a store of its own, beside a touch "iPad" browser. The same process checks native sync, navigation and the Dock badge before WebKit starts,

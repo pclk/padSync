@@ -4,7 +4,7 @@
 // never asks for a lecture PDF; offline and reloaded it still lists the due, coming-up and new
 // cards and reviews the due one; back online, the Mac gets that review.
 import assert from "node:assert/strict";
-import { BASE, devices, offlineReady, sessionToken } from "./devices.mjs";
+import { BASE, devices, offlineReady, rows, sessionToken } from "./devices.mjs";
 
 const t = Date.now();
 const deck = `deck-${t}`, lecture = `lecture-${t}`, DAY = 86_400_000;
@@ -95,20 +95,11 @@ try {
   // The review's time on the Mac's copy of the state: the phone answered after `t`.
   let reviewedAt = 0;
   for (let i = 0; i < 60 && reviewedAt <= t; i++) {
-    reviewedAt = await screen.evaluate(async (id) => {
-      const db = await new Promise((ok) => { const q = indexedDB.open("padsync"); q.onsuccess = () => ok(q.result); });
-      const row = await new Promise((ok) => { const q = db.transaction("entities").objectStore("entities").get(id); q.onsuccess = () => ok(q.result); });
-      db.close();
-      return row?.data?.lastAt ?? 0;
-    }, `${deck}-due:0`).catch(() => 0);
+    const states = await rows(screen, deck, "cardstate");
+    reviewedAt = states.find((row) => row.id === `${deck}-due:0`)?.data.lastAt ?? 0;
     if (reviewedAt <= t) await screen.waitForTimeout(500);
   }
-  const onPhone = await pad.evaluate(async (nb) => {
-    const db = await new Promise((ok) => { const q = indexedDB.open("padsync"); q.onsuccess = () => ok(q.result); });
-    const rows = await new Promise((ok) => { const q = db.transaction("entities").objectStore("entities").index("kind").getAll("cardstate"); q.onsuccess = () => ok(q.result); });
-    db.close();
-    return rows.filter((r) => r.notebookId === nb).map((r) => ({ id: r.id, lastAt: r.data.lastAt, dirty: r.dirty }));
-  }, deck);
+  const onPhone = (await rows(pad, deck, "cardstate")).map((r) => ({ id: r.id, lastAt: r.data.lastAt, dirty: r.dirty }));
   assert.ok(reviewedAt > t, `the Mac has the phone's review (phone: ${JSON.stringify(onPhone)})`);
   console.log("✓ Back online, the Mac has the phone's offline review");
 

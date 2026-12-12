@@ -15,16 +15,15 @@ import { rmSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createServer } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
 import { once } from "node:events";
 import { macCheckOptions } from "./lib.mjs";
 import { BASE, ipad as openIpad, importFile, rows, sessionToken, until, wait } from "./devices.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const { audio, parkMs: PARK_MS } = macCheckOptions(process.argv.slice(2), process.env.PARK_MS);
-const socket = createServer().listen(Number(process.env.CONTROL_PORT ?? 0), "127.0.0.1");
-await once(socket, "listening");
-const PORT = socket.address().port;
-socket.close();
+let PORT;
+const exited = new AbortController();
 const binary = path.join(appPath(), "Contents/MacOS/padSync");
 const work = mkdtempSync(path.join(os.tmpdir(), "padsync-mac-app-"));
 const failures = [];
@@ -47,16 +46,27 @@ async function api(method, url, body, bearer) {
 
 /** The app's control server. */
 async function ctl(method, route, body) {
+  exited.signal.throwIfAborted();
   const res = await fetch(`http://127.0.0.1:${PORT}${route}`, {
     method,
     headers: { "content-type": "application/json" },
     ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.any([exited.signal, AbortSignal.timeout(route === "/health" ? 1000 : 30_000)]),
+  }).catch((error) => {
+    exited.signal.throwIfAborted();
+    throw new Error(`Debug app pid ${app.pid} control :${PORT}${route}: ${error.cause?.code ?? error.message}`, { cause: error });
   });
   const data = await res.json();
+  if (res.status === 500 && body?.type === "eval") throw new PageError(data.error);
   if (!res.ok) throw new Error(`${route}: ${res.status} ${JSON.stringify(data)}`);
   return data;
 }
+// Navigation can invalidate a page evaluation. Never hide a lost control connection.
+class PageError extends Error {}
+const duringNavigation = (error) => {
+  if (error instanceof PageError) return false;
+  throw error;
+};
 const state = () => ctl("GET", "/state");
 const act = (type, extra = {}) => ctl("POST", "/action", { type, ...extra });
 /** Runs `js` (an async function's body) in the app's page and returns its value. */
@@ -143,7 +153,7 @@ async function nativeShell(notebook) {
   // Switch to Web Mode and verify live padsyncMacNative PDFKit + Quartz bridge over WKScriptMessageHandlerWithReply.
   const webMode = await act("shell", { mode: "web" });
   check(webMode.shellMode === "web", "switches cleanly to Web Mode");
-  const bridgeReady = await until(() => inApp(`return location.origin === ${JSON.stringify(BASE)} && !!window.webkit?.messageHandlers?.padsyncMacNative`).catch(() => false), 30_000);
+  const bridgeReady = await until(() => inApp(`return location.origin === ${JSON.stringify(BASE)} && !!window.webkit?.messageHandlers?.padsyncMacNative`).catch(duringNavigation), 30_000);
   check(!!bridgeReady, "padsyncMacNative bridge is live in WKWebView");
 
   const roundTrip = await inApp(`
@@ -205,30 +215,40 @@ try {
     await api("POST", "/api/sync", { since: 0, events: [], changes: [{ id: `card-maccheck-${Date.now()}`, kind: "card", notebookId: notebook, parentId: sections[0].id, hlc: stamp, deleted: 0, data: { status: "pending", type: "basic", front: "Why does it converge?", back: "Geometric terms.", createdAt: Date.now() } }] });
   }
   await proposeCard();
+  // Pick the port after Xcode and fixture setup, immediately before launch.
+  const socket = createServer().listen(Number(process.env.CONTROL_PORT ?? 0), "127.0.0.1");
+  await once(socket, "listening");
+  PORT = socket.address().port;
+  await new Promise((resolve) => socket.close(resolve));
   app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES"], {
     // The bridge set-up below writes its config here, never to ~/.config/padsync.
     env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
     stdio: ["ignore", "ignore", "pipe"],
   });
   app.stderr.on("data", (d) => { if (process.env.DEBUG) process.stderr.write(d); });
+  app.once("exit", (code, signal) => {
+    exited.abort(new Error(`Debug app pid ${app.pid} exited (${signal ?? "code " + code}) on control port ${PORT}`));
+  });
   await once(app, "spawn");
-  const up = await until(() => {
-    if (app.exitCode !== null || app.signalCode) throw new Error("Debug app exited during startup");
-    return ctl("GET", "/health").then((h) => h.ok).catch(() => false);
+  let lastError;
+  const up = await until(async () => {
+    exited.signal.throwIfAborted();
+    try { return (await ctl("GET", "/health")).ok; }
+    catch (error) { exited.signal.throwIfAborted(); lastError = error; return false; }
   }, 30_000);
-  if (!up) throw new Error("the app's control server didn't come up");
+  if (!up) throw new Error(`Debug control startup timed out: ${lastError?.message ?? PORT}`);
 
   await nativeShell(notebook);
 
   // 1. The app shows the web app, signed in, as the Mac app: never taken for the iPad app.
   await act("open", { path: `/notebook?id=${notebook}` });
-  const opened = await until(() => inApp(`return !!document.querySelector("[data-section-id]")`).catch(() => false), 40_000);
+  const opened = await until(() => inApp(`return !!document.querySelector("[data-section-id]")`).catch(duringNavigation), 40_000);
   check(!!opened, "the app opens the notebook in the web editor, signed in", opened ? `${opened.ms} ms` : "no page after 40 s");
   const who = await inApp(`return { mac: !!window.padsyncMac, awake: window.padsyncMac?.awake, ipadHandler: !!window.webkit?.messageHandlers?.padsync, native: !!window.padsyncNative }`);
   check(who.mac && who.awake && !who.ipadHandler && !who.native, "the page knows it's in the Mac app, and nothing of the iPad app's switches on", JSON.stringify(who));
   const s0 = await state();
   check(s0.occlusionSwitch, "WebKit's occlusion switch is there to turn off");
-  const offline = await until(() => inApp(`return !!navigator.serviceWorker?.controller && (await caches.keys()).some((k) => k.startsWith("padsync-build-"))`).catch(() => false), 60_000);
+  const offline = await until(() => inApp(`return !!navigator.serviceWorker?.controller && (await caches.keys()).some((k) => k.startsWith("padsync-build-"))`).catch(duringNavigation), 60_000);
   check(!!offline, "the web app's offline copy installs in the app", offline ? `${offline.ms} ms` : "no service worker after 60 s");
 
   // Open that chat in the app's side panel: the Chat tab, then the thread from the switcher.
@@ -241,7 +261,7 @@ try {
     if (item) { item.click(); return false; }
     if (document.querySelector('[role="dialog"]')) return false; // the list is still loading
     document.querySelector("[data-chat-switcher] > button")?.click();
-    return false;`).catch(() => false), 30_000);
+    return false;`).catch(duringNavigation), 30_000);
   check(!!chatOpen, "the app's side panel shows the chat");
 
   // 2. Parked: the window is out of sight but the page stays awake and isn't shown.
@@ -253,7 +273,7 @@ try {
 
   if (PARK_MS) console.log(`  parked for ${Math.round(PARK_MS / 60_000)} min…`);
   for (let left = PARK_MS; left > 0; left -= 60_000) {
-    await wait(Math.min(60_000, left));
+    await delay(Math.min(60_000, left), undefined, { signal: exited.signal });
     if (left > 60_000) console.log(`  …${Math.round((left - 60_000) / 60_000)} min to go`);
   }
 

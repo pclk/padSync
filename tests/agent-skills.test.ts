@@ -1,4 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // The agent skills' scripts (.claude/skills/*/scripts): their pure parts. The scripts run their CLI
@@ -147,6 +149,39 @@ describe("verify", () => {
     expect(deploy).not.toMatch(/ci\.yml|needs: ci|download-artifact/);
     expect(deploy).toContain("run: npx cf deploy");
     expect(readdirSync(join(repo, ".github/workflows"))).not.toContain("ci.yml");
+  });
+
+  const verify = join(repo, ".claude/skills/verify/scripts/verify.mjs");
+
+  it("runs explicit checks on a clean tree and includes their Worker build", () => {
+    const args = [verify, "--files", "README.md", "--only", "dev:check"];
+    const plan = JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8" })).plan;
+    expect(plan.map((step: { check: string }) => step.check)).toEqual(["build", "dev:check"]);
+    expect(spawnSync(process.execPath, [verify, "--files", "README.md", "--only", "typo"]).status).toBe(1);
+  });
+
+  it("reports Worker startup failure immediately with the child exit code", () => {
+    const root = mkdtempSync(join(tmpdir(), "verify-fixture-"));
+    try {
+      mkdirSync(join(root, "worker"));
+      writeFileSync(join(root, "worker/.dev.vars"), "");
+      mkdirSync(join(root, "scripts/two-device"), { recursive: true });
+      writeFileSync(join(root, "scripts/two-device/serve.mjs"), 'console.error("fixture error"); process.exit(23);');
+      const result = spawnSync(process.execPath, [verify, "--run", "--files", "README.md", "--only", "dev:check", "--skip", "build"], {
+        cwd: root, env: { ...process.env, PADSYNC_REPO: root }, encoding: "utf8", timeout: 5000,
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain("Worker exited during startup (23)");
+      expect(result.stdout).toContain("fixture error");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("checks installer isolation when the Mac shipping path changes", () => {
+    for (const name of ["ship.mjs", "install-mac.swift", "install-mac.test.mjs"]) {
+      expect(select([`.claude/skills/ship/scripts/${name}`]).selected.has("mac-install")).toBe(true);
+    }
   });
 
   it("runs both Mac shells once in full verification and keeps quick runs window-free", () => {

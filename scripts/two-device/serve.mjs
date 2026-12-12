@@ -12,7 +12,7 @@ import path from "node:path";
 import { descendantPids, lsofListenPorts, procListenPorts } from "./lib.mjs";
 
 const PORT = Number(process.env.PORT ?? 8787);
-const VITE_PORT = PORT + 1;
+const VITE_PORT = PORT === 0 ? Number(process.env.PADSYNC_VITE_PORT) : PORT + 1;
 const worker = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../worker");
 execFileSync("npx", ["vite", "build"], { cwd: worker, stdio: "ignore" });
 // Its own process group, so stopping it stops npx, vite and workerd together, not npx alone.
@@ -26,6 +26,7 @@ const killGroup = () => {
 };
 const stop = () => { stopping = true; killGroup(); process.exit(0); };
 process.on("exit", killGroup);
+if (process.send) process.on("disconnect", stop);
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 vite.on("exit", (code) => {
@@ -98,4 +99,8 @@ server.on("upgrade", (req, socket, head) => {
   up.on("error", end);
   socket.on("error", end);
 });
-server.listen(PORT, "localhost", () => console.log(`Local Worker on http://localhost:${PORT} (workerd :${target})`));
+server.listen(PORT, "localhost", () => {
+  const base = `http://localhost:${server.address().port}`;
+  console.log(`Local Worker on ${base} (workerd :${target})`);
+  process.send?.({ base });
+});
