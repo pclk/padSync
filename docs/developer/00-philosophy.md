@@ -65,25 +65,28 @@ take something away without asking, or change your work behind your back.
   never restyles old writing. Regenerated pages keep each concept's section, and its ink, in place.
   Pages that would lose their content go to an orphan tray rather than disappearing.
 - **The layout adapts without fighting you.** The Mac's panel widens and narrows on its own, but never
-  switches away while you're drawing, and following pauses when you scroll the Mac yourself.
+  switches away while you're drawing, and following starts on its own when the iPad is on the
+  notebook, and pauses, with a small *Paused · Resume* chip, when you scroll the Mac yourself.
 - **Long work runs in the background.** A pipeline run can take an hour; it runs beside your chats on
   the Mac, and its result is applied wherever you are when it lands.
 - **Live frames are never stored**, so speed (priority 2) never costs consistency: the saved rows stay
   the single source of truth.
 
-### 4. Show as much of the AI's work as possible
+### 4. Record all of the AI's work, and fold it by default
 
 AI that works out of sight asks for blind trust, and blind trust doesn't help understanding. padSync
-shows as much detail of what the AI is doing as it can: what it was given, what it's doing right now,
-whom it consulted, what it decided and on what basis.
+records everything the AI does: what it was given, what it's doing right now, whom it consulted, what
+it decided and on what basis. All of it is one click away. None of it is spread across the screen
+while you work: a turn shows **one activity line** while the AI works ("Reading 3 pages · asking 2
+helpers"), which folds into a short summary beside the answer. Click it for the full detail.
 
 - **What it sees**: the context picker shows a size and token estimate before you send, and
   **Preview** lists exactly the files that will go. The preview and the send are the same bundle, so
   what you see is literally what the AI receives.
-- **What it's thinking**: thinking streams in grey while the agent works, then folds into "Thought for
-  N s" beside the answer.
-- **Whom it asked**: each sub-agent is a card in the chat with its model, effort, status, progress and
-  answer, and a Stop button.
+- **What it's thinking**: the activity line names the current step while the agent works, then folds
+  into "Thought for N s" beside the answer; the streamed thinking is inside it.
+- **Whom it asked**: each sub-agent has a card with its model, effort, status, progress, answer and a
+  Stop button, folded into the activity line until you open it.
 - **Where it disagreed**: when models disagree, the sentences involved are underlined, and each point
   shows what each side said and what settled it: your sources, models agreeing, or nothing checked.
 - **Where it got things from**: citations open at the exact slide, PDF region, recording moment or
@@ -94,23 +97,46 @@ whom it consulted, what it decided and on what basis.
 - **What it's spending**: each login's plan usage is shown in the model picker, and each turn can
   show what it would have cost through a paid API.
 
-When adding an AI feature, the default is to show its work. Hiding a detail needs a reason.
+When adding an AI feature, record its work and give it a place in the activity line. Leaving a step
+out of the record needs a reason; unfolding it by default needs one too.
 
 ### 5. A modern, minimal and organised interface
 
 The interface should be as modern, minimal and organised as possible: show what's needed for the task
-at hand, keep everything else one step away, and put things where you'd expect them.
+at hand, keep everything else one step away, and put things where you'd expect them. The models are
+commercial apps known for calm, fast interfaces (Linear, Things 3, Superhuman, Raycast, Craft,
+Mochi), not a platform's guidelines. The owner's choices are recorded in
+`docs/ui-design-questionnaire.csv`; these are the rules that came out of them.
 
-- The pen popover opens on two everyday controls, **Smoothness** and **Pressure**; every detailed
-  setting sits under a closed **Fine-tune** row.
-- Settings are grouped into clearly named sections, from everyday ones to troubleshooting.
-- On the phone, flashcard review is the card and nothing else: every action is a gesture on it.
-- On the iPad, tools fan out of two small circles instead of filling a toolbar.
-- Status lines say why nothing is happening ("Waiting for the bridge on your Mac") rather than
-  leaving you to guess.
+- **Calm at rest, revealed on intent.** A row shows its title and one line of detail. Its actions
+  (⋯, rename, delete) appear on hover, focus or selection.
+- **Silent when healthy.** Sync, the bridge and following show nothing while they work. One compact
+  status appears only when something needs you, and opens the details.
+- **Counts only when actionable.** A number appears only when it isn't zero and something waits for
+  you. No informational totals, no zeros.
+- **The result is the confirmation.** No toast for ordinary actions. A brief toast with **Undo** for
+  moves, deletes and cross-device actions only.
+- **No "are you sure?".** Deleting happens at once, with Undo, and everything stays in *Recently
+  deleted* for 30 days.
+- **Errors sit where it failed**, with one fix (Retry, Open settings) and the full text on demand.
+- **Empty screens are one line and one action.**
+- **Motion only for continuity**: 200 ms or less, nothing moving at rest, and **no animation that
+  holds you up**. Opening a notebook is instant.
+- **One look.** Layered charcoal surfaces separated by tone rather than outlines, one indigo accent
+  for selection and the primary action, red, amber and green only for status, monochrome icons, one
+  sans-serif font at 4–5 sizes. Notebook paper keeps its own whites.
+- **One vocabulary.** The same thing has the same name on every device, in plain words; technical
+  names appear only in diagnostics (`docs/developer/ui-vocabulary.md`).
+- **The keyboard is quiet.** On the Mac, ⌘K reaches everything; shortcuts are listed in menus,
+  tooltips and the ? sheet, not printed beside buttons.
+- **Setup is short.** Creating something asks for a name and a preset; the rest is folded away.
 
-Minimal doesn't mean hidden. Principle 4 ranks higher: AI detail is shown, but organised (folded
-thinking, compact cards, a report on request) so it doesn't clutter.
+Older examples still hold: the pen popover opens on **Smoothness** and **Pressure** with everything
+else under **Fine-tune**; on the phone, review is the card and nothing else; on the iPad, tools fan
+out of small circles instead of filling a toolbar.
+
+Minimal doesn't mean hidden. Principle 4 ranks higher: AI detail is always recorded and one click
+away, folded so it doesn't clutter.
 
 ### 6. Our own effort comes last
 
@@ -145,7 +171,7 @@ When two good options conflict, the higher priority wins. Some examples from the
   sub-agents when asked, because silence in a spoken conversation is costly. The work is still
   recorded: thinking, cards and the latency trace remain available in the chat afterwards.
 - **Minimal versus showing the AI's work.** Thinking, sub-agent cards and disagreements are always
-  available, but folded, compact or behind an action, so the reply itself stays clean.
+  recorded and one click away, folded into the turn's activity line, so the reply itself stays clean.
 - **Our effort versus everything else.** The hybrid iOS app reuses the web's library and chat rather
   than rewriting them. That's not to save work: one implementation means the iPad and the Mac always
   behave the same, which is less disruptive (priority 3) and lets every improvement reach both at
@@ -196,7 +222,8 @@ background (the bridge, AI jobs, the pipeline, speech, lectures); holding the co
 (the full chat, reading long replies, reviewing returned changes page by page, dialogue mode through
 its speakers); keyboard-driven decisions such as the flashcard approval queue (D, Q, W…); diagnostics
 and reports (the sync debug overlay, latency reports); and acting as the big screen that follows the
-iPad while you write.
+iPad while you write, on its own whenever the iPad is on the notebook it shows. The AI on the Mac (the
+bridge) keeps its controls in the menu bar; the main window mentions it only where it blocks something.
 
 ### iPad
 

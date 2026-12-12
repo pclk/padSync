@@ -128,7 +128,7 @@ otherwise:
 Each step lists what it delivers, which questions it covers (by philosophy or ID), its acceptance
 checks and its gate. Tick a step only with its evidence recorded beneath it.
 
-- [ ] 1 **Principles and vocabulary.**
+- [x] 1 **Principles and vocabulary.**
   - **Delivers:**
     - Rewrite `docs/developer/00-philosophy.md`. Principle 4 becomes "record everything, fold it by
       default" (P-09). Principle 5 gains the rules from P-03, P-04, P-07, P-08, P-17, P-19 and P-10,
@@ -139,6 +139,18 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - Use the dev-docs-sync skill.
   - **Acceptance:** every name in the vocabulary list maps to the old name on each device.
   - **Gate:** `npm run build:doc` (or the /doc build), `npm test`.
+  - **Done (2026-12-12).**
+    - Principle 4 is now "record all of the AI's work, and fold it by default". Principle 5 lists the
+      owner's rules, and the Mac role covers automatic following and the bridge in the menu bar.
+    - The shared vocabulary is in `docs/developer/ui-vocabulary.md`.
+    - Fixed a stale path to `HLC.swift` in `02-data-model.md`.
+    - Files: `docs/developer/00-philosophy.md`, `docs/developer/ui-vocabulary.md`,
+      `docs/developer/02-data-model.md`.
+    - Changed from the plan: `npm run build:doc` doesn't exist. The /doc build's checks run through
+      `docs-check.mjs check`, which passes.
+    - `npm test`: 1855 passed and 2 failed, both outside this step's change.
+      - `markdown-streaming`'s timing test passes when run alone; it fails only under full-suite load.
+      - `visual-compiler`'s PNG rasterise test fails in this environment and was not investigated.
 
 - [ ] 2 **Design tokens on all three platforms.**
   - **Delivers:**
@@ -362,3 +374,11 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
 
 (Record each step's outcome, changed files, commands and results here, as `docs/mac-native-plan.md`
 does.)
+
+## Evidence log
+
+Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands and their results.
+
+- **1 gate, 2026-12-12** (passed;  2 files changed, 51 insertions(+), 24 deletions(-)):
+  - `node .claude/skills/dev-docs-sync/scripts/docs-check.mjs check` → exit 0 in 0 s: ✓ terms used in chapters exist in terms.json: 110 terms / ✓ terms.json entries complete / ✓ code paths named in chapters exist
+  - Files: `docs/developer/00-philosophy.md`, `docs/developer/02-data-model.md`

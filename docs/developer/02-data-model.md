@@ -124,7 +124,7 @@ given stroke the same way. See [Ink and the notebook editor](#md-ink-and-the-not
 ## Timestamps: the hybrid logical clock
 
 Every write is stamped with an [[hlc]] (`src/lib/hlc.ts`, `worker/src/core.ts`,
-`ios/Packages/PadData/Sources/PadData/HLC.swift`). A stamp looks like this:
+`ios/Packages/PadModel/Sources/PadModel/HLC.swift`). A stamp looks like this:
 
 ```
 1764998400123-0007-k3j9x2ab.q8z1
