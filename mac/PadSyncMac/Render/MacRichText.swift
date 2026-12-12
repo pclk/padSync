@@ -4,7 +4,7 @@ import SwiftUI
 import WebKit
 
 /// Native macOS Markdown + LaTeX + callouts + color-span renderer (ported from `ios/PadSync/Render/RichText.swift`).
-/// Used by native Flashcards (`MacCardsView`), AI Chat (`MacChatView`), and Course Source previews (`MacSourcesView`).
+/// Used by native Flashcards (`MacCardsView`), AI Chat (`MacChatView`), and notebook blocks.
 /// Parses blocks and typesets math via `SwiftMath` into cached `NSImage`s so streaming replies and card flips stay <1 ms.
 enum MacMarkdownColor: String, CaseIterable, Sendable {
     case red, orange, yellow, green, teal, blue, purple, pink, gray

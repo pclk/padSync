@@ -41,6 +41,12 @@ export async function buildRenderer(out) {
     },
   });
 
+  await buildRendererStyles(out);
+  await cp(path.join(root, "ios/renderer/index.html"), path.join(out, "index.html"));
+}
+
+/** Shared by the page renderer and the Mac Sources document viewer. */
+export async function buildRendererStyles(out) {
   // Tailwind: only the classes the shared components use, on top of globals.css (theme, .paper,
   // prose). Sorted, so the file system's listing order never changes the CSS.
   const globals = path.join(root, "src/globals.css");
@@ -53,7 +59,6 @@ export async function buildRenderer(out) {
   const hljs = await readFile(path.join(root, "node_modules/highlight.js/styles/github.css"), "utf8");
   await writeFile(path.join(out, "renderer.css"), `${katex}\n${hljs}\n${tailwind}`);
   await cp(path.join(katexDir, "fonts"), path.join(out, "fonts"), { recursive: true, filter: (f) => !/\.(ttf|woff)$/.test(f) && !path.basename(f).startsWith(".") });
-  await cp(path.join(root, "ios/renderer/index.html"), path.join(out, "index.html"));
 }
 
 /** Relative paths of every file under `dir`, sorted; dotfiles (.DS_Store) aside. */

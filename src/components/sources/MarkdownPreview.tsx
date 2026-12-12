@@ -3,6 +3,8 @@ import { sanitizeHtml } from "@/lib/html-page";
 import { headingId, highlight, renderMarkdownDocument } from "@/lib/markdown";
 import { useStoredState } from "@/lib/hooks";
 import { resolveCoursePath } from "@/lib/source-files";
+import { formatSourceDocument } from "@/lib/source-document";
+import "@/lib/source-document.css";
 import { Icon } from "../Icons";
 
 // A Markdown course file, read as a document (SourcePreview): rendered with the app's Markdown
@@ -40,6 +42,7 @@ export function MarkdownPreview({ text, path, url, fileUrl, onOpenPath }: {
   useLayoutEffect(() => {
     const el = article.current;
     if (!el) return;
+    formatSourceDocument(el);
     for (const img of el.querySelectorAll<HTMLImageElement>("img[data-src-path]")) {
       const p = resolveCoursePath(path, img.dataset.srcPath!);
       if (p) img.src = fileUrl(p);
@@ -168,7 +171,7 @@ export function MarkdownPreview({ text, path, url, fileUrl, onOpenPath }: {
                 </dl>
               )}
               {html ? (
-                <div ref={article} onClick={click} className="md-doc" dangerouslySetInnerHTML={{ __html: html }} />
+                <div ref={article} onClick={click} className="md-doc source-document" dangerouslySetInnerHTML={{ __html: html }} />
               ) : (
                 <p className="text-sm text-slate-500">This file is empty.</p>
               )}

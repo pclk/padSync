@@ -1,0 +1,14 @@
+/* Course documents can open in a narrow split pane. Keep wide tables and code
+   independently scrollable and let the surrounding paragraphs reflow. */
+.md-doc.source-document {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.md-doc.source-document h1 { font-size: clamp(1.4em, 5cqi, 2em); text-wrap: balance; }
+.md-doc.source-document h2 { font-size: clamp(1.2em, 4cqi, 1.45em); }
+.md-doc.source-document table { width: fit-content; }
+.md-doc.source-document :is(th, td) { overflow-wrap: normal; }
+.md-doc.source-document .md-menu { font-size: 0.875em; color: var(--text-muted); }
+.md-doc.source-document .md-menu summary { color: inherit; }
+.md-doc.source-document .md-article > p:first-child { color: var(--text-muted); font-size: 0.9em; }
+.md-doc.source-document .md-article > .md-label { color: var(--text); font-size: 1.1em; font-weight: 650; margin: 1.4em 0 0.35em; }
