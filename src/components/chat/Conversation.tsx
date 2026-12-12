@@ -73,12 +73,13 @@ function ConversationView(p: {
         {!p.turns.length && !p.loading && !p.outgoing ? (
           <div className="flex min-h-full flex-col items-center justify-center px-6 py-10 text-center">
             {/* One line and at most two quiet suggestions (P-17, P-25). */}
-            <h2 className="text-base font-semibold text-slate-900">{p.readingCompanion ? "What caught your attention?" : p.intro?.text ?? "Ask about this page."}</h2>
-            <div className="mt-3 flex max-w-md flex-wrap justify-center gap-4">
+            <div className="mb-4 grid size-12 place-items-center rounded-2xl bg-brand-50 text-2xl text-brand-700"><Icon name="message" /></div>
+            <h2 className="text-lg font-semibold tracking-tight text-slate-900">{p.readingCompanion ? "What caught your attention?" : p.intro?.text ?? "Ask about this page."}</h2>
+            <div className="mt-4 flex max-w-md flex-wrap justify-center gap-2">
               {suggestions.slice(0, 2).map(({ label, text }) => (
                 <button
                   key={label}
-                  className="text-sm text-slate-600 underline decoration-slate-300 underline-offset-2 hover:text-slate-900 pointer-coarse:py-2 pointer-coarse:text-base"
+                  className="btn btn-secondary whitespace-normal pointer-coarse:min-h-11"
                   onClick={() => p.suggest(text)}
                 >
                   {label}

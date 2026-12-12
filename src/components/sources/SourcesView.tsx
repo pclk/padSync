@@ -1,7 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { EmptyLine } from "../Quiet";
-import { LibrarySidebar } from "../LibraryNav";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { FOLDER_KEY, LibrarySidebar, sourcesHref } from "../LibraryNav";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import "@/lib/rich-styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db } from "@/lib/db";
@@ -69,7 +69,13 @@ const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` 
 
 export default function SourcesView() {
   const [params] = useSearchParams();
-  const courseId = params.get("course") ?? "";
+  const courseId = params.get("course");
+  // Re-read the saved file on each course change and drop the previous course's selection.
+  return courseId ? <CourseSources key={courseId} courseId={courseId} params={params} /> : <CourseIndex missing={false} />;
+}
+
+function CourseSources({ courseId, params }: { courseId: string; params: URLSearchParams }) {
+  const fromIndex = useLocation().state?.fromSources === true;
   const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
   const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
   const tray = useLiveQuery(() => orphans(courseId), [courseId]);
@@ -121,20 +127,7 @@ export default function SourcesView() {
 
   if (folder === undefined || !sources) return null;
   if (!folder || folder.deleted || folder.kind !== "folder")
-    return (
-      // Opened without a course (H-100): the Library's sidebar stays, beside one line and one way to
-      // make one.
-      <div className="md:flex">
-        <aside className="hidden border-r border-slate-200 bg-white md:sticky md:top-0 md:block md:h-screen md:w-60 md:shrink-0 lg:w-64">
-          <NoCourseSidebar />
-        </aside>
-        <main className="min-w-0 flex-1">
-          <EmptyLine className="mt-16" title={courseId ? "This course isn't here" : "Pick a course"}
-            message="Make one in the Library with New › Course; its files come from ~/padSync/Courses/ on the Mac."
-            action={<Link to="/" className="btn btn-secondary">Back to Library</Link>} />
-        </main>
-      </div>
-    );
+    return <CourseIndex missing />;
   const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
   const term = query.trim().toLocaleLowerCase();
   const shown = sources.filter((s) => (filter === "all" || s.data.state === filter) && (!term || s.data.path.toLocaleLowerCase().includes(term)));
@@ -169,8 +162,14 @@ export default function SourcesView() {
     if (wide) setRightOpen(false);
     else setNarrowPane("preview");
   };
-  const rememberCourse = () => {
-    try { sessionStorage.setItem("padsync.library.folder", courseId); } catch {}
+  const backLabel = fromIndex ? "Sources" : folder.data.name;
+  const back = {
+    to: fromIndex ? "/sources" : "/",
+    "aria-label": `Back to ${backLabel}`,
+    title: `Back to ${backLabel}`,
+    onClick: fromIndex ? undefined : () => {
+      try { sessionStorage.setItem(FOLDER_KEY, courseId); } catch {}
+    },
   };
   const pick = (s: SourceEntity) => {
     setFileId(s.id);
@@ -194,9 +193,9 @@ export default function SourcesView() {
       <div className="relative flex min-h-0 flex-1">
         {/* The files: what Update sources found in the course's folder on the Mac. */}
         {showLeft && (
-          <aside aria-label="Files" className={`flex w-[min(20rem,100vw)] shrink-0 flex-col border-r border-slate-200 bg-white ${wide ? "" : "max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:shadow-lift"}`}>
+          <aside aria-label="Files" className={`flex w-[min(20rem,100vw)] shrink-0 flex-col border-r border-slate-200 bg-[var(--rail)] ${wide ? "" : "max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:shadow-lift"}`}>
             <header className="flex items-center gap-1.5 border-b border-slate-100 px-2.5 py-2.5">
-              <Link to="/" onClick={rememberCourse} className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+              <Link {...back} className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11">
                 <Icon name="back" />
               </Link>
               <div className="min-w-0 flex-1">
@@ -300,9 +299,9 @@ export default function SourcesView() {
           <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
             {!showLeft && (
               <>
-                <Link to="/" onClick={rememberCourse} className="btn btn-ghost btn-sm -ml-1 shrink-0 gap-1 px-2 text-slate-600 pointer-coarse:min-h-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+                <Link {...back} className="btn btn-ghost btn-sm -ml-1 shrink-0 gap-1 px-2 text-slate-600 pointer-coarse:min-h-11">
                   <Icon name="back" className="text-lg" />
-                  <span className="max-w-36 truncate @max-sm:sr-only">{folder.data.name}</span>
+                  <span className="max-w-36 truncate @max-sm:sr-only">{backLabel}</span>
                 </Link>
                 <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={openLeft} aria-label="Show files" title="Show files">
                   <Icon name="sidebar" />
@@ -400,7 +399,7 @@ export default function SourcesView() {
         {showRight && code && (
           <aside aria-label="Course panel" className={`flex w-[min(26rem,40vw)] shrink-0 flex-col border-l border-slate-200 bg-white ${wide ? "" : "md:w-[min(26rem,46vw)] max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-[min(26rem,100vw)] max-md:shadow-lift"}`}>
             <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-3 py-2.5">
-              <Link to="/" onClick={rememberCourse} className="icon-btn hidden h-9 w-9 shrink-0 text-lg max-md:inline-flex pointer-coarse:h-11 pointer-coarse:w-11" aria-label={`Back to ${folder.data.name}`} title={`Back to ${folder.data.name}`}>
+              <Link {...back} className="icon-btn hidden h-9 w-9 shrink-0 text-lg max-md:inline-flex pointer-coarse:h-11 pointer-coarse:w-11">
                 <Icon name="back" />
               </Link>
               <div className="segmented min-w-0 flex-1" role="tablist" aria-label="Course panel">
@@ -820,30 +819,56 @@ export function ProcessedNote({ info }: { info: ProcessedInfo }) {
   );
 }
 
-/** The Library's sidebar where Sources has no course to show (H-100): a folder opens in the Library. */
-function NoCourseSidebar() {
+/** A direct route to each course's files, including nested courses. */
+function CourseIndex({ missing }: { missing: boolean }) {
   const navigate = useNavigate();
   const folders = useLiveQuery(listFolders, []);
-  const toLibrary = (folderId = "") => {
-    try { sessionStorage.setItem("padsync.library.folder", folderId); } catch { /* the Library opens at the top */ }
-    navigate("/");
+  const toLibrary = (folderId = "", create?: "course" | "folder") => {
+    try { sessionStorage.setItem(FOLDER_KEY, folderId); } catch { /* the Library opens at the top */ }
+    navigate("/", { state: create ? { create } : null });
   };
-  const none = () => {};
+  const courses = folders?.filter((f) => !!f.data.course?.code).sort((a, b) => a.data.name.localeCompare(b.data.name));
   return (
-    <LibrarySidebar
-      folders={folders ?? []}
-      path={[]}
-      books={[]}
-      shelf={false}
-      onImportBook={() => toLibrary()}
-      busyCourses={new Set()}
-      sync
-      dropHandlers={{ onDragOver: none, onDragLeave: none, onDrop: none }}
-      dropTarget={null}
-      onOpen={toLibrary}
-      onOpenNotebook={() => false}
-      onNewCourse={() => toLibrary()}
-      onNewFolder={() => toLibrary()}
-    />
+    <div className="md:flex">
+      <aside className="hidden md:sticky md:top-0 md:block md:h-screen md:w-60 md:shrink-0 lg:w-64">
+        <LibrarySidebar
+          sources
+          folders={folders ?? []}
+          path={[]}
+          shelf={false}
+          busyCourses={new Set()}
+          sync
+          dropTarget={null}
+          onOpen={toLibrary}
+          onNewCourse={() => toLibrary("", "course")}
+          onNewFolder={() => toLibrary("", "folder")}
+        />
+      </aside>
+      <main className="min-w-0 flex-1 px-5 py-8 sm:px-8">
+        <div className="mx-auto max-w-6xl">
+          <Link to="/" className="btn btn-ghost mb-4 md:hidden"><Icon name="back" />Library</Link>
+          <header className="mb-6 flex items-center justify-between gap-2">
+            <h1 className="workspace-title">Sources</h1>
+            <button className="btn btn-primary" onClick={() => toLibrary("", "course")}><Icon name="plus" />New course</button>
+          </header>
+          {missing && <p role="status" className="mb-4 text-sm text-slate-600">This course isn't here.</p>}
+          {courses?.length === 0 && <EmptyLine className="mt-16" title="No courses yet" message="Create a course to bring in files from your Mac." />}
+          <ul className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            {courses?.map((course) => (
+              <li key={course.id}>
+                <Link to={sourcesHref(course.id)} state={{ fromSources: true }} className="card flex items-center gap-3 p-4 hover:shadow-lift">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-xl text-brand-700"><Icon name="school" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{course.data.name}</span>
+                    <span className="block truncate text-sm text-slate-500">{course.data.course?.code}</span>
+                  </span>
+                  <Icon name="chevronRight" className="text-slate-500" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </main>
+    </div>
   );
 }

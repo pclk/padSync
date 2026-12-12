@@ -47,7 +47,12 @@ try {
   const partial = await until(async () => (await sectionOnScreen(mac.page)) === 2, 15_000);
   check(!!partial, "with a missing lecture and chat, the notebook still opens at the session's page");
   const notice = await until(() => mac.page.getByText(/isn't reachable from this device/).count(), 10_000);
+  check((await sectionOnScreen(mac.page)) === 2, "an older iPad position cannot pull the Mac away after Resume");
   check(!!notice, "a notice names the lecture and chat that couldn't be restored", notice ? await mac.page.getByText(/isn't reachable/).first().innerText() : "no notice");
+  // A new iPad movement should still take over without toggling Follow off and on.
+  await ipad.page.evaluate(() => document.querySelectorAll("[data-section-slot]")[4].scrollIntoView());
+  const followed = await until(async () => (await sectionOnScreen(mac.page)) === 4, 15_000);
+  check(!!followed, "the Mac follows the next iPad movement after Resume");
 } catch (e) {
   check(false, "the run finished", e.stack ?? String(e));
 } finally {

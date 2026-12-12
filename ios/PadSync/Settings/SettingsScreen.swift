@@ -1,14 +1,20 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Settings (plan 11 and 2.3): the account and sync first, then this device's settings. Settings
-/// that only make sense on the Mac (AI models, tokens, sync timing, Canvas) are listed as such.
+/// Put writing controls first on iPad and account controls first on the phone.
+/// The last section points to the settings managed on the Mac.
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Appearance.key) private var theme = Appearance.system
 
     var body: some View {
         Form {
+            if !model.isPhone {
+                Section("Apple Pencil and touch") {
+                    NavigationLink { WritingSettingsScreen() } label: { Label("Writing", systemImage: "pencil.tip") }
+                    NavigationLink { DeviceSettingsScreen() } label: { Label("Gestures, lasso and prompts", systemImage: "hand.draw") }
+                }
+            }
             AccountSection()
             Section("Sync") {
                 NavigationLink { SyncStatusSheet() } label: { SyncStatusLabel(sync: model.sync) }
@@ -22,24 +28,23 @@ struct SettingsScreen: View {
                 Picker("Appearance", selection: $theme) {
                     ForEach(Appearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
-                if !model.isPhone {
-                    NavigationLink("Writing") { WritingSettingsScreen() }
-                    NavigationLink("Gestures, lasso and prompts") { DeviceSettingsScreen() }
-                }
                 Button("Restore settings from the server copy") { Task { await model.refreshSettings() } }
             }
             CardsSettingsSection(cards: model.cards)
             if model.isPhone { RemindersSection(database: model.database) }
             Section {
-                LabeledContent("AI models, sub-agents", value: "On your Mac")
-                LabeledContent("Mac bridge tokens", value: "On your Mac")
-                LabeledContent("Sync timing, Canvas", value: "On your Mac")
-            } header: {
-                Text("On your Mac")
-            } footer: {
-                Text("These belong to the Mac, which runs the AI. Open padSync's Settings there.")
+                Label {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("On your Mac").font(.headline)
+                        Text("Manage AI models, sub-agents, bridge tokens, sync timing and Canvas in padSync Settings on your Mac.")
+                            .font(.callout).foregroundStyle(Color.quiet)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } icon: { Image(systemName: "desktopcomputer") }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.chrome)
         .navigationTitle("Settings")
     }
 }
@@ -61,11 +66,12 @@ struct CardsSettingsSection: View {
             VStack(alignment: .leading) {
                 Text("Target recall: \(Int((cards.retention * 100).rounded()))%")
                 Slider(value: $cards.retention, in: 0.7...0.99, step: 0.01).accessibilityLabel("Target recall")
+                Text("New cards a day is one allowance shared by every deck. Higher recall means more reviews.")
+                    .font(.footnote).foregroundStyle(Color.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         } header: {
             Text("Cards")
-        } footer: {
-            Text("New cards a day is one allowance shared by every deck. Higher recall means more reviews.")
         }
     }
 }

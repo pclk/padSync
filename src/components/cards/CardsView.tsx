@@ -136,7 +136,7 @@ export default function CardsView() {
   const scopeSelect = (
     <select
       aria-label="Cards from"
-      className="h-9 max-w-[16rem] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
+      className="h-9 min-w-0 max-w-[min(16rem,40vw)] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
       value={notebookId}
       onChange={(e) => navigate(e.target.value ? `/cards?notebook=${encodeURIComponent(e.target.value)}` : "/cards", { replace: true })}
     >
@@ -161,20 +161,20 @@ export default function CardsView() {
   const backHref = notebookId ? `/notebook?id=${encodeURIComponent(notebookId)}` : "/";
   const phoneTab = handset && tab !== "cards" ? tab : null;
   return (
-    <div className="flex h-dvh flex-col bg-slate-50">
-      {!phoneTab && <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-3 py-2">
+    <div className="flex h-dvh flex-col bg-[var(--chrome-bg)]">
+      {!phoneTab && <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-3 py-3 sm:px-5">
         <Link to={backHref} className="icon-btn h-9 w-9 text-lg pointer-coarse:h-11 pointer-coarse:w-11" aria-label={notebookId ? "Back to the notebook" : "Library"} title={notebookId ? "Back to the notebook" : "Library"}>
           <Icon name="back" />
         </Link>
-        <h1 className="mr-1 text-base font-semibold text-slate-900">Cards</h1>
-        {scopeSelect}
-        <div role="tablist" aria-label="Cards view" className="flex rounded-lg bg-slate-100 p-0.5">
+        <h1 className="mr-2 text-lg font-semibold tracking-tight text-slate-900">Cards</h1>
+        <div role="tablist" aria-label="Cards view" className="segmented max-sm:order-last max-sm:w-full">
           {(["review", "cards", "approve"] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm font-medium pointer-coarse:min-h-11 ${tab === t ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"}`}>
+            <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className="justify-center py-1.5 max-sm:flex-1 pointer-coarse:min-h-11">
               {t === "review" ? "Review" : t === "approve" ? "To approve" : "Browse"}
             </button>
           ))}
         </div>
+        {scopeSelect}
         {!handset && <RemoteStatus />}
         <SyncBadge align="start" />
         <div className="ml-auto flex items-center gap-1">
@@ -297,8 +297,8 @@ function Review(p: { large: boolean; cards: CardEntity[]; states: Map<string, Ca
   if (!p.cards.length)
     return (
       <Empty title="No cards yet">
-        Make cards at the end of a week&apos;s review: ask the chat to <em>propose cards from this notebook</em>, or write your own under{" "}
-        <button className="font-medium text-brand-700 underline-offset-2 hover:underline" onClick={p.onBrowse}>Browse</button>.
+        <p>Ask Chat to propose cards from a notebook, or create your own.</p>
+        <button className="btn btn-primary mt-5" onClick={p.onBrowse}><Icon name="cards" />Browse cards</button>
       </Empty>
     );
   if (!item)
@@ -405,10 +405,10 @@ function Asking({ large, title, undo, item, retention, rate }: { large: boolean;
 
 function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-md px-6 py-16 text-center">
-      <Icon name="cards" className="mx-auto mb-3 text-2xl text-slate-300" />
+    <div className="mx-auto max-w-md px-6 py-[clamp(3rem,18vh,12rem)] text-center">
+      <span className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-brand-50 text-2xl text-brand-700"><Icon name="cards" /></span>
       <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-      <p className="mt-1 text-sm text-slate-500">{children}</p>
+      <div className="mt-1 text-sm text-slate-500">{children}</div>
     </div>
   );
 }

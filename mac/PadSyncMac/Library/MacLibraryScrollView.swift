@@ -8,22 +8,22 @@ import UniformTypeIdentifiers
 
 enum PadNS {
     // Layered charcoal, as `Pad` (PadTheme.swift): keep the two in step.
-    static let chrome = dyn(0xF6F7F9, 0x121317)
-    static let surface = dyn(0xFFFFFF, 0x1A1C21)
-    static let slate50 = dyn(0xF8FAFC, 0x202228)
-    static let slate100 = dyn(0xF1F5F9, 0x26292F)
-    static let slate200 = dyn(0xE2E8F0, 0x2E3139)
-    static let slate300 = dyn(0xCBD5E1, 0x3C404A)
-    static let slate400 = dyn(0x94A3B8, 0x687385)
-    static let slate500 = dyn(0x64748B, 0x8A95A6)
+    static let chrome = dyn(0xF8F9FC, 0x15161C)
+    static let surface = dyn(0xFFFFFF, 0x1E2029)
+    static let slate50 = dyn(0xF8FAFC, 0x242630)
+    static let slate100 = dyn(0xF1F5F9, 0x2C2F3A)
+    static let slate200 = dyn(0xE2E8F0, 0x363946)
+    static let slate300 = dyn(0xCBD5E1, 0x494D5E)
+    static let slate400 = dyn(0x727C91, 0x9299AE)
+    static let slate500 = dyn(0x606A80, 0xA1A8BB)
     static let slate600 = dyn(0x475569, 0xA5AFBE)
     static let slate700 = dyn(0x334155, 0xC0C8D4)
-    static let slate900 = dyn(0x0F172A, 0xEDF0F4)
+    static let slate900 = dyn(0x191E32, 0xEDF0F4)
 
-    static let brand50 = dyn(0xEEF3FF, 0x172042)
-    static let brand500 = dyn(0x4A6CF7, 0x7B93FF)
-    static let brand600 = dyn(0x3651E0, 0x4B66EE)
-    static let brand700 = dyn(0x2B40B8, 0xA3B5FF)
+    static let brand50 = dyn(0xEDF0FF, 0x232741)
+    static let brand500 = dyn(0x6875ED, 0x7B93FF)
+    static let brand600 = dyn(0x4755D4, 0x5360DD)
+    static let brand700 = dyn(0x3745B7, 0xB2BCFF)
 
     static let emerald50 = dyn(0xECFDF5, 0x10261F)
     static let emerald700 = dyn(0x047857, 0x4AD6A0)
@@ -358,13 +358,13 @@ final class MacLibraryScrollContainer: NSView {
 
         doc.headerHeightProvider = { [weak self] width in
             guard let self else { return 0 }
-            let h = ceil(self.headerController.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+            let h = ceil(self.headerController.sizeThatFits(in: CGSize(width: width, height: 0)).height)
             self.lastHeaderH = h
             return h
         }
         doc.toolbarHeightProvider = { [weak self] width in
             guard let self, self.showToolbar else { return 0 }
-            let h = ceil(self.toolbarController.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+            let h = ceil(self.toolbarController.sizeThatFits(in: CGSize(width: width, height: 0)).height)
             self.lastToolbarH = h
             return h
         }
@@ -410,7 +410,7 @@ final class MacLibraryScrollContainer: NSView {
         }
         if !headerOffscreen && lastHeaderH > 0 {
             let hy = (-scrollY).rounded()
-            if abs(hy - lastHeaderY) > 0.5 || abs(w - lastHeaderW) > 0.5 {
+            if abs(hy - lastHeaderY) > 0.5 || abs(w - lastHeaderW) > 0.5 || abs(headerHost.frame.height - lastHeaderH) > 0.5 {
                 lastHeaderY = hy
                 lastHeaderW = w
                 headerHost.frame = CGRect(x: 0, y: hy, width: w, height: lastHeaderH)
@@ -420,7 +420,7 @@ final class MacLibraryScrollContainer: NSView {
         // Position sticky toolbar sibling; once pinned at y = 0, NEVER mutates frame!
         if showToolbar && lastToolbarH > 0 {
             let ty = max(0, (doc.toolbarNaturalY - scrollY).rounded())
-            if abs(ty - lastToolbarY) > 0.5 || abs(w - lastToolbarW) > 0.5 {
+            if abs(ty - lastToolbarY) > 0.5 || abs(w - lastToolbarW) > 0.5 || abs(toolbarHost.frame.height - lastToolbarH) > 0.5 {
                 lastToolbarY = ty
                 lastToolbarW = w
                 toolbarHost.frame = CGRect(x: 0, y: ty, width: w, height: lastToolbarH)
@@ -713,10 +713,10 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
                 unmountListViews()
                 listCardContainer.isHidden = true
 
-                let windowWidth = w + 256
-                let nbCols = windowWidth >= 1280 ? 4 : windowWidth >= 1024 ? 3 : windowWidth >= 640 ? 2 : 1
-                let courseCols = windowWidth >= 1280 ? 3 : windowWidth >= 640 ? 2 : 1
-                let spacing: CGFloat = 12
+                // Use the available content width, including when the sidebar is hidden.
+                let spacing: CGFloat = 16
+                let nbCols = min(4, max(1, Int((innerW + spacing) / (222 + spacing))))
+                let courseCols = min(3, max(1, Int((innerW + spacing) / (284 + spacing))))
                 let headingH: CGFloat = 22
 
                 if !snap.courses.isEmpty {
@@ -1301,6 +1301,7 @@ private final class NotebookCardLayer: CALayer {
     private let cardLayer = CALayer()
     private let borderLayer = CALayer()
     private let thumbClipLayer = CALayer()
+    private let bindingLayer = CALayer()
     private let thumbLayer = CALayer()
     private let selectedTintLayer = CALayer()
     private let hairlineLayer = CALayer()
@@ -1325,7 +1326,7 @@ private final class NotebookCardLayer: CALayer {
     private(set) var moreRect = CGRect.zero
     var isCheckVisible: Bool { !checkLayer.isHidden }
 
-    private static let titleFont = NSFont.systemFont(ofSize: 16, weight: .medium)
+    private static let titleFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
     private static let metaFont = NSFont.systemFont(ofSize: 12, weight: .regular)
     private static let bookFont = NSFont.systemFont(ofSize: 11, weight: .medium)
 
@@ -1357,13 +1358,18 @@ private final class NotebookCardLayer: CALayer {
 
         thumbClipLayer.isGeometryFlipped = true
         thumbClipLayer.masksToBounds = true
-        thumbClipLayer.backgroundColor = PadNS.paper.cgColor
+        thumbLayer.backgroundColor = PadNS.paper.cgColor
+        thumbLayer.cornerRadius = 5
+        thumbLayer.masksToBounds = true
         cardLayer.addSublayer(thumbClipLayer)
 
         thumbLayer.contentsGravity = .resizeAspectFill
         thumbLayer.magnificationFilter = .linear
         thumbLayer.minificationFilter = .trilinear
         thumbClipLayer.addSublayer(thumbLayer)
+        bindingLayer.backgroundColor = NSColor(hex: 0x727DD6).cgColor
+        bindingLayer.cornerRadius = 2
+        thumbClipLayer.addSublayer(bindingLayer)
 
         selectedTintLayer.isHidden = true
         thumbClipLayer.addSublayer(selectedTintLayer)
@@ -1466,6 +1472,7 @@ private final class NotebookCardLayer: CALayer {
         cardLayer.backgroundColor = p.surface
         borderLayer.borderColor = isSelectedCard ? p.brand500 : p.border
         ringLayer.borderColor = p.brand500Ring
+        thumbClipLayer.backgroundColor = p.slate100
         hairlineLayer.backgroundColor = p.slate100
         selectedTintLayer.backgroundColor = p.brand500Tint
         titleLayer.foregroundColor = p.text
@@ -1549,7 +1556,10 @@ private final class NotebookCardLayer: CALayer {
         shadowPath = CGPath(roundedRect: localBounds, cornerWidth: 16, cornerHeight: 16, transform: nil)
 
         thumbClipLayer.frame = CGRect(x: 0, y: 0, width: w, height: thumbH)
-        thumbLayer.frame = thumbClipLayer.bounds
+        let page = CGRect(x: (w * 0.10).rounded(), y: (thumbH * 0.12).rounded(),
+                          width: (w * 0.8).rounded(), height: (thumbH * 0.8).rounded())
+        thumbLayer.frame = page
+        bindingLayer.frame = CGRect(x: page.minX, y: page.minY, width: 4, height: page.height)
         selectedTintLayer.frame = thumbClipLayer.bounds
         hairlineLayer.frame = CGRect(x: 0, y: thumbH, width: w, height: 1)
 
@@ -1580,6 +1590,7 @@ private final class NotebookCardLayer: CALayer {
         checkLayer.borderColor = isSelectedCard ? p.accent : (isHoveringCheck ? p.brand500 : p.borderStrong)
         checkIconLayer.isHidden = !isSelectedCard
 
+        moreLayer.isHidden = !showCheck
         moreLayer.backgroundColor = isHoveringMore ? p.slate100 : p.clear
         moreIconLayer.contents = isHoveringMore ? p.ellipsisTextImg : p.ellipsisMutedImg
 
@@ -1603,13 +1614,6 @@ private final class NotebookCardLayer: CALayer {
             CATransaction.setDisableActions(true)
         }
         updateInteractiveColors()
-        let ty: CGFloat = isHovering ? -2 : 0
-        let t = CGAffineTransform(translationX: 0, y: ty)
-        cardLayer.setAffineTransform(t)
-        borderLayer.setAffineTransform(t)
-        ringLayer.setAffineTransform(t)
-        let s: CGFloat = isHovering ? 1.03 : 1.0
-        thumbLayer.setAffineTransform(CGAffineTransform(scaleX: s, y: s))
         CATransaction.commit()
     }
 }
@@ -1725,8 +1729,8 @@ private final class GroupHeadingNSView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
-        titleLabel.textColor = PadNS.slate700
+        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.textColor = PadNS.text
         addSubview(titleLabel)
 
         chipBg.cornerRadius = 9
@@ -1752,7 +1756,7 @@ private final class GroupHeadingNSView: NSView {
     }
 
     func refreshAppearance() {
-        titleLabel.textColor = PadNS.slate700
+        titleLabel.textColor = PadNS.text
         chipLabel.textColor = PadNS.slate500
         chipBg.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
     }
@@ -1838,9 +1842,9 @@ private class BaseCardNSView: NSView, NSDraggingSource {
             }
         }
     }
-    var hoverLift: CGFloat { 1 }
 
-    let cardContainer = NSView()
+    // Subview frames are specified from the top, just like the document view.
+    let cardContainer = FlippedCanvasNSView()
     let borderLayer = CALayer()
     let ringLayer = CALayer()
     private var dragDownPoint: CGPoint?
@@ -1925,10 +1929,6 @@ private class BaseCardNSView: NSView, NSDraggingSource {
         layer?.shadowColor = PadNS.cgColor(isHovering ? PadNS.shadowStrong : PadNS.shadow, for: self)
         layer?.shadowRadius = isHovering ? 6 : 1.5
         layer?.shadowOffset = CGSize(width: 0, height: isHovering ? 4 : 1)
-        let ty: CGFloat = isHovering ? -hoverLift : 0
-        cardContainer.layer?.setAffineTransform(CGAffineTransform(translationX: 0, y: ty))
-        borderLayer.setAffineTransform(CGAffineTransform(translationX: 0, y: ty))
-        ringLayer.setAffineTransform(CGAffineTransform(translationX: 0, y: ty))
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -2041,6 +2041,7 @@ private final class FolderCardNSView: BaseCardNSView {
         titleLabel.toolTip = item.name
         metaLabel.stringValue = item.activity ?? item.meta
         checkButton.configure(selected: selected, visible: isHovering || selecting)
+        moreButton.isHidden = !isHovering && !selecting && !selected
         iconTile.alphaValue = (isHovering || selecting || selected) ? 0.35 : 1.0
         refreshAppearance()
         layoutSubviews()
@@ -2065,8 +2066,8 @@ private final class FolderCardNSView: BaseCardNSView {
 
     override func refreshAppearance() {
         super.refreshAppearance()
-        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
-        iconView.contentTintColor = PadNS.slate500
+        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.brand50, for: self)
+        iconView.contentTintColor = PadNS.brand700
         titleLabel.textColor = PadNS.text
         metaLabel.textColor = isActivity ? PadNS.brand700 : PadNS.slate500
         checkButton.refreshAppearance()
@@ -2076,6 +2077,7 @@ private final class FolderCardNSView: BaseCardNSView {
     override func updateHoverLayers() {
         super.updateHoverLayers()
         checkButton.configure(selected: isSelectedCard, visible: isHovering || isSelectingMode)
+        moreButton.isHidden = !isHovering && !isSelectingMode && !isSelectedCard
         iconTile.alphaValue = (isHovering || isSelectingMode || isSelectedCard) ? 0.35 : 1.0
     }
 
@@ -2199,6 +2201,7 @@ private final class CourseCardNSView: BaseCardNSView {
         metaLabel.stringValue = item.meta
         footerButton.configure(activity: item.activity)
         checkButton.configure(selected: selected, visible: isHovering || selecting)
+        moreButton.isHidden = !isHovering && !selecting && !selected
         iconTile.alphaValue = (isHovering || selecting || selected) ? 0.35 : 1.0
         refreshAppearance()
         layoutSubviews()
@@ -2241,8 +2244,8 @@ private final class CourseCardNSView: BaseCardNSView {
 
     override func refreshAppearance() {
         super.refreshAppearance()
-        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
-        iconView.contentTintColor = PadNS.slate500
+        iconTile.layer?.backgroundColor = PadNS.cgColor(PadNS.brand50, for: self)
+        iconView.contentTintColor = PadNS.brand700
         titleLabel.textColor = PadNS.text
         codeBg.backgroundColor = PadNS.cgColor(PadNS.slate100, for: self)
         codeLabel.textColor = PadNS.slate600
@@ -2256,6 +2259,7 @@ private final class CourseCardNSView: BaseCardNSView {
     override func updateHoverLayers() {
         super.updateHoverLayers()
         checkButton.configure(selected: isSelectedCard, visible: isHovering || isSelectingMode)
+        moreButton.isHidden = !isHovering && !isSelectingMode && !isSelectedCard
         iconTile.alphaValue = (isHovering || isSelectingMode || isSelectedCard) ? 0.35 : 1.0
     }
 

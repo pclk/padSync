@@ -491,7 +491,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
   const lassoIcon = useLassoIcon();
   return (
     <aside
-      className="tool-sidebar fixed bottom-0 left-0 top-0 z-40 flex flex-col gap-2 overflow-y-auto overflow-x-hidden border-r border-slate-200/80 bg-white/95 p-1.5 in-[body:has([data-guest-banner])]:pb-14 backdrop-blur-md transition-[width] duration-250 motion-reduce:transition-none"
+      className="tool-sidebar fixed bottom-0 left-0 top-0 z-40 flex flex-col gap-2 overflow-y-auto overflow-x-hidden border-r border-slate-200/80 bg-[var(--rail)] p-1.5 in-[body:has([data-guest-banner])]:pb-14 backdrop-blur-md transition-[width] duration-150 motion-reduce:transition-none"
       style={{ width: open ? SIDEBAR_W.expanded : SIDEBAR_W.collapsed }}
       data-state={open ? "expanded" : "collapsed"}
       aria-label="Drawing tools"

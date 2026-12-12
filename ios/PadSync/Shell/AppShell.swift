@@ -34,30 +34,46 @@ struct PadShell: View {
         let library = model.library
         NavigationSplitView(columnVisibility: $visibility) {
             List(selection: $route) {
-                // The Mac's names and order (P-45): Library, then Cards, then Collections with Books
-                // at its end. Today is the iPad's own, beside Library.
                 Section {
                     Label("Library", systemImage: "books.vertical").tag(ShellRoute.library(folder: ""))
                     Label("Today", systemImage: "sun.max").tag(ShellRoute.today)
                     Label("Cards", systemImage: "rectangle.on.rectangle.angled").tag(ShellRoute.cards)
+                    Label("Books", systemImage: "book").tag(ShellRoute.books)
                 }
                 // Courses first, then folders (P-16), as on the Mac.
                 let top = library.folders(in: "").sorted { ($0.courseCode != nil ? 0 : 1, $0.name.localizedLowercase) < ($1.courseCode != nil ? 0 : 1, $1.name.localizedLowercase) }
-                Section("Collections") {
-                    OutlineGroup(top.map { FolderNode(folder: $0, library: library) }, children: \.children) { node in
-                        Label(node.folder.name, systemImage: node.folder.courseCode != nil ? "graduationcap" : "folder")
-                            .tag(ShellRoute.library(folder: node.folder.id))
+                if !top.isEmpty {
+                    Section("Collections") {
+                        OutlineGroup(top.map { FolderNode(folder: $0, library: library) }, children: \.children) { node in
+                            Label(node.folder.name, systemImage: node.folder.courseCode != nil ? "graduationcap" : "folder")
+                                .tag(ShellRoute.library(folder: node.folder.id))
+                        }
                     }
-                    Label("Books", systemImage: "book").tag(ShellRoute.books)
                 }
                 Section {
                     Label("Recently deleted", systemImage: "trash").tag(ShellRoute.deleted)
                     Label("Settings", systemImage: "gearshape").tag(ShellRoute.settings)
                 }
             }
+            .environment(\.defaultMinListRowHeight, 48)
+            .scrollContentBackground(.hidden)
+            .background(Color.rail)
             .navigationTitle("padSync")
             .safeAreaInset(edge: .bottom) {
-                SyncStatusLabel(sync: model.sync).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 10)
+                switch model.sync.status {
+                case .synced, .idle, .syncing: EmptyView()
+                default:
+                    Button { route = .settings } label: {
+                        HStack {
+                            SyncStatusLabel(sync: model.sync)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                        .padding(.horizontal, 16).frame(minHeight: 48).studyCard(radius: 12)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                }
             }
         } detail: {
             NavigationStack(path: $path) {
@@ -69,6 +85,8 @@ struct PadShell: View {
             }
             .id(route)
         }
+        .tint(Color.brand)
+        .onChange(of: route) { _, _ in path.removeAll() }
         .overlay(alignment: .top) { ImportStatusBanner() }
         .onChange(of: model.shellRequest) { _, r in
             guard let r else { return }

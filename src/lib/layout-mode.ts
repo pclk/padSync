@@ -20,19 +20,21 @@ export function panelWidth(mode: LayoutMode, viewportWidth: number, leftInset = 
 }
 
 /** Presence is a saved reading position as well as a live signal. Only a recent
- * report may take the Mac out of the notebook the user opened. */
+ * report made after the user opened this notebook may switch to a different one.
+ * Explicitly turning Follow on accepts the current report too. */
 export function shouldFollowNotebook(state: {
   following: boolean;
   currentId: string;
   targetId: string;
   reportedAt: number;
+  openedAt: number;
   now: number;
   idle: boolean;
   composing: boolean;
 }) {
   const age = state.now - state.reportedAt;
   return state.following && state.idle && !state.composing && state.targetId !== state.currentId
-    && age >= 0 && age <= 60_000;
+    && state.reportedAt >= state.openedAt && age >= 0 && age <= 60_000;
 }
 
 export function notebookTabs(context: { desktop: boolean; book: boolean; pack: boolean; lecture: boolean; study: boolean }) {

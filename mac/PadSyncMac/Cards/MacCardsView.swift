@@ -52,6 +52,8 @@ struct MacCardsView: View {
         .onAppear { focus = reviewing }
         .onDisappear { focus = false }
         .onChange(of: reviewing) { _, on in focus = on }
+        .onChange(of: model.queueResult.queue.first?.card.id) { _, _ in revealed = false }
+        .onChange(of: tab) { _, _ in revealed = false }
         .overlay {
             if let editing {
                 CardEditorDialog(title: editing.card == nil ? "New card" : "Change card", front: editing.card?.front ?? "", back: editing.card?.back ?? "",
@@ -73,14 +75,14 @@ struct MacCardsView: View {
     private var topBar: some View {
         let pending = model.pendingCards.count
         return PadTopBar {
-            Button { tab = .review } label: { Text("Cards").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text) }
-                .buttonStyle(.plain).help("Review")
+            Text("Cards").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
+            PadSegmented(selection: $tab, items: [
+                .init(value: .review, label: "Review", icon: nil, help: "Study this deck"),
+                .init(value: .browse, label: "Browse", icon: nil, help: "Every card in this deck"),
+            ])
             PadSelect(selection: $model.deckNotebookId,
                       options: [("", "All notebooks")] + notebooks.filter { !$0.onShelf }.map { ($0.id, $0.title) },
-                      width: 180)
-            Button { tab = tab == .browse ? .review : .browse } label: { Label("Browse", systemImage: "list.bullet.rectangle") }
-                .buttonStyle(.pad(.ghost, small: true, pressed: tab == .browse))
-                .help("Every card in this deck")
+                      width: 150)
             Spacer()
             // The inbox shows only while cards wait (P-50, P-04).
             if pending > 0 || tab == .approve {
@@ -126,6 +128,13 @@ struct MacCardsView: View {
                         .buttonStyle(.padIcon(size: 28))
                         .keyboardShortcut(.cancelAction)
                         .help("Leave review (Esc)")
+                    Button { tab = .browse } label: { Label("Browse", systemImage: "list.bullet.rectangle") }
+                        .buttonStyle(.pad(.ghost, small: true))
+                    if !model.pendingCards.isEmpty {
+                        Button { tab = .approve } label: {
+                            Label("To approve (\(model.pendingCards.count))", systemImage: "tray")
+                        }.buttonStyle(.pad(.ghost, small: true))
+                    }
                     Spacer()
                     if model.lastUndo != nil {
                         Button {
@@ -156,7 +165,7 @@ struct MacCardsView: View {
                     .padCard(radius: 14)
                     if !revealed {
                         Button { revealed = true } label: { Text("Show answer").frame(minWidth: 160) }
-                            .buttonStyle(.padSecondary)
+                            .buttonStyle(.padPrimary)
                             .keyboardShortcut(.space, modifiers: [])
                             .help("Show the answer (Space)")
                     } else {
@@ -185,8 +194,7 @@ struct MacCardsView: View {
                     Button("Approve \(plural(model.pendingCards.count, "card"))") { tab = .approve }.buttonStyle(.padPrimary)
                 }
             }
-            .padding(.top, 40)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

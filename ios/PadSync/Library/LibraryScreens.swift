@@ -44,6 +44,8 @@ struct NewNotebookSheet: View {
                     .padding(.vertical, 6)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.chrome)
             .navigationTitle("New notebook")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -58,7 +60,14 @@ struct NewNotebookSheet: View {
             VStack(spacing: 6) {
                 PaperSwatch(paper: paper).frame(height: 70).clipShape(.rect(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(presetIndex == index ? Color.brand : Color.secondary.opacity(0.25), lineWidth: presetIndex == index ? 3 : 1))
-                Text(label).font(.caption).foregroundStyle(.primary).lineLimit(1)
+                    .overlay(alignment: .topTrailing) {
+                        if presetIndex == index {
+                            Image(systemName: "checkmark.circle.fill")
+                                .symbolRenderingMode(.palette).foregroundStyle(.white, Color(UIColor(padHex: 0x4755D4)))
+                                .padding(6).accessibilityHidden(true)
+                        }
+                    }
+                Text(label).font(.caption.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
             }
         }
         .buttonStyle(.plain)
@@ -83,7 +92,7 @@ struct BooksView: View {
     var body: some View {
         let books = library.books
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 24)], alignment: .leading, spacing: 28) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 174, maximum: 228), spacing: 20)], alignment: .leading, spacing: 28) {
                 ForEach(books) { b in
                     let progress = b.reading.map { Library.bookProgress($0, total: library.snapshot.pages[b.id] ?? 0) }
                     VStack(alignment: .leading, spacing: 8) {
@@ -92,13 +101,16 @@ struct BooksView: View {
                                 Image(uiImage: image).resizable().scaledToFill()
                             } else {
                                 ZStack {
-                                    LinearGradient(colors: [Color.brand.opacity(0.7), Color.brand], startPoint: .top, endPoint: .bottom)
+                                    LinearGradient(colors: [Color(UIColor(padHex: 0x515FBA)), Color(UIColor(padHex: 0x272E60))], startPoint: .topLeading, endPoint: .bottomTrailing)
                                     Text(b.title).font(.headline).foregroundStyle(.white).multilineTextAlignment(.center).padding(10)
                                 }
                             }
                         }
                         .frame(height: 220).frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: 8))
-                        .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(.black.opacity(0.12)).frame(width: 2).padding(.leading, 8)
+                        }
+                        .shadow(color: .black.opacity(0.1), radius: 3, y: 2)
                         Text(b.title).font(.subheadline.weight(.semibold)).lineLimit(2)
                         if let author = b.reading?["author"]?.string { Text(author).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                         if let progress {
@@ -109,6 +121,11 @@ struct BooksView: View {
                             }
                         }
                     }
+                    .padding(12)
+                    .studyCard()
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
                     .onTapGesture { model.open(notebook: b.id) }
                     .contextMenu {
                         if progress?.state == .finished {
@@ -132,12 +149,19 @@ struct BooksView: View {
             }
             .padding(24)
             if library.snapshot.loaded && books.isEmpty {
-                ContentUnavailableView("No books yet", systemImage: "books.vertical", description: Text("Import an EPUB, or a PDF to read with a notes margin."))
-                    .padding(.top, 60)
+                ContentUnavailableView {
+                    Label("No books yet", systemImage: "books.vertical")
+                } description: {
+                    Text("Read an EPUB or PDF with space to write in the margins.")
+                } actions: {
+                    Button("Import book", systemImage: "square.and.arrow.down") { importing = true }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+                .padding(.top, 60)
             }
         }
         .overlay(alignment: .bottom) { UndoToastView(toast: $toast) }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(Color.chrome)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }

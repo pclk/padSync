@@ -44,6 +44,8 @@ struct MacSettingsView: View {
                 }
                 .frame(height: 36)
                 .background(WindowDragArea())
+                Text("Settings").font(.system(size: 18, weight: .semibold)).foregroundStyle(Pad.text)
+                    .padding(.horizontal, 8).padding(.bottom, 12)
                 PadField(placeholder: "Search settings", text: $query, icon: "magnifyingglass").padding(.bottom, 10)
                 ForEach(shown) { s in
                     NavRow(title: s.title, icon: s.icon, here: current?.id == s.id) { here = s.id }
@@ -53,7 +55,7 @@ struct MacSettingsView: View {
             .padding(.horizontal, 12)
             .frame(width: 240)
             .frame(maxHeight: .infinity)
-            .background(Pad.chrome)
+            .background(Pad.rail)
             .overlay(alignment: .trailing) { Rectangle().fill(Pad.cardBorder).frame(width: 1) }
 
             ScrollView {
@@ -68,11 +70,11 @@ struct MacSettingsView: View {
                         PadEmpty(icon: "magnifyingglass", title: "No settings match “\(query)”", message: "") { EmptyView() }
                     }
                 }
-                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: 740, alignment: .leading)
                 .padding(.horizontal, 40)
                 .padding(.top, 48)
                 .padding(.bottom, 48)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
             .background(Pad.chrome)
         }
@@ -265,13 +267,13 @@ private struct NavRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                Image(systemName: icon).font(Pad.font(13)).foregroundStyle(here ? Pad.text : Pad.textMuted).frame(width: 16)
-                Text(title).font(Pad.font(Pad.body, here ? .medium : .regular)).foregroundStyle(here ? Pad.text : Pad.textBody)
+                Image(systemName: icon).font(Pad.font(13)).foregroundStyle(here ? Pad.brand700 : Pad.textMuted).frame(width: 16)
+                Text(title).font(Pad.font(Pad.body, here ? .medium : .regular)).foregroundStyle(here ? Pad.brand700 : Pad.textBody)
                 Spacer()
             }
             .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(here ? Pad.slate100 : hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(height: 36)
+            .background(here ? Pad.current : hovering ? Pad.surface : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -181,7 +181,7 @@ struct MacLibraryView: View {
 
         let headerView = VStack(alignment: .leading, spacing: 0) {
             header(nothingAtAll: nothingAtAll)
-                .padding(.bottom, 24)
+                .padding(.bottom, 18)
             if let error {
                 PadInlineError(message: error, fixTitle: "Dismiss") { self.error = nil }.padding(.bottom, 16)
             }
@@ -328,14 +328,16 @@ struct MacLibraryView: View {
                          job: app.sources.runningJob(courseId: course.id)) { app.openSources(courseId: course.id) }
                 .padding(.bottom, 16)
         } else if current.isEmpty, !searching {
-            // Today and Continue, folded into one slim strip above the collection (P-15).
+            // Keep Today and hand-off here. Recent notebooks remain in the sidebar.
             let remoteId = app.today.remote?["notebookId"]?.string
             // Not again here when the sidebar's "On your iPad" row shows that notebook (H-095).
             let resume = app.today.remoteKey.flatMap { $0 == resumeDismissed ? nil : remoteId }.flatMap { id in id == model.ipadNotebookId ? nil : model.snapshot.notebooks.first { $0.id == id }?.title }
-            let recent = (!model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3 || !model.opened.isEmpty) ? model.continueNotebooks().filter { $0.id != remoteId } : []
-            HomeStrip(today: app.today, continueItems: recent, resumeTitle: resume, resumeDevice: app.today.remoteDeviceName,
-                      onOpenActivity: { a in app.navigate(to: a.route) }, onOpenNotebook: { app.openNotebook($0) }, onResume: { resume_() })
-                .padding(.bottom, 20)
+            HomeStrip(today: app.today, resumeTitle: resume, resumeDevice: app.today.remoteDeviceName,
+                      onOpenActivity: { a in
+                          if a.kind == "onboarding", a.route == "/" { dialog = .newCourse(under: "") }
+                          else { app.navigate(to: a.route) }
+                      }, onResume: { resume_() })
+                .padding(.bottom, 8)
         }
     }
 
@@ -365,9 +367,9 @@ struct MacLibraryView: View {
             Spacer(minLength: 8)
             Picker("Sort by", selection: $sortRaw) {
                 // Edited date and Created date, each with a direction (L-152); Title A–Z (L-074).
-                Text("Edited date, newest").tag(LibrarySort.recent.rawValue)
-                Text("Created date, newest").tag(LibrarySort.newest.rawValue)
-                Text("Created date, oldest").tag(LibrarySort.oldest.rawValue)
+                Text("Recently edited").tag(LibrarySort.recent.rawValue)
+                Text("Newest first").tag(LibrarySort.newest.rawValue)
+                Text("Oldest first").tag(LibrarySort.oldest.rawValue)
                 Text("Title A–Z").tag(LibrarySort.title.rawValue)
             }
             .labelsHidden()
@@ -384,7 +386,7 @@ struct MacLibraryView: View {
         .padding(.horizontal, 32)
         .frame(maxWidth: .infinity)
         .background(Pad.chrome)
-        .padding(.bottom, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(Pad.border).frame(height: 1) }
     }
 
     // MARK: Empty State Card

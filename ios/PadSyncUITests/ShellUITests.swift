@@ -71,6 +71,38 @@ final class ShellUITests: XCTestCase {
     }
 
     @MainActor
+    func testListOpensNotebookAndContentsFiltersPages() throws {
+        try XCTSkipUnless(isPad, "The notebook layout switch and pen panel are on iPad")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]
+        app.launch()
+        let list = app.buttons["List"].firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10))
+        list.tap()
+        XCTAssertTrue(list.isSelected)
+        let sketches = card(app, "Sketches")
+        XCTAssertTrue(sketches.waitForExistence(timeout: 5))
+        sketches.tap()
+        let tools = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tools'")).firstMatch
+        XCTAssertTrue(tools.waitForExistence(timeout: 10))
+        tools.tap()
+        app.buttons["Contents"].firstMatch.tap()
+        let search = app.textFields["Find a heading"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("zzz")
+        XCTAssertTrue(app.staticTexts["No matching headings"].waitForExistence(timeout: 5))
+        app.buttons["Clear search"].tap()
+        XCTAssertTrue(app.buttons["Page 1"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.tap()
+        closeEditor(app)
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.isSelected)
+        app.buttons["Grid"].firstMatch.tap()
+        XCTAssertTrue(sketches.exists)
+    }
+
+    @MainActor
     func testSearchFindsByTitle() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]

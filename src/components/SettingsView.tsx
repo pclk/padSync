@@ -89,20 +89,16 @@ export default function SettingsView() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-24 pt-5 text-sm sm:px-8 sm:pt-8">
-      <Link to="/" className="btn btn-ghost -ml-2 px-2 pointer-coarse:min-h-11"><Icon name="back" className="text-lg" />Library</Link>
-      <header className="mb-6 mt-3 md:mb-10">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Settings</h1>
-        <p className="mt-1 text-slate-500">Your account, how writing feels, and the tools around your notebooks.</p>
-      </header>
-
-      <div className="md:grid md:grid-cols-[12.5rem_minmax(0,1fr)] md:gap-10 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-14">
-        <SideNav groups={groups} active={active} />
+    <main className="text-sm md:grid md:grid-cols-[15rem_minmax(0,1fr)] lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <SideNav groups={groups} active={active} />
+      <div className="min-w-0 px-4 pb-24 pt-4 sm:px-8 md:pt-8">
+        <Link to="/" className="btn btn-ghost -ml-2 px-2 md:hidden pointer-coarse:min-h-11"><Icon name="back" className="text-lg" />Library</Link>
         <ChipNav sections={shown} active={active} />
-        <div className="min-w-0 space-y-10">
+        <div className="mx-auto max-w-3xl space-y-8">
+          <h1 className="workspace-title text-slate-900">Settings</h1>
           {groups.map(({ group, sections }) => (
             <div key={group} className="space-y-4">
-              <p className="px-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-slate-400">{group}</p>
+              <p className="px-1 section-label">{group}</p>
               {sections.map((s) => <div key={s.id}>{body[s.id]}</div>)}
             </div>
           ))}
@@ -154,10 +150,11 @@ function jumpTo(e: React.MouseEvent, id: SectionId) {
 /** The table of contents beside the sections, on an iPad or a wider window. */
 function SideNav({ groups, active }: { groups: { group: string; sections: Shown[] }[]; active: SectionId }) {
   return (
-    <nav aria-label="Settings sections" className="sticky top-8 hidden max-h-[calc(100dvh-4rem)] self-start overflow-y-auto md:block">
+    <nav aria-label="Settings sections" className="workspace-nav sticky top-0 hidden h-dvh self-start overflow-y-auto px-3 py-5 md:block">
+      <Link to="/" className="btn btn-ghost mb-6 px-2 pointer-coarse:min-h-11"><Icon name="back" className="text-lg" />Library</Link>
       {groups.map(({ group, sections }) => (
         <div key={group} className="mb-5">
-          <p className="mb-1.5 px-2.5 text-[0.6875rem] font-semibold uppercase tracking-wider text-slate-400">{group}</p>
+          <p className="mb-1.5 px-2.5 section-label">{group}</p>
           <ul className="space-y-0.5">
             {sections.map((s) => (
               <li key={s.id}>
@@ -167,7 +164,7 @@ function SideNav({ groups, active }: { groups: { group: string; sections: Shown[
                   aria-current={active === s.id ? "location" : undefined}
                   className="flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 aria-[current]:bg-slate-200/70 aria-[current]:font-medium aria-[current]:text-slate-900"
                 >
-                  <SectionIcon id={s.id} className="size-6 rounded-md text-[0.8125rem]" />
+                  <SectionIcon id={s.id} className="size-5 bg-transparent! text-base text-inherit!" />
                   <span className="truncate">{s.title}</span>
                 </a>
               </li>
