@@ -26,7 +26,8 @@ const DISMISSED = "padsync.resume.dismissed";
  * the lecture at its time, the selected passage. Whatever this device can't restore is named, and
  * the rest still comes back.
  */
-export function ResumeBanner() {
+/** The session another device left to resume here, with Resume and Not now; null when there's none. */
+export function useResumeSession() {
   const navigate = useNavigate();
   const [dismissed, setDismissed] = useState(() => { try { return sessionStorage.getItem(DISMISSED) ?? ""; } catch { return ""; } });
   const found = useLiveQuery(async () => {
@@ -38,6 +39,7 @@ export function ResumeBanner() {
     return { s, title: nb && !nb.deleted ? nb.data.title : null, page };
   }, []);
   if (!found?.s?.device || `${found.s.device}:${found.s.at}` === dismissed) return null;
+  const s = found.s;
   const from = found.s.sourceDeviceKind === "ipad" ? "iPad" : found.s.sourceDeviceKind === "phone" ? "iPhone" : "Mac";
   const resume = async () => {
     const r = await resolveSessionRestore(found.s, sessionLookups);
@@ -54,6 +56,17 @@ export function ResumeBanner() {
     setDismissed(key);
     try { sessionStorage.setItem(DISMISSED, key); } catch { /* this visit only */ }
   };
+  return { found, from, notebookId: s.notebookId, resume, dismiss };
+}
+
+/**
+ * The home strip's Resume chip. Left out when the sidebar's "On your iPad" row already shows that
+ * notebook (`hideNotebook`): the row carries Resume then, so the notebook isn't shown twice (H-095).
+ */
+export function ResumeBanner({ hideNotebook }: { hideNotebook?: string }) {
+  const session = useResumeSession();
+  if (!session || (hideNotebook && session.notebookId === hideNotebook)) return null;
+  const { found, from, resume, dismiss } = session;
   return (
     <div role="status" data-resume-session className="flex min-w-0 items-center gap-2 text-sm text-slate-800">
       <Icon name="tablet" className="shrink-0 text-slate-500" />

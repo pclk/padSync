@@ -1,6 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { EmptyLine } from "../Quiet";
-import { Link, useSearchParams } from "react-router";
+import { LibrarySidebar } from "../LibraryNav";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import "@/lib/rich-styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { db } from "@/lib/db";
@@ -17,7 +18,7 @@ import {
   traceSummary,
   type TraceItem,
 } from "@/lib/sources";
-import { putEntities } from "@/lib/store";
+import { listFolders, putEntities } from "@/lib/store";
 import type { FolderEntity, ProcessedInfo, SourceClass, SourceEntity, SourceState } from "@/lib/types";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icons";
@@ -121,10 +122,18 @@ export default function SourcesView() {
   if (folder === undefined || !sources) return null;
   if (!folder || folder.deleted || folder.kind !== "folder")
     return (
-      // Opened without a course (H-100): one line, one way to make one.
-      <EmptyLine className="mt-16" title={courseId ? "This course isn't here" : "Pick a course"}
-        message="Make one in the Library with New › Course; its files come from ~/padSync/Courses/ on the Mac."
-        action={<Link to="/" className="btn btn-secondary">Back to Library</Link>} />
+      // Opened without a course (H-100): the Library's sidebar stays, beside one line and one way to
+      // make one.
+      <div className="md:flex">
+        <aside className="hidden border-r border-slate-200 bg-white md:sticky md:top-0 md:block md:h-screen md:w-60 md:shrink-0 lg:w-64">
+          <NoCourseSidebar />
+        </aside>
+        <main className="min-w-0 flex-1">
+          <EmptyLine className="mt-16" title={courseId ? "This course isn't here" : "Pick a course"}
+            message="Make one in the Library with New › Course; its files come from ~/padSync/Courses/ on the Mac."
+            action={<Link to="/" className="btn btn-secondary">Back to Library</Link>} />
+        </main>
+      </div>
     );
   const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
   const term = query.trim().toLocaleLowerCase();
@@ -808,5 +817,33 @@ export function ProcessedNote({ info }: { info: ProcessedInfo }) {
         {!!info.skippedPages && <p>{info.skippedPages} textbook page{info.skippedPages === 1 ? " was" : "s were"} mapped as unrelated to the course and not read.</p>}
       </div>
     </details>
+  );
+}
+
+/** The Library's sidebar where Sources has no course to show (H-100): a folder opens in the Library. */
+function NoCourseSidebar() {
+  const navigate = useNavigate();
+  const folders = useLiveQuery(listFolders, []);
+  const toLibrary = (folderId = "") => {
+    try { sessionStorage.setItem("padsync.library.folder", folderId); } catch { /* the Library opens at the top */ }
+    navigate("/");
+  };
+  const none = () => {};
+  return (
+    <LibrarySidebar
+      folders={folders ?? []}
+      path={[]}
+      books={[]}
+      shelf={false}
+      onImportBook={() => toLibrary()}
+      busyCourses={new Set()}
+      sync
+      dropHandlers={{ onDragOver: none, onDragLeave: none, onDrop: none }}
+      dropTarget={null}
+      onOpen={toLibrary}
+      onOpenNotebook={() => false}
+      onNewCourse={() => toLibrary()}
+      onNewFolder={() => toLibrary()}
+    />
   );
 }

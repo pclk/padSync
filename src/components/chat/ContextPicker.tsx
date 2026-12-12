@@ -394,56 +394,25 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
     const active = SCOPES.find((s) => s.v === scope)!;
     const chip = scope === "sections" ? `${ids.length} section${ids.length === 1 ? "" : "s"}` : active.label;
     const sectionName = title(focused.section, p.sections);
+    // An untitled page is named by its number, which alone reads as nothing: "Page 3" (P-05).
+    const pageName = /^\d+$/.test(sectionName) ? `Page ${sectionName}` : sectionName;
+    const chipLabel = scope === "section" ? (span === "viewport" ? spanNote : `${pageName}${spanNote ? ` ${spanNote}` : ""}`) : chip;
     return (
       <div ref={box} className="static flex min-w-0 flex-1 items-center gap-1.5">
-        {/* The section and what's around it, one press away; the rest are under More. */}
-        <div
-          role="radiogroup"
-          aria-label="Send with your message"
-          className="flex shrink-0 rounded-full border border-slate-200 bg-white p-0.5 text-xs font-medium"
-        >
-          {SECTION_SPANS.map((s, i) => {
-            const on = scope === "section" && span === s.v;
-            const label = s.v === "viewport" ? (focused.fromIpad ? "iPad" : "Screen") : s.label;
-            return (
-              <button
-                key={s.v}
-                role="radio"
-                aria-checked={on}
-                title={`${
-                  s.v === "viewport"
-                    ? `Exactly what ${focused.fromIpad ? "the iPad" : "this screen"} shows, zoom included`
-                    : s.v === "section"
-                      ? `Only ${sectionName}${focused.fromIpad ? ", where the iPad is" : ""}`
-                      : `${sectionName} and the section ${s.v}`
-                } (⌥${i + 1})`}
-                className={`flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors pointer-coarse:px-3 pointer-coarse:py-2 ${on ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-                aria-keyshortcuts={`Alt+${i + 1}`}
-                onClick={() => pickSpan(s.v)}
-              >
-                {s.v === "section" && focused.fromIpad && <Icon name="tablet" className="shrink-0" />}
-                {label}
-                <span className="kbd ml-0.5 tabular-nums">⌥{i + 1}</span>
-              </button>
-            );
-          })}
-        </div>
-        {scope === "section" && span !== "viewport" && (
-          <span className="min-w-0 truncate text-xs text-slate-500" title={summary}>
-            {sectionName}
-          </span>
-        )}
+        {/* One context chip (P-24): what goes with the message, in a few words; everything else in
+            its menu. ⌥1–⌥4 still pick the section and what's around it. */}
         <button
           data-popover-trigger
           aria-haspopup="dialog"
           aria-expanded={open}
-          aria-label={scope === "section" ? "More context options" : `Context: ${chip}. More context options`}
+          aria-label={`Send with your message: ${chipLabel}`}
           title={summary}
-          className={`ml-auto flex h-8 min-w-0 max-w-[12rem] shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-sm ${scope === "section" ? "border-slate-200 text-slate-500 hover:bg-slate-100" : scope === "none" ? "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200" : "border-brand-200 bg-brand-50 text-brand-700 hover:bg-brand-100"}`}
+          className={`flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors aria-expanded:bg-slate-100 pointer-coarse:h-10 pointer-coarse:text-sm ${scope === "none" ? "border-slate-300 bg-slate-100 text-slate-700 hover:bg-slate-200" : "border-slate-200 text-slate-600 hover:bg-slate-100"}`}
           onClick={() => setOpen(!open)}
         >
-          <Icon name={scope === "section" ? "chevronDown" : active.icon} className="shrink-0" />
-          <span className="truncate">{scope === "section" ? "More" : chip}</span>
+          <Icon name={scope === "section" ? (focused.fromIpad ? "tablet" : "file") : active.icon} className="shrink-0" />
+          <span className="truncate">{chipLabel}</span>
+          <Icon name="chevronDown" className="shrink-0 opacity-60" />
         </button>
         {open && (
           <div
@@ -452,6 +421,32 @@ export const ContextPicker = forwardRef<ContextHandle, ContextProps>(
             className="absolute inset-x-0 bottom-full z-40 mb-2 max-h-[min(72vh,40rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-2 text-sm shadow-lift"
           >
             <p className="px-2 pb-1 pt-0.5 text-xs font-semibold text-slate-700">Send with your message</p>
+            <div role="radiogroup" aria-label="This section and around it" className="mx-1 mb-1.5 flex rounded-full border border-slate-200 p-0.5 text-xs font-medium">
+              {SECTION_SPANS.map((s, i) => {
+                const on = scope === "section" && span === s.v;
+                const label = s.v === "viewport" ? (focused.fromIpad ? "iPad" : "Screen") : s.v === "section" ? "Section" : s.label;
+                return (
+                  <button
+                    key={s.v}
+                    role="radio"
+                    aria-checked={on}
+                    aria-keyshortcuts={`Alt+${i + 1}`}
+                    title={`${
+                      s.v === "viewport"
+                        ? `Exactly what ${focused.fromIpad ? "the iPad" : "this screen"} shows, zoom included`
+                        : s.v === "section"
+                          ? `Only ${sectionName}${focused.fromIpad ? ", where the iPad is" : ""}`
+                          : `${sectionName} and the section ${s.v}`
+                    } (⌥${i + 1})`}
+                    className={`flex flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 transition-colors pointer-coarse:py-2 ${on ? "bg-brand-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                    onClick={() => pickSpan(s.v)}
+                  >
+                    {label}
+                    <span className="kbd ml-0.5 tabular-nums">⌥{i + 1}</span>
+                  </button>
+                );
+              })}
+            </div>
             <div role="radiogroup" aria-label="Context scope" className="grid gap-0.5">
               {SCOPES.filter((s) => s.v !== "section").map((s) => (
                 <button

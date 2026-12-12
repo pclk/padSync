@@ -13,7 +13,7 @@ import { isTalkKey, useVoice } from "./useVoice";
 import { VoiceLevel } from "./VoiceLevel";
 import { useDialogue, type InkGate } from "./useDialogue";
 import { DialogueGlyph, PHASE_LABEL, dialogueAction } from "../DialogueControl";
-import { Icon, type IconName } from "../Icons";
+import { Icon } from "../Icons";
 import { PROMPT_EVENT, peekPrompt, takePrompt, type QueuedPrompt } from "@/lib/prompts";
 import { isHintPrompt } from "@/lib/hints";
 
@@ -272,19 +272,6 @@ export function Composer(
   });
   const flip = (key: "webSearch" | "allowCode") =>
     p.setSettings({ ...p.settings, options: { ...p.settings.options, [key]: !tools[key] } });
-  // In a narrow panel (the iPad's drawing layout) a tool's chip only shows while it is on; the
-  // + menu turns tools on and off at any width.
-  const toggle = (key: "webSearch" | "allowCode", icon: IconName, label: string, hint: string) => (
-    <button
-      aria-pressed={tools[key]}
-      title={`${hint} ${tools[key] ? "On" : "Off"}.`}
-      className={`h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors pointer-coarse:h-10 ${tools[key] ? "flex border-transparent bg-sky-50 text-sky-700" : "hidden border-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-800 @[34rem]:flex"}`}
-      onClick={() => flip(key)}
-    >
-      <Icon name={icon} />
-      <span className="hidden @[26rem]:inline">{label}</span>
-    </button>
-  );
   const { open: plusOpen, setOpen: setPlusOpen, ref: plusRef } = usePopover();
   const canSend = !!p.draft.trim() && !p.busy;
   const showStop = p.running && !p.draft.trim();
@@ -437,8 +424,7 @@ export function Composer(
               </div>
             )}
           </div>
-          {toggle("webSearch", "globe", "Search", "Web search.")}
-          {toggle("allowCode", "code", "Code", "Run code in a sandbox (Claude: Bash; Codex always can).")}
+          {/* Web search and code are in the + menu (P-24: one chip and a quiet model menu). */}
           <div className="ml-auto flex min-w-0 items-center gap-1">
             <ModelPicker
               accounts={p.accounts}

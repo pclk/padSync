@@ -12,7 +12,7 @@ vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "test" }));
 vi.mock("@/lib/store", () => ({ createNotebook: vi.fn(), sectionCountsByNotebook: vi.fn(), lastEditedTimes: vi.fn(), listNotebooks: vi.fn(), listFolders: vi.fn(), createFolder: vi.fn(), deleteFolders: vi.fn(), restoreFolders: vi.fn(), moveItems: vi.fn(), setDeleted: vi.fn(), putEntities: vi.fn() }));
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));
 // Its own live query would shift this file's call-order mock of useLiveQuery (tests/study-session.test.ts covers it).
-vi.mock("@/components/ResumeBanner", () => ({ ResumeBanner: () => null }));
+vi.mock("@/components/ResumeBanner", () => ({ ResumeBanner: () => null, useResumeSession: () => null }));
 import Library from "@/components/Library";
 const nb = (id: string, title: string, createdAt: number) => ({ id, data: { title, createdAt } }) as NotebookEntity;
 const notebooks = [nb("b", "Zoology", 10), nb("a", "Algebra", 20), nb("c", "Analysis [1]", 20)];

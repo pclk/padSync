@@ -34,6 +34,11 @@ struct MacNotebookView: View {
                 }
                 canvasPane
                     .frame(minWidth: 376, maxWidth: .infinity, maxHeight: .infinity)
+                    // The whole page shows beside the chat: fit to the pane until you zoom yourself.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                        paneWidth = w
+                        if model.fitsWidth { model.zoom = fitZoom(w) }
+                    }
                     .overlay(alignment: .top) { followChip }
                 if model.showChatPanel {
                     MacChatView(model: model.chat, onOpenWebFallback: onOpenWebEditor, onReview: onOpenReview)
@@ -98,7 +103,7 @@ struct MacNotebookView: View {
             }
             Spacer(minLength: 12)
             if abs(model.zoom - 1) > 0.01 {
-                Button("\(Int((model.zoom * 100).rounded()))%") { model.zoom = 1 }
+                Button("\(Int((model.zoom * 100).rounded()))%") { model.fitsWidth = false; model.zoom = 1 }
                     .buttonStyle(.plain).font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
                     .help("Actual size (⌘0)")
             }
@@ -115,9 +120,10 @@ struct MacNotebookView: View {
                 Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
                     .keyboardShortcut("e", modifiers: .command)
                 Divider()
-                Button("Zoom In") { model.zoom = min(4.0, model.zoom + 0.1) }
-                Button("Zoom Out") { model.zoom = max(0.25, model.zoom - 0.1) }
-                Button("Actual Size") { model.zoom = 1 }
+                Button("Zoom In") { model.fitsWidth = false; model.zoom = min(4.0, model.zoom + 0.1) }
+                Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.25, model.zoom - 0.1) }
+                Button("Actual Size") { model.fitsWidth = false; model.zoom = 1 }
+                Button("Fit Width") { model.fitsWidth = true; model.zoom = fitZoom(paneWidth) }
                 Divider()
                 Button("Write on This Mac…", action: onOpenWebEditor)
             } label: {
@@ -152,6 +158,14 @@ struct MacNotebookView: View {
         .background(Pad.chrome)
     }
 
+    @State private var paneWidth: CGFloat = 0
+
+    /// The zoom at which the widest page fills the pane, less the canvas's side padding.
+    private func fitZoom(_ width: CGFloat) -> CGFloat {
+        let page = max(1376, model.sections.map { CGFloat($0.width) }.max() ?? 1376)
+        return min(1.5, max(0.25, (width - 64) / page))
+    }
+
     private var canvasPane: some View {
         let liveMap = Dictionary(grouping: store.liveStrokes.values.filter { $0.notebookId == model.notebookId }, by: \.sectionId)
             .mapValues { frames in
@@ -177,6 +191,7 @@ struct MacNotebookView: View {
                     },
                     onZoomChanged: { nextZoom in
                         if abs(model.zoom - nextZoom) > 0.005 {
+                            model.fitsWidth = false
                             model.zoom = nextZoom
                         }
                     },

@@ -330,7 +330,8 @@ struct MacLibraryView: View {
         } else if current.isEmpty, !searching {
             // Today and Continue, folded into one slim strip above the collection (P-15).
             let remoteId = app.today.remote?["notebookId"]?.string
-            let resume = app.today.remoteKey.flatMap { $0 == resumeDismissed ? nil : remoteId }.flatMap { id in model.snapshot.notebooks.first { $0.id == id }?.title }
+            // Not again here when the sidebar's "On your iPad" row shows that notebook (H-095).
+            let resume = app.today.remoteKey.flatMap { $0 == resumeDismissed ? nil : remoteId }.flatMap { id in id == model.ipadNotebookId ? nil : model.snapshot.notebooks.first { $0.id == id }?.title }
             let recent = (!model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3 || !model.opened.isEmpty) ? model.continueNotebooks().filter { $0.id != remoteId } : []
             HomeStrip(today: app.today, continueItems: recent, resumeTitle: resume, resumeDevice: app.today.remoteDeviceName,
                       onOpenActivity: { a in app.navigate(to: a.route) }, onOpenNotebook: { app.openNotebook($0) }, onResume: { resume_() })

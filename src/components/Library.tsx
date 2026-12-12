@@ -32,7 +32,7 @@ import { BOOKS, CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { Bookshelf } from "./Bookshelf";
 import { onShelf } from "@/lib/reading";
 import { updateData } from "@/lib/store";
-import { ResumeBanner } from "./ResumeBanner";
+import { ResumeBanner, useResumeSession } from "./ResumeBanner";
 const PhoneCapture = lazy(() => import("./PhoneCapture").then((m) => ({ default: m.PhoneCapture })));
 import { DailySession } from "./DailySession";
 
@@ -856,6 +856,9 @@ export default function Library() {
     ? continueNotebooks(live, edited, opened, 4)
     : [];
   const follow = ipadNb || undefined;
+  // Resume on the notebook the sidebar already shows goes on its row, not again in the strip (H-095).
+  const session = useResumeSession();
+  const sidebarResume = wide && follow && session?.notebookId === follow.id ? session.resume : undefined;
   const subtitle = loading ? "" : (here
     ? [plural((live ?? []).filter((n) => folderOf(n, byId) === current).length, "notebook"), plural((folders ?? []).filter((f) => folderOf(f, byId) === current).length, "folder")]
     : [plural(live.length, "notebook"), plural(folders.filter((f) => !folderOf(f, byId) && f.data.course?.code).length, "course")]
@@ -885,6 +888,7 @@ export default function Library() {
             onImportBook={() => { setFolder(BOOKS); pdf.current?.open(); }}
             busyCourses={new Set(courseJobs.map((j) => j.courseId))}
             ipad={wide ? follow : undefined}
+            resume={sidebarResume}
             sync={wide}
             dropHandlers={dropHandlers}
             dropTarget={dropTarget}
@@ -989,7 +993,7 @@ export default function Library() {
         {!current && !shelf && (
           <div data-home-strip className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 empty:hidden">
             <DailySession />
-            <ResumeBanner />
+            <ResumeBanner hideNotebook={sidebarResume ? follow?.id : undefined} />
           </div>
         )}
         {current && !course && <ResumeBanner />}

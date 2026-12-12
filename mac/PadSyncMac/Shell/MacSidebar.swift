@@ -40,7 +40,16 @@ struct MacSidebar: View {
                         }
                         row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
                         if let id = model.ipadNotebookId, let nb = model.snapshot.notebooks.first(where: { $0.id == id }) {
-                            row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") { app.openNotebook(nb.id) }
+                            // With a session left on it, this row resumes it (its page), so the home
+                            // strip needn't show the notebook again (H-095).
+                            row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
+                                guard app.today.remote?["notebookId"]?.string == nb.id else { return app.openNotebook(nb.id) }
+                                let lib = model
+                                Task {
+                                    let r = await app.today.resolveRemote(notebookExists: { id in lib.snapshot.notebooks.contains { $0.id == id } })
+                                    app.openNotebook(nb.id, sectionId: r?.sectionId)
+                                }
+                            }
                         }
                     }
                     collections

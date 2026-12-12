@@ -273,7 +273,8 @@ describe("toolbar markup per device", () => {
     expect(closed).toContain(`width:${SIDEBAR_W.collapsed}px`);
     expect(closed).toContain('aria-label="Expand tools"');
     expect(closed).not.toContain(">Pen</span>");
-    // Tools and undo/redo stay one click away while collapsed.
+    // Tools and undo/redo stay one click away while collapsed with touch (and when rendered on the
+    // server); a desktop browser's mouse gets only the tool in use (H-097).
     for (const label of ["Pen", "Highlighter", "Eraser", "Lasso", "Text", "Undo", "Redo"]) expect(closed).toContain(`aria-label="${label}"`);
   });
 

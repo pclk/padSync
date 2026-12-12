@@ -15,6 +15,8 @@ final class EditorContext {
     }
     /// The Pencil went down on a page (true) or lifted from every page (false).
     var onWriting: ((Bool) -> Void)?
+    /// A photo (true) or voice note (false) from the iPhone landed on this section (P-46, H-024).
+    var onCaptureLanded: ((_ sectionId: String, _ photo: Bool) -> Void)?
     /// The current tool, colours and sizes (the web's `padsync.tool`).
     var tool: ToolState
     /// The text tool: taps add and edit text boxes instead of the canvas taking input.
@@ -770,6 +772,9 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             do {
                 for try await rows in versions {
                     guard let self else { return }
+                    // An iPhone capture that wasn't here when the page loaded: marked where it lands.
+                    let known = Set(self.images.map(\.id) + self.textboxes.map(\.id))
+                    let arrived = self.imagesLoaded ? rows.filter { ($0.id.hasPrefix("capture-img-") || $0.id.hasPrefix("capture-voice-")) && !known.contains($0.id) } : []
                     let strokes = Dictionary(uniqueKeysWithValues: rows.filter { $0.kind == "stroke" }.map { ($0.id, $0.hlc) })
                     let boxes = rows.filter { $0.kind == "textbox" }
                     if boxes.map(\.hlc) != self.textboxes.map(\.hlc) || boxes.map(\.id) != self.textboxes.map(\.id) {
@@ -782,6 +787,7 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
                         self.layoutImages()
                     }
                     self.imagesLoaded = true
+                    for r in arrived { self.markArrival(r.id, photo: r.kind == "image") }
                     // Nothing new: on the first look at a page without ink that means there's nothing
                     // to load, so it counts as loaded (an Ask AI snapshot needn't wait it out).
                     if strokes == self.seenStrokes {
@@ -1443,6 +1449,32 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
     // MARK: Pictures
 
     /// Where a picture sits on the page.
+    /// A quiet outline round a capture that just arrived, gone after a few seconds (P-46). Only its
+    /// opacity changes; nothing on the page moves.
+    private func markArrival(_ id: String, photo: Bool) {
+        guard let e = (images + textboxes).first(where: { $0.id == id }) else { return }
+        var r = Self.frame(ofImage: e)
+        if r.height == 0 { r.size.height = 44 }
+        let ring = CAShapeLayer()
+        ring.path = UIBezierPath(roundedRect: r.insetBy(dx: -6, dy: -6), cornerRadius: 8).cgPath
+        ring.fillColor = UIColor.clear.cgColor
+        ring.strokeColor = UIColor(hex: "#4f46e5")!.cgColor
+        ring.lineWidth = 2
+        imageLayer.layer.addSublayer(ring)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { ring.removeFromSuperlayer() }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.toValue = 0
+            fade.duration = 0.4
+            ring.opacity = 0
+            ring.add(fade, forKey: "fade")
+            CATransaction.commit()
+        }
+        context.onCaptureLanded?(section.id, photo)
+    }
+
     static func frame(ofImage e: Entity) -> CGRect {
         CGRect(x: e.data["x"]?.double ?? 0, y: e.data["y"]?.double ?? 0, width: e.data["w"]?.double ?? 0, height: e.data["h"]?.double ?? 0)
     }

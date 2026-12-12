@@ -483,6 +483,11 @@ function PromptButton({ prompts, onPrompt, onEmpty }: { prompts: ChatPrompt[]; o
  * tool and shows colours and sizes; collapsed it keeps the tools and undo/redo as icons.
  */
 function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, penMenuOpen, pick, setColor, setSize, canUndo, canRedo, onUndo, onRedo, open, onToggle, notebookId, ...nav }: ToolControls & HistoryControls & NavControls & { open: boolean; onToggle?: () => void; notebookId?: string }) {
+  // A desktop browser with a mouse or trackpad (owner's answer H-097, P-44: a lighter fallback):
+  // collapsed, the sidebar shows only the tool in use. Expanding it, or the keys (P, H, E, L, T,
+  // ⌘Z), reach the rest. With touch or a pen it keeps every tool one tap away.
+  const [fine] = useState(() => typeof window !== "undefined" && matchMedia("(pointer: fine)").matches && !matchMedia("(any-pointer: coarse)").matches);
+  const compact = !open && fine;
   const lassoIcon = useLassoIcon();
   return (
     <aside
@@ -513,7 +518,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
       </div>
 
       <div className="flex flex-col gap-0.5">
-        {TOOLS.map((t) => (
+        {TOOLS.filter((t) => !compact || t.kind === tool.kind).map((t) => (
           <button
             key={t.kind}
             title={toolTitle(t)}
@@ -556,20 +561,20 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
           ))}
         </div>
       )}
-      {!open && showColors && (
+      {!open && !compact && showColors && (
         <button className="mx-auto h-6 w-6 shrink-0 rounded-full ring-1 ring-black/10" style={{ background: color }} onClick={onToggle} aria-label="Colours and sizes" title="Colours and sizes" />
       )}
 
-      <div className={`flex border-t border-slate-100 pt-1 ${open ? "flex-row px-1" : "flex-col items-center"}`}>
+      {!compact && <div className={`flex border-t border-slate-100 pt-1 ${open ? "flex-row px-1" : "flex-col items-center"}`}>
         <button className="icon-btn h-10 w-10 text-lg" disabled={!canUndo} onClick={onUndo} title="Undo (⌘Z)" aria-label="Undo">
           <Icon name="undo" />
         </button>
         <button className="icon-btn h-10 w-10 text-lg" disabled={!canRedo} onClick={onRedo} title="Redo (⇧⌘Z)" aria-label="Redo">
           <Icon name="redo" />
         </button>
-      </div>
+      </div>}
 
-      <div className={`mt-auto flex flex-col gap-1 border-t border-slate-100 pt-2 ${open ? "" : "items-center"}`}>
+      {!compact && <div className={`mt-auto flex flex-col gap-1 border-t border-slate-100 pt-2 ${open ? "" : "items-center"}`}>
         {nav.layout && (open ? (
           <div role="group" aria-label="Layout" className="segmented w-full [&>button]:flex-1">
             {LAYOUT_MODES.map((mode) => <button key={mode} aria-pressed={nav.layout!.mode === mode} onClick={() => nav.layout!.setMode(mode)}>{LAYOUT_LABEL[mode]}</button>)}
@@ -590,7 +595,7 @@ function ToolSidebar({ tool, colors, color, sizes, size, showColors, showSizes, 
             <Icon name="list" className="text-lg" />{open && <span>Questions only</span>}
           </button>
         )}
-      </div>
+      </div>}
     </aside>
   );
 }

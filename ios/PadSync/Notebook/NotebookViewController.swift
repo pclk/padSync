@@ -1114,6 +1114,13 @@ extension NotebookViewController {
         overlay.onRailChange = { [weak self] in self?.settings.setRail($0) }
         // The circles dim while the Pencil writes and come back the moment it lifts (L-419).
         context.onWriting = { [weak overlay] writing in overlay?.setWriting(writing) }
+        // The receiving side of a capture (P-46, H-024): the iPhone named where it went; this says it arrived.
+        context.onCaptureLanded = { [weak self] sectionId, photo in
+            guard let self else { return }
+            let n = (self.sections.firstIndex { $0.id == sectionId } ?? 0) + 1
+            let title = self.sections.first { $0.id == sectionId }?.data["title"]?.string ?? "Page \(n)"
+            self.note("\(photo ? "Photo" : "Voice note") from your iPhone · \(title)", seconds: 3)
+        }
         settings.onChange = { [weak self] s in self?.overlay.setRail(s.rail) }
         Task { [weak self] in await self?.settings.refresh() }
 

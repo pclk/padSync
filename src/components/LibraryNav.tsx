@@ -34,7 +34,7 @@ const rowClass = (here: boolean, drop: boolean) =>
     : here ? "bg-slate-100 font-medium text-slate-900"
     : "text-slate-700 hover:bg-slate-50"}`;
 
-export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
+export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, resume, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
   folders: FolderEntity[];
   /** The open folder's path from the top level; empty at the top level. */
   path: FolderEntity[];
@@ -47,6 +47,8 @@ export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, sync, 
   busyCourses: ReadonlySet<string>;
   /** The notebook open on the iPad, to follow from here. */
   ipad?: NotebookEntity;
+  /** A session left on that notebook to resume (its page, chat, lecture): Resume shows on its row. */
+  resume?: () => void;
   /** Whether the sync badge sits here (it's in the top bar when the sidebar is a drawer). */
   sync: boolean;
   dropHandlers: DropHandlers;
@@ -98,7 +100,7 @@ export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, sync, 
         </li>
         <li><CardsLink className={rowClass(false, false)} /></li>
         {ipad && (
-          <li>
+          <li className="group relative" {...(resume ? { "data-resume-session": "" } : {})}>
             <Link to={`/notebook?id=${ipad.id}`} onClick={(e) => { if (onOpenNotebook(ipad.id)) e.preventDefault(); }} title={`On your iPad: ${ipad.data.title}`} className={rowClass(false, false)}>
               <Icon name="tablet" className="shrink-0 text-slate-500" />
               <span className="min-w-0 flex-1">
@@ -106,6 +108,11 @@ export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, sync, 
                 <span className="block truncate">{ipad.data.title}</span>
               </span>
             </Link>
+            {resume && (
+              <button type="button" className="btn btn-secondary btn-sm absolute right-1.5 top-1/2 -translate-y-1/2" title="Continue where you were on your iPad" onClick={resume}>
+                Resume
+              </button>
+            )}
           </li>
         )}
       </ul>

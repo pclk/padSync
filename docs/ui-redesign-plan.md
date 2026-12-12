@@ -872,6 +872,35 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
         kind was added: Quick captures uses existing notebook, image and text rows.
     - Pending: the owner's checks on the devices for steps 10 and 11, and the iPad → Mac "From
       your iPad" mark with the real bridge.
+  - **Follow-up (2026-12-12): the High answers left open above, resolved.**
+    - **H-024:** an iPhone capture that lands on an open iPad page gets a quiet outline for 4 s,
+      only its opacity changing, and a note: "Photo from your iPhone · Page 2" (`SectionView`,
+      `EditorContext.onCaptureLanded`).
+    - **H-053, H-058 on the web:** the composer has one context chip ("Page 1", "Page 1 + above",
+      "Screen", or the scope chosen). Section, + Above, + Below and Screen moved into its menu and
+      keep ⌥1–⌥4. The Search and Code chips are gone; both stay in the + menu with On/Off.
+    - **H-095:** when a session to resume is on the notebook the sidebar already shows as "On your
+      iPad", Resume goes on that row and the home strip leaves it out. This is on the web
+      (`useResumeSession`, `LibrarySidebar`'s `resume`) and on the Mac, where the row resumes at the
+      session's page and `HomeStrip` drops the chip. A session on another notebook keeps its chip.
+    - **H-097:** in a desktop browser (a fine pointer and no touch), the web notebook's collapsed
+      tool sidebar shows only the tool in use. Expanding it, or the keys, reach the rest. Touch and
+      pen keep every tool one tap away.
+    - **H-100:** `/sources` without a course shows the Library's sidebar beside its empty state; a
+      folder there opens in the Library.
+    - **The native Mac notebook** fits the page to its pane, refitting as the chat or outline opens,
+      until you zoom yourself. "Fit Width" in the ⋯ menu goes back to fitting.
+    - The new shots are in `docs/ui-redesign-shots/` (the Mac-size web library, notebook and
+      Sources, and the native Mac screens).
+    - Checks:
+      - Full verify (`--base 7cfe518c`, every two-device check and `mac-app`): typecheck, lint, Mac
+        unit, native near-miss, native harness, build, `mac-app`, and the two-device check, live,
+        ink, subagents, cards, resume, capture, study-questions and a11y pass.
+      - `library-polish.test.ts` mocked `ResumeBanner` without the new `useResumeSession`; the mock
+        now has it. All unit tests pass: 1857, 1 skipped.
+      - `ios-unit` hit xcodebuild's empty "exit code 0" error; run again, 212 tests pass.
+      - Citations, course-offline and problem-sheet failed in the shared Worker room, as before, and
+        pass alone.
 
 ## 5. Progress log
 
