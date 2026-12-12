@@ -1,0 +1,57 @@
+import Foundation
+
+/// Visible page-local rectangles, in the same coordinates as iPad ScreenView.
+struct NotebookViewport: Equatable, Sendable {
+    var regions: [String: CGRect] = [:]
+
+    init() {}
+
+    init(_ value: Any?) {
+        guard let view = value as? [String: Any], let slices = view["slices"] as? [[String: Any]],
+              let left = view["x0"] as? Double, let right = view["x1"] as? Double,
+              left.isFinite, right.isFinite, right > left else { return }
+        for slice in slices {
+            guard let id = slice["sectionId"] as? String, let top = slice["y0"] as? Double,
+                  let bottom = slice["y1"] as? Double, top.isFinite, bottom.isFinite,
+                  bottom > top, (bottom - top).isFinite, (right - left).isFinite else { continue }
+            regions[id] = CGRect(x: left, y: top, width: right - left, height: bottom - top)
+        }
+    }
+}
+
+/// Play sender timestamps one frame behind, with a little room for packet jitter.
+/// Positions are absolute document coordinates, so changing page IDs never resets playback.
+struct NotebookFollow {
+    private var samples: [(time: Double, y: CGFloat)] = []
+    private var lastStamp: Int64?
+    private var lastArrival = -Double.infinity
+
+    mutating func receive(y: CGFloat, stamp: Int64, now: Double, current: CGFloat, screen: CGFloat) {
+        let elapsed = now - lastArrival
+        let interval = (Double(stamp) - Double(lastStamp ?? stamp)) / 1000
+        if elapsed < 0.25 && interval <= 0 { return }
+        lastStamp = stamp
+        lastArrival = now
+        let delay = min(0.10, max(0.045, interval + 0.012))
+        if abs(y - current) > screen * 2 {
+            samples = [(now, y)]
+        } else if let last = samples.last, elapsed < 0.25, interval < 0.25 {
+            let due = min(now + delay + 0.025, max(now + 0.008, last.time + interval))
+            samples.append((max(last.time + 0.001, due), y))
+            // A hidden window can keep receiving frames while its display link is suspended.
+            if samples.count > 32 { samples.removeFirst(samples.count - 32) }
+        } else {
+            samples = [(now, current), (now + 0.045, y)]
+        }
+    }
+
+    mutating func position(at time: Double) -> CGFloat? {
+        while samples.count > 1 && samples[1].time <= time { samples.removeFirst() }
+        guard let a = samples.first else { return nil }
+        guard samples.count > 1 else { samples.removeAll(); return a.y }
+        let b = samples[1]
+        return a.y + (b.y - a.y) * max(0, (time - a.time) / (b.time - a.time))
+    }
+
+    var finished: Bool { samples.isEmpty }
+}

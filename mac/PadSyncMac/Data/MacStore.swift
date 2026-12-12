@@ -48,6 +48,7 @@ struct LiveViewFrame: Sendable, Equatable {
     let deviceKind: String
     let notebookId: String
     let sectionId: String
+    let viewport: NotebookViewport
     let offsetY: Double
     let at: Int64
 }
@@ -223,6 +224,7 @@ final class MacStore {
             deviceKind: deviceKind,
             notebookId: notebookId,
             sectionId: sectionId,
+            viewport: NotebookViewport(msg["view"]),
             offsetY: offsetY,
             at: at
         )

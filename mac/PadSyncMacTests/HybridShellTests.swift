@@ -1,3 +1,4 @@
+import AppKit
 import GRDB
 import PadData
 import PadModel
@@ -143,6 +144,138 @@ final class HybridShellTests: XCTestCase {
         let pdfData = await model.buildVectorPDFData()
         let pdf = try XCTUnwrap(pdfData)
         XCTAssertTrue(pdf.starts(with: Data("%PDF-".utf8)))
+    }
+
+    func testDisplayPlaybackAcrossPageBoundaryAndReversal() throws {
+        var follow = NotebookFollow()
+        var positions: [CGFloat] = []
+        // The iPad changes its probe page while the top edge is still on page one.
+        for frame in 0..<124 {
+            let now = Double(frame) / 120
+            if frame % 4 == 0, frame < 120 {
+                let y = 900 + CGFloat(frame + 4) * 2
+                let pageTop: CGFloat = y < 960 ? 28 : 1152
+                let signedOffset = y - pageTop
+                follow.receive(y: pageTop + signedOffset, stamp: Int64((now * 1000).rounded()),
+                               now: now, current: positions.last ?? 900, screen: 720)
+            }
+            if let y = follow.position(at: now) { positions.append(y) }
+        }
+        XCTAssertGreaterThanOrEqual(positions.count, 121)
+        for (a, b) in zip(positions, positions.dropFirst()) {
+            XCTAssertGreaterThan(b, a)
+            XCTAssertLessThan(b - a, 3)
+        }
+        XCTAssertEqual(positions.last, 1140)
+        XCTAssertTrue(follow.finished)
+        follow.receive(y: 1100, stamp: 1050, now: 1.05, current: 1140, screen: 720)
+        follow.receive(y: 1150, stamp: 1083, now: 1.083, current: 1110, screen: 720)
+        follow.receive(y: 900, stamp: 1070, now: 1.084, current: 1110, screen: 720)
+        XCTAssertEqual(try XCTUnwrap(follow.position(at: 1.095)), 1100, accuracy: 0.01)
+        XCTAssertEqual(follow.position(at: 1.15), 1150)
+        XCTAssertTrue(follow.finished)
+        follow.receive(y: 9000, stamp: 3000, now: 3, current: 1150, screen: 720)
+        XCTAssertEqual(follow.position(at: 3), 9000)
+    }
+
+    func testContextPageOrderAndBounds() {
+        var options = NotebookContextOptions()
+        options.picked = ["2", "9", "1", "deleted"]
+        let ids = (1...12).map(String.init)
+        var view = NotebookViewport()
+        view.regions["2"] = CGRect(x: 2, y: 4, width: 40, height: 20)
+        view.regions["3"] = CGRect(x: 2, y: 0, width: 40, height: 16)
+        func pages(_ scope: MacChatModel.ContextScope, _ focus: String) -> [String] {
+            options.pageIDs(ids, focus: focus, scope: scope, view: view)
+        }
+        XCTAssertEqual(pages(.above, "1"), ["1"])
+        XCTAssertEqual(pages(.above, "3"), ["2", "3"])
+        XCTAssertEqual(pages(.below, "3"), ["3", "4"])
+        XCTAssertEqual(pages(.below, "12"), ["12"])
+        XCTAssertEqual(pages(.screen, "3"), ["2", "3"])
+        XCTAssertEqual(pages(.picked, "4"), ["1", "2", "9"])
+        XCTAssertEqual(pages(.activePage, "missing"), [])
+        XCTAssertEqual(pages(.wholeNotebook, "1"), ids)
+        XCTAssertEqual(pages(.none, "3"), [])
+    }
+
+    func testNativeScreenAndSelectionAreRestrictedToChosenContent() async throws {
+        let db = try AppDatabase.inMemory()
+        let store = MacStore(database: db, transport: StubTransport())
+        let lib = MacLibraryModel(database: db, sync: store.sync)
+        let id = try lib.createNotebook(title: "Context")
+        let model = MacNotebookModel(notebookId: id, store: store, artifactMaker: ArtifactMaker())
+        for _ in 0..<100 where !model.loaded { try await Task.sleep(for: .milliseconds(10)) }
+        let page = try XCTUnwrap(model.sections.first)
+        store.socket.onView(["t": "view", "notebookId": id, "sectionId": page.id, "deviceKind": "ipad",
+                             "view": ["x0": 101.0, "x1": 301.0, "slices": [
+                                ["sectionId": page.id, "y0": 30.0, "y1": 110.0]
+                             ]] as [String: Any]])
+        let screen = try await model.buildChatContext(scope: .screen)
+        XCTAssertEqual(screen.files.count, 1)
+        let file = try XCTUnwrap(screen.files.first)
+        XCTAssertEqual(file["mime"]?.string, "image/png")
+        let png = try XCTUnwrap(Data(base64Encoded: file["base64"]?.string ?? ""))
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: png))
+        XCTAssertEqual(bitmap.pixelsWide, 200)
+        XCTAssertEqual(bitmap.pixelsHigh, 80)
+        let meta = try screen.metadata()
+        XCTAssertEqual(meta["scope"]?.string, "section")
+        XCTAssertEqual(meta["sectionIds"]?.array?.first?.string, page.id)
+        XCTAssertEqual(meta["bytes"]?.int, Int64(screen.bytes))
+        model.contextOptions.selectionPage = page.id
+        model.contextOptions.highlighted = "only these words"
+        let selection = try await model.buildChatContext(scope: .selection)
+        XCTAssertTrue(selection.files.contains { $0["text"]?.string?.contains("only these words") == true })
+        XCTAssertFalse(selection.files.contains { $0["path"]?.string == "notebook.json" })
+        model.contextOptions.highlighted = ""
+        do {
+            _ = try await model.buildChatContext(scope: .selection)
+            XCTFail("Empty selection should never fall back to full pages")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Highlight")) }
+        let none = try await model.buildChatContext(scope: .none)
+        XCTAssertTrue(none.files.isEmpty)
+        let full = try await model.buildChatContext(scope: .wholeNotebook)
+        XCTAssertTrue(full.files.contains { $0["mime"]?.string == "image/png" })
+        XCTAssertTrue(full.files.contains { $0["path"]?.string == "notebook.json" })
+    }
+
+    func testMultiPageContextAndHiddenSolutions() async throws {
+        let db = try AppDatabase.inMemory()
+        let store = MacStore(database: db, transport: StubTransport())
+        let pages = (0..<10).map { index in
+            Entity(id: "p-\(index)", kind: .section, notebookId: "book", parentId: "",
+                   data: .object(["order": .int(Int64(index)), "solution": .string("private answer"),
+                                  "blocks": .array([]), "template": .string("plain")]),
+                   hlc: "", deleted: false, dirty: true)
+        }
+        try db.save(pages)
+        let model = MacNotebookModel(notebookId: "book", store: store, artifactMaker: ArtifactMaker())
+        for _ in 0..<100 where !model.loaded { try await Task.sleep(for: .milliseconds(10)) }
+        let full = try await model.buildChatContext(scope: .wholeNotebook)
+        XCTAssertEqual(full.ids, pages.map(\.id))
+        XCTAssertFalse(full.files.contains { $0["text"]?.string?.contains("private answer") == true })
+        let pdf = try XCTUnwrap(full.files.first { $0["mime"]?.string == "application/pdf" })
+        let bytes = try XCTUnwrap(Data(base64Encoded: pdf["base64"]?.string ?? ""))
+        let provider = try XCTUnwrap(CGDataProvider(data: bytes as CFData))
+        XCTAssertEqual(CGPDFDocument(provider)?.numberOfPages, 10)
+        model.contextOptions.solutions = true
+        model.contextOptions.picked = ["p-9", "p-0"]
+        let picked = try await model.buildChatContext(scope: .picked)
+        XCTAssertEqual(picked.ids, ["p-0", "p-9"])
+        XCTAssertTrue(picked.files.contains { $0["text"]?.string?.contains("private answer") == true })
+    }
+
+    func testLassoExcludesUnselectedInkAndBackground() throws {
+        var options = NotebookContextOptions()
+        options.lasso = [CGPoint(x: 0, y: 0), CGPoint(x: 50, y: 0), CGPoint(x: 50, y: 50), CGPoint(x: 0, y: 50)]
+        let inside = QuartzRenderer.StrokeSpec(tool: "pen", color: "#000000", size: 2, pts: [20, 20, 1, 0, 30, 30, 1, 0], stride: 4)
+        let outside = QuartzRenderer.StrokeSpec(tool: "pen", color: "#000000", size: 2, pts: [80, 80, 1, 0, 90, 90, 1, 0], stride: 4)
+        let (spec, crop) = try XCTUnwrap(options.inkSelection([inside, outside]))
+        XCTAssertEqual(spec.strokes, [inside])
+        XCTAssertTrue(spec.images.isEmpty && spec.texts.isEmpty && spec.pdf == nil)
+        XCTAssertLessThan(crop.maxY, 80)
+        XCTAssertNil(options.inkSelection([outside]))
     }
 
     func testMacStoreLiveInkAndRemoteViewFollow() throws {

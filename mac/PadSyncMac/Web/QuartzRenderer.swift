@@ -395,15 +395,20 @@ enum QuartzRenderer {
     }
 
     /// Renders a single page spec into a PNG bitmap via CoreGraphics.
-    static func renderPNG(page: PageSpec, scale: CGFloat, pdfProvider: (String) -> CGPDFDocument?) -> Data? {
-        let clampedScale = max(0.25, min(3.0, scale))
-        let pxW = max(1, Int(ceil(CGFloat(page.width) * clampedScale)))
-        let pxH = max(1, Int(ceil(CGFloat(page.height) * clampedScale)))
+    static func renderPNG(page: PageSpec, scale: CGFloat, crop: CGRect? = nil, pdfProvider: (String) -> CGPDFDocument?) -> Data? {
+        let bounds = CGRect(x: 0, y: 0, width: page.width, height: page.height)
+        let area = bounds.intersection(crop ?? bounds)
+        guard !area.isEmpty, area.width.isFinite, area.height.isFinite else { return nil }
+        let clampedScale = min(max(0.25, min(3.0, scale)), 8192 / max(area.width, area.height))
+        let pxW = max(1, Int(ceil(area.width * clampedScale)))
+        let pxH = max(1, Int(ceil(area.height * clampedScale)))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: pxW, height: pxH, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.translateBy(x: 0, y: CGFloat(pxH))
         ctx.scaleBy(x: clampedScale, y: -clampedScale)
+        ctx.translateBy(x: -area.minX, y: -area.minY)
+        ctx.clip(to: area)
         drawPage(page, pdfProvider: pdfProvider, in: ctx)
         guard let image = ctx.makeImage() else { return nil }
         return encodeImage(image, type: UTType.png.identifier as CFString, quality: nil)

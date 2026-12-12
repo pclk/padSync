@@ -7,6 +7,7 @@ import SwiftUI
 /// requires zero WebKit boot, zero duplicate `NotebookEditor`, and zero second IndexedDB/WebSocket.
 struct MacChatView: View {
     @Bindable var model: MacChatModel
+    var notebook: MacNotebookModel? = nil
     var onOpenWebFallback: (() -> Void)? = nil
     /// Opens the dedicated review of what a turn sent back (P-27), by job id.
     var onReview: ((String) -> Void)? = nil
@@ -119,15 +120,11 @@ struct MacChatView: View {
                         VStack(spacing: 14) {
                             Image(systemName: "bubble.left").font(.system(size: 22)).foregroundStyle(Pad.brand700)
                                 .frame(width: 48, height: 48).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16))
-                            Text(model.contextScope == .none ? "Ask anything." : "Ask about \(model.contextScope == .activePage ? "this page" : "this notebook").")
+                            Text(emptyPrompt)
                                 .font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
-                            HStack(spacing: 8) {
-                                ForEach(suggestions, id: \.self) { s in
-                                    Button { model.draft = s; Task { await model.send() } } label: {
-                                        Text(s)
-                                    }
-                                    .buttonStyle(.pad(.secondary, small: true))
-                                }
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 8) { suggestionButtons }
+                                VStack(spacing: 6) { suggestionButtons }
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -296,33 +293,20 @@ struct MacChatView: View {
                             .foregroundStyle(Pad.text)
                             .scrollContentBackground(.hidden)
                             .scrollIndicators(.never)
-                            .padding(.top, 8)
+                            .padding(.vertical, 4)
                     }
                 }
             .padding(.horizontal, 10)
             .padding(.top, 8)
 
             HStack(spacing: 6) {
-                // One chip for what's attached (P-24).
-                Menu {
-                    ForEach(MacChatModel.ContextScope.allCases) { scope in
-                        Button { model.contextScope = scope } label: {
-                            if model.contextScope == scope { Label(scope.chip, systemImage: "checkmark") } else { Text(scope.chip) }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: model.contextScope == .none ? "doc" : "doc.text").font(Pad.font(11))
-                        Text(model.contextScope.chip)
-                        Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
-                    }
-                    .font(Pad.font(12, .medium)).foregroundStyle(Pad.textBody)
-                    .padding(.horizontal, 8).frame(height: 26)
-                    .background(Pad.slate100, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .contentShape(Rectangle())
+                if let notebook {
+                    NotebookContextPicker(book: notebook, chat: model)
+                } else {
+                    Toggle("Sources", isOn: Binding(get: { model.contextScope != .none },
+                        set: { model.contextScope = $0 ? .activePage : .none }))
+                        .toggleStyle(.button).controlSize(.small)
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("What's sent with the question")
                 Menu {
                     ForEach(model.catalog) { c in
                         Button {
@@ -371,16 +355,39 @@ struct MacChatView: View {
         }
         .background {
             RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Pad.surface)
-                .shadow(color: Pad.shadowStrong, radius: 8, y: 3)
+                .shadow(color: Pad.shadow, radius: 5, y: 2)
         }
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(writing ? Pad.brand500 : Pad.border))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(writing ? Pad.brand500.opacity(0.65) : Pad.cardBorder, lineWidth: 0.75))
         .padding(12)
+    }
+
+    private var emptyPrompt: String {
+        if notebook == nil { return model.contextScope == .none ? "Ask anything." : "Ask about your sources." }
+        switch model.contextScope {
+        case .none: return "Ask anything."
+        case .activePage: return "Ask about this page."
+        case .above, .below, .picked: return "Ask about these pages."
+        case .selection: return "Ask about your selection."
+        case .screen: return "Ask about what’s on screen."
+        case .wholeNotebook: return "Ask about this notebook."
+        }
+    }
+
+    private var suggestionButtons: some View {
+        ForEach(suggestions, id: \.self) { suggestion in
+            Button { model.draft = suggestion; Task { await model.send() } } label: {
+                Text(suggestion).fixedSize()
+            }
+            .buttonStyle(.pad(.secondary, small: true))
+        }
     }
 
     /// At most two, chosen by what's attached (P-25).
     private var suggestions: [String] {
         switch model.contextScope {
         case .activePage: ["Explain this page", "Check my working"]
+        case .above, .below, .picked: ["Explain these pages", "Quiz me"]
+        case .screen, .selection: ["Explain this", "Check my working"]
         case .wholeNotebook: ["Summarise the notebook", "Quiz me"]
         case .none: []
         }
