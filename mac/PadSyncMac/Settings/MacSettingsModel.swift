@@ -4,8 +4,7 @@ import Observation
 import PadData
 import PadModel
 
-/// Native macOS Settings model (`⌘,`): manages Account status, Appearance, Default AI Model,
-/// Sync diagnostics, Mac Bridge status & Device Tokens—without booting `WKWebView`.
+/// Shared preferences and server diagnostics for native macOS Settings.
 @MainActor @Observable
 final class MacSettingsModel {
     enum AppearancePreference: String, CaseIterable, Identifiable {
@@ -14,7 +13,7 @@ final class MacSettingsModel {
         case dark = "Dark"
         var id: String { rawValue }
 
-        func apply() {
+        @MainActor func apply() {
             switch self {
             case .system: NSApp.appearance = nil
             case .light: NSApp.appearance = NSAppearance(named: .aqua)
@@ -39,24 +38,23 @@ final class MacSettingsModel {
     private(set) var canvasConfigured = false
     private(set) var tokens: [DeviceTokenRow] = []
     private(set) var newlyCreatedToken: String?
-    private(set) var catalog: [MacChatModel.CatalogChoice] = []
+    private(set) var allModels: [MacChatModel.CatalogChoice] = []
+    var catalog: [MacChatModel.CatalogChoice] { allModels.filter { isEnabled($0) } }
 
-    var defaultAgent: String = "claude"
-    var defaultModel: String = ""
+    @ObservationIgnored var onChatSettingsChanged: (() -> Void)?
+    private(set) var prefs: [String: JSONValue] = [:]
+    private(set) var timings: [String: JSONValue] = [:]
+    private(set) var canEditTiming = false
+    private(set) var prefsLoaded = false
+    private(set) var saving = false
+    private(set) var canvasResult: String?
     var appearance: AppearancePreference = .system {
         didSet {
             UserDefaults.standard.set(appearance.rawValue, forKey: Self.appearanceKey)
             appearance.apply()
         }
     }
-    var followIdleSeconds: Int = 5 {
-        didSet {
-            UserDefaults.standard.set(followIdleSeconds, forKey: Self.followIdleKey)
-        }
-    }
-
     private static let appearanceKey = "padsync.mac.appearance"
-    private static let followIdleKey = "padsync.mac.followIdleSeconds"
 
     @ObservationIgnored private let client: MacChatClient
     @ObservationIgnored private let store: MacStore
@@ -69,15 +67,15 @@ final class MacSettingsModel {
             self.appearance = pref
             pref.apply()
         }
-        let savedIdle = UserDefaults.standard.integer(forKey: Self.followIdleKey)
-        if savedIdle > 0 { self.followIdleSeconds = savedIdle }
     }
 
     func refresh() async {
+        guard !loading, !saving else { return }
         loading = true
         defer { loading = false }
         error = nil
 
+        async let timingTask = try? client.json("/api/sync-config")
         async let statusTask = try? client.getStatus()
         async let tokensTask = try? client.listTokens()
         async let prefsTask = try? client.getPrefs()
@@ -99,42 +97,86 @@ final class MacSettingsModel {
                 )
             }
         }
-        if let prefs = await prefsTask,
-           let def = prefs["prefs"]?["chat.defaultModel"]?.object {
-            defaultAgent = def["agent"]?.string ?? "claude"
-            defaultModel = def["options"]?["model"]?.string ?? ""
-        }
-        if let cat = await catalogTask {
-            var choices: [MacChatModel.CatalogChoice] = []
-            for acc in cat["accounts"]?.array ?? [] {
-                let agent = acc["agent"]?.string ?? "claude"
-                for m in acc["models"]?.array ?? [] {
-                    let mid = m["id"]?.string ?? m.string ?? ""
-                    let label = m["label"]?.string ?? (mid.isEmpty ? agent.capitalized : "\(agent.capitalized) · \(mid)")
-                    let key = "\(agent):\(mid)"
-                    if !choices.contains(where: { $0.id == key }) {
-                        choices.append(.init(id: key, agent: agent, model: mid, label: label))
-                    }
-                }
-            }
-            if !choices.isEmpty { catalog = choices }
-        }
+        let response = await prefsTask
+        prefsLoaded = response?["prefs"]?.object != nil
+        prefs = response?["prefs"]?.object ?? [:]
+        let timing = await timingTask
+        timings = timing?.object ?? [:]
+        canEditTiming = timing?["admin"]?.bool == true
+        allModels = MacChatModel.CatalogChoice.choices(await catalogTask ?? .null, disabled: nil)
     }
 
-    func saveDefaultModel(agent: String, model: String) async {
-        defaultAgent = agent
-        defaultModel = model
-        var opts: [String: JSONValue] = [:]
-        if !model.isEmpty { opts["model"] = .string(model) }
+    func savePreference(_ key: String, _ value: JSONValue) async {
+        guard prefsLoaded, !loading, !saving else { return }
+        saving = true
+        error = nil
+        defer { saving = false }
         do {
-            _ = try await client.putPref(
-                key: "chat.defaultModel",
-                value: .object(["agent": .string(agent), "options": .object(opts)])
-            )
-            flash("Saved default model")
-        } catch {
-            self.error = error.localizedDescription
+            _ = try await client.putPref(key: key, value: value)
+            prefs[key] = value
+            if key == "chat.defaultModel" || key == "chat.disabledModels" { onChatSettingsChanged?() }
+            flash("Saved across devices")
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func isEnabled(_ choice: MacChatModel.CatalogChoice) -> Bool {
+        prefs["chat.disabledModels"]?[choice.account]?.array?.contains(.string(choice.model)) != true
+    }
+
+    func setEnabled(_ choice: MacChatModel.CatalogChoice, _ enabled: Bool) async {
+        var hidden = prefs["chat.disabledModels"]?.object ?? [:]
+        var ids = hidden[choice.account]?.array ?? []
+        ids.removeAll { $0 == .string(choice.model) }
+        if !enabled { ids.append(.string(choice.model)) }
+        hidden[choice.account] = ids.isEmpty ? nil : .array(ids)
+        await savePreference("chat.disabledModels", hidden.isEmpty ? .null : .object(hidden))
+    }
+
+    // Mirror bridge/subagent-policy.ts until the user explicitly customizes the allowlist.
+    var allowedModels: [String: JSONValue] {
+        if let saved = prefs["ai.subagents"]?["models"]?.object { return saved }
+        var result: [String: JSONValue] = [:]
+        for choice in catalog where !choice.isWork && !choice.more {
+            var models = result[choice.account]?.object ?? [:]
+            models[choice.model] = choice.fullRange
+            result[choice.account] = .object(models)
         }
+        return result
+    }
+
+    func setRange(_ choice: MacChatModel.CatalogChoice, _ range: JSONValue?) async {
+        var allowed = allowedModels
+        var models = allowed[choice.account]?.object ?? [:]
+        models[choice.model] = range
+        allowed[choice.account] = models.isEmpty ? nil : .object(models)
+        await updateSubagents("models", .object(allowed))
+    }
+
+    func updateSubagents(_ field: String, _ value: JSONValue?) async {
+        var policy = prefs["ai.subagents"]?.object ?? [:]
+        policy[field] = value
+        await savePreference("ai.subagents", .object(policy))
+    }
+
+    func saveTiming(_ changes: [String: Int]) async {
+        guard canEditTiming, !loading, !saving else { return }
+        saving = true
+        error = nil
+        defer { saving = false }
+        do {
+            let body = JSONValue.object(changes.mapValues { .int(Int64($0)) })
+            let result = try await client.json("/api/sync-config", method: "PUT", body: body)
+            if let next = result.object { timings = next }
+            flash("Saved for all devices")
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func checkCanvas() async {
+        canvasResult = "Checking…"
+        do {
+            let result = try await client.json("/api/canvas/status", method: "POST")
+            canvasResult = result["ok"]?.bool == true ? "Connected as " + (result["name"]?.string ?? "unknown") : result["error"]?.string ?? "Connection failed"
+        } catch { canvasResult = error.localizedDescription }
     }
 
     func createBridgeToken(name: String) async {

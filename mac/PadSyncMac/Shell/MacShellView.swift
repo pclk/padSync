@@ -137,7 +137,7 @@ struct MacShellView: View {
                     model: app.settings,
                     store: app.store,
                     onSignIn: onSignIn,
-                    onOpenWebSettings: { app.openWeb("/settings", title: "Full settings") },
+                    onOpenWebSettings: { app.openWeb("/settings" + $0, title: "Full settings") },
                     onDone: { app.leaveSettings() }
                 )
                 .opacity(app.route == .settings ? 1 : 0)
