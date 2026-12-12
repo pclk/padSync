@@ -1,6 +1,14 @@
 // The two-device harness's pure helpers (scripts/two-device/lib.mjs), on any platform.
 import { describe, expect, it } from "vitest";
-import { chromiumExecutables, descendantPids, findChrome, lsofListenPorts, playwrightCacheRoot, procListenPorts, syncFields } from "../scripts/two-device/lib.mjs";
+import { chromiumExecutables, descendantPids, findChrome, lsofListenPorts, macCheckOptions, playwrightCacheRoot, procListenPorts, syncFields } from "../scripts/two-device/lib.mjs";
+
+it("keeps Mac checks silent and immediate unless explicitly requested", () => {
+  expect(macCheckOptions([], undefined)).toEqual({ audio: false, parkMs: 0 });
+  expect(macCheckOptions(["--soak"], undefined)).toEqual({ audio: false, parkMs: 600_000 });
+  expect(macCheckOptions(["--audio"], undefined)).toEqual({ audio: true, parkMs: 0 });
+  expect(macCheckOptions(["--audio", "--soak"], "500")).toEqual({ audio: true, parkMs: 500 });
+  expect(() => macCheckOptions([], "-1")).toThrow("Invalid PARK_MS");
+});
 
 describe("workerd discovery", () => {
   const ps = ["  1     0", " 100     1", " 101   100", " 102   101", " 103   102", " 200     1", " 201   200", " 104   101"].join("\n");

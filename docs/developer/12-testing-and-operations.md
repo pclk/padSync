@@ -66,7 +66,8 @@ npm run check:devices     # in another terminal
 drops WebSocket upgrades, so sync quietly falls back to polling and live features can't be tested. A
 second checkout can run its own with `PORT=8797`.
 
-`check:devices` runs, in turn: `check.mjs` (following, the side panel, settings that stick),
+`check:devices` shares one Chromium process across scenarios, with separate browser contexts for
+each device. Run a subset with `npm run check:devices -- check ink`. The full suite runs, in turn: `check.mjs` (following, the side panel, settings that stick),
 `live.mjs` (how soon live following starts, stalled frames), `ink.mjs` (strokes drawn and erased on
 the iPad reach the Mac, no live copy left floating), `subagents.mjs` (sub-agent cards on both
 devices, a stop on the iPad reaching the bridge, background answers coming back), the card checks
@@ -122,22 +123,23 @@ and result.
 ## The Mac app check
 
 `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) runs the **real Mac app**, a Debug build
-from `mac/` (built if missing), signed in to the local Worker with a store of its own, beside a touch
+from `mac/` (built incrementally), signed in to the local Worker with a store of its own, beside a touch
 "iPad" browser. It drives the app through its control server
 (`mac/PadSyncMac/Debug/TestControlServer.swift`, Debug builds launched with `-testControlPort`),
 and plays the bridge with a device token, as `subagents.mjs` does. It checks that:
 
-1. the app opens the notebook in the web editor, signed in, and nothing of the iPad app switches on;
+1. native sync and navigation work before WebKit starts, then the same window switches to web mode,
+   round-trips a PDF through Quartz and PDFKit and opens the signed-in web editor;
 2. Minimize parks the window, and the page is told it's covered and not focused;
-3. after the window has been parked for `PARK_MS` (ten minutes by default, past the point where
-   WebKit throttles a hidden page hard), the iPad's stroke reaches the app within seconds;
+3. while parked, the iPad's stroke reaches the app within seconds;
 4. a reply streams into the parked window, and its end asks for a notification;
 5. a card proposed elsewhere sets the Dock badge and asks for a notification that opens the approval
    queue;
 6. the Dock icon brings the window back, shown;
 7. `padsync://cards` and `padsync://notebook/<id>?section=<id>` open where they say.
 
-The app's window appears on the Mac while it runs, so it isn't part of CI; run it after changing
+The default check is silent and starts immediately after parking. Add `-- --soak` to park for ten
+minutes before drawing, or `-- --audio` for audible playback tests. Run the check after changing
 `mac/`, `src/lib/mac-app.ts` or anything `pageAwake()` gates.
 
 ## Pencil fixtures, latency and profiling
@@ -241,14 +243,12 @@ fixed format.
 
 ## CI and deploy
 
-- **CI** (`.github/workflows/ci.yml`) runs on pull requests, on pushes to `main` that touch the iOS
-  or Mac apps, and before every deploy. It has four jobs, each run only when its part of the tree
-  changed: **check** (typecheck, tests, lint, renderer freshness, the static build), **devices** (the
-  two-device checks against a local Worker, test secrets only), **ios** (the native tests on a
-  simulator) and **mac** (the Mac app's unit tests). No repository secrets are used, so pull requests from forks run as is.
-- **Deploy** (`.github/workflows/deploy.yml`): every push to `main` runs CI, builds `out/`, and deploys
-  the Worker with `npx cf deploy` (using the `CLOUDFLARE_API_TOKEN` repository secret). A failing
-  check stops the deploy. iOS- and Mac-only pushes don't deploy.
+- **Local verification** runs before pushing. The agent runs
+  `node .claude/skills/verify/scripts/verify.mjs --run` to select checks from the changed files.
+  Pull requests and pushes have no GitHub Actions test gate.
+- **Deploy** (`.github/workflows/deploy.yml`) builds `out/` once on relevant pushes to `main`,
+  stamps the version and deploys the Worker with `npx cf deploy` using the `CLOUDFLARE_API_TOKEN`
+  repository secret. iOS- and Mac-only pushes skip deployment.
 - **Ordering matters for new data.** The Worker must accept a new entity kind or job feature before
   any client sends it, because an upload containing an unknown kind is rejected whole. Merging to
   `main` deploys the Worker together with the web app, so they ship together. The iPad app needs a

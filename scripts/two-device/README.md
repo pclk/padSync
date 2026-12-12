@@ -25,7 +25,11 @@ which writes the same presence, chat and dialogue rows as the native app) agains
    everything falls back to HTTP polling (no live frames, slow presence). Restart it after rebuilding.
    It proxies only to the workerd its own `vite preview` started, so two checkouts can each run one
    (`PORT=8797` for the second); Ctrl-C stops vite and workerd with it.
-3. `npm run check:devices`: `check.mjs` (following, the side panel, settings that stick) and
+3. `npm run check:devices` runs all 13 scenarios in one Chromium process. Each device gets
+   fresh cookies, storage and service workers. Use `npm run check:devices -- check ink` to run
+   just those scenarios. The runner prints elapsed times and a rerun command on failure.
+
+   Coverage includes `check.mjs` (following, the side panel, settings that stick) and
    `live.mjs` (live following: how soon it starts, stalled screen frames, "Sent to AI" while
    scrolling; it sets the room's Scroll follow to live 30 fps, `FOLLOW_MS` to change) and `ink.mjs`
    (strokes drawn and erased on the iPad: saved on the Mac, no live copy left floating, erases sent
@@ -53,12 +57,15 @@ simulator.
 ## The Mac app
 
 `npm run check:mac-app` (`mac-app.mjs`, macOS with Xcode) runs the real Mac app (a Debug build from
-`mac/`, built with `xcodegen` and `xcodebuild` if `mac/build` has none; `MAC_APP` to use another)
-signed in to the local Worker with a store of its own, beside a touch "iPad" browser. It parks the
-app's window for `PARK_MS` (default ten minutes), then checks that the iPad's stroke and a streaming
+`mac/`, rebuilt incrementally with `xcodegen` and `xcodebuild`; `MAC_APP` to use another)
+signed in to the local Worker with a store of its own, beside a touch "iPad" browser. The same process checks native sync, navigation and the Dock badge before WebKit starts,
+switches to web mode, exports and reads back a PDF, parks the window and checks that the iPad's stroke and a streaming
 reply still reach it at once, that notifications and the Dock badge are asked for, that the Dock icon
 brings the window back, and that padsync:// links open. The app is driven through its control
-server (`-testControlPort`, `CONTROL_PORT` to change). Its window appears on the Mac while it runs.
+server (`-testControlPort`, `CONTROL_PORT` to change). Its window appears once. The default run is silent and starts testing as soon as the window parks.
+Use `npm run check:mac-app -- --soak` to wait ten minutes for WebKit throttling, or set
+`PARK_MS` for a custom delay. Add `--audio` for audible playback and latency comparisons.
+The old `mac-native-shell.mjs` command runs this same suite with a private Worker when BASE is unset.
 
 ## The three-store harness (native iPad + Mac)
 
