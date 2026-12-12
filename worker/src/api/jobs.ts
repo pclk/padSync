@@ -211,7 +211,22 @@ export const cpLength = (s: string) => {
   }
   return n;
 };
-export const cpSlice = (s: string, start: number, end?: number) => Array.from(s).slice(start, end).join("");
+export const cpSlice = (s: string, start: number, end?: number): string => {
+  if (start <= 0 && end === undefined) return s;
+  let u16Start = s.length;
+  let u16End = s.length;
+  let cp = 0;
+  let i = 0;
+  if (start <= 0) u16Start = 0;
+  while (i < s.length) {
+    if (cp === start) u16Start = i;
+    if (end !== undefined && cp === end) { u16End = i; break; }
+    const c = s.charCodeAt(i);
+    i += c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xdc00 && s.charCodeAt(i + 1) <= 0xdfff ? 2 : 1;
+    cp++;
+  }
+  return u16Start >= u16End ? "" : s.slice(u16Start, u16End);
+};
 export const cpLeft = (s: string, n: number) => (s.length <= n ? s : cpSlice(s, 0, n));
 export const randomId = (prefix: string, bytes: number) => prefix + base64url(crypto.getRandomValues(new Uint8Array(bytes)));
 

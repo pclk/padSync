@@ -150,6 +150,15 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("create index if not exists notebook_pdfs_ready_state on notebook_pdfs (ready, state_at)");
     },
   },
+  {
+    // Composite indexes eliminating TEMP B-TREE sorts on job_steps incremental polls and section history.
+    version: 12,
+    name: "steps and history sort indexes",
+    up(sql) {
+      sql.exec("create index if not exists job_subtasks_job_updated on job_subtasks (job_id, updated_at)");
+      sql.exec("create index if not exists idx_entities_nb_parent_hlc on entities (notebook_id, parent_id, hlc desc)");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));
@@ -198,4 +207,5 @@ export function runHousekeeping(room: RoomContext) {
     for (const area of AREAS) area.housekeeping?.(room);
     room.sql.exec("insert into meta (key, value) values (?, ?) on conflict (key) do update set value = excluded.value", HOUSEKEEPING_KEY, room.now());
   });
+  try { room.sql.exec("pragma optimize"); } catch {}
 }

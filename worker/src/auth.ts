@@ -12,10 +12,15 @@ export type TokenKind = "session" | "ticket" | "bridge";
 const FIELDS = { session: "login", ticket: "ws", bridge: "bridge" } as const;
 
 const enc = new TextEncoder();
-let cached: { secret: string; key: Promise<CryptoKey> } | undefined;
+const keyCache = new Map<string, Promise<CryptoKey>>();
 function hmacKey(secret: string) {
-  if (cached?.secret !== secret) cached = { secret, key: crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) };
-  return cached.key;
+  let k = keyCache.get(secret);
+  if (!k) {
+    k = crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    if (keyCache.size >= 8) keyCache.delete(keyCache.keys().next().value!);
+    keyCache.set(secret, k);
+  }
+  return k;
 }
 
 export function base64url(bytes: Uint8Array) {

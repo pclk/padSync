@@ -230,8 +230,8 @@ export function utf8Bytes(s: string): number {
 export const MAX_ROW_BYTES = 6_000_000;
 /** What a sync reply spends besides its rows: the envelope, cursor, head, generation and flags. */
 const REPLY_OVERHEAD = 256;
-/** Rows are read in small batches, so a page of big rows never holds more than its budget in memory. */
-const SCAN_CHUNK = 256, FETCH_CHUNK = 32, IN_CHUNK = 80;
+/** Rows are read in small initial batches (so huge rows stay bounded), ramping up when rows are small. */
+const SCAN_CHUNK = 512, FETCH_CHUNK = 32, FETCH_CHUNK_MAX = 256, IN_CHUNK = 80;
 
 /** Whether a stored row holds exactly what `c` (already clean, serialized as `json`) would write: a retried push. */
 const sameContent = (r: Row, c: WireEntity, json: string) =>
@@ -259,6 +259,8 @@ const toWire = (r: Row): WireEntity => ({
 });
 
 export class SyncStore {
+  private cachedHead: number | null = null;
+  private cachedGen: string | null = null;
   /** The tables must exist: ensureRoomSchema (worker/src/schema.ts) creates them. With `revisions`
    *  (the room), each row a write replaces is kept in entity_revisions, stamped by `now`. */
   constructor(private sql: Sql, private transaction: <T>(fn: () => T) => T, private history?: { now(): number }) {}
@@ -351,11 +353,15 @@ export class SyncStore {
 
   /** The newest seq handed out. */
   head(): number {
-    return this.sql.exec<{ value: number }>("select value from meta where key = 'head'").toArray()[0]?.value ?? 0;
+    if (this.cachedHead !== null) return this.cachedHead;
+    const h = this.sql.exec<{ value: number }>("select value from meta where key = 'head'").toArray()[0]?.value ?? 0;
+    this.cachedHead = h;
+    return h;
   }
 
   private setHead(seq: number) {
     this.sql.exec("insert into meta (key, value) values ('head', ?) on conflict (key) do update set value = excluded.value", seq);
+    this.cachedHead = seq;
   }
 
   /** The rows with these seqs, full, in seq order. Contiguous runs use a single range scan. */
@@ -379,10 +385,15 @@ export class SyncStore {
 
   /** This room's generation, made on first use. */
   generation(): string {
+    if (this.cachedGen !== null) return this.cachedGen;
     const stored = this.sql.exec<{ value: string }>("select value from room_meta where key = 'generation'").toArray()[0]?.value;
-    if (stored) return stored;
+    if (stored) {
+      this.cachedGen = stored;
+      return stored;
+    }
     const made = crypto.randomUUID();
     this.sql.exec("insert into room_meta (key, value) values ('generation', ?)", made);
+    this.cachedGen = made;
     return made;
   }
 
@@ -390,6 +401,7 @@ export class SyncStore {
   rotateGeneration(): string {
     const made = crypto.randomUUID();
     this.sql.exec("insert into room_meta (key, value) values ('generation', ?) on conflict (key) do update set value = excluded.value", made);
+    this.cachedGen = made;
     return made;
   }
 
@@ -427,7 +439,7 @@ export class SyncStore {
     }
     const sentHlc = new Map([...latest.values()].map(c => [c.id, c.hlc]));
 
-    return this.transaction(() => {
+    const run = (): { result: SyncResult; broadcast: Broadcast | null } => {
       const from = this.head();
       let generation = this.generation();
       // A cursor of this generation past the head: the room was put back from an older copy. Every
@@ -444,9 +456,11 @@ export class SyncStore {
       const rejected: string[] = [];
       const prepared: { c: WireEntity; json: string }[] = [];
       for (const raw of latest.values()) {
-        // Cleaned once: the same copy is stored and broadcast.
-        const c: WireEntity = { ...raw, data: cleanText(raw.data) as Record<string, unknown> };
-        const json = JSON.stringify(c.data);
+        // Stringify first and only walk the object tree with cleanText when NUL or lone surrogates appear.
+        const rawJson = JSON.stringify(raw.data);
+        const needsClean = rawJson.includes("\\u0000") || (typeof rawJson.isWellFormed === "function" ? !rawJson.isWellFormed() : /[\uD800-\uDFFF]/.test(rawJson));
+        const c: WireEntity = needsClean ? { ...raw, data: cleanText(raw.data) as Record<string, unknown> } : raw;
+        const json = needsClean ? JSON.stringify(c.data) : rawJson;
         if (json.length * 3 > MAX_ROW_BYTES && utf8Bytes(json) > MAX_ROW_BYTES) { rejected.push(c.id); continue; }
         prepared.push({ c, json });
       }
@@ -537,7 +551,10 @@ export class SyncStore {
         },
         broadcast: accepted.length ? { from, to: seq, generation, changes: accepted, ...(toMark ? { mark: toMark } : {}) } : null,
       };
-    });
+    };
+    // Pure read-only pulls (no incoming changes/events and no generation rotation) skip transactionSync overhead.
+    if (!latest.size && !events.length && !(theirs !== undefined && since > this.head())) return run();
+    return this.transaction(run);
   }
 
   /**
@@ -555,12 +572,14 @@ export class SyncStore {
     // against the schema's list (snapshotQuery) before they get here.
     const skip = (fresh ? ` and not (deleted = 1 and kind in (${[...DROPPED_WHEN_DELETED].map(k => `'${k}'`).join(", ")}))` : "")
       + (kinds ? ` and kind in (${kinds.map(k => `'${k}'`).join(", ")})` : "");
+    let chunk = FETCH_CHUNK;
     scan: for (;;) {
       const rows = this.sql.exec<Row>(
         `select id, kind, notebook_id, parent_id, data, hlc, deleted, seq from entities where seq > ? and seq <= ?${skip} order by seq limit ?`,
-        last, top, FETCH_CHUNK,
+        last, top, chunk,
       ).toArray();
       if (!rows.length) break;
+      const beforeBytes = bytes;
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
         last = r.seq;
@@ -575,7 +594,9 @@ export class SyncStore {
           break scan;
         }
       }
-      if (rows.length < FETCH_CHUNK) break;
+      if (rows.length < chunk) break;
+      // Ramp chunk size when rows are small (avg < 8 KB) to cut SQLite round-trips up to 8x.
+      if (chunk < FETCH_CHUNK_MAX && (bytes - beforeBytes) < rows.length * 8192) chunk = Math.min(FETCH_CHUNK_MAX, chunk * 4);
     }
     const mark = done ? (topMark ?? this.markAt(top)) : undefined;
     return `{"upto":${top},"after":${done ? top : last},"done":${done},"generation":${JSON.stringify(this.generation())}${mark ? `,"mark":${JSON.stringify(mark)}` : ""},"changes":[${parts.join(",")}]}`;

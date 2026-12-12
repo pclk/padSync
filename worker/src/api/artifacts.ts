@@ -50,7 +50,12 @@ async function keys(owner: string, rev: string) {
   return { pdf: `${dir}/${rev}.pdf`, geometry: `${dir}/${rev}.json` };
 }
 
-const fromBase64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const fromBase64 = (s: string) => {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
 const isPdf = (b: Uint8Array) => b.length >= 5 && [37, 80, 68, 70, 45].every((v, i) => b[i] === v);
 
 export const artifacts: Area = {
@@ -148,8 +153,10 @@ export const artifacts: Area = {
         if (claim.status !== "claimed") return json({ error: "this revision already has an artifact", producer: claim.producer, status: claim.status }, 409);
         try {
           const k = await keys(ctx.caller!.login, rev);
-          await bucket.put(k.pdf, pdf, { httpMetadata: { contentType: "application/pdf" } });
-          await bucket.put(k.geometry, geometry, { httpMetadata: { contentType: "application/json" } });
+          await Promise.all([
+            bucket.put(k.pdf, pdf, { httpMetadata: { contentType: "application/pdf" } }),
+            bucket.put(k.geometry, geometry, { httpMetadata: { contentType: "application/json" } }),
+          ]);
         } catch (e) {
           console.warn("artifact upload failed", e);
           await ctx.room("artifacts", "release", { rev });
