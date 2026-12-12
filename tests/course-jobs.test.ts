@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/lib/db";
-import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan } from "@/lib/course-jobs";
+import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
 import type { PipelineResult } from "@/lib/pipeline";
 import { courseSources } from "@/lib/sources";
@@ -16,7 +16,7 @@ vi.mock("@/lib/sync", () => ({ requestSync: vi.fn(), requestEditSync: vi.fn() })
 
 type ServerJob = { status: string; output: string; error: string | null; createdAt: string; resultFiles?: { path: string; text: string }[] };
 let server: Map<string, ServerJob>;
-let posted: { kind: string; notebookId: string; pipeline?: Record<string, unknown> }[];
+let posted: { agent: string; options: Record<string, unknown>; kind: string; notebookId: string; pipeline?: Record<string, unknown> }[];
 let n = 0;
 
 const proposal = (concepts: { id: string; label: string }[]): PipelineResult => ({
@@ -46,7 +46,7 @@ beforeEach(async () => {
       const body = JSON.parse(String(init.body));
       const id = `job${++n}`;
       const pj = (body.files ?? []).find((f: { path: string }) => f.path === "pipeline.json");
-      posted.push({ kind: body.kind, notebookId: body.notebookId, ...(pj ? { pipeline: JSON.parse(pj.text) } : {}) });
+      posted.push({ agent: body.agent, options: body.options, kind: body.kind, notebookId: body.notebookId, ...(pj ? { pipeline: JSON.parse(pj.text) } : {}) });
       server.set(id, { status: "queued", output: "", error: null, createdAt: new Date().toISOString() });
       return new Response(JSON.stringify({ job: { id } }), { status: 201 });
     }
@@ -61,6 +61,28 @@ beforeEach(async () => {
 });
 
 describe("course jobs", () => {
+  it("keeps course presets independent and pins a run’s model and writing choices across follow-ups", async () => {
+    const a = await makeCourse("CS3230");
+    const b = await makeCourse("MA1521");
+    const model = { agent: "codex", options: { account: "codex_work", model: "test-model", effort: "high" } };
+    writeValue(courseKeys(a.id).processing, { selected: "high", overrides: { high: { model } } });
+    const job = await startPipeline(a, "process");
+    expect(posted[0]).toMatchObject({ ...model, pipeline: { smallParts: true, fullBooks: true, commentary: true } });
+    expect(posted[0].pipeline?.plainFirst).toBeFalsy();
+    writeValue(courseKeys(a.id).processing, { selected: "saver", overrides: {} });
+    finish(job, { ...proposal([]), step: "process", proposal: undefined, deferredWeeks: [3] });
+    await pollCourseJobs();
+    expect(posted[1]).toMatchObject({ ...model, pipeline: { step: "pages", commentary: true, weeksToRender: [3] } });
+    await cancelCourseJob(inFlight()[0].id);
+    await startPipeline(a, "process");
+    expect(posted[2].pipeline).toMatchObject({ commentary: false, fullBooks: false, smallParts: false });
+    expect(posted[2].pipeline).not.toHaveProperty("plainFirst");
+    expect(posted[2].pipeline).not.toHaveProperty("study");
+    await startPipeline(b, "process");
+    expect(posted[3].pipeline).toMatchObject({ plainFirst: true, commentary: true });
+    for (const pending of inFlight()) await cancelCourseJob(pending.id);
+  });
+
   it("proposes two courses' concepts at once and applies each when it's done", async () => {
     const a = await makeCourse("CS2040S");
     const b = await makeCourse("MA1521");

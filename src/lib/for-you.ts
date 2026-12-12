@@ -6,7 +6,7 @@
 // (src/lib/pipeline.ts onlyPersonal).
 
 import { db } from "./db";
-import { activeCourseJobs, startPipeline } from "./course-jobs";
+import { activeCourseJobs, courseProcessing, startPipeline } from "./course-jobs";
 import { courseNotebooks } from "./sources";
 import { courseStudy } from "./study";
 import type { FolderEntity, StudyEntity } from "./types";
@@ -66,7 +66,7 @@ export function staleWeeks(course: FolderEntity, open: Record<string, StudyOpen>
 /** After a dialogue changed a course's record: render again the weeks whose For-you is out of date (rate-limited). */
 export async function maybeRefreshForYou(courseId: string, now = Date.now()): Promise<number[]> {
   const course = (await db.entities.get(courseId)) as FolderEntity | undefined;
-  if (!course?.data.course?.concepts?.length || activeCourseJobs(courseId).length) return [];
+  if (!course?.data.course?.concepts?.length || activeCourseJobs(courseId).length || !courseProcessing(courseId).commentary) return [];
   const seen = readSeen(courseId);
   if (now - seen.at < REFRESH_MS) return [];
   const open = studyOpen(await courseStudy(courseId));

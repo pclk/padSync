@@ -130,6 +130,27 @@ padSync estimates the run (`src/lib/pipeline-estimate.ts`): the number of AI cal
 range from "no page needs reading as maths" to "every page does", next to how much of the chosen
 login's plan is left.
 
+### Choosing a processing preset
+
+**Moderate** is the default. It reads syllabus-relevant sections of long textbooks, writes
+explanations and summaries, and checks the claims against their sources. It shows an early
+preview for weeks without ink. **Saver** keeps the cited passages and skips that writing pass,
+including personal study notes. **High-performance** reads whole textbooks in smaller parts
+(30,000 characters per call instead of 60,000) and waits for checked writing before showing
+pages. A dense textbook can take many more calls. All three keep the quote checks.
+
+The Mac panel and the browser each remember the selection and customizations per course locally.
+Each preset follows the pipeline model until you choose its own model, account and effort.
+Automatic follow-ups use the original job’s choices. Changing a preset does not start a job
+or reprocess completed files. In the browser you can select specific files to reprocess.
+
+Estimates cover the selected files, or all pending files when none are selected. The estimate
+uses about four characters per source token and 45 seconds per call. It allows for parallel
+work and predicts how many weeks will need writing. Source tokens exclude prompts, images,
+reasoning and generated text. Cached work, actual textbook coverage, retries, extra agents and
+personalized writing can change the totals. The account reading shows remaining capacity as
+last reported by the bridge. It cannot predict how much of a subscription the run will use.
+
 For each new, changed or previously failed file, the Mac:
 
 1. **Checks the file still matches the scan.** If not, it asks you to update sources again.
@@ -148,10 +169,10 @@ For each new, changed or previously failed file, the Mac:
      readings agree on every digit and sign in the same order; otherwise a third reading decides. A
      page with no agreement is shown as its picture, and the result says which. Checked
      transcriptions are cached.
-   - **Textbooks** of 80 pages or more are first mapped to the concept tree
+   - Unless you choose whole books, **textbooks** of 80 pages or more are first mapped to the concept tree
      (`bridge/book-outline.ts`): each section is *teaches*, *prerequisite*, *deeper* or *unrelated*,
      and only unrelated sections are skipped.
-3. **Asks the AI for [[unit]]s**, in parts of about 60,000 characters (split at a page, a heading or
+3. **Asks the AI for [[unit]]s**, in parts of about 60,000 or 30,000 characters (split at a page, a heading or
    a numbered item):
    - **passages**: definitions, theorems, explanations, each with a role (definition, intuition,
      theorem, proof, worked example, application, pitfall, notation, motivation, summary) and a

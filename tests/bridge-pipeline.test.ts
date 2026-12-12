@@ -508,6 +508,28 @@ describe("runPipeline", () => {
     expect(again.report!.weeks[0].concepts.find((c) => c.concept === "C5.2")).toMatchObject({ rewritten: true, cached: false });
   });
 
+  it("reads full books in shorter parts when requested and keeps the two scopes out of each other's cache", async () => {
+    const book = sources().filter((s) => s.id === "src-epp");
+    const parts: number[] = [];
+    const read: AgentTask = async (task) => {
+      if (task.phase === "outline") return [{ first: 1, last: 20, relation: "teaches" }, { first: 21, last: 80, relation: "unrelated" }];
+      if (task.phase === "breakdown") parts.push(task.files["source.txt"].length);
+      return agent(task);
+    };
+    const run = (over: Partial<PipelineRequest>) => runPipeline(request({ sources: book, commentary: false, ...over }), {
+      root, agent: read, extract: async () => Array(80).fill(EPP.padEnd(1000, ".")), progress: () => {},
+    });
+    expect((await run({})).failed).toEqual([]);
+    expect(parts).toHaveLength(1);
+    expect((await run({ fullBooks: true })).failed).toEqual([]);
+    expect(parts).toHaveLength(3);
+    expect((await run({ fullBooks: true, smallParts: true })).failed).toEqual([]);
+    expect(parts).toHaveLength(6);
+    expect(Math.max(...parts.slice(3))).toBeLessThanOrEqual(30_000);
+    await run({ fullBooks: true, smallParts: true });
+    expect(parts).toHaveLength(6);
+  });
+
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.
   it("makes a file's breakdown again for a new concept tree, an explicit reprocess or an old cache", async () => {
     const notes = sources().filter((s) => s.id === "src-notes");

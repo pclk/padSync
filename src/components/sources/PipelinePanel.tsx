@@ -1,4 +1,5 @@
-import { TaskModelPicker } from "../TaskModelPicker";
+import { RefreshPreview } from "./RefreshPreview";
+import { ProcessingPresets } from "./ProcessingPresets";
 import { useEffect, useMemo, useState } from "react";
 import { useStoredState } from "@/lib/hooks";
 import {
@@ -24,10 +25,6 @@ import { courseStudy, officeHours } from "@/lib/study";
 import { downloadFile } from "@/lib/download";
 import type { CourseConcept, CourseData, FolderEntity, SourceEntity } from "@/lib/types";
 import { Icon } from "../Icons";
-import { atLimit, blockedUntil, effectiveWindows, resetsIn, useAccountUsage } from "@/lib/account-usage";
-import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
-import { taskModel } from "@/lib/task-models";
-import { RefreshPreview } from "./RefreshPreview";
 
 // The pipeline on the Sources page (docs/developer/10-courses-and-pipeline.md): the course's concept tree (proposed by the
 // Mac from the syllabus, approved here) and Process, which turns new and changed files into the
@@ -35,30 +32,6 @@ import { RefreshPreview } from "./RefreshPreview";
 // they go on, and their results are applied, wherever you go meanwhile. One at a time per course.
 
 export { processButtonLabel };
-
-/** What processing these sources will take (src/lib/pipeline-estimate.ts), beside how much the pipeline's login has left. */
-function RunEstimateLine({ sources, concepts }: { sources: SourceEntity[]; concepts: CourseConcept[] }) {
-  const usage = useAccountUsage();
-  const e = useMemo(() => estimateRun(sources, concepts), [sources, concepts]);
-  const model = taskModel("pipeline");
-  const account = model.options.account ?? (model.agent === "claude" ? "claude" : undefined);
-  const u = account ? usage.find((x) => x.account === account) : undefined;
-  const tight = effectiveWindows(u ?? { windows: [] }).reduce<{ label: string; left: number } | null>((m, w) => (!m || w.leftPercent < m.left ? { label: w.label, left: w.leftPercent } : m), null);
-  const room = model.agent === "antigravity"
-    ? "Gemini reports no usage"
-    : !u
-      ? "no usage reading yet for its login"
-      : atLimit(u)
-        ? `its login is at its limit${blockedUntil(u) ? `, usable again ${resetsIn(blockedUntil(u))}` : ""}`
-        : tight
-          ? `its login has ${Math.round(tight.left)}% of its ${tight.label.toLowerCase()} left`
-          : "";
-  return (
-    <p className="border-b border-slate-100 px-3 py-2 text-xs text-slate-500" data-estimate>
-      {describeEstimate(e)}{e.weeks ? `, then ${e.weeks} week${e.weeks === 1 ? "" : "s"} of pages written` : ""} (estimated from the files&apos; sizes; maths pages take longer){room ? ` · ${room}` : ""}.
-    </p>
-  );
-}
 
 export function PipelinePanel({ course, sources, onError, picked = [], onPicked }: { course: FolderEntity; sources: SourceEntity[]; onError(e: string): void; picked?: string[]; onPicked?(): void }) {
   const keys = courseKeys(course.id);
@@ -90,8 +63,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3">
-        <h2 id="pipeline" className="text-sm font-semibold uppercase tracking-wide text-slate-500">Study pages</h2>
-        <span className="mr-auto min-w-0"><TaskModelPicker task="pipeline" /></span>
+        <h2 id="pipeline" className="mr-auto text-sm font-semibold uppercase tracking-wide text-slate-500">Study pages</h2>
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("concepts")}>
           {concepts.length ? "Look for new concepts" : "Propose concepts from the syllabus"}
         </button>
@@ -107,10 +79,6 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
           <Icon name="refresh" className={busy && job.kind !== "concepts" ? "animate-spin motion-reduce:animate-none" : ""} /> {label}
         </button>
       </div>
-
-      {!busy && concepts.length > 0 && (picked.length > 0 || todo.length > 0) && (
-        <RunEstimateLine sources={picked.length ? sources.filter((x) => picked.includes(x.id)) : todo} concepts={concepts} />
-      )}
 
       {job && (
         <div className="border-b border-slate-100 p-3 text-sm" role="status">
@@ -165,6 +133,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
       )}
       {refresh && previewing && <RefreshPreview courseId={course.id} pending={refresh} onClose={() => setPreviewing(false)} onApplied={() => { setPreviewing(false); setRefresh(null); }} />}
       {proposal && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
+
+      {!busy && <ProcessingPresets courseId={course.id} sources={picked.length ? sources.filter((x) => picked.includes(x.id)) : todo} concepts={concepts} />}
 
       <div className="p-3 text-sm text-slate-600">
         {!concepts.length && !proposal ? (
@@ -222,7 +192,7 @@ function PagesToImprove({ course, busy, onError }: { course: FolderEntity; busy:
     try {
       await setWritingNote(course.id, s.concept, note);
       const fresh = (await db.entities.get(course.id)) as FolderEntity;
-      if (s.week !== undefined) await startPipeline(fresh, "pages", { weeksToRender: [s.week] });
+      if (s.week !== undefined) await startPipeline(fresh, "pages", { weeksToRender: [s.week], commentary: true });
     } catch (e) {
       onError((e as Error).message);
     }

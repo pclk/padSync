@@ -59,7 +59,7 @@ export interface PipelineJob {
 }
 
 /** The pipeline.json a job carries: the course's tree and every live source. */
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   return {
     version: 1 as const,
@@ -84,11 +84,9 @@ const QUESTIONS: Record<PipelineStep, string> = {
 };
 
 /** Queues a pipeline job for the Mac; returns its id. */
-export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}): Promise<string> {
+export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline")): Promise<string> {
   const sources = await courseSources(course.id);
   const body = pipelineRequest(course, sources, step, extra);
-  // The model picked for the pipeline (Settings → Models, or the Study pages panel).
-  const model = taskModel("pipeline");
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },

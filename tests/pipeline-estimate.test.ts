@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_PROCESSING, PRESETS, processingFor } from "@/lib/course-processing";
 import { describeEstimate, estimateRun } from "@/lib/pipeline-estimate";
 import type { CourseConcept, SourceEntity } from "@/lib/types";
 
@@ -27,5 +28,27 @@ describe("estimateRun", () => {
     const video = estimateRun([src("Week 5/lecture.mp4", 600_000_000, "video")], concepts);
     expect(video.calls[0]).toBe(video.calls[1]);
     expect(describeEstimate(video)).toMatch(/^About \d+ AI calls, ~\d+ min$/);
+  });
+});
+
+describe("course processing presets", () => {
+  it("defaults to checked writing with an early preview and handles an empty queue", () => {
+    expect(processingFor(DEFAULT_PROCESSING)).toMatchObject({ commentary: true, plainFirst: true, fullBooks: false, smallParts: false });
+    expect(estimateRun([], concepts)).toMatchObject({ calls: [0, 0], minutes: [0, 0], sourceTokens: 0 });
+  });
+
+  it("compares reading, writing, maths and whole book coverage for the same files", () => {
+    const files = [src("Textbooks/Logic.pdf", 300 * 35000)];
+    const saver = estimateRun(files, concepts, PRESETS.saver);
+    const moderate = estimateRun(files, concepts, PRESETS.moderate);
+    const high = estimateRun(files, concepts, PRESETS.high);
+    expect(saver.writingCalls).toBe(0);
+    expect(saver.calls[0]).toBe(6); // Three outline calls plus three reading calls.
+    expect(moderate.calls[0]).toBe(saver.calls[0] + moderate.writingCalls);
+    expect(moderate.writingCalls).toBeGreaterThan(0);
+    expect(high.calls[0]).toBe(20 + high.writingCalls);
+    expect(high.sourceTokens).toBe(4 * saver.sourceTokens);
+    expect(high.calls[1]).toBeGreaterThan(moderate.calls[1]);
+    expect(estimateRun(files, concepts, processingFor({ selected: "high", overrides: { high: { commentary: false, fullBooks: false, smallParts: false } } }))).toEqual(saver);
   });
 });
