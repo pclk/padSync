@@ -210,7 +210,7 @@ struct MacLibraryView: View {
 
         let emptyView = Group {
             if !model.snapshot.loaded {
-                Text("Loading notebooks…").font(Pad.sm).foregroundStyle(Pad.slate500).frame(maxWidth: .infinity).padding(.vertical, 48)
+                PadSkeletonRows().frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 24)
             } else if nothingAtAll {
                 firstNotebookCard
             } else if searching {
@@ -386,7 +386,7 @@ struct MacLibraryView: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: cols), spacing: 12) {
                         ForEach(recent) { nb in
                             let loc = Library.folderOf(nb.folderId, folders: model.snapshot.folderMap).isEmpty ? nil : model.location(.notebook(nb))
-                            ContinueCard(notebook: nb, location: loc, edited: editedText(nb), thumbs: app.thumbs, stamp: stamp(nb))
+                            ContinueCard(notebook: nb, location: loc, editedAt: model.snapshot.edited[nb.id] ?? nb.createdAt, thumbs: app.thumbs, stamp: stamp(nb))
                                 .onTapGesture { app.openNotebook(nb.id) }
                                 .contextMenu { itemMenu([nb.id]) }
                         }
@@ -458,7 +458,6 @@ struct MacLibraryView: View {
 
     /// The preview's stamp: it changes with the newest edit and the amount of ink.
     private func stamp(_ nb: LibraryNotebook) -> Int64 { model.snapshot.thumbStamps[nb.id] ?? nb.createdAt }
-    private func editedText(_ nb: LibraryNotebook) -> String { Library.edited(model.snapshot.edited[nb.id] ?? nb.createdAt, now: now).text }
     private func activityText(_ job: MacSourcesModel.ActiveJob) -> String {
         var s = job.runningLabel + "…"
         if let d = job.progressDone, let t = job.progressTotal { s += " \(d)/\(t)\(job.progressStage == "weeks" ? " weeks" : "")" }
@@ -762,16 +761,7 @@ struct MacLibraryView: View {
     private var bottomBars: some View {
         VStack(spacing: 10) {
             if let toast {
-                PadToast(message: toast.message) {
-                    if let undo = toast.undo {
-                        Button("Undo") { undo(); self.toast = nil }
-                            .buttonStyle(.pad(.ghost, small: true))
-                            .foregroundStyle(Pad.brand700)
-                    }
-                    Button { self.toast = nil } label: { Image(systemName: "xmark") }.buttonStyle(.padIcon(size: 28))
-                }
-                .frame(maxWidth: 448)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                PadUndoToast(message: toast.message, undo: toast.undo) { self.toast = nil }
             }
             if mode == .library, let cut, !cut.isEmpty, !selecting {
                 PadToast(message: "\(plural(cut.count, "item")) ready to move. Open the folder you want, then paste.") {

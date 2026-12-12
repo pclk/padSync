@@ -1,3 +1,4 @@
+import { shortDate } from "./dates";
 import {
   MAX_UPLOAD_FILES,
   MAX_FILE_BYTES,
@@ -218,15 +219,9 @@ export function queuedAfterPrevious(turn: Turn, turns: Turn[]) {
     )
   );
 }
+/** A chat's last activity, written the way every date is (src/lib/dates.ts). */
 export function relativeTime(at: string, now: number) {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(at)) / 60000));
-  return minutes < 1
-    ? "Just now"
-    : minutes < 60
-      ? `${minutes}m ago`
-      : minutes < 1440
-        ? `${Math.floor(minutes / 60)}h ago`
-        : `${Math.floor(minutes / 1440)}d ago`;
+  return shortDate(at, now);
 }
 export function editNeedsFork(error: unknown) {
   return (

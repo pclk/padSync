@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { InlineError } from "../Quiet";
 import type { CatalogAccount, Turn } from "@/lib/chat-types";
 import type { SectionEntity } from "@/lib/types";
 import { editNeedsFork } from "@/lib/chat-ui";
@@ -460,10 +461,7 @@ function MessageView({
           )}
           {!!t.subtasks?.length && <SubagentCards jobId={t.jobId} subtasks={t.subtasks} accounts={accounts} />}
           {t.error && (
-            <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-              <Icon name="alert" className="mt-0.5 shrink-0" />
-              <span className="min-w-0 flex-1 break-words">{t.error}</span>
-            </div>
+            <InlineError message={t.error.split("\n")[0]} detail={t.error} />
           )}
           {t.resultFiles.some((f) => !f.path.startsWith("visual/")) && (
             <ReturnedFiles

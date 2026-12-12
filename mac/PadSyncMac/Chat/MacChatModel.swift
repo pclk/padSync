@@ -64,6 +64,7 @@ final class MacChatModel {
     ]
     private(set) var loadingThreads = false
     private(set) var error: String?
+    func dismissError() { error = nil }
     private(set) var statusBanner: String?
 
     var draft: String = ""

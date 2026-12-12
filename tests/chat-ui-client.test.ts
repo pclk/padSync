@@ -40,10 +40,13 @@ describe("Chat client presentation decisions", () => {
     const now = Date.parse("2026-11-17T00:00:00Z");
     expect(relativeTime(new Date(now).toISOString(), now)).toBe("Just now");
     expect(relativeTime(new Date(now).toISOString(), now + 60000)).toBe(
-      "1m ago",
+      "1 min ago",
     );
     expect(relativeTime(new Date(now).toISOString(), now + 3600000)).toBe(
-      "1h ago",
+      "1 hr ago",
+    );
+    expect(relativeTime(new Date(now).toISOString(), now + 30 * 3600000)).toBe(
+      "Yesterday",
     );
   });
   it("validates supported attachment types, count, individual and combined sizes", () => {

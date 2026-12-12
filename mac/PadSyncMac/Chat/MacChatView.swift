@@ -16,11 +16,8 @@ struct MacChatView: View {
         VStack(spacing: 0) {
             headerBar
             if let err = model.error {
-                Label(err, systemImage: "exclamationmark.triangle.fill")
-                    .font(Pad.xs).foregroundStyle(Pad.rose800).lineLimit(2)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Pad.rose50)
+                PadInlineError(message: err.components(separatedBy: "\n").first ?? err, detail: err, fixTitle: "Dismiss") { model.dismissError() }
+                    .padding(.horizontal, 12).padding(.vertical, 6)
             }
             conversationArea
             composerArea
@@ -248,9 +245,7 @@ struct MacChatView: View {
             }
 
             if let errMsg, !errMsg.isEmpty {
-                Label(errMsg, systemImage: "exclamationmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(Pad.rose700)
+                PadInlineError(message: errMsg.components(separatedBy: "\n").first ?? errMsg, detail: errMsg)
             }
 
             // Turn footer actions

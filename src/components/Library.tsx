@@ -1,4 +1,5 @@
 import PdfImport, { dragHasFiles, type PdfImportHandle } from "./PdfImport";
+import { EmptyLine, SkeletonRows, UndoToast } from "./Quiet";
 import { Link, useNavigate } from "react-router";
 import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
@@ -1054,7 +1055,7 @@ export default function Library() {
           </div>
         )}
 
-        {loading ? <p role="status" className="py-12 text-center text-slate-500">Loading notebooks…</p> : nothingAtAll ? (
+        {loading ? <SkeletonRows label="Loading notebooks" /> : nothingAtAll ? (
           <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-card">
             <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-2xl text-brand-600"><Icon name="notebook" /></span>
             <p className="mb-2 text-lg font-semibold text-slate-900">Start your first notebook</p>
@@ -1068,17 +1069,10 @@ export default function Library() {
           </div>
         ) : !order.length ? (
           searching ? (
-            <div className="card mt-8 p-10 text-center">
-              <h3 className="font-medium text-slate-900">No matching notebooks</h3>
-              <p className="mt-2 text-sm text-slate-500">Try another title or clear your search to see all your notebooks.</p>
-              <button onClick={() => { setQuery(""); searchInput.current?.focus(); }} className="btn btn-secondary mt-4">Clear search</button>
-            </div>
+            <EmptyLine className="mt-8" title={`No notebooks match “${query.trim()}”`} action={<button onClick={() => { setQuery(""); searchInput.current?.focus(); }} className="btn btn-secondary">Clear search</button>} />
           ) : (
-            <div className="mt-8 rounded-2xl border border-dashed border-slate-200 px-6 py-12 text-center">
-              <p className="mb-2 font-medium text-slate-900">{path.length ? "This folder is empty" : "Nothing at the top level"}</p>
-              <p className="mx-auto max-w-md text-sm text-slate-500">Drop PDFs here, use Import, or start a notebook. To bring in notebooks from elsewhere, select them and use Move to….</p>
-              <button disabled={busy} onClick={newBlank} className="btn btn-primary mt-5"><Icon name="plus" />New notebook</button>
-            </div>
+            <EmptyLine className="mt-8" title={path.length ? "This folder is empty" : "Nothing at the top level"} message="Drop PDFs here or start a notebook."
+              action={<button disabled={busy} onClick={newBlank} className="btn btn-primary"><Icon name="plus" />New notebook</button>} />
           )
         ) : (
           <>
@@ -1417,12 +1411,3 @@ export function DeleteDialog({ items, inside, onCancel, onDelete }: { items: Ite
   );
 }
 
-export function UndoToast({ message, raised, onUndo, onClose }: { message: string; raised?: boolean; onUndo?: () => void; onClose?: () => void }) {
-  return (
-    <div role="status" data-no-marquee className={`card fixed left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 py-2 pl-4 pr-2 text-sm text-slate-700 shadow-lift ${raised ? "bottom-28 sm:bottom-24" : "bottom-6"}`}>
-      <span className="min-w-0 flex-1 truncate">{message}</span>
-      {onUndo && <button type="button" onClick={onUndo} className="btn btn-sm btn-ghost font-semibold !text-brand-700">Undo</button>}
-      {onClose && <button type="button" onClick={onClose} aria-label="Dismiss" className="icon-btn h-7 w-7"><Icon name="x" /></button>}
-    </div>
-  );
-}

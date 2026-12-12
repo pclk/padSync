@@ -188,7 +188,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
         passed when rerun alone. Everything else passed.
       - The Mac and iOS (iPad simulator) builds succeeded.
 
-- [ ] 3 **Shared components.**
+- [x] 3 **Shared components.**
   - **Delivers:** components built from the tokens, in `src/components` and Swift.
     - A toast with Undo (P-08, P-19).
     - An inline error with one fix (P-29).
@@ -200,6 +200,25 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Acceptance:** each component is used at least once, with an old copy removed.
   - **Gate:** `npm test`, `npm run typecheck`, the Mac build.
 
+  - **Done (2026-12-12).**
+    - New Mac components in `mac/PadSyncMac/Design/PadQuiet.swift`: `PadUndoToast`,
+      `PadInlineError`, `PadCount`, `PadDate` / `PadRelativeDate`, `revealOnIntent` / `PadRowMenu`
+      and `PadSkeletonRows`.
+    - Their web twins are in `src/components/Quiet.tsx` and `src/lib/dates.ts`: `UndoToast` (moved
+      out of Library.tsx), `InlineError`, `EmptyLine`, `CountBadge`, `RelativeTime`, `SkeletonRows`,
+      plus the `.reveal-host` / `.reveal-on-intent` CSS.
+    - `PadEmpty` is now one line and one action, with a quiet glyph instead of a coloured tile. That
+      changes every Mac empty state at once.
+    - Where each is used, replacing the old copy:
+      - Undo toast: the Mac library's toast and the web library.
+      - Inline errors: the Mac and web chat errors, both the panel and each turn.
+      - Relative dates: the Mac Continue cards. On the web, `relativeTime` in chat now writes
+        "5 min ago" / "Yesterday" / "Dec 3".
+      - Skeleton rows: the library's loading state on both platforms.
+      - `EmptyLine`: the web library's search and empty-folder states.
+    - `PadCount` / `CountBadge` and the row menu are adopted in steps 4–5 (sidebar, rows).
+    - Checks: verify --quick (typecheck, related unit tests, lint, `mac-unit`, build, `dev:subagents`)
+      all passed.
 - [ ] 4 **The Mac shell.**
   - **Delivers:**
     - A new sidebar in `MacSidebar.swift` and `MacShellView.swift` (P-13): Library, Cards and Chats,
@@ -414,3 +433,8 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
   - `npm run typecheck` → exit 0 in 4 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
   - `npm run check:golden` → exit 0 in 2 s: > padsync@0.1.0 check:golden /  Test Files  13 passed (13) /       Tests  13 passed (13)
   - Files: `docs/ui-redesign-plan.md`, `ios/PadSync/UI/PadUI.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `src/components/Bookshelf.tsx`, `src/components/ContextControls.tsx`, `src/components/LassoSettingsPanel.tsx`, `src/components/Library.tsx`, `src/components/LibraryNav.tsx`, `src/components/MaterialPanel.tsx`, `src/components/ModelSettings.tsx`, `src/components/PaperPicker.tsx`, `src/components/PdfImport.tsx`, `src/components/PenSettings.tsx`, `src/components/RadialFan.tsx`, `src/components/RailSettings.tsx`, `src/components/SettingsView.tsx`, `src/components/SidePanel.tsx`, `src/components/StudyPanel.tsx`, `src/components/SyncBadge.tsx`, `src/components/SyncTimingSettings.tsx` and 24 more
+
+- **3 gate, 2026-12-12** (passed;  13 files changed, 70 insertions(+), 67 deletions(-)):
+  - `npm run typecheck` → exit 0 in 3 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
+  - `npx vitest run tests/library-dialogs.test.ts tests/chat-ui-client.test.ts` → exit 0 in 0 s:  Test Files  2 passed (2) /       Tests  17 passed (17)
+  - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/Chat/MacChatModel.swift`, `mac/PadSyncMac/Chat/MacChatView.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `mac/PadSyncMac/Library/LibraryCards.swift`, `mac/PadSyncMac/Library/MacLibraryView.swift`, `src/components/Library.tsx`, `src/components/chat/ChatPanel.tsx`, `src/components/chat/Message.tsx`, `src/globals.css`, `src/lib/chat-ui.ts`, `tests/chat-ui-client.test.ts`, `tests/library-dialogs.test.ts`

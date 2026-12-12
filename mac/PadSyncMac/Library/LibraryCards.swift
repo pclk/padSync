@@ -381,7 +381,8 @@ struct LibraryListRow<Menu: View>: View {
 struct ContinueCard: View {
     let notebook: LibraryNotebook
     let location: String?
-    let edited: String
+    /// When it was last edited (ms since 1970), shown short and relative, exact on hover (P-41).
+    let editedAt: Int64
     let thumbs: MacThumbnails
     let stamp: Int64
 
@@ -400,7 +401,7 @@ struct ContinueCard: View {
                         .foregroundStyle(Pad.slate500)
                         .lineLimit(1)
                 }
-                Text(edited).font(Pad.xs).foregroundStyle(Pad.slate500).lineLimit(1)
+                PadRelativeDate(date: Date(timeIntervalSince1970: Double(editedAt) / 1000)).font(Pad.xs).foregroundStyle(Pad.slate500).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

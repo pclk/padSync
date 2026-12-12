@@ -830,6 +830,17 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   background-position: 0 60px;
 }
 
+/* Calm at rest, revealed on intent (P-03): a row's actions show on hover, keyboard focus or
+   selection. The space stays reserved so nothing shifts. */
+@media (hover: hover) {
+  .reveal-host:not(:hover):not(:focus-within):not([aria-selected="true"]):not([data-selected]) .reveal-on-intent {
+    opacity: 0;
+  }
+}
+.reveal-on-intent {
+  transition: opacity var(--motion, 160ms);
+}
+
 /* Visible keyboard focus for the app chrome without affecting pointer drawing. */
 :where(a, button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--color-brand-500);

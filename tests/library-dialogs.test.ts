@@ -10,7 +10,8 @@ vi.mock("@/lib/db", () => ({ db: {}, deviceId: () => "test" }));
 vi.mock("@/lib/store", () => ({ createNotebook: vi.fn(), sectionCountsByNotebook: vi.fn(), lastEditedTimes: vi.fn(), listNotebooks: vi.fn(), listFolders: vi.fn(), createFolder: vi.fn(), deleteFolders: vi.fn(), restoreFolders: vi.fn(), moveItems: vi.fn(), setDeleted: vi.fn(), putEntities: vi.fn() }));
 vi.mock("@/components/SyncBadge", () => ({ SyncBadge: () => null }));
 import { dialogKey } from "@/components/Dialog";
-import { DeleteDialog, RenameDialog, UNDO_MS, UndoToast } from "@/components/Library";
+import { DeleteDialog, RenameDialog, UNDO_MS } from "@/components/Library";
+import { UndoToast } from "@/components/Quiet";
 import { deferredAction } from "@/lib/deferred";
 
 const nb = { id: "a", data: { title: "Algebra <1>", createdAt: 1 } } as NotebookEntity;

@@ -1,4 +1,5 @@
 import "@/lib/rich-styles";
+import { InlineError } from "../Quiet";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "@/lib/chat-api";
 import type { PanelMode } from "@/lib/chat-types";
@@ -228,9 +229,7 @@ export function ChatPanel(
           )}
         </header>
         {c.error && (
-          <p role="alert" className="mx-3 mb-1 flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            <Icon name="alert" className="shrink-0" /> {c.error}
-          </p>
+          <InlineError className="mx-3 mb-1" message={c.error.split("\n")[0]} detail={c.error} />
         )}
         <Conversation
           key={id}

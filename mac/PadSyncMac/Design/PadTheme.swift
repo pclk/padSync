@@ -573,6 +573,8 @@ struct PadTextArea: View {
 }
 
 /// The web's empty states (`Empty`): a centred title and a line or two of help, with actions.
+/// An empty screen: one short title, one sentence at most, one action (P-17). The icon is a quiet
+/// monochrome glyph, not a coloured tile.
 struct PadEmpty<Actions: View>: View {
     let icon: String
     let title: String
@@ -581,13 +583,16 @@ struct PadEmpty<Actions: View>: View {
     var fill: Color = Pad.brand50
     @ViewBuilder var actions: Actions
     var body: some View {
-        VStack(spacing: 8) {
-            PadIconTile(icon: icon, tint: tint, fill: fill, size: 48).padding(.bottom, 8)
-            Text(title).font(Pad.font(18, .semibold)).foregroundStyle(Pad.text)
-            Text(message).font(Pad.sm).foregroundStyle(Pad.slate500).multilineTextAlignment(.center).frame(maxWidth: 420)
-            HStack(spacing: 8) { actions }.padding(.top, 12)
+        VStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 20, weight: .regular)).foregroundStyle(Pad.textFaint).padding(.bottom, 4)
+            Text(title).font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
+            if !message.isEmpty {
+                Text(message).font(Pad.sm).foregroundStyle(Pad.textMuted).multilineTextAlignment(.center)
+                    .lineLimit(2).truncationMode(.middle).frame(maxWidth: 380)
+            }
+            HStack(spacing: 8) { actions }.padding(.top, 8)
         }
-        .padding(32)
+        .padding(24)
         .frame(maxWidth: .infinity)
     }
 }
