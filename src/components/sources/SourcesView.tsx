@@ -71,7 +71,42 @@ export default function SourcesView() {
   const [params] = useSearchParams();
   const courseId = params.get("course");
   // Re-read the saved file on each course change and drop the previous course's selection.
+  if (courseId && params.get("panel") === "materials") return <MaterialsPanel key={courseId} courseId={courseId} />;
   return courseId ? <CourseSources key={courseId} courseId={courseId} params={params} /> : <CourseIndex missing={false} />;
+}
+
+/** The Mac board opens just the course controls in a sheet. Keep job ownership, proposal
+ * review and the preview of changes to existing notebooks in the same place as the browser. */
+function MaterialsPanel({ courseId }: { courseId: string }) {
+  const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
+  const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
+  const [notes, setNotes] = useCourseValue<string | null>(courseKeys(courseId).notes, null);
+  const [error, setError] = useState("");
+  const code = folder?.data.course?.code;
+  if (folder === undefined || !sources) return <p className="p-6" role="status">Loading course…</p>;
+  if (!folder || folder.deleted || folder.kind !== "folder" || !code)
+    return <p className="p-6" role="status">Waiting for this course to sync. Check that you’re signed in to the same account on this Mac.</p>;
+  const pending = sources.filter((s) => ["new", "changed", "failed"].includes(s.data.state));
+  return (
+    <main className="h-dvh overflow-y-auto bg-slate-50 p-5 text-slate-800">
+      <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-base font-semibold">{code} · Course files</h1>
+            <p className="mt-1 text-sm text-slate-600">{sources.filter((s) => s.data.state !== "deleted").length} in folder · {pending.length} to process</p>
+          </div>
+          <div className="w-64"><UpdateBar courseId={courseId} code={code} onError={setError} /></div>
+        </div>
+        {!!pending.length && <details className="mt-2 text-sm">
+          <summary className="cursor-pointer">Files to process</summary>
+          {pending.map((s) => <p className="mt-1 break-words" key={s.id}>{STATE[s.data.state][0]} · {s.data.path}</p>)}
+        </details>}
+      </section>
+      {error && <p role="alert" className="mb-3 text-sm text-rose-700">{error}</p>}
+      {notes && <div className="mb-3 whitespace-pre-wrap text-sm text-amber-800">{notes} <button className="btn btn-ghost btn-sm" onClick={() => setNotes(null)}>Dismiss</button></div>}
+      <PipelinePanel course={folder} sources={sources} onError={setError} />
+    </main>
+  );
 }
 
 function CourseSources({ courseId, params }: { courseId: string; params: URLSearchParams }) {

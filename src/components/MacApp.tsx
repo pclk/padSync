@@ -1,11 +1,18 @@
 import { useEffect, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { liveCards } from "@/lib/cards";
-import { cardsNotice, cardsWaiting, notifyMac, setMacBadge } from "@/lib/mac-app";
+import { useCourseJobs } from "@/lib/course-jobs";
+import { postToMac, cardsNotice, cardsWaiting, notifyMac, setMacBadge } from "@/lib/mac-app";
 
 /** Inside the Mac app only (AppShell mounts it there): the Dock badge counts the cards waiting for
  *  approval, and new ones arriving while nobody looks are a notification (lib/mac-app.ts). */
 export function MacApp() {
+  const jobs = useCourseJobs();
+  useEffect(() => {
+    postToMac({ type: "courseJobs", jobs: jobs.map(({ id, courseId, kind, status, fraction }) => ({
+      id, courseId, kind, status, done: fraction?.done, total: fraction?.total, stage: fraction?.stage,
+    })) });
+  }, [jobs]);
   const waiting = useLiveQuery(async () => cardsWaiting(await liveCards()), []);
   const before = useRef<number | null>(null);
   useEffect(() => {

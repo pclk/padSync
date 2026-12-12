@@ -9,7 +9,7 @@ import PDFKit
 /// - Reads course folders and `source` rows directly from GRDB SQLite
 /// - Resolves local course files at `~/padSync/Courses/<code>/<path>` for instant disk-backed
 ///   PDFKit / Markdown / AVKit previews (zero `pdf.js`, zero bridge HTTP round-trips)
-/// - Starts and watches Mac bridge jobs (scan, concepts, process, pages) with `{t: "job"}` socket hints.
+/// - Mirrors jobs owned by the shared course workflow, which applies results even after the sheet closes.
 @MainActor @Observable
 final class MacSourcesModel {
     struct SourceItem: Identifiable, Equatable, Sendable {
@@ -47,8 +47,6 @@ final class MacSourcesModel {
         let id: String
         let kind: String
         var status: String
-        var output: String
-        var error: String?
         var progressDone: Int?
         var progressTotal: Int?
         var progressStage: String?
@@ -65,28 +63,37 @@ final class MacSourcesModel {
             default: "Working"
             }
         }
-        /// When it has ended: "Folder scanned", or "Could not scan the folder" (L-400, L-039).
-        var resultLabel: String {
-            let verbs: [String: (String, String)] = [
-                "scan": ("Folder scanned", "scan the folder"), "concepts": ("Concepts proposed", "propose concepts"),
-                "process": ("Files processed", "process the files"), "pages": ("Page layout updated", "update the page layout"),
-            ]
-            let v = verbs[kind] ?? ("Finished", "finish")
-            switch status {
-            case "error": return "Could not \(v.1)"
-            case "cancelled": return "Stopped"
-            default: return v.0
-            }
-        }
     }
+
+    struct Topic: Identifiable, Sendable {
+        let id: String
+        let label: String
+        let week: Int64?
+    }
+
+    struct Materials: Sendable {
+        var topics: [Topic] = []
+        var notebooks: [LibraryNotebook] = []
+    }
+
+    private(set) var materials: [String: Materials] = [:]
+    private(set) var jobs: [ActiveJob] = []
+    var activeJob: ActiveJob? { jobs.first }
+    var currentMaterials: Materials { materials[selectedCourseId] ?? Materials() }
 
     private(set) var courses: [LibraryFolder] = []
     private(set) var sourcesByCourse: [String: [SourceItem]] = [:]
-    private(set) var activeJob: ActiveJob?
     private(set) var statusError: String?
 
-    var selectedCourseId: String = ""
-    var selectedSourceId: String?
+    var selectedCourseId: String = "" {
+        didSet {
+            guard oldValue != selectedCourseId else { return }
+            selectedSourceId = nil
+            stateFilter = "all"
+            searchQuery = ""
+        }
+    }
+    var selectedSourceId: String? { didSet { previewedTextContext = nil } }
     var stateFilter: String = "all"
     var searchQuery: String = ""
     var previewedTextContext: String?
@@ -96,7 +103,6 @@ final class MacSourcesModel {
     @ObservationIgnored private let database: AppDatabase
     @ObservationIgnored private let client: MacChatClient
     @ObservationIgnored private var observation: Task<Void, Never>?
-    @ObservationIgnored private var jobPollTask: Task<Void, Never>?
 
     init(database: AppDatabase, client: MacChatClient = MacChatClient()) {
         self.database = database
@@ -112,7 +118,6 @@ final class MacSourcesModel {
 
     deinit {
         observation?.cancel()
-        jobPollTask?.cancel()
     }
 
     private func observeSources() {
@@ -121,7 +126,7 @@ final class MacSourcesModel {
             let stamps = ValueObservation.tracking { raw -> String in
                 let row = try Row.fetchOne(
                     raw,
-                    sql: "SELECT count(*) AS c, coalesce(max(hlc), '') AS m, coalesce(sum(deleted), 0) AS d FROM entity WHERE kind IN ('folder', 'source')"
+                    sql: "SELECT count(*) AS c, coalesce(max(hlc), '') AS m, coalesce(sum(deleted), 0) AS d FROM entity WHERE kind IN ('folder', 'source', 'notebook')"
                 )
                 let c: Int = row?["c"] ?? 0
                 let m: String = row?["m"] ?? ""
@@ -130,22 +135,19 @@ final class MacSourcesModel {
             }.removeDuplicates().values(in: db.writer)
             do {
                 for try await _ in stamps {
-                    let (courseList, grouped) = try await db.writer.read { try Self.read($0) }
+                    let (courseList, grouped, materials) = try await db.writer.read { try Self.read($0) }
                     guard let self else { break }
                     self.courses = courseList
                     self.sourcesByCourse = grouped
-                    if self.selectedCourseId.isEmpty, let first = courseList.first {
-                        self.selectedCourseId = first.id
-                    }
-                    if self.selectedSourceId == nil, let firstSrc = self.filteredSources.first {
-                        self.selectedSourceId = firstSrc.id
-                    }
+                    self.materials = materials
+                    if self.selectedCourse == nil { self.selectedCourseId = courseList.first?.id ?? "" }
+                    if self.selectedSource == nil { self.selectedSourceId = nil }
                 }
-            } catch {}
+            } catch { self?.statusError = error.localizedDescription }
         }
     }
 
-    nonisolated static func read(_ db: Database) throws -> ([LibraryFolder], [String: [SourceItem]]) {
+    nonisolated static func read(_ db: Database) throws -> ([LibraryFolder], [String: [SourceItem]], [String: Materials]) {
         let folderRows = try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'folder' AND deleted = 0")
         let courses = Library.sortFolders(
             folderRows.map { LibraryFolder(id: $0.id, data: $0.data) }.filter { $0.courseCode != nil }
@@ -172,13 +174,40 @@ final class MacSourcesModel {
         for (k, list) in grouped {
             grouped[k] = list.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         }
-        return (courses, grouped)
+        var materials: [String: Materials] = [:]
+        var parents: [String: String] = [:]
+        for folder in folderRows {
+            parents[folder.id] = folder.data["folderId"]?.string
+            guard let course = folder.data["course"], course["code"]?.string != nil else { continue }
+            let topics = (course["concepts"]?.array ?? []).compactMap { value -> Topic? in
+                guard let id = value["id"]?.string, let label = value["label"]?.string else { return nil }
+                return Topic(id: id, label: label, week: value["week"]?.int)
+            }
+            materials[folder.id] = Materials(topics: topics)
+        }
+        for row in try Entity.fetchAll(db, sql: "SELECT * FROM entity WHERE kind = 'notebook' AND deleted = 0") {
+            guard let doc = row.data["doc"]?.string, doc.hasSuffix("/overview") || doc.hasSuffix("/reference") else { continue }
+            let notebook = LibraryNotebook(id: row.id, data: row.data)
+            guard !notebook.onShelf else { continue }
+            var parent = notebook.folderId
+            var seen = Set<String>()
+            while let id = parent, seen.insert(id).inserted {
+                if materials[id] != nil {
+                    materials[id]?.notebooks.append(notebook)
+                    break
+                }
+                parent = parents[id]
+            }
+        }
+        for id in materials.keys {
+            materials[id]?.notebooks.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        }
+        return (courses, grouped, materials)
     }
 
     /// The running job on a course, for its card, sidebar row and banner.
     func runningJob(courseId: String) -> ActiveJob? {
-        guard let job = activeJob, job.running, job.courseId == courseId else { return nil }
-        return job
+        jobs.first { $0.courseId == courseId }
     }
 
     var selectedCourse: LibraryFolder? {
@@ -215,96 +244,43 @@ final class MacSourcesModel {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Parses bridge progress lines like `(3/12) Week 2` or `(4/10) lecture3.pdf` matching `runFraction` in `src/lib/course-jobs.ts`.
-    nonisolated static func parseProgress(_ output: String) -> (done: Int, total: Int, stage: String)? {
-        let lines = output.components(separatedBy: .newlines)
-        for line in lines.reversed() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("("),
-                  let slash = trimmed.firstIndex(of: "/"),
-                  let close = trimmed.firstIndex(of: ")"),
-                  slash < close else { continue }
-            let a = trimmed[trimmed.index(after: trimmed.startIndex)..<slash]
-            let b = trimmed[trimmed.index(after: slash)..<close]
-            guard let idx = Int(a), let total = Int(b), total > 0 else { continue }
-            let rest = trimmed[trimmed.index(after: close)...].trimmingCharacters(in: .whitespaces)
-            let stage = rest.hasPrefix("Week ") ? "weeks" : "sources"
-            return (min(total, max(0, idx - 1)), total, stage)
-        }
-        return nil
-    }
-
-    // MARK: - Pipeline Jobs
-
-    func startJob(kind: String) async {
-        guard let course = selectedCourse, let code = course.courseCode else { return }
-        statusError = nil
-        let body: JSONValue = .object([
-            "kind": .string(kind),
-            "courseId": .string(course.id),
-            "course": .string(code),
-            "input": .object([
-                "courseId": .string(course.id),
-                "course": .string(code),
-            ]),
-        ])
-        do {
-            let res = try await client.createJob(body: body)
-            let job = res["job"] ?? res
-            guard let id = job["id"]?.string else {
-                statusError = "Server did not return a job id."
-                return
-            }
-            activeJob = ActiveJob(id: id, kind: kind, status: job["status"]?.string ?? "queued", output: "", courseId: course.id)
-            startJobPolling(jobId: id)
-        } catch {
-            statusError = error.localizedDescription
+    func updateJobs(_ rows: [[String: Any]]) {
+        jobs = rows.compactMap { row in
+            guard let id = row["id"] as? String, let course = row["courseId"] as? String,
+                  let kind = row["kind"] as? String, let status = row["status"] as? String else { return nil }
+            return ActiveJob(id: id, kind: kind, status: status,
+                             progressDone: row["done"] as? Int, progressTotal: row["total"] as? Int,
+                             progressStage: row["stage"] as? String, courseId: course)
         }
     }
 
     func cancelActiveJob() async {
         guard let job = activeJob else { return }
-        try? await client.cancelJob(jobId: job.id)
-        await pollJob(jobId: job.id)
+        do { try await client.cancelJob(jobId: job.id) }
+        catch { statusError = error.localizedDescription }
     }
 
-    func handleJobHint(_ msg: [String: Any]) {
-        guard let job = activeJob else { return }
-        if let hintId = msg["jobId"] as? String, hintId != job.id { return }
-        Task { await pollJob(jobId: job.id) }
-    }
-
-    private func startJobPolling(jobId: String) {
-        jobPollTask?.cancel()
-        jobPollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { break }
-                await self.pollJob(jobId: jobId)
-                let st = self.activeJob?.status ?? ""
-                if ["done", "error", "cancelled"].contains(st) { break }
-                try? await Task.sleep(for: .seconds(3))
-            }
+    nonisolated static func courseDirectory(_ code: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> URL {
+        guard code.range(of: #"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$"#, options: .regularExpression) != nil else {
+            throw CocoaError(.fileWriteInvalidFileName)
         }
+        let folder = localFileURL(courseCode: code, relativePath: "", homeDirectory: home)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
     }
 
-    private func pollJob(jobId: String) async {
-        guard let res = try? await client.getJob(id: jobId) else { return }
-        let job = res["job"] ?? res
-        let status = job["status"]?.string ?? "running"
-        let output = job["output"]?.string ?? ""
-        let err = job["error"]?.string
-        let prog = Self.parseProgress(output)
-        activeJob = ActiveJob(
-            id: jobId,
-            kind: activeJob?.kind ?? (job["kind"]?.string ?? "pipeline"),
-            status: status,
-            output: output,
-            error: err,
-            progressDone: prog?.done,
-            progressTotal: prog?.total,
-            progressStage: prog?.stage,
-            courseId: activeJob?.courseId ?? (job["courseId"]?.string ?? "")
-        )
+    /// Copy only. Replacing a same-named original is an explicit Finder operation.
+    nonisolated static func importFiles(_ urls: [URL], into folder: URL) -> [String] {
+        urls.compactMap { url in
+            do {
+                let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+                guard info.isRegularFile == true, info.isSymbolicLink != true else { return "\(url.lastPathComponent) is not a regular file." }
+                try FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(url.lastPathComponent))
+                return nil
+            } catch CocoaError.fileWriteFileExists {
+                return "\(url.lastPathComponent) already exists. Replace it in Finder to update it."
+            } catch { return "\(url.lastPathComponent) — \(error.localizedDescription)" }
+        }
     }
 
     private func buildSourceChatContext() -> (files: [JSONValue], label: String) {
