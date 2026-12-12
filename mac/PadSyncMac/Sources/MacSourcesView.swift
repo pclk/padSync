@@ -185,7 +185,7 @@ struct MacSourcesView: View {
                 case .pdf:
                     NativePDFFilePreview(url: url) { model.previewedTextContext = $0 }
                 case .markdown:
-                    NativeTextFilePreview(url: url, isMarkdown: true) { model.previewedTextContext = $0 }
+                    NativeTextFilePreview(url: url, isMarkdown: true) { model.previewedTextContext = $0 }.id(url)
                 case .text:
                     NativeTextFilePreview(url: url, isMarkdown: false) { model.previewedTextContext = $0 }
                 case .image:
@@ -411,18 +411,21 @@ private struct NativeTextFilePreview: View {
 
     @State private var text: String?
 
+    @State private var readerFailed = false
+
     var body: some View {
-        ScrollView {
+        Group {
             if let text {
-                if isMarkdown {
-                    MacRichTextView(markdown: text, fontSize: 14)
-                        .padding(20)
+                if isMarkdown && !readerFailed {
+                    SourceMarkdownView(text: text) { readerFailed = true }
                 } else {
-                    Text(text)
-                        .font(.system(size: 12.5, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
+                    ScrollView {
+                        Text(text)
+                            .font(.system(size: 12.5, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                    }
                 }
             } else {
                 ProgressView().padding(40)
@@ -432,6 +435,7 @@ private struct NativeTextFilePreview: View {
             let loaded = await Task.detached(priority: .userInitiated) {
                 try? String(contentsOf: url, encoding: .utf8)
             }.value
+            guard !Task.isCancelled else { return }
             text = loaded
             onLoaded(loaded)
         }
