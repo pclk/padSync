@@ -77,6 +77,7 @@ enum MainMenu {
         NSApp.windowsMenu = window
 
         let help = submenu(main, "Help")
+        help.addItem(item("Set Up padSync…", "", #selector(AppDelegate.showSetup(_:)), target))
         help.addItem(item("Keyboard Shortcuts", "/", #selector(AppDelegate.showShortcuts(_:)), target))
         help.addItem(item("Help and Developer Documentation", "?", #selector(AppDelegate.go(_:)), target, path: "/doc"))
         NSApp.helpMenu = help

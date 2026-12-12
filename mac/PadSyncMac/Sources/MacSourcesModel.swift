@@ -58,11 +58,24 @@ final class MacSourcesModel {
         /// "Updating sources", "Processing sources"… (course-jobs.ts `LABELS`).
         var runningLabel: String {
             switch kind {
-            case "scan": "Updating sources"
+            case "scan": "Scanning folder"
             case "concepts": "Proposing concepts"
-            case "process": "Processing sources"
-            case "pages": "Rendering pages"
+            case "process": "Processing files"
+            case "pages": "Updating page layout"
             default: "Working"
+            }
+        }
+        /// When it has ended: "Folder scanned", or "Could not scan the folder" (L-400, L-039).
+        var resultLabel: String {
+            let verbs: [String: (String, String)] = [
+                "scan": ("Folder scanned", "scan the folder"), "concepts": ("Concepts proposed", "propose concepts"),
+                "process": ("Files processed", "process the files"), "pages": ("Page layout updated", "update the page layout"),
+            ]
+            let v = verbs[kind] ?? ("Finished", "finish")
+            switch status {
+            case "error": return "Could not \(v.1)"
+            case "cancelled": return "Stopped"
+            default: return v.0
             }
         }
     }

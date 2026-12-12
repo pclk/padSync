@@ -105,9 +105,14 @@ final class MacAppModel {
             if case .notebook = route {
                 if case .notebook = oldValue {} else { backRoute = oldValue; backFolderId = currentFolderId }
             }
+            if route == .settings, oldValue != .settings { settingsBack = oldValue }
         }
     }
     private var backRoute: MacRoute = .library
+    private var settingsBack: MacRoute = .library
+
+    /// Done in Settings goes back to where it was opened from.
+    func leaveSettings() { route = settingsBack == .settings ? .library : settingsBack }
     private var backFolderId = ""
 
     /// Leaves a notebook for the place it was opened from: the same folder, Cards, Sources…
@@ -119,6 +124,8 @@ final class MacAppModel {
     /// ⌘K and the ⌘/ shortcuts sheet (P-12).
     var paletteOpen = false
     var shortcutsOpen = false
+    /// The first-run setup (P-32), and Help → Set Up padSync….
+    var showSetup = false
     /// A screen that wants the whole window (card review's focus mode, P-33; an open notebook, P-23)
     /// hides the sidebar while it's shown.
     var focusMode = false

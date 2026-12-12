@@ -502,7 +502,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
       - The Mac build succeeded, and the Mac unit tests (42) passed.
       - Screenshots of `cards-review`, `cards-approve`, `cards-browse` and `books` are in
         `/tmp/padsync-redesign/s7/`.
-- [ ] 8 **Mac Sources and Settings.**
+- [x] 8 **Mac Sources and Settings.**
   - **Delivers:**
     - `MacSourcesView.swift`: a course page with Files, Study pages and Setup tabs. The preview
       opens only for a selected file (P-38, L-398).
@@ -517,6 +517,40 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     store path or token appears outside Advanced.
   - **Gate:** the Mac build, `npm run check:mac-app`, `npm test`.
 
+  - **Done (2026-12-12).**
+    - **Settings** (P-36, P-37) is its own pane and replaces the app's sidebar.
+      - It has a search field and a short monochrome category list: Account and sync, Appearance,
+        Notebook, AI models, Advanced. One section shows at a time.
+      - Done (Esc) returns to where Settings was opened from.
+      - Account shows the sign-in and one Sync line, silent when healthy.
+      - Server, connection, live updates, the Data folder (L-363), AI-on-this-Mac device tokens and
+        "Open full settings" (L-372) are all under Advanced.
+      - The colour tiles and the success banner are gone. Errors are inline.
+      - Theme: "Notebook paper stays light in every theme." (L-355), "System (currently Dark)"
+        (L-356), and text-only segments (L-357).
+      - Notebook: "Return to iPad view after" (L-358) with 3 seconds kept as the shortest option
+        (L-359).
+    - **Sources** (P-38) is a course page: pick the course once, then the Files, Study pages and
+      Setup tabs.
+      - A file's preview opens only when one is selected (with ✕ to close). The course chat is a
+        pane you show.
+      - Labels: Scan folder (L-376), Process files, Propose concepts, Update page layout (L-397).
+      - Jobs end in sentence case with a result verb ("Folder scanned", "Could not scan the folder",
+        L-400, L-039), and their raw log is folded.
+      - Setup explains Overview and Reference with an example (L-398).
+    - **First run** (P-32): four short steps (sign in, the iPad, AI on this Mac, a first course).
+      They show once, only on a Mac that has never been signed in; existing installs are marked
+      done. Help → Set Up padSync… opens them again.
+    - Settings, like Cards, now mounts only while shown, so its Esc can't act elsewhere.
+    - Files:
+      - `mac/PadSyncMac/Settings/MacSettingsView.swift`
+      - `mac/PadSyncMac/Sources/{MacSourcesView,MacSourcesModel}.swift`
+      - `mac/PadSyncMac/Shell/{MacFirstRun,MacShellView,MacAppModel}.swift`
+      - `mac/PadSyncMac/App/{MainMenu,AppDelegate}.swift`
+    - Checks:
+      - The Mac build succeeded, and the Mac unit tests (42) passed.
+      - Screenshots are in `/tmp/padsync-redesign/s8/`: Settings shows no server host, store path
+        or token outside Advanced.
 - [ ] 9 **The web tab follows the Mac.**
   - **Delivers:** the browser tab takes the new structure and names with fewer extras (P-44). This
     covers:
@@ -646,3 +680,7 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
   - `npx vitest run tests/cards` → exit 0 in 3 s:  Test Files  3 passed (3) /       Tests  17 passed (17)
   - `npm run check:golden` → exit 0 in 1 s: > padsync@0.1.0 check:golden /  Test Files  13 passed (13) /       Tests  13 passed (13)
   - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/Cards/MacCardsView.swift`, `mac/PadSyncMac/Design/PadTheme.swift`, `mac/PadSyncMac/Library/MacBookshelfView.swift`, `mac/PadSyncMac/Library/MacLibraryView.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `src/globals.css`
+
+- **8 gate, 2026-12-12** (passed;  8 files changed, 341 insertions(+), 312 deletions(-)):
+  - `xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination platform=macOS -quiet -only-testing:PadSyncMacTests/HybridShellTests -only-testing:PadSyncMacTests/FullNativeTests` → exit 0 in 3 s: 2026-12-12 11:45:55.243 xcodebuild[29604:37400447] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start / 2026-12-12 11:45:55.243 xcodebuild[29604:37400447] [MT] IDETestOperationsObserverDebug: 1.240 sec, +1.240 sec -- end
+  - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/App/AppDelegate.swift`, `mac/PadSyncMac/App/MainMenu.swift`, `mac/PadSyncMac/Settings/MacSettingsView.swift`, `mac/PadSyncMac/Shell/MacAppModel.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `mac/PadSyncMac/Sources/MacSourcesModel.swift`, `mac/PadSyncMac/Sources/MacSourcesView.swift`

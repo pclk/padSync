@@ -168,6 +168,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appModel.paletteOpen.toggle()
     }
 
+    /// Help → Set Up padSync…: the first-run steps again (P-32).
+    @objc func showSetup(_ sender: Any?) {
+        window.present()
+        appModel.showSetup = true
+    }
+
     /// ⌘/: every shortcut in one sheet.
     @objc func showShortcuts(_ sender: Any?) {
         window.present()

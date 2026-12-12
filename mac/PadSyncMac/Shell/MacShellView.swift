@@ -19,7 +19,8 @@ struct MacShellView: View {
     var body: some View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
-            if sidebarVisible && !(app.focusMode && isCards) && !isNotebookRoute {
+            // Settings replaces the sidebar with its own list (P-36).
+            if sidebarVisible && !(app.focusMode && isCards) && !isNotebookRoute && app.route != .settings {
                 MacSidebar(
                     app: app,
                     onSignIn: onSignIn,
@@ -38,7 +39,7 @@ struct MacShellView: View {
             }
             .overlay(alignment: .top) {
                 // Pages with open space at the top drag from there; screens with a top bar drag from the bar.
-                if isLibraryGroup || app.route == .settings || app.route == .chats { WindowDragArea().frame(height: 28) }
+                if isLibraryGroup || app.route == .chats { WindowDragArea().frame(height: 28) }
             }
         }
         .background(Pad.chrome)
@@ -52,7 +53,15 @@ struct MacShellView: View {
             }
         }
         .sheet(isPresented: $app.shortcutsOpen) { MacShortcutsSheet(app: app) }
-        .onAppear { trackMounted(app.route) }
+        .overlay {
+            if app.showSetup {
+                MacFirstRun(app: app, onSignIn: onSignIn, onSetUpAI: { NSApp.sendAction(#selector(AppDelegate.setUpBridge(_:)), to: nil, from: nil) })
+            }
+        }
+        .onAppear {
+            trackMounted(app.route)
+            if MacFirstRun.shouldShow() { app.showSetup = true }
+        }
         .onChange(of: app.route) { _, next in trackMounted(next) }
         .onChange(of: app.library.snapshot.loaded) { _, loaded in if loaded { app.restoreLastRoute() } }
     }
@@ -121,13 +130,14 @@ struct MacShellView: View {
                 .zIndex(isSources ? 1 : 0)
             }
 
-            // Settings (lazily mounted on first visit, then kept alive)
-            if mountedSettings || app.route == .settings {
+            // Settings is mounted only while shown: its Esc (Done) must not act on other screens.
+            if app.route == .settings {
                 MacSettingsView(
                     model: app.settings,
                     store: app.store,
                     onSignIn: onSignIn,
-                    onOpenWebSettings: { app.openWeb("/settings", title: "Web Settings") }
+                    onOpenWebSettings: { app.openWeb("/settings", title: "Full settings") },
+                    onDone: { app.leaveSettings() }
                 )
                 .opacity(app.route == .settings ? 1 : 0)
                 .allowsHitTesting(app.route == .settings)
