@@ -365,16 +365,10 @@ struct MacLibraryView: View {
                 .focused($searchFocused)
                 .frame(maxWidth: 384)
             Spacer(minLength: 8)
-            Picker("Sort by", selection: $sortRaw) {
-                // Edited date and Created date, each with a direction (L-152); Title A–Z (L-074).
-                Text("Recently edited").tag(LibrarySort.recent.rawValue)
-                Text("Newest first").tag(LibrarySort.newest.rawValue)
-                Text("Oldest first").tag(LibrarySort.oldest.rawValue)
-                Text("Title A–Z").tag(LibrarySort.title.rawValue)
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
+            PadSelect(selection: $sortRaw, options: [
+                (LibrarySort.recent.rawValue, "Recently edited"), (LibrarySort.newest.rawValue, "Newest first"),
+                (LibrarySort.oldest.rawValue, "Oldest first"), (LibrarySort.title.rawValue, "Title A–Z")
+            ], small: true)
             .help("Sort by")
             PadSegmented(selection: $view, items: [
                 .init(value: "grid", label: nil, icon: "square.grid.2x2", help: "Grid"),

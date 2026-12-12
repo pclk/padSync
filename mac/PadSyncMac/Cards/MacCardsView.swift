@@ -263,15 +263,16 @@ struct MacCardsView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 // The groups behind one filter (P-34).
-                Menu {
-                    ForEach(groups, id: \.id) { g in
-                        Button("\(g.label) (\(g.cards.count))") { approveFilter = g.id; approveIndex = 0 }
+                PadDropdown(items: groups.map { g in
+                    PadDropdownItem(id: g.id, title: "\(g.label) (\(g.cards.count))", selected: group.id == g.id) {
+                        approveFilter = g.id
+                        approveIndex = 0
                     }
-                } label: {
+                }) {
                     HStack(spacing: 4) { Text(group.label); Image(systemName: "chevron.down").font(Pad.font(9, .semibold)) }
                         .font(Pad.smMedium).foregroundStyle(Pad.textBody)
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .fixedSize()
                 if !shown.isEmpty {
                     Text("\(index + 1) of \(shown.count)").font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
                 }

@@ -170,11 +170,8 @@ struct PaperPicker: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Size").font(Pad.smMedium).foregroundStyle(Pad.slate800)
-                Picker("Size", selection: $paper.size) {
-                    ForEach(MacPaper.sizeLabels, id: \.id) { Text($0.label).tag($0.id) }
-                }
-                .labelsHidden()
-                .frame(width: 220)
+                PadSelect(selection: $paper.size, options: MacPaper.sizeLabels.map { ($0.id, $0.label) },
+                          width: 220, small: true)
             }
         }
     }
