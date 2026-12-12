@@ -1456,7 +1456,8 @@ private final class SectionSettledInkView: NSView {
         images: [QuartzRenderer.ImageSpec],
         isVisibleOnScreen: Bool
     ) {
-        guard sectionId != self.sectionId || settledKey != lastSettledKey || size != lastSize else { return }
+        let sectionChanged = sectionId != self.sectionId
+        guard sectionChanged || settledKey != lastSettledKey || size != lastSize else { return }
         self.sectionId = sectionId
         lastSettledKey = settledKey
         lastSize = size
@@ -1500,11 +1501,13 @@ private final class SectionSettledInkView: NSView {
                     enqueueInkRaster(size: size, scale: cappedScale, isVisibleOnScreen: isVisibleOnScreen)
                 }
             } else {
+                // Keep displaying the previous bitmap while the updated settled-ink raster renders
+                // off the main thread so adding a stroke doesn't flash blank ink.
                 renderedScale = 0
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 bitmapLayer.frame = bounds
-                bitmapLayer.contents = nil
+                if sectionChanged { bitmapLayer.contents = nil }
                 bitmapLayer.isHidden = false
                 CATransaction.commit()
                 enqueueInkRaster(size: size, scale: cappedScale, isVisibleOnScreen: isVisibleOnScreen)
@@ -1592,6 +1595,7 @@ private final class SectionLiveInkView: NSView {
     override var isOpaque: Bool { false }
 
     private var liveStrokes: [QuartzRenderer.StrokeSpec] = []
+    private var lastDirtyBounds: CGRect = .null
     private(set) var redrawRequests: Int = 0
 
     override init(frame frameRect: NSRect) {
@@ -1601,13 +1605,41 @@ private final class SectionLiveInkView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    private static func strokeBounds(_ strokes: [QuartzRenderer.StrokeSpec]) -> CGRect {
+        var box = CGRect.null
+        for s in strokes {
+            let pts = s.pts
+            let n = pts.count
+            guard n >= 2 else { continue }
+            var minX = CGFloat.infinity, minY = CGFloat.infinity
+            var maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
+            var i = 0
+            while i + 1 < n {
+                let x = CGFloat(pts[i]), y = CGFloat(pts[i + 1])
+                if x < minX { minX = x }; if x > maxX { maxX = x }
+                if y < minY { minY = y }; if y > maxY { maxY = y }
+                i += 6
+            }
+            let pad = max(CGFloat(s.size) * 2.5, 16)
+            box = box.union(CGRect(x: minX - pad, y: minY - pad, width: (maxX - minX) + pad * 2, height: (maxY - minY) + pad * 2))
+        }
+        return box
+    }
+
     func configure(liveStrokes: [QuartzRenderer.StrokeSpec]) {
         guard liveStrokes != self.liveStrokes else { return }
+        let nextBounds = Self.strokeBounds(liveStrokes)
+        let dirty = lastDirtyBounds.union(nextBounds)
         self.liveStrokes = liveStrokes
+        self.lastDirtyBounds = nextBounds
         isHidden = liveStrokes.isEmpty
         redrawRequests += 1
         if !isHidden {
-            needsDisplay = true
+            if dirty.isNull || dirty.isEmpty {
+                needsDisplay = true
+            } else {
+                setNeedsDisplay(dirty.intersection(bounds))
+            }
         }
     }
 

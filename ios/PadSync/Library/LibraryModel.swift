@@ -43,10 +43,24 @@ final class LibraryModel {
         self.database = database
         self.sync = sync
         observation = Task { [weak self, database] in
-            let values = ValueObservation.tracking { db in try Self.read(db) }.removeDuplicates().values(in: database.writer)
+            // Gate on non-presence/cardstate writes and coalesce rapid ink saves (at most ~2.5 Hz)
+            // so continuous Apple Pencil writing doesn't rebuild the Library snapshot on every stroke.
+            let stamps = ValueObservation.tracking { db -> String in
+                let row = try Row.fetchOne(db, sql: """
+                    SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
+                    WHERE kind NOT IN ('presence', 'cardstate')
+                    """)
+                return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
+            }.removeDuplicates().values(in: database.writer)
             do {
-                for try await value in values {
-                    self?.snapshot = value
+                var last = ContinuousClock.now - .seconds(10)
+                for try await _ in stamps {
+                    let since = ContinuousClock.now - last
+                    if since < .milliseconds(400) { try? await Task.sleep(for: .milliseconds(400) - since) }
+                    last = ContinuousClock.now
+                    let value = try await database.writer.read { try Self.read($0) }
+                    guard let self else { break }
+                    if value != self.snapshot { self.snapshot = value }
                     LaunchTimer.libraryLoaded(notebooks: value.notebooks.count)
                 }
             } catch {}
@@ -70,12 +84,20 @@ final class LibraryModel {
                 s.folders.append(folder)
             }
         }
+        // Single-pass GROUP BY aggregation across all notebooks instead of 2 correlated subqueries per notebook.
+        var statsByNb: [String: (newest: String?, pages: Int)] = [:]
         for row in try Row.fetchAll(db, sql: """
-            SELECT n.id, n.data, n.deleted, n.hlc,
-                   (SELECT max(e.hlc) FROM entity e WHERE e.notebookId = n.id AND e.kind NOT IN ('presence', 'cardstate')) AS newest,
-                   (SELECT count(*) FROM entity s WHERE s.notebookId = n.id AND s.kind = 'section' AND s.deleted = 0) AS pages
-            FROM entity n WHERE n.kind = 'notebook'
+            SELECT notebookId,
+                   max(CASE WHEN kind NOT IN ('presence', 'cardstate') THEN hlc END) AS newest,
+                   sum(CASE WHEN kind = 'section' AND deleted = 0 THEN 1 ELSE 0 END) AS pages
+            FROM entity
+            WHERE notebookId != ''
+            GROUP BY notebookId
             """) {
+            let nbId: String = row["notebookId"]
+            statsByNb[nbId] = (row["newest"], row["pages"] ?? 0)
+        }
+        for row in try Row.fetchAll(db, sql: "SELECT id, data, deleted, hlc FROM entity WHERE kind = 'notebook'") {
             let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
             let notebook = LibraryNotebook(id: row["id"], data: data)
             if row["deleted"] as Bool {
@@ -84,8 +106,9 @@ final class LibraryModel {
                 continue
             }
             s.notebooks.append(notebook)
-            if let newest = row["newest"] as String?, let wall = HLC.decode(newest)?.0 { s.edited[notebook.id] = wall }
-            s.pages[notebook.id] = row["pages"]
+            let st = statsByNb[notebook.id]
+            if let newest = st?.newest, let wall = HLC.decode(newest)?.0 { s.edited[notebook.id] = wall }
+            s.pages[notebook.id] = st?.pages ?? 0
         }
         s.deleted.sort { $0.deletedAt > $1.deletedAt }
         let fmap = Dictionary(uniqueKeysWithValues: s.folders.map { ($0.id, $0) })

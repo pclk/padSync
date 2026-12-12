@@ -1181,7 +1181,12 @@ final class SectionView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDelega
             let touched = stroke.path.interpolatedPoints(by: .distance(max(r / 2, 2))).contains { pt in
                 let q = pt.location.applying(stroke.transform)
                 let reach = r + pt.size.width / 2
-                return along.contains { hypot($0.x - q.x, $0.y - q.y) <= reach }
+                let reachSq = reach * reach
+                return along.contains {
+                    let dx = $0.x - q.x
+                    let dy = $0.y - q.y
+                    return dx * dx + dy * dy <= reachSq
+                }
             }
             guard touched else { continue }
             e.deleted = true

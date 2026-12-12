@@ -63,9 +63,28 @@ export function planTiles(height: number, strokes: StrokeEntity[]): TilePlan[] {
  * by t0 (see paintStrokes), so only pens newer than every painted pen can go on top.
  */
 export function paintDelta(painted: StrokeEntity[], next: StrokeEntity[]): StrokeEntity[] | null {
-  if (next.length < painted.length) return null;
-  const have = new Set(painted.map(version));
+  const pLen = painted.length;
+  if (next.length < pLen) return null;
+  // Zero-allocation fast path: common append-at-end case (identical prefix by id+hlc).
+  let prefixOk = true;
   let lastPen = -Infinity;
+  for (let i = 0; i < pLen; i++) {
+    const p = painted[i];
+    const n = next[i];
+    if (p.id !== n.id || p.hlc !== n.hlc) { prefixOk = false; break; }
+    if (p.data.tool !== "highlighter" && p.data.t0 > lastPen) lastPen = p.data.t0;
+  }
+  if (prefixOk) {
+    const added: StrokeEntity[] = [];
+    for (let i = pLen; i < next.length; i++) {
+      const s = next[i];
+      if (s.data.tool === "highlighter" || s.data.t0 <= lastPen) return null;
+      added.push(s);
+    }
+    return added;
+  }
+  const have = new Set(painted.map(version));
+  lastPen = -Infinity;
   for (const s of painted) if (s.data.tool !== "highlighter" && s.data.t0 > lastPen) lastPen = s.data.t0;
   const added: StrokeEntity[] = [];
   let kept = 0;
@@ -73,12 +92,12 @@ export function paintDelta(painted: StrokeEntity[], next: StrokeEntity[]): Strok
     if (have.has(version(s))) {
       // Equal timestamps use stable input order when painting. A reorder can
       // therefore change the bitmap even when every version is unchanged.
-      if (kept >= painted.length || version(painted[kept]) !== version(s)) return null;
+      if (kept >= pLen || version(painted[kept]) !== version(s)) return null;
       kept++;
       continue;
     }
     if (s.data.tool === "highlighter" || s.data.t0 <= lastPen) return null;
     added.push(s);
   }
-  return kept === painted.length ? added : null;
+  return kept === pLen ? added : null;
 }

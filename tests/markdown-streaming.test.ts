@@ -91,14 +91,17 @@ describe("streaming chat markdown", () => {
     // Other worktrees can preempt this worker for longer than a render.
     // Measure CPU spent on this thread and use the median to limit GC noise.
     const now = () => {
-      const cpu = process.threadCpuUsage?.();
-      return cpu ? (cpu.user + cpu.system) / 1000 : performance.now();
+      const cpu = process.threadCpuUsage?.() ?? process.cpuUsage();
+      return (cpu.user + cpu.system) / 1000;
     };
     const time = (f: () => void) => {
       const t = now();
       f();
       return now() - t;
     };
+    // Warm up JIT so first-round compilation doesn't skew the comparison under parallel load.
+    renderChatMarkdown(`# warm ${steps[steps.length - 1]}`);
+    renderChatMarkdown(`# warm ${steps[steps.length - 1]}`, { streaming: true });
     const wholeTimes = [], streamingTimes = [];
     for (let round = 0; round < 3; round++) {
       // Same text for both paths, unique per round so whole renders stay uncached.

@@ -89,12 +89,12 @@ export async function offlineReady(page, ms = 60_000) {
   await page.waitForFunction(async () => (await navigator.serviceWorker.ready) && !!navigator.serviceWorker.controller, null, { timeout: ms });
 }
 
-export async function until(check, ms = 10_000) {
+export async function until(check, ms = 10_000, pollMs = 75) {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     const v = await check();
     if (v) return { value: v, ms: Date.now() - t0 };
-    await wait(200);
+    await wait(pollMs);
   }
   return null;
 }

@@ -68,7 +68,11 @@ describe("the Codex app server client", () => {
     expect(a).toMatchObject({ status: "done", output: "Turn 1 reply.", started: true });
     expect(b).toMatchObject({ status: "done", output: "Turn 2 reply.", started: false, usage: { inputTokens: 50, cachedInputTokens: 40, outputTokens: 5 } });
     expect(seen).toEqual(["Turn 1", "Turn 1 reply."]);
-    const m = sent("ok");
+    let m = sent("ok");
+    for (let i = 0; i < 20 && m.length < 7; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+      m = sent("ok");
+    }
     expect(m.map((x) => x.method ?? `reply:${x.id}`)).toEqual(["initialize", "initialized", "thread/start", "turn/start", "reply:99", "turn/start", "reply:99"]);
     expect(m.every((x) => !("jsonrpc" in x))).toBe(true);
     expect(m[2].params).toMatchObject({ approvalPolicy: "never", sandbox: "read-only", developerInstructions: "STATIC PREFIX" });

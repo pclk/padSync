@@ -15,6 +15,7 @@ import { chromium } from "playwright-core";
 import { compareStores } from "./compare.mjs";
 import { chrome, sessionToken, until, wait } from "./devices.mjs";
 import { faultProxy } from "./fault-proxy.mjs";
+import { acquireSimulator, baseSimulator } from "./sim-pool.mjs";
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const ios = path.join(repo, "ios");
@@ -50,8 +51,9 @@ export const freePort = () => new Promise((ok) => {
 
 /** Starts scripts/two-device/serve.mjs on `port` with its state in `stateDir`. */
 export async function startWorker({ port, stateDir }) {
+  const vitePort = await freePort();
   const proc = spawn(process.execPath, [path.join(repo, "scripts/two-device/serve.mjs")], {
-    env: { ...process.env, PORT: String(port), PADSYNC_STATE_DIR: stateDir },
+    env: { ...process.env, PORT: String(port), PADSYNC_VITE_PORT: String(vitePort), PADSYNC_STATE_DIR: stateDir },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
@@ -77,19 +79,13 @@ export async function startWorker({ port, stateDir }) {
 
 /** An available iPad simulator: SIMULATOR_ID, else the first one on the newest iOS. */
 export function simulator() {
-  if (process.env.SIMULATOR_ID) return process.env.SIMULATOR_ID;
-  const { devices } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "devices", "available", "-j"], { encoding: "utf8" }));
-  for (const runtime of Object.keys(devices).filter((r) => r.includes("iOS")).sort().reverse()) {
-    const ipads = devices[runtime].filter((d) => d.name.startsWith("iPad"));
-    const ipad = ipads.find((d) => /Pro 13|Pro/.test(d.name)) ?? ipads[0];
-    if (ipad) return ipad.udid;
-  }
-  throw new Error("No iPad simulator: install one in Xcode, or set SIMULATOR_ID.");
+  return baseSimulator();
 }
 
 /** Builds the Debug app for the simulator (once per run) and returns the .app's path. Signed ad hoc,
- *  not unsigned: the simulator then honours its entitlements (the app group the Share inbox uses). */
-export function buildApp(udid, derived = path.join(os.tmpdir(), "padsync-harness-dd")) {
+ *  not unsigned: the simulator then honours its entitlements (the app group the Share inbox uses).
+ *  DerivedData defaults to a worktree-local path so parallel worktrees never overwrite each other. */
+export function buildApp(udid, derived = path.join(ios, "build/harness-dd")) {
   if (!existsSync(path.join(ios, "PadSync.xcodeproj")) || process.env.XCODEGEN) execFileSync("xcodegen", { cwd: ios, stdio: "ignore" });
   const log = path.join(derived, "build.log");
   mkdirSync(derived, { recursive: true });
@@ -255,7 +251,9 @@ export async function harness({ nativeArgs = [] } = {}) {
   }
   async function assemble() {
   cleanup.push(() => ipadProxy.close(), () => macProxy.close());
-  const udid = simulator();
+  const sim = acquireSimulator("harness");
+  const { udid } = sim;
+  cleanup.push(async () => sim.release());
   console.log(`harness: room ${stateDir}, Worker :${worker.port}, iPad via :${ipadProxy.port}, Mac via :${macProxy.port}, simulator ${udid}`);
   const app = process.env.APP ?? buildApp(udid);
   const ipad = await launchNative({ udid, app, base: ipadBase, session, args: nativeArgs });
@@ -308,6 +306,7 @@ export async function harness({ nativeArgs = [] } = {}) {
       await ipadProxy.close();
       await macProxy.close();
       await worker.stop();
+      sim.release();
       if (!process.env.KEEP) rmSync(work, { recursive: true, force: true });
     },
   };

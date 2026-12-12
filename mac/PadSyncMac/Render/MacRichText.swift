@@ -358,17 +358,35 @@ struct MacInlineText {
         return out
     }
 
+    private final class AttributedBox: NSObject {
+        let value: AttributedString
+        init(_ value: AttributedString) { self.value = value }
+    }
+
+    @MainActor private static let markdownCache: NSCache<NSString, AttributedBox> = {
+        let c = NSCache<NSString, AttributedBox>()
+        c.countLimit = 1000
+        return c
+    }()
+
+    @MainActor
+    private static func parseInline(_ t: String) -> AttributedString {
+        let key = t as NSString
+        if let hit = markdownCache.object(forKey: key) { return hit.value }
+        let parsed = (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
+        markdownCache.setObject(AttributedBox(parsed), forKey: key)
+        return parsed
+    }
+
     @MainActor
     func text(_ s: String, color: NSColor = .labelColor) -> Text {
         var result = Text("")
         for piece in Self.pieces(s) {
             switch piece {
             case .text(let t):
-                let attributed = (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
-                result = result + Text(attributed)
+                result = result + Text(Self.parseInline(t))
             case .color(let t, let c):
-                let attributed = (try? AttributedString(markdown: t, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(t)
-                result = result + Text(attributed).foregroundStyle(c.swiftUIColor(dark: dark))
+                result = result + Text(Self.parseInline(t)).foregroundStyle(c.swiftUIColor(dark: dark))
             case .math(let latex):
                 if let r = MacMathTypesetter.render(latex, fontSize: fontSize, color: color, display: false, dark: dark) {
                     result = result + Text(Image(nsImage: r.image)).baselineOffset(-r.descent)

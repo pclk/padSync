@@ -572,7 +572,7 @@ final class FullNativeTests: XCTestCase {
             )
         }
         let pdfBytes = try XCTUnwrap(QuartzRenderer.buildVectorPDF(pages: pdfPages, pdfProvider: { _ in nil }))
-        let tmpPDF = FileManager.default.temporaryDirectory.appendingPathComponent("bench-course-slides.pdf")
+        let tmpPDF = FileManager.default.temporaryDirectory.appendingPathComponent("bench-course-slides-\(UUID().uuidString).pdf")
         try pdfBytes.write(to: tmpPDF)
         defer { try? FileManager.default.removeItem(at: tmpPDF) }
 

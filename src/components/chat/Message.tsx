@@ -232,7 +232,9 @@ function MessageView({
       for (const m of marks) m.replaceWith(...m.childNodes);
     };
   }, [points, reply]);
+  const isStreaming = t.status === "running";
   useEffect(() => {
+    if (isStreaming) return;
     const buttons: HTMLButtonElement[] = [];
     body.current?.querySelectorAll("pre").forEach((pre) => {
       const b = document.createElement("button");
@@ -251,10 +253,11 @@ function MessageView({
       buttons.push(b);
     });
     return () => buttons.forEach((b) => b.remove());
-  }, [t.output]);
+  }, [t.output, isStreaming]);
   // Interactive blocks (lib/widget.ts): each frame takes the height its page reports, follows the
   // app's theme, and has Reset (run it again) and Code (show what it runs).
   useEffect(() => {
+    if (isStreaming) return;
     const root = body.current;
     if (!root) return;
     const frames = () => [...root.querySelectorAll<HTMLIFrameElement>("figure[data-widget] iframe")];
@@ -297,7 +300,7 @@ function MessageView({
       themed.disconnect();
       root.removeEventListener("click", click);
     };
-  }, [t.output]);
+  }, [t.output, isStreaming]);
   const active = ["queued", "running", "uploading"].includes(t.status);
   const finished = ["done", "error", "cancelled"].includes(t.status);
   const voice = t.attachments.some((a) => VOICE_PATH_RE.test(a.path));

@@ -1059,7 +1059,19 @@ function Editor({ notebookId, navigate, undoMove }: {
     const sid = currentRef.current;
     const el = sid ? els.current.get(sid) : undefined;
     const offsetY = el ? (TOOLBAR_H - el.getBoundingClientRect().top) / controller.zoom : 0;
-    const view = viewFromRects([...els.current].map(([id, e]) => ({ id, rect: e.getBoundingClientRect() })), { top: TOOLBAR_H, bottom: window.innerHeight, left: 0, right: window.innerWidth });
+    const vh = window.innerHeight;
+    const visible: { id: string; rect: DOMRect }[] = [];
+    let entered = false;
+    for (const [id, e] of els.current) {
+      const rect = e.getBoundingClientRect();
+      if (rect.bottom >= TOOLBAR_H && rect.top <= vh) {
+        visible.push({ id, rect });
+        entered = true;
+      } else if (entered && rect.top > vh) {
+        break;
+      }
+    }
+    const view = viewFromRects(visible, { top: TOOLBAR_H, bottom: vh, left: 0, right: window.innerWidth });
     return { device: deviceId(), deviceKind: kind, sectionId: sid, offsetY: Math.round(offsetY), ...(view ? { view } : {}), at: Date.now() };
   }, [controller, kind]);
   const liveView = useMemo(() => new LiveViewSender(notebookId), [notebookId]);
@@ -1081,9 +1093,20 @@ function Editor({ notebookId, navigate, undoMove }: {
         frame = 0;
         const probe = TOOLBAR_H + (window.innerHeight - TOOLBAR_H) * 0.3;
         let found: string | null = null;
-        for (const [sid, el] of els.current) {
-          const r = el.getBoundingClientRect();
-          if (r.top <= probe && r.bottom >= probe) found = sid;
+        // Fast path (~95% of scroll frames): still inside the current section -> 1 DOM read.
+        const curSid = currentRef.current;
+        const curEl = curSid ? els.current.get(curSid) : undefined;
+        if (curEl) {
+          const cr = curEl.getBoundingClientRect();
+          if (cr.top <= probe && cr.bottom >= probe) found = curSid;
+        }
+        if (!found) {
+          for (const [sid, el] of els.current) {
+            if (sid === curSid) continue;
+            const r = el.getBoundingClientRect();
+            if (r.top <= probe && r.bottom >= probe) { found = sid; break; }
+            if (r.top > probe) break;
+          }
         }
         if (found && found !== currentRef.current) {
           currentRef.current = found;

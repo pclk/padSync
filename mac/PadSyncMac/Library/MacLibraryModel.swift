@@ -54,12 +54,14 @@ final class MacLibraryModel {
         self.database = database
         self.sync = sync
         observation = Task { [weak self, database] in
-            // Any write to the store (a notebook, a page, ink from the iPad) can change the library:
-            // names, counts, "Edited …" and the previews. Writes are watched without a query, the
-            // library is re-read at most twice a second, and only a changed snapshot is published.
-            let stamps = ValueObservation.tracking(region: Table("entity")) { db in
-                try Int.fetchOne(db, sql: "SELECT total_changes()") ?? 0
-            }.values(in: database.writer)
+            // Gate on non-presence entity changes so iPad scroll/presence heartbeats never wake Library reads.
+            let stamps = ValueObservation.tracking { db -> String in
+                let row = try Row.fetchOne(db, sql: """
+                    SELECT count(*) AS c, coalesce(max(hlc), '') AS m FROM entity
+                    WHERE kind NOT IN ('presence', 'cardstate')
+                    """)
+                return "\(row?["c"] as Int? ?? 0)|\(row?["m"] as String? ?? "")"
+            }.removeDuplicates().values(in: database.writer)
             do {
                 var last = ContinuousClock.now - .seconds(10)
                 for try await _ in stamps {
@@ -145,13 +147,22 @@ final class MacLibraryModel {
             }
         }
 
+        // Single-pass GROUP BY aggregation across all notebooks instead of 3 correlated subqueries per notebook.
+        var statsByNb: [String: (newest: String?, pages: Int, ink: Int64)] = [:]
         for row in try Row.fetchAll(db, sql: """
-            SELECT n.id, n.data, n.deleted, n.hlc,
-                   (SELECT max(e.hlc) FROM entity e WHERE e.notebookId = n.id AND e.kind NOT IN ('presence', 'cardstate')) AS newest,
-                   (SELECT count(*) FROM entity s WHERE s.notebookId = n.id AND s.kind = 'section' AND s.deleted = 0) AS pages,
-                   (SELECT count(*) FROM entity k WHERE k.notebookId = n.id AND k.kind IN ('stroke', 'textbox', 'image') AND k.deleted = 0) AS ink
-            FROM entity n WHERE n.kind = 'notebook'
+            SELECT notebookId,
+                   max(CASE WHEN kind NOT IN ('presence', 'cardstate') THEN hlc END) AS newest,
+                   sum(CASE WHEN kind = 'section' AND deleted = 0 THEN 1 ELSE 0 END) AS pages,
+                   sum(CASE WHEN kind IN ('stroke', 'textbox', 'image') AND deleted = 0 THEN 1 ELSE 0 END) AS ink
+            FROM entity
+            WHERE notebookId != ''
+            GROUP BY notebookId
             """) {
+            let nbId: String = row["notebookId"]
+            statsByNb[nbId] = (row["newest"], row["pages"] ?? 0, row["ink"] ?? 0)
+        }
+
+        for row in try Row.fetchAll(db, sql: "SELECT id, data, deleted, hlc FROM entity WHERE kind = 'notebook'") {
             let data = (try? JSONValue.parse(row["data"] as Data)) ?? .null
             let notebook = LibraryNotebook(id: row["id"], data: data)
             if row["deleted"] as Bool {
@@ -162,11 +173,12 @@ final class MacLibraryModel {
                 continue
             }
             s.notebooks.append(notebook)
-            if let newest = row["newest"] as String?, let wall = HLC.decode(newest)?.0 {
+            let st = statsByNb[notebook.id]
+            if let newest = st?.newest, let wall = HLC.decode(newest)?.0 {
                 s.edited[notebook.id] = wall
             }
-            s.pages[notebook.id] = row["pages"]
-            let ink: Int64 = row["ink"] ?? 0
+            s.pages[notebook.id] = st?.pages ?? 0
+            let ink: Int64 = st?.ink ?? 0
             s.thumbStamps[notebook.id] = (s.edited[notebook.id] ?? notebook.createdAt) &+ ink &* 7919
         }
 

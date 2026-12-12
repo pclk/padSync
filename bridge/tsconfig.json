@@ -9,6 +9,7 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
+    "incremental": true,
     "types": ["node"]
   },
   "include": ["*.ts"]

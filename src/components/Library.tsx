@@ -3,7 +3,7 @@ import { EmptyLine, SkeletonRows, UndoToast } from "./Quiet";
 import { Link, useLocation, useNavigate } from "react-router";
 import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   folderOf, folderPath, formatEdited, isWithin, itemName, movable, parentFolder, rangeIds, selectNotebooks, sortFolders,
   type LibraryItem, type LibrarySort,
@@ -211,34 +211,47 @@ export default function Library() {
     return () => clearInterval(id);
   }, []);
 
-  const all = hidden.size ? notebooks?.filter((n) => !hidden.has(n.id)) : notebooks;
+  const all = useMemo(() => (hidden.size ? notebooks?.filter((n) => !hidden.has(n.id)) : notebooks), [notebooks, hidden]);
   // Books sit on their own shelf (Bookshelf.tsx); everything else in the library is about notebooks.
-  const live = all?.filter((n) => !onShelf(n.data));
-  const books = all?.filter((n) => onShelf(n.data));
+  const live = useMemo(() => all?.filter((n) => !onShelf(n.data)), [all]);
+  const books = useMemo(() => all?.filter((n) => onShelf(n.data)), [all]);
   const shelf = folder === BOOKS;
-  const byId = new Map((folders ?? []).map((f) => [f.id, f]));
-  const items = new Map<string, Item>([...(folders ?? []), ...(all ?? [])].map((i) => [i.id, i]));
+  const byId = useMemo(() => new Map((folders ?? []).map((f) => [f.id, f])), [folders]);
+  const items = useMemo(() => new Map<string, Item>([...(folders ?? []), ...(all ?? [])].map((i) => [i.id, i])), [folders, all]);
+  // Precompute child counts per folder in a single O(N + F) pass instead of O(F * (N + F)).
+  const childCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of live ?? []) {
+      const f = folderOf(n, byId);
+      if (f) m.set(f, (m.get(f) ?? 0) + 1);
+    }
+    for (const fl of folders ?? []) {
+      const f = folderOf(fl, byId);
+      if (f) m.set(f, (m.get(f) ?? 0) + 1);
+    }
+    return m;
+  }, [live, folders, byId]);
   // A folder deleted on another device drops back to the top level.
   const current = byId.has(folder) ? folder : "";
-  const path = folderPath(current, byId);
+  const path = useMemo(() => folderPath(current, byId), [current, byId]);
   const parent = path.length ? path.at(-2)?.id ?? "" : null;
   const term = query.trim().toLocaleLowerCase();
   const searching = !!term;
   // A search looks through every folder; otherwise the library shows the open folder.
-  const scope = searching ? live ?? [] : (live ?? []).filter((n) => folderOf(n, byId) === current);
-  const sorted = selectNotebooks(scope, query, sort, edited);
-  const folderList = (folders ?? []).filter((f) => (searching ? f.data.name.toLocaleLowerCase().includes(term) : folderOf(f, byId) === current));
-  const shownFolders = sort === "newest" || sort === "oldest"
+  const scope = useMemo(() => (searching ? live ?? [] : (live ?? []).filter((n) => folderOf(n, byId) === current)), [searching, live, byId, current]);
+  const sorted = useMemo(() => selectNotebooks(scope, query, sort, edited), [scope, query, sort, edited]);
+  const folderList = useMemo(() => (folders ?? []).filter((f) => (searching ? f.data.name.toLocaleLowerCase().includes(term) : folderOf(f, byId) === current)), [folders, searching, term, byId, current]);
+  const shownFolders = useMemo(() => (sort === "newest" || sort === "oldest"
     ? [...folderList].sort((a, b) => (sort === "newest" ? b.data.createdAt - a.data.createdAt : a.data.createdAt - b.data.createdAt) || a.id.localeCompare(b.id))
-    : sortFolders(folderList);
+    : sortFolders(folderList)), [folderList, sort]);
   // Courses come first and get their own cards; the rest are plain folders.
-  const shownCourses = shownFolders.filter((f) => f.data.course?.code);
-  const shownPlain = shownFolders.filter((f) => !f.data.course?.code);
-  const order = shelf ? [] : [...shownCourses, ...shownPlain, ...sorted].map((i) => i.id);
+  const shownCourses = useMemo(() => shownFolders.filter((f) => f.data.course?.code), [shownFolders]);
+  const shownPlain = useMemo(() => shownFolders.filter((f) => !f.data.course?.code), [shownFolders]);
+  const order = useMemo(() => (shelf ? [] : [...shownCourses, ...shownPlain, ...sorted].map((i) => i.id)), [shelf, shownCourses, shownPlain, sorted]);
   // Items can vanish under the selection (moved, deleted, synced away); only what is shown counts.
   const sel = order.filter((id) => selected.has(id));
   const selecting = selectMode || sel.length > 0;
-  const inside = (id: string) => (live ?? []).filter((n) => folderOf(n, byId) === id).length + (folders ?? []).filter((f) => folderOf(f, byId) === id).length;
+  const inside = (id: string) => childCounts.get(id) ?? 0;
   const where = (item: Item) => folderPath(folderOf(item, byId), byId).map((f) => f.data.name).join(" › ") || "Top level";
   const folderName = (id: string) => (id ? `“${byId.get(id)?.data.name ?? "folder"}”` : "the top level");
   const ipadNb = ipad && all?.find((n) => n.id === ipad.notebookId);

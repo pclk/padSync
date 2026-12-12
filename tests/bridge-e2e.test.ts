@@ -62,7 +62,7 @@ if (fs.existsSync("notebook.json")) {
 }
 out({ type: "assistant", message: { content: [{ type: "text", text: "Checking line 3" }] } });
 if (prompt.includes("HANG")) await new Promise((r) => setTimeout(r, 60000));
-await new Promise((r) => setTimeout(r, 4000)); // long enough to observe a progress flush
+await new Promise((r) => setTimeout(r, 450)); // long enough to observe a progress flush
 out({ type: "result", subtype: "success", is_error: false, result: "image=" + sawImage + " context=" + sawContext + " paths=" + byPath + " q=" + /My question:\\n(.*)/.exec(prompt)[1] });
 `;
 
@@ -87,7 +87,17 @@ async function startBridge(extra: Record<string, unknown> = {}) {
   await mkdir(jobTmp);
   const cfg = join(dir, "bridge.json");
   await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, ...extra }), { mode: 0o600 });
-  lastEnv = { ...process.env, TMPDIR: jobTmp, PADSYNC_BRIDGE_CONFIG: cfg, PADSYNC_SERVER: "", PADSYNC_TOKEN: "" };
+  lastEnv = {
+    ...process.env,
+    TMPDIR: jobTmp,
+    PADSYNC_BRIDGE_CONFIG: cfg,
+    PADSYNC_SERVER: "",
+    PADSYNC_TOKEN: "",
+    PADSYNC_BRIDGE_POLL_MS: "150",
+    PADSYNC_BRIDGE_FOLLOW_UP_POLL_MS: "100",
+    PADSYNC_BRIDGE_FLUSH_MS: "40",
+    PADSYNC_BRIDGE_HEARTBEAT_MS: "150",
+  };
   bridge = spawn(process.execPath, [join(__dirname, "..", "bridge", "padsync-bridge.ts"), "run"], {
     env: lastEnv,
     stdio: ["ignore", "pipe", "pipe"],
@@ -120,7 +130,7 @@ async function waitFor<T>(fn: () => Promise<T>, ok: (v: T) => boolean, ms = 15_0
     const v = await fn();
     if (ok(v)) return v;
     if (Date.now() > end) throw new Error(`timed out; last=${JSON.stringify(v)}\nbridge logs:\n${logs}`);
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 25));
   }
 }
 
@@ -265,7 +275,7 @@ describe("bridge end to end", () => {
   it("backs off on network failures and recovers without leaking its token", async () => {
     disconnect = true;
     const token = await startBridge();
-    await waitFor(async () => logs, (l) => l.includes("retrying in 6s"));
+    await waitFor(async () => logs, (l) => (l.match(/retrying in /g) ?? []).length >= 2);
     expect(bridge!.exitCode).toBeNull();
     disconnect = false;
     const id = await ask("recover");

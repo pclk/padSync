@@ -682,9 +682,10 @@ export async function applyRows(msg: RowsMessage) {
   try {
     await db.transaction("rw", db.entities, db.meta, async () => {
       // Rows from another generation of the room: our cursor can't place them, so a sync reconciles.
-      const known = await getMeta<string>("generation");
+      const [genRow, curRow] = await db.meta.bulkGet(["generation", "cursor"]);
+      const known = genRow?.value as string | undefined;
       if (msg.generation && known && msg.generation !== known) { gap = true; return; }
-      const cursor = (await getMeta<number>("cursor")) ?? 0;
+      const cursor = (curRow?.value as number | undefined) ?? 0;
       if (msg.to <= cursor) return;
       if (msg.from > cursor) { gap = true; return; }
       const locals = await db.entities.bulkGet(msg.changes.map(r => r.id));

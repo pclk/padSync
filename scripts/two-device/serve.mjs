@@ -11,14 +11,23 @@ import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import path from "node:path";
 import { descendantPids, lsofListenPorts, procListenPorts } from "./lib.mjs";
 
+const freePort = () => new Promise((ok) => {
+  const s = net.createServer();
+  s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); });
+});
 const PORT = Number(process.env.PORT ?? 8787);
-const VITE_PORT = PORT === 0 ? Number(process.env.PADSYNC_VITE_PORT) : PORT + 1;
+const VITE_PORT = Number(process.env.PADSYNC_VITE_PORT) || await freePort();
 const worker = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../worker");
-execFileSync("npx", ["vite", "build"], { cwd: worker, stdio: "ignore" });
-// Its own process group, so stopping it stops npx, vite and workerd together, not npx alone.
+const viteBin = path.join(worker, "node_modules/.bin/vite");
+const runVite = existsSync(viteBin) ? viteBin : "npx";
+const vitePrefix = existsSync(viteBin) ? [] : ["vite"];
+if (process.env.PADSYNC_WORKER_BUILT !== "1" || !existsSync(path.join(worker, "dist"))) {
+  execFileSync(runVite, [...vitePrefix, "build"], { cwd: worker, stdio: "ignore" });
+}
+// Its own process group, so stopping it stops vite and workerd together.
 // A harness run (PADSYNC_STATE_DIR: a room of its own) may run beside the usual one.
 const lock = process.env.PADSYNC_STATE_DIR ? ["--bypass-lock"] : [];
-const vite = spawn("npx", ["vite", "preview", "--port", String(VITE_PORT), "--strictPort", ...lock], { cwd: worker, stdio: ["ignore", "pipe", "inherit"], detached: true });
+const vite = spawn(runVite, [...vitePrefix, "preview", "--port", String(VITE_PORT), "--strictPort", ...lock], { cwd: worker, stdio: ["ignore", "pipe", "inherit"], detached: true });
 vite.stdout.on("data", () => {});
 let stopping = false;
 const killGroup = () => {
@@ -65,13 +74,13 @@ function listenPorts(pids) {
 }
 /** The port of the workerd this vite started (a descendant of it, answering /health), never another checkout's. */
 async function findWorkerd() {
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 600; i++) {
     if (vite.exitCode !== null) throw new Error("vite preview exited before workerd came up");
     let pids = [];
     try { pids = descendantPids(execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }), vite.pid); } catch { /* ps failed: try again */ }
     // vite preview answers /health too (by proxy), but drops upgrades: only workerd itself will do.
     for (const p of listenPorts(pids)) if (p !== VITE_PORT && (await healthy(p))) return p;
-    await wait(500);
+    await wait(100);
   }
   throw new Error("workerd didn't come up");
 }

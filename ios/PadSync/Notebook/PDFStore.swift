@@ -11,10 +11,25 @@ actor PDFStore {
 
     typealias Failure = PDFFiles.Failure
 
+    /// Thread-safe NSCache wrapper for Swift 6 Sendable conformance.
+    private final class ImageCache: @unchecked Sendable {
+        let storage = NSCache<NSString, UIImage>()
+        func object(forKey key: NSString) -> UIImage? { storage.object(forKey: key) }
+        func setObject(_ obj: UIImage, forKey key: NSString, cost: Int) { storage.setObject(obj, forKey: key, cost: cost) }
+        func removeAllObjects() { storage.removeAllObjects() }
+        var totalCostLimit: Int {
+            get { storage.totalCostLimit }
+            set { storage.totalCostLimit = newValue }
+        }
+    }
+
+    private struct SendablePage: @unchecked Sendable { let page: PDFPage }
+
     private var documents: [String: PDFDocument] = [:]
     private var order: [String] = [] // most recent last; two open documents at most
     private var downloads: [String: Task<URL, Error>] = [:]
-    private let images = NSCache<NSString, UIImage>()
+    private var inFlight: [String: Task<UIImage, Never>] = [:]
+    private let images = ImageCache()
 
     init() {
         images.totalCostLimit = Self.imageBudget()
@@ -52,34 +67,46 @@ actor PDFStore {
 
     /// A rendered page `size` points at `scale` pixels per point (lowered for a huge page,
     /// boundedScale), cached by page, size and the scale it was drawn at.
+    /// Deduplicates in-flight renders and checks the thread-safe cache without blocking on renders.
     func image(documentId: String, page: Int, size: CGSize, scale requested: CGFloat) async throws -> UIImage {
         guard size.width > 0, size.height > 0 else { throw Failure.unavailable("Page \(page) has no size") }
         let scale = Self.boundedScale(size: size, requestedScale: requested)
         let key = Self.imageKey(documentId, page, size, scale)
         if let hit = images.object(forKey: key) { return hit }
+        let keyStr = key as String
+        if let existing = inFlight[keyStr] { return await existing.value }
         let doc = try await document(documentId)
         guard let pdfPage = doc.page(at: page - 1) else { throw Failure.unavailable("Page \(page) is missing from the PDF") }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = scale
-        format.opaque = true
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            UIColor.white.setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
-            let box = pdfPage.bounds(for: .cropBox)
-            let rotated = pdfPage.rotation % 180 != 0
-            let pageWidth = rotated ? box.height : box.width
-            let cg = ctx.cgContext
-            // PDF space is bottom-up; flip, then scale the page to the section's width.
-            cg.translateBy(x: 0, y: size.height)
-            cg.scaleBy(x: size.width / pageWidth, y: -size.width / pageWidth)
-            pdfPage.draw(with: .cropBox, to: cg)
+        let cache = self.images
+        let sendablePage = SendablePage(page: pdfPage)
+        let task = Task.detached(priority: .userInitiated) { () -> UIImage in
+            let p = sendablePage.page
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            format.opaque = true
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
+                let box = p.bounds(for: .cropBox)
+                let rotated = p.rotation % 180 != 0
+                let pageWidth = rotated ? box.height : box.width
+                let cg = ctx.cgContext
+                // PDF space is bottom-up; flip, then scale the page to the section's width.
+                cg.translateBy(x: 0, y: size.height)
+                cg.scaleBy(x: size.width / pageWidth, y: -size.width / pageWidth)
+                p.draw(with: .cropBox, to: cg)
+            }
+            cache.setObject(image, forKey: keyStr as NSString, cost: Int(ceil(size.width * scale) * ceil(size.height * scale) * 4))
+            return image
         }
-        images.setObject(image, forKey: key, cost: Int(ceil(size.width * scale) * ceil(size.height * scale) * 4))
-        return image
+        inFlight[keyStr] = task
+        defer { inFlight[keyStr] = nil }
+        return await task.value
     }
 
     /// A cached image at any scale, sharpest first, to show while the wanted one renders.
-    func cachedImage(documentId: String, page: Int, size: CGSize, scales: [CGFloat]) -> UIImage? {
+    /// Nonisolated so cache hits return immediately without queuing behind an in-flight PDF render.
+    nonisolated func cachedImage(documentId: String, page: Int, size: CGSize, scales: [CGFloat]) -> UIImage? {
         for s in Set(scales.map { Self.boundedScale(size: size, requestedScale: $0) }).sorted(by: >) {
             if let hit = images.object(forKey: Self.imageKey(documentId, page, size, s)) { return hit }
         }

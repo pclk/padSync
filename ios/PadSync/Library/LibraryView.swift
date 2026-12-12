@@ -389,11 +389,23 @@ struct PaperSwatch: View {
 }
 
 enum DataURL {
-    /// A `data:image/…;base64,` URL as an image.
+    // NSCache is thread-safe; Swift 6 doesn't conform it to Sendable yet.
+    nonisolated(unsafe) private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.totalCostLimit = 32 * 1024 * 1024
+        return c
+    }()
+
+    /// A `data:image/…;base64,` URL as an image (cached to avoid re-decoding on 120 Hz card swipes & scrolls).
     static func image(_ url: String) -> UIImage? {
+        let key = url as NSString
+        if let hit = cache.object(forKey: key) { return hit }
         guard url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ","), url[..<comma].hasSuffix(";base64"),
-              let data = Data(base64Encoded: String(url[url.index(after: comma)...])) else { return nil }
-        return UIImage(data: data)
+              let data = Data(base64Encoded: String(url[url.index(after: comma)...])),
+              let img = UIImage(data: data) else { return nil }
+        let cost = Int(img.size.width * img.scale * img.size.height * img.scale * 4)
+        cache.setObject(img, forKey: key, cost: max(1, cost))
+        return img
     }
 }
 
