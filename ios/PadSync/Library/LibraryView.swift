@@ -97,7 +97,13 @@ struct LibraryContentView: View {
                     }
                 } label: {
                     // The order in use, not just an icon (L-412).
-                    Label(sortLabel, systemImage: "arrow.up.arrow.down").labelStyle(.titleAndIcon)
+                    // A toolbar shows a Label's icon only, so the name is drawn beside it.
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.arrow.down")
+                        Text(sortLabel)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Sort: \(sortLabel)")
                 }
                 // The iPhone browses and reads; making and organising notebooks is the iPad's (plan §5).
                 if !model.isPhone { Menu {

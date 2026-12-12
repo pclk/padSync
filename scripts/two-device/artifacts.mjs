@@ -9,8 +9,9 @@ import path from "node:path";
 import { checker, harness, until, wait } from "./native-harness.mjs";
 
 const { check, done } = checker();
-// NATIVE=1: the iPad lays pages out natively (as it does once WebKit leaves the app, Phase 12).
-const native = !!process.env.NATIVE;
+// The iPad lays pages out natively: WebKit left the app in Phase 12 (fb61c509). WEBKIT=1 checks
+// the old WebKit renderer's producer instead.
+const native = !process.env.WEBKIT;
 const h = await harness({ nativeArgs: native ? ["-nativeLayout"] : [] });
 const ipadProducer = native ? "native-ios:" : "webkit-ios:";
 const line = (y, x0 = 160) => Array.from({ length: 16 }, (_, i) => [x0 + i * 14, y + Math.sin(i / 3) * 10]);

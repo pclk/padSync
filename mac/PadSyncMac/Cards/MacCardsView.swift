@@ -360,7 +360,7 @@ struct MacCardsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 PadField(placeholder: "Search cards…", text: $searchQuery, icon: "magnifyingglass")
                 if cards.isEmpty {
-                    PadEmpty(icon: "rectangle.on.rectangle", title: searchQuery.isEmpty ? "No cards in this deck" : "No cards match “\(searchQuery)”", message: "") {
+                    PadEmpty(icon: "rectangle.on.rectangle.angled", title: searchQuery.isEmpty ? "No cards in this deck" : "No cards match “\(searchQuery)”", message: "") {
                         Button("New card") { editing = Editing(card: nil) }.buttonStyle(.padSecondary)
                     }
                 } else {

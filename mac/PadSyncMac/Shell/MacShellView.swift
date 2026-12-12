@@ -123,7 +123,8 @@ struct MacShellView: View {
             if mountedSources || isSources {
                 MacSourcesView(
                     model: app.sources,
-                    onOpenWebSources: { cid in app.openWeb("/sources?course=\(cid)", title: "Course Sources") }
+                    onOpenWebSources: { cid in app.openWeb("/sources?course=\(cid)", title: "Course Sources") },
+                    onNewCourse: { app.route = .library; app.libraryDialog = .newCourse(under: "") }
                 )
                 .opacity(isSources ? 1 : 0)
                 .allowsHitTesting(isSources)

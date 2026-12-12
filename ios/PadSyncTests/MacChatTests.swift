@@ -29,8 +29,8 @@ struct MacChatTests {
     }
 
     @Test func theReceiptSaysWhereTheReplyIs() {
-        #expect(MacChat.receipt("Explain", macOpen: true) == "Sent: Explain · reply on the Mac")
-        #expect(MacChat.receipt("Explain", macOpen: false) == "Sent: Explain · no Mac open on this notebook — it’s in the notebook’s chat")
+        #expect(MacChat.receipt("Explain", macOpen: true) == "Sent to your Mac · Explain")
+        #expect(MacChat.receipt("Explain", macOpen: false) == "Sent to the notebook’s chat · no Mac has it open")
     }
 
     @Test func dialogueSaysWhoIsListening() {
@@ -49,5 +49,21 @@ struct MacChatTests {
         #expect(abs(words[1].at - 9.0 / 53) < 1e-9)
         #expect(abs(words[3].at - 29.0 / 53) < 1e-9)
         #expect(DialogueSubtitleView.wordStarts("").isEmpty)
+    }
+}
+
+/// The note after a prompt is sent names the chat it went to (L-044), cut to one short line (L-048).
+struct SentReceiptTests {
+    @Test func namesTheChat() {
+        #expect(MacChat.receipt("Hint", macOpen: true, chat: "Week 5 relations") == "Sent to your Mac · Week 5 relations")
+        #expect(MacChat.receipt("Hint", macOpen: true) == "Sent to your Mac · Hint")
+        #expect(MacChat.receipt("Hint", macOpen: false, chat: "Week 5") == "Sent to “Week 5” · no Mac has it open")
+    }
+
+    @Test func shortensLongNames() {
+        let long = "Equivalence relations and partitions, worked examples"
+        let s = MacChat.short(long)
+        #expect(s.count == 28 && s.hasSuffix("…"))
+        #expect(MacChat.short("First line\nsecond") == "First line")
     }
 }

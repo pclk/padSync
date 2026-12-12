@@ -7,7 +7,7 @@ final class ReaderBar: UIView {
         super.init(frame: .zero)
         let back = Self.capsule(title: "Library", image: "chevron.backward", action: close)
         back.accessibilityLabel = "Back to the library"
-        let cardsButton = Self.capsule(title: "Cards", image: "rectangle.on.rectangle", action: cards)
+        let cardsButton = Self.capsule(title: "Cards", image: "rectangle.on.rectangle.angled", action: cards)
         cardsButton.accessibilityLabel = "This notebook's cards"
         let stack = UIStackView(arrangedSubviews: [back, UIView(), cardsButton])
         stack.axis = .horizontal

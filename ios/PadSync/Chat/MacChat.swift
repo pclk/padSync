@@ -16,10 +16,18 @@ enum MacChat {
             .max { $0.at < $1.at }
     }
 
-    /// The note after a prompt is sent: what was sent, and where its reply is.
-    static func receipt(_ label: String, macOpen: Bool) -> String {
-        macOpen ? "Sent: \(label) · reply on the Mac"
-            : "Sent: \(label) · no Mac open on this notebook — it’s in the notebook’s chat"
+    /// The note after a prompt is sent: where it went, by name (L-044). The Mac marks the turn
+    /// "From your iPad" where it lands (P-46).
+    static func receipt(_ label: String, macOpen: Bool, chat: String? = nil) -> String {
+        let name = chat.map { short($0) }.flatMap { $0.isEmpty ? nil : $0 }
+        return macOpen ? "Sent to your Mac · \(name ?? label)"
+            : "Sent to \(name.map { "“\($0)”" } ?? "the notebook’s chat") · no Mac has it open"
+    }
+
+    /// A chat's name cut to one short line for a passing note; the reply viewer shows it whole (L-048).
+    static func short(_ name: String, max: Int = 28) -> String {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).first ?? ""
+        return t.count > max ? String(t.prefix(max - 1)).trimmingCharacters(in: .whitespaces) + "…" : t
     }
 
     /// The note when the dialogue circle turns dialogue on.

@@ -975,7 +975,6 @@ export default function Library() {
 
         {error && <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>}
         {course && <CourseBanner course={course} inside={course !== here} />}
-        {!course && <ResumeBanner />}
         {/* Wide, the sidebar has this; narrow, it's a drawer, so it shows here. */}
         {!wide && follow && (
           <Link to={`/notebook?id=${follow.id}`} onClick={() => markOpened(follow.id)} className="mb-6 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 transition-colors hover:bg-brand-100">
@@ -986,7 +985,14 @@ export default function Library() {
 
         </>}
 
-        {!current && !shelf && <DailySession />}
+        {/* One compact home strip (P-15): today's next step, and where another device left off. */}
+        {!current && !shelf && (
+          <div data-home-strip className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 empty:hidden">
+            <DailySession />
+            <ResumeBanner />
+          </div>
+        )}
+        {current && !course && <ResumeBanner />}
         <div data-no-marquee><PdfImport ref={pdf} folderId={current} inline={!shelf && nothingAtAll} books={shelf} /></div>
 
         {shelf ? (

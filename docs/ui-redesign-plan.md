@@ -795,6 +795,83 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Acceptance:** the full `/verify --run`. Every High question's chosen behaviour is checked
     against the new screenshots, and any that aren't met are listed.
   - **Gate:** `/verify --run`, `npm run check:devices`, `npm run check:mac-app`.
+  - **Done (2026-12-12), apart from the owner's device checks and the gaps listed below.**
+    - **Paired confirmations** (P-46, L-044, L-048):
+      - After an iPad prompt, the note says "Sent to your Mac · <chat name>", or "Sent to “<chat>” ·
+        no Mac has it open". The name is cut to one 28-character line, and the reply viewer shows it
+        whole ("In …").
+      - On the Mac, the web chat marks each turn the iPad asked "From your iPad", where it lands.
+      - `SentReceiptTests` covers the wording and the shortening.
+      - No two-device check drives an iPad prompt into the Mac's chat, so the mark itself is checked
+        only by typecheck, lint and the chat tests.
+    - **Same names, icons and order** (P-45):
+      - The iPad sidebar now matches the Mac: Library, Today (the iPad's own), Cards, then
+        "Collections" (was "Folders") with courses first and Books at its end, then Recently
+        deleted and Settings.
+      - Every native Cards icon is `rectangle.on.rectangle.angled`: the Mac's sidebar, ⌘K and
+        empty Browse, and the iPhone reader's Cards button.
+    - **Before and after:** [docs/ui-redesign-shots/index.html](ui-redesign-shots/index.html)
+      sets each questionnaire screenshot beside its new one.
+      - 20 tour shots: iPad and iPhone native, the Mac-size web, the iPad web.
+      - 13 native Mac shots, from the Debug app's in-process snapshot against a private Worker.
+      - Not retaken: the course folder and course list (no seeded course) and the web-mode-in-app
+        shot (that switch was removed in step 4).
+    - **Fixed during the review:**
+      - The web library's Resume banner and Today card became one compact home strip, as on the
+        Mac (P-15, H-038). Today shows its next step with Start, with the full list behind a
+        chevron. Resume is a chip, and Not now is an ×.
+      - The iPad library's sort button shows the order's name, "Recent" (L-412). A toolbar `Label`
+        showed only its icon.
+      - The Mac's empty Sources page has New Course… as its one action (P-17).
+    - **High questions against the new screenshots.** Met: H-001–H-007, H-014–H-020, H-022,
+      H-023, H-026, H-029, H-032–H-039, H-041, H-047–H-052, H-054, H-059–H-061, H-063–H-068,
+      H-070, H-071, H-074, H-076–H-078, H-080–H-083, H-086, H-091–H-093 and H-098. Not shown by a
+      screenshot, so checked in each step's evidence instead: H-009–H-013, H-021, H-025, H-027,
+      H-028, H-030, H-031, H-040, H-042–H-046, H-053, H-055–H-058, H-062, H-069, H-072, H-073,
+      H-075, H-079, H-084, H-085, H-087–H-090, H-094 and H-099. **Not met, or only in part:**
+      - **H-024** (a capture's arrival on the iPad): the phone names where a capture went, but the
+        iPad doesn't yet mark where it landed.
+      - **H-053, H-058 on the web:** the native Mac chat has one context chip and a quiet model
+        menu. The web composer still shows four scope chips (Section, + Above, + Below, iPad) and
+        the Search and Code toggles.
+      - **H-095:** the web, and the Mac, show the iPad's notebook both in the sidebar ("On your
+        iPad") and in the home strip's Resume chip.
+      - **H-097:** the web notebook in a desktop browser still shows the full vertical drawing
+        toolbar.
+      - **H-100:** `/sources` without a course shows its empty state without the sidebar (recorded
+        under step 9).
+      - On the native Mac at 72%, the notebook's page is wider than the space beside the chat and
+        runs under it.
+    - Files:
+      - `ios/PadSync/Chat/{MacChat,ReplyViewer}.swift`, `ios/PadSync/Controls/Prompts.swift`,
+        `ios/PadSync/Notebook/{NotebookViewController,ReaderBar}.swift`,
+        `ios/PadSync/Shell/AppShell.swift`, `ios/PadSync/Library/LibraryView.swift`,
+        `ios/PadSyncTests/MacChatTests.swift`
+      - `mac/PadSyncMac/Shell/{MacSidebar,MacCommandPalette,MacShellView}.swift`,
+        `mac/PadSyncMac/Cards/MacCardsView.swift`, `mac/PadSyncMac/Sources/MacSourcesView.swift`
+      - `src/components/chat/useChat.ts`, `src/components/chat/{ChatPanel,Conversation,Message}.tsx`,
+        `src/components/{Library,DailySession,ResumeBanner}.tsx`
+      - `docs/ui-redesign-shots/` (33 shots and `index.html`)
+      - `scripts/two-device/artifacts.mjs`: it now expects the native layout by default (WebKit
+        left the app in `fb61c509`, Dec 8); `WEBKIT=1` checks the old renderer.
+    - **The final gate**, `verify --run --keep-going --base ec65bd0b` with every two-device check and
+      `mac-app`:
+      - Passed: typecheck, lint, pencil, goldens, `ios-renderer`, build, Mac unit tests, the whole
+        iOS suite, native near-miss, native harness, `native-web`, `mac-app` (618 s), and the
+        two-device check, live, resume, ink, subagents, study-questions, capture, a11y and cards.
+      - Failed in the shared run, then passed alone: the markdown-streaming timing unit test,
+        citations, course-offline and problem-sheet. Problem-sheet picked up another check's
+        "Board" notebook in the shared Worker room.
+      - `native-artifacts`: `artifacts.mjs` failed only because it still expected the WebKit
+        producer. With the default fixed, its 19 steps pass. **`sheet-links.mjs` fails, and the
+        cause predates the redesign:** since Dec 8 the native layout (`NativePageLayout.swift`)
+        draws an HTML page as plain text and records no problem regions, so "Work on it on its
+        sheet" can't appear on a Reference page. Recorded here, not fixed: it's layout work outside
+        this plan.
+      - The "new entity kind" warning is the pattern matching `kind: "…"` text in the diff. No new
+        kind was added: Quick captures uses existing notebook, image and text rows.
+    - Pending: the owner's checks on the devices for steps 10 and 11, and the iPad → Mac "From
+      your iPad" mark with the real bridge.
 
 ## 5. Progress log
 
@@ -862,3 +939,8 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
 - **11 gate, 2026-12-12** (passed;  10 files changed, 356 insertions(+), 98 deletions(-)):
   - `xcodebuild -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPhone Air' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build -quiet` → exit 0 in 7 s: error: the following command failed with exit code 0 but produced no further output / error: the following command failed with exit code 0 but produced no further output
   - Files: `docs/ui-redesign-plan.md`, `ios/PadSync/Capture/CaptureModel.swift`, `ios/PadSync/Capture/CaptureScreen.swift`, `ios/PadSync/Cards/PhoneCards.swift`, `ios/PadSync/Cards/Remote.swift`, `ios/PadSync/Controls/Prompts.swift`, `ios/PadSync/Settings/SettingsScreen.swift`, `ios/PadSync/Shell/AppShell.swift`, `ios/PadSyncUITests/AccessibilityUITests.swift`, `ios/PadSyncUITests/ShellUITests.swift`
+
+- **12 gate, 2026-12-12** (passed;  22 files changed, 202 insertions(+), 47 deletions(-)):
+  - `npm run typecheck` → exit 0 in 4 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
+  - `npx vitest run tests/daily-session.test.ts tests/chat-ui-render.test.ts tests/chat-ui-helpers.test.ts` → exit 0 in 1 s:  Test Files  3 passed (3) /       Tests  19 passed (19)
+  - Files: `docs/ui-redesign-plan.md`, `ios/PadSync/Chat/MacChat.swift`, `ios/PadSync/Chat/ReplyViewer.swift`, `ios/PadSync/Controls/Prompts.swift`, `ios/PadSync/Library/LibraryView.swift`, `ios/PadSync/Notebook/NotebookViewController.swift`, `ios/PadSync/Notebook/ReaderBar.swift`, `ios/PadSync/Shell/AppShell.swift`, `ios/PadSyncTests/MacChatTests.swift`, `mac/PadSyncMac/Cards/MacCardsView.swift`, `mac/PadSyncMac/Shell/MacCommandPalette.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `mac/PadSyncMac/Shell/MacSidebar.swift`, `mac/PadSyncMac/Sources/MacSourcesView.swift`, `scripts/two-device/artifacts.mjs`, `src/components/DailySession.tsx`, `src/components/Library.tsx`, `src/components/ResumeBanner.tsx`, `src/components/chat/ChatPanel.tsx`, `src/components/chat/Conversation.tsx` and 2 more

@@ -103,12 +103,13 @@ function sameCost(a: unknown, b: unknown): boolean {
 
 /** A turn re-renders only when something it shows changed: not on each keystroke in the composer. */
 export const Message = memo(MessageView, (a, b) =>
-  a.turn === b.turn && a.notebookId === b.notebookId && a.sections === b.sections && a.last === b.last && a.action === b.action &&
+  a.turn === b.turn && a.fromIpad === b.fromIpad && a.notebookId === b.notebookId && a.sections === b.sections && a.last === b.last && a.action === b.action &&
   a.edit === b.edit && a.fork === b.fork && a.queued === b.queued && a.modelLabel === b.modelLabel && a.accounts === b.accounts &&
   sameCost(a.cost, b.cost));
 
 function MessageView({
   turn: t,
+  fromIpad,
   notebookId,
   sections,
   action,
@@ -121,6 +122,8 @@ function MessageView({
   cost,
 }: {
   turn: Turn;
+  /** Asked on the iPad and sent here: a quiet mark says so (P-46). */
+  fromIpad?: boolean;
   notebookId: string;
   sections: SectionEntity[];
   last: boolean;
@@ -327,6 +330,11 @@ function MessageView({
         </p>
       ) : (
         <div className="group/user flex flex-col items-end gap-1">
+          {fromIpad && (
+            <p data-from-ipad className="flex items-center gap-1 text-xs text-slate-500">
+              <Icon name="tablet" /> From your iPad
+            </p>
+          )}
           {(t.attachments.length > 0 || t.context) && (
             <div className="flex max-w-[85%] flex-wrap justify-end gap-1">
               {t.context && t.context.scope !== "none" && (

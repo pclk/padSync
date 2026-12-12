@@ -1,29 +1,38 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { Icon } from "./Icons";
 import { buildDailySession, markActivity, type DailySessionPlan } from "@/lib/daily-session";
 
-// Today's study session (FT-040) at the top of the library: what to do, in order, each with why
-// and roughly how long; Start opens it (and the chat finds course evidence for it by itself);
-// Done and Skip are kept for the day.
+// Today's study session (FT-040) in the library's one home strip: the next thing to do and roughly
+// how long, with Start; the whole day, each with why, on request. Start opens it (and the chat
+// finds course evidence for it by itself); Done and Skip are kept for the day.
 
 export function DailySession() {
   const navigate = useNavigate();
   const [plan, setPlan] = useState<DailySessionPlan | null>(null);
-  const [open, setOpen] = useState(true);
+  // One line at rest (P-15): the next thing to do; the whole day on request.
+  const [open, setOpen] = useState(false);
   useEffect(() => { void buildDailySession().then(setPlan, () => setPlan(null)); }, []);
   if (!plan) return null;
   const left = plan.activities.filter((a) => a.status !== "done" && a.status !== "skipped");
-  const minutes = left.reduce((n, a) => n + a.estimatedMinutes, 0);
+  const next = left.find((a) => a.status === "active") ?? left[0];
   const act = async (id: string, status: "active" | "done" | "skipped", route?: string) => {
     setPlan(await markActivity(plan, id, status));
     if (route) navigate(route);
   };
   return (
-    <section aria-label="Today's study session" className="mb-5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-card" data-daily-session>
-      <button type="button" className="flex w-full items-center justify-between text-left" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="font-medium text-slate-900">Today&apos;s study session</span>
-        <span className="text-xs text-slate-500">{left.length ? `${left.length} to do · about ${minutes} min` : "All done for today"}</span>
-      </button>
+    <section aria-label="Today's study session" className="min-w-0 flex-1" data-daily-session>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="font-semibold text-slate-900">Today</span>
+        <span className="min-w-0 truncate text-slate-600">{next ? `${next.title} · ~${next.estimatedMinutes} min` : "All done for today"}</span>
+        {plan.activities.length > 1 && (
+          <button type="button" className="btn btn-ghost btn-sm px-1.5" aria-expanded={open} aria-label={open ? "Hide today's list" : `Show today's list (${left.length} to do)`} onClick={() => setOpen(!open)}>
+            <Icon name="chevronDown" className={open ? "rotate-180" : ""} />
+          </button>
+        )}
+        {next?.status === "pending" && <button type="button" className="btn btn-primary btn-sm" onClick={() => void act(next.id, "active", next.target.route)}>Start</button>}
+        {next?.status === "active" && <button type="button" className="btn btn-secondary btn-sm" onClick={() => void act(next.id, "done")}>Done</button>}
+      </div>
       {open && (
         <ol className="mt-2 space-y-1.5">
           {plan.activities.map((a) => (

@@ -34,20 +34,21 @@ struct PadShell: View {
         let library = model.library
         NavigationSplitView(columnVisibility: $visibility) {
             List(selection: $route) {
+                // The Mac's names and order (P-45): Library, then Cards, then Collections with Books
+                // at its end. Today is the iPad's own, beside Library.
                 Section {
                     Label("Library", systemImage: "books.vertical").tag(ShellRoute.library(folder: ""))
                     Label("Today", systemImage: "sun.max").tag(ShellRoute.today)
-                    Label("Books", systemImage: "book").tag(ShellRoute.books)
                     Label("Cards", systemImage: "rectangle.on.rectangle.angled").tag(ShellRoute.cards)
                 }
-                let top = library.folders(in: "")
-                if !top.isEmpty {
-                    Section("Folders") {
-                        OutlineGroup(top.map { FolderNode(folder: $0, library: library) }, children: \.children) { node in
-                            Label(node.folder.name, systemImage: node.folder.courseCode != nil ? "graduationcap" : "folder")
-                                .tag(ShellRoute.library(folder: node.folder.id))
-                        }
+                // Courses first, then folders (P-16), as on the Mac.
+                let top = library.folders(in: "").sorted { ($0.courseCode != nil ? 0 : 1, $0.name.localizedLowercase) < ($1.courseCode != nil ? 0 : 1, $1.name.localizedLowercase) }
+                Section("Collections") {
+                    OutlineGroup(top.map { FolderNode(folder: $0, library: library) }, children: \.children) { node in
+                        Label(node.folder.name, systemImage: node.folder.courseCode != nil ? "graduationcap" : "folder")
+                            .tag(ShellRoute.library(folder: node.folder.id))
                     }
+                    Label("Books", systemImage: "book").tag(ShellRoute.books)
                 }
                 Section {
                     Label("Recently deleted", systemImage: "trash").tag(ShellRoute.deleted)

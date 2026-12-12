@@ -2306,8 +2306,8 @@ extension NotebookViewController {
             do {
                 let sent = try await sender.send(p, text: text, selection: selection, audio: audio)
                 context.sync.requestSync(reason: "chat")
-                if let thread = sent.threadId, let turn = sent.turn { showReply(ReplyModel(threadId: thread, turn: turn, label: p.label)) }
-                note(MacChat.receipt(p.label, macOpen: macOpen), seconds: macOpen ? 2.5 : 4)
+                if let thread = sent.threadId, let turn = sent.turn { showReply(ReplyModel(threadId: thread, turn: turn, label: p.label, chat: sent.chat)) }
+                note(sent.turn == nil ? sent.note : MacChat.receipt(p.label, macOpen: macOpen, chat: sent.chat), seconds: macOpen ? 2.5 : 4)
             } catch {
                 note(error.localizedDescription, seconds: 3)
             }

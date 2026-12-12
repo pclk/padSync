@@ -110,6 +110,8 @@ struct PromptSender {
         var note: String
         var threadId: String?
         var turn: Int?
+        /// The chat it went to, by name, for the note (L-044).
+        var chat: String?
     }
 
     /// Builds and sends the turn; returns a short note of what was sent and where the reply is.
@@ -181,7 +183,7 @@ struct PromptSender {
                                                       "at": .int(Int64(Date.now.timeIntervalSince1970 * 1000))]),
                                        hlc: "", deleted: false, dirty: true)])
         return Sent(note: audio != nil ? "Sent: \(prompt.label)" : "Asked: \(prompt.label)", threadId: id,
-                    turn: made["turn"]?["turn"]?.jsNumber.map { Int($0) })
+                    turn: made["turn"]?["turn"]?.jsNumber.map { Int($0) }, chat: thread["title"]?.string)
     }
 
     // MARK: Bundle

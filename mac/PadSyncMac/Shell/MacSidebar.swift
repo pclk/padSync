@@ -34,7 +34,7 @@ struct MacSidebar: View {
                             app.route = .library
                         }
                         let counts = app.cards.queueResult.counts
-                        row("Cards", icon: "rectangle.on.rectangle", here: isCards, count: counts.due + counts.fresh + app.store.pendingCardsCount) {
+                        row("Cards", icon: "rectangle.on.rectangle.angled", here: isCards, count: counts.due + counts.fresh + app.store.pendingCardsCount) {
                             app.cardsTab = .review
                             app.route = .cards(.review)
                         }

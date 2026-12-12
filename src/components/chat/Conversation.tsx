@@ -16,6 +16,8 @@ export const Conversation = memo(ConversationView);
 
 function ConversationView(p: {
   turns: Turn[];
+  /** Turns the iPad app asked in this chat (useChat), each marked where it landed. */
+  fromIpad?: ReadonlySet<string>;
   /** The question being sent, before the server has its turn. */
   outgoing?: Outgoing | null;
   notebookId: string;
@@ -90,6 +92,7 @@ function ConversationView(p: {
               <Message
                 key={t.jobId}
                 turn={t}
+                fromIpad={!!p.fromIpad?.has(t.jobId)}
                 notebookId={p.notebookId}
                 sections={p.sections}
                 action={p.action}

@@ -10,6 +10,8 @@ struct MacSourcesView: View {
     @Bindable var model: MacSourcesModel
     let onOpenWebSources: (String) -> Void
     var onBack: () -> Void = {}
+    /// Makes a course: the empty page's one action (P-17).
+    var onNewCourse: () -> Void = {}
 
     enum Tab: String, CaseIterable {
         case files = "Files"
@@ -23,8 +25,9 @@ struct MacSourcesView: View {
     var body: some View {
         Group {
             if model.courses.isEmpty {
-                PadEmpty(icon: "graduationcap", title: "No courses yet",
-                         message: "Make one with New › Course in the library.") { EmptyView() }
+                PadEmpty(icon: "graduationcap", title: "No courses yet", message: "A course is a folder with its files.") {
+                    Button("New Course…", action: onNewCourse).buttonStyle(.pad(.primary, small: true))
+                }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 let files = model.sourcesByCourse[model.selectedCourseId] ?? []

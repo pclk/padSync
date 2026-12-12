@@ -158,6 +158,12 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
       noteTurn({ jobId: t.jobId, threadId: id, notebookId: p.notebookId, sectionId: one, question: t.question, output: t.output, at: Date.parse(t.finishedAt ?? t.updatedAt) || Date.now() });
     }
   }, [turns, id, p.notebookId]);
+  // Turns the iPad app asked here, marked where they land (P-46): the iPad's note names this chat.
+  const [fromIpad, setFromIpad] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const ids = turns.filter((t) => localMarks(t.jobId)["client.response"] === undefined && adoptedTurn(t, pinged.current.get(id) ?? [])).map((t) => t.jobId);
+    setFromIpad((was) => (ids.length === was.size && ids.every((j) => was.has(j)) ? was : new Set(ids)));
+  }, [turns, id]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
@@ -211,7 +217,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     if (!desktop || !p.visible || !tabVisible || !id || !p.notebookId) return;
     void publishChatFocus(p.notebookId, id);
     // The iPad sends to a focus up to 12 h old (ios/PadSync/Controls/Prompts.swift), but only says
-    // "reply on the Mac" while it's fresh (MacChat.swift), so it's republished often while it shows.
+    // "Sent to your Mac" while it's fresh (MacChat.swift), so it's republished often while it shows.
     const timer = setInterval(() => void publishChatFocus(p.notebookId, id), FOCUS_REFRESH_MS);
     return () => clearInterval(timer);
   }, [desktop, p.visible, tabVisible, id, p.notebookId]);
@@ -726,6 +732,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
     list,
     thread,
     turns,
+    fromIpad,
     // Only in the chat it was asked in (or a new one), not one opened while it sends.
     outgoing: outgoing && (outgoing.threadId === null || outgoing.threadId === id) ? outgoing : null,
     id,

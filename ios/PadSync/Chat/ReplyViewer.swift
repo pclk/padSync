@@ -9,6 +9,8 @@ final class ReplyModel {
     let threadId: String
     let turnNumber: Int
     let label: String
+    /// The chat it was sent to, in full (the note after sending shortens it).
+    let chat: String?
     private(set) var turns: [JSONValue] = []
     private(set) var error = ""
     private(set) var bridgeSeenAt: String?
@@ -17,11 +19,12 @@ final class ReplyModel {
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private let client: ChatClient
 
-    init(threadId: String, turn: Int, label: String, client: ChatClient = ChatClient()) {
+    init(threadId: String, turn: Int, label: String, chat: String? = nil, client: ChatClient = ChatClient()) {
         self.client = client
         self.threadId = threadId
         turnNumber = turn
         self.label = label
+        self.chat = chat
     }
 
     var turn: JSONValue? { turns.first { Int($0["turn"]?.jsNumber ?? -1) == turnNumber } }
@@ -134,6 +137,7 @@ struct ReplyViewer: View {
                 .frame(maxWidth: .infinity)
             }
             .navigationTitle(reply.label)
+            .navigationSubtitle(reply.chat.map { "In \($0)" } ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

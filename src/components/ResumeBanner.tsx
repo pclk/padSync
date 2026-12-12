@@ -1,6 +1,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useNavigate } from "react-router";
 import { useState } from "react";
+import { Icon } from "./Icons";
 import * as chat from "@/lib/chat-api";
 import { showNotice } from "@/lib/course-jobs";
 import { db } from "@/lib/db";
@@ -54,15 +55,16 @@ export function ResumeBanner() {
     try { sessionStorage.setItem(DISMISSED, key); } catch { /* this visit only */ }
   };
   return (
-    <div role="status" data-resume-session className="mb-4 flex items-center gap-3 rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-slate-800">
-      <span className="min-w-0 flex-1">
-        Continue where you were on your {from}: <span className="font-medium">{found.title ?? "a deleted notebook"}</span>
+    <div role="status" data-resume-session className="flex min-w-0 items-center gap-2 text-sm text-slate-800">
+      <Icon name="tablet" className="shrink-0 text-slate-500" />
+      <span className="min-w-0 truncate">
+        <span className="sr-only">Continue where you were on your {from}: </span><span className="font-medium">{found.title ?? "a deleted notebook"}</span>
         {found.page >= 0 ? `, page ${found.page + 1}` : ""}
         {[found.s.chatThreadId && "chat", found.s.lecture && "lecture", found.s.selectedPassage && "selection"].filter(Boolean).length
           ? ` with its ${[found.s.chatThreadId && "chat", found.s.lecture && "lecture", found.s.selectedPassage && "selection"].filter(Boolean).join(", ")}` : ""}
       </span>
-      <button type="button" className="btn btn-primary btn-sm" onClick={() => void resume()}>Resume</button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={dismiss}>Not now</button>
+      <button type="button" className="btn btn-secondary btn-sm" title={`Continue where you were on your ${from}`} onClick={() => void resume()}>Resume</button>
+      <button type="button" className="btn btn-ghost btn-sm px-1.5" aria-label="Not now" onClick={dismiss}><Icon name="x" /></button>
     </div>
   );
 }

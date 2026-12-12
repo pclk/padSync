@@ -102,7 +102,7 @@ struct MacCommandPalette: View {
         let lib = app.library
         var out: [Command] = [
             Command(id: "go-library", title: "Library", subtitle: nil, icon: "books.vertical", shortcut: "⌘1") { app.currentFolderId = ""; app.route = .library },
-            Command(id: "go-cards", title: "Cards", subtitle: "Review", icon: "rectangle.on.rectangle", shortcut: "⌘2") { app.cardsTab = .review; app.route = .cards(.review) },
+            Command(id: "go-cards", title: "Cards", subtitle: "Review", icon: "rectangle.on.rectangle.angled", shortcut: "⌘2") { app.cardsTab = .review; app.route = .cards(.review) },
             Command(id: "go-approve", title: "To approve", subtitle: "Cards", icon: "tray", shortcut: "⌘3") { app.cardsTab = .approve; app.route = .cards(.approve) },
             Command(id: "go-browse", title: "Browse cards", subtitle: "Cards", icon: "list.bullet.rectangle", shortcut: nil) { app.cardsTab = .browse; app.route = .cards(.browse) },
             Command(id: "go-chats", title: "Chats", subtitle: nil, icon: "bubble.left.and.bubble.right", shortcut: nil) { app.route = .chats },

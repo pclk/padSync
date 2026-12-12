@@ -234,6 +234,7 @@ export function ChatPanel(
         <Conversation
           key={id}
           turns={turns}
+          fromIpad={c.fromIpad}
           outgoing={c.outgoing}
           notebookId={p.notebookId}
           sections={p.sections}
