@@ -11,6 +11,7 @@ import {
   nextSentences,
   pressDialogue,
   publishDialogueStatus,
+  dialoguePartsOf,
   speakable,
   allCueLines,
   cueLine,
@@ -333,7 +334,8 @@ export function useDialogue(p: {
     if (after === null || !listens) return;
     const turn = p.turns.filter((t) => t.turn > after).sort((a, b) => a.turn - b.turn)[0];
     if (!turn) return;
-    const done = DONE.includes(turn.status);
+    const parts = dialoguePartsOf(turn.output, turn.options.dialogueVisual);
+    const done = DONE.includes(turn.status) || parts.reference !== null;
     const w = waiting.current;
     if (turn.status === "error") {
       stopCues();
@@ -363,7 +365,7 @@ export function useDialogue(p: {
       const at = thinkCueAt(w.speechEnd, w.heardAt);
       if (at !== null) w.timer = setTimeout(() => sayCue("think"), Math.max(0, at - Date.now()));
     }
-    const text = speakable(turn.output);
+    const text = speakable(parts.spoken);
     // The answer started over (what came before a tool moved to the thinking): it is new text, said from its start.
     if (!text.startsWith(spoken.current.text.slice(0, spoken.current.offset))) spoken.current = { text: "", offset: 0 };
     const { sentences, offset } = nextSentences(text, spoken.current.offset, done);

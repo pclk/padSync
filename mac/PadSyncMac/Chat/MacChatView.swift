@@ -45,6 +45,15 @@ struct MacChatView: View {
                 .font(Pad.font(11, .medium)).lineLimit(1)
                 .padding(.horizontal, 16).padding(.vertical, 6)
             }
+            if model.dialogue.active {
+                Picker("Next reply", selection: $model.dialogueVisual) {
+                    Text("Voice only").tag(false)
+                    Text("Voice + reference").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .help("Choose what to include in the next spoken reply")
+                .padding(.horizontal, 12).padding(.vertical, 6)
+            }
             if model.dialogue.phase == .speaking {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "waveform").foregroundStyle(Pad.accent)
@@ -279,8 +288,12 @@ struct MacChatView: View {
                              size: CGFloat(readingSize - 1), following: $following)
             }
             if !output.isEmpty {
-                MacRichTextView(markdown: output, fontSize: CGFloat(readingSize))
-                    .lineSpacing(4)
+                if turn["options"]?["dialogue"]?.bool == true {
+                    DialogueReply(turn: turn, size: CGFloat(readingSize))
+                } else {
+                    MacRichTextView(markdown: output, fontSize: CGFloat(readingSize))
+                        .lineSpacing(4)
+                }
             }
 
             // What the AI sent back is reviewed in its own view (P-27, L-275).
@@ -465,6 +478,44 @@ struct MacChatView: View {
         case .screen, .selection: ["Explain this", "Check my working"]
         case .wholeNotebook: ["Summarise the notebook", "Quiz me"]
         case .none: []
+        }
+    }
+}
+
+/// Subtitles follow playback independently. Each turn keeps a readable transcript
+/// even when no reference was requested or the model only returned speech.
+private struct DialogueReply: View {
+    let turn: JSONValue
+    let size: CGFloat
+    @State private var expanded: Bool?
+
+    var body: some View {
+        let parts = MacChatModel.dialogueParts(turn)
+        let hasReference = parts.reference?.isEmpty == false
+        VStack(alignment: .leading, spacing: 12) {
+            if !parts.spoken.isEmpty {
+                DisclosureGroup(isExpanded: Binding(
+                    get: { expanded ?? !hasReference },
+                    set: { expanded = $0 }
+                )) {
+                    Text(parts.spoken).font(.system(size: size)).lineSpacing(4)
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 6)
+                } label: {
+                    Label("Spoken reply", systemImage: "waveform").font(Pad.baseMedium)
+                }
+                .foregroundStyle(Pad.textBody)
+            }
+            if let reference = parts.reference, !reference.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Visual reference", systemImage: "book.pages")
+                        .font(Pad.baseMedium).foregroundStyle(Pad.brand700)
+                    MacRichTextView(markdown: reference, fontSize: size).lineSpacing(4)
+                }
+                .padding(14)
+                .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Pad.cardBorder))
+            }
         }
     }
 }

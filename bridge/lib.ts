@@ -40,6 +40,8 @@ export interface JobOptions {
   account?: string;
   /** A turn of dialogue mode: the question was spoken and the answer is read aloud. */
   dialogue?: boolean;
+  /** A spoken reply followed by a silent Markdown reference. */
+  dialogueVisual?: boolean;
   /** A chat turn padSync added with background sub-agents' answers (bridge/harness.ts). */
   followup?: boolean;
 }
@@ -482,7 +484,7 @@ export function buildBundlePrompt(question: string, d: Pick<JobDir, "dir" | "fil
     return "- `" + join(d.dir, f.path) + "`: " + role + (attached.has(f.path) ? " (attached to this message)" : included.has(f.path) ? " (included below)" : "");
   });
   const edits = options.allowEdits && d.out;
-  if (options.dialogue) return dialoguePrompt(question, list, d.dir, attached.size + included.size > 0, inline);
+  if (options.dialogue) return dialoguePrompt(question, list, d.dir, attached.size + included.size > 0, inline, options.dialogueVisual);
   // A book in reading mode (src/lib/reading.ts): reading.md sets the role instead.
   const reading = (d.files ?? []).some((f) => f.path === "reading.md");
   const guidelines = [
@@ -523,9 +525,9 @@ export function buildBundlePrompt(question: string, d: Pick<JobDir, "dir" | "fil
  * replaces them with its own explanation.
  */
 export const DIALOGUE_GUIDE = [
-  "This is a spoken dialogue. I am writing on my iPad while I talk; my words come from speech recognition (expect small transcription errors), and your reply will be read aloud to me.",
+  "This is a spoken dialogue. I am writing on my iPad while I talk; my words come from speech recognition (expect small transcription errors), and the spoken part of your reply will be read aloud to me.",
   "How to reply:",
-  "- Speak, don't write: one to four short sentences of plain conversational English. No Markdown, lists, headings, tables, code or LaTeX; say any maths in words.",
+  "- For the spoken part, speak, don't write: one to four short sentences of plain conversational English. No Markdown, lists, headings, tables, code or LaTeX; say any maths in words.",
   "- Open with a few words that answer or respond to what I said directly (they are read aloud while you write the rest), not filler like 'Great question'.",
   "- If you need to search or look something up, just do it: padSync tells me you're searching, so don't announce it.",
   "- Ask before you tell when I have the foundation: ask one question at a time that probes the gap, the 'why', or a word I used without explaining.",
@@ -558,7 +560,7 @@ export interface DialogueParts {
  * MCP tool definitions come before all of it in the CLI's own system prompt, listed sorted
  * (harness-tools.ts sortedTools).
  */
-export function dialogueParts(question: string, inline: { path: string; text: string }[], o: { list?: string[]; dir?: string; inlined?: boolean; notes?: string[] } = {}): DialogueParts {
+export function dialogueParts(question: string, inline: { path: string; text: string }[], o: { visual?: boolean; list?: string[]; dir?: string; inlined?: boolean; notes?: string[] } = {}): DialogueParts {
   const fixed = inline.filter((f) => !DYNAMIC_INLINE.has(f.path)).sort(byPath);
   const moving = inline.filter((f) => DYNAMIC_INLINE.has(f.path)).sort(byPath);
   const prefix = [
@@ -573,14 +575,17 @@ export function dialogueParts(question: string, inline: { path: string; text: st
         (o.inlined ? "The files marked as attached or included are already in this conversation; don't open them again." : "Read what you need with your file tools before answering.")
       : null,
     ...moving.map(fileBlock),
+    o.visual
+      ? "For this turn give two parts. Start immediately with the short spoken reply above, without a label. Where useful, direct my attention to a named step or example in the reference. Then put exactly --- on a line by itself. Everything after that line is a silent visual reference. Start it with a short Markdown heading. Use the same named steps, a worked example, comparison table or display math as appropriate. Keep it to one glance, complement the narration, and leave any question you asked me unanswered. No preamble or code fence around the reference."
+      : "This turn is voice only. Give just the spoken reply, without a visual reference or separator.",
     ...(o.notes ?? []),
     `What I just said:\n${question}`,
   ].filter((x): x is string => !!x).join("\n\n");
   return { prefix, tail };
 }
 
-function dialoguePrompt(question: string, list: string[], dir: string, inlined: boolean, inline: { path: string; text: string }[]) {
-  const { prefix, tail } = dialogueParts(question, inline, { list, dir, inlined });
+function dialoguePrompt(question: string, list: string[], dir: string, inlined: boolean, inline: { path: string; text: string }[], visual?: boolean) {
+  const { prefix, tail } = dialogueParts(question, inline, { list, dir, inlined, visual });
   return `${prefix}\n\n${tail}`;
 }
 
@@ -792,6 +797,7 @@ export function cleanOptions(agent: Agent, o: JobOptions = {}): JobOptions {
     allowCode: o.allowEdits === true && o.allowCode === true,
     account: typeof o.account === "string" && ACCOUNT_RE.test(o.account) ? o.account : undefined,
     ...(o.dialogue === true ? { dialogue: true } : {}),
+    ...(o.dialogue === true && o.dialogueVisual === true ? { dialogueVisual: true } : {}),
   };
 }
 

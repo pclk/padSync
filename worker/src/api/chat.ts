@@ -410,6 +410,7 @@ export const chat: Area = {
       if (!r || !holdsClaim(r, a.claimId)) return null;
       const options = { ...parse<JobOptions>(r.options, {}), followup: true };
       delete options.dialogue;
+      delete options.dialogueVisual;
       return createTurn(room, r.thread_id!, {
         question: a.count === 1 ? "The background sub-agent finished: its answer is attached." : `The ${a.count} background sub-agents finished: their answers are attached.`,
         files: [{ path: "subagent-results.md", mime: "text/markdown", text: a.results }],

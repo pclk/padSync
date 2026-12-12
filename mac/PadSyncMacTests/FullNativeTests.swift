@@ -184,6 +184,20 @@ final class FullNativeTests: XCTestCase {
         XCTAssertEqual(chat.turns.first?["thinking"]?.string, "AB")
     }
 
+    func testDialogueSeparatesSpeechBeforeTheReferenceFinishes() {
+        func parts(_ output: String, visual: Bool = true) -> (spoken: String, reference: String?) {
+            MacChatModel.dialogueParts(.object(["output": .string(output), "options": .object(["dialogueVisual": .bool(visual)])]))
+        }
+        let spoken = "Look at step two."
+        XCTAssertEqual(parts(spoken + "\n--").spoken, spoken)
+        XCTAssertEqual(parts(spoken + "\n---").reference, "")
+        let output = spoken + "\n---\n## Step two\n\n$x=2$\n---\nCheck."
+        XCTAssertEqual(parts(output).spoken, spoken)
+        XCTAssertEqual(parts(output).reference, "## Step two\n\n$x=2$\n---\nCheck.")
+        XCTAssertEqual(parts(output, visual: false).spoken, output)
+        XCTAssertNil(parts(spoken).reference)
+    }
+
     func testDialogueTapOffMain() async throws {
         let collector = AudioSampleCollector()
         collector.beginCapture()
