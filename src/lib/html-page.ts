@@ -65,11 +65,13 @@ export function sanitizeHtml(html: string): string {
   return p.sanitize(html, PURIFY_CONFIG);
 }
 
+const PURIFY_FRAGMENT_CONFIG = { ...PURIFY_CONFIG, RETURN_DOM_FRAGMENT: true as const };
+
 /** Sanitises directly to a DocumentFragment, avoiding a redundant HTML serialize + innerHTML re-parse. */
 function sanitizeFragment(html: string): DocumentFragment | null {
   const p = getPurifier();
   if (!p.isSupported) return null;
-  return p.sanitize(html, { ...PURIFY_CONFIG, RETURN_DOM_FRAGMENT: true });
+  return p.sanitize(html, PURIFY_FRAGMENT_CONFIG);
 }
 
 // ---------------------------------------------------------------------------------------------
