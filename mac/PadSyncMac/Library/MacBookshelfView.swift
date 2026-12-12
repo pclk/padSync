@@ -112,13 +112,11 @@ struct MacBookshelfView: View {
         HStack(spacing: 8) {
             PadField(placeholder: "Search titles and authors…", text: $query, icon: "magnifyingglass").frame(maxWidth: 384)
             Spacer(minLength: 8)
-            Picker("Sort by", selection: $sort) {
-                Text("Recently read").tag("recent")
-                Text("Title A–Z").tag("title")
-                Text("Author A–Z").tag("author")
-                Text("Furthest read").tag("progress")
-            }
-            .labelsHidden().pickerStyle(.menu).fixedSize()
+            PadSelect(selection: $sort, options: [
+                ("recent", "Recently read"), ("title", "Title A–Z"),
+                ("author", "Author A–Z"), ("progress", "Furthest read")
+            ], small: true)
+            .help("Sort by")
         }
         .padding(.vertical, 10)
     }
