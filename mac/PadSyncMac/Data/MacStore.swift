@@ -115,11 +115,19 @@ final class MacStore {
         sync.active = true
         sync.start()
         socket.active = true
+    }
 
+    private func ensureStaleStrokeCleanerRunning() {
+        guard staleStrokeCleaner == nil else { return }
         staleStrokeCleaner = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
-                self?.pruneStaleLiveStrokes()
+                guard let self else { break }
+                self.pruneStaleLiveStrokes()
+                if self.liveStrokes.isEmpty {
+                    self.staleStrokeCleaner = nil
+                    break
+                }
             }
         }
     }
@@ -198,6 +206,7 @@ final class MacStore {
         )
         liveStrokes[id] = frame
         lastRemoteActivityAt = .now
+        ensureStaleStrokeCleanerRunning()
     }
 
     private func handleViewFrame(_ msg: [String: Any]) {
@@ -229,17 +238,39 @@ final class MacStore {
 
     // MARK: - Pending cards badge & notifications
 
+    private struct CardStamp: Equatable {
+        let count: Int
+        let maxHlc: String?
+        let deletedSum: Int
+    }
+
     private func observePendingCards() {
         pendingObservation = Task { [weak self, database] in
-            let values = ValueObservation.tracking { db -> Int in
-                try Int.fetchOne(
+            // Gate the json_extract scan behind a lightweight indexed stamp on kind = 'card'
+            // so incoming iPad strokes don't trigger full card JSON scans on every write.
+            let stamps = ValueObservation.tracking { db -> CardStamp in
+                let row = try Row.fetchOne(
                     db,
-                    sql: "SELECT count(*) FROM entity WHERE kind = 'card' AND deleted = 0 AND json_extract(data, '$.status') = 'pending'"
-                ) ?? 0
+                    sql: "SELECT count(*), max(hlc), coalesce(sum(deleted), 0) FROM entity WHERE kind = 'card'"
+                )
+                return CardStamp(
+                    count: row?[0] ?? 0,
+                    maxHlc: row?[1],
+                    deletedSum: row?[2] ?? 0
+                )
             }.removeDuplicates().values(in: database.writer)
             do {
-                for try await count in values {
+                var lastPending: Int?
+                for try await _ in stamps {
                     guard let self else { break }
+                    let count = try await database.writer.read { db in
+                        try Int.fetchOne(
+                            db,
+                            sql: "SELECT count(*) FROM entity WHERE kind = 'card' AND deleted = 0 AND json_extract(data, '$.status') = 'pending'"
+                        ) ?? 0
+                    }
+                    guard count != lastPending else { continue }
+                    lastPending = count
                     self.pendingCardsCount = count
                     self.onBadgeCount(count)
                     if let before = self.previousPendingCount, count > before {
