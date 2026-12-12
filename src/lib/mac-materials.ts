@@ -1,0 +1,93 @@
+import { activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
+import { DEFAULT_PROCESSING, PRESETS, processingFor, type Preset } from "./course-processing";
+import { db } from "./db";
+import { approveConcepts, type PipelineResult } from "./pipeline";
+import { estimateRun } from "./pipeline-estimate";
+import { courseSources } from "./sources";
+import { taskModel } from "./task-models";
+import type { FolderEntity } from "./types";
+
+interface Request {
+  courseId: string;
+  action: "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  jobId?: string;
+  keep?: string[];
+  note?: string;
+  preset?: Preset;
+  pending?: string[];
+}
+
+// Keep one job owner, including persisted proposals, follow-ups and the ink review gate.
+// SwiftUI can call this without mounting a route or moving the shared web view.
+const submitting = new Set<string>();
+export async function macMaterials(request: Request) {
+  const { courseId, action, jobId, preset } = request;
+  const edit = action !== "review";
+  if (edit && submitting.has(courseId)) throw new Error("A course action is already in progress.");
+  if (edit) submitting.add(courseId);
+  try {
+    const keys = courseKeys(courseId);
+    const job = activeCourseJobs(courseId)[0];
+    if (action === "cancel") {
+      if (job && job.id === jobId) await cancelCourseJob(job.id);
+      return;
+    }
+    if (edit && job) throw new Error("This course already has a job in progress.");
+    // On first launch the native store can be ahead of the background job store.
+    const lookup = async () => await db.entities.get(courseId) as FolderEntity | undefined;
+    let folder = await lookup();
+    for (let attempt = 0; !edit && !folder?.data.course && attempt < 20; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      folder = await lookup();
+    }
+    const course = folder?.data.course;
+    if (!folder || folder.deleted || folder.kind !== "folder" || !course?.code)
+      throw new Error("This course hasn’t synced yet. Check your sign-in and retry.");
+    const saved = read<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
+    const proposal = saved?.result.proposal;
+    if (action === "scan") return await startScan(courseId, course.code);
+    if (action === "approve" || action === "dismiss" || (action === "concepts" && request.note)) {
+      if (!proposal || !saved || saved.jobId !== jobId) throw new Error("The proposal changed. Reload to review it.");
+      if (action === "concepts") return await startPipeline(folder, "concepts", { note: request.note, previous: proposal.concepts });
+      if (action === "approve") await approveConcepts(courseId, proposal, new Set(request.keep));
+      writeValue(keys.proposal, null);
+      return;
+    }
+    if (action === "concepts") {
+      if (proposal) throw new Error("Review the current proposal first.");
+      return await startPipeline(folder, "concepts");
+    }
+    const concepts = course.concepts ?? [];
+    const weeks = [...new Set(concepts.flatMap(c => c.week === undefined ? [] : [c.week]))].sort((a, b) => a - b);
+    const refresh = !!read(keys.refresh, null);
+    if (action === "pages") {
+      if (!weeks.length || refresh || proposal) throw new Error("Reload to review changes before rendering.");
+      return await startPipeline(folder, "pages", { weeksToRender: weeks });
+    }
+    const pending = (await courseSources(courseId)).filter(s => ["new", "changed", "failed"].includes(s.data.state));
+    const prefs = read(keys.processing, DEFAULT_PROCESSING);
+    if (action === "process") {
+      const ids = new Set(request.pending);
+      if (!concepts.length || !pending.length || ids.size !== pending.length || pending.some(s => !ids.has(s.id)))
+        throw new Error("Files or topics are still syncing. Reload to review the latest list.");
+      if (refresh || proposal || !preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Review the pending changes first.");
+      writeValue(keys.processing, { ...prefs, selected: preset });
+      return await startPipeline(folder, "process", { only: [...ids] });
+    }
+    const runs = read<RunRecord[]>(keys.runs, []);
+    const presets = (Object.keys(PRESETS) as Preset[]).map(id => {
+      const config = processingFor(prefs, id);
+      const model = config.model ?? taskModel("pipeline");
+      const estimate = estimateRun(pending, concepts, { ...config, model }, runs);
+      return { id, label: PRESETS[id].label, model: [model.options.model || model.agent, model.options.effort, model.options.account].filter(Boolean).join(" · "),
+        commentary: config.commentary, fullBooks: config.fullBooks, estimate };
+    });
+    return {
+      selected: prefs.selected, presets, topics: concepts.length, weeks, pending: pending.map(s => s.id),
+      proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
+      refresh, notes: read(keys.notes, null), last: read(keys.pipelineLast, null), scan: read(keys.scanLast, null),
+    };
+  } finally {
+    if (edit) submitting.delete(courseId);
+  }
+}

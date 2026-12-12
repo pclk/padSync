@@ -7,6 +7,7 @@ import SwiftUI
 struct MacSourcesView: View {
     @Bindable var model: MacSourcesModel
     let web: WebController
+    let openAdvanced: (String) -> Void
     let createCourse: (String, String) throws -> String
     let openNotebook: (String) -> Void
 
@@ -83,8 +84,11 @@ struct MacSourcesView: View {
             case .materials:
                 VStack(spacing: 0) {
                     sheetHeader("Update course materials")
-                    ScopedWebView(controller: web, path: "/sources?course=\(model.selectedCourseId)&panel=materials")
-                }.frame(minWidth: 560, idealWidth: 780, minHeight: 420, idealHeight: 660)
+                    MacMaterialsView(model: model, web: web) {
+                        panel = nil
+                        openAdvanced(model.selectedCourseId)
+                    }.id(model.selectedCourseId)
+                }.frame(width: 610, height: 570)
             }
         }
         .alert("Course files", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {

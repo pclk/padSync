@@ -123,6 +123,7 @@ struct MacShellView: View {
                 MacSourcesView(
                     model: app.sources,
                     web: app.webController,
+                    openAdvanced: { app.openWeb("/sources?course=\($0)&panel=materials", title: "Course details") },
                     createCourse: { try app.library.createCourse(name: $0, code: $1, under: "") },
                     openNotebook: { app.openNotebook($0) }
                 )
