@@ -8,27 +8,29 @@ import SwiftUI
 enum Pad {
     // MARK: Palette (light | dark), the Tailwind steps the web uses after its dark remap.
 
-    static let chrome = dyn(0xF6F7F9, 0x121317)
-    static let surface = dyn(0xFFFFFF, 0x1A1C21)
-    static let slate50 = dyn(0xF8FAFC, 0x202228)
-    static let slate100 = dyn(0xF1F5F9, 0x26292F)
-    static let slate200 = dyn(0xE2E8F0, 0x2E3139)
-    static let slate300 = dyn(0xCBD5E1, 0x3C404A)
-    static let slate400 = dyn(0x94A3B8, 0x687385)
-    static let slate500 = dyn(0x64748B, 0x8A95A6)
+    static let rail = dyn(0xEFF1F7, 0x101116)
+    static let current = dyn(0xDFE4FF, 0x292F53)
+    static let chrome = dyn(0xF8F9FC, 0x15161C)
+    static let surface = dyn(0xFFFFFF, 0x1E2029)
+    static let slate50 = dyn(0xF8FAFC, 0x242630)
+    static let slate100 = dyn(0xF1F5F9, 0x2C2F3A)
+    static let slate200 = dyn(0xE2E8F0, 0x363946)
+    static let slate300 = dyn(0xCBD5E1, 0x494D5E)
+    static let slate400 = dyn(0x727C91, 0x9299AE)
+    static let slate500 = dyn(0x606A80, 0xA1A8BB)
     static let slate600 = dyn(0x475569, 0xA5AFBE)
     static let slate700 = dyn(0x334155, 0xC0C8D4)
     static let slate800 = dyn(0x1E293B, 0xD9DEE6)
-    static let slate900 = dyn(0x0F172A, 0xEDF0F4)
+    static let slate900 = dyn(0x191E32, 0xEDF0F4)
 
-    static let brand50 = dyn(0xEEF3FF, 0x172042)
-    static let brand100 = dyn(0xDCE6FF, 0x1E2A57)
+    static let brand50 = dyn(0xEDF0FF, 0x232741)
+    static let brand100 = dyn(0xE0E5FF, 0x30365C)
     static let brand200 = dyn(0xBCCFFF, 0x2A3A78)
     static let brand300 = dyn(0x8EADFF, 0x3F56A6)
-    static let brand500 = dyn(0x4A6CF7, 0x7B93FF)
-    static let brand600 = dyn(0x3651E0, 0x4B66EE)
-    static let brand700 = dyn(0x2B40B8, 0xA3B5FF)
-    static let brand800 = dyn(0x263791, 0xC4D0FF)
+    static let brand500 = dyn(0x6875ED, 0x7B93FF)
+    static let brand600 = dyn(0x4755D4, 0x5360DD)
+    static let brand700 = dyn(0x3745B7, 0xB2BCFF)
+    static let brand800 = dyn(0x2B367E, 0xC4D0FF)
 
     static let emerald50 = dyn(0xECFDF5, 0x10261F)
     static let emerald500 = dyn(0x10B981, 0x10B981)
@@ -79,7 +81,7 @@ enum Pad {
     static let small: CGFloat = 12
     static let body: CGFloat = 13
     static let title: CGFloat = 15
-    static let largeTitle: CGFloat = 22
+    static let largeTitle: CGFloat = 26
 
     static func step(_ size: CGFloat) -> CGFloat {
         switch size {
@@ -199,7 +201,7 @@ private struct PadButtonBody: View {
         return switch kind {
         case .primary: Pad.onAccent
         case .secondary: Pad.textBody
-        case .ghost: pressed || hovering ? Pad.text : Pad.textMuted
+        case .ghost: pressed ? Pad.brand700 : hovering ? Pad.text : Pad.textMuted
         case .danger, .dangerOutline: Pad.rose700
         }
     }
@@ -207,10 +209,10 @@ private struct PadButtonBody: View {
     private var background: Color {
         if !enabled { return kind == .primary || kind == .secondary ? Pad.slate100 : .clear }
         return switch kind {
-        case .primary: hovering ? Pad.dyn(0x2B40B8, 0x3F56D6) : Pad.accent
+        case .primary: hovering ? Pad.dyn(0x3745B7, 0x3F56D6) : Pad.accent
         case .secondary: hovering ? Pad.slate50 : Pad.surface
         // On (pressed) is a quiet fill, not an inverted pill.
-        case .ghost: pressed ? Pad.slate200 : hovering ? Pad.slate100 : .clear
+        case .ghost: pressed ? Pad.current : hovering ? Pad.slate100 : .clear
         case .danger: hovering ? Pad.rose50 : .clear
         case .dangerOutline: hovering ? Pad.rose50 : Pad.surface
         }
@@ -219,7 +221,7 @@ private struct PadButtonBody: View {
     private var stroke: Color? {
         if !enabled { return nil }
         return switch kind {
-        case .secondary: hovering ? Pad.slate400 : Pad.borderStrong
+        case .secondary: hovering ? Pad.slate400 : Pad.border
         case .dangerOutline: Pad.rose200
         default: nil
         }
@@ -244,9 +246,9 @@ private struct PadIconButtonBody: View {
     var body: some View {
         configuration.label
             .font(Pad.font(size >= 32 ? 15 : 13))
-            .foregroundStyle(hovering || active ? Pad.text : Pad.textMuted)
+            .foregroundStyle(active ? Pad.brand700 : hovering ? Pad.text : Pad.textMuted)
             .frame(width: size, height: size)
-            .background(hovering || active ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: size >= 32 ? 10 : 7, style: .continuous))
+            .background(active ? Pad.current : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: size >= 32 ? 10 : 7, style: .continuous))
             .contentShape(Rectangle())
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.3)
             .onHover { hovering = $0 && enabled }
@@ -339,7 +341,7 @@ struct PadSegmented<Value: Hashable>: View {
                         if let label = item.label { Text(label) }
                     }
                     .font(Pad.font(13, .medium))
-                    .foregroundStyle(on ? Pad.text : Pad.textMuted)
+                    .foregroundStyle(on ? Pad.brand700 : Pad.textMuted)
                     .padding(.horizontal, iconOnly ? 8 : 10.5)
                     .frame(height: 28)
                     .background(on ? Pad.segmentOn : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -378,7 +380,7 @@ struct PadChip: View {
 /// The square tile an item's icon sits in (`h-11 w-11 rounded-xl bg-… text-xl`).
 struct PadIconTile: View {
     let icon: String
-    var tint: Color = Pad.brand600
+    var tint: Color = Pad.brand700
     var fill: Color = Pad.brand50
     var size: CGFloat = 44
     var body: some View {
@@ -483,7 +485,7 @@ struct WindowDragArea: NSViewRepresentable {
 /// A screen's top bar (the web's sticky `h-[52px] border-b bg-[var(--chrome-bg)]` headers): black,
 /// a hairline underneath, its own content left to right.
 struct PadTopBar<Content: View>: View {
-    var height: CGFloat = 52
+    var height: CGFloat = 56
     @ViewBuilder let content: Content
     var body: some View {
         HStack(spacing: 10) { content }
@@ -492,7 +494,7 @@ struct PadTopBar<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             // Empty parts of the bar drag the window, as a title bar would.
             .background { WindowDragArea() }
-            .background(Pad.chrome)
+            .background(Pad.surface)
             .overlay(alignment: .bottom) { Rectangle().fill(Pad.border).frame(height: 1) }
     }
 }
@@ -580,12 +582,15 @@ struct PadEmpty<Actions: View>: View {
     let icon: String
     let title: String
     let message: String
-    var tint: Color = Pad.brand600
+    var tint: Color = Pad.brand700
     var fill: Color = Pad.brand50
     @ViewBuilder var actions: Actions
     var body: some View {
         VStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 20, weight: .regular)).foregroundStyle(Pad.textFaint).padding(.bottom, 4)
+            Image(systemName: icon).font(.system(size: 22, weight: .medium)).foregroundStyle(tint)
+                .frame(width: 52, height: 52)
+                .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.bottom, 8)
             Text(title).font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
             if !message.isEmpty {
                 Text(message).font(Pad.sm).foregroundStyle(Pad.textMuted).multilineTextAlignment(.center)
@@ -599,7 +604,7 @@ struct PadEmpty<Actions: View>: View {
 }
 
 extension PadEmpty where Actions == EmptyView {
-    init(icon: String, title: String, message: String, tint: Color = Pad.brand600, fill: Color = Pad.brand50) {
+    init(icon: String, title: String, message: String, tint: Color = Pad.brand700, fill: Color = Pad.brand50) {
         self.init(icon: icon, title: title, message: message, tint: tint, fill: fill) { EmptyView() }
     }
 }

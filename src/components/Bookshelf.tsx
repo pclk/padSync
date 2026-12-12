@@ -123,7 +123,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
     <Link to={`/notebook?id=${b.id}`} className={className} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); onOpen(b); }}>{children}</Link>
   );
   const more = (b: NotebookEntity) => (
-    <button type="button" aria-label={`More actions for ${b.data.title}`} aria-haspopup="menu" title="More actions" className="icon-btn h-8 w-8 shrink-0"
+    <button type="button" aria-label={`More actions for ${b.data.title}`} aria-haspopup="menu" title="More actions" className="icon-btn h-8 w-8 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11"
       onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMenu({ x: r.right - 208, y: r.bottom + 4, book: b }); }}>
       <Icon name="more" />
     </button>
@@ -133,19 +133,19 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
     <div data-no-marquee>
       <header className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Books</h1>
+          <h1 className="workspace-title text-slate-900">Books</h1>
           {!!books.length && (
             <p className="mt-1 text-sm text-slate-500">
               {[plural(books.length, "book"), tally("reading") && `${tally("reading")} reading`, tally("finished") && `${tally("finished")} finished`].filter(Boolean).join(" · ")}
             </p>
           )}
         </div>
-        <button type="button" onClick={onImport} className="btn btn-primary"><Icon name="upload" />Import book</button>
+        {!!books.length && <button type="button" onClick={onImport} className="btn btn-primary"><Icon name="upload" />Import book</button>}
       </header>
 
       {!books.length ? (
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-card">
-          <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-2xl text-amber-700"><Icon name="book" /></span>
+          <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-2xl text-brand-700"><Icon name="book" /></span>
           <p className="mb-2 text-lg font-semibold text-slate-900">No books yet</p>
           <p className="mx-auto max-w-md text-sm text-slate-500">
             Import a DRM-free EPUB, or a PDF to read as a book. Each one gets a notes margin for the Pencil and a reading companion
@@ -156,10 +156,10 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
       ) : (
         <>
           {current && (
-            <section aria-labelledby="reading-now" className="card mb-8 flex flex-wrap items-center gap-5 p-4 sm:flex-nowrap">
+            <section aria-labelledby="reading-now" className="study-strip mb-5 flex flex-wrap items-center gap-5 p-5 sm:flex-nowrap">
               {opener(current, "relative block h-36 w-24 shrink-0 overflow-hidden rounded-md shadow-card", <BookCover book={current} pages={pages?.get(current.id)} edited={edited} />)}
               <div className="min-w-0 flex-1 basis-56">
-                <h2 id="reading-now" className="text-xs font-semibold uppercase tracking-wide text-slate-400">Continue reading</h2>
+                <h2 id="reading-now" className="section-label">Continue reading</h2>
                 <p className="mt-1 truncate text-lg font-semibold text-slate-900" title={current.data.title}>{current.data.title}</p>
                 {author(current) && <p className="truncate text-sm text-slate-500">{author(current)}</p>}
                 <p className="mt-2 truncate text-sm text-slate-600">{status(current)}</p>
@@ -169,7 +169,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
             </section>
           )}
 
-          <div className="z-20 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200/70 bg-[var(--chrome-bg)] px-4 py-2.5 sm:sticky sm:top-0 sm:-mx-8 sm:px-8">
+          <div className="library-tools sticky top-0 z-20 -mx-4 mb-5 flex flex-wrap items-center gap-2 border-b border-slate-200/80 px-4 py-3 sm:-mx-8 sm:px-8">
             <label className="relative min-w-0 flex-1 basis-48 sm:max-w-sm">
               <span className="sr-only">Search books</span>
               <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -199,8 +199,8 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
           ) : (
             <ul aria-label="Books" className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {shown.map((b) => (
-                <li key={b.id} className="group flex min-w-0 flex-col" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, book: b }); }}>
-                  {opener(b, "relative block aspect-[2/3] overflow-hidden rounded-lg shadow-card transition-[box-shadow,transform] hover:shadow-lift motion-safe:group-",
+                <li key={b.id} className="card group flex min-w-0 flex-col p-3" onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, book: b }); }}>
+                  {opener(b, "relative block aspect-[2/3] overflow-hidden rounded-lg shadow-card transition-shadow hover:shadow-lift",
                     <BookCover book={b} pages={pages?.get(b.id)} edited={edited} />)}
                   {bar(b, "mt-2")}
                   <div className="mt-1.5 flex items-start gap-1">

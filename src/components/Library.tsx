@@ -1,6 +1,6 @@
 import PdfImport, { dragHasFiles, type PdfImportHandle } from "./PdfImport";
 import { EmptyLine, SkeletonRows, UndoToast } from "./Quiet";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { forgetPdf, sweepStoredPdfs } from "@/lib/pdf";
 
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -28,7 +28,7 @@ import { FidelityPreviewDialog } from "./FidelityPreviewDialog";
 import type { ConversionReport } from "@/lib/fidelity";
 import { downloadFile } from "@/lib/download";
 import { LABELS as JOB_LABELS, useCourseJobs } from "@/lib/course-jobs";
-import { BOOKS, CourseBanner, LibrarySidebar, sourcesHref } from "./LibraryNav";
+import { BOOKS, CourseBanner, FOLDER_KEY, LibrarySidebar, sourcesHref } from "./LibraryNav";
 import { Bookshelf } from "./Bookshelf";
 import { onShelf } from "@/lib/reading";
 import { updateData } from "@/lib/store";
@@ -40,7 +40,6 @@ import { DailySession } from "./DailySession";
 export const UNDO_MS = 6000;
 
 /** The open folder is kept for the tab, so coming back from a notebook lands in the same folder. */
-const FOLDER_KEY = "padsync.library.folder";
 const VIEW_KEY = "padsync.library.view";
 /** The sort is a lasting preference, like the view; the search lasts the tab, like the open folder. */
 const SORT_KEY = "padsync.library.sort";
@@ -145,8 +144,12 @@ export default function Library() {
 
   const [renaming, setRenaming] = useState<Item | null>(null);
   // `under`: the folder a new folder or course goes in, when it isn't the open one (the sidebar's +).
-  const [naming, setNaming] = useState<{ group?: string[]; under?: string } | null>(null);
-  const [creatingCourse, setCreatingCourse] = useState<{ under?: string } | null>(null);
+  const { state } = useLocation();
+  const [naming, setNaming] = useState<{ group?: string[]; under?: string } | null>(state?.create === "folder" ? { under: "" } : null);
+  const [creatingCourse, setCreatingCourse] = useState<{ under?: string } | null>(state?.create === "course" ? { under: "" } : null);
+  useEffect(() => {
+    if (state?.create) navigate("/", { replace: true, state: null });
+  }, [state, navigate]);
   const [creatingNotebook, setCreatingNotebook] = useState<{ under?: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
@@ -736,7 +739,7 @@ export default function Library() {
           const r = e.currentTarget.getBoundingClientRect();
           openMenu(selected.has(item.id) ? sel : [item.id], r.right, r.bottom + 4);
         }}
-        className="icon-btn h-8 w-8 shrink-0"><Icon name="more" /></button>
+        className="item-actions icon-btn h-8 w-8 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11"><Icon name="more" /></button>
     );
     const common = {
       "data-item-id": item.id,
@@ -771,7 +774,7 @@ export default function Library() {
       <li key={item.id} {...common} className={`group flex items-center gap-3 border-b border-slate-100 py-1.5 pl-3 pr-2 last:border-b-0 [-webkit-touch-callout:none] ${dim} ${isSel ? "bg-brand-50" : isFolder && isDrop(item.id) ? "bg-brand-50" : "hover:bg-slate-50"}`}>
         {check}
         {opener("flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 text-left", <>
-          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base ${course ? "bg-emerald-50 text-emerald-700" : isFolder ? "bg-brand-50 text-brand-600" : "bg-slate-100 text-slate-500"}`}><Icon name={course ? "school" : isFolder ? "folder" : item.data.reading ? "book" : "notebook"} /></span>
+          <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base ${course ? "bg-brand-50 text-brand-700" : isFolder ? "bg-brand-50 text-brand-600" : "bg-slate-100 text-slate-500"}`}><Icon name={course ? "school" : isFolder ? "folder" : item.data.reading ? "book" : "notebook"} /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-slate-900" title={name}>{name}</span>
             {at && <span className="block truncate text-xs text-slate-500">In {at}</span>}
@@ -784,9 +787,9 @@ export default function Library() {
     );
 
     if (isFolder && course) return (
-      <li key={item.id} {...common} className={`group card relative flex flex-col transition-[box-shadow,transform] hover:shadow-lift motion-safe: [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative flex flex-col transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
         {opener("flex w-full flex-1 items-center gap-3 rounded-t-2xl p-4 pr-12 text-left", <>
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-lg text-emerald-700"><Icon name="school" /></span>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-lg text-brand-700"><Icon name="school" /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium text-slate-900" title={name}>{name}</span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
@@ -807,9 +810,9 @@ export default function Library() {
     );
 
     if (isFolder) return (
-      <li key={item.id} {...common} className={`group card relative transition-[box-shadow,transform] hover:shadow-lift motion-safe: [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
         {opener("flex w-full items-center gap-3 rounded-2xl p-3 pr-12 text-left", <>
-          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg ${course ? "bg-emerald-50 text-emerald-700" : "bg-brand-50 text-brand-600"}`}><Icon name={course ? "school" : "folder"} /></span>
+          <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg ${course ? "bg-brand-50 text-brand-700" : "bg-brand-50 text-brand-600"}`}><Icon name={course ? "school" : "folder"} /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium text-slate-900" title={name}>{name}</span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
@@ -825,17 +828,19 @@ export default function Library() {
     );
 
     return (
-      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe: [-webkit-touch-callout:none] ${ring}`}>
+      <li key={item.id} {...common} className={`group card relative overflow-hidden transition-shadow hover:shadow-lift [-webkit-touch-callout:none] ${ring}`}>
         {opener("block rounded-2xl", <>
-          <div className="relative aspect-[16/10] overflow-hidden border-b border-slate-100 bg-[#fdfdfb]">
-            <NotebookThumb notebookId={item.id} stamp={edited === undefined ? undefined : edited.get(item.id) ?? item.data.createdAt} />
+          <div className="page-tray">
+            <div className="page-sample">
+              <NotebookThumb notebookId={item.id} stamp={edited === undefined ? undefined : edited.get(item.id) ?? item.data.createdAt} />
+            </div>
             {isSel && <div className="absolute inset-0 bg-brand-500/10" />}
             {item.data.reading && (
               <span className="absolute right-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-medium text-on-accent backdrop-blur"><Icon name="book" />Book</span>
             )}
           </div>
-          <div className="py-2.5 pl-3.5 pr-11">
-            <div className="truncate font-medium text-slate-900" title={name}>{name}</div>
+          <div className="py-3 pl-4 pr-12">
+            <div className="truncate text-[0.9375rem] font-semibold tracking-tight text-slate-900" title={name}>{name}</div>
             {at && <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500"><Icon name="folder" className="shrink-0" /><span className="truncate">{at}</span></div>}
             <div className="mt-0.5 text-xs text-slate-500">{meta}</div>
           </div>
@@ -852,25 +857,21 @@ export default function Library() {
   const here = path.at(-1);
   // The course the open folder is, or sits inside: its sources lead the page.
   const course = path.findLast((f) => f.data.course?.code);
-  const recent = !current && !searching && !loading && live.length > 0 && (folders.length > 0 || live.length > 3 || opened.size > 0)
+  const recent = !loading && live.length > 0 && (folders.length > 0 || live.length > 3 || opened.size > 0)
     ? continueNotebooks(live, edited, opened, 4)
     : [];
   const follow = ipadNb || undefined;
   // Resume on the notebook the sidebar already shows goes on its row, not again in the strip (H-095).
   const session = useResumeSession();
   const sidebarResume = wide && follow && session?.notebookId === follow.id ? session.resume : undefined;
-  const subtitle = loading ? "" : (here
-    ? [plural((live ?? []).filter((n) => folderOf(n, byId) === current).length, "notebook"), plural((folders ?? []).filter((f) => folderOf(f, byId) === current).length, "folder")]
-    : [plural(live.length, "notebook"), plural(folders.filter((f) => !folderOf(f, byId) && f.data.course?.code).length, "course")]
-  ).filter((t) => !t.startsWith("0 ") || t.endsWith("notebooks")).join(" · ");
   const newMenuEntries: MenuEntry[] = [
     { id: "new-notebook", icon: "notebook", label: "Notebook" },
     { id: "new-course", icon: "school", label: "Course" },
     { id: "new-folder", icon: "folderPlus", label: "Folder" },
   ];
   const grid = (label: string, list: Item[], first: boolean, cols: string) => !!list.length && <>
-    <GroupHeading label={label} count={list.length} first={first} />
-    <ul aria-label={label} className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${cols}`}>{list.map(card)}</ul>
+    <GroupHeading label={label} first={first} />
+    <ul aria-label={label} className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${cols}`}>{list.map(card)}</ul>
   </>;
 
   return (
@@ -878,14 +879,12 @@ export default function Library() {
       <div className="md:flex">
         {navOpen && <div aria-hidden className="fixed inset-0 z-40 bg-black/30 md:hidden" onClick={() => setNavOpen(false)} />}
         <aside id="library-nav" data-no-marquee
-          className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-slate-200 bg-white transition-[transform,visibility] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:h-screen md:w-60 md:shrink-0 md:translate-x-0 lg:w-64 ${navOpen ? "translate-x-0 shadow-lift" : "-translate-x-full max-md:invisible"}`}>
+          className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-white transition-[transform,visibility] motion-reduce:transition-none md:sticky md:top-0 md:z-auto md:h-screen md:w-60 md:shrink-0 md:translate-x-0 lg:w-64 ${navOpen ? "translate-x-0 shadow-lift" : "-translate-x-full max-md:invisible"}`}>
           <LibrarySidebar
             folders={folders ?? []}
             path={path}
-            notebookCount={live?.length}
-            books={books ?? []}
+            recent={wide ? recent.filter((nb) => nb.id !== follow?.id) : []}
             shelf={shelf}
-            onImportBook={() => { setFolder(BOOKS); pdf.current?.open(); }}
             busyCourses={new Set(courseJobs.map((j) => j.courseId))}
             ipad={wide ? follow : undefined}
             resume={sidebarResume}
@@ -893,7 +892,7 @@ export default function Library() {
             dropHandlers={dropHandlers}
             dropTarget={dropTarget}
             onOpen={setFolder}
-            onOpenNotebook={(id) => { markOpened(id); return false; }}
+            onOpenNotebook={markOpened}
             onNewCourse={() => { setNavOpen(false); setCreatingCourse({ under: "" }); }}
             onNewFolder={() => { setNavOpen(false); setNaming({ under: "" }); }}
           />
@@ -917,7 +916,7 @@ export default function Library() {
         </div>
 
         {!shelf && <>
-        <header className="mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3" aria-labelledby="library-title">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3" aria-labelledby="library-title">
           <div className="min-w-0">
             {!!path.length && (
               <nav aria-label="Folders" className="mb-1 flex flex-wrap items-center gap-1 text-sm text-slate-500">
@@ -938,11 +937,10 @@ export default function Library() {
                 ))}
               </nav>
             )}
-            <h1 id="library-title" className="flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-2xl font-semibold tracking-tight text-slate-900">
+            <h1 id="library-title" className="workspace-title flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-slate-900">
               {here?.data.name ?? "Library"}
-              {here?.data.course?.code && !here.data.name.includes(here.data.course.code) && <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-sm font-semibold tracking-normal text-emerald-700">{here.data.course.code}</span>}
+              {here?.data.course?.code && !here.data.name.includes(here.data.course.code) && <span className="rounded-lg bg-brand-50 px-2 py-0.5 text-sm font-semibold tracking-normal text-brand-700">{here.data.course.code}</span>}
             </h1>
-            {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {here && !course && (
@@ -991,8 +989,8 @@ export default function Library() {
 
         {/* One compact home strip (P-15): today's next step, and where another device left off. */}
         {!current && !shelf && (
-          <div data-home-strip className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 empty:hidden">
-            <DailySession />
+          <div data-home-strip className="mb-4 flex flex-col gap-3 empty:hidden">
+            <DailySession onNewCourse={() => setCreatingCourse({ under: "" })} />
             <ResumeBanner hideNotebook={sidebarResume ? follow?.id : undefined} />
           </div>
         )}
@@ -1004,46 +1002,24 @@ export default function Library() {
             onOpen={(b, newTab) => open(b, newTab)} onImport={() => pdf.current?.open()}
             onRename={setRenaming} onDelete={setDeleting} onExport={exportPdf} />
         ) : <>
-        {!!recent.length && (
-          <section aria-labelledby="continue-heading" className="mb-8" data-no-marquee>
-            <h2 id="continue-heading" className="mb-3 text-sm font-semibold text-slate-700">Continue</h2>
-            <ul aria-label="Continue" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {recent.map((nb) => {
-                const loc = folderOf(nb, byId) ? where(nb) : "";
-                const stamp = edited === undefined ? undefined : edited.get(nb.id) ?? nb.data.createdAt;
-                return (
-                  <li key={nb.id} className="group card overflow-hidden transition-[box-shadow,transform] hover:shadow-lift motion-safe:">
-                    <Link
-                      to={`/notebook?id=${nb.id}`}
-                      onClick={() => markOpened(nb.id)}
-                      className="flex min-h-16 items-center gap-3 p-2.5 text-left"
-                    >
-                      <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-slate-100 bg-[#fdfdfb]">
-                        <NotebookThumb notebookId={nb.id} stamp={stamp} />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium text-slate-900" title={nb.data.title}>{nb.data.title}</div>
-                        {loc && (
-                          <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500">
-                            <Icon name="folder" className="shrink-0" />
-                            <span className="truncate">{loc}</span>
-                          </div>
-                        )}
-                        <div className="mt-0.5 truncate text-xs text-slate-500">
-                          {edited === undefined ? "…" : formatEdited(edited.get(nb.id) ?? nb.data.createdAt, now)}
-                        </div>
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
+        {!wide && !searching && !current && !!recent.length && (
+          <section aria-labelledby="continue-heading" className="mb-3" data-no-marquee>
+            <h2 id="continue-heading" className="section-label mb-2">Continue</h2>
+            <ul aria-label="Continue" className="flex gap-2 overflow-x-auto pb-2">
+              {recent.map((nb) => (
+                <li key={nb.id} className="shrink-0">
+                  <Link to={`/notebook?id=${nb.id}`} onClick={() => markOpened(nb.id)} className="btn btn-secondary min-h-11">
+                    <Icon name="clock" /><span className="max-w-44 truncate">{nb.data.title}</span>
+                  </Link>
+                </li>
+              ))}
             </ul>
           </section>
         )}
 
         {/* Search, sort and view stay in reach while the grid scrolls. */}
         {!nothingAtAll && !loading && (
-          <div className="z-20 -mx-4 mb-2 flex flex-wrap items-center gap-2 border-b border-slate-200/70 bg-[var(--chrome-bg)] px-4 py-2.5 sm:sticky sm:top-0 sm:-mx-8 sm:px-8">
+          <div className="library-tools sticky top-0 z-20 -mx-4 mb-2 flex flex-wrap items-center gap-2 border-b border-slate-200/80 px-4 py-3 sm:-mx-8 sm:px-8">
             <label className="relative min-w-0 flex-1 basis-48 sm:max-w-sm">
               <span className="sr-only">Search notebooks</span>
               <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -1057,7 +1033,7 @@ export default function Library() {
                 </select>
               </label>
               <div role="group" aria-label="View" className="segmented">
-                <button type="button" aria-pressed={view === "grid"} onClick={() => setView("grid")} className="!px-2 !py-1.5 pointer-coarse:!px-2.5 pointer-coarse:!py-2" title="Grid"><Icon name="layers" /><span className="sr-only">Grid view</span></button>
+                <button type="button" aria-pressed={view === "grid"} onClick={() => setView("grid")} className="!px-2 !py-1.5 pointer-coarse:!px-2.5 pointer-coarse:!py-2" title="Grid"><Icon name="grid" /><span className="sr-only">Grid view</span></button>
                 <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")} className="!px-2 !py-1.5 pointer-coarse:!px-2.5 pointer-coarse:!py-2" title="List"><Icon name="list" /><span className="sr-only">List view</span></button>
               </div>
               <button type="button" aria-pressed={selectMode} onClick={() => (selectMode ? clearSelection() : setSelectMode(true))} className="btn btn-ghost">{selectMode ? "Done" : "Select"}</button>
@@ -1169,10 +1145,10 @@ export default function Library() {
 
 // -----------------------------------------------------------------------------------------------
 
-function GroupHeading({ label, count, first }: { label: string; count: number; first?: boolean }) {
+function GroupHeading({ label, first }: { label: string; first?: boolean }) {
   return (
-    <h3 aria-hidden className={`mb-3 flex items-center gap-2 text-sm font-semibold text-slate-700 ${first ? "mt-5" : "mt-8"}`}>
-      {label}<span className="rounded-full bg-slate-100 px-2 text-xs font-medium tabular-nums text-slate-500">{count}</span>
+    <h3 aria-hidden className={`mb-3 flex items-center gap-2 text-base font-semibold tracking-tight text-slate-900 ${first ? "mt-5" : "mt-8"}`}>
+      {label}
     </h3>
   );
 }

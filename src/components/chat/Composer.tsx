@@ -279,7 +279,7 @@ export function Composer(
     <div className="@container shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
       <div
         data-dragging={dragging || undefined}
-        className={`composer relative mx-auto max-w-[48rem] rounded-[1.4rem] border bg-white shadow-card ${dragging ? "border-brand-500 ring-4 ring-brand-100" : "border-slate-200"}`}
+        className={`composer relative mx-auto max-w-[48rem] rounded-[1.2rem] border bg-white shadow-lift focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-100 ${dragging ? "border-brand-500 ring-4 ring-brand-100" : "border-slate-200"}`}
       >
         {dragging && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[1.4rem] bg-brand-50/90 text-sm font-medium text-brand-700">
@@ -287,7 +287,7 @@ export function Composer(
           </div>
         )}
         {/* What goes with the message, chosen in one press (ContextPicker). */}
-        <div className="flex min-w-0 items-center gap-1 border-b border-slate-100 px-2 py-1.5">
+        <div className="flex min-w-0 items-center gap-1 rounded-t-[1.2rem] border-b border-slate-100 bg-slate-50/70 px-3 py-2">
           {p.source ? p.source.chip : <ContextPicker {...p} ref={ctx} />}
         </div>
         {dialogue.on && (

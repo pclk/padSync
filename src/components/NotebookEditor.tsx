@@ -1184,6 +1184,32 @@ function Editor({ notebookId, navigate, undoMove }: {
     };
   }, [isIpad]);
 
+  // A saved iPad report can place us inside the notebook we just opened. Switching to
+  // a different notebook or overriding an explicit Resume needs a newer iPad action.
+  const [openedAt] = useState(Date.now);
+  const followSince = useRef(openedAt);
+  const resumedPage = useRef(false);
+  const loaded = sections !== undefined && notebook !== undefined;
+  // Opened by Resume (Library): the chat, lecture and passage of the session come back too, and
+  // what couldn't is named (FT-021). The place itself came with the saved position.
+  useEffect(() => {
+    if (!loaded) return;
+    const r = takeRestore(notebookId);
+    if (!r) return;
+    resumedPage.current = !!r.sectionId;
+    const timer = setTimeout(() => {
+      const detail: ResumeDetail = { chatThreadId: r.chatThreadId, lecture: r.lecture, passage: r.passage };
+      window.dispatchEvent(new CustomEvent(RESUME_EVENT, { detail }));
+      if (r.passage) {
+        const rows = controller.sectionById(r.passage.sectionId)?.strokes().filter((s) => r.passage!.ids.includes(s.id)) ?? [];
+        controller.setSelection({ sectionId: r.passage.sectionId, ids: new Set(rows.map((s) => s.id)), box: r.passage.box });
+      }
+      const missing = restoreNotice(r);
+      if (missing) showNotice({ tone: "error", message: missing });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [loaded, notebookId, controller]);
+
   // Where the iPad is while this device follows it; a zoom refit lands here rather than on the line it
   // saved before the follow scroll began.
   const followTarget = useRef<{ sectionId: string; offsetY: number } | null>(null);
@@ -1203,22 +1229,26 @@ function Editor({ notebookId, navigate, undoMove }: {
   }, [controller]);
   useEffect(() => {
     // Turning Follow on is a request to go there now, not input to wait out.
-    if (follow && !followWasOn.current) lastInput.current = -Infinity;
+    if (follow && !followWasOn.current) {
+      lastInput.current = -Infinity;
+      followSince.current = 0;
+    }
     followWasOn.current = follow;
     followTarget.current = null;
     if (!isIpad && notebook && ipad && otherNotebook && otherNotebook.id === ipad.notebookId) {
       const composer = document.activeElement;
       if (shouldFollowNotebook({
         following: follow, currentId: notebookId, targetId: ipad.notebookId,
-        now: Date.now(), reportedAt: ipad.data.at,
+        now: Date.now(), reportedAt: ipad.data.at, openedAt: followSince.current,
         idle: performance.now() - lastInput.current >= followIdleMs(),
         composing: composer instanceof HTMLTextAreaElement && composer.matches("[data-chat-composer]") && !!composer.value,
       })) navigate(notebookId, notebook.data.title, ipad.notebookId);
     }
-    if (!follow || !ipad || ipad.notebookId !== notebookId) return;
+    if (!loaded || !follow || !ipad || ipad.notebookId !== notebookId) return;
+    if (resumedPage.current && ipad.data.at < followSince.current) return;
     followTo(ipad.data, "smooth");
     // The iPad's page may arrive (or the column change) after its presence; look again when it does.
-  }, [follow, ipad, notebookId, followTo, idleAt, sections, items, isIpad, notebook, otherNotebook, navigate]);
+  }, [loaded, follow, ipad, notebookId, followTo, idleAt, sections, items, isIpad, notebook, otherNotebook, navigate]);
 
   // Live follow: the iPad's place while it scrolls (Settings → Performance "Scroll follow"). Each frame
   // scrolls straight there, without re-rendering the editor.
@@ -1290,25 +1320,6 @@ function Editor({ notebookId, navigate, undoMove }: {
     return () => { clearTimeout(timer); window.removeEventListener("transitionend", end); };
   }, [fit, isIpad, controller]);
 
-  const loaded = sections !== undefined && notebook !== undefined;
-  // Opened by Resume (Library): the chat, lecture and passage of the session come back too, and
-  // what couldn't is named (FT-021). The place itself came with the saved position.
-  useEffect(() => {
-    if (!loaded) return;
-    const r = takeRestore(notebookId);
-    if (!r) return;
-    const timer = setTimeout(() => {
-      const detail: ResumeDetail = { chatThreadId: r.chatThreadId, lecture: r.lecture, passage: r.passage };
-      window.dispatchEvent(new CustomEvent(RESUME_EVENT, { detail }));
-      if (r.passage) {
-        const rows = controller.sectionById(r.passage.sectionId)?.strokes().filter((s) => r.passage!.ids.includes(s.id)) ?? [];
-        controller.setSelection({ sectionId: r.passage.sectionId, ids: new Set(rows.map((s) => s.id)), box: r.passage.box });
-      }
-      const missing = restoreNotice(r);
-      if (missing) showNotice({ tone: "error", message: missing });
-    }, 800);
-    return () => clearTimeout(timer);
-  }, [loaded, notebookId, controller]);
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el || perSection) return;

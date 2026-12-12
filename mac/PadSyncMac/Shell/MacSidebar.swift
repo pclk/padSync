@@ -2,11 +2,8 @@ import PadData
 import PadModel
 import SwiftUI
 
-/// The sidebar (owner's answer P-13): a short fixed list (Library, Cards with one count, Chats, the
-/// notebook on the iPad), then your courses and folders as one tree with Books at its end, then a
-/// footer with the account and one menu for Settings, Sources, Recently deleted and Help. Nothing
-/// reports health here: sync appears only when it needs you (P-07), running work only while it runs
-/// (P-28). The web/native switch is gone (P-14).
+/// Primary routes stay above the scrolling notebook shortcuts and collection tree.
+/// Recovery and settings stay available even when the tree is long.
 struct MacSidebar: View {
     @Bindable var app: MacAppModel
     let onSignIn: () -> Void
@@ -26,52 +23,89 @@ struct MacSidebar: View {
             .frame(height: 36)
             .padding(.horizontal, 12)
             .background(WindowDragArea())
+            HStack(spacing: 10) {
+                Image(systemName: "scribble").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Pad.onAccent).frame(width: 30, height: 30)
+                    .background(Pad.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Text("padSync").font(.system(size: 17, weight: .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
+                Spacer()
+                Button { app.paletteOpen = true } label: { Image(systemName: "magnifyingglass") }
+                    .buttonStyle(.padIcon).help("Search and commands (⌘K)")
+                    .accessibilityLabel("Search and commands")
+            }
+            .padding(.horizontal, 20).padding(.bottom, 16)
+            VStack(spacing: 2) {
+                row("Library", icon: "books.vertical", here: app.route == .library && app.currentFolderId.isEmpty, drop: "") {
+                    app.currentFolderId = ""
+                    app.route = .library
+                }
+                let counts = app.cards.queueResult.counts
+                row("Cards", icon: "rectangle.on.rectangle.angled", here: isCards, count: counts.due + counts.fresh + app.store.pendingCardsCount) {
+                    app.cardsTab = .review
+                    app.route = .cards(.review)
+                }
+                row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
+                row("Books", icon: "book", here: app.route == .books) { app.route = .books }
+                row("Sources", icon: "doc.on.doc", here: showingSources) { app.openSources() }
+                if let id = model.ipadNotebookId, let nb = model.snapshot.notebooks.first(where: { $0.id == id }) {
+                    // With a session left on it, this row resumes it (its page), so the home
+                    // strip needn't show the notebook again (H-095).
+                    row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
+                        guard app.today.remote?["notebookId"]?.string == nb.id else { return app.openNotebook(nb.id) }
+                        let lib = model
+                        Task {
+                            let r = await app.today.resolveRemote(notebookExists: { id in lib.snapshot.notebooks.contains { $0.id == id } })
+                            app.openNotebook(nb.id, sectionId: r?.sectionId)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 20)
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(spacing: 2) {
-                        row("Library", icon: "books.vertical", here: app.route == .library && app.currentFolderId.isEmpty, drop: "") {
-                            app.currentFolderId = ""
-                            app.route = .library
-                        }
-                        let counts = app.cards.queueResult.counts
-                        row("Cards", icon: "rectangle.on.rectangle.angled", here: isCards, count: counts.due + counts.fresh + app.store.pendingCardsCount) {
-                            app.cardsTab = .review
-                            app.route = .cards(.review)
-                        }
-                        row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
-                        if let id = model.ipadNotebookId, let nb = model.snapshot.notebooks.first(where: { $0.id == id }) {
-                            // With a session left on it, this row resumes it (its page), so the home
-                            // strip needn't show the notebook again (H-095).
-                            row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
-                                guard app.today.remote?["notebookId"]?.string == nb.id else { return app.openNotebook(nb.id) }
-                                let lib = model
-                                Task {
-                                    let r = await app.today.resolveRemote(notebookExists: { id in lib.snapshot.notebooks.contains { $0.id == id } })
-                                    app.openNotebook(nb.id, sectionId: r?.sectionId)
-                                }
+                VStack(alignment: .leading, spacing: 22) {
+                    collections
+                    let recent = model.continueNotebooks().filter { $0.id != model.ipadNotebookId }
+                    if !recent.isEmpty && (!model.opened.isEmpty || !model.snapshot.folders.isEmpty || model.snapshot.nonShelfCount > 3) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            groupTitle("Continue").padding(.horizontal, 10).padding(.bottom, 6)
+                            ForEach(recent) { nb in
+                                row(nb.title, icon: "clock", here: false) { app.openNotebook(nb.id) }
                             }
                         }
                     }
-                    collections
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 16)
             }
-            .scrollIndicators(.never)
+            VStack(spacing: 2) {
+                row("Recently deleted", icon: "trash", here: app.route == .deleted) { app.route = .deleted }
+                row("Settings", icon: "gearshape", here: app.route == .settings) { app.route = .settings }
+            }
+            .padding(.horizontal, 12).padding(.top, 8)
+            .overlay(alignment: .top) { Rectangle().fill(Pad.border).frame(height: 1).padding(.horizontal, 18) }
             footer
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Pad.chrome)
+        .background(Pad.rail)
         .overlay(alignment: .trailing) { Rectangle().fill(Pad.cardBorder).frame(width: 1) }
     }
 
     // MARK: Pieces
 
-    /// Courses and folders as one tree (P-16): courses first, then folders, then Books.
+    private var showingSources: Bool {
+        if case .sources = app.route { return true }
+        return false
+    }
+
+    private func groupTitle(_ title: String) -> some View {
+        Text(title.uppercased()).font(Pad.font(Pad.caption, .semibold)).tracking(0.9).foregroundStyle(Pad.slate500)
+    }
+
     private var collections: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Collections").font(Pad.font(Pad.small, .medium)).foregroundStyle(Pad.textFaint)
+                groupTitle("Collections")
                 Spacer()
                 Menu {
                     Button("New Course…", action: onNewCourse)
@@ -87,7 +121,6 @@ struct MacSidebar: View {
             .padding(.horizontal, 10)
             VStack(spacing: 2) {
                 ForEach(topFolders.sorted { ($0.courseCode != nil ? 0 : 1, $0.name.localizedLowercase) < ($1.courseCode != nil ? 0 : 1, $1.name.localizedLowercase) }) { folderRows($0, depth: 0) }
-                row("Books", icon: "book", here: app.route == .books) { app.route = .books }
             }
         }
     }
@@ -112,19 +145,11 @@ struct MacSidebar: View {
                 .help("\(job.runningLabel)…")
                 .popover(isPresented: $showActivity, arrowEdge: .top) { ActivityCentre(sources: app.sources, open: { app.openSources(courseId: $0) }) }
             }
-            Menu {
-                Button("Settings…") { app.route = .settings }.keyboardShortcut(",", modifiers: .command)
-                Button("Sources") { app.openSources() }
-                Button("Recently Deleted") { app.route = .deleted }
-                Divider()
-                Button("Help and Developer Documentation") { app.openWeb("/doc", title: "Help and developer documentation") }
-            } label: {
-                Image(systemName: "gearshape").font(Pad.font(13)).foregroundStyle(here(.settings) ? Pad.brand700 : Pad.textMuted).frame(width: 26, height: 26)
+            Button { app.openWeb("/doc", title: "Help and developer documentation") } label: {
+                Image(systemName: "questionmark.circle")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Settings, Sources, Recently deleted, Help")
+            .buttonStyle(.padIcon(size: 28))
+            .help("Help and developer documentation")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -177,7 +202,6 @@ struct MacSidebar: View {
         if case .cards = app.route { return true }
         return false
     }
-    private func here(_ route: MacRoute) -> Bool { app.route == route }
     private func isNotebook(_ id: String) -> Bool {
         if case .notebook(let current, _) = app.route { return current == id }
         return false
@@ -204,7 +228,7 @@ private struct SidebarRow: View {
                 if let icon {
                     Image(systemName: icon)
                         .font(Pad.font(13))
-                        .foregroundStyle(here ? Pad.text : Pad.textMuted)
+                        .foregroundStyle(here ? Pad.brand700 : Pad.textMuted)
                         .frame(width: 16)
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -215,14 +239,14 @@ private struct SidebarRow: View {
                 if busy { ActivityLabel(text: "").help("Working on the Mac") }
                 PadCount(value: count, tint: Pad.accent)
             }
-            .font(Pad.font(Pad.body, here ? .medium : .regular))
-            .foregroundStyle(isDrop || here ? Pad.text : Pad.textBody)
+            .font(Pad.font(Pad.body, here ? .semibold : .regular))
+            .foregroundStyle(isDrop || here ? Pad.brand700 : Pad.textBody)
             .padding(.leading, 10 + leading)
             .padding(.trailing, 8)
-            .frame(minHeight: 28)
+            .frame(minHeight: 36)
             .padding(.vertical, hint == nil ? 0 : 3)
-            .background(isDrop ? Pad.brand100 : here ? Pad.slate100 : hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay { if isDrop { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Pad.brand500, lineWidth: 2) } }
+            .background(isDrop ? Pad.brand100 : here ? Pad.current : hovering ? Pad.surface : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay { if isDrop { RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Pad.brand500, lineWidth: 2) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

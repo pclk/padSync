@@ -12,11 +12,7 @@ import { CardsLink } from "./cards/CardsLink";
 
 const noSubscribe = () => () => {};
 
-// The library's sidebar and course banner (Library.tsx), shaped like the Mac app's (owner's answers
-// P-13, P-44): Library and Cards, the notebook on the iPad, then your courses and folders as one tree
-// with Books at its end (each a drop target), and Settings at the foot. Icons are monochrome;
-// counts show only when something waits (P-04); sync shows only when it needs you (P-07).
-
+// Keep main destinations fixed. Collections and recently opened notebooks scroll separately.
 export interface DropHandlers {
   onDragOver: (e: DragEvent) => void;
   onDragLeave: (e: DragEvent) => void;
@@ -26,23 +22,22 @@ export interface DropHandlers {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** The library's "folder" when the Books shelf is open (Bookshelf.tsx). */
 export const BOOKS = "books";
+export const FOLDER_KEY = "padsync.library.folder";
 export const sourcesHref = (courseId: string) => `/sources?course=${encodeURIComponent(courseId)}`;
 
 const rowClass = (here: boolean, drop: boolean) =>
-  `flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors pointer-coarse:min-h-11 ${
+  `flex w-full min-w-0 items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-sm transition-colors pointer-coarse:min-h-11 ${
     drop ? "bg-brand-100 text-brand-800 ring-2 ring-brand-400"
     : here ? "bg-slate-100 font-medium text-slate-900"
     : "text-slate-700 hover:bg-slate-50"}`;
 
-export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, resume, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
+export function LibrarySidebar({ folders, path, shelf, sources = false, recent = [], busyCourses, ipad, resume, sync, dropHandlers, dropTarget, onOpen, onOpenNotebook, onNewCourse, onNewFolder }: {
   folders: FolderEntity[];
   /** The open folder's path from the top level; empty at the top level. */
   path: FolderEntity[];
-  notebookCount?: number;
-  /** The books on the shelf, and whether it's open. */
-  books: NotebookEntity[];
+  recent?: NotebookEntity[];
+  sources?: boolean;
   shelf: boolean;
-  onImportBook: () => void;
   /** Courses with a job running on the Mac. */
   busyCourses: ReadonlySet<string>;
   /** The notebook open on the iPad, to follow from here. */
@@ -51,10 +46,10 @@ export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, resume
   resume?: () => void;
   /** Whether the sync badge sits here (it's in the top bar when the sidebar is a drawer). */
   sync: boolean;
-  dropHandlers: DropHandlers;
+  dropHandlers?: DropHandlers;
   dropTarget: string | null;
   onOpen: (folderId: string) => void;
-  onOpenNotebook: (id: string) => boolean;
+  onOpenNotebook?: (id: string) => void;
   onNewCourse: () => void;
   onNewFolder: () => void;
 }) {
@@ -84,24 +79,35 @@ export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, resume
   };
 
   return (
-    <nav aria-label="Library" className="flex h-full flex-col gap-5 overflow-y-auto px-3 py-4">
-      <div className="flex items-center gap-2.5 px-1.5">
-        {/* A compact mark, no wordmark, during ordinary study (L-001). */}
+    <nav aria-label="Library" className="workspace-nav flex h-full flex-col gap-5 overflow-y-auto px-3 py-5">
+      <div className="flex flex-wrap items-center gap-2.5 px-2">
         <Logo />
+        <span className="text-lg font-semibold tracking-tight text-slate-900">padSync</span>
         {sync && <span className="ml-auto"><SyncBadge side /></span>}
       </div>
 
       <ul className="space-y-0.5">
         <li>
-          <button type="button" onClick={() => onOpen("")} data-drop="" {...dropHandlers} aria-current={!current ? "page" : undefined} className={rowClass(!current, dropTarget === "")}>
-            <Icon name="notebook" className="shrink-0 text-slate-500" />
+          <button type="button" onClick={() => onOpen("")} data-drop="" {...dropHandlers} aria-current={!current && !sources ? "page" : undefined} className={rowClass(!current && !sources, dropTarget === "")}>
+            <Icon name="library" className="shrink-0 text-slate-500" />
             <span className="flex-1">Library</span>
           </button>
         </li>
         <li><CardsLink className={rowClass(false, false)} /></li>
+        <li>
+          <button type="button" onClick={() => onOpen(BOOKS)} data-drop={BOOKS} {...dropHandlers} aria-current={shelf ? "page" : undefined} className={rowClass(shelf, dropTarget === BOOKS)}>
+            <Icon name="book" className="shrink-0 text-slate-500" />
+            <span className="flex-1">Books</span>
+          </button>
+        </li>
+        <li>
+          <Link to="/sources" aria-current={sources ? "page" : undefined} className={rowClass(sources, false)}>
+            <Icon name="file" className="shrink-0 text-slate-500" />Sources
+          </Link>
+        </li>
         {ipad && (
-          <li className="group relative" {...(resume ? { "data-resume-session": "" } : {})}>
-            <Link to={`/notebook?id=${ipad.id}`} onClick={(e) => { if (onOpenNotebook(ipad.id)) e.preventDefault(); }} title={`On your iPad: ${ipad.data.title}`} className={rowClass(false, false)}>
+          <li className="group flex items-center" {...(resume ? { "data-resume-session": "" } : {})}>
+            <Link to={`/notebook?id=${ipad.id}`} onClick={() => onOpenNotebook?.(ipad.id)} title={`On your iPad: ${ipad.data.title}`} className={`${rowClass(false, false)} flex-1`}>
               <Icon name="tablet" className="shrink-0 text-slate-500" />
               <span className="min-w-0 flex-1">
                 <span className="block text-xs text-slate-400">On your iPad</span>
@@ -109,7 +115,7 @@ export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, resume
               </span>
             </Link>
             {resume && (
-              <button type="button" className="btn btn-secondary btn-sm absolute right-1.5 top-1/2 -translate-y-1/2" title="Continue where you were on your iPad" onClick={resume}>
+              <button type="button" className="btn btn-secondary btn-sm shrink-0" title="Continue where you were on your iPad" onClick={resume}>
                 Resume
               </button>
             )}
@@ -117,25 +123,37 @@ export function LibrarySidebar({ folders, path, shelf, busyCourses, ipad, resume
         )}
       </ul>
 
-      <section aria-label="Collections">
-        <div className="mb-1 flex items-center px-2.5">
-          <h2 className="flex-1 text-xs font-medium text-slate-400">Collections</h2>
-          <button type="button" onClick={onNewCourse} aria-label="New course" title="New course" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:h-9 pointer-coarse:w-9"><Icon name="school" /></button>
-          <button type="button" onClick={onNewFolder} aria-label="New folder" title="New folder" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:h-9 pointer-coarse:w-9"><Icon name="plus" /></button>
-        </div>
-        <ul className="space-y-0.5">
-          {tree.map((f) => row(f, 0))}
-          <li>
-            <button type="button" onClick={() => onOpen(BOOKS)} data-drop={BOOKS} {...dropHandlers} aria-current={shelf ? "page" : undefined} className={rowClass(shelf, dropTarget === BOOKS)}>
-              <Icon name="book" className="shrink-0 text-slate-500" />
-              <span className="flex-1">Books</span>
-            </button>
-          </li>
-        </ul>
-      </section>
+      <div className="min-h-24 flex-1 space-y-6 overflow-y-auto">
+        {!!recent.length && (
+          <section aria-labelledby="nav-recent">
+            <h2 id="nav-recent" className="section-label mb-2 px-3">Continue</h2>
+            <ul className="space-y-0.5">
+              {recent.map((nb) => (
+                <li key={nb.id}>
+                  <Link className={rowClass(false, false)} title={nb.data.title} to={`/notebook?id=${nb.id}`}
+                    onClick={() => onOpenNotebook?.(nb.id)}>
+                    <Icon name="clock" className="shrink-0 text-slate-500" />
+                    <span className="truncate">{nb.data.title}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section aria-label="Collections">
+          <div className="mb-1 flex items-center px-2.5">
+            <h2 className="section-label flex-1">Collections</h2>
+            <button type="button" onClick={onNewCourse} aria-label="New course" title="New course" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:h-9 pointer-coarse:w-9"><Icon name="school" /></button>
+            <button type="button" onClick={onNewFolder} aria-label="New folder" title="New folder" className="icon-btn -mr-1 h-6 w-6 text-sm pointer-coarse:h-9 pointer-coarse:w-9"><Icon name="plus" /></button>
+          </div>
+          <ul className="space-y-0.5">
+            {tree.map((f) => row(f, 0))}
+          </ul>
+        </section>
+      </div>
 
       {/* In guest mode its banner sits in the bottom-left corner: Settings stays clear above it. */}
-      <div className={`mt-auto border-t border-slate-100 pt-3${guest ? " pb-12" : ""}`}>
+      <div className={`mt-auto border-t border-slate-200 pt-3${guest ? " pb-12" : ""}`}>
         <Link to="/settings" className={rowClass(false, false)}><Icon name="settings" className="shrink-0" />Settings</Link>
       </div>
     </nav>

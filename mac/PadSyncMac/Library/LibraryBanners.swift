@@ -141,29 +141,36 @@ struct ResumeBanner: View {
     }
 }
 
-/// The library home's one slim strip (owner's answer P-15): today's next step with Start, then up to
-/// three notebooks to continue, the iPad's first when you can resume there. The collection stays
-/// above the fold.
+/// Today's next step, with the rest in a popover. Only show hand-off here when the
+/// device shortcut in the sidebar does not already offer it.
 struct HomeStrip: View {
     let today: MacTodayModel
-    let continueItems: [LibraryNotebook]
     let resumeTitle: String?
     let resumeDevice: String
     let onOpenActivity: (DailyActivity) -> Void
-    let onOpenNotebook: (String) -> Void
     let onResume: () -> Void
     @State private var showToday = false
 
     var body: some View {
-        let next = today.left.first
-        if (today.loaded && !today.activities.isEmpty) || !continueItems.isEmpty || resumeTitle != nil {
-            HStack(spacing: 10) {
-                if today.loaded, !today.activities.isEmpty {
+        let next = today.left.first(where: { $0.status == "active" }) ?? today.left.first
+        VStack(alignment: .leading, spacing: 10) {
+            if today.loaded, !today.activities.isEmpty {
+                HStack(spacing: 14) {
                     Button { showToday.toggle() } label: {
-                        HStack(spacing: 6) {
-                            Text("Today").font(Pad.smMedium).foregroundStyle(Pad.text)
-                            Text(next.map { "\($0.title) · ~\(today.minutesLeft) min" } ?? "All done").font(Pad.sm).foregroundStyle(Pad.textMuted).lineLimit(1)
-                            Image(systemName: "chevron.down").font(Pad.font(9, .semibold)).foregroundStyle(Pad.textFaint)
+                        HStack(spacing: 14) {
+                            Image(systemName: next == nil ? "checkmark" : "sun.max")
+                                .font(.system(size: 20)).foregroundStyle(Pad.brand700)
+                                .frame(width: 40, height: 40)
+                                .background(Pad.brand50, in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text("Today").font(Pad.font(Pad.small, .semibold)).foregroundStyle(Pad.brand700)
+                                    if let next { Text("· About \(next.estimatedMinutes) min").font(Pad.xs).foregroundStyle(Pad.textMuted) }
+                                    Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
+                                }
+                                Text(next.map { $0.kind == "onboarding" && $0.route == "/" ? "Set up your first course" : $0.title } ?? "All done for today").font(Pad.baseMedium).foregroundStyle(Pad.text).lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
                         }
                         .contentShape(Rectangle())
                     }
@@ -173,40 +180,54 @@ struct HomeStrip: View {
                         DailySessionCard(today: today, onOpen: { a in showToday = false; onOpenActivity(a) }).frame(width: 420).padding(4)
                     }
                     if let next, next.status == "pending" {
-                        Button("Start") { today.mark(next, "active"); onOpenActivity(next) }.buttonStyle(.pad(.primary, small: true))
+                        Button {
+                            if next.kind != "onboarding" || next.route != "/" { today.mark(next, "active") }
+                            onOpenActivity(next)
+                        } label: {
+                            HStack { Text("Start"); Image(systemName: "chevron.right").font(Pad.xs) }
+                        }.buttonStyle(.padPrimary)
+                    } else if let next, next.status == "active" {
+                        Button("Done") { today.mark(next, "done") }.buttonStyle(.padSecondary)
                     }
-                    if !continueItems.isEmpty || resumeTitle != nil {
-                        Rectangle().fill(Pad.cardBorder).frame(width: 1, height: 18).padding(.horizontal, 4)
-                    }
                 }
-                if let resumeTitle {
-                    chip(resumeTitle, icon: "ipad.landscape", help: "Continue where you were on your \(resumeDevice)", action: onResume)
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .background {
+                    LinearGradient(colors: [Pad.surface, Pad.brand50], startPoint: .leading, endPoint: .trailing)
+                        .overlay(alignment: .trailing) { StudyContours().frame(maxWidth: 400).allowsHitTesting(false) }
                 }
-                ForEach(continueItems.prefix(resumeTitle == nil ? 3 : 2)) { nb in
-                    chip(nb.title, icon: "doc.text", help: "Continue \(nb.title)") { onOpenNotebook(nb.id) }
-                }
-                Spacer(minLength: 0)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Pad.brand500.opacity(0.18)) }
             }
-            .padding(.horizontal, 12)
-            .frame(height: 44)
-            .padCard(radius: 10)
+            if let resumeTitle {
+                Button(action: onResume) {
+                    Label("Continue from \(resumeDevice) · \(resumeTitle)", systemImage: "ipad.landscape")
+                        .lineLimit(1)
+                }
+                .buttonStyle(.pad(.secondary, small: true))
+            }
         }
     }
+}
 
-    private func chip(_ title: String, icon: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .labelStyle(PadLabelStyle(spacing: 5))
-                .font(Pad.sm)
-                .foregroundStyle(Pad.textBody)
-                .lineLimit(1)
-                .frame(maxWidth: 200, alignment: .leading)
-                .padding(.horizontal, 8)
-                .frame(height: 28)
-                .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .contentShape(Rectangle())
+/// The same fine lines as DailySession.tsx. Only drawn inside the Today background.
+private struct StudyContours: View {
+    var body: some View {
+        Canvas { context, size in
+            let x = size.width / 400, y = size.height / 80
+            var curves = Path()
+            for n in 0...16 {
+                let i = CGFloat(n)
+                curves.move(to: CGPoint(x: 0, y: (30 + i * 6) * y))
+                curves.addCurve(to: CGPoint(x: 238 * x, y: (27 + i * 4) * y),
+                                control1: CGPoint(x: 100 * x, y: (122 + i * 2) * y),
+                                control2: CGPoint(x: 140 * x, y: (-43 + i * 6) * y))
+                curves.addCurve(to: CGPoint(x: 415 * x, y: (-18 + i * 4) * y),
+                                control1: CGPoint(x: 336 * x, y: (97 + i * 2) * y),
+                                control2: CGPoint(x: 355 * x, y: (12 + i * 5) * y))
+            }
+            context.stroke(curves, with: .color(Pad.brand500.opacity(0.38)), lineWidth: 1)
         }
-        .buttonStyle(.plain)
-        .help(help)
+        .mask(LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: UnitPoint(x: 0.65, y: 0)))
+        .accessibilityHidden(true)
     }
 }

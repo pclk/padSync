@@ -5,19 +5,19 @@
 /* Brand accent: an ink blue that reads well next to pen colours. `bg-brand-600`, `text-brand-700`…
    Every colour here and the Tailwind palette (slate, white, status tints) get dark values below. */
 @theme {
-  --color-brand-50: #eef3ff;
-  --color-brand-100: #dce6ff;
+  --color-brand-50: #edf0ff;
+  --color-brand-100: #e0e5ff;
   --color-brand-200: #bccfff;
   --color-brand-300: #8eadff;
-  --color-brand-500: #4a6cf7;
-  --color-brand-600: #3651e0;
-  --color-brand-700: #2b40b8;
-  --color-brand-800: #263791;
+  --color-brand-500: #6875ed;
+  --color-brand-600: #4755d4;
+  --color-brand-700: #3745b7;
+  --color-brand-800: #2b367e;
   /* Text on a saturated fill (brand, emerald, blue buttons and badges): white in both themes,
      unlike `text-white`, which follows `--color-white` to the dark surface. */
   --color-on-accent: #fff;
   /* The desk behind the pages in the editor, and the dimmed backdrop behind dialogs. */
-  --color-canvas: #e9ebef;
+  --color-canvas: #e5e8f0;
   --color-backdrop: rgb(15 23 42 / 0.3);
   --shadow-card: 0 1px 2px var(--shadow-color-soft), 0 1px 3px var(--shadow-color);
   --shadow-lift: 0 4px 12px var(--shadow-color-strong), 0 1px 3px var(--shadow-color);
@@ -50,7 +50,13 @@
 
 :root {
   color-scheme: light;
-  --chrome-bg: #f6f7f9;
+  --chrome-bg: #f8f9fc;
+  --rail: #eff1f7;
+  --current: #dfe4ff;
+  --desk: #e9ecf4;
+  --color-slate-400: #727c91;
+  --color-slate-500: #606a80;
+  --color-slate-900: #191e32;
   --chrome-fg: #0f172a;
   --shadow-color-soft: rgb(15 23 42 / 0.04);
   --shadow-color: rgb(15 23 42 / 0.06);
@@ -81,27 +87,31 @@
   color-scheme: dark;
   /* Layered charcoal (owner's answer P-01): the window, then surfaces one tone up, separated by tone
      rather than outlines. Keep in step with PadTheme.swift and PadUI.swift. */
-  --chrome-bg: #121317;
+  --chrome-bg: #15161c;
+  --rail: #101116;
+  --current: #292f53;
+  --desk: #303340;
   --chrome-fg: #e6e9ef;
-  --color-white: #1a1c21;
-  --color-slate-50: #202228;
-  --color-slate-100: #26292f;
-  --color-slate-200: #2e3139;
-  --color-slate-300: #3c404a;
-  --color-slate-400: #687385;
-  --color-slate-500: #8a95a6;
+  --color-white: #1e2029;
+  --color-slate-50: #242630;
+  --color-slate-100: #2c2f3a;
+  --color-slate-200: #363946;
+  --color-slate-300: #494d5e;
+  --color-slate-400: #9299ae;
+  --color-slate-500: #a1a8bb;
   --color-slate-600: #a5afbe;
   --color-slate-700: #c0c8d4;
   --color-slate-800: #d9dee6;
   --color-slate-900: #edf0f4;
   --color-slate-950: #f8fafc;
-  --color-brand-50: #172042;
-  --color-brand-100: #1e2a57;
+  --color-brand-50: #232741;
+  --color-brand-100: #30365c;
   --color-brand-200: #2a3a78;
   --color-brand-300: #3f56a6;
   --color-brand-500: #7b93ff;
-  --color-brand-600: #4b66ee;
-  --color-brand-700: #a3b5ff;
+  --color-brand-600: #5360dd;
+  --accent-hover: #626de2;
+  --color-brand-700: #b2bcff;
   --color-brand-800: #c4d0ff;
   --color-rose-50: #2c161d;
   --color-rose-100: #3d1a24;
@@ -132,7 +142,7 @@
   --color-indigo-50: #1a1c3d;
   --color-indigo-700: #a5abff;
   --color-violet-800: #c7b2ff;
-  --color-canvas: #0e0f12;
+  --color-canvas: #101116;
   --color-backdrop: rgb(0 0 0 / 0.55);
   --card-border: rgb(255 255 255 / 0.05);
   --shadow-color-soft: rgb(0 0 0 / 0.25);
@@ -908,7 +918,7 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 @layer components {
   .card {
     border: 1px solid var(--card-border);
-    border-radius: 1rem;
+    border-radius: 0.875rem;
     background: var(--surface);
     box-shadow: var(--shadow-card);
   }
@@ -951,13 +961,13 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   .btn-primary {
     background: var(--accent);
     color: var(--color-on-accent);
-    box-shadow: 0 1px 2px var(--shadow-primary);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%), 0 2px 4px var(--shadow-primary);
   }
   .btn-primary:not(:disabled):hover {
     background: var(--accent-hover);
   }
   .btn-secondary {
-    border-color: var(--border-strong);
+    border-color: var(--border);
     background: var(--surface);
     color: var(--text-body);
     box-shadow: 0 1px 1px var(--shadow-color-soft);
@@ -1048,8 +1058,8 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
   .segmented > button[aria-selected="true"],
   .segmented > button[aria-checked="true"] {
     background: var(--surface);
-    color: var(--text);
-    box-shadow: 0 1px 2px var(--shadow-control);
+    color: var(--color-brand-700);
+    box-shadow: 0 1px 3px var(--shadow-control);
   }
   .kbd {
     border: 1px solid currentColor;
@@ -1243,3 +1253,70 @@ code .doc-term, .doc-term code { text-decoration: inherit; }
 }
 .citation-chip:hover { background: var(--color-brand-100, #e0e7ff); }
 .citation-chip:focus-visible { outline: 2px solid var(--color-brand-500, #6366f1); outline-offset: 1px; }
+
+/* Main destinations stay put while long collections and settings scroll. */
+.workspace-nav {
+  background: var(--rail);
+  border-inline-end: 1px solid var(--card-border);
+}
+.workspace-nav :is(a, button)[aria-current] {
+  color: var(--color-brand-700);
+  background: var(--current);
+  font-weight: 600;
+}
+.workspace-nav :is(a, button)[aria-current] svg { color: inherit; }
+.workspace-nav :is(a, button) > svg { font-size: 1.05rem; }
+.workspace-title { font-size: 1.75rem; line-height: 1.25; font-weight: 650; letter-spacing: -0.035em; }
+.section-label { color: var(--color-slate-500); font-size: 0.6875rem; font-weight: 650; letter-spacing: 0.085em; text-transform: uppercase; }
+.study-strip {
+  background: linear-gradient(105deg, var(--surface), var(--color-brand-50));
+  border: 1px solid color-mix(in srgb, var(--color-brand-500) 18%, transparent);
+  border-radius: 1rem;
+  box-shadow: 0 2px 5px var(--shadow-color-soft);
+}
+.study-contours {
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: min(46%, 25rem);
+  mask-image: linear-gradient(to right, transparent, black 50%);
+  color: var(--color-brand-500);
+  opacity: 0.38;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.library-tools { background: color-mix(in srgb, var(--chrome-bg) 94%, transparent); backdrop-filter: blur(16px); }
+.library-tools .field { border-color: var(--border); box-shadow: 0 1px 2px var(--shadow-color-soft); }
+.library-tools .field:focus { border-color: var(--color-brand-500); box-shadow: 0 0 0 3px var(--accent-ring); }
+.page-tray {
+  position: relative;
+  aspect-ratio: 16/10;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--desk), var(--surface-sunken));
+}
+.page-sample {
+  position: absolute;
+  inset: 12% 10% -14%;
+  overflow: hidden;
+  border-radius: 4px 5px 0 0;
+  background: #fffefb;
+  box-shadow: 0 1px 3px #1d254422, 0 5px 14px #1d254421, 3px -2px #f5f6fb;
+}
+.page-sample::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: #727dd6;
+  box-shadow: 1px 0 2px #21274222;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-item-id] .item-actions { opacity: 0; }
+  [data-item-id]:is(:hover, :focus-within, [data-selected]) .item-actions { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .library-tools :is(.btn, .field), .workspace-nav :is(a, button) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-nav *, .library-tools *, .composer, [data-item-id], .side-panel, .tool-sidebar { transition: none; }
+}

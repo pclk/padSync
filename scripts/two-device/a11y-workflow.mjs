@@ -128,6 +128,29 @@ try {
   await page.goto(`${BASE}/cards`, { waitUntil: "load" });
   await wait(1500);
   await stage(page, "Cards");
+
+  // Enter Sources from the sidebar, create a course and return from both entry points.
+  await page.goto(`${BASE}/`, { waitUntil: "load" });
+  const sources = page.getByRole("navigation", { name: "Library" }).getByRole("link", { name: "Sources" });
+  await sources.press("Enter");
+  const main = page.getByRole("main");
+  const create = main.getByRole("button", { name: "New course" });
+  await create.waitFor();
+  await stage(page, "Sources");
+  await create.press("Enter");
+  const course = "MA1522 Linear algebra";
+  const name = page.getByRole("textbox", { name: "Course name" });
+  await name.waitFor();
+  check(!!(await until(() => name.evaluate((el) => document.activeElement === el), 3000)), "New course focuses the course name");
+  await name.fill(course);
+  await page.getByRole("button", { name: "Create course", exact: true }).press("Enter");
+  await page.getByRole("link", { name: `Back to ${course}` }).first().press("Enter");
+  await main.getByRole("heading", { name: course }).waitFor();
+  await sources.press("Enter");
+  await main.getByRole("link", { name: new RegExp(course) }).press("Enter");
+  await page.getByRole("link", { name: "Back to Sources" }).first().press("Enter");
+  await create.waitFor();
+  check(await main.getByRole("link", { name: new RegExp(course) }).isVisible(), "Sources returns to the course list when opened from there");
 } catch (e) {
   check(false, "the run finished", e.stack ?? String(e));
 } finally {

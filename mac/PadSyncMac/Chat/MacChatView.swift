@@ -13,6 +13,7 @@ struct MacChatView: View {
 
     @State private var expandedThinking: Set<Int> = []
     @State private var copiedTurn: Int?
+    @FocusState private var writing: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,7 +47,8 @@ struct MacChatView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Text(model.selectedThread?.title ?? "New chat").font(Pad.smMedium).foregroundStyle(Pad.text).lineLimit(1)
+                        Image(systemName: "bubble.left").foregroundStyle(Pad.brand700)
+                        Text(model.selectedThread?.title ?? "New chat").font(Pad.baseMedium).foregroundStyle(Pad.text).lineLimit(1)
                         Image(systemName: "chevron.down").font(Pad.font(10, .semibold)).foregroundStyle(Pad.textMuted)
                     }
                     .contentShape(Rectangle())
@@ -114,15 +116,17 @@ struct MacChatView: View {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if model.turns.isEmpty && model.outgoing == nil {
                         // One line, and at most two quiet suggestions that fit what's attached (P-17, P-25).
-                        VStack(spacing: 10) {
+                        VStack(spacing: 14) {
+                            Image(systemName: "bubble.left").font(.system(size: 22)).foregroundStyle(Pad.brand700)
+                                .frame(width: 48, height: 48).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16))
                             Text(model.contextScope == .none ? "Ask anything." : "Ask about \(model.contextScope == .activePage ? "this page" : "this notebook").")
                                 .font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
-                            HStack(spacing: 14) {
+                            HStack(spacing: 8) {
                                 ForEach(suggestions, id: \.self) { s in
                                     Button { model.draft = s; Task { await model.send() } } label: {
-                                        Text(s).font(Pad.sm).foregroundStyle(Pad.textMuted).underline(color: Pad.textFaint)
+                                        Text(s)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.pad(.secondary, small: true))
                                 }
                             }
                         }
@@ -287,6 +291,7 @@ struct MacChatView: View {
                             Text("Ask anything…").font(Pad.sm).foregroundStyle(Pad.textFaint).padding(.horizontal, 5).padding(.vertical, 8).allowsHitTesting(false)
                         }
                         TextEditor(text: $model.draft)
+                            .focused($writing)
                             .font(Pad.sm)
                             .foregroundStyle(Pad.text)
                             .scrollContentBackground(.hidden)
@@ -329,14 +334,14 @@ struct MacChatView: View {
                     }
                 } label: {
                     HStack(spacing: 3) {
-                        Text(currentModelLabel).lineLimit(1)
+                        Text(currentModelLabel).lineLimit(1).truncationMode(.middle)
                         Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
                     }
                     .font(Pad.font(12)).foregroundStyle(Pad.textFaint)
                     .padding(.horizontal, 6).frame(height: 26)
                     .contentShape(Rectangle())
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .help("Model")
                 Spacer()
                 VoiceButton(dialogue: model.dialogue)
@@ -362,8 +367,11 @@ struct MacChatView: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 8)
         }
-        .background(Pad.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pad.cardBorder))
+        .background {
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Pad.surface)
+                .shadow(color: Pad.shadowStrong, radius: 8, y: 3)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(writing ? Pad.brand500 : Pad.border))
         .padding(12)
     }
 

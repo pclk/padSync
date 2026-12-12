@@ -14,8 +14,18 @@ struct TodayView: View {
             if let id = lastOpen, let nb = model.library.notebook(id) {
                 Section("Continue") {
                     Button { model.open(notebook: id) } label: {
-                        Label(nb.title, systemImage: "pencil.and.scribble")
+                        HStack(spacing: 16) {
+                            Image(systemName: "pencil.and.scribble").font(.title2)
+                                .frame(width: 48, height: 48).background(Color.surface, in: .rect(cornerRadius: 12))
+                            Text(nb.title).font(.title3.weight(.semibold)).foregroundStyle(Color.primary).lineLimit(2)
+                            Spacer()
+                            Image(systemName: "arrow.right").accessibilityHidden(true)
+                        }
+                        .foregroundStyle(Color.brand)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
+                    .listRowBackground(Color.selectionFill)
                     .accessibilityIdentifier("today.continue")
                 }
             }
@@ -26,7 +36,13 @@ struct TodayView: View {
                     ForEach(today.activities) { a in ActivityRow(activity: a, destination: today.destination(a, library: model.library)) { open(a) } }
                 }
             } header: {
-                Text("Today's study")
+                let remaining = today.activities.filter { $0.status != "done" && $0.status != "skipped" }
+                let minutes = remaining.reduce(0) { $0 + $1.estimatedMinutes }
+                HStack {
+                    Text("Today's study")
+                    Spacer()
+                    if remaining.count > 1 && minutes > 0 { Text("About \(minutes) min").font(.subheadline).foregroundStyle(Color.quiet) }
+                }
             } footer: {
                 let due = model.cards.queue.counts
                 if due.due + due.fresh > 0 {
@@ -41,6 +57,8 @@ struct TodayView: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.chrome)
         .navigationTitle("Today")
         .overlay(alignment: .bottom) {
             if let notice {

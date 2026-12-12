@@ -19,9 +19,9 @@ describe("layout-mode", () => {
 });
 
 describe("following between notebooks", () => {
-  const state = { following: true, currentId: "a", targetId: "b", reportedAt: 100, now: 101, idle: true, composing: false };
+  const state = { following: true, currentId: "a", targetId: "b", openedAt: 90, reportedAt: 100, now: 101, idle: true, composing: false };
   it("follows fresh presence in another notebook", () => expect(shouldFollowNotebook(state)).toBe(true));
-  it.each([{ composing: true }, { idle: false }, { following: false }, { targetId: "a" }, { now: 60101 }, { now: 0 }])(
+  it.each([{ openedAt: 101 }, { composing: true }, { idle: false }, { following: false }, { targetId: "a" }, { now: 60101 }, { now: 0 }])(
     "stays put with %o", (change) => expect(shouldFollowNotebook({ ...state, ...change })).toBe(false),
   );
 });

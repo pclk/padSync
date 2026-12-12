@@ -93,7 +93,10 @@ struct MacNotebookView: View {
             Color.clear.frame(width: 64, height: 1)
             Button(action: onBackToLibrary) { Image(systemName: "chevron.left") }
                 .buttonStyle(.padIcon)
-                .help("Back")
+                .help("Back").accessibilityLabel("Back")
+            Button { showOutline.toggle() } label: { Image(systemName: "sidebar.left") }
+                .buttonStyle(.padIcon(size: 32, active: showOutline))
+                .help("Show or hide contents").accessibilityLabel("Contents")
             Text(model.title).font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
             if let pageIndex, model.sections.count > 1 {
                 Text("Page \(pageIndex + 1) of \(model.sections.count)").font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
@@ -110,11 +113,8 @@ struct MacNotebookView: View {
             Button { model.followIPad.toggle() } label: { Label("Follow iPad", systemImage: "ipad.landscape") }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad && iPadHere))
                 .help(model.followIPad ? "Stop following the iPad" : "Scroll along with the iPad")
-            Button { showOutline.toggle() } label: { Label("Contents", systemImage: "list.bullet.indent") }
-                .buttonStyle(.pad(.ghost, small: true, pressed: showOutline))
-                .help("Show or hide the page outline")
-            Button { model.showChatPanel.toggle() } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(.padIcon(size: 32, active: model.showChatPanel)).help("Show or hide the chat")
+            Button { model.showChatPanel.toggle() } label: { Label("Chat", systemImage: "bubble.left") }
+                .buttonStyle(.pad(.ghost, small: true, pressed: model.showChatPanel)).help("Show or hide the chat")
             Menu {
                 Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
                 Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
@@ -140,6 +140,8 @@ struct MacNotebookView: View {
         let q = outlineFilter.trimmingCharacters(in: .whitespaces).localizedLowercase
         let rows = model.sections.filter { q.isEmpty || $0.title.localizedLowercase.contains(q) || "\($0.index + 1)" == q }
         return VStack(alignment: .leading, spacing: 6) {
+            Text("Contents").font(Pad.baseMedium).foregroundStyle(Pad.text)
+                .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
             if model.sections.count > 12 {
                 PadField(placeholder: "Filter pages", text: $outlineFilter, icon: "magnifyingglass").padding(.horizontal, 8).padding(.top, 8)
             }
@@ -155,7 +157,7 @@ struct MacNotebookView: View {
                 .padding(6)
             }
         }
-        .background(Pad.chrome)
+        .background(Pad.rail)
     }
 
     @State private var paneWidth: CGFloat = 0

@@ -2,6 +2,8 @@ import type { SVGProps } from "react";
 
 // Stroke icons on a 24px grid (Lucide-style paths), sized by font-size via 1em.
 const PATHS = {
+  grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  library: "M3 4v16 M7 4v16 M11 7v13 M15 4l5 15",
   pen: "M12 20h9 M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
   highlighter: "m9 11-6 6v3h9l3-3 M22 12l-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4",
   eraser: "m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21 M22 21H7 M5 11l9 9",

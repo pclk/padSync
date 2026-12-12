@@ -538,6 +538,8 @@ final class CirclePanel: UIView {
         super.init(frame: .zero)
         overrideUserInterfaceStyle = .light
         backgroundColor = .white
+        tintColor = UIColor(padHex: 0x4755D4)
+        layer.cornerCurve = .continuous
         layer.cornerRadius = 16
         layer.borderWidth = 1
         layer.borderColor = UIColor(hex: "#e2e8f0")!.cgColor
@@ -554,12 +556,16 @@ final class CirclePanel: UIView {
 
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.textColor = UIColor(hex: "#0f172a")
-        stack.addArrangedSubview(title)
+        let heading = UIStackView(arrangedSubviews: [title, status])
+        heading.alignment = .center
+        heading.spacing = 8
+        stack.addArrangedSubview(heading)
         swatches.spacing = 0
         swatches.distribution = .fillEqually
         stack.addArrangedSubview(swatches)
         sizes.spacing = 4
         sizes.alignment = .center
+        sizes.distribution = .fillEqually
         stack.addArrangedSubview(sizes)
 
         let line = UIView()
@@ -602,8 +608,11 @@ final class CirclePanel: UIView {
 
         // Drawing essentials only (H-078): Pencil gestures, the wheel's tools and what prompts send
         // are in Settings → Writing.
-        let footer = UIStackView()
-        footer.alignment = .center
+        let navigation = UIStackView()
+        navigation.distribution = .fillEqually
+        navigation.alignment = .center
+        navigation.backgroundColor = UIColor(padHex: 0xF1F3FB)
+        navigation.layer.cornerRadius = 12
         var back = UIButton.Configuration.plain()
         back.title = "Library"
         back.image = UIImage(systemName: "chevron.left")
@@ -611,7 +620,7 @@ final class CirclePanel: UIView {
         back.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 8)
         let backButton = UIButton(configuration: back)
         backButton.addAction(UIAction { _ in actions.close() }, for: .primaryActionTriggered)
-        footer.addArrangedSubview(backButton)
+        navigation.addArrangedSubview(backButton)
         var list = UIButton.Configuration.plain()
         list.title = "Contents"
         list.image = UIImage(systemName: "list.bullet")
@@ -622,12 +631,11 @@ final class CirclePanel: UIView {
         contentsButton.addAction(UIAction { _ in actions.contents() }, for: .primaryActionTriggered)
         contentsButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         backButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
-        footer.addArrangedSubview(contentsButton)
-        footer.addArrangedSubview(UIView())
+        navigation.addArrangedSubview(contentsButton)
         status.font = .systemFont(ofSize: 12, weight: .medium)
         status.textColor = UIColor(hex: "#64748b")
-        footer.addArrangedSubview(status)
-        stack.addArrangedSubview(footer)
+        status.textAlignment = .right
+        stack.insertArrangedSubview(navigation, at: 0)
         refresh()
     }
 
@@ -698,6 +706,17 @@ final class CirclePanel: UIView {
         buildToolsEditor()
     }
 
+    private func centerDot(_ dot: UIView, diameter: CGFloat, in button: UIButton) {
+        button.addSubview(dot)
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            dot.centerXAnchor.constraint(equalTo: button.centerXAnchor),
+            dot.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+            dot.widthAnchor.constraint(equalToConstant: diameter),
+            dot.heightAnchor.constraint(equalToConstant: diameter)
+        ])
+    }
+
     func refresh() {
         let tool = actions.tool()
         title.text = tool.kind.label
@@ -710,11 +729,19 @@ final class CirclePanel: UIView {
             let dot = UIView()
             dot.isUserInteractionEnabled = false
             dot.backgroundColor = UIColor(hex: c)
-            dot.layer.cornerRadius = 16
-            dot.layer.borderWidth = tool.color == c ? 3 : 1
-            dot.layer.borderColor = (tool.color == c ? UIColor(hex: "#94a3b8")! : UIColor.black.withAlphaComponent(0.1)).cgColor
-            b.addSubview(dot)
-            dot.frame = CGRect(x: 6, y: 6, width: 32, height: 32)
+            dot.layer.cornerRadius = 13
+            dot.layer.borderWidth = 1
+            dot.layer.borderColor = UIColor.black.withAlphaComponent(0.12).cgColor
+            if tool.color == c {
+                let ring = UIView()
+                ring.isUserInteractionEnabled = false
+                ring.layer.cornerRadius = 18
+                ring.layer.borderWidth = 2
+                ring.layer.borderColor = tintColor.cgColor
+                centerDot(ring, diameter: 36, in: b)
+                b.accessibilityTraits.insert(.selected)
+            }
+            centerDot(dot, diameter: 26, in: b)
             b.heightAnchor.constraint(equalToConstant: 44).isActive = true
             b.accessibilityLabel = ToolState.penColorNames[c] ?? c
             b.addAction(UIAction { [weak self] _ in
@@ -732,17 +759,16 @@ final class CirclePanel: UIView {
         for (i, s) in list.enumerated() {
             let b = UIButton(type: .custom)
             b.layer.cornerRadius = 10
-            b.backgroundColor = tool.size == s ? UIColor(hex: "#f1f5f9") : .clear
+            b.backgroundColor = tool.size == s ? UIColor(padHex: 0xEDF0FF) : UIColor(padHex: 0xF8F9FC)
             b.layer.borderWidth = tool.size == s ? 1 : 0
-            b.layer.borderColor = UIColor(hex: "#cbd5e1")!.cgColor
+            b.layer.borderColor = tintColor.cgColor
+            if tool.size == s { b.accessibilityTraits.insert(.selected) }
             let dot = UIView()
             dot.isUserInteractionEnabled = false
             let w = CGFloat(4 + i * 5)
             dot.backgroundColor = UIColor(hex: "#334155")
             dot.layer.cornerRadius = w / 2
-            dot.frame = CGRect(x: 22 - w / 2, y: 22 - w / 2, width: w, height: w)
-            b.addSubview(dot)
-            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            centerDot(dot, diameter: w, in: b)
             b.heightAnchor.constraint(equalToConstant: 44).isActive = true
             b.accessibilityLabel = "Size \(i + 1)"
             b.addAction(UIAction { [weak self] _ in

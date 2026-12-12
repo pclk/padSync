@@ -71,7 +71,7 @@ export function NotebookThumb({ notebookId, stamp }: { notebookId: string; stamp
 
   const empty = !thumb || (!thumb.pdf && !thumb.strokes.length);
   return (
-    <div ref={ref} className="absolute inset-0 transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none" data-thumb={empty ? "empty" : "page"}>
+    <div ref={ref} className="absolute inset-0" data-thumb={empty ? "empty" : "page"}>
       {empty ? (
         <div className="absolute inset-0 bg-[radial-gradient(#d5dbe5_1px,transparent_1px)] [background-size:14px_14px]" />
       ) : (

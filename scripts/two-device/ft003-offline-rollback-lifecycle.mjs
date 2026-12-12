@@ -95,6 +95,9 @@ try {
 
   // --- 3. Room restored to an earlier copy behind both devices ------------------------------------
   console.log("\n3. Room restored behind live clients");
+  // In landscape the third page can be outside the editor's mounted range.
+  // Move there before taking the snapshot so the next strokes land on a visible canvas.
+  await h.ipad.action("scrollToSection", { sectionId: s3 });
   const converged = await h.converge(notebook, 30_000);
   check(converged.ok, "the three stores agree before the snapshot", converged.ok ? JSON.stringify(converged.summary) : JSON.stringify(converged.firstMismatch));
   const snapshot = await h.snapshotRoom();

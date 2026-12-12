@@ -11,6 +11,8 @@ struct LibraryContentView: View {
     var onOpenFolder: (String) -> Void
 
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
+    @AppStorage("padsync.library.listView") private var listView = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
     @State private var handwritingMatches: Set<String> = []
     @State private var naming: Naming?
@@ -36,38 +38,72 @@ struct LibraryContentView: View {
         var id: String { switch self { case .newFolder: "new"; case .rename(let id, _): id } }
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: 20)]
+    private var asList: Bool { !model.isPhone && (listView || typeSize.isAccessibilitySize) }
+
+    private var columns: [GridItem] {
+        if asList { return [GridItem(.flexible())] }
+        return [GridItem(.adaptive(minimum: model.isPhone ? 200 : 180, maximum: 260), spacing: 20, alignment: .top)]
+    }
 
     var body: some View {
         let folders = query.isEmpty ? library.folders(in: folder) : []
         let notebooks = library.notebooks(in: folder, query: query, sort: sort, alsoMatching: handwritingMatches)
         ScrollView {
-            // A course: offline readiness and the Mac's jobs for it (plan 6.4).
-            if query.isEmpty, !folder.isEmpty, library.folderMap[folder]?.courseCode != nil {
-                CourseBar(courseId: folder).padding(.horizontal, 20).padding(.top, 8)
-            }
-            // Continue only once the library is big enough to need it (H-077).
-            if query.isEmpty, folder.isEmpty, library.snapshot.notebooks.count >= 5, !library.recent().isEmpty {
-                ContinueRow(notebooks: library.recent(), library: library) { model.open(notebook: $0) }
-                    .padding(.horizontal, 20).padding(.top, 8)
-            }
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
-                ForEach(folders) { f in
-                    FolderCard(folder: f, count: library.notebooks(in: f.id).count + library.folders(in: f.id).count)
-                        .accessibilityIdentifier("folder:\(f.name)")
-                        .onTapGesture { onOpenFolder(f.id) }
-                        .contextMenu { if !model.isPhone { itemMenu(id: f.id, name: f.name) } }
-                        .accessibilityAddTraits(.isButton)
+            VStack(alignment: .leading, spacing: 24) {
+                if query.isEmpty, !folder.isEmpty, library.folderMap[folder]?.courseCode != nil {
+                    CourseBar(courseId: folder)
                 }
-                ForEach(notebooks) { n in
-                    NotebookCard(notebook: n, edited: library.snapshot.edited[n.id], pages: library.snapshot.pages[n.id] ?? 0, database: model.database)
-                        .accessibilityIdentifier("notebook:\(n.title)")
-                        .onTapGesture { model.open(notebook: n.id) }
-                        .contextMenu { if !model.isPhone { itemMenu(id: n.id, name: n.title) } }
-                        .accessibilityAddTraits(.isButton)
+                if query.isEmpty, folder.isEmpty, library.snapshot.notebooks.count >= 5 {
+                    let recent = library.recent()
+                    if !recent.isEmpty {
+                        ContinueRow(notebooks: recent) { model.open(notebook: $0) }
+                    }
+                }
+                if !folders.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !model.isPhone { heading("Collections") }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 340 : 210), spacing: 14)], spacing: 14) {
+                            ForEach(folders) { f in
+                                FolderCard(folder: f)
+                                    .accessibilityIdentifier("folder:\(f.name)")
+                                    .onTapGesture { onOpenFolder(f.id) }
+                                    .contextMenu { if !model.isPhone { itemMenu(id: f.id, name: f.name) } }
+                                    .accessibilityAddTraits(.isButton)
+                            }
+                        }
+                    }
+                }
+                if !notebooks.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !model.isPhone {
+                            HStack {
+                                heading(query.isEmpty ? "Notebooks" : "Search results")
+                                Spacer()
+                                if !typeSize.isAccessibilitySize {
+                                    Picker("Notebook layout", selection: $listView) {
+                                        Image(systemName: "square.grid.2x2").accessibilityLabel("Grid").tag(false)
+                                        Image(systemName: "list.bullet").accessibilityLabel("List").tag(true)
+                                    }
+                                    .pickerStyle(.segmented)
+                                    .frame(width: 112)
+                                }
+                            }
+                        }
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: asList ? 10 : 22) {
+                            ForEach(notebooks) { n in
+                                NotebookCard(notebook: n, edited: library.snapshot.edited[n.id], pages: library.snapshot.pages[n.id] ?? 0,
+                                             database: model.database, asList: asList)
+                                    .accessibilityIdentifier("notebook:\(n.title)")
+                                    .onTapGesture { model.open(notebook: n.id) }
+                                    .contextMenu { if !model.isPhone { itemMenu(id: n.id, name: n.title) } }
+                                    .accessibilityAddTraits(.isButton)
+                            }
+                        }
+                    }
                 }
             }
-            .padding(20)
+            .padding(.horizontal, model.isPhone ? 20 : 26)
+            .padding(.vertical, 16)
             if library.snapshot.loaded && folders.isEmpty && notebooks.isEmpty {
                 ContentUnavailableView {
                     Label(query.isEmpty ? "Nothing here yet" : "No matches", systemImage: query.isEmpty ? "book.closed" : "magnifyingglass")
@@ -82,7 +118,7 @@ struct LibraryContentView: View {
                 .padding(.top, 60)
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background(model.isPhone ? Color(uiColor: .systemGroupedBackground) : Color.chrome)
         .searchable(text: $query, placement: model.isPhone ? .navigationBarDrawer(displayMode: .always) : .automatic,
                     prompt: model.isPhone ? "Titles" : "Titles and handwriting")
         .task(id: query) { await searchHandwriting() }
@@ -106,11 +142,15 @@ struct LibraryContentView: View {
                     .accessibilityLabel("Sort: \(sortLabel)")
                 }
                 // The iPhone browses and reads; making and organising notebooks is the iPad's (plan §5).
-                if !model.isPhone { Menu {
-                    Button { creating = true } label: { Label("New notebook", systemImage: "square.and.pencil") }
-                    Button { naming = .newFolder } label: { Label("New folder", systemImage: "folder.badge.plus") }
-                    Button { importing = true } label: { Label("Import PDF or EPUB…", systemImage: "square.and.arrow.down") }
-                } label: { Label("New", systemImage: "plus") } }
+                if !model.isPhone {
+                    Button { importing = true } label: { Label("Import", systemImage: "tray.and.arrow.down") }
+                    Menu {
+                        Button { creating = true } label: { Label("New notebook", systemImage: "square.and.pencil") }
+                        Button { naming = .newFolder } label: { Label("New folder", systemImage: "folder.badge.plus") }
+                    } label: { Label("New", systemImage: "plus") }
+                    .buttonStyle(.glassProminent)
+                    .tint(Color.brand)
+                }
             }
         }
         .sheet(isPresented: $creating) {
@@ -153,6 +193,10 @@ struct LibraryContentView: View {
         .overlay(alignment: .bottom) { UndoToastView(toast: $toast) }
     }
 
+    private func heading(_ title: String) -> some View {
+        Text(title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+    }
+
     @ViewBuilder private func itemMenu(id: String, name: String) -> some View {
         Button { naming = .rename(id: id, current: name) } label: { Label("Rename", systemImage: "pencil") }
         Button { moving = [id] } label: { Label("Move to…", systemImage: "folder") }
@@ -168,7 +212,10 @@ struct LibraryContentView: View {
         let term = query.trimmingCharacters(in: .whitespaces)
         guard term.count >= 2, !model.isPhone else { handwritingMatches = []; return }
         try? await Task.sleep(for: .milliseconds(150))
-        handwritingMatches = await model.searchHandwriting(term)
+        guard !Task.isCancelled else { return }
+        let results = await model.searchHandwriting(term)
+        guard !Task.isCancelled else { return }
+        handwritingMatches = results
     }
 }
 
@@ -194,35 +241,38 @@ extension Array: @retroactive Identifiable where Element == String {
 /// The notebooks you were in last, one tap back in.
 struct ContinueRow: View {
     let notebooks: [LibraryNotebook]
-    let library: LibraryModel
     let open: (String) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Continue").font(.headline)
+            Text("Continue").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     ForEach(notebooks) { n in
                         Button { open(n.id) } label: {
                             HStack(spacing: 10) {
-                                PaperSwatch(paper: n.paper).frame(width: 34, height: 44).clipShape(.rect(cornerRadius: 6))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    // Larger text sizes wrap instead of clipping (plan 13.1).
-                                    Text(n.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                                    if let at = library.snapshot.edited[n.id] {
-                                        Text(Library.edited(at, now: Int64(Date.now.timeIntervalSince1970 * 1000)).text).font(.caption).foregroundStyle(Color.quiet)
-                                    }
-                                }
+                                Image(systemName: "clock.arrow.circlepath").font(.title3)
+                                    .foregroundStyle(Color.brand).frame(width: 40, height: 40)
+                                    .background(Color.selectionFill, in: .rect(cornerRadius: 12))
+                                Text(n.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.up.right").font(.callout)
+                                    .foregroundStyle(Color.quiet).accessibilityHidden(true)
                             }
-                            .padding(10)
-                            .frame(width: typeSize.isAccessibilitySize ? 320 : 240, alignment: .leading)
-                            .background(.background, in: .rect(cornerRadius: 14))
+                            .padding(12)
+                            .frame(width: typeSize.isAccessibilitySize ? 340 : 238, alignment: .leading)
+                            .studyCard()
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 4)
             }
         }
     }
@@ -233,33 +283,60 @@ struct NotebookCard: View {
     let edited: Int64?
     let pages: Int
     var database: AppDatabase? = nil
+    var asList = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topTrailing) {
-                if let cover = notebook.reading?["cover"]?.string, let image = DataURL.image(cover) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else if let database {
-                    InkThumbnail(notebook: notebook, stamp: edited ?? notebook.createdAt, database: database)
-                } else {
-                    PaperSwatch(paper: notebook.paper)
+        Group {
+            if asList {
+                HStack(spacing: 16) {
+                    preview.frame(width: 42, height: 56)
+                    description
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
                 }
-                if notebook.isExam {
-                    Image(systemName: "timer").font(.caption.bold()).padding(6).background(.thinMaterial, in: .circle).padding(8)
+                .padding(14).studyCard()
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    preview.aspectRatio(3 / 4, contentMode: .fit)
+                    description
                 }
             }
-            // Portrait, like a real page (L-411).
-            .frame(maxWidth: .infinity)
-            .aspectRatio(3 / 4, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
-            Text(notebook.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-            Text(subtitle).font(.caption).foregroundStyle(Color.quiet).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    private var preview: some View {
+        // The paper stays light. A narrow binding separates blank paper from the library.
+        Color.surface.overlay {
+            if let cover = notebook.reading?["cover"]?.string, let image = DataURL.image(cover) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if let database {
+                InkThumbnail(notebook: notebook, stamp: edited ?? notebook.createdAt, database: database)
+            } else {
+                PaperSwatch(paper: notebook.paper)
+            }
+        }
+        .overlay(alignment: .leading) {
+            Rectangle().fill(Color(UIColor(padHex: 0x727DD6))).frame(width: asList ? 3 : 6)
+        }
+        .overlay(alignment: .topTrailing) {
+            if notebook.isExam {
+                Image(systemName: "timer").font(.caption.bold()).padding(6).background(.thinMaterial, in: .circle).padding(8)
+            }
+        }
+        .clipShape(.rect(cornerRadius: asList ? 5 : 12))
+        .overlay(RoundedRectangle(cornerRadius: asList ? 5 : 12).strokeBorder(Color.cardBorder))
+        .shadow(color: .black.opacity(0.09), radius: 5, y: 3)
+    }
+
+    private var description: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(notebook.title).font(.body.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            Text(subtitle).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var subtitle: String {
@@ -270,21 +347,27 @@ struct NotebookCard: View {
 
 struct FolderCard: View {
     let folder: LibraryFolder
-    let count: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                // Monochrome (P-02); the same portrait shape as the notebooks beside it.
-                RoundedRectangle(cornerRadius: 12).fill(Color.elevated)
-                Image(systemName: folder.courseCode != nil ? "graduationcap" : "folder").font(.system(size: 40, weight: .light)).foregroundStyle(Color.quiet)
+        HStack(spacing: 12) {
+            Image(systemName: folder.courseCode == nil ? "folder" : "graduationcap")
+                .font(.title3.weight(.medium))
+                .foregroundStyle(Color.brand)
+                .frame(width: 40, height: 40)
+                .background(Color.selectionFill, in: .rect(cornerRadius: 12))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(folder.name).font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2).fixedSize(horizontal: false, vertical: true)
+                if let code = folder.courseCode, !folder.name.contains(code) {
+                    Text(code).font(.footnote).foregroundStyle(Color.quiet)
+                }
             }
-            .frame(maxWidth: .infinity)
-            .aspectRatio(3 / 4, contentMode: .fit)
-            Text(folder.name).font(.subheadline.weight(.semibold)).lineLimit(2)
-            Text([folder.courseCode, count == 1 ? "1 item" : "\(count) items"].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(Color.quiet)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
         }
+        .padding(14)
+        .studyCard()
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }

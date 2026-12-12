@@ -10,7 +10,7 @@ struct CardsBrowser: View {
     @State private var selected: String?
     @State private var query = ""
     @State private var filter = Filter.all
-    @State private var answer = false
+    @State private var showingPreview = false
 
     enum Mode: String { case display, browse }
 
@@ -37,10 +37,38 @@ struct CardsBrowser: View {
                 let all = cards.deckCards
                 let labels = Dictionary(uniqueKeysWithValues: all.map { ($0.id, cards.stateLabel($0)) })
                 let shown = all.filter { filter.matches(labels[$0.id] ?? "") && matches($0) }
-                HStack(spacing: 0) {
-                    list(all: all, shown: shown, labels: labels).frame(width: 320)
-                    Divider()
-                    preview(all: all, shown: shown).frame(maxWidth: .infinity)
+                let current = shown.first { $0.id == selected } ?? shown.first
+                GeometryReader { proxy in
+                    let compact = proxy.size.width < 700 || typeSize.isAccessibilitySize
+                    HStack(spacing: 0) {
+                        list(all: all, shown: shown, labels: labels, current: current?.id, compact: compact)
+                            .frame(width: compact ? nil : min(410, max(340, proxy.size.width * 0.36)))
+                        if !compact {
+                            Divider()
+                            if let current {
+                                CardPreview(card: current).id(current.id)
+                            } else {
+                                Image(systemName: "rectangle.on.rectangle.angled")
+                                    .font(.system(size: 54)).foregroundStyle(Color.cardBorder)
+                                    .accessibilityHidden(true)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        }
+                    }
+                    .background(Color.chrome)
+                    .sheet(isPresented: $showingPreview) {
+                        NavigationStack {
+                            if let current {
+                                CardPreview(card: current).id(current.id)
+                                    .background(Color.chrome)
+                                    .navigationTitle("Card").navigationBarTitleDisplayMode(.inline)
+                                    .toolbar { Button("Done") { showingPreview = false } }
+                            } else {
+                                ContentUnavailableView("Card unavailable", systemImage: "rectangle.on.rectangle.angled")
+                            }
+                        }
+                    }
+                    .onChange(of: compact) { _, value in if !value { showingPreview = false } }
                 }
                 .searchable(text: $query, prompt: "Search cards")
             }
@@ -71,7 +99,7 @@ struct CardsBrowser: View {
         return text.lowercased().contains(q)
     }
 
-    private func list(all: [Entity], shown: [Entity], labels: [String: String]) -> some View {
+    private func list(all: [Entity], shown: [Entity], labels: [String: String], current: String?, compact: Bool) -> some View {
         let count = { (f: Filter) in all.filter { f.matches(labels[$0.id] ?? "") }.count }
         return VStack(spacing: 0) {
             Picker("Show cards", selection: $filter) {
@@ -82,48 +110,63 @@ struct CardsBrowser: View {
             }
             .segmentedUnlessLarge(typeSize)
             .padding(10)
-            List(selection: $selected) {
-                ForEach(shown) { card in
-                    CardRow(card: card, label: labels[card.id] ?? "").tag(card.id)
+            List(shown) { card in
+                let active = !compact && current == card.id
+                Button {
+                    selected = card.id
+                    if compact { showingPreview = true }
+                } label: {
+                    HStack {
+                        CardRow(card: card, label: labels[card.id] ?? "")
+                        Spacer()
+                        if compact { Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.quiet) }
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+                .listRowBackground(active ? Color.selectionFill : Color.surface)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.surface)
             .overlay {
                 if shown.isEmpty {
                     ContentUnavailableView(query.isEmpty ? "No cards" : "No cards match", systemImage: "rectangle.on.rectangle.angled",
-                                           description: Text(query.isEmpty ? "Lasso ink in a notebook and choose Make card." : ""))
+                                           description: Text(all.isEmpty ? "Lasso ink in a notebook and choose Make card." : "Try another search or filter."))
                 }
             }
         }
     }
 
-    /// The card as it is asked, or its answer. Editing is on the Mac.
-    @ViewBuilder private func preview(all: [Entity], shown: [Entity]) -> some View {
-        if let id = selected ?? shown.first?.id, let card = all.first(where: { $0.id == id }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Picker("Side", selection: $answer) {
-                        Text("Asked").tag(false)
-                        Text("Answer").tag(true)
-                    }
-                    .pickerStyle(.segmented).frame(width: 200)
-                    CardFaceView(data: card.data, n: Cards.clozeNumbers(card.data["front"]?.string ?? "").first ?? 0, revealed: answer, fontSize: 22)
-                        .padding(28)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 16))
-                        .accessibilityIdentifier("card.preview")
-                    if let cite = card.data["source"]?["cite"]?.string, !cite.isEmpty {
-                        Text(cite).font(.footnote).foregroundStyle(Color.quiet)
-                    }
-                    Text("Edit cards on your Mac.").font(.footnote).foregroundStyle(Color.quiet)
+}
+
+/// Each card starts on its question, including when a filter changes the first match.
+private struct CardPreview: View {
+    let card: Entity
+    @State private var answer = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Picker("Side", selection: $answer) {
+                    Text("Asked").tag(false)
+                    Text("Answer").tag(true)
                 }
-                .padding(24)
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
+                .pickerStyle(.segmented).frame(width: 200)
+                CardFaceView(data: card.data, n: Cards.clozeNumbers(card.data["front"]?.string ?? "").first ?? 0, revealed: answer, fontSize: 22)
+                    .padding(28)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .studyCard()
+                    .accessibilityIdentifier("card.preview")
+                if let cite = card.data["source"]?["cite"]?.string, !cite.isEmpty {
+                    Text(cite).font(.footnote).foregroundStyle(Color.quiet)
+                }
+                Text("Edit cards on your Mac.").font(.footnote).foregroundStyle(Color.quiet)
             }
-            .id(card.id)
-        } else {
-            ContentUnavailableView("No card selected", systemImage: "rectangle.on.rectangle.angled", description: Text("Pick a card on the left."))
+            .padding(24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
     }
 }

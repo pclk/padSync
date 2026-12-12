@@ -76,7 +76,7 @@ struct MacSourcesView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .help("Choose the course")
             if let code = course?.courseCode {
                 Label(code, systemImage: "graduationcap").labelStyle(PadLabelStyle(spacing: 4))
@@ -87,13 +87,14 @@ struct MacSourcesView: View {
             Spacer()
             PadSegmented(selection: Binding(get: { current }, set: { tab = $0 }), items: Tab.allCases.map { .init(value: $0, label: $0.rawValue, icon: nil, help: $0.rawValue) })
             Spacer()
-            Button { showChat.toggle() } label: { Image(systemName: "bubble.left") }
-                .buttonStyle(.padIcon(size: 32, active: showChat))
+            Button { showChat.toggle() } label: { Label("Chat", systemImage: "bubble.left") }
+                .buttonStyle(.pad(.ghost, small: true, pressed: showChat))
                 .help("Course chat")
         }
         .padding(.horizontal, 16)
-        .frame(height: 52)
+        .frame(height: 56)
         .background { WindowDragArea() }
+        .background(Pad.surface)
         .overlay(alignment: .bottom) { Rectangle().fill(Pad.cardBorder).frame(height: 1) }
     }
 

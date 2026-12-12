@@ -6,8 +6,8 @@ import UIKit
 // system controls do the rest (they carry iOS 26's Liquid Glass and Dynamic Type for free).
 
 extension Color {
-    /// `--color-brand-600` (#3651e0); a lighter step in dark mode for contrast.
-    static let brand = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.486, green: 0.584, blue: 1, alpha: 1) : UIColor(red: 0.212, green: 0.318, blue: 0.878, alpha: 1) })
+    /// Indigo for navigation and primary actions, lighter for dark surfaces.
+    static let brand = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0xB2BCFF) : UIColor(padHex: 0x4755D4) })
     /// Small secondary text that must stay readable on any background (plan 13.1): slate-600 in
     /// light mode (7.6:1 on white), slate-300 in dark. The system's `.secondary` only nearly passes
     /// the contrast audit at caption sizes, and fails on tinted cards.
@@ -20,9 +20,11 @@ extension Color {
     /// Layered charcoal (owner's answer P-01), the same steps as `--chrome-bg`, `--surface` and
     /// `--surface-muted` in globals.css and `Pad.chrome` / `Pad.surface` on the Mac. Screens that
     /// draw their own background use these instead of the system's pure black.
-    static let chrome = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x121317) : UIColor(padHex: 0xF6F7F9) })
-    static let surface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x1A1C21) : .white })
-    static let elevated = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x202228) : UIColor(padHex: 0xF8FAFC) })
+    static let rail = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x101116) : UIColor(padHex: 0xEFF1F7) })
+    static let selectionFill = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x292F53) : UIColor(padHex: 0xEDF0FF) })
+    static let chrome = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x15161C) : UIColor(padHex: 0xF8F9FC) })
+    static let surface = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x1E2029) : .white })
+    static let elevated = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(padHex: 0x242630) : UIColor(padHex: 0xF8FAFC) })
     /// A card's hairline: cards sit apart by tone, not outline.
     static let cardBorder = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.05) : UIColor(red: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.07) })
 }
@@ -40,6 +42,14 @@ enum PadMotion {
 }
 
 extension View {
+    /// One surface for the iPad's notebook previews, folders and reading cards.
+    func studyCard(radius: CGFloat = 16) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return self
+            .background { shape.fill(Color.surface).shadow(color: .black.opacity(0.045), radius: 3, y: 2) }
+            .overlay { shape.strokeBorder(Color.cardBorder).allowsHitTesting(false) }
+    }
+
     /// Segments at ordinary text sizes; a menu at the accessibility sizes, where segments clip
     /// their labels (plan 13.1).
     @ViewBuilder

@@ -7,26 +7,26 @@ import { Icon, type IconName } from "./Icons";
 /** Every section in page order, grouped as the side navigation shows them. The ids are the
  *  page's anchors (/settings#gestures, #lasso, #models are linked from elsewhere). */
 export const SETTINGS_SECTIONS = [
-  { id: "account", title: "Account and sync", icon: "user", tint: "bg-brand-600", group: "General" },
-  { id: "appearance", title: "Appearance", icon: "sun", tint: "bg-violet-500", group: "General" },
-  { id: "notebook", title: "Notebook", icon: "notebook", tint: "bg-amber-500", group: "Writing" },
-  { id: "gestures", title: "Touch gestures", icon: "pointer", tint: "bg-orange-500", group: "Writing" },
-  { id: "lasso", title: "Lasso", icon: "lasso", tint: "bg-pink-500", group: "Writing" },
-  { id: "models", title: "AI models", icon: "sparkles", tint: "bg-fuchsia-500", group: "AI and sync" },
-  { id: "performance", title: "Performance", icon: "activity", tint: "bg-emerald-500", group: "AI and sync" },
-  { id: "bridge", title: "Mac bridge tokens", icon: "key", tint: "bg-gray-500", group: "AI and sync" },
-  { id: "canvas", title: "NUS Canvas", icon: "school", tint: "bg-red-500", group: "Integrations" },
-  { id: "troubleshooting", title: "Troubleshooting", icon: "wrench", tint: "bg-gray-500", group: "Advanced" },
-] as const satisfies readonly { id: string; title: string; icon: IconName; tint: string; group: string }[];
+  { id: "account", title: "Account and sync", icon: "user", group: "General" },
+  { id: "appearance", title: "Appearance", icon: "sun", group: "General" },
+  { id: "notebook", title: "Notebook", icon: "notebook", group: "Writing" },
+  { id: "gestures", title: "Touch gestures", icon: "pointer", group: "Writing" },
+  { id: "lasso", title: "Lasso", icon: "lasso", group: "Writing" },
+  { id: "models", title: "AI models", icon: "sparkles", group: "AI and sync" },
+  { id: "performance", title: "Performance", icon: "activity", group: "AI and sync" },
+  { id: "bridge", title: "Mac bridge tokens", icon: "key", group: "AI and sync" },
+  { id: "canvas", title: "NUS Canvas", icon: "school", group: "Integrations" },
+  { id: "troubleshooting", title: "Troubleshooting", icon: "wrench", group: "Advanced" },
+] as const satisfies readonly { id: string; title: string; icon: IconName; group: string }[];
 
 export type SectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 export const sectionInfo = (id: SectionId) => SETTINGS_SECTIONS.find((s) => s.id === id)!;
 
 /** A section's icon on its tint, at the size of the text around it. */
 export function SectionIcon({ id, className = "" }: { id: SectionId; className?: string }) {
-  const { icon, tint } = sectionInfo(id);
+  const { icon } = sectionInfo(id);
   return (
-    <span className={`grid shrink-0 place-items-center text-on-accent ${tint} ${className}`}>
+    <span className={`grid shrink-0 place-items-center bg-brand-50 text-brand-700 ${className}`}>
       <Icon name={icon} />
     </span>
   );
@@ -48,10 +48,10 @@ export function SettingsSection({
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="card scroll-mt-20 overflow-hidden md:scroll-mt-8">
       <header className="flex items-start gap-3.5 px-5 pb-4 pt-5 sm:px-6">
-        <SectionIcon id={id} className="size-9 rounded-[0.625rem] text-lg shadow-sm" />
+        <SectionIcon id={id} className="size-10 rounded-xl text-xl" />
         <div className="min-w-0 flex-1">
-          <h2 id={`${id}-title`} className="text-[0.9375rem] font-semibold leading-9 tracking-tight text-slate-900">{title}</h2>
-          {description && <p className="-mt-1 text-xs leading-relaxed text-slate-500">{description}</p>}
+          <h2 id={`${id}-title`} className="text-base font-semibold leading-7 tracking-tight text-slate-900">{title}</h2>
+          {description && <p className="text-sm leading-relaxed text-slate-500">{description}</p>}
         </div>
         {action && <div className="shrink-0 pt-1">{action}</div>}
       </header>

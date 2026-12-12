@@ -32,12 +32,18 @@ struct MacChatsView: View {
                     PadSkeletonRows(count: 5)
                 } else if threads.isEmpty {
                     PadEmpty(icon: "bubble.left.and.bubble.right", title: query.isEmpty ? "No chats yet" : "No chats match “\(query)”",
-                             message: query.isEmpty ? "Open a notebook and ask about a page." : "Searched every chat's title and messages.") { EmptyView() }
+                             message: query.isEmpty ? "Open a notebook and ask about a page." : "Searched every chat's title and messages.") {
+                        if query.isEmpty {
+                            Button("Open Library") { app.route = .library }.buttonStyle(.padSecondary)
+                        } else {
+                            Button("Clear search") { query = "" }.buttonStyle(.padSecondary)
+                        }
+                    }
                 } else {
                     ForEach(groups, id: \.key) { group in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(group.key.isEmpty ? "Other" : notebooks[group.key] ?? "A deleted notebook")
-                                .font(Pad.font(Pad.small, .semibold)).foregroundStyle(Pad.textMuted).padding(.horizontal, 10)
+                                .font(Pad.baseMedium).foregroundStyle(Pad.text).padding(.bottom, 6)
                             VStack(spacing: 1) {
                                 ForEach(group.value.sorted { ($0.pinned ? 0 : 1, $1.updatedAt) < ($1.pinned ? 0 : 1, $0.updatedAt) }) { t in
                                     ChatRow(thread: t, enabled: notebooks[t.notebookId ?? ""] != nil) {
@@ -45,6 +51,8 @@ struct MacChatsView: View {
                                     }
                                 }
                             }
+                            .padding(6)
+                            .padCard(radius: 14)
                         }
                     }
                 }
@@ -89,7 +97,7 @@ private struct ChatRow: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: 34)
+            .frame(height: 40)
             .background(hovering ? Pad.slate50 : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .contentShape(Rectangle())
         }

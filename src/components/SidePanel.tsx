@@ -349,11 +349,11 @@ export function SidePanel(p: Props) {
     <aside
       ref={aside}
       style={{ width: p.width ?? 360, display: p.shown !== false ? undefined : "none" }}
-      className="side-panel fixed bottom-0 right-0 top-0 z-30 flex flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-250 motion-reduce:transition-none"
+      className="side-panel fixed bottom-0 right-0 top-0 z-30 flex flex-col overflow-hidden border-l border-slate-200 bg-white text-sm transition-[width] duration-150 motion-reduce:transition-none"
     >
       {p.desktop && <FollowHeader {...p} />}
       <div
-        className="flex shrink-0 items-center border-b border-slate-200 px-3 py-2"
+        className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-100 px-3 py-2"
         role="tablist"
         aria-label="Side panel"
       >
@@ -362,7 +362,7 @@ export function SidePanel(p: Props) {
             key={t}
             role="tab"
             aria-selected={tab === t}
-            className="relative px-3 py-1.5 text-sm font-medium capitalize pointer-coarse:px-4 pointer-coarse:py-2.5 text-slate-500 transition-colors hover:text-slate-900 aria-selected:text-slate-900 aria-selected:after:absolute aria-selected:after:inset-x-3 aria-selected:after:-bottom-2 aria-selected:after:h-0.5 aria-selected:after:rounded-full aria-selected:after:bg-brand-600"
+            className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium capitalize text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-selected:bg-brand-50 aria-selected:text-brand-700 pointer-coarse:min-h-11"
             onClick={() => setTab(t)}
           >
             {t}
