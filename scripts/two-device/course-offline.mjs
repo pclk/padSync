@@ -54,9 +54,11 @@ try {
   await page.goto(`${BASE}/notebook?id=${nbB}`).catch(() => {});
   await page.reload();
   const drawn = await page.waitForFunction(() => {
+    // Drawn on a canvas where ImageBitmap works (desktop), else as an <img> (PdfBackground.tsx).
     const bg = document.querySelector("[data-pdf-background]");
     const img = bg?.querySelector("img");
-    return !!img && img.complete && img.naturalWidth > 0;
+    const canvas = bg?.querySelector("canvas");
+    return (!!img && img.complete && img.naturalWidth > 0) || (!!canvas && canvas.width > 0 && canvas.style.display !== "none");
   }, null, { timeout: 30_000 }).then(() => true, () => false);
   assert.ok(drawn, "the offline notebook drew its PDF page");
   assert.equal(await page.getByText(/PDF unavailable|couldn.t load/i).count(), 0);

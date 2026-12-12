@@ -24,7 +24,7 @@ try {
 
   // The notebook once (this device keeps its PDF), then the cards.
   await page.goto(`${BASE}/notebook?id=${nb}`);
-  await page.waitForFunction(() => { const img = document.querySelector("[data-pdf-background] img"); return !!img && img.naturalWidth > 0; }, null, { timeout: 30_000 });
+  await page.waitForFunction(() => { const img = document.querySelector("[data-pdf-background] img"), canvas = document.querySelector("[data-pdf-background] canvas"); return (!!img && img.naturalWidth > 0) || (!!canvas && canvas.width > 0); }, null, { timeout: 30_000 });
   await page.goto(`${BASE}/cards?notebook=${nb}`);
   await page.getByText("When is a relation symmetric?").first().waitFor({ timeout: 30_000 });
   await page.keyboard.press("Space");

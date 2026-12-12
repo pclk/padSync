@@ -9,7 +9,8 @@
 // every 10 s until --wait-unlock seconds pass. Each install is recorded in ~/.padsync/installs.json
 // with its provisioning profile's expiry date, which expiry.mjs reads.
 
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { cap, config, devices, emit, git, parseArgs, pickDevice, readState, REPO, run, wait, writeState } from "../../_lib/padsync.mjs";
 
@@ -56,6 +57,33 @@ async function profileOf(appPath) {
   return { expires: exp, profile: name };
 }
 
+/** Below this much life left, a cached profile is set aside before a build so Xcode fetches a new one. */
+export const RENEW_BELOW_MS = 2 * 24 * 3600_000;
+
+/**
+ * Xcode keeps signing with a cached free-team profile until it has expired, so a build an hour
+ * before expiry installs an app that stops opening an hour later. padSync's cached profiles
+ * (app, widget, share extension) with under RENEW_BELOW_MS left are moved to
+ * ~/.padsync/old-profiles, and the build's -allowProvisioningUpdates fetches fresh 7-day ones.
+ */
+async function setAsideExpiringProfiles(now = Date.now()) {
+  const dir = path.join(homedir(), "Library/Developer/Xcode/UserData/Provisioning Profiles");
+  if (!existsSync(dir)) return null;
+  const moved = [];
+  for (const f of readdirSync(dir).filter((n) => n.endsWith(".mobileprovision"))) {
+    const r = await run("security", ["cms", "-D", "-i", path.join(dir, f)], { quiet: true });
+    if (r.code !== 0) continue;
+    const id = /<key>application-identifier<\/key>\s*<string>([^<]+)<\/string>/.exec(r.stdout)?.[1] ?? "";
+    const exp = Date.parse(/<key>ExpirationDate<\/key>\s*<date>([^<]+)<\/date>/.exec(r.stdout)?.[1] ?? "");
+    if (!/\.com\.weiheng\.padsync(\.|$)/.test(id) || !(exp - now < RENEW_BELOW_MS)) continue;
+    const old = path.join(homedir(), ".padsync/old-profiles");
+    mkdirSync(old, { recursive: true });
+    renameSync(path.join(dir, f), path.join(old, f));
+    moved.push(id.split(".").pop());
+  }
+  return moved.length ? { name: "renew signature", ok: true, detail: `set aside ${moved.length} expiring profile(s); Xcode fetches new ones` } : null;
+}
+
 async function xcodegenIfStale(dir) {
   const yml = path.join(dir, "project.yml");
   const proj = readdirSync(dir).find((f) => f.endsWith(".xcodeproj"));
@@ -93,6 +121,8 @@ export async function installTo(want, { configuration = "Debug", build = true, l
   const app = path.join(derived, `Build/Products/${configuration}-iphoneos/padSync.app`);
   if (build) {
     steps.push(await xcodegenIfStale(ios));
+    const renewed = await setAsideExpiringProfiles();
+    if (renewed) steps.push(renewed);
     const r = await run("xcodebuild", [
       "-project", "PadSync.xcodeproj", "-scheme", "PadSync", "-configuration", configuration,
       "-destination", `id=${dev.udid}`, "-derivedDataPath", derived, "-allowProvisioningUpdates", "build",
@@ -136,7 +166,11 @@ export async function installTo(want, { configuration = "Debug", build = true, l
   const installs = readState("installs.json", {});
   installs[dev.udid] = { name: dev.name, model: dev.model, kind: dev.kind, at: new Date().toISOString(), sha: sha + (dirty ? "+dirty" : ""), configuration, ...prof };
   writeState("installs.json", installs);
-  if (prof?.expires) steps.push({ name: "signature", ok: true, detail: `expires ${prof.expires}` });
+  if (prof?.expires) {
+    const soon = Date.parse(prof.expires) - Date.now() < RENEW_BELOW_MS;
+    steps.push({ name: "signature", ok: !soon, detail: `expires ${prof.expires}${soon ? " (soon: Xcode didn't renew it)" : ""}` });
+    if (soon) needsUser.push(`The app on ${label} is signed until ${prof.expires} only: open ios/PadSync.xcodeproj in Xcode once (Signing & Capabilities) so it renews, then ship again.`);
+  }
 
   if (launch) {
     const l = await attempt("launch", ["process", "launch", "--device", dev.identifier, cfg.iosBundleId]);
