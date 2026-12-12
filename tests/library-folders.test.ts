@@ -86,7 +86,7 @@ describe("library folders view", () => {
     const html = render();
     expect(html).toContain("Mechanics");
     expect(html).not.toContain("Top notebook");
-    expect(html).toContain("All notebooks");
+    expect(html).toContain("Library");
     expect(html).toContain("Year 1");
     expect(html).not.toContain("Back to Year 1");
   });
@@ -116,7 +116,7 @@ describe("library folders view", () => {
   });
   it("move dialog leaves out the folder itself and folders inside it", () => {
     const html = renderToStaticMarkup(createElement(MoveDialog, { items: [folders[0]], folders, onCancel: () => {}, onMove: () => {} }));
-    expect(html).toContain("All notebooks (top level)");
+    expect(html).toContain("Library (top level)");
     expect(html).not.toContain("Physics");
   });
 });

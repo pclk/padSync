@@ -109,7 +109,7 @@ describe("sync badge hydration", () => {
     expect(getSyncState().lastSyncedAt).toBe(Number(stored));
     const { SyncBadge } = await import("@/components/SyncBadge");
     const { formatLastSynced } = await import("@/lib/sync-status");
-    const html = renderToStaticMarkup(createElement(SyncBadge));
+    const html = renderToStaticMarkup(createElement(SyncBadge, { quiet: false }));
     expect(html).toContain(formatLastSynced(0, Date.now()));
     expect(html).not.toContain(formatLastSynced(Number(stored), Date.now()));
   });

@@ -169,7 +169,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
       <div className="p-3 text-sm text-slate-600">
         {!concepts.length && !proposal ? (
           <p>
-            Everything is filed under the course&apos;s concepts. Put the syllabus (and the schedule, if it&apos;s separate) in the course folder, Update sources, then <strong>Propose concepts</strong>.
+            Everything is filed under the course&apos;s concepts. Put the syllabus (and the schedule, if it&apos;s separate) in the course folder, Scan folder, then <strong>Propose concepts</strong>.
           </p>
         ) : (
           <ConceptTree concepts={concepts} course={course} />

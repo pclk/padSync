@@ -4,7 +4,7 @@ importScripts("/sw-assets.js");
 const { cache: CACHE, assets } = self.padSyncBuild;
 // Every screen is the same page, index.html, served at "/": the app's router (src/main.tsx) picks the
 // screen from the address. /import and /prompt only redirect to / now, so they aren't screens.
-const SCREENS = ["/", "/notebook", "/cards", "/sources", "/settings", "/pencil-test", "/pencil-lab", "/doc"];
+const SCREENS = ["/", "/notebook", "/cards", "/sources", "/settings", "/review", "/pencil-test", "/pencil-lab", "/doc"];
 const APP_METADATA = ["/manifest.webmanifest", "/icon.png", "/apple-icon.png"];
 
 self.addEventListener("install", event => {

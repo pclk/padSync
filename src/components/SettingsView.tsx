@@ -257,7 +257,7 @@ export function AccountSettings({ status }: { status: Status | null }) {
             <span className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-100 text-lg text-slate-400"><Icon name="user" /></span>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-slate-900">Not signed in</span>
-              <span className="block text-xs text-slate-500">Sign in to sync notebooks between devices. Only @{status?.allowed ?? "…"} can sign in.</span>
+              <span className="block text-xs text-slate-500">Sign in to sync notebooks between devices.</span>
             </span>
             <a href="/api/auth/github?next=/settings" className="btn btn-primary shrink-0">Sign in with GitHub</a>
             <button className="btn btn-secondary shrink-0" onClick={() => setGuest(true)} title="Open every screen without an account, kept in this browser only">Continue as guest</button>
@@ -266,7 +266,8 @@ export function AccountSettings({ status }: { status: Status | null }) {
         {authError && <p className="text-rose-700">{authError}</p>}
       </div>
       <div className="space-y-4">
-        {!status?.guest && (
+        {/* Signed out, there's nothing to sync or re-download (M-196). */}
+        {!status?.guest && status?.authed && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <StatusPill tone={tone}>{label}</StatusPill>
@@ -358,7 +359,7 @@ function AppearanceSettings() {
   const [theme, setTheme] = useThemePreference();
   return (
     <SettingsSection id="appearance" description="How padSync looks on this device.">
-      <SettingRow title="Theme" hint={<>System follows this device&rsquo;s light or dark setting. Pages stay light so ink keeps its colours.</>}>
+      <SettingRow title="Theme" hint={<>Pages stay light so ink colours stay true.</>}>
         <div className="segmented shrink-0" role="group" aria-label="Theme">
           {THEME_PREFERENCES.map((t) => <button key={t} type="button" aria-pressed={theme === t} onClick={() => setTheme(t)}>{THEME_LABELS[t]}</button>)}
         </div>
@@ -372,7 +373,7 @@ function NotebookSettings() {
   const [followIdle, setFollowIdle] = useStoredState<number>(FOLLOW_IDLE_KEY, DEFAULT_FOLLOW_IDLE_MS);
   return (
     <SettingsSection id="notebook" description="The side panel beside your pages, and how this computer follows the iPad.">
-      <SettingRow title="Follow the iPad again after" hint={<>After you scroll, click or type on this computer&rsquo;s page, it leaves the iPad alone this long. Using the side panel doesn&rsquo;t count. How fast it keeps up while following is Performance &rarr; Scroll follow. Saved on this device only.</>}>
+      <SettingRow title="Follow the iPad again after" hint={<>After you scroll, click or type here, following waits this long. How quickly it keeps up is <Link to="/settings#performance" className="underline">Scroll follow</Link>. This device only.</>}>
         <div className="segmented shrink-0" role="radiogroup" aria-label="Follow the iPad again after">
           {FOLLOW_IDLE_CHOICES.map(([ms, label]) => (
             <button key={ms} type="button" role="radio" aria-checked={followIdle === ms} onClick={() => setFollowIdle(ms)}>{label}</button>

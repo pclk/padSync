@@ -1,4 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
+import { EmptyLine } from "../Quiet";
 import { Link, useSearchParams } from "react-router";
 import "@/lib/rich-styles";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -120,9 +121,10 @@ export default function SourcesView() {
   if (folder === undefined || !sources) return null;
   if (!folder || folder.deleted || folder.kind !== "folder")
     return (
-      <p className="p-8 text-sm text-slate-600">
-        This folder isn&apos;t here. <Link to="/" className="text-brand-700 underline">Back to the library</Link>
-      </p>
+      // Opened without a course (H-100): one line, one way to make one.
+      <EmptyLine className="mt-16" title={courseId ? "This course isn't here" : "Pick a course"}
+        message="Make one in the Library with New › Course; its files come from ~/padSync/Courses/ on the Mac."
+        action={<Link to="/" className="btn btn-secondary">Back to Library</Link>} />
     );
   const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
   const term = query.trim().toLocaleLowerCase();
@@ -547,7 +549,7 @@ function EmptyPreview({
       done: total > 0,
     },
     {
-      title: "Update sources",
+      title: "Scan folder",
       detail: "Scan the folder so padSync lists every file.",
       done: total > 0,
       action: !showLeft && total === 0 ? { label: "Open Files", onClick: onOpenFiles } : undefined,
@@ -697,7 +699,7 @@ function UpdateBar({ courseId, code, onError }: { courseId: string; code: string
           }
         }}
       >
-        <Icon name="refresh" className={job ? "animate-spin motion-reduce:animate-none" : ""} /> Update sources
+        <Icon name="refresh" className={job ? "animate-spin motion-reduce:animate-none" : ""} /> Scan folder
       </button>
       {job && (
         <button className="btn btn-ghost btn-sm" onClick={() => void cancelCourseJob(job.id)}>
@@ -761,7 +763,7 @@ function RemoveDialog({ source, onClose }: { source: SourceEntity; onClose(): vo
               </ul>
             </div>
           ))}
-          <p className="text-xs text-slate-500">The file on the Mac stays; the next Update sources finds it again unless you move it out of the course folder.</p>
+          <p className="text-xs text-slate-500">The file on the Mac stays; the next Scan folder finds it again unless you move it out of the course folder.</p>
         </div>
       )}
       <div className="mt-4 flex justify-end gap-2">

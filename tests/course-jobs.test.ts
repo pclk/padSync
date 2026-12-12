@@ -98,7 +98,7 @@ describe("course jobs", () => {
     const id = await startScan(a.id, "CS2040S");
     server.set(id, { ...server.get(id)!, status: "error", error: "No such folder" });
     await pollCourseJobs();
-    expect(stored(courseKeys(a.id).notes)).toBe("Update sources failed: No such folder");
+    expect(stored(courseKeys(a.id).notes)).toBe("Could not scan the folder: No such folder");
     expect(inFlight()).toEqual([]);
   });
 

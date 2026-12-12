@@ -551,7 +551,7 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
       - The Mac build succeeded, and the Mac unit tests (42) passed.
       - Screenshots are in `/tmp/padsync-redesign/s8/`: Settings shows no server host, store path
         or token outside Advanced.
-- [ ] 9 **The web tab follows the Mac.**
+- [x] 9 **The web tab follows the Mac.**
   - **Delivers:** the browser tab takes the new structure and names with fewer extras (P-44). This
     covers:
     - `AppShell.tsx`, `LibraryNav.tsx`, `Library.tsx` and `SettingsView.tsx`
@@ -566,6 +566,51 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
   - **Acceptance:** screenshots of `mac--*` and `ipad-web--*` from the screenshot-tour skill.
   - **Gate:** `npm test`, `npm run typecheck`, `npm run check:golden`, `npm run check:devices`.
 
+  - **Done (2026-12-12).**
+    - **Sidebar** (P-44, P-13) has the Mac's shape and names: a compact logo with no wordmark
+      (L-001), Library, Cards with one count, then the notebook on the iPad as a quiet row.
+      - Below that, a single "Collections" tree, courses first, with Books at its end.
+      - Settings sits at the foot. Icons are monochrome.
+      - The "Courses / Books / Folders" groups, the Bookshelf count and the reading sublist are gone.
+    - **Sync badge** (P-07): silent when healthy. It keeps a hidden `data-sync-view` marker for the
+      harnesses and still announces changes.
+    - **Course banner**: one slim line.
+    - **Names** (P-05):
+      - "Library" and "Library (top level)" replace "All notebooks".
+      - "No books yet".
+      - The Cards tab reads "To approve" (P-50).
+      - Scan folder (L-376), and job labels with result verbs or "Could not …" (L-400, L-039).
+    - **The guide** (`/doc`):
+      - An instant search over chapter and section titles (M-194), and a chevron to unfold any
+        chapter (M-195). The chapter being read still unfolds itself.
+      - A 2 px reading-progress line under the header (L-493), and a # on heading hover that copies
+        the section's address (L-495).
+      - Glossary terms already had a dotted underline (L-494), and chapters already start at 0
+        (L-492).
+      - The guide is reached from Settings → Troubleshooting (and the Mac's Help menu), not the
+        sidebar (H-098).
+    - **`/sources`** without a course shows a one-line empty state with Back to Library (H-100).
+      Changed from the plan: the sidebar isn't mounted there, because the web Sources screen has no
+      sidebar slot.
+    - **Signed-out Settings** hides Sync now and Re-download everything, and drops "Only @… can sign
+      in" (M-196). Shorter theme and follow hints, with Scroll follow as a link (L-497, L-499).
+    - **The notebook while loading**: a bar with Back to Library over a page skeleton (M-191).
+    - `/review` is registered as an offline screen (`scripts/vite-plugins.ts`, `public/sw.js`).
+    - The iPad's renderer CSS (`ios/PadSync/Renderer/renderer.css`) is rebuilt from the new
+      `globals.css`. It had been stale since step 2, which shipped without it.
+    - Files:
+      - `src/components/{LibraryNav,SyncBadge,Library,Bookshelf,SettingsView,NotebookEditor}.tsx`
+      - `src/components/doc/{DocNav,DocPage}.tsx`
+      - `src/components/sources/{SourcesView,PipelinePanel}.tsx`
+      - `src/components/cards/{CardsLink,CardsView}.tsx`
+      - `src/lib/course-jobs.ts`, `src/globals.css`, `scripts/vite-plugins.ts`, `public/sw.js`,
+        `ios/PadSync/Renderer/renderer.css`
+      - tests: `library-folders`, `course-jobs`, `overnight-review`; `scripts/two-device/cards.mjs`
+    - Checks:
+      - All unit tests (1857) pass, apart from the two failures recorded under step 1.
+      - Passed: goldens, pencil, `ios-renderer`, build, `dev:check`, `dev:ink`,
+        `dev:study-questions`, `dev:a11y` and `dev:cards`.
+      - `dev:citations` and `dev:course-offline` timed out under parallel load, then passed alone.
 - [ ] 10 **The iPad.**
   - **Delivers:**
     - **Remove the blocking notebook-open animation**, so opening a notebook is instant (P-10 note).
@@ -684,3 +729,9 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
 - **8 gate, 2026-12-12** (passed;  8 files changed, 341 insertions(+), 312 deletions(-)):
   - `xcodebuild test -project mac/PadSyncMac.xcodeproj -scheme PadSyncMac -destination platform=macOS -quiet -only-testing:PadSyncMacTests/HybridShellTests -only-testing:PadSyncMacTests/FullNativeTests` → exit 0 in 3 s: 2026-12-12 11:45:55.243 xcodebuild[29604:37400447] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start / 2026-12-12 11:45:55.243 xcodebuild[29604:37400447] [MT] IDETestOperationsObserverDebug: 1.240 sec, +1.240 sec -- end
   - Files: `docs/ui-redesign-plan.md`, `mac/PadSyncMac/App/AppDelegate.swift`, `mac/PadSyncMac/App/MainMenu.swift`, `mac/PadSyncMac/Settings/MacSettingsView.swift`, `mac/PadSyncMac/Shell/MacAppModel.swift`, `mac/PadSyncMac/Shell/MacShellView.swift`, `mac/PadSyncMac/Sources/MacSourcesModel.swift`, `mac/PadSyncMac/Sources/MacSourcesView.swift`
+
+- **9 gate, 2026-12-12** (passed;  22 files changed, 261 insertions(+), 124 deletions(-)):
+  - `npm run typecheck` → exit 0 in 3 s: > padsync@0.1.0 typecheck / > tsc --noEmit && tsc --noEmit -p bridge && tsc --noEmit -p worker && tsc --noEmit -p tests/tsconfig.worker.json
+  - `npm run check:golden` → exit 0 in 1 s: > padsync@0.1.0 check:golden /  Test Files  13 passed (13) /       Tests  13 passed (13)
+  - `npm run check:ios-renderer` → exit 0 in 0 s: > padsync@0.1.0 check:ios-renderer
+  - Files: `docs/ui-redesign-plan.md`, `ios/PadSync/Renderer/renderer.css`, `public/sw.js`, `scripts/two-device/cards.mjs`, `scripts/vite-plugins.ts`, `src/components/Bookshelf.tsx`, `src/components/Library.tsx`, `src/components/LibraryNav.tsx`, `src/components/NotebookEditor.tsx`, `src/components/SettingsView.tsx`, `src/components/SyncBadge.tsx`, `src/components/cards/CardsLink.tsx`, `src/components/cards/CardsView.tsx`, `src/components/doc/DocNav.tsx`, `src/components/doc/DocPage.tsx`, `src/components/sources/PipelinePanel.tsx`, `src/components/sources/SourcesView.tsx`, `src/globals.css`, `src/lib/course-jobs.ts`, `tests/course-jobs.test.ts` and 2 more

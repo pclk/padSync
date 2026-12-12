@@ -126,7 +126,7 @@ try {
   assert.deepEqual(events, [1, "undo", 3, 3]);
   console.log("✓ With the chat open, the phone revealed answers by tapping, swiped Again, undid it, then Good twice");
 
-  await screen.getByRole("tab", { name: "Approve", exact: true }).click();
+  await screen.getByRole("tab", { name: "To approve", exact: true }).click();
   await screen.getByRole("tab", { name: /^Approved/ }).click();
   await offered("Exclude");
   await swipe(false);

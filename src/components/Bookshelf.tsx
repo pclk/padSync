@@ -146,7 +146,7 @@ export function Bookshelf({ books, counts, edited, opened, now, onOpen, onImport
       {!books.length ? (
         <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-14 text-center shadow-card">
           <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-2xl text-amber-700"><Icon name="book" /></span>
-          <p className="mb-2 text-lg font-semibold text-slate-900">Your shelf is empty</p>
+          <p className="mb-2 text-lg font-semibold text-slate-900">No books yet</p>
           <p className="mx-auto max-w-md text-sm text-slate-500">
             Import a DRM-free EPUB, or a PDF to read as a book. Each one gets a notes margin for the Pencil and a reading companion
             that never looks past where you&apos;ve read. Drop files anywhere here.

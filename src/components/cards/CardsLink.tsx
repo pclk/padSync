@@ -5,6 +5,7 @@ import { buildQueue, cardStates, liveCards } from "@/lib/cards";
 import { useCardsPerDay } from "@/lib/settings";
 import { Icon } from "../Icons";
 import { formatCardsBadge } from "./format";
+import { CountBadge } from "../Quiet";
 
 export { formatCardsBadge };
 
@@ -32,11 +33,8 @@ function Waiting() {
     const [cards, states] = await Promise.all([liveCards(), cardStates()]);
     return cards.length ? buildQueue(cards, states, Date.now(), newPerDay).counts : null;
   }, [newPerDay]);
+  // One count (P-13, P-04): what waits today, due and new together; the split is in the tooltip.
   const badge = formatCardsBadge(counts);
   if (!badge) return null;
-  return (
-    <span className="whitespace-nowrap rounded-full bg-brand-600 px-2 py-0.5 text-xs font-semibold tabular-nums text-on-accent" title={`${counts!.due} due, ${counts!.fresh} new today`}>
-      {badge}
-    </span>
-  );
+  return <span title={`${counts!.due} due, ${counts!.fresh} new today`}><CountBadge value={counts!.due + counts!.fresh} tone="accent" /></span>;
 }

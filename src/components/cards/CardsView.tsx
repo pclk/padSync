@@ -171,7 +171,7 @@ export default function CardsView() {
         <div role="tablist" aria-label="Cards view" className="flex rounded-lg bg-slate-100 p-0.5">
           {(["review", "cards", "approve"] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1 text-sm font-medium pointer-coarse:min-h-11 ${tab === t ? "bg-white text-slate-900 shadow-card" : "text-slate-500 hover:text-slate-800"}`}>
-              {t === "review" ? "Review" : t === "approve" ? "Approve" : "Browse"}
+              {t === "review" ? "Review" : t === "approve" ? "To approve" : "Browse"}
             </button>
           ))}
         </div>

@@ -597,6 +597,17 @@ pre,
 
 /* The developer guide's glossary terms (/doc, src/app/doc): dotted underline, explanation on hover,
    focus or tap (DocTerms). */
+.doc-anchor {
+  margin-left: 0.4em;
+  color: var(--text-faint);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity var(--motion, 160ms);
+}
+.md-doc :is(h1, h2, h3):hover .doc-anchor,
+.doc-anchor:focus-visible {
+  opacity: 1;
+}
 .doc-term {
   text-decoration: underline dotted;
   text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);

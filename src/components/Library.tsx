@@ -848,7 +848,7 @@ export default function Library() {
 
   const loading = live === undefined || folders === undefined;
   const nothingAtAll = !loading && live.length === 0 && folders.length === 0;
-  const crumbs = [{ id: "", name: "All notebooks" }, ...path.slice(0, -1).map((f) => ({ id: f.id, name: f.data.name }))];
+  const crumbs = [{ id: "", name: "Library" }, ...path.slice(0, -1).map((f) => ({ id: f.id, name: f.data.name }))];
   const here = path.at(-1);
   // The course the open folder is, or sits inside: its sources lead the page.
   const course = path.findLast((f) => f.data.course?.code);
@@ -935,7 +935,7 @@ export default function Library() {
               </nav>
             )}
             <h1 id="library-title" className="flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-2xl font-semibold tracking-tight text-slate-900">
-              {here?.data.name ?? "All notebooks"}
+              {here?.data.name ?? "Library"}
               {here?.data.course?.code && !here.data.name.includes(here.data.course.code) && <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-sm font-semibold tracking-normal text-emerald-700">{here.data.course.code}</span>}
             </h1>
             {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
@@ -1341,7 +1341,7 @@ export function MoveDialog({ items, folders, onCancel, onMove, onCreate }: {
   const [adding, setAdding] = useState<string | null>(null);
   const blocked = (id: string) => items.some((i) => i.kind === "folder" && id && isWithin(id, i.id, byId));
   // Depth-first, so each folder sits under its parent. Moving folders and what's inside them are left out.
-  const rows: { id: string; name: string; depth: number }[] = [{ id: "", name: "All notebooks (top level)", depth: 0 }];
+  const rows: { id: string; name: string; depth: number }[] = [{ id: "", name: "Library (top level)", depth: 0 }];
   const walk = (parent: string, depth: number) => {
     for (const f of sortFolders(folders.filter((f) => folderOf(f, byId) === parent))) {
       if (blocked(f.id)) continue;

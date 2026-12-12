@@ -59,7 +59,7 @@ export function offlineManifest(files: string[]) {
 }
 
 /** Every screen's address other than "/" (src/main.tsx's routes; public/sw.js lists them too). */
-export const SCREENS = ["notebook", "cards", "sources", "settings", "pencil-test", "pencil-lab", "doc"];
+export const SCREENS = ["notebook", "cards", "sources", "settings", "review", "pencil-test", "pencil-lab", "doc"];
 
 /** After the build: a copy of the page for each screen and for missing addresses, and the offline
  *  list. The Worker serves out/ as plain files (worker/cloudflare.config.ts), so /notebook is

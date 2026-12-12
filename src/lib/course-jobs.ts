@@ -100,10 +100,11 @@ const HINT_MS = 150;
 const GIVE_UP_MS = 24 * 3_600_000;
 
 export const LABELS: Record<CourseJobKind, { running: string; done: string; failed: string }> = {
-  scan: { running: "Updating sources", done: "Sources updated", failed: "Update sources failed" },
-  concepts: { running: "Proposing concepts", done: "Concepts proposed", failed: "Proposing concepts failed" },
-  process: { running: "Processing sources", done: "Sources processed", failed: "Processing failed" },
-  pages: { running: "Rendering pages", done: "Pages rendered", failed: "Rendering pages failed" },
+  // Plain names (P-06, L-376, L-397); a failure names the action (L-039).
+  scan: { running: "Scanning folder", done: "Folder scanned", failed: "Could not scan the folder" },
+  concepts: { running: "Proposing concepts", done: "Concepts proposed", failed: "Could not propose concepts" },
+  process: { running: "Processing files", done: "Files processed", failed: "Could not process the files" },
+  pages: { running: "Updating page layout", done: "Page layout updated", failed: "Could not update the page layout" },
 };
 
 // ── Stored values: per-course results the panels show ────────────────────────────────────────

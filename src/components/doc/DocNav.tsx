@@ -7,6 +7,10 @@ import type { GuideChapter as DocChapter } from "./guide";
 export function DocNav({ chapters }: { chapters: DocChapter[] }) {
   const [active, setActive] = useState<{ chapter: string; section: string | null }>({ chapter: chapters[0]?.id ?? "", section: null });
   const [open, setOpen] = useState(false);
+  // An instant filter over chapter and section titles (M-194), and chapters you've unfolded by hand
+  // (M-195); the one being read always unfolds.
+  const [query, setQuery] = useState("");
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     const ids = chapters.flatMap((c) => [c.id, ...c.sections.map((s) => s.id)]);
@@ -38,12 +42,24 @@ export function DocNav({ chapters }: { chapters: DocChapter[] }) {
     return () => removeEventListener("keydown", onKey);
   }, [open]);
 
+  const q = query.trim().toLowerCase();
+  const matches = (t: string) => !q || t.toLowerCase().includes(q);
   const list = (
     <ol className="space-y-0.5 text-sm">
       {chapters.map((c, i) => {
         const current = c.id === active.chapter;
+        const sections = c.sections.filter((s) => matches(s.title) || matches(c.title));
+        if (q && !matches(c.title) && !sections.length) return null;
+        const shown = !!q || current || unfolded.has(c.id);
         return (
-          <li key={c.id}>
+          <li key={c.id} className="relative">
+            {c.sections.length > 0 && (
+              <button type="button" aria-label={`${shown ? "Fold" : "Unfold"} ${c.title}`} aria-expanded={shown}
+                onClick={() => setUnfolded((u) => { const n = new Set(u); if (n.has(c.id)) n.delete(c.id); else n.add(c.id); return n; })}
+                className="absolute -left-4 top-1.5 flex h-5 w-4 items-center justify-center text-slate-400 hover:text-slate-700">
+                <Icon name={shown ? "chevronDown" : "chevronRight"} />
+              </button>
+            )}
             <a
               href={`#${c.id}`}
               onClick={() => setOpen(false)}
@@ -53,9 +69,9 @@ export function DocNav({ chapters }: { chapters: DocChapter[] }) {
               <span className="w-5 shrink-0 text-right tabular-nums text-slate-400">{i}</span>
               <span>{c.title}</span>
             </a>
-            {current && c.sections.length > 0 && (
+            {shown && sections.length > 0 && (
               <ol className="mb-2 ml-[1.15rem] mt-0.5 border-l border-slate-200">
-                {c.sections.map((s) => (
+                {sections.map((s) => (
                   <li key={s.id}>
                     <a
                       href={`#${s.id}`}
@@ -78,7 +94,7 @@ export function DocNav({ chapters }: { chapters: DocChapter[] }) {
   return (
     <>
       <nav aria-label="Guide contents" className="sticky top-[57px] hidden max-h-[calc(100dvh-57px)] w-64 shrink-0 overflow-y-auto py-10 pr-2 lg:block">
-        <p className="mb-2 px-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Contents</p>
+        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search the guide" aria-label="Search the guide" className="field mb-3 ml-2 w-[calc(100%-0.5rem)]" />
         {list}
       </nav>
       <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 lg:hidden">
@@ -94,6 +110,7 @@ export function DocNav({ chapters }: { chapters: DocChapter[] }) {
             className="absolute inset-x-3 bottom-20 top-16 overflow-y-auto rounded-2xl border border-slate-200 bg-[var(--surface)] p-3 shadow-[var(--shadow-lift)]"
             onClick={(e) => e.stopPropagation()}
           >
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search the guide" aria-label="Search the guide" className="field mb-3" />
             {list}
           </nav>
         </div>

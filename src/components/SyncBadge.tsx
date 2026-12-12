@@ -10,7 +10,10 @@ import { Icon } from "./Icons";
 
 /** A single icon; the state's name is in its tooltip and details. `side`: the details open beside
  *  the badge, fixed, so a scrolling sidebar doesn't clip them. */
-export function SyncBadge({ align = "end", side = false }: { align?: "start" | "end"; side?: boolean }) {
+/** Healthy states show nothing (owner's answer P-07): the badge appears only when something needs you. */
+const QUIET_VIEWS: ReadonlySet<SyncView> = new Set(["starting", "syncing", "synced", "local-only"]);
+
+export function SyncBadge({ align = "end", side = false, quiet = true }: { align?: "start" | "end"; side?: boolean; quiet?: boolean }) {
   const state = useSyncStatus();
   const [tick, setTick] = useState(() => Date.now());
   const [open, setOpen] = useState(false);
@@ -48,6 +51,12 @@ export function SyncBadge({ align = "end", side = false }: { align?: "start" | "
   // Pages and ink still arriving after the library (a fresh device's first sync, performance plan 2.9).
   const pages = hydrationLine(state.hydrating);
   const tooltip = `${d.label} · ${pages ? `${pages} · ` : ""}${d.lastSynced}`;
+  if (quiet && QUIET_VIEWS.has(d.view) && !state.hydrating && !open)
+    return (
+      <span data-sync-view={d.view} className="sr-only">
+        <span role="status" aria-live="polite">{announced ? syncAnnouncement(announced) : ""}</span>
+      </span>
+    );
   return (
     <div ref={wrap} className="relative">
       <button
