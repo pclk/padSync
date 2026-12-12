@@ -14,6 +14,7 @@ only adds to it.
 
 ```bash
 brew install xcodegen
+npm ci   # from the repository root, for the local Sources Markdown reader
 cd mac
 cp Config/Local.xcconfig.example Config/Local.xcconfig   # optional: your team, for Handoff
 xcodegen                                                  # regenerate the project after pulling
