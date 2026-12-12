@@ -141,9 +141,27 @@ describe("plan-loop", () => {
 });
 
 describe("verify", () => {
-  it("mirrors ci.yml's change filters", () => {
-    const ci = read(".github/workflows/ci.yml");
-    for (const [k, re] of Object.entries(RULES.ci as Record<string, string>)) expect(ci, `ci.${k}`).toContain(re.replace(/\\\\/g, "\\"));
+  it("deploys with one asset build and no automatic CI prerequisite", () => {
+    const deploy = read(".github/workflows/deploy.yml");
+    expect(deploy.match(/run: npm run build/g)).toHaveLength(1);
+    expect(deploy).not.toMatch(/ci\.yml|needs: ci|download-artifact/);
+    expect(deploy).toContain("run: npx cf deploy");
+    expect(readdirSync(join(repo, ".github/workflows"))).not.toContain("ci.yml");
+  });
+
+  it("runs both Mac shells once in full verification and keeps quick runs window-free", () => {
+    const files = ["mac/PadSyncMac/App/AppDelegate.swift", "src/lib/mac-app.ts", "scripts/two-device/mac-native-shell.mjs"];
+    const full = select(files);
+    expect([...full.selected.keys()].filter((k) => k === "mac-app")).toHaveLength(1);
+    expect(full.selected.has("mac-unit")).toBe(true);
+    expect(full.selected.has("build")).toBe(true);
+    const quick = select(["mac/PadSyncMac/App/AppDelegate.swift"], {}, { quick: true });
+    expect(quick.selected.has("mac-build")).toBe(true);
+    expect(full.selected.has("mac-build")).toBe(false);
+    for (const id of ["mac-app", "mac-unit", "build"]) expect(quick.selected.has(id)).toBe(false);
+    expect(select(["src/lib/mac-native.ts"]).selected.has("mac-app")).toBe(true);
+    expect(select(["docs/notes.md"], { "docs/notes.md": "pageAwake()" }).selected.size).toBe(0);
+    expect(RULES.checks["mac-app"].cmd).toBe("npm run check:mac-app");
   });
 
   it("names only checks that exist, with commands that exist", () => {

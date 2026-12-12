@@ -6,20 +6,26 @@
 //   npm run build && npm run serve:devices        (README.md)
 //   node scripts/two-device/mac-app.mjs
 //
-// PARK_MS (default 10 minutes) is how long the window stays parked before the iPad draws: longer
+// PARK_MS (default 0, --soak for 10 minutes) is how long the window stays parked before the iPad draws. The soak is longer
 // than the ~4 minutes after which WebKit throttles a hidden page hard (docs/mac-app-plan.md §7).
-// MAC_APP points at a built padSync.app; without it the Debug build in mac/build is used (built if
-// missing: xcodegen and Xcode). The app's window appears on this Mac while the check runs.
+// MAC_APP points at a built padSync.app; without it the Debug build in mac/build is updated incrementally
+// (xcodegen and Xcode). The app's window appears on this Mac while the check runs.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { rmSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { webkit } from "playwright-core";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { macCheckOptions } from "./lib.mjs";
 import { BASE, ipad as openIpad, importFile, rows, sessionToken, until, wait } from "./devices.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
-const PARK_MS = Number(process.env.PARK_MS ?? 10 * 60_000);
-const PORT = Number(process.env.CONTROL_PORT ?? 47811);
+const { audio, parkMs: PARK_MS } = macCheckOptions(process.argv.slice(2), process.env.PARK_MS);
+const socket = createServer().listen(Number(process.env.CONTROL_PORT ?? 0), "127.0.0.1");
+await once(socket, "listening");
+const PORT = socket.address().port;
+socket.close();
+const binary = path.join(appPath(), "Contents/MacOS/padSync");
 const work = mkdtempSync(path.join(os.tmpdir(), "padsync-mac-app-"));
 const failures = [];
 const check = (ok, what, detail = "") => {
@@ -73,11 +79,10 @@ const appRows = (notebookId, kind) => inApp(`
 function appPath() {
   if (process.env.MAC_APP) return process.env.MAC_APP;
   const app = path.join(root, "mac/build/Build/Products/Debug/padSync.app");
-  if (!existsSync(app)) {
-    console.log("Building the Mac app (Debug)…");
-    execFileSync("xcodegen", [], { cwd: path.join(root, "mac"), stdio: "ignore" });
-    execFileSync("xcodebuild", ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "ignore" });
-  }
+
+  console.log("Building the Mac app (Debug)…");
+  execFileSync("xcodegen", [], { cwd: path.join(root, "mac"), stdio: "inherit" });
+  execFileSync("xcodebuild", ["-project", "PadSyncMac.xcodeproj", "-scheme", "PadSyncMac", "-quiet", "-configuration", "Debug", "-derivedDataPath", "build", "-destination", "platform=macOS", "build"], { cwd: path.join(root, "mac"), stdio: "inherit" });
   return app;
 }
 
@@ -116,11 +121,69 @@ const AUDIO_PROBE = `
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
+async function nativeShell(notebook) {
+  const initial = await state();
+  check(initial.shellMode === "native" && initial.webStarted === false, "starts in Native Shell with WebKit lazy/unloaded", JSON.stringify({ shellMode: initial.shellMode, webStarted: initial.webStarted }));
+
+  // Native GRDB PadData sync pulls notebook & pending card and drives Dock badge without WebKit.
+  const synced = await until(async () => {
+    const s = await state();
+    return s.nativeNotebooks >= 1 && s.nativePendingCards >= 1 && s.dockBadge === String(s.nativePendingCards) ? s : false;
+  }, 20_000);
+  check(!!synced, "native GRDB MacStore syncs notebook, pending card and sets Dock badge without WebKit", synced ? `${synced.ms} ms, webStarted=${synced.value.webStarted}` : "timed out");
+  check(synced && synced.value.webStarted === false, "WebKit remained unloaded throughout native sync & badge update");
+
+  // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
+  await act("open", { path: `/notebook?id=${notebook}` });
+  await act("open", { path: "/settings" });
+  await act("open", { path: "/sources" });
+  const afterNativeNav = await state();
+  check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Course Sources open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
+
+  // Switch to Web Mode and verify live padsyncMacNative PDFKit + Quartz bridge over WKScriptMessageHandlerWithReply.
+  const webMode = await act("shell", { mode: "web" });
+  check(webMode.shellMode === "web", "switches cleanly to Web Mode");
+  const bridgeReady = await until(() => inApp(`return location.origin === ${JSON.stringify(BASE)} && !!window.webkit?.messageHandlers?.padsyncMacNative`).catch(() => false), 30_000);
+  check(!!bridgeReady, "padsyncMacNative bridge is live in WKWebView");
+
+  const roundTrip = await inApp(`
+    const h = window.webkit.messageHandlers.padsyncMacNative;
+    const exported = await h.postMessage({
+      op: "exportVectorPdf",
+      pages: [{
+        width: 1376,
+        height: 1100,
+        template: "dots",
+        strokes: [{ tool: "pen", color: "#111827", size: 3.2, pts: [60, 80, 0.5, 0, 0, 0, 260, 140, 0.7, 0, 0, 12] }],
+        texts: [{ x: 60, y: 40, w: 400, text: "Hello Quartz Native Vector PDF", fontSize: 20, color: "#111827" }],
+        images: []
+      }]
+    });
+    if (!exported?.pdfBase64) return { ok: false, step: "export" };
+    const extracted = await h.postMessage({
+      op: "extractPdf",
+      pdfBase64: exported.pdfBase64,
+      includePreview: false
+    });
+    return {
+      ok: extracted?.pages?.length === 1 && extracted.pages[0].text.includes("Hello Quartz Native Vector PDF"),
+      shaLen: extracted?.sha256?.length ?? 0,
+      pageCount: extracted?.pages?.length ?? 0,
+      text: extracted?.pages?.[0]?.text?.trim() ?? ""
+    };
+  `);
+  check(roundTrip?.ok === true && roundTrip?.shaLen === 64, "live WKWebView -> Quartz exportVectorPdf -> PDFKit extractPdf round-trip succeeded", JSON.stringify(roundTrip));
+}
+
 const file = path.join(work, "notes.html");
 writeFileSync(file, `<!doctype html><html><head><title>Mac app check</title><meta name="padsync-doc" content="check/mac-app-${Date.now()}"></head><body>${[1, 2].map((i) => `<section data-concept="K${i}"><h2>Board ${i}</h2>${"<p>Lorem ipsum dolor sit amet. </p>".repeat(20)}</section>`).join("")}</body></html>`);
 
-const binary = path.join(appPath(), "Contents/MacOS/padSync");
 let app, ipad;
+// A cancelled check must never leave its Debug window running.
+const stopApp = () => app?.kill("SIGTERM");
+process.on("exit", stopApp);
+const interrupt = () => process.exit(130);
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, interrupt);
 try {
   ipad = await openIpad();
   const notebook = await importFile(ipad.page, file);
@@ -136,14 +199,26 @@ try {
   const { job } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["chat"], notebookId: notebook }, bridge);
   check(job?.id === turn.jobId, "the played bridge claims the turn");
 
-  app = spawn(binary, ["-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES"], {
+  const sections = (await rows(ipad.page, notebook, "section")).sort((a, b) => a.data.order - b.data.order);
+  async function proposeCard() {
+    const stamp = `${String(Date.now()).padStart(13, "0")}-0000-maccheck`;
+    await api("POST", "/api/sync", { since: 0, events: [], changes: [{ id: `card-maccheck-${Date.now()}`, kind: "card", notebookId: notebook, parentId: sections[0].id, hlc: stamp, deleted: 0, data: { status: "pending", type: "basic", front: "Why does it converge?", back: "Geometric terms.", createdAt: Date.now() } }] });
+  }
+  await proposeCard();
+  app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES"], {
     // The bridge set-up below writes its config here, never to ~/.config/padsync.
     env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
     stdio: ["ignore", "ignore", "pipe"],
   });
   app.stderr.on("data", (d) => { if (process.env.DEBUG) process.stderr.write(d); });
-  const up = await until(() => ctl("GET", "/health").then((h) => h.ok).catch(() => false), 30_000);
+  await once(app, "spawn");
+  const up = await until(() => {
+    if (app.exitCode !== null || app.signalCode) throw new Error("Debug app exited during startup");
+    return ctl("GET", "/health").then((h) => h.ok).catch(() => false);
+  }, 30_000);
   if (!up) throw new Error("the app's control server didn't come up");
+
+  await nativeShell(notebook);
 
   // 1. The app shows the web app, signed in, as the Mac app: never taken for the iPad app.
   await act("open", { path: `/notebook?id=${notebook}` });
@@ -176,7 +251,7 @@ try {
   const page = await inApp(`return { visibility: document.visibilityState, covered: window.padsyncCovered === true, focused: window.padsyncMacFocused }`);
   check(page.covered && page.focused === false, "the page is told it's covered and not focused", JSON.stringify(page));
 
-  console.log(`  parked for ${Math.round(PARK_MS / 60_000)} min…`);
+  if (PARK_MS) console.log(`  parked for ${Math.round(PARK_MS / 60_000)} min…`);
   for (let left = PARK_MS; left > 0; left -= 60_000) {
     await wait(Math.min(60_000, left));
     if (left > 60_000) console.log(`  …${Math.round((left - 60_000) / 60_000)} min to go`);
@@ -188,30 +263,32 @@ try {
   await drag(ipad.page, 200);
   const t0 = Date.now();
   const got = await until(async () => (await appRows(notebook, "stroke")).find((r) => !before.has(r.id) && !r.deleted), 30_000);
-  check(!!got && got.ms < 15_000, `after ${Math.round(PARK_MS / 60_000)} min parked, the iPad's stroke reaches the app while it's parked`, got ? `${Date.now() - t0} ms after the pen lifted` : "not within 30 s");
+  check(!!got && got.ms < 15_000, `the iPad's stroke reaches the app while it's parked`, got ? `${Date.now() - t0} ms after the pen lifted` : "not within 30 s");
 
   // 4. A reply streams into the parked window, and its end is a notification.
   await api("POST", `/api/bridge/jobs/${job.id}`, { output: "It converges because" }, bridge);
-  await wait(1500);
+  const partial = await until(() => inApp(`return document.body.innerText.includes("It converges because")`), 10_000);
+  check(!!partial, "partial reply is visible before completion");
   await api("POST", `/api/bridge/jobs/${job.id}`, { status: "done", output: "It converges because the terms shrink geometrically." }, bridge);
   const streamed = await until(() => inApp(`return document.body.innerText.includes("shrink geometrically")`), 20_000);
   check(!!streamed, "the reply streams into the parked window", streamed ? `${streamed.ms} ms` : "not within 20 s");
   const replied = await until(async () => (await state()).notices.find((n) => n.kind === "reply" && n.id === `reply-${job.id}`), 10_000);
   check(!!replied, "the finished reply asks for a notification", replied ? `"${replied.value.title}: ${replied.value.body}"` : "none");
 
-  // Dialogue mode plays the AI's voice on the Mac while you look at the iPad: sound with no click,
-  // even with the window parked.
-  const parkedAudio = await inApp(AUDIO_PROBE);
-  check(parkedAudio.played && parkedAudio.advanced, "audio plays with no click while the window is parked", JSON.stringify(parkedAudio));
+  if (audio) {
+    // Dialogue mode plays the AI's voice on the Mac while you look at the iPad: sound with no click,
+    // even with the window parked.
+    const parkedAudio = await inApp(AUDIO_PROBE);
+    check(parkedAudio.played && parkedAudio.advanced, "audio plays with no click while the window is parked", JSON.stringify(parkedAudio));
+  }
 
   // 5. A card proposed on another device: the Dock badge counts it, and it's a notification.
-  const sections = (await rows(ipad.page, notebook, "section")).sort((a, b) => a.data.order - b.data.order);
-  const stamp = `${String(Date.now()).padStart(13, "0")}-0000-maccheck`;
-  await api("POST", "/api/sync", { since: 0, events: [], changes: [{ id: `card-maccheck-${Date.now()}`, kind: "card", notebookId: notebook, parentId: sections[0].id, hlc: stamp, deleted: 0, data: { status: "pending", type: "basic", front: "Why does it converge?", back: "Geometric terms.", createdAt: Date.now() } }] });
-  const badged = await until(async () => (await state()).badge >= 1, 20_000);
+  const previous = await state();
+  await proposeCard();
+  const badged = await until(async () => (await state()).badge > previous.badge, 20_000);
   const s5 = await state();
   check(!!badged && s5.dockBadge === String(s5.badge), "the Dock badge counts the card waiting for approval", `badge ${s5.badge}, Dock "${s5.dockBadge}"`);
-  check(s5.notices.some((n) => n.kind === "cards" && n.path === "/cards?tab=approve"), "the new card is a notification that opens the approval queue");
+  check(s5.notices.slice(previous.notices.length).some((n) => n.kind === "cards" && n.path === "/cards?tab=approve"), "the new card is a notification that opens the approval queue");
 
   // 6. Shown again, it's already up to date: nothing to catch up.
   await act("present");
@@ -219,32 +296,37 @@ try {
   const after = await inApp(`return { visibility: document.visibilityState, covered: window.padsyncCovered === true }`);
   check(!shown.parked && shown.alpha === 1 && after.visibility === "visible" && !after.covered, "the Dock icon brings it back, shown", JSON.stringify(after));
 
-  // Audio start, shown: the app against a WebKit browser (dialogue latency's "audio_start" step,
-  // docs/developer/09-chat-and-voice.md). The browser needs a click first; the app doesn't.
-  const appStarts = [];
-  for (let i = 0; i < 7; i++) {
-    const r = await inApp(AUDIO_PROBE);
-    if (r.played && r.startMs !== null) appStarts.push(r.startMs);
-  }
-  let browserStarts = [];
-  try {
-    const browser = await webkit.launch();
-    const p = await (await browser.newContext()).newPage();
-    await p.goto(BASE + "/doc");
-    await p.mouse.click(10, 10);
+  if (audio) {
+    // Audio start, shown: the app against a WebKit browser (dialogue latency's "audio_start" step,
+    // docs/developer/09-chat-and-voice.md). The browser needs a click first; the app doesn't.
+    const appStarts = [];
     for (let i = 0; i < 7; i++) {
-      const r = await p.evaluate(`(async () => { ${AUDIO_PROBE} })()`);
-      if (r.played && r.startMs !== null) browserStarts.push(r.startMs);
+      const r = await inApp(AUDIO_PROBE);
+      if (r.played && r.startMs !== null) appStarts.push(r.startMs);
     }
-    await browser.close();
-  } catch (e) {
-    browserStarts = [];
-    console.log(`  (no WebKit browser to compare with: ${e.message.split("\n")[0]})`);
+    let browserStarts = [];
+    let browser;
+    try {
+      const { webkit } = await import("playwright-core");
+      browser = await webkit.launch();
+      const p = await (await browser.newContext()).newPage();
+      await p.goto(BASE + "/doc");
+      await p.mouse.click(10, 10);
+      for (let i = 0; i < 7; i++) {
+        const r = await p.evaluate(`(async () => { ${AUDIO_PROBE} })()`);
+        if (r.played && r.startMs !== null) browserStarts.push(r.startMs);
+      }
+    } catch (e) {
+      browserStarts = [];
+      console.log(`  (no WebKit browser to compare with: ${e.message.split("\n")[0]})`);
+    } finally {
+      await browser?.close();
+    }
+    const appMs = appStarts.length ? median(appStarts) : null, browserMs = browserStarts.length ? median(browserStarts) : null;
+    check(appStarts.length === 7, "audio starts every time with no click", `median ${appMs} ms from play() to sound`);
+    if (browserMs === null) console.log("- audio start against a WebKit browser: skipped (npx playwright-core install webkit)");
+    else check(appMs <= browserMs + 20, "audio starts as fast as in a WebKit browser", `app median ${appMs} ms, WebKit ${browserMs} ms`);
   }
-  const appMs = appStarts.length ? median(appStarts) : null, browserMs = browserStarts.length ? median(browserStarts) : null;
-  check(appStarts.length === 7, "audio starts every time with no click", `median ${appMs} ms from play() to sound`);
-  if (browserMs === null) console.log("- audio start against a WebKit browser: skipped (npx playwright-core install webkit)");
-  else check(appMs <= browserMs + 20, "audio starts as fast as in a WebKit browser", `app median ${appMs} ms, WebKit ${browserMs} ms`);
 
   // 7. Links: padsync:// opens screens and notebooks at a page.
   await act("link", { url: "padsync://cards" });
@@ -260,18 +342,31 @@ try {
   // 8. The bridge, set up from the app with no token pasted: the page makes the token, `setup` gets
   // it on stdin. Its config goes to this run's folder, and `install` is skipped: it would replace
   // this Mac's real launchd agent.
+  const existing = new Set((await api("GET", "/api/tokens")).tokens.map((t) => t.id));
   const setUp = await act("bridgeSetUp", { repository: root });
   check(setUp.ok && setUp.authOk, "the app sets up a bridge from nothing, its token made by the page", setUp.ok ? setUp.summary.join(" · ") : `${setUp.title}: ${setUp.detail}`);
   const { tokens } = await api("GET", "/api/tokens");
-  const made = tokens.filter((t) => / bridge$/.test(t.name) && t.name !== "Mac app check bridge").sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  const made = tokens.find((t) => !existing.has(t.id) && / bridge$/.test(t.name));
+  check(!!made, "bridge setup issued a new token");
   if (made) await api("DELETE", `/api/tokens/${made.id}`);
   const revoked = await act("bridgeStatus", { repository: root });
   check(revoked.health === "tokenRejected" && revoked.summary?.[0] === "This Mac's sign-in was rejected", "revoking its token in Settings shows in the bridge's status", revoked.summary?.slice(0, 2).join(" · "));
+  const back = await act("shell", { mode: "native" });
+  check(back.shellMode === "native", "switches back to Native Shell");
 } finally {
-  app?.kill("SIGTERM");
+  if (app?.pid && app.exitCode === null && !app.signalCode) {
+    const closed = once(app, "exit");
+    app.kill("SIGTERM");
+    const timer = setTimeout(() => app.kill("SIGKILL"), 3000);
+    await closed;
+    clearTimeout(timer);
+  }
+  process.off("exit", stopApp);
+  for (const signal of ["SIGINT", "SIGTERM"]) process.off(signal, interrupt);
+  rmSync(work, { recursive: true, force: true });
   await ipad?.close();
 }
 if (failures.length) {
   console.log(`\n${failures.length} failed`);
-  process.exit(1);
+  process.exitCode = 1;
 }

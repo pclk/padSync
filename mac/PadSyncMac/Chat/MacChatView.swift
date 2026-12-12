@@ -121,7 +121,7 @@ struct MacChatView: View {
     }
 
     private var currentModelLabel: String {
-        if let hit = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel }) {
+        if let hit = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }) {
             return hit.label
         }
         return model.selectedModel.isEmpty ? model.selectedAgent.capitalized : model.selectedModel
@@ -347,8 +347,10 @@ struct MacChatView: View {
                         Button {
                             model.selectedAgent = c.agent
                             model.selectedModel = c.model
+                            model.selectedAccount = c.account
+                            model.selectedEffort = nil
                         } label: {
-                            if model.selectedAgent == c.agent && model.selectedModel == c.model { Label(c.label, systemImage: "checkmark") } else { Text(c.label) }
+                            if model.selectedAgent == c.agent && model.selectedModel == c.model && model.selectedAccount == c.account { Label(c.label, systemImage: "checkmark") } else { Text(c.label) }
                         }
                     }
                 } label: {

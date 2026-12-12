@@ -47,7 +47,8 @@ final class MacNotebookModel {
     /// The page fits the pane's width (and refits as the chat or outline opens) until you zoom yourself.
     var fitsWidth = true
     var followIPad: Bool = true
-    var showChatPanel: Bool = true
+    var showChatPanel = UserDefaults.standard.object(forKey: "padsync.mac.showChat") as? Bool ?? true
+    var pausedForScroll = false
     var activeSectionId: String?
 
     @ObservationIgnored private let store: MacStore

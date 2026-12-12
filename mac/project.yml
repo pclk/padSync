@@ -2,6 +2,7 @@
 # project itself is not committed. See mac/README.md and docs/mac-app-plan.md.
 name: PadSyncMac
 options:
+  preGenCommand: node reader/build.mjs
   bundleIdPrefix: com.weiheng
   deploymentTarget:
     macOS: "15.0"
@@ -27,6 +28,9 @@ targets:
     sources:
       - path: PadSyncMac
       - path: ../bridge/transcribe.py
+        buildPhase: resources
+      - path: MarkdownReader
+        type: folder
         buildPhase: resources
       # The iPad app's bundled page renderer (ios/renderer, built by npm run build:ios-renderer): the
       # Mac makes the printed pages' canonical artifacts with it (Web/ArtifactMaker.swift).

@@ -20,6 +20,7 @@ export default defineConfig([
     // Local build output that git ignores: Next's old dev cache, the Mac app's Xcode build, SwiftPM checkouts.
     ".next/**",
     "mac/build/**",
+    "mac/MarkdownReader/**",
     "**/.build/**",
   ]),
 ]);

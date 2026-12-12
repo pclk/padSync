@@ -71,7 +71,7 @@ The app fixes that, and adds what a tab can't do:
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
 | `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
 | `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (`AVAudioEngine` VAD + `AVSpeechSynthesizer` streaming TTS). |
-| `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`: Account, Appearance, Default AI Model, Sync, Bridge Tokens). |
+| `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`) manage local appearance, library and notebook preferences, synced AI models and sub-agents, Canvas status and bridge tokens. `MacTimingSettings` edits shared sync presets and timings for admins. Gesture and lasso controls open in the web editor. |
 | `PadSyncMac/Sources/` | `MacSourcesModel` and `MacSourcesView` (GRDB course sources, direct-from-disk `PDFKit`/`AVKit`/`MacRichText` preview, Pipeline job runner & watcher). |
 | `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView` + `CATiledLayer` + split settled/live CoreGraphics ink) and `MacNotebookView` (with native `MacChatView` split panel and Quartz vector PDF export). |
 | `PadSyncMac/Web/` | `WebController` (lazy scoped web view), `ArtifactMaker` (canonical layouts for iPad), `NativeBridge` (`padsyncMacNative` PDFKit/Quartz offloads) and `QuartzRenderer`. |
@@ -217,6 +217,4 @@ app to Applications. Without a team it's signed to run on this Mac only, and doe
   `LibraryParityTests` (moves, groups, delete and Undo, courses, papers, previews).
 - **The web side** (`tests/mac-app.test.ts`, `tests/mac-native-bridge.test.ts`): telling the apps
   apart, `pageAwake`, notifications, desktop PDF options, and `padsyncMacNative` fallbacks.
-- **End to end**: `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) and
-  `node scripts/two-device/mac-native-shell.mjs` (Hybrid Native Shell sync + live `padsyncMacNative`
-  round-trip). See [Testing and operations](#md-testing-and-operations).
+- **End to end**: `npm run check:mac-app` (`scripts/two-device/mac-app.mjs`) checks native sync, the live `padsyncMacNative` PDF round-trip and web mode in one launch. See [Testing and operations](#md-testing-and-operations).

@@ -18,6 +18,9 @@ struct MacNotebookView: View {
     @State private var scrollToken = 0
     /// Contents as an outline beside the page (P-48), remembered.
     @AppStorage("padsync.notebook.outline") private var showOutline = false
+    @AppStorage("padsync.mac.copyButton") private var copyButton = false
+    @AppStorage("padsync.mac.followIdleSeconds") private var followIdle = 5
+    @State private var scrolling = false
     @State private var outlineFilter = ""
 
     private var iPadHere: Bool {
@@ -86,9 +89,30 @@ struct MacNotebookView: View {
                 jumpTo(sectionId: initialSectionId, offsetY: 0)
             }
         }
+        .task(id: resumeDelay) {
+            guard let delay = resumeDelay else { return }
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            resumeFollow()
+        }
         .onChange(of: model.remoteFollowTarget, initial: true) { _, next in
             guard let next else { return }
             jumpTo(sectionId: next.sectionId, offsetY: next.offsetY)
+        }
+    }
+
+    private var resumeDelay: Int? {
+        model.pausedForScroll && !scrolling && followIdle > 0 ? followIdle : nil
+    }
+
+    private func resumeFollow() {
+        model.pausedForScroll = false
+        model.followIPad = true
+    }
+
+    private func pauseFollow() {
+        if iPadHere && model.followIPad {
+            model.pausedForScroll = true
+            model.followIPad = false
         }
     }
 
@@ -100,9 +124,7 @@ struct MacNotebookView: View {
             HStack(spacing: 6) {
                 Image(systemName: "pause.circle").font(Pad.font(11))
                 Text("Following paused")
-                Button("Resume") {
-                    model.followIPad = true
-                }
+                Button("Resume", action: resumeFollow)
                 .buttonStyle(.plain)
                 .font(Pad.font(12, .semibold))
                 .foregroundStyle(Pad.accent)
@@ -144,7 +166,14 @@ struct MacNotebookView: View {
                     .buttonStyle(.plain).font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
                     .help("Actual size (⌘0)")
             }
-            Button { model.followIPad.toggle() } label: { Label("Follow iPad", systemImage: "ipad.landscape") }
+            if copyButton {
+                Button { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } } label: {
+                    Image(systemName: "doc.on.doc")
+                }.buttonStyle(.pad(.ghost, small: true)).help("Copy Page as Image")
+            }
+            Button {
+                if model.followIPad { model.followIPad = false } else { resumeFollow() }
+            } label: { Label("Follow iPad", systemImage: "ipad.landscape") }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad && iPadHere))
                 .help(model.followIPad ? "Stop following the iPad" : "Scroll along with the iPad")
             Button { model.showChatPanel.toggle() } label: { Label("Chat", systemImage: "bubble.left") }
@@ -184,7 +213,7 @@ struct MacNotebookView: View {
                     ForEach(rows) { sec in
                         ContentsRow(index: sec.index, title: sec.title, here: model.activeSectionId == sec.id) {
                             jumpTo(sectionId: sec.id, offsetY: 0)
-                            if iPadHere { model.followIPad = false }
+                            pauseFollow()
                         }
                     }
                 }
@@ -233,9 +262,9 @@ struct MacNotebookView: View {
                             model.zoom = nextZoom
                         }
                     },
-                    onUserScroll: {
-                        // Scrolling the Mac yourself pauses following (P-22).
-                        if model.followIPad && iPadHere { model.followIPad = false }
+                    onUserScroll: { active in
+                        scrolling = active
+                        if active { pauseFollow() }
                     }
                 )
             }

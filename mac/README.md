@@ -14,6 +14,7 @@ only adds to it.
 
 ```bash
 brew install xcodegen
+npm ci   # from the repository root, for the local Sources Markdown reader
 cd mac
 cp Config/Local.xcconfig.example Config/Local.xcconfig   # optional: your team, for Handoff
 xcodegen                                                  # regenerate the project after pulling
@@ -49,13 +50,13 @@ xcodebuild -project PadSyncMac.xcodeproj -scheme PadSyncMac -destination 'platfo
 ```
 
 The unit tests cover links and Handoff, the bridge's status and location, notices from the page and
-download names. CI runs them on changes under `mac/`.
+download names. Local verification runs them on changes under `mac/`.
 
 The end-to-end check runs the Debug app against a local Worker beside a touch "iPad" browser
-(`scripts/two-device/mac-app.mjs`, `npm run check:mac-app`): the window parked for ten minutes still
+(`scripts/two-device/mac-app.mjs`, `npm run check:mac-app`): native sync and PDF export share a single launch with web checks. The parked window
 receives the iPad's stroke and a streaming reply, the reply and a new card ask for notifications, the
 Dock badge counts cards waiting, and padsync:// links open. Its window appears on the Mac while it
-runs. `PARK_MS` shortens the park.
+runs. Use `-- --soak` for a ten-minute park or `-- --audio` for audible probes.
 
 ## Debugging
 

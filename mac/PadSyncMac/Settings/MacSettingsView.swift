@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import PadModel
 
 /// Settings (`⌘,`), owner's answers P-36 and P-37: its own pane that replaces the app's sidebar, with
 /// a short category list and one section at a time, plus search. Ordinary rows only; the server,
@@ -8,7 +9,15 @@ struct MacSettingsView: View {
     @Bindable var model: MacSettingsModel
     let store: MacStore
     let onSignIn: () -> Void
-    let onOpenWebSettings: () -> Void
+    let onOpenWebSettings: (String) -> Void
+    @AppStorage("padsync.library.view") private var libraryView = "grid"
+    @AppStorage("padsync.library.sort") private var librarySort = LibrarySort.recent.rawValue
+    @AppStorage("padsync.books.sort") private var bookSort = "recent"
+    @AppStorage("padsync.today.open") private var todayOpen = true
+    @AppStorage("padsync.notebook.outline") private var outline = false
+    @AppStorage("padsync.mac.followIdleSeconds") private var followIdle = 5
+    @AppStorage("padsync.mac.showChat") private var showChat = true
+    @AppStorage("padsync.mac.copyButton") private var copyButton = false
     var onDone: () -> Void = {}
 
     @State private var newTokenName = ""
@@ -26,9 +35,14 @@ struct MacSettingsView: View {
     private let sections: [Section] = [
         Section(id: "account", title: "Account and sync", icon: "person.crop.circle", keywords: "sign in github sign out sync now"),
         Section(id: "appearance", title: "Appearance", icon: "circle.lefthalf.filled", keywords: "theme dark light system paper"),
-        Section(id: "notebook", title: "Notebook", icon: "book.closed", keywords: "follow ipad return delay scroll"),
-        Section(id: "ai", title: "AI models", icon: "sparkles", keywords: "model chat default claude codex"),
-        Section(id: "advanced", title: "Advanced", icon: "wrench.and.screwdriver", keywords: "server data folder live updates tokens ai on this mac troubleshooting gestures canvas full settings"),
+        Section(id: "library", title: "Library and books", icon: "books.vertical", keywords: "grid list sort title author today session recent progress"),
+        Section(id: "notebook", title: "Notebook", icon: "book.closed", keywords: "follow ipad return delay scroll copy image outline contents chat panel"),
+        Section(id: "writing", title: "Writing and gestures", icon: "pencil.tip", keywords: "touch lasso selection pencil actions web"),
+        Section(id: "ai", title: "AI models", icon: "sparkles", keywords: "model chat default claude codex pipeline study record effort account"),
+        Section(id: "agents", title: "Sub-agents", icon: "person.2", keywords: "ai consult limits parallel running turn subagents"),
+        Section(id: "performance", title: "Performance", icon: "speedometer", keywords: "sync timings stroke live ink save delay erase move scroll follow replies retry poll fast saver balanced"),
+        Section(id: "canvas", title: "NUS Canvas", icon: "graduationcap", keywords: "courses connection token"),
+        Section(id: "advanced", title: "Advanced", icon: "wrench.and.screwdriver", keywords: "server data folder live updates tokens ai on this mac bridge troubleshooting full settings"),
     ]
 
     var body: some View {
@@ -47,10 +61,13 @@ struct MacSettingsView: View {
                 Text("Settings").font(.system(size: 18, weight: .semibold)).foregroundStyle(Pad.text)
                     .padding(.horizontal, 8).padding(.bottom, 12)
                 PadField(placeholder: "Search settings", text: $query, icon: "magnifyingglass").padding(.bottom, 10)
-                ForEach(shown) { s in
-                    NavRow(title: s.title, icon: s.icon, here: current?.id == s.id) { here = s.id }
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(shown) { s in
+                            NavRow(title: s.title, icon: s.icon, here: current?.id == s.id) { here = s.id }
+                        }
+                    }
                 }
-                Spacer()
             }
             .padding(.horizontal, 12)
             .frame(width: 240)
@@ -76,6 +93,15 @@ struct MacSettingsView: View {
                 .padding(.bottom, 48)
                 .frame(maxWidth: .infinity)
             }
+            .overlay(alignment: .topTrailing) {
+                if let notice = model.notice {
+                    Text(notice).font(Pad.sm).foregroundStyle(Pad.textBody)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Pad.surface, in: Capsule()).padding(12)
+                        .allowsHitTesting(false)
+                }
+            }
+            .id(current?.id)
             .background(Pad.chrome)
         }
         .task { await model.refresh() }
@@ -92,11 +118,52 @@ struct MacSettingsView: View {
                     .init(value: $0, label: $0 == .system ? "System (currently \(systemIsDark ? "Dark" : "Light"))" : $0.rawValue, icon: nil, help: $0.rawValue)
                 })
             }
-        case "notebook":
-            row("Return to iPad view after", detail: "After you scroll the Mac yourself, following waits this long, then picks up again.") {
-                PadSelect(selection: $model.followIdleSeconds, options: [(3, "3 seconds"), (5, "5 seconds"), (10, "10 seconds"), (30, "30 seconds")], width: 140)
+        case "library":
+            row("Library layout") {
+                PadSelect(selection: $libraryView, options: [("grid", "Grid"), ("list", "List")], width: 170)
             }
-        case "ai": ai
+            divider
+            row("Sort notebooks") {
+                PadSelect(selection: $librarySort, options: [(LibrarySort.recent.rawValue, "Recently edited"), (LibrarySort.newest.rawValue, "Newest first"), (LibrarySort.oldest.rawValue, "Oldest first"), (LibrarySort.title.rawValue, "Title A–Z")], width: 170)
+            }
+            divider
+            row("Sort books") {
+                PadSelect(selection: $bookSort, options: [("recent", "Recently read"), ("title", "Title A–Z"), ("author", "Author A–Z"), ("progress", "Furthest read")], width: 170)
+            }
+            divider
+            toggle("Expand today’s session", $todayOpen)
+        case "notebook":
+            row("Return to iPad view after", detail: "Scrolling here pauses following. Turning off Follow iPad keeps it off until you resume.") {
+                PadSelect(selection: $followIdle, options: [(1, "1 second"), (2, "2 seconds"), (3, "3 seconds"), (5, "5 seconds"), (10, "10 seconds"), (15, "15 seconds"), (30, "30 seconds"), (0, "Manual")], width: 140)
+            }
+            divider
+            toggle("Show page contents", $outline)
+            divider
+            toggle("Open new notebooks with chat", $showChat)
+            divider
+            toggle("Show Copy Page as Image in the toolbar", $copyButton)
+        case "writing":
+            webRow("Touch gestures", "Configure taps, swipes and gesture feedback in the web editor.", "#gestures")
+            divider
+            webRow("Lasso", "Choose how the web editor selects strokes and which actions appear.", "#lasso")
+        case "ai", "agents":
+            if model.prefsLoaded {
+                Group {
+                    if id == "ai" { ai } else { agents }
+                }.disabled(model.saving || model.loading)
+            } else { unavailable }
+        case "performance":
+            if model.timings["followMs"] != nil {
+                MacTimingSettings(model: model)
+                divider
+                webRow("Usage and latency", "See the request forecast and timings measured by the web editor.", "#performance")
+            } else { unavailable }
+        case "canvas":
+            row("Canvas token", detail: model.canvasConfigured ? "Configured on the server" : "No token configured on the server") {
+                Button("Check connection") { Task { await model.checkCanvas() } }
+                    .buttonStyle(.padSecondary).disabled(!model.canvasConfigured || model.canvasResult == "Checking…")
+            }
+            if let result = model.canvasResult { divider; row(result) { EmptyView() } }
         default: advanced
         }
     }
@@ -188,29 +255,136 @@ struct MacSettingsView: View {
             tokens
             divider
             row("Troubleshooting", detail: "Touch gestures, the lasso, NUS Canvas, performance presets, caches and logs.") {
-                Button("Open full settings", action: onOpenWebSettings).buttonStyle(.padSecondary)
+                Button("Open full settings") { onOpenWebSettings("") }.buttonStyle(.padSecondary)
             }
         }
     }
 
-    @ViewBuilder
-    private var ai: some View {
+    private func toggle(_ title: String, _ binding: Binding<Bool>) -> some View {
+        row(title) { Toggle(title, isOn: binding).labelsHidden().toggleStyle(.switch) }
+    }
+
+    private func webRow(_ title: String, _ detail: String, _ fragment: String) -> some View {
+        row(title, detail: detail) {
+            Button("Open in web editor") { onOpenWebSettings(fragment) }.buttonStyle(.padSecondary)
+        }
+    }
+
+    private var unavailable: some View {
+        row(model.loading ? "Loading settings…" : "Settings unavailable", detail: model.loading ? nil : "Check your connection and sign in to sync these preferences.") {
+            Button("Retry") { Task { await model.refresh() } }.buttonStyle(.padSecondary).disabled(model.loading)
+        }
+    }
+
+    @ViewBuilder private var ai: some View {
         if model.catalog.isEmpty {
-            row("New chats start with", detail: "\(model.defaultAgent.capitalized)\(model.defaultModel.isEmpty ? "" : " · \(model.defaultModel)")") {
-                Button { Task { await model.refresh() } } label: { Label("Refresh models", systemImage: "arrow.clockwise") }.buttonStyle(.padSecondary)
+            row("No models available", detail: "Check that the Mac bridge is running and models are enabled.") {
+                Button("Refresh") { Task { await model.refresh() } }.buttonStyle(.padSecondary)
             }
         } else {
-            row("New chats start with", detail: "Each chat can still pick its own model.") {
-                PadSelect(selection: Binding(
-                    get: { model.catalog.firstIndex { $0.agent == model.defaultAgent && $0.model == model.defaultModel } ?? -1 },
-                    set: { i in
-                        guard model.catalog.indices.contains(i) else { return }
-                        let c = model.catalog[i]
-                        Task { await model.saveDefaultModel(agent: c.agent, model: c.model) }
-                    }
-                ), options: [(-1, model.defaultAgent.capitalized)].filter { _ in !model.catalog.contains { $0.agent == model.defaultAgent && $0.model == model.defaultModel } }
-                    + model.catalog.indices.map { ($0, model.catalog[$0].label) }, width: 220)
+            job("New chats", "chat.defaultModel")
+            divider
+            job("Course pipeline", "ai.pipeline")
+            divider
+            job("Study record", "ai.studyRecord")
+        }
+        divider
+        if !model.allModels.isEmpty {
+            DisclosureGroup("Models shown in pickers") {
+                ForEach(model.allModels) { choice in
+                    toggle(choice.label, Binding(get: { model.isEnabled(choice) }, set: { enabled in
+                        Task { await model.setEnabled(choice, enabled) }
+                    }))
+                }
+            }.font(Pad.smMedium).padding(20)
+            divider
+        }
+        webRow("Account usage", "Check the remaining quota for each login.", "#models")
+    }
+
+    @ViewBuilder private func job(_ title: String, _ key: String) -> some View {
+        let pref = model.prefs[key]
+        let agent = pref?["agent"]?.string
+        let options = pref?["options"]?.object ?? [:]
+        let account = options["account"]?.string ?? agent
+        let selected = model.catalog.first { $0.account == account && $0.model == options["model"]?.string }
+        let fallback = key == "chat.defaultModel" ? "Claude default" : "Use chat default"
+        let current = options["model"]?.string ?? agent?.capitalized ?? fallback
+        let choices = model.catalog.map { ($0.id, $0.label) }
+        row(title, detail: "Synced across devices") {
+            VStack(alignment: .trailing, spacing: 8) {
+                PadSelect(selection: Binding(get: { selected?.id ?? (agent == nil ? "" : "missing") }, set: { id in
+                    let choice = model.catalog.first { $0.id == id }
+                    guard choice != nil || id.isEmpty else { return }
+                    let value: JSONValue = choice.map { .object(["agent": .string($0.agent), "options": .object($0.options)]) } ?? .null
+                    Task { await model.savePreference(key, value) }
+                }), options: [("", fallback)] + (selected == nil && agent != nil ? [("missing", current)] : []) + choices, width: 260)
+                if let selected, !selected.efforts.isEmpty {
+                    PadSelect(selection: Binding(get: { options["effort"]?.string ?? "" }, set: { effort in
+                        var next = options
+                        next["effort"] = effort.isEmpty ? nil : .string(effort)
+                        Task { await model.savePreference(key, .object(["agent": .string(selected.agent), "options": .object(next)])) }
+                    }), options: [("", "Default effort")] + selected.efforts.map { ($0, $0.capitalized + " effort") }, width: 160)
+                }
             }
+        }
+    }
+
+    @ViewBuilder private var agents: some View {
+        let enabled = model.prefs["ai.subagents"]?["enabled"]?.bool ?? true
+        toggle("Let the chat model consult other models", Binding(get: { enabled }, set: { value in
+            Task { await model.updateSubagents("enabled", .bool(value)) }
+        }))
+        if enabled {
+            divider
+            limit("Running at once", "maxRunning", 3, 6)
+            divider
+            limit("Total per turn", "maxPerTurn", 6, 12)
+            divider
+            row("Allowed models", detail: "Work logins are off by default. Choose the lowest and highest effort each model can use.") {
+                if model.prefs["ai.subagents"]?["models"] != nil {
+                    Button("Reset models") { Task { await model.updateSubagents("models", nil) } }.buttonStyle(.padSecondary)
+                }
+            }
+            let allowed = model.allowedModels
+            ForEach(model.allModels) { choice in
+                divider
+                agentRow(choice, range: allowed[choice.account]?[choice.model])
+            }
+            if model.allModels.isEmpty { row("Start the Mac bridge to see available models.") { EmptyView() } }
+        }
+    }
+
+    private func agentRow(_ choice: MacChatModel.CatalogChoice, range: JSONValue?) -> some View {
+        let efforts = choice.efforts
+        let low = efforts.firstIndex(of: range?["min"]?.string ?? "") ?? 0
+        let high = efforts.firstIndex(of: range?["max"]?.string ?? "") ?? max(0, efforts.count - 1)
+        func picker(_ minimum: Bool) -> some View {
+            PadSelect(selection: Binding(get: { minimum ? low : high }, set: { index in
+                let lower = minimum ? index : min(low, index)
+                let upper = minimum ? max(index, high) : index
+                let next = JSONValue.object(["min": .string(efforts[lower]), "max": .string(efforts[upper])])
+                Task { await model.setRange(choice, next) }
+            }), options: efforts.indices.map { ($0, efforts[$0]) }, width: 98, small: true)
+            .accessibilityLabel(minimum ? "Lowest effort" : "Highest effort")
+        }
+        return row(choice.label, detail: choice.isWork ? "Work login" : nil) {
+            if range != nil && efforts.count > 1 {
+                picker(true)
+                Text("to").font(Pad.sm)
+                picker(false)
+            }
+            Toggle(choice.label, isOn: Binding(get: { range != nil }, set: { enabled in
+                Task { await model.setRange(choice, enabled ? choice.fullRange : nil) }
+            })).labelsHidden().toggleStyle(.switch)
+        }
+    }
+
+    private func limit(_ title: String, _ key: String, _ fallback: Int, _ maximum: Int) -> some View {
+        row(title) {
+            PadSelect(selection: Binding(get: { Int(model.prefs["ai.subagents"]?[key]?.int ?? Int64(fallback)) }, set: { value in
+                Task { await model.updateSubagents(key, .int(Int64(value))) }
+            }), options: (1...maximum).map { ($0, String($0)) }, width: 90)
         }
     }
 

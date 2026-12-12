@@ -17,7 +17,7 @@ Other options: `--base <ref>` (the default is the merge-base with origin/main, p
 
 ## How it chooses
 
-`.claude/skills/verify/verify-rules.json` maps paths and added diff text to checks. For example: `src/lib/sync*` → the two-device `check`, `live` and `resume` checks plus `native-web`; `src/ink/**` → `test:pencil` and `ink.mjs`; `ios/**` → the iOS unit tests and the native harness; store or migration code → `check:native-recovery` and `check:upgrade`; `src/lib/mac-app.ts`, any added `pageAwake(` or `mac/**` → `check:mac-app`. When a rule is wrong or missing, **fix the rules file**, not just this run. Its `ci` block mirrors `.github/workflows/ci.yml`, and `tests/agent-skills.test.ts` fails if the two drift apart.
+`.claude/skills/verify/verify-rules.json` maps paths and added diff text to checks. For example: `src/lib/sync*` → the two-device `check`, `live` and `resume` checks plus `native-web`; `src/ink/**` → `test:pencil` and `ink.mjs`; `ios/**` → the iOS unit tests and the native harness; store or migration code → `check:native-recovery` and `check:upgrade`; `src/lib/mac-app.ts`, any added `pageAwake(` or `mac/**` → `check:mac-app`. When a rule is wrong or missing, **fix the rules file**, not just this run. GitHub Actions only deploys. Run the selected checks locally before pushing.
 
 Two-device checks run against a **private Worker**: a fresh room on a free port, started after a fresh `npm run build` and stopped afterwards. They never touch a `serve:devices` that another session is using on 8787.
 
@@ -25,8 +25,9 @@ Two-device checks run against a **private Worker**: a fresh room on a free port,
 
 - Never say "done" or "fixed" for a change that crosses devices without the two-device checks passing (AGENTS.md). Guest mode syncs nothing, so it proves nothing.
 - `--quick` is for iterating, and for ticking a plan step (plan-loop runs the full check once at the end). Run the full `--run` before shipping, and before committing a change outside a plan loop.
-- `mac-app` opens a real window on the user's Mac and parks it for 10 minutes. Mention that before running it while the user is working.
-- `dev:live` is timing-sensitive (CI doesn't gate on it either). A failure there alone counts as `skipped` with a note. Rerun it once before treating it as real.
+- For Mac changes, quick verification compiles the app and tests without launching them. Full verification runs the tests and reuses the Debug build.
+- `mac-app` checks native and web in one real Mac window on full runs. The default is silent with no idle delay. Use `npm run check:mac-app -- --soak` for prolonged parking and `--audio` only for explicit audio testing. Mention that before running it while the user is working.
+- `dev:live` is timing-sensitive. A failure there alone counts as `skipped` with a note. Rerun it once before treating it as real.
 - Read `warnings` and answer them in your summary. App-only behaviour needs a fallback in the browser tab, or a stated reason. A new entity kind means ship the Worker first. Changed sync defaults mean users must press a preset.
 - On failure: the result has the failing lines and a `log` path. Fix the cause, rerun with `--only <check>`, then rerun everything.
 
