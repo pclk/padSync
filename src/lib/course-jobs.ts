@@ -149,7 +149,7 @@ const subscribe = (fn: () => void) => {
 };
 
 const cache = new Map<string, unknown>();
-function read<T>(key: string, initial: T): T {
+export function read<T>(key: string, initial: T): T {
   if (cache.has(key)) return cache.get(key) as T;
   let v: T = initial;
   try {

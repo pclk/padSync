@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { macMaterials } from "@/lib/mac-materials";
 import { db } from "@/lib/db";
 import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
@@ -61,6 +62,27 @@ beforeEach(async () => {
 });
 
 describe("course jobs", () => {
+  it("reviews a Mac proposal and updates only the files shown in the native sheet", async () => {
+    const { id: courseId } = await makeCourse("CS3230");
+    const request = { courseId, action: "process", preset: "saver" } as const;
+    await putEntities([newEntity<"source", SourceData>("source", courseId, "", {
+      name: "a.pdf", path: "a.pdf", class: "readable", origin: "folder", fingerprint: "a", size: 100,
+      modifiedAt: 1, state: "changed", addedAt: 1, seenAt: 1,
+    }, "lecture")]);
+    const jobId = await startPipeline((await db.entities.get(courseId)) as FolderEntity, "concepts");
+    finish(jobId, proposal([{ id: "C1", label: "Arrays" }, { id: "C2", label: "Trees" }]));
+    await pollCourseJobs();
+    expect(await macMaterials({ courseId, action: "review" })).toMatchObject({ proposal: { id: jobId }, pending: ["lecture"] });
+    await expect(macMaterials({ courseId, action: "approve", jobId: "old" })).rejects.toThrow("proposal changed");
+    await macMaterials({ courseId, action: "approve", jobId, keep: ["C1"] });
+    await expect(macMaterials({ ...request, pending: [] })).rejects.toThrow("syncing");
+    await macMaterials({ ...request, pending: ["lecture"] });
+    expect(posted[1].pipeline).toMatchObject({ step: "process", concepts: [{ id: "C1" }], only: ["lecture"], commentary: false });
+    await expect(macMaterials({ courseId, action: "scan" })).rejects.toThrow("already");
+    await macMaterials({ courseId, action: "cancel", jobId: inFlight()[0].id });
+    expect(inFlight()).toEqual([]);
+  });
+
   it("keeps course presets independent and pins a run’s model and writing choices across follow-ups", async () => {
     const a = await makeCourse("CS3230");
     const b = await makeCourse("MA1521");

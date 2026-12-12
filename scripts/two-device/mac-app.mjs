@@ -150,6 +150,21 @@ async function nativeShell(notebook) {
   const afterNativeNav = await state();
   check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Course Sources open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
 
+  // A cold Update pages starts the job service in place and decodes a real course estimate.
+  const courseId = "course-" + notebook;
+  const now = Date.now();
+  const row = (id, kind, data, n) => ({ id, kind, notebookId: courseId, parentId: "", deleted: 0, data, hlc: `${now}-000${n}-maccheck` });
+  await api("POST", "/api/sync", { since: 0, events: [], changes: [
+    row(courseId, "folder", { name: "CS1231", createdAt: now, course: { code: "CS1231", concepts: [{ id: "C1", label: "Logic", week: 1 }] } }, 1),
+    row("lecture-" + notebook, "source", { name: "Logic.pdf", path: "Logic.pdf", size: 100000, state: "new", class: "readable", origin: "folder", fingerprint: "a", modifiedAt: now, addedAt: now, seenAt: now }, 2),
+  ] });
+  let review;
+  const ready = await until(async () => {
+    review = await act("materialsReview", { courseId });
+    return review.topics === 1 && review.presets === 3 && review.pending?.[0] === "lecture-" + notebook;
+  }, 20000);
+  check(ready && (await state()).shellMode === "native", "Update pages reads pending files and estimates without switching screens", JSON.stringify(review));
+
   // Switch to Web Mode and verify live padsyncMacNative PDFKit + Quartz bridge over WKScriptMessageHandlerWithReply.
   const webMode = await act("shell", { mode: "web" });
   check(webMode.shellMode === "web", "switches cleanly to Web Mode");

@@ -173,6 +173,13 @@ final class TestControlServer {
             let (status, raw) = await Bridge.status(location)
             guard let status else { return (200, ["ok": false, "title": "status", "detail": raw.output]) }
             return (200, ["ok": true, "health": "\(status.health)", "summary": status.summary, "authOk": status.auth?.ok ?? false])
+        case "materialsReview":
+            guard let course = body["courseId"] as? String else { return (400, ["error": "no course"]) }
+            do {
+                let json = try await app.web.materials(["courseId": course, "action": "review"])
+                let review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
+                return (200, ["topics": review.topics, "pending": review.pending, "presets": review.presets.count])
+            } catch { return (200, ["error": error.localizedDescription]) }
         case "library":
             // Puts the native library in a state to check or screenshot: a folder, a view, a selection, a dialog.
             guard let m = app.appModel else { return (503, ["error": "no native shell"]) }

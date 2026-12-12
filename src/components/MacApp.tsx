@@ -1,12 +1,18 @@
 import { useEffect, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { liveCards } from "@/lib/cards";
+import { macMaterials } from "@/lib/mac-materials";
 import { useCourseJobs } from "@/lib/course-jobs";
 import { postToMac, cardsNotice, cardsWaiting, notifyMac, setMacBadge } from "@/lib/mac-app";
 
 /** Inside the Mac app only (AppShell mounts it there): the Dock badge counts the cards waiting for
  *  approval, and new ones arriving while nobody looks are a notification (lib/mac-app.ts). */
 export function MacApp() {
+  useEffect(() => {
+    const host = window as Window & { padsyncMaterials?: typeof macMaterials };
+    host.padsyncMaterials = macMaterials;
+    return () => { delete host.padsyncMaterials; };
+  }, []);
   const jobs = useCourseJobs();
   useEffect(() => {
     postToMac({ type: "courseJobs", jobs: jobs.map(({ id, courseId, kind, status, fraction }) => ({
