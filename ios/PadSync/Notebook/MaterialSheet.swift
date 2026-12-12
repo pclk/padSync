@@ -22,7 +22,10 @@ struct MaterialSheet: View {
     let database: AppDatabase
     var jump: (String) -> Void
     var openElsewhere: (String, String) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var modalDismiss
+    @Environment(\.closePanel) private var closePanel
+    /// Closes the side panel it's shown in, or a modal presentation.
+    private func dismiss() { if let closePanel { closePanel() } else { modalDismiss() } }
     @State private var resolved: [PackRef: Resolved?] = [:]
     @State private var open: PackRef?
 

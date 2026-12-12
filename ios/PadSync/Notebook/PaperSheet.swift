@@ -55,7 +55,10 @@ struct PaperSheet: View {
     @State var paper: PaperChoice
     let pageCount: Int
     var apply: (PaperChoice, _ all: Bool, _ resize: Bool, _ asDefault: Bool) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var modalDismiss
+    @Environment(\.closePanel) private var closePanel
+    /// Closes the side panel it's shown in, or a modal presentation.
+    private func dismiss() { if let closePanel { closePanel() } else { modalDismiss() } }
     @State private var all = false
     @State private var resize = false
     @State private var asDefault = true

@@ -6,6 +6,8 @@ import SwiftUI
 /// never changed on ink already written.
 struct WritingSettingsScreen: View {
     @State private var store = DeviceSettingsStore.shared
+    @AppStorage("padsync.pencilGestures") private var pencilGestures = true
+    @AppStorage("padsync.toolCircleSwipeColors") private var swipeColors = false
 
     var body: some View {
         let tool = store.settings.tool
@@ -33,6 +35,38 @@ struct WritingSettingsScreen: View {
                     Slider(value: Binding(get: { tool.hlSize }, set: { v in var t = tool; t.hlSize = v; store.setTool(t) }), in: 8...48, step: 1)
                         .frame(maxWidth: 320)
                 }
+            }
+            // Moved out of the tool circle's panel so it keeps to drawing (H-078).
+            Section("Pencil") {
+                Toggle("Double tap and squeeze", isOn: $pencilGestures)
+                // L-421: the short label.
+                Toggle("Swipe the tool circle for colours", isOn: $swipeColors)
+                Picker("Prompts send", selection: Binding(get: { store.settings.sectionSpan }, set: { store.setSectionSpan($0) })) {
+                    ForEach(SectionSpan.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            }
+            Section {
+                let rail = store.settings.rail
+                let tools = rail.toolOrder
+                ForEach(Array(tools.enumerated()), id: \.element) { i, tool in
+                    let shown = !rail.hidden.contains(tool.rawValue)
+                    HStack(spacing: 10) {
+                        Image(systemName: tool.symbol).frame(width: 24).foregroundStyle(shown ? Color.primary : Color.secondary)
+                        Text(tool.label).foregroundStyle(shown ? Color.primary : Color.secondary)
+                        Spacer()
+                        Button { store.setRail(rail.movingTool(tool, by: -1)) } label: { Image(systemName: "chevron.up") }
+                            .buttonStyle(.borderless).disabled(i == 0).accessibilityLabel("Move \(tool.label) up")
+                        Button { store.setRail(rail.movingTool(tool, by: 1)) } label: { Image(systemName: "chevron.down") }
+                            .buttonStyle(.borderless).disabled(i == tools.count - 1).accessibilityLabel("Move \(tool.label) down")
+                        Toggle("", isOn: Binding(get: { shown }, set: { store.setRail(rail.showingTool(tool, $0)) }))
+                            .labelsHidden().disabled(tool == .pen)
+                            .accessibilityLabel(tool == .pen ? "The pen always shows" : "Show \(tool.label)")
+                    }
+                }
+            } header: {
+                Text("Tools in the wheel")
+            } footer: {
+                Text("Applies when the next page is opened.")
             }
             Section {
                 Picker("Tool circles dock", selection: Binding(get: { store.settings.rail.dock }, set: { d in var r = store.settings.rail; r.dock = d; r.free = [:]; store.setRail(r) })) {

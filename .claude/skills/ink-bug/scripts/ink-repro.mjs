@@ -19,6 +19,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import os from "node:os";
 import path from "node:path";
 import { emit, parseArgs, preferIpadProSimulator, REPO, run, wait } from "../../_lib/padsync.mjs";
+import { parseLedger, scenarioSteps, stabilityViolations, strokesFromRecording } from "./ink-lib.mjs";
 
 const FIXTURES = path.join(REPO, "tests/fixtures/pencil");
 const TESTS = path.join(REPO, "tests/ink-regressions");

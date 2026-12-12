@@ -8,6 +8,18 @@ import UIKit
 /// following it keeps up, and remembers the place per notebook.
 @MainActor
 final class NotebookViewController: UIViewController, UIScrollViewDelegate {
+    /// The side panel (SidePanel.swift) and its shadow container, while one shows.
+    var sidePanel: (UIViewController, UIView)?
+
+    /// The panels' callbacks call `dismiss`: with the side panel open, that closes it.
+    override func dismiss(animated flag: Bool, completion: (() -> Void)? = nil) {
+        if presentedViewController == nil, sidePanel != nil {
+            closeSidePanel(animated: flag)
+            completion?()
+            return
+        }
+        super.dismiss(animated: flag, completion: completion)
+    }
     static let gap: CGFloat = 24
 
     let context: EditorContext
@@ -1100,6 +1112,8 @@ extension NotebookViewController {
         setUpReplyPill()
         shareRefusal()
         overlay.onRailChange = { [weak self] in self?.settings.setRail($0) }
+        // The circles dim while the Pencil writes and come back the moment it lifts (L-419).
+        context.onWriting = { [weak overlay] writing in overlay?.setWriting(writing) }
         settings.onChange = { [weak self] s in self?.overlay.setRail(s.rail) }
         Task { [weak self] in await self?.settings.refresh() }
 
@@ -1299,7 +1313,8 @@ extension NotebookViewController {
 
     private func openReply() {
         guard let reply else { return }
-        let host = UIHostingController(rootView: ReplyViewer(reply: reply, database: context.database))
+        let host = UIHostingController(rootView: ReplyViewer(reply: reply, database: context.database,
+                                                             followUpByVoice: dialogue.on ? nil : { [weak self] in self?.pressDialogue() }))
         host.modalPresentationStyle = .formSheet
         present(host, animated: true)
     }
@@ -2540,15 +2555,7 @@ extension NotebookViewController {
             onLibrary: { [weak self] in self?.dismiss(animated: true) { self?.onClose() } },
             onCards: { [weak self] in self?.dismiss(animated: true) { self?.onCards() } },
             onDone: { [weak self] in self?.dismiss(animated: true) })
-        let host = UIHostingController(rootView: sheet)
-        host.overrideUserInterfaceStyle = .light
-        host.modalPresentationStyle = .popover
-        host.preferredContentSize = CGSize(width: 420, height: min(680, view.bounds.height - 80))
-        if let popover = host.popoverPresentationController {
-            popover.sourceView = overlay.toolCircle
-            popover.sourceRect = overlay.toolCircle.bounds
-        }
-        present(host, animated: true)
+        presentSidePanel(sheet, width: 420)
     }
 
     // MARK: Questions only
@@ -2662,10 +2669,7 @@ extension NotebookViewController {
             let sheet = MaterialSheet(notebookId: notebookId, current: current, sections: sections, pack: contents, database: db,
                                       jump: { [weak self] id in self?.jump(toSection: id) },
                                       openElsewhere: { nb, s in CitationViewer.openPage(nb, s) })
-            let host = UIHostingController(rootView: sheet)
-            host.overrideUserInterfaceStyle = .light
-            host.modalPresentationStyle = .formSheet
-            self.present(host, animated: true)
+            self.presentSidePanel(sheet)
         }
     }
 
@@ -2680,9 +2684,7 @@ extension NotebookViewController {
             self?.dismiss(animated: true)
             self?.applyPaper(paper, all: all, resize: resize, asDefault: asDefault)
         }
-        let host = UIHostingController(rootView: sheet)
-        host.modalPresentationStyle = .formSheet
-        present(host, animated: true)
+        presentSidePanel(sheet)
     }
 
     /// `setPaper` in src/lib/store.ts: the pages on the paper (PDF pages keep their size) and, with
@@ -2718,10 +2720,7 @@ extension NotebookViewController {
             notebookId: context.notebookId, sectionId: sectionId, database: context.database,
             onRestore: { [weak self] versions in self?.restoreHistory(versions) ?? 0 },
             onDone: { [weak self] in self?.dismiss(animated: true) })
-        let host = UIHostingController(rootView: sheet)
-        host.overrideUserInterfaceStyle = .light
-        host.modalPresentationStyle = .formSheet
-        present(host, animated: true)
+        presentSidePanel(sheet)
     }
 
     /// Writes the versions back (Store/History.swift) and registers undo on the window's undo manager.

@@ -21,6 +21,14 @@ struct LibraryContentView: View {
     @State private var error: String?
 
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .recent }
+    private var sortLabel: String {
+        switch sort {
+        case .recent: "Recent"
+        case .newest: "Newest"
+        case .oldest: "Oldest"
+        case .title: "Title"
+        }
+    }
 
     enum Naming: Identifiable {
         case newFolder
@@ -38,7 +46,8 @@ struct LibraryContentView: View {
             if query.isEmpty, !folder.isEmpty, library.folderMap[folder]?.courseCode != nil {
                 CourseBar(courseId: folder).padding(.horizontal, 20).padding(.top, 8)
             }
-            if query.isEmpty, folder.isEmpty, !library.recent().isEmpty {
+            // Continue only once the library is big enough to need it (H-077).
+            if query.isEmpty, folder.isEmpty, library.snapshot.notebooks.count >= 5, !library.recent().isEmpty {
                 ContinueRow(notebooks: library.recent(), library: library) { model.open(notebook: $0) }
                     .padding(.horizontal, 20).padding(.top, 8)
             }
@@ -51,7 +60,7 @@ struct LibraryContentView: View {
                         .accessibilityAddTraits(.isButton)
                 }
                 ForEach(notebooks) { n in
-                    NotebookCard(notebook: n, edited: library.snapshot.edited[n.id], pages: library.snapshot.pages[n.id] ?? 0)
+                    NotebookCard(notebook: n, edited: library.snapshot.edited[n.id], pages: library.snapshot.pages[n.id] ?? 0, database: model.database)
                         .accessibilityIdentifier("notebook:\(n.title)")
                         .onTapGesture { model.open(notebook: n.id) }
                         .contextMenu { if !model.isPhone { itemMenu(id: n.id, name: n.title) } }
@@ -67,6 +76,8 @@ struct LibraryContentView: View {
                          : "No notebook's title or handwriting has “\(query)”.")
                 } actions: {
                     if query.isEmpty && !model.isPhone { Button("Create a notebook") { creating = true }.buttonStyle(.borderedProminent) }
+                    // One tap back to everything (L-414).
+                    if !query.isEmpty { Button("Clear search") { query = "" }.buttonStyle(.bordered) }
                 }
                 .padding(.top, 60)
             }
@@ -84,7 +95,10 @@ struct LibraryContentView: View {
                         Text("Oldest").tag(LibrarySort.oldest.rawValue)
                         Text("Title").tag(LibrarySort.title.rawValue)
                     }
-                } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
+                } label: {
+                    // The order in use, not just an icon (L-412).
+                    Label(sortLabel, systemImage: "arrow.up.arrow.down").labelStyle(.titleAndIcon)
+                }
                 // The iPhone browses and reads; making and organising notebooks is the iPad's (plan §5).
                 if !model.isPhone { Menu {
                     Button { creating = true } label: { Label("New notebook", systemImage: "square.and.pencil") }
@@ -212,6 +226,7 @@ struct NotebookCard: View {
     let notebook: LibraryNotebook
     let edited: Int64?
     let pages: Int
+    var database: AppDatabase? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -220,6 +235,8 @@ struct NotebookCard: View {
             ZStack(alignment: .topTrailing) {
                 if let cover = notebook.reading?["cover"]?.string, let image = DataURL.image(cover) {
                     Image(uiImage: image).resizable().scaledToFill()
+                } else if let database {
+                    InkThumbnail(notebook: notebook, stamp: edited ?? notebook.createdAt, database: database)
                 } else {
                     PaperSwatch(paper: notebook.paper)
                 }
@@ -227,8 +244,9 @@ struct NotebookCard: View {
                     Image(systemName: "timer").font(.caption.bold()).padding(6).background(.thinMaterial, in: .circle).padding(8)
                 }
             }
-            .frame(height: 150)
+            // Portrait, like a real page (L-411).
             .frame(maxWidth: .infinity)
+            .aspectRatio(3 / 4, contentMode: .fit)
             .clipShape(.rect(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
             Text(notebook.title).font(.subheadline.weight(.semibold)).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
@@ -251,10 +269,12 @@ struct FolderCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color.brand.opacity(0.10))
-                Image(systemName: folder.courseCode != nil ? "graduationcap" : "folder").font(.system(size: 40, weight: .light)).foregroundStyle(Color.brand)
+                // Monochrome (P-02); the same portrait shape as the notebooks beside it.
+                RoundedRectangle(cornerRadius: 12).fill(Color.elevated)
+                Image(systemName: folder.courseCode != nil ? "graduationcap" : "folder").font(.system(size: 40, weight: .light)).foregroundStyle(Color.quiet)
             }
-            .frame(height: 150)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(3 / 4, contentMode: .fit)
             Text(folder.name).font(.subheadline.weight(.semibold)).lineLimit(2)
             Text([folder.courseCode, count == 1 ? "1 item" : "\(count) items"].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(Color.quiet)

@@ -10,7 +10,11 @@ final class EditorContext {
     let database: AppDatabase
     let sync: SyncEngine
     /// Canvases with the Pencil down; sync holds off while any is.
-    var inking = Set<ObjectIdentifier>()
+    var inking = Set<ObjectIdentifier>() {
+        didSet { if inking.isEmpty != oldValue.isEmpty { onWriting?(!inking.isEmpty) } }
+    }
+    /// The Pencil went down on a page (true) or lifted from every page (false).
+    var onWriting: ((Bool) -> Void)?
     /// The current tool, colours and sizes (the web's `padsync.tool`).
     var tool: ToolState
     /// The text tool: taps add and edit text boxes instead of the canvas taking input.

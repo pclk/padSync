@@ -83,9 +83,41 @@ struct ExamBarView: View {
     @State private var confirm = false
     @State private var review = false
     @State private var error: String?
+    /// Folded to a small timer chip so the question has the top of the page (M-166).
+    @State private var collapsed = false
+
+    /// Amber under 10 minutes, red under 5: an early, calm warning (L-432).
+    static func timeColor(_ left: Int64) -> Color {
+        left < 5 * 60_000 ? .red : left < 10 * 60_000 ? Color.warning : .primary
+    }
 
     var body: some View {
         let active = Exam.isActiveTimed(exam)
+        if collapsed, active, let left = Exam.remainingMs(exam, now: now) {
+            Button { collapsed = false } label: {
+                Label(Self.clock(left), systemImage: "timer").monospacedDigit().foregroundStyle(Self.timeColor(left))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular, in: .capsule)
+            .accessibilityLabel("\(Self.clock(left)) left. Show the exam bar")
+            .accessibilityIdentifier("exam.remaining")
+            .task(id: active) { await tick(active) }
+        } else {
+            bar(active: active)
+        }
+    }
+
+    private func tick(_ active: Bool) async {
+        guard active else { return }
+        while !Task.isCancelled {
+            now = ExamWrites.clock()
+            if ExamWrites.expireIfDue(database, notebookId: notebookId, exam: exam) { sync.requestSync(after: 0, reason: "exam expired") }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    @ViewBuilder private func bar(active: Bool) -> some View {
         let mode = exam["mode"]?.string ?? "practice"
         let submitted = (exam["submittedAt"]?.double ?? 0) != 0
         let started = (exam["startedAt"]?.double ?? 0) != 0
@@ -96,7 +128,7 @@ struct ExamBarView: View {
                     .buttonStyle(.borderedProminent).accessibilityIdentifier("exam.start")
             }
             if active, let left = Exam.remainingMs(exam, now: now) {
-                Text("\(Self.clock(left)) left").monospacedDigit().foregroundStyle(left < 5 * 60_000 ? .red : .primary)
+                Text("\(Self.clock(left)) left").monospacedDigit().foregroundStyle(Self.timeColor(left))
                     .accessibilityLabel("\(Self.clock(left)) left").accessibilityIdentifier("exam.remaining")
                 if !(exam["permittedMaterials"]?.array ?? []).isEmpty {
                     Button("Permitted materials") { materials = true }
@@ -111,17 +143,14 @@ struct ExamBarView: View {
                     .accessibilityIdentifier("exam.review")
             }
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if active {
+                Button { collapsed = true } label: { Image(systemName: "chevron.up") }
+                    .buttonStyle(.borderless).accessibilityLabel("Fold to a timer")
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .glassEffect(.regular, in: .capsule)
-        .task(id: active) {
-            guard active else { return }
-            while !Task.isCancelled {
-                now = ExamWrites.clock()
-                if ExamWrites.expireIfDue(database, notebookId: notebookId, exam: exam) { sync.requestSync(after: 0, reason: "exam expired") }
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        .task(id: active) { await tick(active) }
         .confirmationDialog("Submit this paper?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Submit") { act { try ExamWrites.submit(database, notebookId: notebookId) } }
         } message: { Text("Your working is saved with it. Marking runs on your Mac.") }

@@ -86,13 +86,19 @@ private struct ActivityRow: View {
     var body: some View {
         let finished = activity.status == "done" || activity.status == "skipped"
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(finished ? Color.secondary : Color.brand).frame(width: 28)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(activity.title).font(.headline).strikethrough(activity.status == "done")
-                Text("\(activity.reason) · about \(activity.estimatedMinutes) min").font(.subheadline).foregroundStyle(.secondary)
-                if case .mac(let why) = destination { Text(why).font(.footnote).foregroundStyle(.secondary) }
-                if case .phone(let why) = destination { Text(why).font(.footnote).foregroundStyle(.secondary) }
+            // The icon and its lines read as one item, so the row's swipe actions have one target.
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(finished ? Color.secondary : Color.brand).frame(width: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(activity.title).font(.headline).strikethrough(activity.status == "done")
+                    Text("\(activity.reason) · about \(activity.estimatedMinutes) min").font(.subheadline).foregroundStyle(.secondary)
+                    if case .mac(let why) = destination { Text(why).font(.footnote).foregroundStyle(.secondary) }
+                    if case .phone(let why) = destination { Text(why).font(.footnote).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
             }
+            .frame(minHeight: 44)
+            .accessibilityElement(children: .combine)
             Spacer()
             if finished {
                 Text(activity.status == "done" ? "Done" : "Skipped").font(.footnote).foregroundStyle(.secondary)
@@ -111,6 +117,13 @@ private struct ActivityRow: View {
         }
         .padding(.vertical, 4)
         .opacity(finished ? 0.6 : 1)
+        // Swipe left for Done and Skip, as well as the ⋯ menu (M-174).
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if !finished {
+                Button("Done", systemImage: "checkmark") { model.today.mark(activity, "done") }.tint(.green)
+                Button("Skip", systemImage: "forward") { model.today.mark(activity, "skipped") }.tint(.gray)
+            }
+        }
     }
 
     private var symbol: String {

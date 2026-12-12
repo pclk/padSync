@@ -81,6 +81,8 @@ struct FanState: Equatable {
     var hot = -1
     /// Open to be tapped (let go without pointing, or opened by a tap).
     var sticky: Bool
+    /// A small chip under the circle (the prompt fan's scope, M-160); tappable while sticky.
+    var header: String?
 
     init(items: [FanItem], center: CGPoint, viewport: CGSize, sticky: Bool = false) {
         let l = FanGeometry.layout(items.count, center: center, viewport: viewport)
@@ -106,7 +108,9 @@ final class RadialFanView: UIView {
     private(set) var fan: FanState
     var onPick: (FanItem) -> Void = { _ in }
     var onClose: () -> Void = {}
+    var onHeader: (() -> Void)?
     private let halo = UIView()
+    private let headerChip = PaddedLabel()
     private var buttons: [UIButton] = []
     private var labels: [UILabel] = []
 
@@ -116,6 +120,15 @@ final class RadialFanView: UIView {
         halo.backgroundColor = UIColor(red: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.05)
         halo.isUserInteractionEnabled = false
         addSubview(halo)
+        headerChip.font = .systemFont(ofSize: 11, weight: .semibold)
+        headerChip.textColor = UIColor(hex: "#475569")
+        headerChip.backgroundColor = UIColor.white.withAlphaComponent(0.95)
+        headerChip.layer.cornerRadius = 10
+        headerChip.layer.masksToBounds = true
+        headerChip.isUserInteractionEnabled = true
+        headerChip.accessibilityTraits = .button
+        headerChip.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(headerTapped)))
+        addSubview(headerChip)
         for (i, item) in fan.items.enumerated() {
             let b = UIButton(type: .custom)
             b.bounds = CGRect(x: 0, y: 0, width: 52, height: 52)
@@ -160,6 +173,14 @@ final class RadialFanView: UIView {
         let r = fan.radius + 40
         halo.frame = CGRect(x: fan.center.x - r, y: fan.center.y - r, width: 2 * r, height: 2 * r)
         halo.layer.cornerRadius = r
+        headerChip.isHidden = fan.header == nil
+        if let header = fan.header {
+            headerChip.text = header
+            headerChip.accessibilityLabel = "\(header). Tap to change what's sent"
+            let size = headerChip.sizeThatFits(CGSize(width: 160, height: 20))
+            headerChip.bounds = CGRect(x: 0, y: 0, width: min(160, size.width), height: 20)
+            headerChip.center = CGPoint(x: fan.center.x, y: fan.center.y + 40)
+        }
         let accent = UIColor(hex: "#4f46e5")!
         for (i, item) in fan.items.enumerated() {
             let hot = i == fan.hot
@@ -184,6 +205,11 @@ final class RadialFanView: UIView {
         onPick(fan.items[i])
     }
 
+    @objc private func headerTapped() {
+        guard fan.sticky else { return }
+        onHeader?()
+    }
+
     @objc private func labelTapped(_ g: UITapGestureRecognizer) {
         tapped(g.view?.tag ?? 0)
     }
@@ -191,7 +217,7 @@ final class RadialFanView: UIView {
     /// Pass-through while pointing; once sticky, items take taps and anything else closes it.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard fan.sticky else { return nil }
-        for v in (buttons as [UIView]) + labels where v.frame.insetBy(dx: -6, dy: -6).contains(point) {
+        for v in (buttons as [UIView]) + labels + (headerChip.isHidden ? [] : [headerChip]) where v.frame.insetBy(dx: -6, dy: -6).contains(point) {
             return v
         }
         return nil

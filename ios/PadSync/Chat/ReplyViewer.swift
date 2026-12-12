@@ -108,6 +108,9 @@ extension ISO8601DateFormatter {
 struct ReplyViewer: View {
     let reply: ReplyModel
     var database: AppDatabase?
+    /// Turns on spoken dialogue to follow up on this answer (M-167); nil hides the button.
+    var followUpByVoice: (() -> Void)? = nil
+    @State private var copied = false
     @Environment(\.dismiss) private var dismiss
     @State private var rungs = 1
     @State private var citation: CitationItem?
@@ -132,7 +135,21 @@ struct ReplyViewer: View {
             }
             .navigationTitle(reply.label)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                // Read-only: select a passage, or copy the whole answer, or ask about it out loud (M-167).
+                ToolbarItemGroup(placement: .bottomBar) {
+                    if let output = reply.turn?["output"]?.string, !output.isEmpty {
+                        Button { UIPasteboard.general.string = Citations.split(output).text; copied = true } label: {
+                            Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                    }
+                    Spacer()
+                    if let followUpByVoice {
+                        Button { dismiss(); followUpByVoice() } label: { Label("Follow up by voice", systemImage: "waveform") }
+                    }
+                }
+            }
         }
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "padsync-cite" else { return .systemAction }
@@ -199,9 +216,9 @@ struct ReplyViewer: View {
                 ProgressView()
             }
         } else if !output.isEmpty {
-            RichText(markdown: output)
+            RichText(markdown: output).textSelection(.enabled)
         } else if reply.running {
-            Text(reply.bridgeAsleep ? "Waiting for your Mac: the bridge isn’t answering. It runs when the Mac is awake." : "Answering…")
+            Text(reply.bridgeAsleep ? "Waiting for your Mac. It answers when it's awake." : "Answering…")
                 .foregroundStyle(.secondary)
         }
         if let e = t["error"]?.string, !e.isEmpty { Text(e).font(.callout).foregroundStyle(.red) }

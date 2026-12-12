@@ -644,6 +644,65 @@ checks and its gate. Tick a step only with its evidence recorded beneath it.
     - the ink-bug skill's native scenarios and regression ledger
     - `npm run check:devices`
     - **Pending:** a device check by the owner on the iPad.
+  - **Done (2026-12-12), apart from the owner's device check.**
+    - **Opening a notebook is instant** (P-10 note). Every open and close goes through
+      `AppModel.setNotebook`, which turns off the full-screen cover's slide-up. Measured by the new
+      `NotebookOpenTimingUITests` (tap → tool circle hittable and still, 3 opens, including the
+      test's own polling): **879–1081 ms with the slide-up, 527–683 ms without**.
+    - **One side panel** (P-42, `Notebook/SidePanel.swift`) holds Contents, Paper, Page history and
+      Material. It slides in from the right edge in 160 ms, one panel at a time, and leaves the page
+      visible and writable. The panels close themselves through a `closePanel` environment value,
+      and the view controller's `dismiss` closes the panel when nothing modal is shown.
+    - **Library:**
+      - Cards show the first page's real ink (`Library/InkThumbnail.swift`, cached per edit, H-077).
+      - Continue shows only from 5 notebooks.
+      - Tiles are portrait 3:4, and folders are monochrome (L-411, P-02).
+      - The sort button names the order in use (L-412).
+      - "Clear search" appears when a search finds nothing (L-414).
+    - **Tool circle panel** (H-078): drawing essentials only.
+      - Undo, Redo, Page and Move have captions (L-422), and the colour fan's last item is "More"
+        (L-423).
+      - Pencil gestures, the swipe-for-colours switch, the wheel's tool list and "Prompts send" moved
+        to Settings → Writing.
+    - **Circles:**
+      - The Tool circle was already the largest (L-417).
+      - They dim to half while the Pencil is down, back at once on lift (L-419); only opacity
+        changes.
+      - Arranging shows Reset and Done (M-161).
+    - **The prompt fan** has a "Sends: …" chip that cycles Section, + Above, + Below, Screen
+      (M-160).
+    - **The exam bar** folds to a corner timer chip, amber under 10 minutes and red under 5
+      (M-166, L-432).
+    - **The reply viewer** has selectable text, Copy, and "Follow up by voice" (M-167).
+    - **A notebook still syncing** shows its title, a progress bar, what sync is doing and Back to
+      Library (M-169). A notebook deleted elsewhere offers "Back to Library" (L-433).
+    - **Today** rows swipe left for Done and Skip, as well as the ⋯ menu (M-174). Each row's icon
+      and text are one accessible element, so the swipe actions have one target (the iPad
+      accessibility audit flagged the small text targets until this was done).
+    - **Cards** (H-082) opens on the big-screen display for the iPhone remote, shown in place.
+      Browse is a read-only list with a preview of the card as asked or answered. The editor, New
+      card and Delete are gone from the iPad: the Mac edits, and cards are made from ink with the
+      lasso's Make card.
+    - **A fix to the ink-bug skill:** `ink-repro.mjs` called `parseLedger` and the other ink-lib
+      helpers without importing them, so `ledger` crashed. It now imports them.
+    - Files:
+      - `ios/PadSync/{PadSyncApp,Today/TodayView}.swift`
+      - `ios/PadSync/Notebook/{NotebookViewController,NotebookScreen,SidePanel,SectionView,ExamBar,MaterialSheet,PaperSheet}.swift`
+      - `ios/PadSync/Library/{LibraryView,InkThumbnail}.swift`
+      - `ios/PadSync/Controls/{ToolCircles,Fan}.swift`, `ios/PadSync/Settings/WritingSettingsScreen.swift`
+      - `ios/PadSync/Chat/ReplyViewer.swift`, `ios/PadSync/Cards/{CardsBrowser,Remote}.swift`
+      - `ios/PadSyncUITests/ShellUITests.swift` (`PadCardsUITests` rewritten for the display and
+        read-only browse, `NotebookOpenTimingUITests` added)
+      - `.claude/skills/ink-bug/scripts/ink-repro.mjs`
+    - Checks:
+      - The iOS build passes.
+      - `ink-repro.mjs ledger --native`: all 57 Pencil baseline tests pass. The native write,
+        section-grow, lasso-move and erase scenarios show 0 violations, and the Mac converged in
+        13–30 ms.
+      - iPad UI tests pass, including `PadCardsUITests`, `ShellUITests`,
+        `AccessibilityUITests/testPadScreens` and `NotebookOpenTimingUITests`.
+    - Pending: the owner's check on the iPad (instant open, the side panel, circles dimming while
+      writing, Cards as the remote's display).
 
 - [ ] 11 **The iPhone.**
   - **Delivers:**
@@ -735,3 +794,8 @@ Appended by `.claude/skills/plan-loop/scripts/plan.mjs gate`: the exact commands
   - `npm run check:golden` → exit 0 in 1 s: > padsync@0.1.0 check:golden /  Test Files  13 passed (13) /       Tests  13 passed (13)
   - `npm run check:ios-renderer` → exit 0 in 0 s: > padsync@0.1.0 check:ios-renderer
   - Files: `docs/ui-redesign-plan.md`, `ios/PadSync/Renderer/renderer.css`, `public/sw.js`, `scripts/two-device/cards.mjs`, `scripts/vite-plugins.ts`, `src/components/Bookshelf.tsx`, `src/components/Library.tsx`, `src/components/LibraryNav.tsx`, `src/components/NotebookEditor.tsx`, `src/components/SettingsView.tsx`, `src/components/SyncBadge.tsx`, `src/components/cards/CardsLink.tsx`, `src/components/cards/CardsView.tsx`, `src/components/doc/DocNav.tsx`, `src/components/doc/DocPage.tsx`, `src/components/sources/PipelinePanel.tsx`, `src/components/sources/SourcesView.tsx`, `src/globals.css`, `src/lib/course-jobs.ts`, `tests/course-jobs.test.ts` and 2 more
+
+- **10 gate, 2026-12-12** (passed;  18 files changed, 480 insertions(+), 397 deletions(-)):
+  - `xcodebuild -project ios/PadSync.xcodeproj -scheme PadSync -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build -quiet` → exit 0 in 3 s
+  - `npm run test:pencil` → exit 0 in 1 s: > padsync@0.1.0 test:pencil /  Test Files  4 passed (4) /       Tests  57 passed (57)
+  - Files: `.claude/skills/ink-bug/scripts/ink-repro.mjs`, `docs/ui-redesign-plan.md`, `ios/PadSync/Cards/CardsBrowser.swift`, `ios/PadSync/Cards/Remote.swift`, `ios/PadSync/Chat/ReplyViewer.swift`, `ios/PadSync/Controls/Fan.swift`, `ios/PadSync/Controls/ToolCircles.swift`, `ios/PadSync/Library/LibraryView.swift`, `ios/PadSync/Notebook/ExamBar.swift`, `ios/PadSync/Notebook/MaterialSheet.swift`, `ios/PadSync/Notebook/NotebookScreen.swift`, `ios/PadSync/Notebook/NotebookViewController.swift`, `ios/PadSync/Notebook/PaperSheet.swift`, `ios/PadSync/Notebook/SectionView.swift`, `ios/PadSync/PadSyncApp.swift`, `ios/PadSync/Settings/WritingSettingsScreen.swift`, `ios/PadSync/Today/TodayView.swift`, `ios/PadSyncUITests/ShellUITests.swift`

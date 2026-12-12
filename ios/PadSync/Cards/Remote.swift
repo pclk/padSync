@@ -322,6 +322,8 @@ final class RemoteDisplayModel {
 /// The iPad as a display for the iPhone remote (plan 9.4, §11 decision 5): the deck's card large;
 /// only the phone grades. Answers are written here (CardsModel).
 struct RemoteDisplayView: View {
+    /// Shown in the Cards screen itself rather than over it, so there is nothing to dismiss.
+    var inline = false
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -338,7 +340,7 @@ struct RemoteDisplayView: View {
                     .font(.headline).foregroundStyle(phoneHere ? .green : .secondary)
                 Spacer()
                 Text("\(cards.queue.counts.due) due · \(cards.queue.counts.fresh) new").monospacedDigit().foregroundStyle(.secondary)
-                Button("Done") { dismiss() }.buttonStyle(.bordered)
+                if !inline { Button("Done") { dismiss() }.buttonStyle(.bordered) }
             }
             if let item {
                 let revealed = display?.revealed ?? false

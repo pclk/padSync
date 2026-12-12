@@ -154,11 +154,11 @@ final class PhoneCardsUITests: XCTestCase {
     }
 }
 
-/// Cards on the iPad (plan 9.7): browse by where cards stand, edit with autosave, delete with undo.
+/// Cards on the iPad (H-082): the remote's big screen first, and a read-only list to look cards up.
 final class PadCardsUITests: XCTestCase {
     @MainActor
-    func testBrowseAndEdit() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Browse and edit is the iPad's")
+    func testDisplayAndBrowse() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "The big screen is the iPad's")
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-noResume", "-seedCards"]
         app.launch()
@@ -169,20 +169,13 @@ final class PadCardsUITests: XCTestCase {
         }
         XCTAssertTrue(cards.waitForExistence(timeout: 5))
         cards.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'iPhone'")).firstMatch.waitForExistence(timeout: 5), "the remote's display")
+        app.buttons["Browse"].tap()
         XCTAssertTrue(app.buttons["All 5"].waitForExistence(timeout: 5), "every card in the deck")
         XCTAssertTrue(app.buttons["New 5"].exists)
         app.staticTexts["Euler’s identity?"].firstMatch.tap()
-        let front = app.descendants(matching: .any).matching(identifier: "card.Front").firstMatch
-        XCTAssertTrue(front.waitForExistence(timeout: 5))
-        front.tap()
-        front.typeText(" Prove it.")
-        // Saved shortly after typing stops: the list shows the new question.
-        let edited = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Prove it.'")).firstMatch
-        XCTAssertTrue(edited.waitForExistence(timeout: 5), app.debugDescription)
-        app.buttons["Delete"].tap()
-        XCTAssertTrue(app.buttons["All 4"].waitForExistence(timeout: 5))
-        app.buttons["Undo"].tap()
-        XCTAssertTrue(app.buttons["All 5"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "card.preview").firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "card.Front").firstMatch.exists, "no editor on the iPad")
     }
 }
 
@@ -207,5 +200,41 @@ final class PhoneCaptureUITests: XCTestCase {
         let status = app.staticTexts["capture.status"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.hasPrefix("Photo saved for Deck · Page 1"), status.label)
+    }
+}
+
+/// Opening a notebook shows the page at once (owner's answer P-10): no slide-up to wait through.
+/// Measures tap → the tool circle hittable and still, three times, and prints the times.
+final class NotebookOpenTimingUITests: XCTestCase {
+    @MainActor
+    func testOpenIsInstant() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "The iPad's editor")
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-noResume", "-seedLibrary"]
+        app.launch()
+        let tile = app.descendants(matching: .any).matching(identifier: "notebook:Reading list").firstMatch
+        let circle = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Tools'")).firstMatch
+        var times: [Double] = []
+        for _ in 0..<3 {
+            XCTAssertTrue(tile.waitForExistence(timeout: 15))
+            let start = Date()
+            tile.tap()
+            var last = CGRect.null
+            while Date().timeIntervalSince(start) < 5 {
+                if circle.exists, circle.isHittable {
+                    let f = circle.frame
+                    if f == last { break }
+                    last = f
+                }
+            }
+            times.append(Date().timeIntervalSince(start))
+            circle.tap()
+            let back = app.buttons.matching(NSPredicate(format: "label == 'Library' OR label == 'Back to Library'")).allElementsBoundByIndex.first { $0.isHittable }
+            XCTAssertNotNil(back)
+            back?.tap()
+        }
+        let ms = times.map { Int($0 * 1000) }
+        print("notebook-open-ms: \(ms)")
+        XCTContext.runActivity(named: "notebook-open-ms \(ms)") { _ in }
     }
 }

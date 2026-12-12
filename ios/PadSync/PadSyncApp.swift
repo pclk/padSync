@@ -54,6 +54,14 @@ final class AppModel {
         }
     }
 
+    /// Opens or closes the editor at once: no slide-up that holds you up before you can write (owner's
+    /// answer P-10). Every open and close goes through here.
+    func setNotebook(_ route: NotebookRoute?) {
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { openNotebook = route }
+    }
+
     /// A web page to show (the reader's Cards button, a cards reminder), with the notebook closed.
     /// The iPhone: notebooks open read-only, and cards reminders are scheduled (CardReminders).
     let isPhone = UIDevice.current.userInterfaceIdiom == .phone
@@ -149,7 +157,7 @@ final class AppModel {
         if args.contains("-seedLibrary"), isStorageDurable { DebugSeed.library(library, database: database) }
         if args.contains("-seedCards"), isStorageDurable { DebugSeed.cards(library, database: database) }
         if args.contains("-uiTesting") { UserDefaults.standard.removeObject(forKey: ReviewSession.key) }
-        if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { openNotebook = NotebookRoute(id: args[i + 1]) }
+        if let i = args.firstIndex(of: "-openNotebook"), i + 1 < args.count { setNotebook(NotebookRoute(id: args[i + 1])) }
         #endif
         updateSocket()
         updateJobs()
@@ -244,7 +252,7 @@ final class AppModel {
         guard !isStorageDurable else { return true }
         do {
             let opened = try openDatabase()
-            openNotebook = nil
+            setNotebook(nil)
             // The stand-in's engine stops; its late replies can't reach the store that replaces it.
             sync.stop()
             let wasSignedIn = sync.isSignedIn
@@ -309,16 +317,16 @@ final class AppModel {
             open(notebook: id, at: section.map { RouteTarget(sectionId: $0) })
         case "/cards":
             if let deck = query["notebook"] { cards.deck = deck }
-            openNotebook = nil
+            setNotebook(nil)
             shellRequest = .cards
         case "/today":
-            openNotebook = nil
+            setNotebook(nil)
             shellRequest = isPhone ? .cards : .today
         case "/" where query["capture"] == "1":
-            openNotebook = nil
+            setNotebook(nil)
             shellRequest = isPhone ? .capture : .library
         case "/", "":
-            openNotebook = nil
+            setNotebook(nil)
             shellRequest = .library
         default:
             // Course sources, the chat, settings for the AI: the Mac's (plan §2.3).
@@ -349,14 +357,14 @@ final class AppModel {
         routedAt = .now
         // An explicit place wins, even in the notebook already open (plan 5.3).
         guard openNotebook?.id != id || target != nil else { return }
-        openNotebook = NotebookRoute(id: id, target: target)
+        setNotebook(NotebookRoute(id: id, target: target))
     }
 
     /// Back to the library from a notebook: the web screen shows `/`, whatever page (Cards, say)
     /// it was on underneath; already on `/`, it is left as it was (its scroll and search).
     func openLibrary() {
         routedAt = .now
-        openNotebook = nil
+        setNotebook(nil)
     }
 
     /// Reopens the notebook last open on this iPad, at the place it was left (its saved position).
@@ -410,7 +418,7 @@ final class AppModel {
         routedAt = .now
         Task {
             let made = await importer.drainInbox()
-            if made.count == 1 { openNotebook = NotebookRoute(id: made[0]) }
+            if made.count == 1 { setNotebook(NotebookRoute(id: made[0])) }
         }
         return true
     }

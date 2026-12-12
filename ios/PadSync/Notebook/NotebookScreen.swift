@@ -24,6 +24,16 @@ struct NotebookScreen: View {
     @State private var meta: AppDatabase.NotebookMeta?
     @State private var editor: EditorBox?
 
+    private var syncLine: String {
+        switch sync.status {
+        case .offline: "Offline. It opens once this iPad is back online."
+        case .needsLogin: "Sign in to download it."
+        case .error: "Can't reach the server. Trying again…"
+        case .localOnly: "Not on this iPad."
+        default: "Downloading its pages…"
+        }
+    }
+
     var body: some View {
         ZStack {
             Color(red: 0xf1 / 255, green: 0xf5 / 255, blue: 0xf9 / 255).ignoresSafeArea()
@@ -32,7 +42,7 @@ struct NotebookScreen: View {
                     Image(systemName: "trash").font(.largeTitle).foregroundStyle(.secondary)
                     Text("This notebook was deleted").font(.headline)
                     Text("It was removed on this or another device.").foregroundStyle(.secondary)
-                    Button("Back to the library", action: onClose)
+                    Button("Back to Library", action: onClose).buttonStyle(.borderedProminent)
                 }
             } else if let editor {
                 // One controller per notebook: a new id mounts a new one.
@@ -49,10 +59,20 @@ struct NotebookScreen: View {
                         }
                     }
             } else {
-                VStack(spacing: 16) {
-                    ProgressView()
-                    Text("Waiting for this notebook to sync…").foregroundStyle(.secondary)
-                    Button("Back to the library", action: onClose)
+                // Not here yet: its title, what sync is doing now, and a way back (M-169).
+                VStack(spacing: 0) {
+                    HStack {
+                        Button(action: onClose) { Label("Back to Library", systemImage: "chevron.left") }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 20).padding(.top, 12)
+                    Spacer()
+                    VStack(spacing: 12) {
+                        Text(meta?.notebook?.data["title"]?.string ?? "Notebook").font(.title3.weight(.semibold))
+                        ProgressView().progressViewStyle(.linear).frame(width: 220).tint(Color.brand)
+                        Text(syncLine).font(.subheadline).foregroundStyle(Color.quiet)
+                    }
+                    Spacer()
                 }
             }
         }

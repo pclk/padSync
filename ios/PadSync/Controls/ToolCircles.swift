@@ -55,6 +55,8 @@ final class ControlsOverlay: UIView {
     var lassoCircle: LassoCircleView?
     private var arranging = false
     private let doneButton = UIButton(configuration: .filled())
+    private let resetButton = UIButton(configuration: .gray())
+    private let arrangeBar = UIStackView()
     /// A sticky fan's press handler, to close it on a press elsewhere.
     private var stickyOwners: [FanPress] = []
 
@@ -136,13 +138,30 @@ final class ControlsOverlay: UIView {
         addSubview(holdRing)
         addSubview(note)
 
+        // While arranging: Reset (back to the dock) and Done, in one floating pill (M-161).
         var done = UIButton.Configuration.filled()
-        done.title = "Done moving"
+        done.title = "Done"
         done.cornerStyle = .capsule
         doneButton.configuration = done
-        doneButton.isHidden = true
         doneButton.addAction(UIAction { [weak self] _ in self?.setArranging(false) }, for: .primaryActionTriggered)
-        addSubview(doneButton)
+        var reset = UIButton.Configuration.gray()
+        reset.title = "Reset"
+        reset.cornerStyle = .capsule
+        resetButton.configuration = reset
+        resetButton.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            var next = self.rail
+            next.free = [:]
+            self.rail = next
+            self.onRailChange(next)
+            self.setNeedsLayout()
+        }, for: .primaryActionTriggered)
+        arrangeBar.axis = .horizontal
+        arrangeBar.spacing = 8
+        arrangeBar.addArrangedSubview(resetButton)
+        arrangeBar.addArrangedSubview(doneButton)
+        arrangeBar.isHidden = true
+        addSubview(arrangeBar)
         refreshTool()
     }
 
@@ -164,8 +183,8 @@ final class ControlsOverlay: UIView {
         promptCircle.isHidden = !rail.showsPrompts
         dialogueCircle.isHidden = !rail.showsDialogue
         placeCircles()
-        let s = doneButton.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        doneButton.frame = CGRect(x: (bounds.width - s.width) / 2, y: safeAreaInsets.top + 16, width: s.width, height: s.height)
+        let s = arrangeBar.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        arrangeBar.frame = CGRect(x: (bounds.width - s.width) / 2, y: safeAreaInsets.top + 16, width: s.width, height: s.height)
         if let panel { panel.place(near: toolCircle, in: self) }
     }
 
@@ -242,7 +261,7 @@ final class ControlsOverlay: UIView {
         }
         // A tap opens this fan instead of the panel, so the panel is one more item.
         if sticky && ToolCircleSwipe.colors {
-            items.append(FanItem(key: Self.panelKey, label: "Sizes and more", symbol: "slider.horizontal.3"))
+            items.append(FanItem(key: Self.panelKey, label: "More", symbol: "slider.horizontal.3"))
         }
         return FanState(items: items, center: toolCircle.center, viewport: bounds.size, sticky: sticky)
     }
@@ -263,11 +282,26 @@ final class ControlsOverlay: UIView {
         closePanel()
         let prompts = actions.prompts()
         guard !prompts.isEmpty else {
-            note.show("No prompts: add some in the web app's toolbar settings → Prompts", seconds: 2)
+            note.show("No prompts yet. Add them in Settings → Prompts on your Mac.", seconds: 2)
             return nil
         }
         let items = prompts.map { FanItem(key: $0.id, label: $0.label, symbol: $0.symbol) }
-        return FanState(items: items, center: point ?? promptCircle.center, viewport: bounds.size, sticky: sticky)
+        var fan = FanState(items: items, center: point ?? promptCircle.center, viewport: bounds.size, sticky: sticky)
+        // What a prompt sends, always in view; tap it to cycle (M-160).
+        fan.header = "Sends: \(actions.sectionSpan().label)"
+        return fan
+    }
+
+    /// The prompt fan's scope chip: the next of Section, + Above, + Below, Screen.
+    private func cycleSectionSpan() {
+        let all = SectionSpan.allCases
+        let i = all.firstIndex(of: actions.sectionSpan()) ?? 0
+        actions.setSectionSpan(all[(i + 1) % all.count])
+        if let v = fanViews[ObjectIdentifier(promptPress)] {
+            var f = v.fan
+            f.header = "Sends: \(actions.sectionSpan().label)"
+            v.update(f)
+        }
     }
 
     private func pickColor(_ c: String) {
@@ -311,6 +345,7 @@ final class ControlsOverlay: UIView {
                 owner?.close()
                 owner?.onPick(item)
             }
+            if owner === promptPress { v.onHeader = { [weak self] in self?.cycleSectionSpan() } }
             insertSubview(v, belowSubview: note)
             fanViews[key] = v
         }
@@ -351,11 +386,20 @@ final class ControlsOverlay: UIView {
         panel = nil
     }
 
+    /// Dims the circles to half while the Pencil is down; back at once on lift (L-419). Only their
+    /// opacity changes: positions, sizes and gestures stay exactly as they are.
+    func setWriting(_ writing: Bool) {
+        let alpha: CGFloat = writing && !arranging ? 0.5 : 1
+        UIView.animate(withDuration: writing ? 0.16 : 0.08, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            for key in CircleKey.allCases { self.circle(key).alpha = alpha }
+        }
+    }
+
     // MARK: Moving the circles
 
     private func setArranging(_ on: Bool) {
         arranging = on
-        doneButton.isHidden = !on
+        arrangeBar.isHidden = !on
         for key in CircleKey.allCases {
             let v = circle(key)
             v.layer.borderColor = on ? UIColor(hex: "#4f46e5")!.cgColor : UIColor(hex: "#e2e8f0")!.cgColor
@@ -523,104 +567,41 @@ final class CirclePanel: UIView {
         line.heightAnchor.constraint(equalToConstant: 1).isActive = true
         stack.addArrangedSubview(line)
 
+        // Four actions, each with a short caption so none needs guessing (L-422).
         let row = UIStackView()
         row.spacing = 2
         row.alignment = .center
+        row.distribution = .fillEqually
+        func captioned(_ b: UIButton, _ symbol: String, _ caption: String) {
+            var c = UIButton.Configuration.plain()
+            c.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17))
+            c.imagePlacement = .top
+            c.imagePadding = 3
+            c.attributedTitle = AttributedString(caption, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 11, weight: .medium)]))
+            c.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 2, bottom: 4, trailing: 2)
+            b.configuration = c
+            b.accessibilityLabel = caption
+            b.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
+            row.addArrangedSubview(b)
+        }
         for (b, symbol, label, action) in [(undo, "arrow.uturn.backward", "Undo", actions.undo), (redo, "arrow.uturn.forward", "Redo", actions.redo)] {
-            b.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)), for: .normal)
-            b.accessibilityLabel = label
             b.addAction(UIAction { [weak self] _ in
                 action()
                 self?.refresh()
             }, for: .primaryActionTriggered)
-            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
-            row.addArrangedSubview(b)
+            captioned(b, symbol, label)
         }
-        row.addArrangedSubview(UIView())
         let page = UIButton(type: .system)
-        page.setImage(UIImage(systemName: "rectangle.stack", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)), for: .normal)
-        page.accessibilityLabel = "Page menu"
         page.menu = actions.pageMenu()
         page.showsMenuAsPrimaryAction = true
+        captioned(page, "rectangle.stack", "Page")
         let move = UIButton(type: .system)
-        move.setImage(UIImage(systemName: "arrow.up.and.down.and.arrow.left.and.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)), for: .normal)
-        move.accessibilityLabel = "Move the circles"
         move.addAction(UIAction { [weak self] _ in self?.onArrange() }, for: .primaryActionTriggered)
-        for b in [page, move] {
-            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            b.heightAnchor.constraint(equalToConstant: 44).isActive = true
-            row.addArrangedSubview(b)
-        }
+        captioned(move, "arrow.up.and.down.and.arrow.left.and.right", "Move")
         stack.addArrangedSubview(row)
 
-        for (text, isOn, set) in [
-            ("Pencil double tap and squeeze", PencilGestures.enabled, { PencilGestures.enabled = $0 }),
-            ("Swipe the tool circle for colours, tap it for tools", ToolCircleSwipe.colors, { ToolCircleSwipe.colors = $0 }),
-        ] as [(String, Bool, (Bool) -> Void)] {
-            let row = UIStackView()
-            row.alignment = .center
-            row.spacing = 8
-            let label = UILabel()
-            label.text = text
-            label.font = .systemFont(ofSize: 13, weight: .medium)
-            label.textColor = UIColor(hex: "#334155")
-            label.numberOfLines = 0
-            // The label wraps; the switch keeps its size.
-            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            label.setContentHuggingPriority(.defaultLow, for: .horizontal)
-            let toggle = UISwitch()
-            toggle.setContentCompressionResistancePriority(.required, for: .horizontal)
-            toggle.setContentHuggingPriority(.required, for: .horizontal)
-            toggle.isOn = isOn
-            toggle.accessibilityLabel = text
-            toggle.addAction(UIAction { [weak self, weak toggle] _ in
-                set(toggle?.isOn ?? isOn)
-                self?.onToolChange()
-            }, for: .valueChanged)
-            row.addArrangedSubview(label)
-            row.addArrangedSubview(toggle)
-            row.isLayoutMarginsRelativeArrangement = true
-            row.layoutMargins = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 2)
-            stack.addArrangedSubview(row)
-        }
-
-        var edit = UIButton.Configuration.plain()
-        edit.title = "Edit tools"
-        edit.image = UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
-        edit.imagePlacement = .trailing
-        edit.imagePadding = 6
-        edit.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
-        editToggle.configuration = edit
-        editToggle.contentHorizontalAlignment = .leading
-        editToggle.accessibilityHint = "Shows, hides and reorders the tools in the wheel"
-        editToggle.addAction(UIAction { [weak self] _ in self?.toggleToolsEditor() }, for: .primaryActionTriggered)
-        stack.addArrangedSubview(editToggle)
-        toolsEditor.axis = .vertical
-        toolsEditor.spacing = 0
-        toolsEditor.isHidden = true
-        stack.addArrangedSubview(toolsEditor)
-
-        let spanLabel = UILabel()
-        spanLabel.text = "Prompts send"
-        spanLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        spanLabel.textColor = UIColor(hex: "#334155")
-        let span = UISegmentedControl(items: SectionSpan.allCases.map(\.label))
-        span.setTitleTextAttributes([.font: UIFont.systemFont(ofSize: 12, weight: .medium)], for: .normal)
-        span.apportionsSegmentWidthsByContent = true
-        span.selectedSegmentIndex = SectionSpan.allCases.firstIndex(of: actions.sectionSpan()) ?? 0
-        span.accessibilityLabel = "What a section prompt sends: this section, with the one above or below, or what's on the screen"
-        span.addAction(UIAction { [weak span] _ in
-            guard let i = span?.selectedSegmentIndex, SectionSpan.allCases.indices.contains(i) else { return }
-            actions.setSectionSpan(SectionSpan.allCases[i])
-        }, for: .valueChanged)
-        let spanRow = UIStackView(arrangedSubviews: [spanLabel, span])
-        spanRow.axis = .vertical
-        spanRow.spacing = 4
-        spanRow.isLayoutMarginsRelativeArrangement = true
-        spanRow.layoutMargins = UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 2)
-        stack.addArrangedSubview(spanRow)
-
+        // Drawing essentials only (H-078): Pencil gestures, the wheel's tools and what prompts send
+        // are in Settings → Writing.
         let footer = UIStackView()
         footer.alignment = .center
         var back = UIButton.Configuration.plain()
