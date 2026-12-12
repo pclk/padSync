@@ -20,6 +20,7 @@ import { HINTS_FENCE, splitHintLadder } from "@/lib/hints";
 import { planById, splitMoves } from "@/lib/solution-plan";
 import { splitFigures } from "@/lib/figures";
 import { FigureCard } from "./FigureCard";
+import { dialoguePartsOf } from "@/lib/dialogue";
 import { Icon, type IconName } from "../Icons";
 
 function Action({ icon, label, onClick, done }: { icon: IconName; label: string; onClick(): void; done?: boolean }) {
@@ -176,7 +177,9 @@ function MessageView({
   // Points where the models differed come in a block at the end of the reply: shown apart, marked in it.
   // Citations come in a block at its end too (FT-017): `[cite:c1]` in the text becomes a chip that
   // opens the source beside the chat.
-  const { text: cited, anchors } = useMemo(() => splitCitations(t.output), [t.output]);
+  const dialogue = t.options.dialogue ? dialoguePartsOf(t.output, t.options.dialogueVisual) : null;
+  const reading = dialogue ? dialogue.reference ?? "" : t.output;
+  const { text: cited, anchors } = useMemo(() => splitCitations(reading), [reading]);
   // A check against course evidence (FT-028) and a comparison of disagreeing sources (FT-029) too.
   const { text: checkedText, findings } = useMemo(() => splitEvidenceCheck(cited), [cited]);
   const { text: compared, comparison } = useMemo(() => splitSourceComparison(checkedText), [checkedText]);
@@ -453,7 +456,14 @@ function MessageView({
           {status}
           {/* Thinking folds into one line even while it streams (P-09); it opens on a click. */}
           <Thinking turn={t} live={false} />
-          {t.output && (reply || !hintTurn) && (
+          {dialogue?.spoken && (
+            <details className="my-2 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700" open={!dialogue.reference}>
+              <summary className="cursor-pointer font-medium">Spoken reply</summary>
+              <p className="mt-2 whitespace-pre-wrap leading-relaxed">{dialogue.spoken}</p>
+            </details>
+          )}
+          {dialogue?.reference && <h4 className="mt-4 text-xs font-semibold text-slate-500">Visual reference</h4>}
+          {reading && (reply || !hintTurn) && (
             <div
               ref={body}
               className="prose-pad chat-prose break-words"

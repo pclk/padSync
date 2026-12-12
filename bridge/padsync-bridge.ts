@@ -58,7 +58,7 @@ import {
 } from "./lib.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
-import { nextSentences, speakable } from "./speech-text.ts";
+import { dialoguePartsOf, nextSentences, speakable } from "./speech-text.ts";
 import { cloudflaredVersion, defaultLibrary, startLectern } from "./lectern.ts";
 import { defaultSourcesRoot, jobCourse, scanCourse, scanUpdate } from "./sources.ts";
 import { cleanText, extractOfficeBatch, extractPages, keyFrame, renderPdfPages, renderFigure, resultSummary, runExtract, runPipeline, type AgentTask } from "./pipeline.ts";
@@ -628,7 +628,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
   let voiced = { text: "", offset: 0, count: 0 };
   const voiceAhead = (text: string, done: boolean) => {
     if (!o.dialogue || !speech) return;
-    const said = speakable(text);
+    const said = speakable(dialoguePartsOf(text, o.dialogueVisual).spoken);
     // The answer started over (a preamble moved to the thinking): cut it afresh.
     if (!said.startsWith(voiced.text.slice(0, voiced.offset))) voiced = { text: "", offset: 0, count: voiced.count };
     const { sentences, offset } = nextSentences(said, voiced.offset, done);
@@ -814,7 +814,7 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
             },
             log,
           }, {
-            route: tier.route, job, said: words ?? job.question, files: job.files ?? [], dir: d.dir, account: o.account, model: o.model, effort: o.effort, env: env as NodeJS.ProcessEnv,
+            route: tier.route, visual: o.dialogueVisual, job, said: words ?? job.question, files: job.files ?? [], dir: d.dir, account: o.account, model: o.model, effort: o.effort, env: env as NodeJS.ProcessEnv,
             config: cfg.liveVoice || undefined, codexCwd: codexVoiceCwd, signal: abort.signal, timeoutMs: JOB_TIMEOUT_MS,
             onText: (t) => {
               mark("first_text");

@@ -235,7 +235,7 @@ export class Vad {
 // ---------------------------------------------------------------------------------------------
 // Speaking the reply: shared with the Mac bridge, which voices each sentence ahead of the device.
 
-export { FIRST_CLAUSE_MIN, HANDWRITING_RE, mentionsHandwriting, nextSentences, speakable } from "../../bridge/speech-text";
+export { dialoguePartsOf, FIRST_CLAUSE_MIN, HANDWRITING_RE, mentionsHandwriting, nextSentences, speakable } from "../../bridge/speech-text";
 
 // ---------------------------------------------------------------------------------------------
 // Spoken cues: something said at once while the reply takes its time (docs/developer/09-chat-and-voice.md).

@@ -60,6 +60,7 @@ export interface LiveVoiceDeps {
 
 export interface LiveVoiceTurn {
   route: VoiceRoute;
+  visual?: boolean;
   job: { notebookId: string; sectionId: string | null; history?: { question: string; output: string }[] };
   /** What the student said: still being transcribed (a promise) or known. */
   said: string | Promise<string>;
@@ -131,7 +132,7 @@ export async function runLiveVoice(deps: LiveVoiceDeps, t: LiveVoiceTurn): Promi
     try {
       await warming;
       const note = inkNote(said, images.length > 0, deps.pool.sawImage(key));
-      const { tail } = dialogueParts(said, inline, { notes: note ? [note] : [] });
+      const { tail } = dialogueParts(said, inline, { visual: t.visual, notes: note ? [note] : [] });
       const r = await deps.pool.turn({
         key, prefix, tail, said, images, seed, account, env: t.env, model, effort,
         onText: t.onText, onTool: t.onTool, onLine: t.onLine, signal: t.signal, timeoutMs: t.timeoutMs,
@@ -157,7 +158,7 @@ export async function runLiveVoice(deps: LiveVoiceDeps, t: LiveVoiceTurn): Promi
 
 async function codexTurn(client: CodexAppClient, t: LiveVoiceTurn, said: string, key: string, inline: { path: string; text: string }[], imagePaths: string[], deps: LiveVoiceDeps): Promise<RunResult | null> {
   const note = inkNote(said, imagePaths.length > 0, false);
-  const { prefix, tail } = dialogueParts(said, inline, { notes: note ? [note] : [] });
+  const { prefix, tail } = dialogueParts(said, inline, { visual: t.visual, notes: note ? [note] : [] });
   const r = await client.turn({
     key: `${key}|codex`, prefix, tail, images: imagePaths.map((p) => join(t.dir, p)), cwd: t.codexCwd,
     model: t.config?.codexModel ?? t.model, effort: t.config?.effort ?? t.effort,

@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildBundlePrompt, dialogueParts, DIALOGUE_GUIDE } from "../bridge/lib";
+import { dialoguePartsOf } from "../bridge/speech-text";
+import { buildBundlePrompt, cleanOptions, dialogueParts, DIALOGUE_GUIDE } from "../bridge/lib";
 import { HARNESS_TOOLS, sortedTools } from "../bridge/harness-tools";
 import { inkNote, routeJob, runLiveVoice } from "../bridge/live-voice";
 import { VoiceQuotaError, type VoicePool } from "../bridge/voice-pool";
@@ -147,5 +148,28 @@ describe("a Tier 1 turn", () => {
     const none = await runLiveVoice({ pool, codex: () => null, secondary: () => null }, { ...base, said: "hi" });
     expect(none).toMatchObject({ status: "error" });
     expect(none!.error).toMatch(/0\.4% of its plan left/);
+  });
+});
+
+describe("spoken reply and optional reading reference", () => {
+  it("keeps the reference out of playback at every stream boundary", () => {
+    const spoken = "Look at the second row.";
+    const output = spoken + "\n---\n## Example\n\n$x=2$\n---\nCheck.";
+    for (let end = spoken.length; end <= output.length; end++) {
+      expect(dialoguePartsOf(output.slice(0, end), true).spoken.trim()).toBe(spoken);
+    }
+    expect(dialoguePartsOf(output, true).reference).toBe("## Example\n\n$x=2$\n---\nCheck.");
+    expect(dialoguePartsOf(output, false)).toEqual({ spoken: output, reference: null });
+    expect(dialoguePartsOf(spoken, true)).toEqual({ spoken, reference: null });
+  });
+
+  it("switches the format per turn without changing the cached prefix", () => {
+    const speech = dialogueParts("why", []);
+    const dual = dialogueParts("why", [], { visual: true });
+    expect(dual.prefix).toBe(speech.prefix);
+    expect(speech.tail).toContain("voice only");
+    expect(dual.tail).toContain("silent visual reference");
+    const options = cleanOptions("codex", { dialogue: true, dialogueVisual: true });
+    expect(buildBundlePrompt("why", { dir: "/tmp/example", files: [] }, "codex", options)).toContain("exactly ---");
   });
 });

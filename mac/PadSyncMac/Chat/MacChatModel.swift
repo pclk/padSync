@@ -162,6 +162,19 @@ final class MacChatModel {
     }
 
     let dialogue = MacDialogueEngine()
+    var dialogueVisual = true
+
+    /// Keep the Markdown rule in the stored reply for older readers. Only dual-output
+    /// turns use it as a boundary, including when it arrives across several frames.
+    static func dialogueParts(_ turn: JSONValue) -> (spoken: String, reference: String?) {
+        let text = turn["output"]?.string ?? ""
+        guard turn["options"]?["dialogueVisual"]?.bool == true else { return (text, nil) }
+        guard let rule = text.range(of: #"\n[ \t]*---[ \t]*(?:\r?\n|$)"#, options: .regularExpression) else {
+            return (text.replacingOccurrences(of: #"\n[ \t]*-{1,2}$"#, with: "", options: .regularExpression), nil)
+        }
+        return (String(text[..<rule.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines),
+                String(text[rule.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 
     @ObservationIgnored private var voiceSend: Task<Void, Never>?
     @ObservationIgnored private var spokenJob: String?
@@ -392,10 +405,10 @@ final class MacChatModel {
 
     private func updateSpeech() {
         if dialogue.active, let spokenJob, let last = turns.last(where: { $0["jobId"]?.string == spokenJob }) {
-            let output = last["output"]?.string ?? ""
+            let parts = Self.dialogueParts(last)
             let status = last["status"]?.string ?? ""
-            let done = !["queued", "running", "uploading"].contains(status)
-            dialogue.speakIncremental(replyText: output, finished: done)
+            let done = parts.reference != nil || !["queued", "running", "uploading"].contains(status)
+            dialogue.speakIncremental(replyText: parts.spoken, finished: done)
             if done {
                 self.spokenJob = nil
                 if dialogue.phase == .thinking { dialogue.resumeListening() }
@@ -449,6 +462,7 @@ final class MacChatModel {
     }
 
     func sendVoiceUtterance(_ wavData: Data) async {
+        let visual = dialogueVisual
         outgoing = OutgoingTurn(question: "Spoken turn", stage: "Transcribing on this Mac…", startedAt: .now)
         do {
             async let page = prepareContext()
@@ -478,7 +492,7 @@ final class MacChatModel {
                 question: String(text.prefix(4000)),
                 files: bundle.files,
                 context: metadata,
-                options: selectedOptions.merging(["dialogue": .bool(true), "allowEdits": .bool(bundle.allowEdits)]) { _, new in new }
+                options: selectedOptions.merging(["dialogue": .bool(true), "dialogueVisual": .bool(visual), "allowEdits": .bool(bundle.allowEdits)]) { _, new in new }
             )
             try Task.checkCancellation()
             if dialogue.active { spokenJob = turn["jobId"]?.string }

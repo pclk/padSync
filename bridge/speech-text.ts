@@ -136,3 +136,11 @@ export function nextSentences(text: string, from: number, done: boolean): { sent
 export const HANDWRITING_RE = /\b(?:(?:look|check|see)\w*\s+(?:at\s+)?(?:what|how)\s+I(?:'ve|\s+have)?\s+(?:wr[io]te|written|drew|drawn|did|done|put)|(?:check|look\s+at|see|read)\s+(?:over\s+)?my\s+(?:working|work|writing|handwriting|notes|steps?|proof|answer|diagram|drawing|ink)|(?:on|in)\s+(?:the|my)\s+(?:pad|ipad|page|screen)|what\s+I(?:'ve|\s+have)?\s+(?:just\s+)?(?:wr[io]te|written|drawn|drew)|my\s+handwriting)\b/i;
 
 export const mentionsHandwriting = (text: string) => HANDWRITING_RE.test(text);
+
+/** A Markdown rule is also readable in older clients. Never send even a partial
+ * separator to speech. A missing rule leaves the whole answer available as narration. */
+export function dialoguePartsOf(output: string, visual?: boolean) {
+  const rule = visual && /\n[ \t]*---[ \t]*(?:\r?\n|$)/.exec(output);
+  if (!rule) return { spoken: visual ? output.replace(/\n[ \t]*-{1,2}$/, "") : output, reference: null };
+  return { spoken: output.slice(0, rule.index).trimEnd(), reference: output.slice(rule.index + rule[0].length).trimStart() };
+}
