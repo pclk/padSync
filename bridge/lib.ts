@@ -485,30 +485,34 @@ export function buildBundlePrompt(question: string, d: Pick<JobDir, "dir" | "fil
   if (options.dialogue) return dialoguePrompt(question, list, d.dir, attached.size + included.size > 0, inline);
   // A book in reading mode (src/lib/reading.ts): reading.md sets the role instead.
   const reading = (d.files ?? []).some((f) => f.path === "reading.md");
+  const guidelines = [
+    "Guidelines:",
+    "- Answer the question directly and refer to specific parts of my work.",
+    "- If a reference solution is provided, use it to check me, but do not reveal it in full unless I ask for the solution. Point to the first mistake and give a hint instead.",
+    "- Format with Markdown; write maths in LaTeX using $...$ and $$...$$.",
+    COLOR_GUIDE,
+    INTERACTIVE_GUIDE,
+    edits
+      ? "- If my request needs changes to the material, do not edit the files in place: write changed copies to `" + d.out + "/` under the same relative path (e.g. `" + d.out + "/notebook.json`, keeping each section's id). Put any other files you make there too, and say in your answer what you wrote. Write nothing outside that folder."
+      : "- Do not create or modify any files.",
+    options.allowCode && agent === "claude" ? "- You may run code (e.g. to check a calculation) with Bash in this folder." : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  // Static prefix first (role, guidelines, sorted inline files) so the per-job temp path `d.dir`
+  // at the tail doesn't bust the provider's prompt cache across turns.
+  const sortedInline = [...inline].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return [
     reading
       ? "You are my reading companion in padSync: I'm reading a book on my iPad and writing notes beside it. `reading.md` says where I am and how to help; follow it, above all about spoilers."
       : "You are helping me (a university student) with work from my iPad notebook in padSync.",
+    guidelines,
+    ...sortedInline.map((f) => `<file path="${f.path}">\n${f.text.replace(/<\/file>/g, "<\\/file>")}\n</file>`),
     `The material is in files in your working directory \`${d.dir}\`:\n${list.join("\n")}\n` +
       (attached.size || included.size
         ? "The files marked as attached or included are already in this message: answer from them directly, without opening them again. Use your file tools only for the others, and only if you need them."
         : "Use your file tools to read what you need before answering. The files are not repeated in this message."),
-    ...inline.map((f) => `<file path="${f.path}">\n${f.text.replace(/<\/file>/g, "<\\/file>")}\n</file>`),
     `My question:\n${question}`,
-    [
-      "Guidelines:",
-      "- Answer the question directly and refer to specific parts of my work.",
-      "- If a reference solution is provided, use it to check me, but do not reveal it in full unless I ask for the solution. Point to the first mistake and give a hint instead.",
-      "- Format with Markdown; write maths in LaTeX using $...$ and $$...$$.",
-      COLOR_GUIDE,
-      INTERACTIVE_GUIDE,
-      edits
-        ? "- If my request needs changes to the material, do not edit the files in place: write changed copies to `" + d.out + "/` under the same relative path (e.g. `" + d.out + "/notebook.json`, keeping each section's id). Put any other files you make there too, and say in your answer what you wrote. Write nothing outside that folder."
-        : "- Do not create or modify any files.",
-      options.allowCode && agent === "claude" ? "- You may run code (e.g. to check a calculation) with Bash in this folder." : null,
-    ]
-      .filter(Boolean)
-      .join("\n"),
   ].join("\n\n");
 }
 
@@ -1077,7 +1081,7 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
         seenLine = true;
         opts.onFirstLine?.();
       }
-      sessionId = parseSessionId(line) ?? sessionId;
+      if (!sessionId) sessionId = parseSessionId(line);
       opts.onLine?.(line);
       const u = command.parse(line);
       if (!u) return;
@@ -1119,11 +1123,13 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       buffer += chunk;
+      let start = 0;
       let nl: number;
-      while ((nl = buffer.indexOf("\n")) >= 0) {
-        handle(buffer.slice(0, nl));
-        buffer = buffer.slice(nl + 1);
+      while ((nl = buffer.indexOf("\n", start)) >= 0) {
+        handle(buffer.slice(start, nl));
+        start = nl + 1;
       }
+      if (start > 0) buffer = buffer.slice(start);
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (c: string) => {

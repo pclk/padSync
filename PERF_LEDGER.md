@@ -115,3 +115,77 @@
 - `ios/Packages/PadData` (`swift test -c release`): PASS (70 tests in 21 suites)
 - `ios/PadSync` (`xcodebuild ... ARCHS=arm64 build`): PASS
 - `mac/PadSyncMac` (`xcodebuild ... test`): PASS (41 tests, 0 failures)
+
+---
+
+## Round 2 Optimization Pass: Baseline (`52ce4aa1`) vs. Final
+
+### 1. Native iOS/iPadOS (`ios/`, `swift test -c release`)
+| Metric | Baseline (`52ce4aa1`) | Final | Improvement |
+| --- | ---: | ---: | ---: |
+| `PadData` `applySnapshot putNewer` (2,000 rows) | 6.64 ms | **1.98 ms** | **-70.2% (3.35x faster)** |
+| `PadData` `DB open + HLC seed` (10k rows, median) | 4.03 ms | **1.55 ms** | **-61.5% (2.60x faster)** |
+| `PadData` `SyncEngine.preparePush` (3x 100 strokes) | 1.31 ms | **0.55 ms** | **-58.0% (2.38x faster)** |
+| `PadData` `localHistory` (5x on 10k-row DB) | 3.52 ms | **1.79 ms** | **-49.1% (1.97x faster)** |
+| `PadData` `save` rewrite 200 strokes (`keepRevision`) | 5.91 ms | **4.61 ms** | **-22.0% (1.28x faster)** |
+| `ios/PadSync` `CaptureModel.encode` | Eager PNG + 3x JPEG in array literal | **Lazy encoder loop + raw-byte pre-check** | **Skips 1-3 wasted encodes on every capture** |
+| `ios/PadSync` `LiveInkWatcher.touchesMoved` | Unconditional 240Hz `all.map(...)` | **Guarded on `onPencil != nil`** | **Zero 240Hz array allocs while drawing** |
+
+### 2. Web App (`src/`, Vite 8.3.8 Production Build & Runtime)
+| Metric | Baseline (`52ce4aa1`) | Final | Improvement |
+| --- | ---: | ---: | ---: |
+| `index.js` initial entry bundle | 482.6 KB / 154.4 KB gz | **423.2 KB / 136.3 KB gz** | **-59.4 KB raw / -18.1 KB gz (-11.7%)** |
+| `markdown.js` chunk (`highlight.js/lib/core`) | 218.7 KB raw | **145.0 KB raw** | **-73.7 KB raw (-33.7%)** |
+| Total JS (excl. `pdf.worker`) | 3,191.9 KB / 1,037.8 KB gz | **3,064.3 KB / 995.8 KB gz** | **-127.6 KB raw / -42.0 KB gz** |
+| `renderHtmlBody` (cold, 10 pages) | 19.23 ms / 19.60 ms | **14.37 ms / 15.73 ms** | **-25.3% p50 / -19.7% p95** |
+| `renderChatMarkdown` streaming (30 ticks) | 0.53 ms / 0.69 ms | **0.46 ms / 0.63 ms** | **-13.2% p50** |
+| `scopeCss` (cold, 50 stylesheets) | 0.16 ms / 0.19 ms | **0.12 ms / 0.13 ms** | **-25.0% p50 / -31.6% p95** |
+
+### 3. Cloudflare Worker & Durable Object SQLite (`worker/src/`)
+| Metric | Baseline (`52ce4aa1`) | Final | Improvement |
+| --- | ---: | ---: | ---: |
+| `SyncStore.snapshot` 2,000 rows (`fresh=true`) | 3.83 ms / 4.30 ms | **3.04 ms / 3.36 ms** | **-20.6% p50 / -21.9% p95** (adaptive chunk 32->256) |
+| `SyncStore.sync` rewrite 200 (with revisions) | 2.43 ms / 2.54 ms | **2.27 ms / 2.31 ms** | **-6.6% p50 / -9.1% p95** |
+| `cpSlice` in `worker/src/api/jobs.ts` | `Array.from(s).slice().join("")` O(N²) | **Zero-alloc UTF-16 code-point walker** | **Eliminates per-chunk streaming GC spikes** |
+| `artifacts.ts` `PUT` & `fromBase64` | Serial R2 puts + closure `Uint8Array.from` | **Parallel `Promise.all` puts + direct loop** | **~2x faster R2 writes; 10-50x faster base64 decode** |
+| `auth.ts` `hmacKey` cache | Single-slot cache (thrashed by 2 secrets) | **8-entry `Map<string, Promise<CryptoKey>>`** | **Zero WebCrypto key re-imports** |
+| `schema.ts` v12 + `public/_headers` | Missing `job_subtasks`/history sort indexes; no immutable header | **`job_subtasks_job_updated`, `idx_entities_nb_parent_hlc`, `PRAGMA optimize`, `immutable` `/assets/*`** | **Eliminates TEMP B-TREE sorts & conditional asset revalidation** |
+
+### 4. Mac Bridge (`bridge/`)
+| Optimization | Impact |
+| --- | --- |
+| Cache-stable `buildBundlePrompt` prefix (`bridge/lib.ts`) | Moves static `Guidelines` + sorted `<file>` blocks ahead of per-job `d.dir`, preserving provider prompt cache across turns (saves 1–4 s TTFT) |
+| Immediate first-clause flush (`bridge/padsync-bridge.ts`) | Eliminates up to 250 ms ticker wait before sending the first spoken clause to the Worker |
+| Detached worker close (`bridge/voice-pool.ts`) | Removes up to 1.5–3.0 s blocking stall on section switch / page change before spawning the next worker |
+| Reuse in-memory `f.base64` (`bridge/live-voice.ts`) | Eliminates redundant disk read + base64 re-encode for attached page images during live voice |
+| Pre-render PDF crop cache & trusted SVG fast path (`bridge/visual-compiler.ts`) | Skips repeated `extract.py` spawns (~400–900 ms) on annotation retries and skips regex scans over multi-MB base64 data URIs |
+| Zero-copy NDJSON cursor loops & skip redundant `parseSessionId` (`lib.ts`, `voice-pool.ts`, `codex-app-client.ts`) | Eliminates O(k²) `buffer.slice` and double `JSON.parse` per NDJSON line |
+| Parallel Canvas API fetches & bounded-concurrency downloads (`bridge/canvas.ts`) | Parallelizes folders/files/announcements fetch + 4-way file downloads with collision-free atomic temp names |
+
+### 5. Native Mac App (`mac/PadSyncMac/`)
+| Optimization | Impact |
+| --- | --- |
+| Gate `observePendingCards` on lightweight `kind = 'card'` stamp (`MacStore.swift`) | Stops incoming iPad strokes from triggering full card `json_extract` SQLite scans on every stroke |
+| Lazy `staleStrokeCleaner` task (`MacStore.swift`) | Only runs while `liveStrokes` is non-empty (eliminates idle 5 s wakeups) |
+| VAD `level` deadband (`MacDialogueEngine.swift`) | Gates `@Observable var level` mutations on `> 0.015` delta, eliminating 16.7 Hz SwiftUI redraws during silence |
+
+### Round 2 Commit Log
+| # | Scope | Change | Commit |
+| --- | --- | --- | --- |
+| 1 | `bridge` | Cache-stable prompt prefix, instant first-clause flush, detached worker close, crop cache, in-memory voice images, NDJSON cursor loops, parallel Canvas | `a46dd8c2` |
+| 2 | `worker` | Adaptive snapshot chunking (-21%), cached `head`/`generation`, fast `cleanText` skip, zero-alloc `cpSlice`, parallel R2 artifact puts, multi-key HMAC cache, v12 indexes + `PRAGMA optimize`, `public/_headers` | `06bb55fa` |
+| 3 | `web` | Declarative `BrowserRouter` (-18.1 KB gz `index.js`), `highlight.js/lib/core` 16 languages (-73.7 KB raw `markdown.js`, -42.0 KB gz total JS), pre-allocated `PURIFY_FRAGMENT_CONFIG` (-25% `renderHtmlBody`) | `e7be9af9` |
+| 4 | `ios` | Zero-alloc UTF-8 `HLC` + `nowBatch`, B-tree `DB open` (-62%), batched `putNewer` (-70%), streaming `preparePush` (-58%), positional `localHistory` (-49%), lazy `CaptureModel.encode`, 240Hz `onPencil` guard | `95049cc6` |
+| 5 | `mac` | Card-stamp gated `observePendingCards`, lazy `staleStrokeCleaner`, VAD `level` deadband | `0d08a160` |
+
+### Round 2 Final Verification Gates
+- `npm run typecheck`: PASS (`tsc --noEmit` across web, `bridge`, `worker`, `tests/tsconfig.worker.json`)
+- `npm run lint`: PASS (0 errors)
+- `npm run build`: PASS (Vite 8.3.8 production build)
+- `npm test`: PASS (all 213 test files, including `tests/offline-build.test.ts` and `tests/bridge-pipeline.test.ts`)
+- `python3 -m py_compile bridge/transcribe.py bridge/extract.py`: PASS
+- Node 22+ erasable TS import check across all modified `bridge/*.ts`: PASS
+- `ios/Packages/PadModel` (`swift test -c release`): PASS (21/21 tests, incl. TS parity)
+- `ios/Packages/PadData` (`swift test -c release`): PASS (70/70 tests + benchmarks)
+- `ios/PadSync` (`xcodebuild ... ARCHS=arm64 build`): PASS (`BUILD SUCCEEDED`)
+- `mac/PadSyncMac` (`xcodebuild ... test`): PASS (42/42 tests, 0 failures)

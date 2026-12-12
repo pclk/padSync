@@ -155,7 +155,7 @@ final class LiveInkWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
             LatencyProbe.shared.touchBegan(t, in: view)
             #endif
             ink?.began(t, in: view)
-            onPencil?([t.location(in: view)])
+            if let onPencil { onPencil([t.location(in: view)]) }
         }
     }
 
@@ -164,7 +164,7 @@ final class LiveInkWatcher: UIGestureRecognizer, UIGestureRecognizerDelegate {
         let all = event.coalescedTouches(for: t) ?? [t]
         MainActor.assumeIsolated {
             ink?.moved(all, in: view)
-            onPencil?(all.map { $0.location(in: view) })
+            if let onPencil { onPencil(all.map { $0.location(in: view) }) }
         }
     }
 

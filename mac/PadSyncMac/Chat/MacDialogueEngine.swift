@@ -136,7 +136,10 @@ final class MacDialogueEngine: NSObject, AVSpeechSynthesizerDelegate {
                 try? await Task.sleep(for: .milliseconds(60))
                 guard let self, self.active else { break }
                 let rms = self.sampleBuffer.latestRMS()
-                self.level = min(1, rms * 14)
+                let nextLevel = min(1, rms * 14)
+                if abs(nextLevel - self.level) > 0.015 || (nextLevel == 0 && self.level != 0) {
+                    self.level = nextLevel
+                }
 
                 let voiceThreshold: Float = 0.018
                 let now = Date.now

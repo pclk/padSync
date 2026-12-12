@@ -632,12 +632,15 @@ async function handleJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob, tra
     // The answer started over (a preamble moved to the thinking): cut it afresh.
     if (!said.startsWith(voiced.text.slice(0, voiced.offset))) voiced = { text: "", offset: 0, count: voiced.count };
     const { sentences, offset } = nextSentences(said, voiced.offset, done);
+    const hadVoiced = voiced.count > 0;
     voiced = { text: said, offset, count: voiced.count };
     for (const s of sentences) {
       if (voiced.count++ >= VOICE_AHEAD_MAX) break;
       mark("voice_ahead");
       speech.prepare(s);
     }
+    // Flush the first spoken clause immediately instead of waiting up to flushMs (250ms) for the ticker.
+    if (!hadVoiced && voiced.count > 0) flushing ??= flush().finally(() => (flushing = null));
   };
   // The thinking travels beside the answer, the same way.
   let latestThinking = "";

@@ -101,12 +101,21 @@ export async function runLiveVoice(deps: LiveVoiceDeps, t: LiveVoiceTurn): Promi
     const c = deps.codex(t.account);
     if (c?.available) void c.warm({ key: `${key}|codex`, prefix, cwd: t.codexCwd, model: t.config?.codexModel ?? t.model }).catch(() => false);
   }
-  // Preload & base64-encode any page images in parallel while Whisper transcribes `t.said`.
+  // Preload any page images in parallel while Whisper transcribes `t.said`.
+  // Reuse in-memory `f.base64` from `t.files` when available to avoid redundant disk read + re-encode.
+  const filesByPath = new Map(t.files.map((f) => [f.path, f]));
   const imagesPromise: Promise<VoiceImage[]> = t.route === "claude-pool" && imagePaths.length
     ? Promise.all(
         imagePaths.map(async (p) => {
+          const mime = MIME[extname(p).toLowerCase()] ?? "image/png";
+          const entry = filesByPath.get(p);
+          if (entry?.base64) {
+            const pad = entry.base64.endsWith("==") ? 2 : entry.base64.endsWith("=") ? 1 : 0;
+            const bytes = Math.floor((entry.base64.length * 3) / 4) - pad;
+            return bytes <= MAX_INLINE_IMAGE ? { mime, base64: entry.base64 } : null;
+          }
           const data = await readFile(safeJoin(t.dir, p)).catch(() => null);
-          return data && data.length <= MAX_INLINE_IMAGE ? { mime: MIME[extname(p).toLowerCase()] ?? "image/png", base64: data.toString("base64") } : null;
+          return data && data.length <= MAX_INLINE_IMAGE ? { mime, base64: data.toString("base64") } : null;
         }),
       ).then((xs) => xs.filter((x): x is VoiceImage => x !== null))
     : Promise.resolve([]);
