@@ -56,6 +56,7 @@ import {
   VOICE_PATH_RE,
   vocabularyHint,
 } from "./lib.ts";
+import { pipelineMeter } from "./pipeline-tokens.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { dialoguePartsOf, nextSentences, speakable } from "./speech-text.ts";
@@ -477,6 +478,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       log: (l) => log(`job ${job.id}: ${l}`),
       model: { agent: job.agent, account: o.account ?? job.agent, model: o.model ?? "default", ...(o.effort ? { effort: o.effort } : {}) },
     });
+    const meter = pipelineMeter();
+    const limits = usageTap(job.agent, o.account);
     const agent: AgentTask = async ({ files, prompt, outFile, label, recipe, images, phase }) => {
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
       let hx: Awaited<ReturnType<HarnessHub["open"]>> | null = null;
@@ -504,8 +507,10 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
         const command = agentCommand(job.agent, { ...cfg, claudeThinking }, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
+        const capture = meter.begin(job.agent, phase);
         const r = await runAgent({
-          cwd: dir, prompt: `${prompt(dir)}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env, onLine: usageTap(job.agent, o.account),
+          cwd: dir, prompt: `${prompt(dir)}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env,
+          onLine: (line) => { limits?.(line); capture(line); },
           onText: (t) => steps.text(step, t),
           onThinking: (t) => steps.thinking(step, t),
         });
@@ -575,7 +580,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     await steps.close();
     const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     // A course's whole run: retried until the Worker has it, and never reported as an error after it finished.
-    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify(result) }] }, { signal: shutdown.signal })
+    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, tokenUsage: meter.result() }) }] }, { signal: shutdown.signal })
       .then(() => true, (e: Error) => (log(`job ${job.id}: couldn't deliver the result: ${e.message}`), false));
     if (delivered) log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
     if (job.agent === "codex") void refreshCodexUsage(cfg, o.account).catch(() => {});

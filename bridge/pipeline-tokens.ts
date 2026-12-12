@@ -1,0 +1,74 @@
+// A pipeline job can run several agents concurrently. Count each invocation's final
+// usage once. Never infer hidden reasoning from the length of a streamed summary.
+import type { RunPhase } from "./steps.ts";
+
+export interface TokenCounts {
+  input: number;
+  output: number;
+  cached?: number;
+  reasoning?: number;
+}
+
+export interface PipelineUsage extends TokenCounts {
+  calls: number;
+  reported: number;
+  // Group reported calls by stage for future estimates.
+  phases: Partial<Record<RunPhase, TokenCounts & { calls: number }>>;
+}
+
+const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+/** Only terminal events carry the full invocation. Claude lists cache reads and
+ * writes separately from input. Codex includes cached input in input_tokens. */
+export function pipelineTokens(agent: string, line: string): TokenCounts | undefined {
+  if (!line.includes('"usage"')) return;
+  try {
+    const event = JSON.parse(line);
+    const claude = agent === "claude" && event?.type === "result";
+    if (!claude && !(agent === "codex" && event?.type === "turn.completed")) return;
+    const u = event.usage;
+    if (!count(u?.input_tokens) || !count(u?.output_tokens)) return;
+    const cached = claude ? u.cache_read_input_tokens : u.cached_input_tokens;
+    const reasoning = claude ? u.output_tokens_details?.thinking_tokens : u.reasoning_output_tokens;
+    const writes = claude && count(u.cache_creation_input_tokens) ? u.cache_creation_input_tokens : 0;
+    return {
+      input: u.input_tokens + writes + (claude && count(cached) ? cached : 0),
+      output: u.output_tokens,
+      ...(count(cached) ? { cached } : {}),
+      ...(count(reasoning) ? { reasoning } : {}),
+    };
+  } catch { return; }
+}
+
+function add(a: TokenCounts, b: TokenCounts) {
+  a.input += b.input;
+  a.output += b.output;
+  for (const key of ["cached", "reasoning"] as const) {
+    if (a[key] === undefined || b[key] === undefined) delete a[key];
+    else a[key] += b[key];
+  }
+}
+
+export function pipelineMeter() {
+  const totals: PipelineUsage = { calls: 0, reported: 0, input: 0, output: 0, phases: {} };
+  return {
+    begin(agent: string, phase?: RunPhase) {
+      totals.calls++;
+      let reported = false;
+      return (line: string) => {
+        if (reported) return;
+        const usage = pipelineTokens(agent, line);
+        if (!usage) return;
+        reported = true;
+        if (totals.reported++ === 0) Object.assign(totals, usage);
+        else add(totals, usage);
+        if (phase) {
+          const group = totals.phases[phase];
+          if (!group) totals.phases[phase] = { ...usage, calls: 1 };
+          else { add(group, usage); group.calls++; }
+        }
+      };
+    },
+    result: () => totals,
+  };
+}

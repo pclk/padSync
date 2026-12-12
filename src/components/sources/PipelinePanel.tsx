@@ -232,7 +232,8 @@ function RecentRuns({ courseId, running }: { courseId: string; running?: string 
   if (!past.length) return null;
   return (
     <details className="border-b border-slate-100 p-3" data-recent-runs>
-      <summary className="cursor-pointer text-xs font-medium text-slate-600">How the AI worked on recent runs ({past.length})</summary>
+      <summary className="cursor-pointer text-xs font-medium text-slate-600">Recent runs and token usage ({past.length})</summary>
+      <p className="mt-1 text-xs text-slate-500">Reported tokens per job for the main model. Output may include thinking.</p>
       <ul className="mt-2 space-y-1.5">
         {past.map((r) => (
           <li key={r.jobId} className="rounded-xl border border-slate-200">
@@ -241,6 +242,13 @@ function RecentRuns({ courseId, running }: { courseId: string; running?: string 
               <span className="text-xs text-slate-500">{new Date(r.at).toLocaleString()}</span>
               <span className="min-w-0 flex-1 truncate text-right text-xs text-slate-500">{r.summary ?? ""}</span>
             </button>
+            {r.tokenUsage && <div className="px-3 pb-2 text-xs tabular-nums text-slate-600">
+              <p>{[r.model?.options.model, r.model?.options.effort].filter(Boolean).join(" · ")}</p>
+              {r.tokenUsage.reported ? <>
+                {r.tokenUsage.input.toLocaleString()} input{r.tokenUsage.cached !== undefined && ` (${r.tokenUsage.cached.toLocaleString()} cached)`} · {r.tokenUsage.output.toLocaleString()} output · {r.tokenUsage.reasoning === undefined ? "Thinking unreported" : `${r.tokenUsage.reasoning.toLocaleString()} thinking`}
+                {r.tokenUsage.calls !== r.tokenUsage.reported && ` · Partial (${r.tokenUsage.reported} of ${r.tokenUsage.calls} calls)`}
+              </> : r.tokenUsage.calls ? "Token usage unreported" : "No model calls"}
+            </div>}
             {open === r.jobId && (
               <div className="border-t border-slate-100 p-3">
                 <PipelineRun jobId={r.jobId} live={false} />

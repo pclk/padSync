@@ -144,12 +144,23 @@ Each preset follows the pipeline model until you choose its own model, account a
 Automatic follow-ups use the original job’s choices. Changing a preset does not start a job
 or reprocess completed files. In the browser you can select specific files to reprocess.
 
-Estimates cover the selected files, or all pending files when none are selected. The estimate
-uses about four characters per source token and 45 seconds per call. It allows for parallel
-work and predicts how many weeks will need writing. Source tokens exclude prompts, images,
-reasoning and generated text. Cached work, actual textbook coverage, retries, extra agents and
-personalized writing can change the totals. The account reading shows remaining capacity as
-last reported by the bridge. It cannot predict how much of a subscription the run will use.
+When the bridge offers the model and effort, **Use recommendation** sets Haiku 5.5 at low
+effort for Saver, Sonnet 5.5 at medium for Moderate, or GPT-6.3-Astra at high for
+High-performance. Check the account beside the suggestion before applying it.
+
+The panel estimates tokens for selected files, or all pending files when none are selected.
+Input includes source text at roughly four characters per token, prompts, topics and repeated
+evidence. Output assumes 10–35% of the text becomes passages, plus 400–1,200 tokens per
+topic for explanations. Maths transcription has a separate all-pages scenario. Time assumes
+45 seconds per call and allows for parallel work. Tool context, cached work, retries, personal
+notes and extra agents can change usage. Subscription limits depend on the provider.
+
+**Recent runs and token usage** shows the main model’s reported input (including cached
+tokens), output and thinking per completed job. Follow-ups appear separately. Output can
+include thinking, so avoid adding the two. Missing reports are marked, including partial jobs.
+Thinking estimates use the last six jobs on this device and need at least three calls in total
+with reported thinking for the same model and effort, covering every planned text stage.
+Each stage’s average is multiplied by its expected call count.
 
 For each new, changed or previously failed file, the Mac:
 

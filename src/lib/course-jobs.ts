@@ -135,6 +135,8 @@ export interface RunRecord {
   at: number;
   /** The run's one-line summary once it finished. */
   summary?: string;
+  model?: Processing["model"];
+  tokenUsage?: PipelineResult["tokenUsage"];
 }
 
 export const MAX_RUNS = 6;
@@ -277,7 +279,7 @@ function add(job: CourseJob) {
   writeValue(courseKeys(job.courseId).notes, null);
   if (job.kind !== "scan") {
     const key = courseKeys(job.courseId).runs;
-    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
+    writeValue<RunRecord[]>(key, [{ jobId: job.id, kind: job.kind, at: job.at, model: job.processing?.model }, ...read<RunRecord[]>(key, []).filter((r) => r.jobId !== job.id)].slice(0, MAX_RUNS));
   }
   setJobs([...jobs().filter((j) => j.id !== job.id), job]);
   setProgress(job.id, { status: "queued" });
@@ -368,9 +370,10 @@ export function pipelineCompletionNotice(
 async function finish(job: CourseJob, done: ServerJob) {
   const keys = courseKeys(job.courseId);
   const label = LABELS[job.kind];
+  const result = job.kind !== "scan" && done.status === "done" ? parseResult(done) : null;
   if (job.kind !== "scan") {
     const summary = done.status === "done" ? done.output.split("\n")[0] : done.status === "cancelled" ? "Cancelled" : `Failed: ${done.error ?? "the Mac couldn't finish it"}`;
-    writeValue<RunRecord[]>(keys.runs, read<RunRecord[]>(keys.runs, []).map((r) => (r.jobId === job.id ? { ...r, summary: summary.slice(0, 300) } : r)));
+    writeValue<RunRecord[]>(keys.runs, read<RunRecord[]>(keys.runs, []).map((r) => (r.jobId === job.id ? { ...r, summary: summary.slice(0, 300), tokenUsage: result?.tokenUsage } : r)));
   }
   if (done.status !== "done") {
     if (done.status === "cancelled") return;
@@ -397,7 +400,6 @@ async function finish(job: CourseJob, done: ServerJob) {
     showNotice({ tone: "done", message: `${job.code}: ${line}`, href: sourcesHref(job.courseId), action: "Open" });
     return;
   }
-  const result = parseResult(done);
   if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
   // What the run left (weeks past its time budget, plain pages to write, stale writing) goes to the
   // next job at once, whatever happens to this result (plan 3.1, 3.2, 3.4).
