@@ -211,7 +211,6 @@ export function Composer(
   // Gathered while you talk: after you stopped it took 0.5-10 s, all of it silence before the reply.
   // It is the page as it was when you started talking.
   const early = useRef<{ at: number; bundle: NonNullable<ReturnType<typeof spokenContext>> } | null>(null);
-  const [visual, setVisual] = useState(true);
   const dialogue = useDialogue({
     notebookId: p.notebookId,
     turns: p.turns,
@@ -228,7 +227,7 @@ export function Composer(
       let sentInk: { sectionId: string; rev: string } | undefined;
       const keep = <T extends { ink?: { sectionId: string; rev: string } }>(r: T) => ((sentInk = r.ink), r);
       const prepared = picker && { prepare: () => (made ? made.catch(() => picker.prepare("section", { textOnly: true, ink })) : picker.prepare("section", { textOnly: true, ink })).then(keep) };
-      await p.send("", prepared, [], { onProgress: () => {} }, audio, marks, { dialogue: true, dialogueVisual: visual, allowEdits: false, allowCode: false });
+      await p.send("", prepared, [], { onProgress: () => {} }, audio, marks, { dialogue: true, dialogueVisual: true, allowEdits: false, allowCode: false });
       if (sentInk) ink.markSent(sentInk.sectionId, sentInk.rev);
     },
     onError: setError,
@@ -299,12 +298,6 @@ export function Composer(
               </span>
               {dialogue.caption && <span className="line-clamp-2 text-slate-900">{dialogue.caption}</span>}
             </span>
-            {dialogue.listens && (
-              <label className="flex shrink-0 items-center gap-1 text-xs text-slate-600" title="Include a reading reference with the next spoken reply">
-                <input type="checkbox" checked={visual} onChange={(e) => setVisual(e.target.checked)} />
-                Reference
-              </label>
-            )}
             {(["mic", "speaker"] as const).map((k) => (
               <label key={k} className="flex shrink-0 items-center gap-1 text-xs text-slate-600" title={k === "mic" ? "Listen with this device's microphone" : "Speak replies on this device"}>
                 <input type="checkbox" checked={dialogue.audio[k]} onChange={(e) => dialogue.setAudio({ ...dialogue.audio, [k]: e.target.checked })} />

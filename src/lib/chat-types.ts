@@ -17,7 +17,7 @@ export interface ChatOptions {
   account?: string;
   /** A turn of dialogue mode (src/lib/dialogue.ts): spoken question, reply read aloud. */
   dialogue?: boolean;
-  /** A spoken reply followed by a silent Markdown reference. */
+  /** The client supports a silent Markdown reference when the tutor chooses to include one. */
   dialogueVisual?: boolean;
   /** A turn the Mac added: background sub-agents' answers, handed back to the lead (docs/developer/09-chat-and-voice.md). */
   followup?: boolean;

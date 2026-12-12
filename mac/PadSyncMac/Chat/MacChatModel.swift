@@ -162,7 +162,6 @@ final class MacChatModel {
     }
 
     let dialogue = MacDialogueEngine()
-    var dialogueVisual = true
 
     /// Keep the Markdown rule in the stored reply for older readers. Only dual-output
     /// turns use it as a boundary, including when it arrives across several frames.
@@ -462,7 +461,6 @@ final class MacChatModel {
     }
 
     func sendVoiceUtterance(_ wavData: Data) async {
-        let visual = dialogueVisual
         outgoing = OutgoingTurn(question: "Spoken turn", stage: "Transcribing on this Mac…", startedAt: .now)
         do {
             async let page = prepareContext()
@@ -492,7 +490,7 @@ final class MacChatModel {
                 question: String(text.prefix(4000)),
                 files: bundle.files,
                 context: metadata,
-                options: selectedOptions.merging(["dialogue": .bool(true), "dialogueVisual": .bool(visual), "allowEdits": .bool(bundle.allowEdits)]) { _, new in new }
+                options: selectedOptions.merging(["dialogue": .bool(true), "dialogueVisual": .bool(true), "allowEdits": .bool(bundle.allowEdits)]) { _, new in new }
             )
             try Task.checkCancellation()
             if dialogue.active { spokenJob = turn["jobId"]?.string }
