@@ -176,9 +176,18 @@ final class TestControlServer {
         case "materialsReview":
             guard let course = body["courseId"] as? String else { return (400, ["error": "no course"]) }
             do {
-                let json = try await app.web.materials(["courseId": course, "action": "review"])
+                var request: [String: Any] = ["courseId": course, "action": "review"]
+                if let change = body["change"] as? [String: Any] {
+                    request["action"] = "configure"
+                    request["preset"] = "saver"
+                    request["change"] = change
+                }
+                let json = try await app.web.materials(request)
                 let review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
-                return (200, ["topics": review.topics, "pending": review.pending, "presets": review.presets.count])
+                let selected = review.presets.first { $0.id == review.selected }
+                return (200, ["topics": review.topics, "pending": review.pending, "presets": review.presets.count,
+                              "account": selected?.account ?? "", "model": selected?.modelId ?? "",
+                              "effort": selected?.effort ?? "", "tokens": selected?.estimate.sourceTokens ?? 0])
             } catch { return (200, ["error": error.localizedDescription]) }
         case "library":
             // Puts the native library in a state to check or screenshot: a folder, a view, a selection, a dialog.

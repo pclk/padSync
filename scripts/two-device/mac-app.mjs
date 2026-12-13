@@ -165,6 +165,12 @@ async function nativeShell(notebook) {
   }, 20000);
   check(ready && (await state()).shellMode === "native", "Update pages reads pending files and estimates without switching screens", JSON.stringify(review));
 
+  await act("materialsReview", { courseId, change: { account: "codex", model: "gpt-6.3-astra", customId: true } });
+  await act("materialsReview", { courseId, change: { effort: "high" } });
+  const saved = await act("materialsReview", { courseId });
+  check(saved.account === "codex" && saved.model === "gpt-6.3-astra" && saved.effort === "high" && saved.tokens > 0,
+    "native course controls retain the chosen login, model, effort and source estimate", JSON.stringify(saved));
+
   // Switch to Web Mode and verify live padsyncMacNative PDFKit + Quartz bridge over WKScriptMessageHandlerWithReply.
   const webMode = await act("shell", { mode: "web" });
   check(webMode.shellMode === "web", "switches cleanly to Web Mode");
