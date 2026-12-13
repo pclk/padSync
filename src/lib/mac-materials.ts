@@ -1,4 +1,5 @@
 import { activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
+import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { DEFAULT_PROCESSING, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
@@ -8,7 +9,7 @@ import type { FolderEntity } from "./types";
 
 interface Request {
   courseId: string;
-  action: "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  action: "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
   jobId?: string;
   keep?: string[];
   note?: string;
@@ -34,7 +35,7 @@ export async function macMaterials(request: Request) {
       if (job && job.id === jobId) await cancelCourseJob(job.id);
       return;
     }
-    if (edit && job) throw new Error("This course already has a job in progress.");
+    if (edit && job && action !== "command") throw new Error("This course already has a job in progress.");
     // On first launch the native store can be ahead of the background job store.
     const lookup = async () => await db.entities.get(courseId) as FolderEntity | undefined;
     let folder = await lookup();
@@ -45,6 +46,21 @@ export async function macMaterials(request: Request) {
     const course = folder?.data.course;
     if (!folder || folder.deleted || folder.kind !== "folder" || !course?.code)
       throw new Error("This course hasn’t synced yet. Check your sign-in and retry.");
+    if (action === "command") {
+      const message = request.note ?? "";
+      const current = job && message.toLowerCase().startsWith("/skip") ? await readWorkspace(job.id) : null;
+      const handled = await pipelineCommand(message, {
+        weeks: course.concepts?.flatMap(c => c.week == null ? [] : [c.week]) ?? [],
+        skip: current?.control?.skip ?? [],
+        update: async patch => {
+          if (!job || job.kind === "scan") throw new Error("No active pipeline for this course.");
+          await changeControls(job.id,patch);
+        },
+        repair: week => startPipeline(folder,"pages",{weeksToRender:[week],commentary:true}),
+      });
+      if (!handled) throw new Error("Unknown pipeline command.");
+      return;
+    }
     const saved = read<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
     const proposal = saved?.result.proposal;
     if (action === "scan") return await startScan(courseId, course.code);

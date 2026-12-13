@@ -32,8 +32,8 @@ describe("estimateRun", () => {
 });
 
 describe("course processing presets", () => {
-  it("defaults to checked writing with an early preview and handles an empty queue", () => {
-    expect(processingFor(DEFAULT_PROCESSING)).toMatchObject({ commentary: true, plainFirst: true, fullBooks: false, smallParts: false });
+  it("defaults to checked writing without publishing plain notebooks and handles an empty queue", () => {
+    expect(processingFor(DEFAULT_PROCESSING)).toMatchObject({ commentary: true, plainFirst: false, fullBooks: false, smallParts: false });
     expect(estimateRun([], concepts)).toMatchObject({ calls: [0, 0], minutes: [0, 0], sourceTokens: 0, inputTokens: [0, 0], outputTokens: [0, 0] });
   });
 

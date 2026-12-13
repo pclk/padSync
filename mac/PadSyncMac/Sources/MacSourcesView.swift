@@ -8,6 +8,7 @@ struct MacSourcesView: View {
     @Bindable var model: MacSourcesModel
     let active: Bool
     let web: WebController
+    let openPipeline: (String) -> Void
     let openAdvanced: (String) -> Void
     let createCourse: (String, String) throws -> String
     let openNotebook: (String) -> Void
@@ -17,6 +18,7 @@ struct MacSourcesView: View {
         var id: String { rawValue }
     }
 
+    @State private var receipt = ""
     @State private var panel: Panel?
     private enum Anchor { case processing, files }
     @State private var excluded = Set<String>()
@@ -93,7 +95,17 @@ struct MacSourcesView: View {
             case .chat:
                 VStack(spacing: 0) {
                     sheetHeader("Course chat")
+                    Text(receipt.isEmpty ? "Pipeline commands · /pause · /resume · /next 5 · /skip 5 · /direct instructions · /repair 5" : receipt)
+                        .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(8)
                     MacChatView(model: model.chat)
+                        .onAppear {
+                            receipt = ""
+                            model.chat.sourceCommand = { command in
+                                _ = try await web.materials(["action": "command", "courseId": model.selectedCourseId, "note": command])
+                                receipt = "Requested · " + command
+                            }
+                        }
+                        .onDisappear { model.chat.sourceCommand = nil }
                 }.frame(minWidth: 460, idealWidth: 580, minHeight: 420, idealHeight: 650)
             }
         }
@@ -127,6 +139,9 @@ struct MacSourcesView: View {
             }
             Spacer()
             if model.selectedCourse != nil {
+                Button { openPipeline(model.selectedCourseId) } label: {
+                    Label("Pipeline", systemImage: "rectangle.split.3x1")
+                }.buttonStyle(.pad(.secondary, small: true)).help("Follow generation and inspect study pages")
                 Button { panel = .chat } label: { Image(systemName: "bubble.left") }
                     .buttonStyle(.padIcon).help("Course chat")
                 Button { panel = .course } label: { Label("New course", systemImage: "plus") }

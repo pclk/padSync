@@ -3,7 +3,7 @@ import { chooseModel, filterEnabledAccounts, modelChoice, type ModelChoice } fro
 
 export const PRESETS = {
   saver: { label: "Saver", commentary: false, plainFirst: false, smallParts: false, fullBooks: false },
-  moderate: { label: "Moderate", commentary: true, plainFirst: true, smallParts: false, fullBooks: false },
+  moderate: { label: "Moderate", commentary: true, plainFirst: false, smallParts: false, fullBooks: false },
   high: { label: "High-performance", commentary: true, plainFirst: false, smallParts: true, fullBooks: true },
 };
 

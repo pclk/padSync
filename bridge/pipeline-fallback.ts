@@ -42,6 +42,7 @@ export function quotaError(message: string) {
 export class QuotaRejected extends Error {}
 
 interface Options {
+  separateReview?: boolean;
   choices: Choice[];
   signal: AbortSignal;
   progress: (line: string) => void;
@@ -89,6 +90,9 @@ export async function resumablePipeline(o: Options) {
     const checkpoint = await read(file);
     if (checkpoint) return checkpoint.result;
     const eligible = o.choices.filter(c => !task.images?.length || c.agent !== "antigravity");
+    // Verification can prefer the first configured fallback. Keep the primary
+    // available when the reviewer is out of quota, retaining the same checks.
+    if (o.separateReview && task.phase === "check" && eligible.length > 1) eligible.push(eligible.shift()!);
     if (!eligible.length) throw new Error("No selected model supports this image step.");
     for (;;) {
       o.signal.throwIfAborted();

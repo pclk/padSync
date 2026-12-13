@@ -76,7 +76,7 @@ export interface ContextProps {
   onTarget?: (t: ContextTarget | null) => void;
   /** Sent instead of the notebook picker's context, with `chip` in its place (the card view), and
    *  the empty chat's line and suggestions for that view. */
-  source?: { chip: ReactNode; prepare: ContextHandle["prepare"]; intro?: { text: string; suggestions: string[] } };
+  source?: { command?(text: string): Promise<boolean>; chip: ReactNode; prepare: ContextHandle["prepare"]; intro?: { text: string; suggestions: string[] } };
   /** A book: in reading mode nothing past the furthest place read is sent (src/lib/reading.ts). */
   reading?: ReadingData | null;
 }

@@ -159,6 +159,13 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("create index if not exists idx_entities_nb_parent_hlc on entities (notebook_id, parent_id, hlc desc)");
     },
   },
+  {
+    version: 13,
+    name: "pipeline workspace",
+    up(sql) {
+      sql.exec("create table if not exists pipeline_artifacts (job_id text not null, key text not null, data text not null, revision integer not null, primary key(job_id,key))");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

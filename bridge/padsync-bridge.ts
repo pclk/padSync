@@ -8,6 +8,7 @@
 //   node bridge/padsync-bridge.ts install      # background via launchd, starts at login
 //   node bridge/padsync-bridge.ts uninstall
 
+import { draftBlocks } from "./draft.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
@@ -479,7 +480,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { fallbacks?: unknown; sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { policy?: { separateReview?:boolean; maxCalls?:number }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
     const primaryProfile = profileEnv(job.agent, o);
@@ -493,8 +494,43 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       log: (l) => log(`job ${job.id}: ${l}`),
       model: { agent: job.agent, account: o.account ?? job.agent, model: o.model ?? "default", ...(o.effort ? { effort: o.effort } : {}) },
     });
+    const exchange = async (key?: string, data?: unknown) => {
+      try {
+        const response = await api.workspace(job.id, key, data === undefined ? undefined : JSON.stringify(data));
+        return response.rows[0]?.data;
+      } catch (e) {
+        log(`job ${job.id}: workspace: ${(e as Error).message}`);
+        return undefined;
+      }
+    };
+    let control = { paused: false, maxCalls: undefined as number | undefined, priority: null as number | null, skip: [] as number[], instructions: "" };
     const meter = pipelineMeter();
-    const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase }: Parameters<AgentTask>[0]) => {
+    const callLimit = () => control.maxCalls ?? req.policy?.maxCalls ?? 0;
+    const exhausted = () => Number.isSafeInteger(callLimit()) && callLimit() > 0 && meter.result().calls >= callLimit();
+    let limited = false;
+    const controls = async (forCall = false) => {
+      do {
+        abort.signal.throwIfAborted();
+        const data = await exchange();
+        if (data) control = JSON.parse(data);
+        if (!control.paused && (!forCall || !exhausted())) {
+          if (limited && !exhausted()) {
+            limited = false;
+            progress.route("Usage resumed · call allowance available");
+          }
+          break;
+        }
+        if (!control.paused && !limited) {
+          limited = true;
+          progress.route("Usage paused · model call limit reached. Raise it in Pipeline controls.");
+          await exchange("usage", { ...meter.result(), maxCalls: callLimit() });
+        }
+        await sleep(2000);
+      } while (true);
+      return control;
+    };
+    const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase, onDraft }: Parameters<AgentTask>[0]) => {
+      await controls(true);
       const { agent: provider, options: o } = choice;
       const profile = choice === primary ? primaryProfile : profileEnv(provider, o);
       if ("error" in profile) throw new Error(profile.error);
@@ -527,13 +563,33 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
         const command = agentCommand(provider, { ...cfg, claudeThinking }, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
+        // Concurrent writers may have reserved the last call while files were prepared.
+        while (exhausted()) await controls(true);
         const capture = meter.begin(provider, phase, choice === primary ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "));
+        const taskPrompt = onDraft ? prompt(dir).replace("Write `out/composed.json`:", "Return the following JSON object directly as your complete answer. Do not use a code fence, add commentary or write a file:") : prompt(dir);
+        const instruction = `${taskPrompt}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`;
+        const inputs = Object.fromEntries(Object.entries(files).map(([k,v]) => [k, typeof v === "string" ? v : {bytes: v.byteLength}]));
+        const artifact = { prompt: instruction, inputs };
+        await exchange("call/" + step, artifact);
+        let sending: Promise<void> | undefined;
+        let lastDraft = "", nextDraft = 0;
+        const stream = (t: string) => {
+          steps.text(step, t);
+          if (!onDraft || sending || Date.now() < nextDraft) return;
+          nextDraft = Date.now() + 1500;
+          const blocks = draftBlocks(t);
+          if (!blocks) return;
+          const key = JSON.stringify(blocks);
+          if (key === lastDraft) return;
+          lastDraft = key;
+          sending = onDraft(blocks).catch(e => log("Preview unavailable: " + e.message)).finally(() => { sending = undefined; });
+        };
         const r = await runAgent({
-          cwd: dir, prompt: `${prompt(dir)}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env,
+          cwd: dir, prompt: instruction, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env,
           onLine: (line) => { limits?.(line); capture(line); },
-          onText: (t) => steps.text(step, t),
+          onText: stream,
           onThinking: (t) => steps.thinking(step, t),
-        });
+        }).finally(() => sending);
         if (hx) {
           await harness!.close(hx.session, false);
           hx = null;
@@ -548,7 +604,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         }
         if (r.status === "error" && quotaError(r.error ?? "")) throw new QuotaRejected(r.error);
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
-        const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
+        const text = await readFile(join(dir, "out", outFile), "utf8").catch(() =>
+          onDraft && r.output.trim() ? r.output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, "") : null);
         if (text === null) {
           const said = r.output.trim().replace(/\s+/g, " ");
           if (/^(?:you[’'](?:ve|re) |api error|error:|usage.limit|rate.limit|quota |too many requests|HTTP 429)/i.test(said) && quotaError(said)) throw new QuotaRejected(said.slice(0, 240));
@@ -560,6 +617,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         } catch {
           throw new Error(`${label}: ${outFile} isn't valid JSON`);
         }
+        await exchange("call/" + step, { ...artifact, output: parsed });
+        await exchange("usage", { ...meter.result(), maxCalls: callLimit() });
         end({ status: "done", raw: parsed });
         return parsed;
       } catch (e) {
@@ -573,7 +632,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (Array.isArray(req.fallbacks)) {
       const id = createHash("sha256").update(JSON.stringify([cfg.server, job.id, input])).digest("hex");
       resume = await resumablePipeline({
-        choices, attempt, meter, progress: progress.route, signal: abort.signal,
+        choices, attempt, meter, separateReview: req.policy?.separateReview === true, progress: progress.route, signal: abort.signal,
         directory: join(dirname(configPath()), "pipeline-checkpoints", id),
         resetAt: async choice => {
           const account = login(choice);
@@ -586,6 +645,10 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const agent: AgentTask = resume?.agent ?? (task => attempt(primary, task));
     const cal = cfg.calendar;
     const result = await runPipeline(req, {
+      controls,
+      snapshot: async (page, state, warnings) => {
+        await exchange("page/" + page.doc, { page, state, warnings });
+      },
       root: sourcesRoot(cfg),
       agent,
       pdfPages: job.agent === "antigravity" ? undefined : (file, pages, side) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side),

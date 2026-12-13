@@ -1317,6 +1317,10 @@ export class BridgeApi {
   }
 
   /** A course run's AI steps, as they stream (bridge/steps.ts). */
+  workspace(jobId: string, key?: string, data?: string) {
+    return this.call<{ rows: {data: string}[] }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/workspace`, { ...this.lease(jobId), key, data }, { timeoutMs: 8000 });
+  }
+
   steps(jobId: string, steps: unknown[]) {
     return this.call<{ ok: true }>("POST", `/api/bridge/jobs/${encodeURIComponent(jobId)}/steps`, { ...this.lease(jobId), steps });
   }

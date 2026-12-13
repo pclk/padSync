@@ -23,9 +23,11 @@ import type { FolderEntity, ProcessedInfo, SourceClass, SourceEntity, SourceStat
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
+import { PipelineWorkspace } from "./PipelineWorkspace";
 import { PipelinePanel } from "./PipelinePanel";
 import { defaultSourcesTab, initialNarrowPane, visiblePanes, type NarrowPane, type SourcesTab } from "./layout";
-import { cancelCourseJob, courseKeys, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
+import { changeControls, commandGuide, pipelineCommand, readWorkspace } from "@/lib/pipeline-workspace";
+import { cancelCourseJob, courseKeys, startPipeline, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
 import { SourcePreview, type PreviewText } from "./SourcePreview";
 import { ChatPanel } from "../chat/ChatPanel";
 import type { ContextHandle } from "../chat/ContextPicker";
@@ -125,6 +127,8 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   // Problems from the course's last finished job, wherever you were when it finished (course-jobs.ts).
   const [notes, setNotes] = useCourseValue<string | null>(courseKeys(courseId).notes, null);
   // The file in the middle, remembered per course.
+  const pipeline = useCourseJobs(courseId).find(j => j.kind !== "scan");
+  const [receipt, setReceipt] = useState("");
   const [fileId, setFileId] = useStoredState<string | null>(`padsync.sources.file.${courseId}`, null);
   // Like the notebook: the files on the left, the chat and the study pages on the right.
   // Below the wide breakpoint, one active pane is tracked so left and right never both block each other.
@@ -152,17 +156,19 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const prepare: ContextHandle["prepare"] = useCallback(async () => {
     const c = context.current;
     const files = sourcesBundle({ course: code ?? "", sources: c.sources, file: c.file, text: c.text });
+    files.push({path:"source/run.json", mime:"application/json", text:JSON.stringify({commandGuide, job:pipeline?.kind, progress:pipeline?.output, weeks:folder?.data.course?.weeks})});
     const bytes = files.reduce((n, f) => n + new TextEncoder().encode(f.text ?? "").length, 0);
     return {
       files,
       context: { scope: "sources", sectionIds: [], label: c.file ? `${c.file.data.name}${c.text ? "" : " (name only)"} + ${c.sources.length} files` : `${c.sources.length} course files`, bytes, tokens: Math.round(bytes / 4) },
       options: { allowEdits: false },
     };
-  }, [code]);
+  }, [code, pipeline, folder]);
 
   if (folder === undefined || !sources) return null;
   if (!folder || folder.deleted || folder.kind !== "folder")
     return <CourseIndex missing />;
+  if (code && params.get("panel") === "workspace") return <PipelineWorkspace course={folder} sources={sources.filter(s => s.data.state !== "deleted")} />;
   const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
   const term = query.trim().toLocaleLowerCase();
   const shown = sources.filter((s) => (filter === "all" || s.data.state === filter) && (!term || s.data.path.toLocaleLowerCase().includes(term)));
@@ -461,7 +467,23 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 selection={null}
                 sectionEl={() => undefined}
                 ipad={null}
-                source={{ chip, prepare, intro: CHAT_INTRO }}
+                source={{ chip: receipt ? <small>{receipt}</small> : chip, prepare, intro: CHAT_INTRO,
+                  command: async message => {
+                    if (!message.startsWith("/")) return false;
+                    const current = pipeline && message.startsWith("/skip") ? await readWorkspace(pipeline.id) : null;
+                    const handled = await pipelineCommand(message, {
+                      weeks: folder.data.course?.concepts?.flatMap(c => c.week == null ? [] : [c.week]) ?? [],
+                      skip: current?.control?.skip ?? [],
+                      update: async patch => {
+                        if (!pipeline) throw new Error("No active pipeline.");
+                        await changeControls(pipeline.id,patch);
+                      },
+                      repair: week => startPipeline(folder,"pages",{weeksToRender:[week],commentary:true}),
+                    });
+                    if (handled) setReceipt(message + " · requested");
+                    return handled;
+                  },
+                }}
               />
             </div>
             {tab === "pages" && (

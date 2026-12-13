@@ -453,6 +453,33 @@ describe("runPipeline", () => {
   const twoWeeks = TREE.map((c) => (c.id === "C5.2" ? { ...c, week: 6 } : c));
   const writes = () => calls.filter((c) => / write /.test(c)).map((c) => c.split(":")[0]);
 
+  it("lets planning prioritize supplied weeks without adding or dropping course content", async () => {
+    const r = await runPipeline(request({concepts:twoWeeks,urgency:[5,6],policy:{adaptive:true,writers:1,instructions:"Use examples"}}), {
+      root, extract, progress: () => {},
+      agent: task => task.outFile === "sequence.json" ? Promise.resolve({ weeks:[
+        {week:99,strategy:"No"}, {week:6,strategy:"Use examples",reason:"Prerequisite"},
+      ] }) : agent(task),
+    });
+    expect(r.pages.map(p => p.week)).toEqual([6,6,5,5]);
+  });
+
+  it("streams drafts, honors live priority and delivers checked pages before the next week", async () => {
+    const events: string[] = [];
+    const ready: string[] = [];
+    const result = await runPipeline(request({ concepts: twoWeeks, urgency: [5, 6] }), {
+      root, agent, extract, progress: () => {},
+      controls: async () => ({ priority: 6, skip: [], instructions: "" }),
+      snapshot: async (page, state) => {
+        events.push(state + page.week);
+        if (state === "ready") ready.push(page.html);
+      },
+    });
+    expect(events[0]).toBe("draft6");
+    expect(events.indexOf("ready6")).toBeLessThan(events.indexOf("draft5"));
+    expect(ready).toEqual(result.pages.map(p => p.html));
+    expect(ready).toHaveLength(4);
+  });
+
   it("writes the most urgent week first, and past its time budget leaves the rest for the next job (plan 3.1)", async () => {
     let t = 0;
     const r = await runPipeline(request({ concepts: twoWeeks, urgency: [6, 5], budgetMs: 0 }), { root, agent, extract, progress: () => {}, now: () => (t += 1000) });

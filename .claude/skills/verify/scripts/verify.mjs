@@ -231,6 +231,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const buildItem = nonWorker.find((p) => p.check === "build");
     const otherNonWorker = nonWorker.filter((p) => p.check !== "build");
 
+    // Avoid overlapping simulator boots and the Mac scroll benchmark on busy hosts.
+    // This affects scheduling only. Run the same commands with the same thresholds.
+    if (process.env.PADSYNC_VERIFY_SERIAL === "1") {
+      for (const p of otherNonWorker.splice(0)) await runCheck(p);
+    }
     // Start non-worker checks concurrently (bounded to 4 to avoid thrashing CPU/Xcode).
     const nonWorkerDone = runPool(otherNonWorker, 4, (p) => runCheck(p));
 
@@ -261,7 +266,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           const ws = browser.wsEndpoint();
           const macAppChecks = workerChecks.filter((p) => p.check === "mac-app");
           const devChecks = workerChecks.filter((p) => p.check !== "mac-app");
-          const poolSize = Math.min(3, devChecks.length);
+          const poolSize = Math.min(process.env.PADSYNC_VERIFY_SERIAL === "1" ? 1 : 3, devChecks.length);
           // Spawn extra isolated rooms for parallel slots (worker bundle is already built).
           const extraWorkers = await Promise.all(
             Array.from({ length: Math.max(0, poolSize - 1) }, () => startWorker({ PADSYNC_WORKER_BUILT: "1" })),
@@ -278,7 +283,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
           // Wait for mac-unit before mac-app so mac-app can reuse its Debug build.
           if (macAppChecks.length) {
             await nonWorkerDone;
-            for (const p of macAppChecks) await runCheck(p, { BASE: firstWorker.base, PADSYNC_BROWSER_WS: ws });
+            // Native startup measures lazy WebKit loading before the first course arrives.
+            // Course fixtures from a preceding device check would start it during sync.
+            const room = devChecks.length ? await startWorker({ PADSYNC_WORKER_BUILT: "1" }) : firstWorker;
+            if (room.error) {
+              for (const p of macAppChecks) results[indexByCheck.get(p.check)] = { check: p.check, ok: false, detail: room.error };
+              failed = true;
+            } else {
+              if (room !== firstWorker) workers.push(room);
+              for (const p of macAppChecks) await runCheck(p, { BASE: room.base, PADSYNC_BROWSER_WS: ws });
+            }
           }
         }
       }

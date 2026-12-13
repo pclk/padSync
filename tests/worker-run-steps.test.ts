@@ -30,6 +30,25 @@ describe("the Worker", () => {
     bridge = await bridgeToken(t, "A");
   });
 
+  it("isolates pipeline artifacts by lease, keeps deltas and sends controls back", async () => {
+    const { id, claimId } = await claimedPipeline();
+    const path = "/api/jobs/" + id + "/workspace";
+    const post = (key: string, data: string, lease = claimId) => call(t, "POST", path.replace("/api/", "/api/bridge/"), { claimId: lease, key, data }, { bearer: bridge.token });
+    expect((await post("page/doc", "draft", "clm_wrong")).status).toBe(409);
+    expect((await post("page/doc", "draft")).status).toBe(200);
+    await post("call/a1", "prompt");
+    expect((await call(t, "GET", path)).body.rows).toEqual([{key:"page/doc",data:"draft",revision:1}]);
+    expect((await call(t, "GET", path + "?key=call%2Fa1")).body.rows[0].data).toBe("prompt");
+    await post("page/doc", "ready");
+    expect((await call(t, "GET", path + "?since=1")).body.rows).toEqual([{key:"page/doc",data:"ready",revision:3}]);
+    const control = { paused: true, priority: 5, skip: [], instructions: "" };
+    expect((await call(t, "POST", path, control)).status).toBe(200);
+    const reviews = {"w5/ref":"hold"};
+    expect((await call(t,"POST",path,{reviews})).status).toBe(200);
+    expect((await call(t,"GET","/api/jobs/" + id)).body.job.control).toEqual({...control,reviews});
+    expect(JSON.parse((await post("page/other", "draft")).body.rows[0].data)).toEqual({...control,reviews});
+  });
+
   it("stores a run's steps and their sub-agents, and serves only what changed since a cursor", async () => {
     const { id, claimId } = await claimedPipeline();
     t.setNow(5_000);

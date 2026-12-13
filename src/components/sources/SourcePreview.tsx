@@ -14,7 +14,8 @@ import type { SourceEntity } from "@/lib/types";
 /** A file's text for the chat: what it is and the text. */
 export type PreviewText = { label: string; body: string } | null;
 
-export function SourcePreview({ host, course, source, onText, onOpenPath }: {
+export function SourcePreview({ host, course, source, onText, onOpenPath, location }: {
+  location?: {page?: number; seconds?: number};
   host: LecternHost;
   course: string;
   source: SourceEntity;
@@ -23,11 +24,15 @@ export function SourcePreview({ host, course, source, onText, onOpenPath }: {
   onOpenPath?(path: string): boolean;
 }) {
   const url = sourceFileUrl(host, course, source.data.path);
+  const media = useRef<HTMLMediaElement | null>(null);
+  useEffect(() => {
+    if (media.current && location?.seconds != null) media.current.currentTime = location.seconds;
+  }, [location]);
   const kind = previewKind(source.data.name);
   if (source.data.state === "deleted") return <Empty>This file is gone from the course folder on the Mac.</Empty>;
   switch (kind) {
     case "pdf":
-      return <PdfPreview key={url} url={url} onText={onText} />;
+      return <PdfPreview key={url} url={url} onText={onText} location={location} />;
     case "markdown":
     case "text":
       return (
@@ -42,9 +47,9 @@ export function SourcePreview({ host, course, source, onText, onOpenPath }: {
         </Frame>
       );
     case "video":
-      return <Frame onMount={() => onText(null)}><video src={url} controls preload="metadata" className="mx-auto max-h-full max-w-full rounded-lg bg-black" /></Frame>;
+      return <Frame onMount={() => onText(null)}><video ref={node => {media.current = node;}} src={url} controls preload="metadata" className="mx-auto max-h-full max-w-full rounded-lg bg-black" /></Frame>;
     case "audio":
-      return <Frame onMount={() => onText(null)}><audio src={url} controls className="mx-auto w-full max-w-xl" /></Frame>;
+      return <Frame onMount={() => onText(null)}><audio ref={node => {media.current = node;}} src={url} controls className="mx-auto w-full max-w-xl" /></Frame>;
     default:
       return <NoPreview name={source.data.name} url={url} onText={onText} />;
   }
@@ -108,7 +113,7 @@ function TextPreview({ url, markdown, onText, children }: { url: string; markdow
 /** Pages either side of the one on screen that the chat also gets. */
 const CONTEXT_PAGES = 1;
 
-function PdfPreview({ url, onText }: { url: string; onText(t: PreviewText): void }) {
+function PdfPreview({ url, onText, location }: { location?: {page?:number}; url: string; onText(t: PreviewText): void }) {
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [ratio, setRatio] = useState(1.294);
   const [error, setError] = useState("");
@@ -142,6 +147,12 @@ function PdfPreview({ url, onText }: { url: string; onText(t: PreviewText): void
     ro.observe(el);
     return () => ro.disconnect();
   }, [doc]);
+
+  useEffect(() => {
+    if (!doc || !location?.page) return;
+    const row = scroller.current?.querySelector<HTMLElement>(`[data-page="${location.page}"]`);
+    if (row) row.scrollIntoView({block:"start"});
+  }, [doc, location, width]);
 
   // The page on screen, and its text (and its neighbours') for the chat, once it settles.
   useEffect(() => {

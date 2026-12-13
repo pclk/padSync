@@ -81,3 +81,14 @@ it("propagates ordinary failures without spending fallback quota", async () => {
   await expect(run.agent(task)).rejects.toThrow("bad JSON");
   expect(attempt).toHaveBeenCalledTimes(1);
 });
+
+it("can route checks to another configured model without changing the writer", async () => {
+  const calls: string[] = [];
+  const {agent} = await resumablePipeline({...setup(),separateReview:true,attempt:async choice => {
+    calls.push(choice.options.model!);
+    return {};
+  }});
+  await agent({...task,phase:"write"});
+  await agent({...task,phase:"check"});
+  expect(calls).toEqual(["opus","first"]);
+});
