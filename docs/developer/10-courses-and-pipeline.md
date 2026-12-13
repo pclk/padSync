@@ -149,6 +149,14 @@ When the bridge offers the model and effort, **Use recommendation** sets Haiku 5
 effort for Saver, Sonnet 5.5 at medium for Moderate, or GPT-6.3-Astra at high for
 High-performance. Check the account beside the suggestion before applying it.
 
+**Fallback models** saves an ordered list of logins, models and effort levels for each
+course and preset on this device. New page updates keep the selection they started with.
+Estimates use the primary model. On a usage limit the bridge retries the interrupted call
+with the next enabled choice. Image calls skip Antigravity. With no eligible choice left,
+even if the list is empty, the job waits for the earliest known reset or retries after
+five minutes for an unknown reset. You can cancel while it waits. Completed model calls
+are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
+
 The panel estimates tokens for selected files, or all pending files when none are selected.
 Input includes source text at roughly four characters per token, prompts, topics and repeated
 evidence. Output assumes 10–35% of the text becomes passages, plus 400–1,200 tokens per

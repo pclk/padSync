@@ -28,6 +28,13 @@ struct MaterialsReview: Decodable {
         let usage: Usage
     }
     struct Preset: Decodable, Identifiable {
+        struct Fallback: Decodable, Identifiable {
+            let model, label, account, login, effort: String
+            let efforts: [String]
+            let available: Bool
+            var id: String { account + "/" + model }
+        }
+        let fallbacks: [Fallback]?
         struct Estimate: Decodable {
             struct Maths: Decodable { let input, output: Int }
             let minutes, calls, inputTokens, outputTokens: [Int]
@@ -161,6 +168,7 @@ struct MacMaterialsView: View {
                     Spacer()
                     Button("Cancel job") { send("cancel", ["jobId": job.id]) }.disabled(submitting)
                 }
+                if let routing = job.routing { Text(routing).font(Pad.smMedium).foregroundStyle(Pad.brand700) }
                 if let total = job.progressTotal, total > 0 {
                     ProgressView(value: Double(job.progressDone ?? 0), total: Double(total))
                 }

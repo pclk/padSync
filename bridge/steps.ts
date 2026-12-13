@@ -107,7 +107,7 @@ export class StepLog {
   }
 
   /** A model call starting; returns its id (a1, a2…), the prefix its sub-agents' cards take. */
-  start(t: { title: string; phase?: RunPhase; inputs?: Record<string, string | Uint8Array> }): string {
+  start(t: { title: string; phase?: RunPhase; inputs?: Record<string, string | Uint8Array> }, model = this.model): string {
     const id = `a${++this.n}`;
     const now = Date.now();
     const inputs = Object.entries(t.inputs ?? {}).slice(0, 24).map(([name, v]) => ({ name: name.slice(0, 120), chars: typeof v === "string" ? v.length : v.byteLength }));
@@ -115,10 +115,10 @@ export class StepLog {
       id,
       title: t.title.slice(0, MAX_TITLE) || "AI step",
       ...(t.phase ?? phaseOf(t.title) ? { phase: t.phase ?? phaseOf(t.title) } : {}),
-      agent: this.model.agent,
-      account: this.model.account,
-      model: this.model.model,
-      ...(this.model.effort ? { effort: this.model.effort } : {}),
+      agent: model.agent,
+      account: model.account,
+      model: model.model,
+      ...(model.effort ? { effort: model.effort } : {}),
       status: "running",
       createdAt: now,
       startedAt: now,

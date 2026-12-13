@@ -188,6 +188,7 @@ final class TestControlServer {
                 let review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 let selected = review.presets.first { $0.id == review.selected }
                 return (200, ["topics": review.topics, "pending": review.pending, "presets": review.presets.count,
+                              "fallbacks": selected?.fallbacks?.map(\.model) ?? [],
                               "account": selected?.account ?? "", "model": selected?.modelId ?? "",
                               "effort": selected?.effort ?? "", "tokens": selected?.estimate.sourceTokens ?? 0])
             } catch { return (200, ["error": error.localizedDescription]) }

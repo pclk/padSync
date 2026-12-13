@@ -60,7 +60,7 @@ export interface PipelineJob {
 }
 
 /** The pipeline.json a job carries: the course's tree and every live source. */
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   return {
     version: 1 as const,

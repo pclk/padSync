@@ -21,6 +21,7 @@ struct MacProcessingView: View {
                     comparison
                     Divider()
                     modelControls(preset)
+                    fallbackControls(preset)
                     if let login = customAccount {
                         HStack {
                             TextField("Model ID for \(login.label)", text: $customID)
@@ -134,6 +135,60 @@ struct MacProcessingView: View {
                 else { Button("Use recommendation") { configure(preset.id, ["recommend": true]) }.buttonStyle(.link) }
             }.font(Pad.xs)
         }
+    }
+
+    private func fallbackControls(_ preset: Preset) -> some View {
+        let list = preset.fallbacks ?? []
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Fallback models").font(Pad.smMedium)
+                Spacer()
+                Menu("Add fallback") {
+                    ForEach(data.accounts) { account in
+                        Section("\(account.label) · \(account.quota)") {
+                            ForEach(account.models) { model in
+                                Button(model.label) {
+                                    configure(preset.id, ["fallback": ["action": "add", "account": account.id, "model": model.id]])
+                                }
+                                .disabled((preset.account == account.id && preset.modelId == model.id) ||
+                                          list.contains { $0.account == account.id && $0.model == model.id })
+                            }
+                        }
+                    }
+                }.fixedSize().disabled(preset.fallbacks == nil)
+            }
+            ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                HStack(spacing: 8) {
+                    Text("\(index + 1)").foregroundStyle(Pad.textMuted).monospacedDigit()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.label).lineLimit(1)
+                        Text(item.login + (item.available ? "" : " · Unavailable")).font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    if !item.efforts.isEmpty {
+                        Picker("Effort", selection: Binding(get: { item.effort }, set: { value in
+                            let edit: [String: Any] = ["action": "effort", "index": index, "effort": value]
+                            configure(preset.id, ["fallback": edit])
+                        })) {
+                            Text("Auto").tag("")
+                            ForEach(item.efforts, id: \.self) { Text($0.capitalized).tag($0) }
+                        }.labelsHidden().fixedSize()
+                    }
+                    fallbackButton(preset, index, "up", "arrow.up", "Move up").disabled(index == 0)
+                    fallbackButton(preset, index, "down", "arrow.down", "Move down").disabled(index == list.count - 1)
+                    fallbackButton(preset, index, "remove", "minus.circle", "Remove fallback")
+                }
+            }
+            Text("Page updates try these in order on usage limits, then wait and retry. Estimates use the primary model.")
+                .font(Pad.xs).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func fallbackButton(_ preset: Preset, _ index: Int, _ action: String, _ icon: String, _ label: String) -> some View {
+        Button {
+            let edit: [String: Any] = ["action": action, "index": index]
+            configure(preset.id, ["fallback": edit])
+        } label: { Image(systemName: icon) }
+            .buttonStyle(.padIcon).help(label).accessibilityLabel(label)
     }
 
     private func details(_ preset: Preset) -> some View {

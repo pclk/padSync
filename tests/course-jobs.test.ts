@@ -131,14 +131,15 @@ describe("course jobs", () => {
     const a = await makeCourse("CS3230");
     const b = await makeCourse("MA1521");
     const model = { agent: "codex", options: { account: "codex_work", model: "test-model", effort: "high" } };
-    writeValue(courseKeys(a.id).processing, { selected: "high", overrides: { high: { model } } });
+    const fallbacks = [{ agent: "claude", options: { model: "sonnet" } }];
+    writeValue(courseKeys(a.id).processing, { selected: "high", overrides: { high: { model, fallbacks } } });
     const job = await startPipeline(a, "process");
-    expect(posted[0]).toMatchObject({ ...model, pipeline: { smallParts: true, fullBooks: true, commentary: true } });
+    expect(posted[0]).toMatchObject({ ...model, pipeline: { fallbacks, smallParts: true, fullBooks: true, commentary: true } });
     expect(posted[0].pipeline?.plainFirst).toBeFalsy();
     writeValue(courseKeys(a.id).processing, { selected: "saver", overrides: {} });
     finish(job, { ...proposal([]), step: "process", proposal: undefined, deferredWeeks: [3] });
     await pollCourseJobs();
-    expect(posted[1]).toMatchObject({ ...model, pipeline: { step: "pages", commentary: true, weeksToRender: [3] } });
+    expect(posted[1]).toMatchObject({ ...model, pipeline: { step: "pages", fallbacks, commentary: true, weeksToRender: [3] } });
     await cancelCourseJob(inFlight()[0].id);
     await startPipeline(a, "process");
     expect(posted[2].pipeline).toMatchObject({ commentary: false, fullBooks: false, smallParts: false });

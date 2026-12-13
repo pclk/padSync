@@ -12,6 +12,7 @@ export interface TokenCounts {
 export interface PipelineUsage extends TokenCounts {
   calls: number;
   reported: number;
+  fallbackModels?: string[];
   // Group reported calls by stage for future estimates.
   phases: Partial<Record<RunPhase, TokenCounts & { calls: number }>>;
 }
@@ -52,7 +53,9 @@ function add(a: TokenCounts, b: TokenCounts) {
 export function pipelineMeter() {
   const totals: PipelineUsage = { calls: 0, reported: 0, input: 0, output: 0, phases: {} };
   return {
-    begin(agent: string, phase?: RunPhase) {
+    restore(snapshot: PipelineUsage) { Object.assign(totals, snapshot); },
+    begin(agent: string, phase?: RunPhase, fallback?: string) {
+      if (fallback && !totals.fallbackModels?.includes(fallback)) (totals.fallbackModels ??= []).push(fallback);
       totals.calls++;
       let reported = false;
       return (line: string) => {

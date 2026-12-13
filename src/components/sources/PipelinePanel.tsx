@@ -102,6 +102,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
               Cancel
             </button>
           </div>
+          {job.routing && <p className="mt-2 font-medium text-brand-700">{job.routing}</p>}
           {job.status === "running" && job.fraction && (
             <div className="mt-2">
               <RunProgress f={job.fraction} chain={job.chain} />
@@ -243,7 +244,7 @@ function RecentRuns({ courseId, running }: { courseId: string; running?: string 
               <span className="min-w-0 flex-1 truncate text-right text-xs text-slate-500">{r.summary ?? ""}</span>
             </button>
             {r.tokenUsage && <div className="px-3 pb-2 text-xs tabular-nums text-slate-600">
-              <p>{[r.model?.options.model, r.model?.options.effort].filter(Boolean).join(" · ")}</p>
+              <p>{[r.model?.options.model, r.model?.options.effort, ...(r.tokenUsage.fallbackModels ?? [])].filter(Boolean).join(" · ")}</p>
               {r.tokenUsage.reported ? <>
                 {r.tokenUsage.input.toLocaleString()} input{r.tokenUsage.cached !== undefined && ` (${r.tokenUsage.cached.toLocaleString()} cached)`} · {r.tokenUsage.output.toLocaleString()} output · {r.tokenUsage.reasoning === undefined ? "Thinking unreported" : `${r.tokenUsage.reasoning.toLocaleString()} thinking`}
                 {r.tokenUsage.calls !== r.tokenUsage.reported && ` · Partial (${r.tokenUsage.reported} of ${r.tokenUsage.calls} calls)`}

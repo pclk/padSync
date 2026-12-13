@@ -57,6 +57,7 @@ export interface CourseJobProgress {
   status: "queued" | "running" | "waiting" | "away";
   /** The Mac's latest progress lines. */
   output?: string;
+  routing?: string;
   error?: string;
   /** How far the current stage is (sources read, weeks written), from the Mac's "(i/n)" lines. */
   fraction?: RunFraction;
@@ -208,7 +209,7 @@ const withProgress = () => {
 };
 const setProgress = (id: string, p: CourseJobProgress) => {
   const was = progress.get(id);
-  if (was && was.status === p.status && was.output === p.output && was.error === p.error && was.fraction?.done === p.fraction?.done) return;
+  if (was && was.status === p.status && was.routing === p.routing && was.output === p.output && was.error === p.error && was.fraction?.done === p.fraction?.done) return;
   progress.set(id, p);
   version++;
   notify();
@@ -243,7 +244,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   const selected = opts.processing ?? courseProcessing(folder.id);
   const processing = { ...selected, commentary: extra.commentary ?? selected.commentary, model: selected.model ?? taskModel("pipeline") };
   if (step !== "concepts") {
-    extra = { ...extra, commentary: processing.commentary };
+    extra = { ...extra, commentary: processing.commentary, fallbacks: processing.fallbacks ?? [] };
     if (step === "process") {
       extra.smallParts = selected.smallParts;
       extra.fullBooks = selected.fullBooks;
@@ -463,7 +464,7 @@ export async function pollCourseJobs() {
       });
       continue;
     }
-    if (now - job.at > GIVE_UP_MS) {
+    if (s.status !== "running" && now - job.at > GIVE_UP_MS) {
       setJobs(jobs().filter((j) => j.id !== job.id));
       continue;
     }
@@ -475,7 +476,8 @@ export async function pollCourseJobs() {
     const was = progress.get(job.id)?.fraction;
     // The pace is timed from when this device first saw the stage, so a stage keeps its start.
     const fraction = f ? { ...f, since: was && was.stage === f.stage && was.total === f.total ? was.since : now } : undefined;
-    setProgress(job.id, { status, output: lines.slice(-8).join("\n") || undefined, ...(fraction ? { fraction } : {}) });
+    const routing = lines.findLast(line => /^Usage (paused|resumed|limit) · /.test(line));
+    setProgress(job.id, { status, routing, output: lines.slice(-8).join("\n") || undefined, ...(fraction ? { fraction } : {}) });
   }
 }
 

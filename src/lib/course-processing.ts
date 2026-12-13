@@ -1,5 +1,5 @@
 import type { CatalogAccount, DisabledModels } from "./chat-types";
-import { chooseModel, filterEnabledAccounts, type ModelChoice } from "./chat-ui";
+import { chooseModel, filterEnabledAccounts, modelChoice, type ModelChoice } from "./chat-ui";
 
 export const PRESETS = {
   saver: { label: "Saver", commentary: false, plainFirst: false, smallParts: false, fullBooks: false },
@@ -8,7 +8,7 @@ export const PRESETS = {
 };
 
 export type Preset = keyof typeof PRESETS;
-export type Processing = Omit<(typeof PRESETS)[Preset], "label"> & { model?: ModelChoice };
+export type Processing = Omit<(typeof PRESETS)[Preset], "label"> & { model?: ModelChoice; fallbacks?: ModelChoice[] };
 export interface ProcessingPreferences {
   selected: Preset;
   overrides: Partial<Record<Preset, Partial<Processing>>>;
@@ -25,6 +25,7 @@ export function processingFor(prefs: ProcessingPreferences, preset = prefs.selec
     smallParts: custom?.smallParts ?? base.smallParts,
     fullBooks: custom?.fullBooks ?? base.fullBooks,
     model: custom?.model,
+    fallbacks: custom?.fallbacks,
   };
 }
 
@@ -42,4 +43,42 @@ export function suggestedProcessingModel(preset: Preset, accounts: CatalogAccoun
   const account = eligible.find((a) => a.id === preferred) ?? eligible.find((a) => a.id === agent) ?? eligible[0];
   if (!account) return;
   return chooseModel({ effort }, account, { id, efforts: [effort] });
+}
+
+// Effort changes how a model runs, not which login/model quota it draws on.
+export function modelKey(choice: ModelChoice) {
+  return JSON.stringify([choice.agent, choice.options.account ?? choice.agent, choice.options.model]);
+}
+
+export interface FallbackEdit {
+  action: "add" | "remove" | "up" | "down" | "effort";
+  index?: number;
+  account?: string;
+  model?: string;
+  effort?: string;
+}
+
+export function editFallbacks(list: ModelChoice[], primary: ModelChoice, edit: FallbackEdit, enabled: CatalogAccount[]) {
+  const next = [...list];
+  const i = edit.index ?? -1;
+  if (edit.action === "add") {
+    const account = enabled.find(a => a.id === edit.account);
+    const model = account?.models.find(m => m.id === edit.model);
+    if (!account || !model) throw new Error("That fallback model is unavailable.");
+    const choice = modelChoice(chooseModel({}, account, model));
+    if (![primary, ...next].some(c => modelKey(c) === modelKey(choice))) next.push(choice);
+  } else if (Number.isInteger(i) && next[i]) {
+    if (edit.action === "remove") next.splice(i, 1);
+    else if (edit.action === "effort") {
+      const c = next[i];
+      const account = enabled.find(a => a.id === (c.options.account ?? c.agent) && a.agent === c.agent);
+      const model = account?.models.find(m => m.id === c.options.model);
+      if (!account || !model || (edit.effort && !model.efforts.includes(edit.effort))) throw new Error("Unsupported fallback effort.");
+      next[i] = modelChoice(chooseModel({ effort: edit.effort }, account, model));
+    } else {
+      const to = edit.action === "up" ? i - 1 : i + 1;
+      if (next[to]) [next[i], next[to]] = [next[to], next[i]];
+    }
+  }
+  return next;
 }
