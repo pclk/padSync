@@ -122,6 +122,7 @@ struct MacShellView: View {
             if mountedSources || isSources {
                 MacSourcesView(
                     model: app.sources,
+                    active: isSources,
                     web: app.webController,
                     openAdvanced: { app.openWeb("/sources?course=\($0)&panel=materials", title: "Course details") },
                     createCourse: { try app.library.createCourse(name: $0, code: $1, under: "") },

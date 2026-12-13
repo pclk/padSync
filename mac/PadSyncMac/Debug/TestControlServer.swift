@@ -114,6 +114,8 @@ final class TestControlServer {
             "parked": app.window.parked,
             "shellMode": app.window.shellMode.rawValue,
             "webStarted": app.web.hasStarted,
+            "updatePagesCourse": app.appModel.sources.updatePagesCourse ?? "",
+            "hasSheet": window?.attachedSheet != nil,
             "nativeNotebooks": app.appModel.library.snapshot.notebooks.count,
             "nativePendingCards": app.store.pendingCardsCount,
             "nativeSyncStatus": app.store.sync.status.rawValue,
