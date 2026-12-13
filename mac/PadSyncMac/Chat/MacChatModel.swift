@@ -198,6 +198,7 @@ final class MacChatModel {
     }
 
     /// Optional closure that supplies native notebook/source context files when sending a turn.
+    @ObservationIgnored var sourceCommand: ((String) async throws -> Void)?
     @ObservationIgnored var contextProvider: ((ContextScope) async throws -> Attachment)?
     @ObservationIgnored private let client: MacChatClient
     @ObservationIgnored private var sinceRev: Int?
@@ -424,6 +425,14 @@ final class MacChatModel {
     func send() async {
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
+        if let sourceCommand, question.range(of: #"^/(pause|resume|next|skip|direct|repair)(?:\s|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            do {
+                try await sourceCommand(question)
+                if draft.trimmingCharacters(in: .whitespacesAndNewlines) == question { draft = "" }
+                error = nil
+            } catch { self.error = error.localizedDescription }
+            return
+        }
         draft = ""
         error = nil
         outgoing = OutgoingTurn(question: question, stage: "Preparing context…", startedAt: .now)

@@ -149,6 +149,7 @@ export function Composer(
     setError("");
     setProgress(0);
     try {
+      if (!voice && !files.length && p.source?.command && await p.source.command(p.draft.trim())) { p.setDraft(""); return; }
       await p.send(p.draft.trim(), context(), files, {
         onProgress: (sent: number, total: number) =>
           setProgress(total ? (sent / total) * 100 : 100),

@@ -404,6 +404,7 @@ const BATCH_CHARS = 70_000;
  * the check. A concept whose writing fails is left out (its page shows the sources as they are).
  */
 export async function writeWeek(o: {
+  preview?: (writing: Pick<WeekWriting, "composed" | "week" | "rest" | "alsoIn">) => Promise<void>;
   concepts: Concept[];
   tree: Map<string, Concept>;
   units: (id: string) => PageUnit[];
@@ -477,6 +478,15 @@ export async function writeWeek(o: {
   // back in batch order, so the result, the check's input and the cache never depend on which
   // finished first.
   const slots: { fresh: typeof fresh; dropped: string[] }[] = batches.map(() => ({ fresh: [], dropped: [] }));
+  const provisional = new Map<string, Composed>();
+  const preview = async (week: WeekComposed = {}) => {
+    if (!o.preview) return;
+    const draft = new Map(composed);
+    for (const [id, value] of provisional) draft.set(id, value);
+    for (const slot of slots) for (const f of slot.fresh) draft.set(f.c.id, f.composed);
+    await o.preview({ composed: draft, week, rest, alsoIn });
+  };
+  if (batches.length) await preview();
   const writeBatch = async (i: number) => {
     const batch = batches[i];
     const fresh = slots[i].fresh;
@@ -490,6 +500,13 @@ export async function writeWeek(o: {
         phase: "write",
         files: { "concepts.json": JSON.stringify(batch.map((t) => t.ev.json), null, 1) },
         outFile: "composed.json",
+        onDraft: o.preview ? async partial => {
+          for (const t of batch) {
+            const c = checkComposed(partial[t.c.id], t.c.id, t.ev, []);
+            if (c.body.length || c.preview) provisional.set(t.c.id, c);
+          }
+          await preview();
+        } : undefined,
         prompt: (dir) => composePrompt(join(dir, "concepts.json")),
       })) as Record<string, unknown> | null;
       const lines: string[] = [];
@@ -512,12 +529,14 @@ export async function writeWeek(o: {
     } catch (e) {
       for (const t of batch) why.set(t.c.id, `the writing failed (${(e as Error).message})`);
       o.warnings.push(`${ids}: not written (${(e as Error).message}); the sources are shown as they are`);
+    } finally {
+      for (const t of batch) provisional.delete(t.c.id);
     }
   };
   let next = 0;
   const writers = Math.max(1, Math.min(MAX_WRITERS, o.writers ?? WRITERS, batches.length));
   await Promise.all(Array.from({ length: writers }, async () => {
-    while (next < batches.length) await writeBatch(next++);
+    while (next < batches.length) { await writeBatch(next++); await preview(); }
   }));
   for (const s of slots) {
     fresh.push(...s.fresh);
@@ -561,6 +580,7 @@ export async function writeWeek(o: {
   week ??= {};
 
   // The check, over everything written afresh.
+  if (fresh.length || weekFresh) await preview(week);
   const toCheck = fresh.map((f) => f.composed);
   if (toCheck.length || weekFresh) {
     const claims = claimsOf(toCheck, weekFresh ? week : {}, byId, previews);

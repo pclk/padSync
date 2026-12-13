@@ -309,7 +309,7 @@ function problem(u: PageUnit, pictures = true, open = false, practice?: { via: s
         h("p", { class: "cite" }, esc(fromPlain))),
       { k: "solution", cite: fromPlain, text: u.md ? u.solution.trim() : asShown(u.solution), open, ...(u.solutionFrom ? { source: u.solutionFrom.sourceId } : {}) })
     : "";
-  const attrs: Attrs = { class: "problem", "data-source": u.sourceId, "data-unit": u.id };
+  const attrs: Attrs = { class: "problem", "data-source": u.sourceId, "data-unit": u.id, "data-source-page": u.page };
   if (practice) Object.assign(attrs, { "data-practice": practice.via, "data-kind": practice.kind, "data-week": practice.week });
   return mark(
     h("div", attrs, "\n", h("p", { class: "qtitle" }, problemLine(u) || "Problem"), "\n", sourceContent(u, pictures), "\n", h("p", { class: "cite" }, `${cite(u)}${alsoIn(u)}`), "\n", sol),
@@ -325,7 +325,7 @@ const isClip = (u: PageUnit) => u.t !== undefined;
 function picture(u: PageUnit) {
   const caption = [u.title ?? "", u.quote ? `“${u.quote.replace(/\s+/g, " ")}”` : ""].filter(Boolean).join(" · ");
   return mark(
-    h("figure", { class: "fig", "data-source": u.sourceId, "data-unit": u.id },
+    h("figure", { class: "fig", "data-source": u.sourceId, "data-unit": u.id, "data-source-page": u.page },
       "\n", img(u, u.title ?? u.quote ?? "Figure"), "\n",
       h("figcaption", null, u.title ? [h("b", null, esc(u.title)), " · "] : "", u.quote ? `“${esc(u.quote.replace(/\s+/g, " "))}” · ` : "", cite(u)),
       "\n"),
@@ -335,7 +335,7 @@ function picture(u: PageUnit) {
 
 function quote(u: PageUnit, pictures = true, why?: string) {
   const clip = isClip(u);
-  const el = h("figure", { class: `quote${clip ? " lecture" : ""}`, "data-source": u.sourceId, "data-unit": u.id, "data-t": clip ? Math.floor(u.t!) : undefined },
+  const el = h("figure", { class: `quote${clip ? " lecture" : ""}`, "data-source": u.sourceId, "data-unit": u.id, "data-source-page": u.page, "data-t": clip ? Math.floor(u.t!) : undefined },
     "\n",
     u.title || clip ? [h("p", { class: "qtitle" }, clip ? h("span", { class: "tag" }, "Lecture") : "", clip ? " " : "", esc(u.title ?? "")), "\n"] : "",
     // The quote's own `why` carries these words in the semantics; the line is scaffolding.
@@ -753,7 +753,7 @@ export function overviewPage(ctx: PageContext) {
     const figs = !pictures ? [] : [...units.filter((u) => u.kind === "figure" && u.image)].sort(byPriority).slice(0, w ? 1 : 2);
     const frameUnit = !pictures || figs.length ? undefined : units.find((u) => isClip(u) && u.image);
     const keyFrame = frameUnit
-      ? mark(h("figure", { class: "fig", "data-source": frameUnit.sourceId, "data-unit": frameUnit.id },
+      ? mark(h("figure", { class: "fig", "data-source": frameUnit.sourceId, "data-unit": frameUnit.id, "data-source-page": frameUnit.page },
         img(frameUnit, `The lecture at ${clock(frameUnit.t!)}`),
         h("figcaption", null, frameUnit.title ? [h("b", null, esc(frameUnit.title)), " · "] : "", cite(frameUnit),
           frameUnit.watch ? [" · ", h("span", { class: "watch", "data-watch": frameUnit.watch }, `▶ ${clock(frameUnit.t!)}`)] : "")),

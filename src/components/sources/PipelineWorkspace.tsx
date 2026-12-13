@@ -1,0 +1,880 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { Link } from "react-router";
+import { db } from "@/lib/db";
+import {
+  cancelCourseJob,
+  courseKeys,
+  defaultPolicy,
+  startPipeline,
+  useCourseJobs,
+  useCourseValue,
+  type RunRecord,
+} from "@/lib/course-jobs";
+import { courseNotebooks } from "@/lib/sources";
+import { useLecternHost } from "@/lib/lectern";
+import { parseHtmlPage } from "@/lib/html-page";
+import { getPipelineJob, parseResult } from "@/lib/pipeline";
+import {
+  changeControls,
+  commandGuide,
+  pageRevision,
+  pipelineCommand,
+  initialControls,
+  readWorkspace,
+  workspaceURL,
+  type Controls,
+  type Snapshot,
+} from "@/lib/pipeline-workspace";
+import { sourcesBundle } from "@/lib/source-files";
+import { setWritingNote } from "@/lib/struggle";
+import type { FolderEntity, SectionEntity, SourceEntity } from "@/lib/types";
+import { HtmlColumn, htmlPx } from "../SectionContent";
+import { ChatPanel } from "../chat/ChatPanel";
+import { RefreshPreview } from "./RefreshPreview";
+import { PipelineRun, useRunSteps } from "./PipelineRun";
+import { SourcePreview, type PreviewText } from "./SourcePreview";
+import "./workspace.css";
+
+type Props = { course: FolderEntity; sources: SourceEntity[] };
+const keyOf = (week: number, kind: string) => week + "/" + kind;
+
+export function PipelineWorkspace(props: Props) {
+  const { course } = props;
+  const jobs = useCourseJobs(course.id).filter((j) => j.kind !== "scan");
+  const [local] = useCourseValue<RunRecord[]>(courseKeys(course.id).runs, []);
+  const [remote, setRemote] = useState<(RunRecord & { status: string; output: string })[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      try {
+        const r = await fetch("/api/jobs?notebookId=" + encodeURIComponent(course.id), { signal: controller.signal });
+        if (!r.ok) return;
+        const list = (await r.json()).jobs as {
+          kind: string;
+          id: string;
+          question: string;
+          createdAt: string;
+          status: string;
+          output: string;
+        }[];
+        setRemote(
+          list
+            .filter((j) => j.kind === "pipeline")
+            .map((j) => ({
+              jobId: j.id,
+              at: Date.parse(j.createdAt),
+              status: j.status,
+              output: j.output,
+              kind: j.question.startsWith("Propose") ? "concepts" : j.question.startsWith("Process") ? "process" : "pages",
+            })),
+        );
+      } catch {
+        /* Local history remains available offline. */
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(refresh, 15000);
+      }
+    };
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [course.id]);
+  const other = remote.filter((r) => !local.some((l) => l.jobId === r.jobId));
+  const runs = [...local, ...other].sort((a, b) => b.at - a.at);
+  const active = other.filter((r) => ["running", "queued"].includes(r.status));
+
+  const [chosen, choose] = useState("");
+  const run = runs.find((r) => r.jobId === chosen) ?? runs.find((r) => r.jobId === jobs[0]?.id) ?? active[0] ?? runs[0];
+  const job = jobs.find((j) => j.id === run?.jobId);
+  const observed = active.find((r) => r.jobId === run?.jobId);
+  const [error, fail] = useState("");
+  return (
+    <main className="pipeline-workspace">
+      <header>
+        <Link to={`/sources?course=${encodeURIComponent(course.id)}&panel=pages`}>‹ Sources</Link>
+        <strong>{course.data.course?.code} / Pipeline</strong>
+        <select aria-label="Run history" value={chosen} onChange={(e) => choose(e.target.value)}>
+          <option value="">Follow latest run</option>
+          {runs.map((r) => (
+            <option key={r.jobId} value={r.jobId}>
+              {r.kind} · {new Date(r.at).toLocaleString()}
+            </option>
+          ))}
+        </select>
+        {job && <span role="status">{job.status}</span>}
+        {observed && <span role="status">{observed.status} · started on another device</span>}
+        {!jobs.length && !active.length && (
+          <button onClick={() => void startPipeline(course, "process").catch((e) => fail(e.message))}>
+            Process pending files
+          </button>
+        )}
+        {job && <button onClick={() => void cancelCourseJob(job.id).catch((e) => fail(e.message))}>Cancel run</button>}
+      </header>
+      {error && <p role="alert">{error}</p>}
+      <Run key={run?.jobId ?? "empty"} {...props} run={run} live={!!job || !!observed} output={job?.output ?? observed?.output} />
+    </main>
+  );
+}
+
+function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; live: boolean; output?: string }) {
+  const id = run?.jobId;
+  const [host] = useLecternHost(true);
+  const books = useLiveQuery(() => courseNotebooks(course.id), [course.id]);
+  const [schedule, scheduleAt] = useCourseValue(courseKeys(course.id).schedule, "");
+  const [policy, configure] = useCourseValue(courseKeys(course.id).policy, defaultPolicy);
+  const [usage, setUsage] = useState<Awaited<ReturnType<typeof readWorkspace>>["usage"]>();
+  const tokens = run?.tokenUsage ?? usage;
+  const [manual, setManual] = useCourseValue(courseKeys(course.id).manual, false);
+  const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
+  const [control, setControl] = useState(initialControls);
+  const [grouping, groupBy] = useState("Week");
+  const [pick, select] = useState("");
+  const [tab, setTab] = useState("Inspector");
+  const [fileId, setFile] = useState("");
+  const [location, jump] = useState<{ page?: number; seconds?: number }>();
+  const preview = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState<PreviewText>(null);
+  const [error, fail] = useState("");
+  const [artifact, inspect] = useState("");
+  const [revision, review] = useState<{ jobId: string; result: ReturnType<typeof pageRevision> } | null>(null);
+  const [edit, editText] = useState<{ concept: string; body: string; page: string } | null>(null);
+  const [note, instruct] = useState("");
+  const [concept, target] = useState("");
+  const [left, toggleLeft] = useState(true);
+  const [right, toggleRight] = useState(true);
+  const [compare, setCompare] = useState(false);
+  const [original, toggleOriginal] = useState(true);
+  const { steps } = useRunSteps(id ?? null, live);
+  const code = course.data.course!.code;
+  const [last, setLast] = useState("");
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>,
+      since = 0;
+    const poll = async () => {
+      try {
+        const delta = await readWorkspace(id, since, controller.signal);
+        since = delta.since;
+        if (delta.usage) setUsage(delta.usage);
+        if (delta.control) setControl(delta.control);
+        if (!live) {
+          const result = parseResult(await getPipelineJob(id));
+          for (const page of result?.pages ?? [])
+            if (!delta.snapshots.some((s) => s.page.doc === page.doc && s.state === "ready"))
+              delta.snapshots.push({ page, state: "ready", warnings: result?.warnings ?? [] });
+        }
+        if (controller.signal.aborted) return;
+        if (delta.snapshots.length) {
+          const changes = Object.fromEntries(delta.snapshots.map((s) => [keyOf(s.page.week, s.page.kind), s]));
+          setSnapshots((old) => ({ ...old, ...changes }));
+          setLast(Object.keys(changes)[0]);
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) fail((e as Error).message);
+      }
+      if (live && !controller.signal.aborted) timer = setTimeout(poll, 2500);
+    };
+    void poll();
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [id, live]);
+
+  const weeks = [
+    ...new Set([
+      ...(course.data.course?.concepts ?? []).flatMap((c) => (c.week == null ? [] : [c.week])),
+      ...Object.values(snapshots).map((s) => s.page.week),
+    ]),
+  ].sort((a, b) => a - b);
+  const navigation = useMemo(() => {
+    const entries = Object.entries(snapshots);
+    const index = new Map<string, string[]>();
+    const grouped = (name: string, k: string) => index.set(name, [...(index.get(name) ?? []), k]);
+    if (grouping === "Concept") {
+      for (const c of course.data.course?.concepts ?? []) {
+        for (const [k, s] of entries) if (s.page.html.includes(`data-concept="${c.id}"`)) grouped(c.id + " · " + c.label, k);
+      }
+    } else if (grouping === "Source") {
+      const files = new Map(sources.map((s) => [s.id, s.data.path]));
+      for (const [k, s] of entries) {
+        const ids = new Set([...s.page.html.matchAll(/data-source="([^"]+)"/g)].map((m) => m[1]));
+        for (const id of ids) grouped(files.get(id) ?? id, k);
+      }
+    } else if (grouping === "Run order" || grouping === "Attention") {
+      for (const [k, s] of entries) {
+        if (grouping === "Attention" && !s.warnings.length && control.reviews?.[s.page.doc] !== "hold") continue;
+        grouped("Week " + s.page.week, k);
+      }
+    }
+    return [...index];
+  }, [grouping, course, snapshots, sources, control.reviews]);
+  const key = pick || last || keyOf(weeks[0], "reference");
+  const week = Number(key.split("/")[0]);
+  const current = snapshots[key];
+  const page = current?.page;
+  const book = books?.find((b) => b.data.doc === page?.doc && !!page);
+  const sections = useMemo(() => {
+    try {
+      return page ? parseHtmlPage(page.html, page.title) : null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }, [page]);
+  const cited = page?.html.match(/data-source="([^"]+)"/)?.[1];
+  const file = sources.find((s) => s.id === (fileId || cited)) ?? sources[0];
+  const active = steps.filter((s) => s.status === "running");
+  const shown = active.length ? active : steps.slice(-1);
+  const stream =
+    shown.map((s) => [s.title, s.thinking, s.progress, s.output].filter(Boolean).join("\n")).join("\n\n") ||
+    output ||
+    run?.summary;
+  const tail = useRef<HTMLPreElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    if (follow.current && tail.current) tail.current.scrollTop = tail.current.scrollHeight;
+  }, [stream]);
+  const action = async (fn: () => Promise<unknown>) => {
+    try {
+      fail("");
+      await fn();
+    } catch (e) {
+      fail((e as Error).message);
+    }
+  };
+  const update = async (patch: Partial<Controls>) => {
+    if (!id || !live) throw new Error("No active run.");
+    const next = { ...control, ...patch, reviews: { ...control.reviews, ...patch.reviews } };
+    await changeControls(id, patch);
+    setControl(next);
+  };
+  const repair = async (weeksToRender: number[], instruction = note, section = concept) => {
+    if (section && !course.data.course?.concepts?.some((c) => c.id === section && c.week === week))
+      throw new Error("Choose a section in this week.");
+    if (section && instruction.trim()) await setWritingNote(course.id, section, instruction.trim());
+    const fresh = (await db.entities.get(course.id)) as FolderEntity;
+    await startPipeline(fresh, "pages", { weeksToRender, commentary: true });
+    instruct("");
+  };
+  const propose = (replacement?: { concept: string; body: string }) =>
+    action(async () => {
+      if (!current) return;
+      review({ jobId: "revision-" + crypto.randomUUID(), result: pageRevision(code, current, replacement) });
+    });
+  const warnings = Object.values(snapshots).filter((s) => s.warnings.length);
+  const ready = Object.values(snapshots).filter((s) => s.state === "ready").length;
+  const [info, report] = useState("");
+  const command = async (message: string) => {
+    const handled = await pipelineCommand(message, {
+      week,
+      weeks,
+      skip: control.skip,
+      update,
+      repair: (n) => repair([n], "", ""),
+      rewrite: concept ? (arg) => repair([week], arg) : undefined,
+    });
+    if (!handled) return false;
+    report(message + " · requested");
+    return true;
+  };
+  return (
+    <>
+      <header>
+        {revision && (
+          <RefreshPreview
+            courseId={course.id}
+            pending={revision}
+            onClose={() => review(null)}
+            onApplied={() => {
+              review(null);
+              editText(null);
+            }}
+          />
+        )}
+        <button aria-pressed={left} onClick={() => toggleLeft(!left)}>
+          Pages · {ready} ready
+        </button>
+        <button aria-pressed={original} onClick={() => toggleOriginal(!original)}>
+          Original
+        </button>
+        <button aria-pressed={right} onClick={() => toggleRight(!right)}>
+          Inspector & chat
+        </button>
+        {live && (
+          <button onClick={() => void action(() => update({ paused: !control.paused }))}>
+            {control.paused ? "Resume" : "Pause after current calls"}
+          </button>
+        )}
+        <label title="Controls jobs started on this device">
+          <input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> Review before publishing
+        </label>
+      </header>
+      {error && <p role="alert">{error}</p>}
+      <div className="pw-body">
+        {left && (
+          <nav>
+            <button
+              aria-pressed={!pick}
+              onClick={() => {
+                select("");
+                target("");
+              }}
+            >
+              Follow generation
+            </button>
+            <select aria-label="Group pages" value={grouping} onChange={(e) => groupBy(e.target.value)}>
+              {["Week", "Concept", "Source", "Run order", "Attention"].map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+            {grouping !== "Week" && !navigation.length && (
+              <p>{grouping === "Attention" ? "No warnings or holds." : "Pages appear here as they are written."}</p>
+            )}
+            {navigation.map(([name, keys]) => (
+              <div key={name}>
+                <h3 className="break-words">{name}</h3>
+                {keys.map((k) => (
+                  <button
+                    key={k}
+                    aria-pressed={key === k}
+                    onClick={() => {
+                      select(k);
+                      target("");
+                    }}
+                  >
+                    W{snapshots[k].page.week} · {snapshots[k].page.kind} <small>{snapshots[k].state}</small>
+                  </button>
+                ))}
+              </div>
+            ))}
+            {grouping === "Week" &&
+              weeks.map((w) => (
+                <div key={w}>
+                  <h3>Week {w}</h3>
+                  {["overview", "reference"].map((kind) => {
+                    const k = keyOf(w, kind),
+                      s = snapshots[k];
+                    return (
+                      <button
+                        key={k}
+                        aria-pressed={key === k}
+                        onClick={() => {
+                          select(k);
+                          target("");
+                        }}
+                      >
+                        {kind}{" "}
+                        <small>
+                          {s?.warnings.length ? "⚠ " : ""}
+                          {s?.state ?? (control.skip.includes(w) ? "Skipped" : "—")}
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            {!weeks.length && <p>Propose and approve concepts in Sources to plan your weeks.</p>}
+          </nav>
+        )}
+        <div className="pw-center">
+          <div className="pw-stream">
+            <h3>Model output</h3>
+            <pre
+              ref={tail}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 28;
+              }}
+            >
+              {stream || "Waiting for model activity"}
+            </pre>
+          </div>
+          <div className="pw-pair">
+            {compare && book ? (
+              <PublishedVersion key={book.id} id={book.id} close={() => setCompare(false)} />
+            ) : (
+              original && (
+                <div className="pw-source">
+                  <header>
+                    <select
+                      aria-label="Original file"
+                      value={fileId}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        setFile(id);
+                        jump(undefined);
+                        setText(null);
+                        if (id)
+                          preview.current
+                            ?.querySelector(`[data-source="${CSS.escape(id)}"]`)
+                            ?.scrollIntoView({ block: "center" });
+                      }}
+                    >
+                      <option value="">Follow citations · {file?.data.name}</option>
+                      {sources.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.data.name}
+                        </option>
+                      ))}
+                    </select>
+                  </header>
+                  <div className="min-h-0 flex-1">
+                    {host.status === "ready" && file ? (
+                      <SourcePreview
+                        key={file.id}
+                        host={host.host}
+                        course={code}
+                        source={file}
+                        location={location}
+                        onText={setText}
+                      />
+                    ) : (
+                      <p>Connect the Mac bridge to view course files.</p>
+                    )}
+                  </div>
+                </div>
+              )
+            )}
+            <div ref={preview} className="pw-preview">
+              <header>
+                <strong>{page?.title ?? "Page preview"}</strong>
+                {book && (
+                  <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
+                    Compare published
+                  </button>
+                )}
+                {book && <Link to={`/notebook?id=${encodeURIComponent(book.id)}`}>Open notebook ↗</Link>}
+              </header>
+              {current?.state === "draft" && <p role="status">Draft · citations and writing still under review</p>}
+              {current?.warnings.map((w) => (
+                <p role="alert" key={w}>
+                  {w}{" "}
+                  <button
+                    className="underline"
+                    onClick={() => {
+                      toggleRight(true);
+                      setTab("Controls");
+                    }}
+                  >
+                    Repair options
+                  </button>
+                </p>
+              ))}
+              {typeof sections === "string" ? (
+                <p role="alert">{sections}</p>
+              ) : sections ? (
+                sections.sections.map(
+                  (s, i) =>
+                    s.html && (
+                      <PreviewSection
+                        key={s.html.concept ?? i}
+                        html={s.html}
+                        select={(c) => {
+                          select(key);
+                          target(c);
+                        }}
+                        show={(el) => {
+                          const { source, sourcePage, t } = el.dataset;
+                          if (source) {
+                            setText(null);
+                            setFile(source);
+                            toggleOriginal(true);
+                            setCompare(false);
+                            jump({ page: Number(sourcePage) || undefined, seconds: t && Number.isFinite(+t) ? +t : undefined });
+                          }
+                        }}
+                      />
+                    ),
+                )
+              ) : (
+                <p>
+                  {live
+                    ? "The preview will appear as the Mac prepares this page."
+                    : "Select a generated page or render this week from Sources."}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+        {right && (
+          <aside>
+            <header>
+              {["Inspector", "Controls", "Chat", "Plan"].map((t) => (
+                <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
+                  {t}
+                </button>
+              ))}
+            </header>
+            {tab === "Inspector" && (
+              <div className="pw-detail">
+                {tokens && (
+                  <p>
+                    {tokens.calls} calls · {tokens.input.toLocaleString()} input · {tokens.output.toLocaleString()} output tokens
+                    · {tokens.reported} calls reported usage
+                  </p>
+                )}
+                {id && <PipelineRun jobId={id} live={live} />}
+                <h3>Prompts, inputs & results</h3>
+                {steps
+                  .filter((s) => s.phase)
+                  .map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() =>
+                        void action(async () => {
+                          const r = await fetch(workspaceURL(id!) + "?key=" + encodeURIComponent("call/" + s.id));
+                          const row = (await r.json()).rows?.[0];
+                          inspect(row ? JSON.stringify(JSON.parse(row.data), null, 2) : "No saved input for this call.");
+                        })
+                      }
+                    >
+                      {s.title}
+                    </button>
+                  ))}
+                {artifact && <pre>{artifact}</pre>}
+              </div>
+            )}
+            {tab === "Plan" && (
+              <div className="pw-detail">
+                <h3>Course defaults on this device</h3>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={policy.adaptive}
+                    onChange={(e) => configure({ ...policy, adaptive: e.target.checked })}
+                  />{" "}
+                  AI planning
+                </label>
+                <p>Plan the teaching approach and order before writing. Adds a model call and skips the plain first pass.</p>
+                <textarea
+                  aria-label="Course preferences"
+                  placeholder="Preferences for future writing…"
+                  maxLength={1000}
+                  value={policy.instructions}
+                  onChange={(e) => configure({ ...policy, instructions: e.target.value })}
+                />
+                <label>
+                  Parallel writing calls
+                  <select value={policy.writers} onChange={(e) => configure({ ...policy, writers: Number(e.target.value) })}>
+                    <option value="0">Bridge setting</option>
+                    {[1, 2, 3, 4].map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <p>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={policy.separateReview ?? false}
+                      onChange={(e) => configure({ ...policy, separateReview: e.target.checked })}
+                    />{" "}
+                    Prefer the first fallback model for citation review
+                  </label>
+                </p>
+                <label>
+                  Model call limit per job (0 for unlimited)
+                  <input
+                    type="number"
+                    min="0"
+                    max="10000"
+                    value={policy.maxCalls ?? 0}
+                    onChange={(e) =>
+                      configure({ ...policy, maxCalls: Math.min(10000, Math.max(0, Math.floor(Number(e.target.value)))) })
+                    }
+                  />
+                </label>
+                <h3>Daily scan and processing</h3>
+                <input type="time" aria-label="Daily scan time" value={schedule} onChange={(e) => scheduleAt(e.target.value)} />
+                {!!schedule && <button onClick={() => scheduleAt("")}>Turn off</button>}
+                <p>
+                  Runs here while padSync is open, or on the next visit today. Processes changed files after a complete scan with
+                  approved concepts.
+                </p>
+                <h3>Writing workflow · current settings</h3>
+                <div className="pw-graph">
+                  <div>Read and check sources</div>
+                  <span aria-hidden>↓</span>
+                  {policy.adaptive && (
+                    <>
+                      <div>Plan sequence</div>
+                      <span aria-hidden>↓</span>
+                    </>
+                  )}
+                  <div>Week {week || "…"} · shared evidence</div>
+                  <span aria-hidden>↓</span>
+                  <div>Writing and citation checks</div>
+                  <span aria-hidden>↙　　　↘</span>
+                  <section>
+                    {["overview", "reference"].map((kind) => {
+                      const k = keyOf(week, kind);
+                      return (
+                        <button key={kind} disabled={!week} onClick={() => select(k)}>
+                          {kind}
+                          <br />
+                          {snapshots[k]?.state ?? "Waiting"}
+                        </button>
+                      );
+                    })}
+                  </section>
+                </div>
+                <h3>Execution sequence</h3>
+                <ol className="pw-flow">
+                  {steps
+                    .filter((s) => s.phase)
+                    .sort((a, b) => a.createdAt - b.createdAt)
+                    .map((s) => (
+                      <li key={s.id}>
+                        {s.title}
+                        <br />
+                        <small>
+                          {s.status} · {s.model}
+                        </small>
+                      </li>
+                    ))}
+                </ol>
+              </div>
+            )}
+            {tab === "Controls" && (
+              <div className="pw-detail">
+                {live && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const maxCalls = Number(new FormData(e.currentTarget).get("limit"));
+                      void action(() => update({ maxCalls }));
+                    }}
+                  >
+                    <label>
+                      Call limit for this job (0 for unlimited)
+                      <input
+                        name="limit"
+                        type="number"
+                        min="0"
+                        max="10000"
+                        required
+                        key={control.maxCalls ?? usage?.maxCalls ?? 0}
+                        defaultValue={control.maxCalls ?? usage?.maxCalls ?? 0}
+                      />
+                    </label>
+                    <button className="btn btn-secondary btn-sm">Apply limit</button>
+                  </form>
+                )}
+                {Number.isFinite(week) && (
+                  <>
+                    {current?.state === "ready" && (
+                      <>
+                        <h3>Page revision</h3>
+                        <button onClick={() => void propose()}>Review and apply this version</button>
+                        <p>Select a section in the preview to edit it. The source file stays unchanged.</p>
+                        {concept && (
+                          <button
+                            onClick={() => {
+                              const section = [
+                                ...new DOMParser()
+                                  .parseFromString(current.page.html, "text/html")
+                                  .querySelectorAll("section[data-concept]"),
+                              ].find((s) => s.getAttribute("data-concept") === concept);
+                              if (section) editText({ concept, body: section.textContent?.trim() ?? "", page: current.page.doc });
+                            }}
+                          >
+                            Edit {concept} as text
+                          </button>
+                        )}
+                        {edit && edit.page === current.page.doc && (
+                          <>
+                            <p>
+                              Replacing {edit.concept} with your own text removes its generated formatting, citations and
+                              solution. Review the impact before applying.
+                            </p>
+                            <textarea
+                              aria-label="Section text"
+                              rows={10}
+                              value={edit.body}
+                              onChange={(e) => editText({ ...edit, body: e.target.value })}
+                            />
+                            <button onClick={() => void propose(edit)}>Preview replacement</button>
+                            <button onClick={() => editText(null)}>Discard edit</button>
+                          </>
+                        )}
+                      </>
+                    )}
+                    {page && live && (
+                      <>
+                        <h3>Publication · {control.reviews?.[page.doc] ?? (manual ? "Review" : "Automatic")}</h3>
+                        <p>
+                          Existing notebook changes still go through refresh review. Rejecting a revision leaves the current
+                          notebook in place.
+                        </p>
+                        {(["approve", "hold", "reject"] as const).map((choice) => (
+                          <button
+                            key={choice}
+                            disabled={choice === "approve" && current.state !== "ready"}
+                            onClick={() => void action(() => update({ reviews: { [page.doc]: choice } }))}
+                          >
+                            {choice === "approve" ? "Approve page" : choice === "hold" ? "Hold for review" : "Reject revision"}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                    <h3>Week {week}</h3>
+                    {live && (
+                      <>
+                        <button onClick={() => void action(() => update({ priority: week }))}>
+                          {control.priority === week ? "Prioritized" : "Write next"}
+                        </button>
+                        <button
+                          onClick={() =>
+                            void action(() =>
+                              update({
+                                skip: control.skip.includes(week)
+                                  ? control.skip.filter((w) => w !== week)
+                                  : [...control.skip, week],
+                              }),
+                            )
+                          }
+                        >
+                          {control.skip.includes(week) ? "Restore week" : "Skip if queued"}
+                        </button>
+                      </>
+                    )}
+                    <button onClick={() => void action(() => repair([week], "", ""))}>Render week again</button>
+                    {!!warnings.length && (
+                      <button onClick={() => void action(() => repair([...new Set(warnings.map((s) => s.page.week))], "", ""))}>
+                        Retry all flagged weeks
+                      </button>
+                    )}
+                    <h3>Writing instructions</h3>
+                    <select aria-label="Section" value={concept} onChange={(e) => target(e.target.value)}>
+                      <option value="">Remaining weeks</option>
+                      {course.data.course?.concepts
+                        ?.filter((c) => c.week === week)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                    </select>
+                    <textarea
+                      placeholder="Explain the derivation step by step…"
+                      value={note}
+                      maxLength={4000}
+                      onChange={(e) => instruct(e.target.value)}
+                    />
+                    <button
+                      disabled={!note.trim() || (!concept && !live)}
+                      onClick={() => void action(() => (concept ? repair([week]) : update({ instructions: note })))}
+                    >
+                      {concept ? "Rewrite section" : "Direct upcoming weeks"}
+                    </button>
+                    {control.instructions && <p>{control.instructions}</p>}
+                  </>
+                )}
+              </div>
+            )}
+            <div className="min-h-0 flex-1" hidden={tab !== "Chat"}>
+              <ChatPanel
+                mode="drawing"
+                visible={tab === "Chat"}
+                notebookId={`sources:${course.id}`}
+                notebookTitle={course.data.name + " sources"}
+                sections={[]}
+                current={null}
+                selection={null}
+                sectionEl={() => undefined}
+                ipad={null}
+                source={{
+                  chip: <small>{info || file?.data.name || code}</small>,
+                  command,
+                  intro: {
+                    text: "Discuss this run or use /pause, /resume, /next 5, /skip 5, /direct instructions, /repair 5 or /rewrite instructions.",
+                    suggestions: ["Explain the current run", "What needs repair?"],
+                  },
+                  prepare: async () => {
+                    const files = sourcesBundle({ course: code, sources, file: file ?? null, text });
+                    files.push({
+                      path: "source/run.json",
+                      mime: "application/json",
+                      text: JSON.stringify({
+                        commandGuide,
+                        control,
+                        week,
+                        concept,
+                        warnings: current?.warnings,
+                        steps: steps.map((s) => [s.title, s.status]),
+                        preview: page?.html.replace(/data:image[^"]+/g, "").slice(0, 30000),
+                      }),
+                    });
+                    const bytes = files.reduce((n, f) => n + new TextEncoder().encode(f.text ?? "").length, 0);
+                    return {
+                      files,
+                      context: { scope: "sources", sectionIds: [], label: "Pipeline", bytes, tokens: Math.round(bytes / 4) },
+                      options: { allowEdits: false },
+                    };
+                  },
+                }}
+              />
+            </div>
+          </aside>
+        )}
+      </div>
+    </>
+  );
+}
+
+function PublishedVersion({ id, close }: { id: string; close(): void }) {
+  const sections = useLiveQuery(async () => {
+    const rows = (await db.entities.where("[notebookId+kind]").equals([id, "section"]).toArray()) as SectionEntity[];
+    return rows.filter((s) => !s.deleted && s.data.html && !s.data.orphaned).sort((a, b) => a.data.order - b.data.order);
+  }, [id]);
+  return (
+    <div className="pw-source">
+      <header>
+        <strong>Published content</strong>
+        <button onClick={close}>Show source</button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-auto p-3">
+        {sections?.map((s) => (
+          <PreviewSection key={s.id} html={s.data.html!} select={() => {}} show={() => {}} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PreviewSection({
+  html,
+  select,
+  show,
+}: {
+  html: Parameters<typeof htmlPx>[0];
+  select(v: string): void;
+  show(v: HTMLElement): void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  const width = htmlPx(html);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setScale(Math.min(1, entry.contentRect.width / width)));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, [width]);
+  return (
+    <div
+      ref={ref}
+      onClick={(e) => {
+        select(html.concept ?? "");
+        const source = (e.target as HTMLElement).closest<HTMLElement>("[data-source]");
+        if (source) show(source);
+      }}
+    >
+      <div style={{ zoom: scale }}>
+        <HtmlColumn html={html} />
+      </div>
+    </div>
+  );
+}

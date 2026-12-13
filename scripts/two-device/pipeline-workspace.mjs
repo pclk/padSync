@@ -1,0 +1,98 @@
+// A signed-in bridge sends a draft and a checked snapshot while its job stays open.
+import assert from "node:assert/strict";
+import { BASE, devices, sessionToken, rows, until } from "./devices.mjs";
+
+async function api(path, body, token) {
+  const res = await fetch(BASE + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: "Bearer " + token } : { cookie: "padsync_session=" + sessionToken() }),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(path + " " + res.status + " " + (await res.text()));
+  return res.json();
+}
+
+const { mac, ipad, close } = await devices();
+try {
+  const t = Date.now(),
+    id = "live-" + t;
+  await api("/api/sync", {
+    since: 0,
+    events: [],
+    changes: [
+      {
+        id,
+        kind: "folder",
+        notebookId: id,
+        parentId: "",
+        deleted: 0,
+        hlc: t + "-0001-seed",
+        data: {
+          name: "Live pipeline",
+          createdAt: t,
+          course: { code: "CS1231S", concepts: [{ id: "C1", label: "Proof", week: 1 }] },
+        },
+      },
+    ],
+  });
+  await mac.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
+  await mac.page.getByRole("button", { name: "Process pending files" }).click({ timeout: 20000 });
+  const { token } = await api("/api/tokens", { name: "Workspace test" });
+  const claim = await until(
+    async () =>
+      (
+        await api(
+          "/api/bridge/claim",
+          { agents: ["codex", "claude", "antigravity"], features: ["pipeline"], notebookId: id },
+          token,
+        )
+      ).job,
+  );
+  assert.ok(claim);
+  const job = claim.value;
+  const page = { doc: "cs1231s/w01/reference", week: 1, kind: "reference", title: "Live reference", solutions: {} };
+  const send = (state) =>
+    api(
+      "/api/bridge/jobs/" + job.id + "/workspace",
+      {
+        claimId: job.claimId,
+        key: "page/" + page.doc,
+        data: JSON.stringify({
+          state,
+          warnings: [],
+          page: { ...page, html: `<section data-concept="C1"><p>Proof ${state}</p></section>` },
+        }),
+      },
+      token,
+    );
+  await send("draft");
+  await mac.page.locator(".pw-preview").getByText("Proof draft").waitFor({ timeout: 20000 });
+  assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
+  const path = "/api/jobs/" + job.id + "/workspace";
+  await api(path, { reviews: { [page.doc]: "hold" } });
+  await send("ready");
+  await mac.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
+  assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
+  await ipad.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
+  await ipad.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
+  await ipad.page.getByRole("button", { name: "Controls", exact: true }).click();
+  await ipad.page.getByRole("button", { name: "Approve page", exact: true }).click();
+  const link = mac.page.getByText("Open notebook ↗");
+  await link.waitFor({ timeout: 25000 });
+  const notebook = new URL(await link.getAttribute("href"), BASE).searchParams.get("id");
+  await ipad.page.goto(BASE + "/notebook?id=" + notebook);
+  assert.ok(
+    await until(
+      async () => (await rows(ipad.page, notebook, "section")).some((s) => s.data.html?.body.includes("Proof ready")),
+      25000,
+    ),
+  );
+  assert.equal((await api("/api/jobs/" + job.id)).job.status, "running");
+  await api("/api/jobs/" + job.id + "/cancel", {});
+  console.log("✓ Draft preview on Mac, checked page on iPad while the rest of the run is active");
+} finally {
+  await close();
+}

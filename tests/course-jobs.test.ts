@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
 import { processButtonLabel } from "@/components/sources/layout";
 import type { PipelineResult } from "@/lib/pipeline";
-import { courseSources } from "@/lib/sources";
+import { courseNotebooks, courseSources } from "@/lib/sources";
 import { createFolder, newEntity, putEntities } from "@/lib/store";
 import type { FolderEntity, SourceData } from "@/lib/types";
 
@@ -146,7 +146,8 @@ describe("course jobs", () => {
     expect(posted[2].pipeline).not.toHaveProperty("plainFirst");
     expect(posted[2].pipeline).not.toHaveProperty("study");
     await startPipeline(b, "process");
-    expect(posted[3].pipeline).toMatchObject({ plainFirst: true, commentary: true });
+    expect(posted[3].pipeline).toMatchObject({ commentary: true });
+    expect(posted[3].pipeline).not.toHaveProperty("plainFirst");
     for (const pending of inFlight()) await cancelCourseJob(pending.id);
   });
 
@@ -212,6 +213,42 @@ describe("course jobs", () => {
     await cancelCourseJob(id);
     expect(inFlight()).toEqual([]);
     expect(server.get(id)?.status).toBe("cancelled");
+  });
+
+  it("starts one scheduled scan after the configured hour even across repeated wakeups", async () => {
+    const { scheduledScans } = await import("@/lib/course-jobs");
+    const a = await makeCourse("CS3230");
+    writeValue(courseKeys(a.id).schedule,"07:15");
+    await scheduledScans(new Date(2026,1,3,7,14));
+    expect(posted).toHaveLength(0);
+    await scheduledScans(new Date(2026,1,3,7,15));
+    expect(posted).toHaveLength(1);
+    const id = [...server.keys()][0];
+    await cancelCourseJob(id);
+    await scheduledScans(new Date(2026,1,3,8,0));
+    expect(posted).toHaveLength(1);
+  });
+
+  it("publishes checked pages while running, ignoring drafts, repeats and existing work", async () => {
+    const a = await makeCourse("CS1231S");
+    const id = await startPipeline(a, "pages");
+    server.get(id)!.status = "running";
+    const page = { doc:"w5-overview", week:5, kind:"overview", title:"Early", html:'<section data-concept="C1"><p>First</p></section>', solutions:{} };
+    let state = "draft";
+    const original = fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => url.includes("/workspace") ?
+      Response.json({ rows:[{key:"page/" + page.doc, revision:1, data: JSON.stringify({page,state,warnings:[]})}] }) : original(url,init));
+    await pollCourseJobs();
+    expect(await courseNotebooks(a.id)).toHaveLength(0);
+    state = "ready";
+    await pollCourseJobs();
+    const [nb] = await courseNotebooks(a.id);
+    expect(nb.data.doc).toBe(page.doc);
+    page.html = page.html.replace("First","Changed");
+    await pollCourseJobs();
+    expect(await courseNotebooks(a.id)).toHaveLength(1);
+    expect(JSON.stringify(await db.entities.where("notebookId").equals(nb.id).toArray())).not.toContain("Changed");
+    await cancelCourseJob(id);
   });
 
   it("links finished process jobs directly to the generated week notebooks", async () => {
@@ -281,7 +318,7 @@ describe("course jobs", () => {
     const monday = (days: number) => new Date(now + days * 86_400_000).toISOString().slice(0, 10);
     await putEntities([{ ...folder, data: { ...folder.data, course: { code: "CS1231S", concepts: [{ id: "C5", label: "R", week: 5 }], weeks: [{ n: 4, from: monday(-10) }, { n: 5, from: monday(-2) }, { n: 6, from: monday(5) }, { n: 3, from: monday(-17) }] } } }]);
     const course = (await db.entities.get(folder.id)) as FolderEntity;
-    const id = await startPipeline(course, "process");
+    const id = await startPipeline(course, "process", { plainFirst: true });
     expect(posted[0].pipeline).toMatchObject({ step: "process", urgency: [5, 6, 4, 3], plainFirst: true, inkWeeks: [] });
     finish(id, { version: 1, step: "process", course: "CS1231S", processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [7], staleWeeks: [6], writeNext: [5, 6], touched: [], warnings: [] });
     await pollCourseJobs();

@@ -291,6 +291,13 @@ final class MacSourcesModel {
 
     private func buildSourceChatContext() -> (files: [JSONValue], label: String) {
         var files: [JSONValue] = []
+        if let job = runningJob(courseId: selectedCourseId) {
+            let line = [job.runningLabel, job.progressStage, job.routing].compactMap { $0 }.joined(separator: " · ")
+            files.append(.object([
+                "path": .string("source/pipeline.txt"), "mime": .string("text/plain"),
+                "text": .string("Current activity: " + line + ". The user can run /pause, /resume, /next WEEK, /skip WEEK, /direct INSTRUCTIONS or /repair WEEK. Suggest commands when relevant. Do not claim to have executed them."),
+            ]))
+        }
         if let src = selectedSource, let text = previewedTextContext, !text.isEmpty {
             files.append(.object([
                 "path": .string("source/preview.txt"),

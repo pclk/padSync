@@ -2,7 +2,8 @@ import { useMemo, useSyncExternalStore } from "react";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { taskModel } from "./task-models";
 import { db } from "./db";
-import { applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
+import { readWorkspace, type Controls } from "./pipeline-workspace";
+import { planPage, writePagePlan, applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
@@ -40,6 +41,7 @@ export interface CourseJob {
   count?: number;
   /** A job queued by the one before it for what that one left (plan 3.1): how many links so far. */
   chain?: number;
+  scheduled?: boolean;
   /** Freeze the resolved model and reading choices across reloads and follow-up jobs. */
   processing?: Processing;
 }
@@ -116,6 +118,9 @@ export const LABELS: Record<CourseJobKind, { running: string; done: string; fail
 
 /** Keys a course's results live under; the same keys the panels used before this module. */
 export const courseKeys = (courseId: string) => ({
+  schedule: `padsync.pipeline.daily.${courseId}`,
+  policy: `padsync.pipeline.policy.${courseId}`,
+  manual: `padsync.pipeline.manual.${courseId}`,
   processing: `padsync.pipeline.processing.${courseId}`,
   proposal: `padsync.pipeline.proposal.${courseId}`,
   /** A finished job that would change pages, ink or cards already there: applied once reviewed (FT-022). */
@@ -220,9 +225,9 @@ async function course(courseId: string) {
 }
 
 /** Update sources for a course, on the Mac. */
-export async function startScan(courseId: string, code: string) {
+export async function startScan(courseId: string, code: string, scheduled = false) {
   const id = await requestScan(courseId, code);
-  add({ id, courseId, code, kind: "scan", at: Date.now() });
+  add({ id, courseId, code, kind: "scan", at: Date.now(), scheduled });
   return id;
 }
 
@@ -262,6 +267,11 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "process" && processing.commentary && (extra.plainFirst ?? selected.plainFirst)) {
     extra = { ...extra, plainFirst: true, inkWeeks: extra.inkWeeks ?? await weeksWithInk(folder.id).catch(() => []) };
   }
+  if (step !== "concepts" && processing.commentary) {
+    const policy = read(courseKeys(folder.id).policy, defaultPolicy);
+    extra = { ...extra, policy };
+    if (policy.adaptive) extra.plainFirst = false;
+  }
   const id = await requestPipeline(folder, step, extra, {}, processing.model);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   let count: number | undefined;
@@ -288,6 +298,7 @@ function add(job: CourseJob) {
 }
 
 export async function cancelCourseJob(id: string) {
+  cursors.delete(id);
   setJobs(jobs().filter((j) => j.id !== id));
   progress.delete(id);
   await fetch(`/api/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => {});
@@ -296,6 +307,7 @@ export async function cancelCourseJob(id: string) {
 // ── Polling and applying ─────────────────────────────────────────────────────────────────────
 
 interface ServerJob {
+  control?: Controls;
   status: "uploading" | "queued" | "running" | "done" | "error" | "cancelled";
   output: string;
   error: string | null;
@@ -392,6 +404,11 @@ async function finish(job: CourseJob, done: ServerJob) {
       return;
     }
     const r = await saveScan(job.courseId, scan);
+    if (job.scheduled && read(keys.schedule, "") && scan.complete !== false) {
+      const folder = await course(job.courseId);
+      const pending = (await courseSources(job.courseId)).some(s => ["new","changed","failed"].includes(s.data.state));
+      if (pending && folder?.data.course?.concepts?.length) await startPipeline(folder, "process", {plainFirst:false});
+    }
     const down = downloadSummary(scan);
     const line = summary(r);
     // A partial scan (a folder it couldn't read, or the file limit) only marks files gone where it looked.
@@ -415,10 +432,14 @@ async function finish(job: CourseJob, done: ServerJob) {
     showNotice({ tone: "done", message: `${job.code}: ${n ? `${n} new concept${n === 1 ? "" : "s"} proposed` : "no new concepts"}`, href: sourcesHref(job.courseId, "pages"), action: "Review" });
     return;
   }
+  const reviews = done.control?.reviews ?? {};
+  result.pages = result.pages.filter(page => reviews[page.doc] !== "reject");
+  const manual = read(keys.manual, false);
+  const waiting = result.pages.some(p => reviews[p.doc] === "hold" || (manual && reviews[p.doc] !== "approve"));
   // A result changing what's already there (pages with ink, pages leaving, cards resting on them)
   // waits for the preview; one only adding things applies at once.
   const plan = await planCourseRefresh(job.courseId, job.id, result);
-  if (plan.touchesExisting && !plan.alreadyApplied) {
+  if ((plan.touchesExisting || waiting) && !plan.alreadyApplied) {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.refresh, { jobId: job.id, result });
     showNotice({ tone: "done", message: `${job.code}: changes to review before they're applied`, href: sourcesHref(job.courseId), action: "Review" });
     return;
@@ -436,6 +457,27 @@ export async function recordApplied(courseId: string, applied: ApplySummary, res
   const problems = [...result.failed.map((f) => `${names.get(f.id) ?? f.id}: ${f.error}`), ...result.warnings];
   if (problems.length) writeValue(keys.notes, problems.slice(0, 6).join("\n"));
   return problems;
+}
+
+// Only the client that queued the run publishes. Existing notebooks always go through
+// the final refresh plan, including pages annotated while later weeks are still writing.
+const cursors = new Map<string, number>();
+async function publishNew(job: CourseJob, requested?: Controls) {
+  const manual = read(courseKeys(job.courseId).manual, false);
+  const since = cursors.get(job.id) ?? 0;
+  const delta = await readWorkspace(job.id, since);
+  const control = delta.control ?? requested;
+  const snapshots = since && delta.control?.reviews ? (await readWorkspace(job.id)).snapshots : delta.snapshots;
+  for (const s of snapshots) {
+    const choice = control?.reviews?.[s.page.doc];
+    if (choice === "reject" || choice === "hold" || (manual && choice !== "approve")) continue;
+    if (s.state !== "ready" || !freshJobs().some(j => j.id === job.id)) continue;
+    const plan = await planPage(job.courseId, s.page);
+    if (!plan?.create) continue;
+    const change = await writePagePlan(job.courseId, plan);
+    if (s.warnings.length) showNotice({ tone: "error", message: change.title + " is available with warnings", href: sourcesHref(job.courseId, "pages"), action: "Review" });
+  }
+  cursors.set(job.id, delta.since);
 }
 
 /** One look at every job in flight, applying those that finished. Exported for tests; the loop calls it. */
@@ -460,6 +502,7 @@ export async function pollCourseJobs() {
           showNotice({ tone: "error", message: `${job.code}: ${LABELS[job.kind].failed.toLowerCase()}`, href: sourcesHref(job.courseId), action: "See why" });
         }
         setJobs(freshJobs().filter((j) => j.id !== job.id));
+        cursors.delete(job.id);
         progress.delete(job.id);
       });
       continue;
@@ -467,6 +510,10 @@ export async function pollCourseJobs() {
     if (s.status !== "running" && now - job.at > GIVE_UP_MS) {
       setJobs(jobs().filter((j) => j.id !== job.id));
       continue;
+    }
+    if (s.status === "running" && (job.kind === "pages" || job.kind === "process")) {
+      // Older bridges and temporary network failures still deliver the complete final result.
+      await once(job.id, () => publishNew(job, s.control)).catch(() => {});
     }
     const lines = s.status === "running" ? s.output.split("\n").filter(Boolean) : [];
     // Queued behind this course's other job, or while the Mac runs other courses': waiting, not away.
@@ -524,11 +571,39 @@ async function tick() {
   }
 }
 
+export const defaultPolicy = { adaptive: false, instructions: "", writers: 0, separateReview: false, maxCalls: 0 };
+
+export function scheduledDay(time: string, now: Date) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return;
+  const [hour, minute] = time.split(":").map(Number);
+  if (now.getHours() * 60 + now.getMinutes() < hour * 60 + minute) return;
+  return [now.getFullYear(),now.getMonth()+1,now.getDate()].join("-");
+}
+
+// Schedules belong to the initiating Mac/browser profile. A missed daily check runs
+// on wake, and a Web Lock keeps the same schedule from firing in multiple tabs.
+export async function scheduledScans(now = new Date()) {
+  const prefix = "padsync.pipeline.daily.";
+  for (const key of Object.keys(localStorage).filter(k => k.startsWith(prefix) && !k.endsWith(".last"))) {
+    const id = key.slice(prefix.length);
+    await once("daily-" + id, async () => {
+      const day = scheduledDay(read(key, ""), now);
+      if (!day || localStorage.getItem(key + ".last") === day || freshJobs().some(j => j.courseId === id)) return;
+      const folder = await course(id);
+      if (!folder?.data.course?.code || folder.deleted) return;
+      await startScan(id, folder.data.course.code, true);
+      localStorage.setItem(key + ".last", day);
+    }).catch((e: Error) => writeValue(courseKeys(id).notes, e.message));
+  }
+}
+
 /** Starts this tab's loop (idempotent). Course jobs started in other tabs show up here too. */
 export function startCourseJobs() {
   if (started || typeof window === "undefined") return;
   started = true;
   migrate();
+  void scheduledScans();
+  window.setInterval(() => void scheduledScans(), 60_000);
   window.addEventListener("storage", (e) => {
     if (!e.key) return;
     cache.delete(e.key);

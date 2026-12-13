@@ -451,6 +451,7 @@ export const jobs: Area = {
   // Imports abandoned mid-upload (tab closed) for a day, and what finished or deleted jobs leave behind.
   housekeeping(room: RoomContext) {
     const now = room.now();
+    room.sql.exec("delete from pipeline_artifacts where job_id not in (select id from jobs where finished_at is null or finished_at >= ?)", now - STEP_DAYS * 86_400_000);
     room.sql.exec("delete from job_subtasks where job_id not in (select id from jobs)");
     // A course run's AI steps are its receipts: kept 30 days after it finished.
     room.sql.exec(
@@ -464,6 +465,34 @@ export const jobs: Area = {
     room.sql.exec("delete from job_inputs where job_id not in (select id from jobs where status in ('uploading', 'queued', 'running'))");
   },
   ops: {
+    workspace(room: RoomContext, a: { id: string; deviceId?: string; claimId?: string; key?: string; data?: string; since?: number }) {
+      const job = room.sql.exec<JobRow>("select id, thread_id, claimed_by, claim_id, status from jobs where id = ? and kind = 'pipeline'", a.id).toArray()[0];
+      if (!job) return null;
+      if (a.deviceId && (job.claimed_by !== a.deviceId || job.claim_id !== a.claimId || job.status !== "running")) return null;
+      if (a.key && a.data !== undefined) {
+        if (!["running", "queued"].includes(job.status) || (!a.deviceId && a.key !== "control")) return null;
+        if (a.key === "control") {
+          const previous = room.sql.exec<{data:string}>("select data from pipeline_artifacts where job_id=? and key='control'", a.id).toArray()[0];
+          const base = previous ? JSON.parse(previous.data) : { paused:false, priority:null, skip:[], instructions:"" };
+          const patch = JSON.parse(a.data);
+          if (patch.reviews) patch.reviews = { ...base.reviews, ...patch.reviews };
+          a.data = JSON.stringify({ ...base, ...patch });
+          if (a.data.length > 60_000) return null;
+        }
+        const size = room.sql.exec<{ n: number }>("select coalesce(sum(length(cast(data as blob))),0) n from pipeline_artifacts where job_id=? and key!=?", a.id, a.key).toArray()[0].n;
+        // Keep space for checked pages and controls even when model inputs are large.
+        const cap = a.key === "control" ? 16_100_000 : a.key.startsWith("call/") ? 10_000_000 : 16_000_000;
+        if (size + new TextEncoder().encode(a.data).length > cap) return null;
+        room.sql.exec("insert or replace into pipeline_artifacts values(?,?,?,(select coalesce(max(revision),0)+1 from pipeline_artifacts where job_id=?))", a.id, a.key, a.data, a.id);
+        jobHint(room, job);
+      }
+      const rows = room.sql.exec<{key: string; data: string; revision: number}>(
+        "select key,data,revision from pipeline_artifacts where job_id=? and revision>? and " +
+        (a.deviceId ? "key='control'" : a.data ? "key='control'" : a.key ? "key=?" : "key not like 'call/%'") + " order by revision",
+        a.id, a.since ?? 0, ...(!a.deviceId && !a.data && a.key ? [a.key] : []),
+      ).toArray();
+      return { rows };
+    },
     create(room: RoomContext, input: NewJob) {
       const id = randomId("job_", 9);
       insertJob(room, {
@@ -483,7 +512,11 @@ export const jobs: Area = {
     },
     get(room: RoomContext, a: { id: string }) {
       const r = one(room, a.id);
-      return r ? toJob(r, true) : null;
+      if (!r) return null;
+      const job = toJob(r, true);
+      if (r.kind !== "pipeline") return job;
+      const row = room.sql.exec<{data:string}>("select data from pipeline_artifacts where job_id=? and key='control'", a.id).toArray()[0];
+      return row ? { ...job, control: parse(row.data, {}) } : job;
     },
     /** The device's latency stamps; the first of each name wins, so a retry or a second tab can't move one. */
     addTrace(room: RoomContext, a: { id: string; trace: Record<string, number> }) {
@@ -781,6 +814,23 @@ export const jobs: Area = {
       async handler(ctx) {
         const job = await ctx.room("jobs", "cancel", { id: ctx.params.id });
         return job ? json({ job }) : error(409, "job is not queued or running");
+      },
+    },
+    {
+      method: "GET", path: "/api/jobs/:id/workspace", auth: "session",
+      async handler(ctx) {
+        const since = Number(ctx.url.searchParams.get("since"));
+        const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, key: ctx.url.searchParams.get("key") || undefined, since: Number.isSafeInteger(since) ? since : 0 });
+        return r ? json(r) : error(404, "No pipeline run");
+      },
+    },
+    {
+      method: "POST", path: "/api/jobs/:id/workspace", auth: "session",
+      async handler(ctx) {
+        const body = z.object({ paused: z.boolean(), maxCalls: z.number().int().min(0).max(10000), priority: z.number().int().nullable(), skip: z.array(z.number().int()).max(500), instructions: z.string().max(4000), reviews: z.record(z.string().max(240), z.enum(["approve", "hold", "reject"])) }).partial().strict().safeParse(await ctx.req.json().catch(() => null));
+        if (!body.success) return error(400, "Invalid pipeline controls");
+        const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, key: "control", data: JSON.stringify(body.data) });
+        return r ? json(r) : error(409, "This run can no longer be changed");
       },
     },
     {

@@ -5,6 +5,7 @@ import * as api from "@/lib/chat-api";
 import type { PanelMode } from "@/lib/chat-types";
 import { exportMarkdown, flushDrafts, pollDelay, saveDraftSoon, writeDraftNow } from "@/lib/chat-ui";
 import { latencyReport } from "@/lib/chat-trace";
+import { suggestedCommand } from "@/lib/pipeline-workspace";
 import { useIsMac } from "./LatencyTrace";
 import { useChat } from "./useChat";
 import { startStudyRecorder } from "@/lib/study";
@@ -33,6 +34,9 @@ export function ChatPanel(
   }, [p.visible]);
   const c = useChat(p);
   const { thread, turns, id } = c;
+  const lastTurn = turns.at(-1);
+  const suggestion = p.source?.command && lastTurn?.status === "done" && suggestedCommand(lastTurn.output);
+  const [receipt, setReceipt] = useState({id:"", message:""});
   // Turns about a course concept's section go to its study record (lib/study.ts).
   useEffect(() => startStudyRecorder(), []);
   // Questions asked offline go when the connection comes back (lib/offline-ask.ts).
@@ -249,6 +253,13 @@ export function ChatPanel(
           edit={edit}
           fork={fork}
         />
+        {suggestion && lastTurn && <div className="mx-3 mb-2 rounded-lg border border-slate-200 p-2 text-xs">
+          <button className="btn btn-secondary btn-sm" disabled={receipt.id === lastTurn.jobId && receipt.message === "Requested"}
+            onClick={() => void p.source?.command?.(suggestion).then(() => setReceipt({id:lastTurn.jobId,message:"Requested"}), e => setReceipt({id:lastTurn.jobId,message:e.message}))}>
+            Run {suggestion}
+          </button>
+          {receipt.id === lastTurn.jobId && <span role="status">{receipt.message}</span>}
+        </div>}
         {bridgeAway && (
           <p className="mx-auto mb-1 flex max-w-[48rem] items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs text-amber-800">
             <Icon name="clock" /> Waiting for the bridge on your Mac

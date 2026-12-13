@@ -56,7 +56,7 @@ entity, so every device has it.
 
 Scanning and every pipeline step are [[job]]s of kind `sources` or `pipeline`. Some take an hour, so
 they can't belong to the panel that started them. `src/lib/course-jobs.ts` tracks them for the whole
-app: start one, go elsewhere, start another course's, and each result is applied when it arrives,
+app: start one, go elsewhere, start another course's, and checked new pages can publish during a run and each final result is reconciled when it arrives,
 wherever you are, with a notice linking back. The list of jobs and each course's latest results are
 kept in [[localstorage]], so a reload, another tab or the next visit picks them up. A result is
 applied exactly once, by whichever tab gets there first, under a [[web-locks]] lock.
@@ -134,8 +134,8 @@ login's plan is left.
 ### Choosing a processing preset
 
 **Moderate** is the default. It reads syllabus-relevant sections of long textbooks, writes
-explanations and summaries, and checks the claims against their sources. It shows an early
-preview for weeks without ink. **Saver** keeps the cited passages and skips that writing pass,
+explanations and summaries, and checks the claims against their sources. Drafts appear in the workspace.
+Publishing plain source notebooks first is an optional preset override for weeks without ink. **Saver** keeps the cited passages and skips that writing pass,
 including personal study notes. **High-performance** reads whole textbooks in smaller parts
 (30,000 characters per call instead of 60,000) and waits for checked writing before showing
 pages. A dense textbook can take many more calls. All three keep the quote checks.
@@ -270,7 +270,7 @@ A run writes the weeks **most urgent first**: padSync sends the order (`src/lib/
 week being taught and the ones coming up, then the weeks already taught, most recent first. After
 eight minutes of writing (`WRITE_BUDGET_MS`), the run writes nothing more. A later week renders from
 the cache if all of it is there, including writing from an earlier recipe (it was checked when
-written; the week is listed as stale), and otherwise waits. A **Process** run first returns every
+written; the week is listed as stale), and otherwise waits. With the plain-first override, a **Process** run first returns every
 new week as **plain pages** (the sources as they are, no model) for weeks with no ink, and writes
 nothing; weeks with ink aren't rendered twice.
 
@@ -374,6 +374,68 @@ anything, what a finished job would change: pages added, updated, orphaned or re
 on them ends up, and which flashcards rest on changed material. Nothing changes until **Apply**.
 When a lecturer uploads a **revised PDF**, annotations move page by page to where the content now is
 (`src/lib/pdf-migration.ts`); pages that don't match confidently wait in a placement tray for you.
+
+## Live workspace
+
+From Mac Sources choose **Pipeline**. In the browser, open **Study pages** and choose
+**Open live workspace**. Both open the same workspace. Choose **Follow generation** to see
+the latest draft or select an Overview or Reference to stay on it. The top pane shows the
+model activity exposed by the provider. Below, the original file sits beside the rendered
+page. Group pages by week, concept, source, run order or items needing attention.
+**Compare published** puts the current notebook content alongside the selected version.
+Select a quote to open its file, PDF page or recording time when known. Picking a file
+pins it and scrolls to its first use on the page. Choose **Follow citations** to unpin it.
+
+**Inspector** shows the step cards, prompts, text inputs, binary file sizes and structured
+results that fit in the run history. Token counts reflect only calls with provider usage.
+The **Plan** tab shows the call sequence. Its defaults apply to future jobs started in this
+Mac or browser profile. AI planning adds a call to order the available weeks and choose
+teaching strategies in light of study evidence. It skips the plain first pass. A bad plan
+falls back to deadline order. The page types and citation checks stay in place. A separate
+reviewer prefers the first enabled fallback for checks, subject to availability. The call
+limit counts top-level model invocations per job, including fallback attempts. Reaching
+it waits for an increase in **Controls**. Zero removes the limit. A follow-up job has its
+own allowance.
+
+Use **Controls** to prioritize or skip a queued week, direct the remaining writing, retry
+a flagged week or rewrite a concept. Overview and Reference share their writing calls.
+Pause takes effect at a call or week boundary. The existing Sources chat accepts
+`/pause`, `/resume`, `/next 5`, `/skip 5`, `/direct instructions` and `/repair 5`.
+Workspace chat also accepts `/rewrite instructions` for a selected concept. Web chat can
+offer a suggested command to run. Sending a command directly executes it.
+
+The iPad course bar opens **Preview study pages** for the most recent pipeline job.
+It can prioritize a week, send instructions and approve or hold a checked page during
+the run. The read-only draft uses an isolated web view without scripts. Study and ink
+belong in the synced notebook. The Mac and browser use the same sanitized HTML column
+as the notebook, scaled to fit. Drafts can change or disappear during checking.
+
+### Publication, storage and scheduling
+
+The bridge renders snapshots from complete blocks of streamed JSON where available,
+then from writing batches, then from the checked page. Only a complete response goes
+through verification and into the writing cache. A draft never creates a notebook.
+The bridge writes to `/api/bridge/jobs/:id/workspace` under its current claim. Signed-in
+clients read changes since a revision and submit controls at `/api/jobs/:id/workspace`.
+The Worker stores the latest copy per artifact key, with a 10 MB threshold for model
+artifacts, 16 MB for the job including pages, and a small reserve for controls. It prunes
+finished artifacts after 30 days. An oversized artifact can be absent. Source text in
+model inputs is included in this history. Binary inputs are represented by their sizes.
+
+The client that submitted the job creates new notebooks as checked snapshots arrive,
+under the job lock. Its sync sends them to the other devices. With that client closed,
+the bridge can continue and previews can update, but publication and follow-up jobs
+wait for the client to return. The final result remains the fallback for older bridges.
+Changes to existing notebooks still use refresh review. A hold requests review, a
+rejection excludes the revision from the final result, and neither deletes an existing
+notebook. Review and apply an earlier checked version from run history to restore a page.
+A text replacement is a student-authored section and drops its generated citations,
+formatting and answer. The impact review covers the entire selected page revision.
+
+Daily scanning runs in the scheduling profile, once per local day at or after the chosen
+time while padSync is open. After a complete scan a course with approved concepts
+processes pending files. Leaving the workspace open is unnecessary. Closing all clients
+delays the scan until the next eligible visit. The schedule does not wake a sleeping Mac.
 
 ## Watching a run
 

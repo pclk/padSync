@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import Observation
 import SwiftUI
+import WebKit
 
 /// A course for offline study on this device (plan 6.4, port of src/lib/course-offline.ts): its
 /// notebooks, pages, cards and the PDFs its pages are drawn on. Readiness comes from what this
@@ -225,6 +226,7 @@ struct CourseBar: View {
     @Environment(AppModel.self) private var model
     let courseId: String
     @State private var course: CourseOffline?
+    @State private var previewJob: CourseOffline.Job?
     @State private var showMissing = false
 
     var body: some View {
@@ -254,6 +256,9 @@ struct CourseBar: View {
                     .accessibilityLabel("Course options")
                 }
                 if let current = course.progress?.current { Text("Downloading \(current)…").font(.caption).foregroundStyle(.secondary) }
+                if let pipeline = course.jobs.first(where: { $0.kind == "pipeline" }) {
+                    Button("Preview study pages", systemImage: "doc.text.magnifyingglass") { previewJob = pipeline }
+                }
                 let active = course.jobs.filter { ["queued", "running"].contains($0.status) }
                 ForEach(active) { j in
                     Label("On your Mac: \(j.kind) \(j.status == "running" ? "running" : "waiting")", systemImage: "desktopcomputer")
@@ -265,6 +270,9 @@ struct CourseBar: View {
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .sheet(item: $previewJob) { job in
+            CoursePipelinePreview(job: job)
+        }
         .sheet(isPresented: $showMissing) {
             NavigationStack {
                 List(course?.readiness?.missing ?? []) { p in
@@ -281,7 +289,10 @@ struct CourseBar: View {
             let c = CourseOffline(courseId: courseId, database: model.database, sync: model.sync)
             course = c
             await c.inspect()
-            await c.loadJobs()
+            while !Task.isCancelled {
+                await c.loadJobs()
+                try? await Task.sleep(for: .seconds(30))
+            }
         }
         .task(id: model.sync.lastSyncedAt) { await course?.inspect() }
     }
@@ -302,5 +313,147 @@ struct CourseBar: View {
         case .downloading: "Downloading…"
         case .notDownloaded: "Not downloaded for offline"
         }
+    }
+}
+
+private struct CoursePipelinePreview: View {
+    struct Delta: Decodable {
+        struct Row: Decodable { let key: String; let data: String; let revision: Int }
+        let rows: [Row]
+    }
+    struct Snapshot: Decodable {
+        struct Page: Decodable { let doc: String; let week: Int; let title: String; let html: String }
+        let page: Page
+        let warnings: [String]
+        let state: String
+    }
+    struct Controls: Codable {
+        var paused = false
+        var priority: Int?
+        var skip: [Int] = []
+        var instructions = ""
+    }
+    @Environment(\.dismiss) private var dismiss
+    let job: CourseOffline.Job
+    @State private var pages: [String: Snapshot] = [:]
+    @State private var selection: String?
+    @State private var controls = Controls()
+    @State private var week = 1
+    @State private var note = ""
+    @State private var message = ""
+    @State private var cursor = 0
+    private var path: String { "/api/jobs/\(job.id)/workspace" }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading) {
+                if ["queued", "running"].contains(job.status) {
+                    HStack {
+                        Stepper("Week \(week)", value: $week, in: 1...100)
+                        Button("Write next") { Task { await direct() } }.buttonStyle(.bordered)
+                    }
+                    TextField("Optional instructions for upcoming weeks", text: $note).textFieldStyle(.roundedBorder)
+                }
+                if !message.isEmpty { Text(message).font(.footnote) }
+                if let item = selection.flatMap({ pages[$0] }) ?? pages.values.sorted(by: { $0.page.doc < $1.page.doc }).first {
+                    Menu {
+                        ForEach(pages.keys.sorted(), id: \.self) { doc in
+                            Button(pages[doc]?.page.title ?? doc) { selection = doc }
+                        }
+                    } label: { Label(item.page.title, systemImage: "chevron.down") }
+                    Text(item.state == "draft" ? "Draft · awaiting checks" : "Checked · open the notebook to study once synced")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    ForEach(item.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.orange) }
+                    if ["queued","running"].contains(job.status) && item.state == "ready" {
+                        HStack {
+                            Button("Approve page") { Task { await review(item.page.doc, "approve") } }
+                            Button("Hold for review") { Task { await review(item.page.doc, "hold") } }
+                        }.buttonStyle(.bordered)
+                    }
+                    CourseDraftView(html: item.page.html)
+                } else {
+                    ContentUnavailableView("No pages yet", systemImage: "doc.text", description: Text("Pages appear as the Mac writes them."))
+                }
+            }
+            .padding().navigationTitle("Study pages").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+            .task {
+                repeat {
+                    await refresh()
+                    if !["queued", "running"].contains(job.status) { break }
+                    try? await Task.sleep(for: .seconds(4))
+                } while !Task.isCancelled
+            }
+        }
+    }
+
+    private func refresh() async {
+        do {
+            let (data, response) = try await URLSession.shared.data(for: await Server.request(path + "?since=\(cursor)"))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let decoder = JSONDecoder()
+            for row in try decoder.decode(Delta.self, from: data).rows {
+                let bytes = Data(row.data.utf8)
+                if row.key == "control" { controls = try decoder.decode(Controls.self, from: bytes) }
+                else if row.key.hasPrefix("page/") {
+                    let item = try decoder.decode(Snapshot.self, from: bytes)
+                    pages[item.page.doc] = item
+                }
+                cursor = row.revision
+            }
+        } catch { message = "Unable to refresh previews. Check your connection." }
+    }
+
+    private func review(_ doc: String, _ decision: String) async {
+        var request = await Server.request(path)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(["reviews": [doc: decision]])
+        if let (_, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 {
+            message = "Decision sent. Changes to existing notebooks require review in Sources."
+        } else { message = "Run unavailable. Review changes in Sources." }
+    }
+
+    private func direct() async {
+        var request = await Server.request(path)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var patch: [String: Any] = ["priority": week]
+        if !note.isEmpty { patch["instructions"] = note }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: patch)
+        if let (_, response) = try? await URLSession.shared.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 {
+            message = "Requested week \(week) next if still queued."
+            note = ""
+        } else { message = "Could not change this run. It may have finished." }
+    }
+}
+
+/// Draft markup has not passed publication checks. Keep it isolated from signed-in pages.
+private struct CourseDraftView: UIViewRepresentable {
+    let html: String
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var last = ""
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(action.request.url?.scheme == "about" ? .allow : .cancel)
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        return view
+    }
+    func updateUIView(_ view: WKWebView, context: Context) {
+        guard context.coordinator.last != html else { return }
+        context.coordinator.last = html
+        view.loadHTMLString("""
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        \(html)
+        """, baseURL: nil)
     }
 }
