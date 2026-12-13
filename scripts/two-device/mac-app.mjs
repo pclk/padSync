@@ -150,7 +150,7 @@ async function nativeShell(notebook) {
   const afterNativeNav = await state();
   check(afterNativeNav.shellMode === "native" && afterNativeNav.webStarted === false, "Notebook + Native Chat, Settings, and Course Sources open with zero WebKit boot", JSON.stringify({ shellMode: afterNativeNav.shellMode, webStarted: afterNativeNav.webStarted }));
 
-  // A cold Update pages starts the job service in place and decodes a real course estimate.
+  // The inline controls start the shared job service when a course arrives, before any button press.
   const courseId = "course-" + notebook;
   const now = Date.now();
   const row = (id, kind, data, n) => ({ id, kind, notebookId: courseId, parentId: "", deleted: 0, data, hlc: `${now}-000${n}-maccheck` });
@@ -158,6 +158,11 @@ async function nativeShell(notebook) {
     row(courseId, "folder", { name: "CS1231", createdAt: now, course: { code: "CS1231", concepts: [{ id: "C1", label: "Logic", week: 1 }] } }, 1),
     row("lecture-" + notebook, "source", { name: "Logic.pdf", path: "Logic.pdf", size: 100000, state: "new", class: "readable", origin: "folder", fingerprint: "a", modifiedAt: now, addedAt: now, seenAt: now }, 2),
   ] });
+  const inline = await until(async () => {
+    const s = await state();
+    return s.updatePagesCourse === courseId && s.webStarted && s.shellMode === "native" && !s.hasSheet;
+  }, 20000);
+  check(!!inline, "Sources loads course processing inline without opening a sheet");
   let review;
   const ready = await until(async () => {
     review = await act("materialsReview", { courseId });

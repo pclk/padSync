@@ -8,28 +8,39 @@ struct MacProcessingView: View {
     @State private var customAccount: MaterialsReview.Account?
     let data: MaterialsReview
     let count: Int
+    let width: CGFloat
+    private var wide: Bool { width >= 1050 }
     let configure: (String, [String: Any]) -> Void
 
     var body: some View {
         if let preset = data.presets.first(where: { $0.id == data.selected }) {
-            VStack(alignment: .leading, spacing: 12) {
-                comparison
-                Divider()
-                modelControls(preset)
-                if count > 0 { details(preset) }
-                options(preset)
-                if !data.recent.isEmpty { history }
+            let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 24))
+                              : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            layout {
+                VStack(alignment: .leading, spacing: 12) {
+                    comparison
+                    Divider()
+                    modelControls(preset)
+                    if let login = customAccount {
+                        HStack {
+                            TextField("Model ID for \(login.label)", text: $customID)
+                            Button("Cancel") { customAccount = nil }
+                            Button("Use model") {
+                                configure(preset.id, ["account": login.id, "model": customID.trimmingCharacters(in: .whitespacesAndNewlines), "customId": true])
+                                customAccount = nil
+                            }.disabled(customID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 12) {
+                    if count > 0 { details(preset) }
+                    options(preset)
+                    if !data.recent.isEmpty { history }
+                }
+                .frame(maxWidth: wide ? min(480, width * 0.34) : .infinity, alignment: .leading)
             }
             .font(Pad.sm).padding(16).padCard()
-            .alert("Custom model", isPresented: Binding(get: { customAccount != nil }, set: { if !$0 { customAccount = nil } })) {
-                TextField("Model ID", text: $customID)
-                Button("Cancel", role: .cancel) {}
-                Button("Use model") {
-                    if let login = customAccount {
-                        configure(preset.id, ["account": login.id, "model": customID.trimmingCharacters(in: .whitespacesAndNewlines), "customId": true])
-                    }
-                }.disabled(customID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } message: { Text("Enter a model ID for \(customAccount?.label ?? "this login").") }
+            .onChange(of: preset.id) { _, _ in customAccount = nil }
         }
     }
 
@@ -38,10 +49,10 @@ struct MacProcessingView: View {
             GridRow {
                 Text("Processing preset").frame(maxWidth: .infinity, alignment: .leading)
                 if count > 0 {
-                    Text("Input")
-                    Text("Output")
-                    Text("Thinking")
-                    Text("API cost")
+                    Text("Input").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Output").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Thinking").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("API cost").frame(maxWidth: .infinity, alignment: .leading)
                 }
             }.font(Pad.xs).foregroundStyle(Pad.textMuted)
             ForEach(data.presets) { preset in
@@ -60,6 +71,7 @@ struct MacProcessingView: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                        .frame(minWidth: wide ? 180 : 135, alignment: .leading)
                     if count > 0 {
                         Text(range(estimate.inputTokens, compact: true))
                         Text(range(estimate.outputTokens, compact: true))

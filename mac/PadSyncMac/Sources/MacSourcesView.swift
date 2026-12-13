@@ -6,17 +6,20 @@ import SwiftUI
 /// The course board stays in place while the user previews a file or reviews a proposed update.
 struct MacSourcesView: View {
     @Bindable var model: MacSourcesModel
+    let active: Bool
     let web: WebController
     let openAdvanced: (String) -> Void
     let createCourse: (String, String) throws -> String
     let openNotebook: (String) -> Void
 
     private enum Panel: String, Identifiable {
-        case course, materials, preview, chat
+        case course, preview, chat
         var id: String { rawValue }
     }
 
     @State private var panel: Panel?
+    private enum Anchor { case processing, files }
+    @State private var excluded = Set<String>()
     @State private var importing = false
     @State private var message: String?
     @State private var needsScan = Set<String>()
@@ -37,31 +40,42 @@ struct MacSourcesView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 GeometryReader { geometry in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
-                            courseHeading
-                            nextStep
-                            if geometry.size.width >= 790 {
-                                HStack(alignment: .top, spacing: 18) {
-                                    fileList
-                                    studyMaterials.frame(width: min(360, geometry.size.width * 0.37))
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                courseHeading.id(Anchor.processing)
+                                MacMaterialsView(
+                                    model: model, web: web, active: active, width: geometry.size.width,
+                                    excluded: $excluded, needsScan: needsScan.contains(model.selectedCourseId),
+                                    showFiles: { withAnimation { proxy.scrollTo(Anchor.files, anchor: .top) } },
+                                    advanced: { openAdvanced(model.selectedCourseId) }
+                                )
+                                let columns = geometry.size.width >= 790
+                                let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+                                                     : AnyLayout(VStackLayout(spacing: 18))
+                                layout {
+                                    fileList {
+                                        withAnimation { proxy.scrollTo(Anchor.processing, anchor: .top) }
+                                    }.id(Anchor.files)
+                                    studyMaterials.frame(width: columns ? min(360, geometry.size.width * 0.35) : nil)
                                 }
-                            } else {
-                                studyMaterials
-                                fileList
                             }
+                            .frame(maxWidth: 1440)
+                            .padding(geometry.size.width < 700 ? 14 : 24)
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: 1160)
-                        .padding(24)
-                        .frame(maxWidth: .infinity)
                     }.id(model.selectedCourseId)
                 }
             }
         }
         .background(Pad.chrome)
         .onChange(of: model.selectedCourseId) { _, _ in
+            excluded = []
             showTopics = false
             showAllPages = false
+        }
+        .onChange(of: model.jobs) { _, jobs in
+            for job in jobs where job.kind == "scan" { needsScan.remove(job.courseId) }
         }
         .onChange(of: model.selectedSourceId) { _, id in
             if id == nil && panel == .preview { panel = nil }
@@ -81,14 +95,6 @@ struct MacSourcesView: View {
                     sheetHeader("Course chat")
                     MacChatView(model: model.chat)
                 }.frame(minWidth: 460, idealWidth: 580, minHeight: 420, idealHeight: 650)
-            case .materials:
-                VStack(spacing: 0) {
-                    sheetHeader("Update course materials")
-                    MacMaterialsView(model: model, web: web) {
-                        panel = nil
-                        openAdvanced(model.selectedCourseId)
-                    }.id(model.selectedCourseId)
-                }.frame(width: 720, height: 660)
             }
         }
         .alert("Course files", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
@@ -167,67 +173,12 @@ struct MacSourcesView: View {
         } catch { message = error.localizedDescription }
     }
 
-    private var nextStep: some View {
-        let live = files.filter { $0.state != "deleted" }
-        let pending = live.filter { ["new", "changed", "failed"].contains($0.state) }.count
-        let failed = live.filter { $0.state == "failed" }.count
-        let approved = !model.currentMaterials.topics.isEmpty
-        let job = model.runningJob(courseId: model.selectedCourseId)
-        let title: String
-        let detail: String
-        let action: String
-        if let job {
-            title = job.runningLabel
-            detail = job.status == "away" ? "Waiting for the Mac bridge." : "You can switch courses while this runs."
-            action = "View progress"
-        } else if needsScan.contains(model.selectedCourseId) {
-            title = "Files copied to \(code)"
-            detail = "Scan the folder to add the files to this course and check for changes."
-            action = "Review import"
-        } else if live.isEmpty {
-            title = "Start with the syllabus"
-            detail = "Import the syllabus, schedule and lecture files. If they’re already in the course folder, scan it now."
-            action = "Scan folder…"
-        } else if !approved {
-            title = "Build your topic outline"
-            detail = "Propose concepts from the syllabus, then approve the topics you want to study."
-            action = "Review topics…"
-        } else if pending > 0 {
-            title = "\(plural(pending, "file")) to process"
-            detail = failed > 0
-                ? "\(failed) failed last time. Check the file errors below before retrying."
-                : "Turn new and changed files into weekly Overview and Reference pages."
-            action = "Update pages…"
-        } else {
-            title = "No files waiting to be processed"
-            detail = "When lectures change, replace files in Finder or import new ones, then scan the folder again."
-            action = "Check for updates…"
-        }
-        return HStack(spacing: 16) {
-            PadIconTile(icon: job != nil ? "clock" : live.isEmpty ? "tray.and.arrow.down" : "book.pages",
-                        tint: Pad.brand700, fill: Pad.surface)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(Pad.font(16, .semibold)).foregroundStyle(Pad.brand800)
-                Text(detail).font(Pad.sm).foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
-                if let done = job?.progressDone, let total = job?.progressTotal, total > 0 {
-                    ProgressView(value: Double(done), total: Double(total)).tint(Pad.accent)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            Button(action) { panel = .materials }.buttonStyle(.pad(.primary, small: true))
-        }
-        .padding(18).background(Pad.brand50, in: RoundedRectangle(cornerRadius: 16))
-        .onChange(of: job?.kind) { _, kind in
-            if kind == "scan" { needsScan.remove(model.selectedCourseId) }
-        }
-    }
-
     private var studyMaterials: some View {
         let materials = model.currentMaterials
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Study pages").font(Pad.font(16, .semibold))
                 Spacer()
-                Button("Manage…") { panel = .materials }.buttonStyle(.pad(.ghost, small: true))
             }
             if materials.notebooks.isEmpty {
                 materialHint("Overview", "A reading guide before each lecture.", "sunrise")
@@ -286,15 +237,26 @@ struct MacSourcesView: View {
         }
     }
 
-    private var fileList: some View {
+    private func fileList(back: @escaping () -> Void) -> some View {
+        let pending = files.filter(\.needsProcessing)
         let shown = model.filteredSources
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Course files").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
                 PadChip(text: String(files.filter { $0.state != "deleted" }.count))
                 Spacer()
-                Button { panel = .materials } label: { Label("Scan…", systemImage: "arrow.triangle.2.circlepath") }
-                    .buttonStyle(.pad(.ghost, small: true))
+                if !pending.isEmpty {
+                    Button("Review cost", action: back).buttonStyle(.pad(.ghost, small: true))
+                }
+            }
+            if !pending.isEmpty {
+                HStack {
+                    Text("\(pending.count - pending.filter { excluded.contains($0.id) }.count) of \(pending.count) pending selected")
+                        .font(Pad.xs).foregroundStyle(Pad.textMuted)
+                    Spacer()
+                    Button("Select all") { excluded = [] }
+                    Button("Clear") { excluded = Set(pending.map(\.id)) }
+                }.buttonStyle(.link).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
             }
             if files.isEmpty {
                 VStack(spacing: 10) {
@@ -319,9 +281,17 @@ struct MacSourcesView: View {
                 }
                 LazyVStack(spacing: 2) {
                     ForEach(shown) { item in
-                        SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) {
-                            model.selectedSourceId = item.id
-                            panel = .preview
+                        HStack(spacing: 6) {
+                            if item.needsProcessing {
+                                Toggle("Process \(item.name)", isOn: Binding(get: { !excluded.contains(item.id) }, set: { on in
+                                    if on { excluded.remove(item.id) } else { excluded.insert(item.id) }
+                                })).labelsHidden().toggleStyle(.checkbox)
+                                    .disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
+                            }
+                            SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) {
+                                model.selectedSourceId = item.id
+                                panel = .preview
+                            }
                         }
                         .contextMenu {
                             if let url = model.localURL(for: item) {

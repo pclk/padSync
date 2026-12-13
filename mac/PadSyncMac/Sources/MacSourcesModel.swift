@@ -22,6 +22,8 @@ final class MacSourcesModel {
         let sizeBytes: Int64
         let raw: Entity
 
+        var needsProcessing: Bool { ["new", "changed", "failed"].contains(state) }
+
         var fileExtension: String {
             (name as NSString).pathExtension.lowercased()
         }
@@ -77,6 +79,9 @@ final class MacSourcesModel {
     }
 
     private(set) var materials: [String: Materials] = [:]
+    #if DEBUG
+    @ObservationIgnored var updatePagesCourse: String?
+    #endif
     private(set) var jobs: [ActiveJob] = []
     var activeJob: ActiveJob? { jobs.first }
     var currentMaterials: Materials { materials[selectedCourseId] ?? Materials() }

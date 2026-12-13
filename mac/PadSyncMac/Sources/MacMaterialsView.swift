@@ -88,9 +88,13 @@ extension WebController {
 struct MacMaterialsView: View {
     let model: MacSourcesModel
     let web: WebController
+    let active: Bool
+    let width: CGFloat
+    @Binding var excluded: Set<String>
+    let needsScan: Bool
+    let showFiles: () -> Void
     let advanced: () -> Void
     @State private var review: MaterialsReview?
-    @State private var excluded = Set<String>()
     @State private var refreshing = false
     @State private var refreshCatalog = true
     @State private var keep = Set<String>()
@@ -102,7 +106,7 @@ struct MacMaterialsView: View {
     private var course: String { model.selectedCourseId }
     private var job: MacSourcesModel.ActiveJob? { model.runningJob(courseId: course) }
     private var pending: [MacSourcesModel.SourceItem] {
-        (model.sourcesByCourse[course] ?? []).filter { ["new", "changed", "failed"].contains($0.state) }
+        (model.sourcesByCourse[course] ?? []).filter(\.needsProcessing)
     }
 
     private var picked: [String] { pending.map(\.id).filter { !excluded.contains($0) } }
@@ -112,69 +116,66 @@ struct MacMaterialsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(model.selectedCourse?.courseCode ?? "").font(Pad.font(18, .semibold))
-                    Spacer()
-                    Button("Scan folder") { send("scan") }.disabled(job != nil || busy || review == nil)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                if !pending.isEmpty {
+                    Button("\(picked.count) of \(pending.count) files selected", action: showFiles)
+                        .buttonStyle(.link).help("Choose files below")
+                } else {
+                    Text(needsScan ? "Files copied. Scan to include them." : "No files waiting to process.")
+                        .font(Pad.sm).foregroundStyle(Pad.textMuted)
                 }
-                DisclosureGroup("\(picked.count) of \(pending.count) files selected") {
-                    if !pending.isEmpty {
-                        HStack {
-                            Button("Select all") { excluded = [] }
-                            Button("Clear selection") { excluded = Set(pending.map(\.id)) }
-                            Spacer()
-                        }.padding(.vertical, 4)
-                    }
-                    ForEach(pending) { file in
-                        HStack {
-                            Toggle(isOn: Binding(get: { !excluded.contains(file.id) }, set: { on in
-                                if on { excluded.remove(file.id) } else { excluded.insert(file.id) }
-                            })) { Text(file.path).lineLimit(2) }
-                            Spacer()
-                            Text(file.state.capitalized).foregroundStyle(Pad.textMuted)
-                        }.font(Pad.xs).padding(.top, 4)
-                    }
-                }.disabled(job != nil || submitting)
-                if let error {
-                    PadInlineError(message: error)
-                    Button("Retry") {
-                        if job == nil && review == nil { web.reload() }
-                        revision += 1
-                    }.disabled(submitting)
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
+                Button { refreshCatalog = true; revision += 1 } label: {
+                    Image(systemName: "arrow.clockwise")
+                }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
+                Button("Scan folder") { send("scan") }
+                    .buttonStyle(.pad(needsScan || pending.isEmpty ? .primary : .secondary, small: true))
+                    .disabled(job != nil || busy || review == nil)
+                if let data = review, job == nil, !data.refresh, data.proposal == nil,
+                   data.topics > 0, !pending.isEmpty, matches(data) {
+                    Button("Update pages") {
+                        send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
+                    }.buttonStyle(.pad(.primary, small: true)).disabled(busy || picked.isEmpty || error != nil)
+                    #if DEBUG
+                    .onAppear { model.updatePagesCourse = course }
+                    .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
+                    #endif
                 }
-                if let job {
-                    HStack {
-                        Text(job.runningLabel).font(Pad.smMedium)
-                        Text(job.status == "away" ? "Waiting for the Mac bridge" : job.status.capitalized)
-                        Spacer()
-                        Button("Cancel job") { send("cancel", ["jobId": job.id]) }.disabled(submitting)
-                    }
-                    if let total = job.progressTotal, total > 0 {
-                        ProgressView(value: Double(job.progressDone ?? 0), total: Double(total))
-                    }
-                    Text("You can close this window while the job runs.").foregroundStyle(Pad.textMuted)
-                } else if let review {
-                    controls(review).disabled(busy || error != nil)
-                } else if error == nil {
-                    HStack { ProgressView().controlSize(.small); Text("Checking course jobs…") }
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
-        }
-        Divider()
-        HStack {
-            Button("Reload") { refreshCatalog = true; revision += 1 }
-            if busy { ProgressView().controlSize(.small) }
-            Spacer()
-            if let data = review, job == nil, !data.refresh, data.proposal == nil,
-               data.topics > 0, !pending.isEmpty, matches(data) {
-                Button(picked.count == 1 ? "Update pages from 1 file" : "Update pages from \(picked.count) files") {
-                    send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
-                }.buttonStyle(.pad(.primary)).disabled(picked.isEmpty || error != nil)
             }
-        }.disabled(busy).padding(14)
-        .task(id: "\(revision)-\(job?.id ?? "")") { await load() }
+            if needsScan && !pending.isEmpty {
+                Text("Scan the folder to include the files you just imported.").font(Pad.smMedium)
+            }
+            if let error {
+                PadInlineError(message: error)
+                Button("Retry") {
+                    if job == nil && review == nil { web.reload() }
+                    revision += 1
+                }.disabled(submitting)
+            }
+            if let job {
+                HStack {
+                    Text(job.runningLabel).font(Pad.smMedium)
+                    Text(job.status == "away" ? "Waiting for the Mac bridge" : job.status.capitalized)
+                    Spacer()
+                    Button("Cancel job") { send("cancel", ["jobId": job.id]) }.disabled(submitting)
+                }
+                if let total = job.progressTotal, total > 0 {
+                    ProgressView(value: Double(job.progressDone ?? 0), total: Double(total))
+                }
+                Text("You can switch courses while this runs.").foregroundStyle(Pad.textMuted)
+            } else if let review, matches(review) {
+                controls(review).disabled(busy || error != nil)
+            } else if error == nil {
+                HStack { ProgressView().controlSize(.small); Text("Checking course files and estimates…") }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: "\(active)-\(revision)-\(job?.id ?? "")") {
+            guard active else { return }
+            await load()
+        }
         .onChange(of: pending.map(\.id)) { _, ids in
             excluded.formIntersection(ids)
             revision += 1
@@ -185,7 +186,7 @@ struct MacMaterialsView: View {
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
         if let notes = data.notes { PadInlineError(message: notes) }
-        MacProcessingView(data: data, count: picked.count) { preset, change in
+        MacProcessingView(data: data, count: picked.count, width: width) { preset, change in
             send("configure", ["preset": preset, "change": change, "picked": picked])
         }
         if data.refresh {
@@ -193,14 +194,16 @@ struct MacMaterialsView: View {
             Button("Preview changes in web view", action: advanced).buttonStyle(.pad(.primary))
         } else if let proposal = data.proposal {
             Text("\(proposal.added.count) new concepts").font(Pad.smMedium)
-            List(proposal.concepts) { concept in
-                let label = "\(concept.id)   \(concept.label)" + (concept.week.map { " · Week \($0)" } ?? "")
-                if proposal.added.contains(concept.id) {
-                    Toggle(label, isOn: Binding(get: { keep.contains(concept.id) }, set: { on in
-                        if on { keep.insert(concept.id) } else { keep.remove(concept.id) }
-                    }))
-                } else { Text(label).foregroundStyle(Pad.textMuted) }
-            }.frame(height: 180).listStyle(.inset)
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(proposal.concepts) { concept in
+                    let label = "\(concept.id)   \(concept.label)" + (concept.week.map { " · Week \($0)" } ?? "")
+                    if proposal.added.contains(concept.id) {
+                        Toggle(label, isOn: Binding(get: { keep.contains(concept.id) }, set: { on in
+                            if on { keep.insert(concept.id) } else { keep.remove(concept.id) }
+                        }))
+                    } else { Text(label).foregroundStyle(Pad.textMuted) }
+                }
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading).padCard()
             HStack {
                 TextField("What should change?", text: $note)
                 Button("Ask again") { send("concepts", ["note": note, "jobId": proposal.id]) }
@@ -215,9 +218,7 @@ struct MacMaterialsView: View {
                 Spacer()
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
             }
-            if !matches(data) {
-                Text("The course is still syncing. Reload when the files and topics are up to date.")
-            } else if pending.isEmpty && !data.weeks.isEmpty {
+            if pending.isEmpty && !data.weeks.isEmpty {
                 Button("Render all pages again") { send("pages") }
             }
         }
@@ -232,15 +233,25 @@ struct MacMaterialsView: View {
         do {
             var request: [String: Any] = ["action": "review", "courseId": course, "refreshCatalog": refreshCatalog]
             if !excluded.isEmpty { request["picked"] = picked }
-            let json = try await web.materials(request)
-            try Task.checkCancellation()
-            let data = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
-            if data.proposal?.id != review?.proposal?.id {
-                keep = Set(data.proposal?.added ?? [])
-                note = ""
+            // GRDB and the job store can receive a scan in either order. A later
+            // job-store update alone doesn't invalidate this SwiftUI view.
+            for attempt in 0...10 {
+                let json = try await web.materials(request)
+                try Task.checkCancellation()
+                let data = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
+                refreshCatalog = false
+                request["refreshCatalog"] = false
+                if matches(data) {
+                    if data.proposal?.id != review?.proposal?.id {
+                        keep = Set(data.proposal?.added ?? [])
+                        note = ""
+                    }
+                    review = data
+                    return
+                }
+                if attempt < 10 { try await Task.sleep(for: .milliseconds(500)) }
             }
-            refreshCatalog = false
-            review = data
+            error = "Course files are still syncing. Retry to refresh the estimate."
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
