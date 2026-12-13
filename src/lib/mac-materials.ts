@@ -1,20 +1,22 @@
 import { activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
-import { DEFAULT_PROCESSING, PRESETS, processingFor, type Preset } from "./course-processing";
+import { DEFAULT_PROCESSING, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
-import { estimateRun } from "./pipeline-estimate";
+import { configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
 import { courseSources } from "./sources";
-import { taskModel } from "./task-models";
 import type { FolderEntity } from "./types";
 
 interface Request {
   courseId: string;
-  action: "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  action: "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
   jobId?: string;
   keep?: string[];
   note?: string;
   preset?: Preset;
   pending?: string[];
+  picked?: string[];
+  change?: ProcessingChange;
+  refreshCatalog?: boolean;
 }
 
 // Keep one job owner, including persisted proposals, follow-ups and the ink review gate.
@@ -65,25 +67,28 @@ export async function macMaterials(request: Request) {
       return await startPipeline(folder, "pages", { weeksToRender: weeks });
     }
     const pending = (await courseSources(courseId)).filter(s => ["new", "changed", "failed"].includes(s.data.state));
-    const prefs = read(keys.processing, DEFAULT_PROCESSING);
+    let prefs = read(keys.processing, DEFAULT_PROCESSING);
+    const picked = request.picked && new Set(request.picked);
+    const sources = picked ? pending.filter(s => picked.has(s.id)) : pending;
+    if (picked && sources.length !== picked.size) throw new Error("The file list changed. Reload to review it.");
     if (action === "process") {
       const ids = new Set(request.pending);
-      if (!concepts.length || !pending.length || ids.size !== pending.length || pending.some(s => !ids.has(s.id)))
+      if (!concepts.length || !sources.length || ids.size !== pending.length || pending.some(s => !ids.has(s.id)))
         throw new Error("Files or topics are still syncing. Reload to review the latest list.");
       if (refresh || proposal || !preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Review the pending changes first.");
       writeValue(keys.processing, { ...prefs, selected: preset });
-      return await startPipeline(folder, "process", { only: [...ids] });
+      return await startPipeline(folder, "process", { only: sources.map(s => s.id) });
     }
     const runs = read<RunRecord[]>(keys.runs, []);
-    const presets = (Object.keys(PRESETS) as Preset[]).map(id => {
-      const config = processingFor(prefs, id);
-      const model = config.model ?? taskModel("pipeline");
-      const estimate = estimateRun(pending, concepts, { ...config, model }, runs);
-      return { id, label: PRESETS[id].label, model: [model.options.model || model.agent, model.options.effort, model.options.account].filter(Boolean).join(" · "),
-        commentary: config.commentary, fullBooks: config.fullBooks, estimate };
-    });
+    const catalog = await processingCatalog(request.refreshCatalog);
+    if (action === "configure") {
+      if (!preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Unknown processing preset.");
+      prefs = configureProcessing(prefs, preset, request.change ?? {}, catalog);
+      writeValue(keys.processing, prefs);
+    }
     return {
-      selected: prefs.selected, presets, topics: concepts.length, weeks, pending: pending.map(s => s.id),
+      ...processingReview(catalog, prefs, sources, concepts, runs),
+      topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
       refresh, notes: read(keys.notes, null), last: read(keys.pipelineLast, null), scan: read(keys.scanLast, null),
     };

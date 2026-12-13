@@ -88,7 +88,7 @@ struct MacSourcesView: View {
                         panel = nil
                         openAdvanced(model.selectedCourseId)
                     }.id(model.selectedCourseId)
-                }.frame(width: 610, height: 570)
+                }.frame(width: 720, height: 660)
             }
         }
         .alert("Course files", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {

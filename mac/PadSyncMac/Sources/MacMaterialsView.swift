@@ -11,14 +11,40 @@ struct MaterialsReview: Decodable {
         let concepts: [Concept]
         let added: [String]
     }
+    struct Account: Decodable, Identifiable {
+        struct Model: Decodable, Identifiable { let id, label: String }
+        let id, label, quota: String
+        let detail: String?
+        let models: [Model]
+    }
+    struct Run: Decodable, Identifiable {
+        struct Usage: Decodable {
+            let input, output, calls, reported: Int
+            let cached, reasoning: Int?
+        }
+        let id, kind: String
+        let model, effort: String?
+        let at: Double
+        let usage: Usage
+    }
     struct Preset: Decodable, Identifiable {
         struct Estimate: Decodable {
+            struct Maths: Decodable { let input, output: Int }
             let minutes, calls, inputTokens, outputTokens: [Int]
+            let sourceTokens, writingCalls: Int
+            let reasoningTokens: Int?
+            let mathsTokens: Maths
         }
-        let id, label, model: String
-        let commentary, fullBooks: Bool
+        let id, label, model, effort: String
+        let account, modelId, cost, suggestion: String?
+        let efforts: [String]
+        let commentary, fullBooks, smallParts, plainFirst: Bool
+        let custom, followsPipeline, recommended: Bool
         let estimate: Estimate
     }
+    let accounts: [Account]
+    let recent: [Run]
+    let fallback: Bool
     let selected: String
     let presets: [Preset]
     let topics: Int
@@ -64,7 +90,9 @@ struct MacMaterialsView: View {
     let web: WebController
     let advanced: () -> Void
     @State private var review: MaterialsReview?
-    @State private var selected = ""
+    @State private var excluded = Set<String>()
+    @State private var refreshing = false
+    @State private var refreshCatalog = true
     @State private var keep = Set<String>()
     @State private var note = ""
     @State private var error: String?
@@ -77,23 +105,38 @@ struct MacMaterialsView: View {
         (model.sourcesByCourse[course] ?? []).filter { ["new", "changed", "failed"].contains($0.state) }
     }
 
+    private var picked: [String] { pending.map(\.id).filter { !excluded.contains($0) } }
+    private var busy: Bool { submitting || refreshing }
+    private func matches(_ data: MaterialsReview) -> Bool {
+        Set(data.pending) == Set(pending.map(\.id)) && data.topics >= model.currentMaterials.topics.count
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text(model.selectedCourse?.courseCode ?? "").font(Pad.font(18, .semibold))
                     Spacer()
-                    Button("Scan folder") { send("scan") }.disabled(job != nil || submitting || review == nil)
+                    Button("Scan folder") { send("scan") }.disabled(job != nil || busy || review == nil)
                 }
-                DisclosureGroup(pending.count == 1 ? "1 file to process" : "\(pending.count) files to process") {
+                DisclosureGroup("\(picked.count) of \(pending.count) files selected") {
+                    if !pending.isEmpty {
+                        HStack {
+                            Button("Select all") { excluded = [] }
+                            Button("Clear selection") { excluded = Set(pending.map(\.id)) }
+                            Spacer()
+                        }.padding(.vertical, 4)
+                    }
                     ForEach(pending) { file in
                         HStack {
-                            Text(file.path).lineLimit(2)
+                            Toggle(isOn: Binding(get: { !excluded.contains(file.id) }, set: { on in
+                                if on { excluded.remove(file.id) } else { excluded.insert(file.id) }
+                            })) { Text(file.path).lineLimit(2) }
                             Spacer()
                             Text(file.state.capitalized).foregroundStyle(Pad.textMuted)
                         }.font(Pad.xs).padding(.top, 4)
                     }
-                }
+                }.disabled(job != nil || submitting)
                 if let error {
                     PadInlineError(message: error)
                     Button("Retry") {
@@ -113,7 +156,7 @@ struct MacMaterialsView: View {
                     }
                     Text("You can close this window while the job runs.").foregroundStyle(Pad.textMuted)
                 } else if let review {
-                    controls(review).disabled(submitting || error != nil)
+                    controls(review).disabled(busy || error != nil)
                 } else if error == nil {
                     HStack { ProgressView().controlSize(.small); Text("Checking course jobs…") }
                 }
@@ -121,18 +164,30 @@ struct MacMaterialsView: View {
         }
         Divider()
         HStack {
-            Button("Advanced options in web view", action: advanced)
+            Button("Reload") { refreshCatalog = true; revision += 1 }
+            if busy { ProgressView().controlSize(.small) }
             Spacer()
-            if submitting { ProgressView().controlSize(.small) }
-            Button("Reload") { revision += 1 }
-        }.disabled(submitting).padding(14)
+            if let data = review, job == nil, !data.refresh, data.proposal == nil,
+               data.topics > 0, !pending.isEmpty, matches(data) {
+                Button(picked.count == 1 ? "Update pages from 1 file" : "Update pages from \(picked.count) files") {
+                    send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
+                }.buttonStyle(.pad(.primary)).disabled(picked.isEmpty || error != nil)
+            }
+        }.disabled(busy).padding(14)
         .task(id: "\(revision)-\(job?.id ?? "")") { await load() }
-        .onChange(of: pending.map(\.id)) { _, _ in revision += 1 }
+        .onChange(of: pending.map(\.id)) { _, ids in
+            excluded.formIntersection(ids)
+            revision += 1
+        }
+        .onChange(of: excluded) { _, _ in revision += 1 }
         .onChange(of: model.currentMaterials.topics.map(\.id)) { _, _ in revision += 1 }
     }
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
         if let notes = data.notes { PadInlineError(message: notes) }
+        MacProcessingView(data: data, count: picked.count) { preset, change in
+            send("configure", ["preset": preset, "change": change, "picked": picked])
+        }
         if data.refresh {
             Text("Review changes to existing pages, handwriting or cards before continuing.")
             Button("Preview changes in web view", action: advanced).buttonStyle(.pad(.primary))
@@ -160,27 +215,9 @@ struct MacMaterialsView: View {
                 Spacer()
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
             }
-            if Set(data.pending) != Set(pending.map(\.id)) || data.topics < model.currentMaterials.topics.count {
+            if !matches(data) {
                 Text("The course is still syncing. Reload when the files and topics are up to date.")
-            } else if data.topics > 0 && !pending.isEmpty {
-                Picker("Processing preset", selection: $selected) {
-                    ForEach(data.presets) { preset in Text(preset.label).tag(preset.id) }
-                }.pickerStyle(.segmented)
-                if let preset = data.presets.first(where: { $0.id == selected }) {
-                    let estimate = preset.estimate
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(preset.model).font(Pad.smMedium)
-                        Text((preset.commentary ? "Include explanations and summaries." : "Source passages only.") +
-                             (preset.fullBooks ? " Read full textbooks." : " Read relevant book sections."))
-                        Text("About \(range(estimate.minutes)) min · \(range(estimate.calls)) calls")
-                        Text("Estimated tokens · \(range(estimate.inputTokens)) input · \(range(estimate.outputTokens)) output")
-                            .font(Pad.xs).foregroundStyle(Pad.textMuted)
-                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading).padCard()
-                    Button(pending.count == 1 ? "Update pages from 1 file" : "Update pages from \(pending.count) files") {
-                        send("process", ["preset": selected, "pending": data.pending])
-                    }.buttonStyle(.pad(.primary))
-                }
-            } else if !data.weeks.isEmpty {
+            } else if pending.isEmpty && !data.weeks.isEmpty {
                 Button("Render all pages again") { send("pages") }
             }
         }
@@ -188,21 +225,21 @@ struct MacMaterialsView: View {
         if let scan = data.scan { Text(scan).font(Pad.xs).foregroundStyle(Pad.textMuted) }
     }
 
-    private func range(_ values: [Int]) -> String {
-        values.first == values.last ? (values.first?.formatted() ?? "—") : values.map { $0.formatted() }.joined(separator: "–")
-    }
-
     private func load() async {
         error = nil
+        refreshing = true
+        defer { if !Task.isCancelled { refreshing = false } }
         do {
-            let json = try await web.materials(["action": "review", "courseId": course])
+            var request: [String: Any] = ["action": "review", "courseId": course, "refreshCatalog": refreshCatalog]
+            if !excluded.isEmpty { request["picked"] = picked }
+            let json = try await web.materials(request)
             try Task.checkCancellation()
             let data = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
             if data.proposal?.id != review?.proposal?.id {
                 keep = Set(data.proposal?.added ?? [])
                 note = ""
             }
-            selected = data.selected
+            refreshCatalog = false
             review = data
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
@@ -214,8 +251,13 @@ struct MacMaterialsView: View {
         Task {
             defer { submitting = false }
             do {
-                _ = try await web.materials(request)
-                revision += 1
+                let json = try await web.materials(request)
+                if action == "configure" {
+                    review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
+                } else {
+                    if action == "process" { excluded = [] }
+                    revision += 1
+                }
             } catch { self.error = error.localizedDescription }
         }
     }

@@ -83,6 +83,50 @@ describe("course jobs", () => {
     expect(inFlight()).toEqual([]);
   });
 
+  it("prices the selected files and sends the saved Mac login, model, effort and reading options", async () => {
+    const original = fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/chat/catalog") return Response.json({ accounts: [{
+        agent: "codex", id: "work", label: "Work", models: [
+          { id: "gpt-6.3-astra", label: "Astra", efforts: ["medium", "high"] },
+          { id: "hidden", label: "Disabled", efforts: [] },
+        ],
+      }] });
+      if (url === "/api/prefs") return Response.json({ prefs: { "chat.disabledModels": { work: ["hidden"] } } });
+      if (url === "/api/chat/pricing") return Response.json({ prices: { "gpt-6.3-astra": { input: 0.00001, output: 0.00003 } } });
+      return original(url, init);
+    });
+    const folder = await makeCourse("CS2100");
+    const courseId = folder.id;
+    const sources = ["a", "b"].map(id => newEntity<"source", SourceData>("source", courseId, "", {
+      name: id, path: id + ".txt", class: "readable", origin: "folder", fingerprint: id, size: 4000,
+      modifiedAt: 1, state: "new", addedAt: 1, seenAt: 1,
+    }, id));
+    await putEntities([...sources, { ...folder, data: { ...folder.data, course: { code: "CS2100", concepts: [{ id: "C1", label: "Logic" }] } } }]);
+    const config = { courseId, action: "configure", preset: "high" } as const;
+    const configure = (change: NonNullable<Parameters<typeof macMaterials>[0]["change"]>, refreshCatalog = false) =>
+      macMaterials({ ...config, picked: ["a"], change, refreshCatalog });
+    const review = await configure({ account: "work", model: "gpt-6.3-astra" }, true);
+    expect(review).toMatchObject({ selected: "high", accounts: [{ id: "work", models: [{ id: "gpt-6.3-astra" }] }],
+      presets: expect.arrayContaining([expect.objectContaining({ id: "high", cost: expect.stringMatching(/^\$/),
+        estimate: expect.objectContaining({ sourceTokens: 1000 }) })]) });
+    await expect(configure({ account: "work", model: "hidden" })).rejects.toThrow("unavailable");
+    await expect(configure({ effort: "max" })).rejects.toThrow("Unsupported");
+    await configure({ effort: "medium" });
+    await configure({ option: "fullBooks", enabled: false });
+    await expect(macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: [] })).rejects.toThrow("syncing");
+    await macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: ["a"] });
+    expect(posted[0]).toMatchObject({ agent: "codex", options: { account: "work", model: "gpt-6.3-astra", effort: "medium" },
+      pipeline: { only: ["a"], fullBooks: false, smallParts: true } });
+    await cancelCourseJob(inFlight()[0].id);
+    await configure({ recommend: true });
+    expect(stored(courseKeys(courseId).processing).overrides.high.model.options.effort).toBe("high");
+    await configure({ pipeline: true });
+    expect(stored(courseKeys(courseId).processing).overrides.high).toEqual({ fullBooks: false });
+    await configure({ reset: true });
+    expect(stored(courseKeys(courseId).processing).overrides).toEqual({});
+  });
+
   it("keeps course presets independent and pins a run’s model and writing choices across follow-ups", async () => {
     const a = await makeCourse("CS3230");
     const b = await makeCourse("MA1521");
