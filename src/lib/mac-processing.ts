@@ -4,7 +4,7 @@ import { BUILTIN_PRICES, formatUsd, priceFor } from "./chat-cost";
 import type { AccountUsage, CatalogAccount, DisabledModels } from "./chat-types";
 import { chooseModel, describeModel, EFFORTS, fallbackCatalog, filterEnabledAccounts, modelChoice, readStored, sameModel, writeStored } from "./chat-ui";
 import type { RunRecord } from "./course-jobs";
-import { PRESETS, processingFor, suggestedProcessingModel, type Preset, type ProcessingPreferences } from "./course-processing";
+import { editFallbacks, modelKey, type FallbackEdit, PRESETS, processingFor, suggestedProcessingModel, type Preset, type ProcessingPreferences } from "./course-processing";
 import { estimateRun } from "./pipeline-estimate";
 import { taskModel } from "./task-models";
 import type { CourseConcept, SourceEntity } from "./types";
@@ -46,6 +46,7 @@ export function processingCatalog(refresh = false) {
 }
 
 export interface ProcessingChange {
+  fallback?: FallbackEdit;
   account?: string;
   model?: string;
   customId?: boolean;
@@ -68,7 +69,9 @@ export function configureProcessing(prefs: ProcessingPreferences, preset: Preset
   const current = describeModel(catalog.accounts, choice);
   if (change.reset) delete overrides[preset];
   else if (Object.keys(change).length) {
-    if (change.pipeline) delete custom.model;
+    if (change.fallback) {
+      custom.fallbacks = editFallbacks(custom.fallbacks ?? [], choice, change.fallback, catalog.enabled);
+    } else if (change.pipeline) delete custom.model;
     else if (change.recommend) {
       const suggestion = recommendation(catalog, preset, current.account);
       if (!suggestion) throw new Error("This recommendation is no longer available.");
@@ -87,6 +90,11 @@ export function configureProcessing(prefs: ProcessingPreferences, preset: Preset
     } else if (change.option && ["commentary", "plainFirst", "smallParts", "fullBooks"].includes(change.option) && typeof change.enabled === "boolean") {
       custom[change.option] = change.enabled;
     } else throw new Error("Unknown processing setting.");
+    if (custom.fallbacks) {
+      const primary = custom.model ?? taskModel("pipeline");
+      custom.fallbacks = custom.fallbacks.filter(f => modelKey(f) !== modelKey(primary));
+      if (!custom.fallbacks.length) delete custom.fallbacks;
+    }
     if (Object.keys(custom).length) overrides[preset] = custom;
     else delete overrides[preset];
   }
@@ -116,7 +124,14 @@ export function processingReview(catalog: Catalog, prefs: ProcessingPreferences,
     const suggestion = recommendation(catalog, id, account);
     const recommended = suggestion && describeModel(catalog.accounts, suggestion);
     return {
-      ...config, id, label: PRESETS[id].label, model: label, account: account?.id ?? choice.options.account,
+      ...config,
+      fallbacks: (config.fallbacks ?? []).map(c => {
+        const item = describeModel(catalog.enabled, c);
+        return { label: item.label, model: c.options.model, account: c.options.account ?? c.agent,
+          login: item.account?.label ?? c.options.account ?? c.agent, effort: c.options.effort ?? "",
+          efforts: item.model?.efforts ?? [], available: !!item.model };
+      }),
+      id, label: PRESETS[id].label, model: label, account: account?.id ?? choice.options.account,
       modelId: model?.id ?? choice.options.model, effort: effort ?? "", efforts: model?.efforts ?? EFFORTS[choice.agent],
       custom: !!prefs.overrides[id], followsPipeline: !config.model, estimate,
       cost: costs ? [...new Set(costs)].join("–") : undefined,
@@ -126,7 +141,7 @@ export function processingReview(catalog: Catalog, prefs: ProcessingPreferences,
   });
   const recent = runs.filter(r => r.tokenUsage).map(r => ({
     id: r.jobId, kind: r.kind, at: r.at, usage: r.tokenUsage,
-    model: r.model && describeModel(catalog.accounts, r.model).label, effort: r.model?.options.effort,
+    model: [r.model && describeModel(catalog.accounts, r.model).label, ...(r.tokenUsage?.fallbackModels ?? [])].filter(Boolean).join(" → "), effort: r.model?.options.effort,
   }));
   return { selected: prefs.selected, presets, accounts, fallback: catalog.fallback, recent };
 }

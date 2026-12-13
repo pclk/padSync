@@ -15,8 +15,8 @@ export function MacApp() {
   }, []);
   const jobs = useCourseJobs();
   useEffect(() => {
-    postToMac({ type: "courseJobs", jobs: jobs.map(({ id, courseId, kind, status, fraction }) => ({
-      id, courseId, kind, status, done: fraction?.done, total: fraction?.total, stage: fraction?.stage,
+    postToMac({ type: "courseJobs", jobs: jobs.map(({ id, courseId, kind, status, fraction, routing }) => ({
+      id, courseId, kind, status, routing, done: fraction?.done, total: fraction?.total, stage: fraction?.stage,
     })) });
   }, [jobs]);
   const waiting = useLiveQuery(async () => cardsWaiting(await liveCards()), []);

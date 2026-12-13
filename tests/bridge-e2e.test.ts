@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, readdir, realpath, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -33,6 +33,10 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
 out({ type: "system", subtype: "init" });
 // A pipeline task (bridge/pipeline.ts): quote the file's first real line under the tree's second concept.
 if (fs.existsSync("source.txt")) {
+  if (process.argv.includes("exhausted") || process.argv.includes("opus")) {
+    out({ type: "result", subtype: "error", is_error: true, result: "You've hit your limit" });
+    process.exit(1);
+  }
   const tree = JSON.parse(fs.readFileSync("concepts.json", "utf8"));
   const line = fs.readFileSync("source.txt", "utf8").split("\\n").find((l) => l.length > 20 && !l.startsWith("---"));
   fs.writeFileSync("out/units.json", JSON.stringify({ units: [{ kind: "passage", concepts: [tree[1].id], title: "From the fake", quote: line }, { kind: "passage", concepts: [tree[1].id], quote: "Not in the file at all." }] }));
@@ -73,12 +77,14 @@ let logs = "";
 let api: WorkerApi;
 let disconnect = false;
 let jobTmp = "";
+const bridgeHomes: string[] = [];
 let lastEnv: NodeJS.ProcessEnv = process.env;
 const leftovers = async () => (await readdir(jobTmp)).filter((n) => n.startsWith("padsync-job-"));
 
 async function startBridge(extra: Record<string, unknown> = {}) {
   const { token } = await api.token("e2e");
   const dir = await mkdtemp(join(tmpdir(), "padsync-e2e-"));
+  bridgeHomes.push(dir);
   const fakeClaude = join(dir, "fake-claude.mjs");
   await writeFile(fakeClaude, FAKE_CLAUDE);
   await chmod(fakeClaude, 0o755);
@@ -86,10 +92,11 @@ async function startBridge(extra: Record<string, unknown> = {}) {
   jobTmp = join(await realpath(dir), "tmp");
   await mkdir(jobTmp);
   const cfg = join(dir, "bridge.json");
-  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, ...extra }), { mode: 0o600 });
+  await writeFile(cfg, JSON.stringify({ server: base, token, agents: ["claude"], claudeBin: fakeClaude, speech: false, ...extra }), { mode: 0o600 });
   lastEnv = {
     ...process.env,
     TMPDIR: jobTmp,
+    HOME: dir,
     PADSYNC_BRIDGE_CONFIG: cfg,
     PADSYNC_SERVER: "",
     PADSYNC_TOKEN: "",
@@ -157,6 +164,7 @@ afterEach(async () => {
   bridge?.kill("SIGKILL");
   bridge = null;
   await new Promise((r) => server.close(r));
+  for (const home of bridgeHomes.splice(0)) await rm(home, { recursive: true, force: true });
 });
 
 describe("bridge end to end", () => {
@@ -186,7 +194,7 @@ describe("bridge end to end", () => {
     expect(await leftovers()).toEqual([]);
   });
 
-  it("runs the source pipeline: the agent picks passages, the bridge checks them and returns the week's pages", async () => {
+  it.each([false, true])("returns checked pages through the real bridge (ordered quota fallback: %s)", async (limited) => {
     const root = await mkdtemp(join(tmpdir(), "padsync-courses-"));
     const text = "Week 5 notes\nAn equivalence relation is reflexive, symmetric and transitive.\n";
     await mkdir(join(root, "CS1231S", "Week 5"), { recursive: true });
@@ -194,16 +202,19 @@ describe("bridge end to end", () => {
     await startBridge({ sources: { root } });
     const request = {
       version: 1, course: "CS1231S", step: "process",
+      ...(limited ? { fallbacks: ["opus", "sonnet"].map(model => ({ agent: "claude", options: { model } })) } : {}),
       concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }], weeks: [],
       sources: [{ id: "src1", path: "Week 5/notes.md", name: "notes.md", fingerprint: createHash("sha256").update(text).digest("hex"), class: "readable", state: "new", modifiedAt: 1 }],
     };
-    const res = await api.call("POST", "/api/jobs", { kind: "pipeline", notebookId: "course", agent: "claude", question: "Process", files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(request) }] });
+    const res = await api.call("POST", "/api/jobs", { kind: "pipeline", notebookId: "course", agent: "claude", options: limited ? { model: "exhausted" } : {}, question: "Process", files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(request) }] });
     expect(res.status).toBe(201);
     const done = await waitFor(() => job(res.body.job.id), (j) => j.status === "done" || j.status === "error");
     expect(done.status).toBe("done");
     expect(done.output).toContain("Processed 1: notes.md (1 piece)");
+    if (limited) expect(logs.replace(/\s+/g, " ")).toMatch(/Usage limit · exhausted.*Usage resumed · using opus.*Usage limit · opus.*Usage resumed · using sonnet/);
     const full = (await api.call("GET", `/api/jobs/${res.body.job.id}`)).body.job;
     const result = JSON.parse(full.resultFiles[0].text);
+    if (limited) expect(result.tokenUsage.fallbackModels).toEqual(["opus · claude", "sonnet · claude"]);
     expect(result.processed).toEqual([{ id: "src1", fingerprint: request.sources[0].fingerprint, units: 1, dropped: 1, events: 0 }]);
     expect(result.pages[0].html).toContain('<figure class="quote" data-source="src1"');
     expect(result.pages[0].html).toContain("An equivalence relation is reflexive, symmetric and transitive.");

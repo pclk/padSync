@@ -8,6 +8,7 @@
 //   node bridge/padsync-bridge.ts install      # background via launchd, starts at login
 //   node bridge/padsync-bridge.ts uninstall
 
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
@@ -56,6 +57,8 @@ import {
   VOICE_PATH_RE,
   vocabularyHint,
 } from "./lib.ts";
+import { login, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
+import { blockedUntil } from "./usage-windows.ts";
 import { pipelineMeter } from "./pipeline-tokens.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
@@ -424,11 +427,12 @@ function profileEnv(agent: Agent, o: ReturnType<typeof cleanOptions>): { env: Re
 /** Sends a long job's progress (its last lines) every few seconds, and stops it when padSync cancels it. */
 function progressReporter(api: BridgeApi, jobId: string, abort: AbortController) {
   const lines: string[] = [];
+  let routing = "";
   let sent = "";
   let lastContact = Date.now();
   let busy = false;
   const tick = async () => {
-    const out = lines.slice(-30).join("\n");
+    const out = (routing ? [...lines.slice(-29), routing] : lines.slice(-30)).join("\n");
     if (busy || (out === sent && Date.now() - lastContact < HEARTBEAT_MS)) return;
     busy = true;
     try {
@@ -437,7 +441,7 @@ function progressReporter(api: BridgeApi, jobId: string, abort: AbortController)
       lastContact = Date.now();
       if (r.cancelled) {
         log(`job ${jobId} cancelled by user`);
-        abort.abort();
+        abort.abort("user cancelled");
       }
     } catch (e) {
       if (e instanceof ApiError && (e.status === 409 || e.status === 401)) abort.abort();
@@ -447,6 +451,10 @@ function progressReporter(api: BridgeApi, jobId: string, abort: AbortController)
   };
   const timer = setInterval(() => void tick(), 1000);
   return {
+    route(l: string) {
+      routing = l;
+      log(`job ${jobId}: ${l}`);
+    },
     line(l: string) {
       lines.push(l);
       log(`job ${jobId}: ${l}`);
@@ -460,6 +468,7 @@ const PIPELINE_AGENT_MS = 20 * 60_000;
 
 /** Processes a course's sources (bridge/pipeline.ts) and returns result.json. Runs beside other jobs. */
 async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: ClaimedJob) {
+  let resume: Awaited<ReturnType<typeof resumablePipeline>> | undefined;
   const abort = new AbortController();
   const onShutdown = () => abort.abort();
   shutdown.signal.addEventListener("abort", onShutdown);
@@ -470,10 +479,12 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
-    const profile = profileEnv(job.agent, o);
-    if ("error" in profile) throw new Error(profile.error);
+    const primary = { agent: job.agent, options: o };
+    const primaryProfile = profileEnv(job.agent, o);
+    if ("error" in primaryProfile) throw new Error(primaryProfile.error);
+    const choices = pipelineChoices(primary, req.fallbacks, catalog.accounts, job.subagents?.disabled);
     // A step with a recipe leads sub-agents, when the setting allows any (docs/developer/09-chat-and-voice.md).
     const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
     // Every model call is a step padSync shows as it streams (bridge/steps.ts).
@@ -483,11 +494,16 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       model: { agent: job.agent, account: o.account ?? job.agent, model: o.model ?? "default", ...(o.effort ? { effort: o.effort } : {}) },
     });
     const meter = pipelineMeter();
-    const limits = usageTap(job.agent, o.account);
-    const agent: AgentTask = async ({ files, prompt, outFile, label, recipe, images, phase }) => {
+    const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase }: Parameters<AgentTask>[0]) => {
+      const { agent: provider, options: o } = choice;
+      const profile = choice === primary ? primaryProfile : profileEnv(provider, o);
+      if ("error" in profile) throw new Error(profile.error);
+      const limits = usageTap(provider, o.account);
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
       let hx: Awaited<ReturnType<HarnessHub["open"]>> | null = null;
-      const step = steps.start({ title: label, phase, inputs: files });
+      const step = steps.start({ title: label, phase, inputs: files }, {
+        agent: provider, account: login(choice), model: o.model ?? "default", effort: o.effort,
+      });
       let ended = false;
       const end = (r: Parameters<StepLog["finish"]>[1]) => {
         if (ended) return;
@@ -504,14 +520,14 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         const env = { ...profile.env } as NodeJS.ProcessEnv;
         let guide = "";
         if (recipe && policy?.enabled) {
-          hx = await harness!.open({ jobId: job.id, dir, leadAgent: [job.agent, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true, idPrefix: step, deadline: Date.now() + PIPELINE_AGENT_MS });
-          if (job.agent === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
-          if (job.agent === "antigravity") await harnessWorkspace(dir, hx);
-          guide = `\n\n${harnessGuide({ toolPrefix: job.agent === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, runMinutes: PIPELINE_AGENT_MS / 60_000, background: false })}\n\n${recipe}`;
+          hx = await harness!.open({ jobId: job.id, dir, leadAgent: [provider, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true, idPrefix: step, deadline: Date.now() + PIPELINE_AGENT_MS });
+          if (provider === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
+          if (provider === "antigravity") await harnessWorkspace(dir, hx);
+          guide = `\n\n${harnessGuide({ toolPrefix: provider === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, runMinutes: PIPELINE_AGENT_MS / 60_000, background: false })}\n\n${recipe}`;
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
-        const command = agentCommand(job.agent, { ...cfg, claudeThinking }, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
-        const capture = meter.begin(job.agent, phase);
+        const command = agentCommand(provider, { ...cfg, claudeThinking }, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
+        const capture = meter.begin(provider, phase, choice === primary ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "));
         const r = await runAgent({
           cwd: dir, prompt: `${prompt(dir)}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env,
           onLine: (line) => { limits?.(line); capture(line); },
@@ -530,10 +546,12 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           end({ status: "cancelled" });
           throw new Error("cancelled");
         }
+        if (r.status === "error" && quotaError(r.error ?? "")) throw new QuotaRejected(r.error);
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
         const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
         if (text === null) {
           const said = r.output.trim().replace(/\s+/g, " ");
+          if (/^(?:you[’'](?:ve|re) |api error|error:|usage.limit|rate.limit|quota |too many requests|HTTP 429)/i.test(said) && quotaError(said)) throw new QuotaRejected(said.slice(0, 240));
           throw new Error(`${label}: the agent wrote no ${outFile}${said ? ` (it said: "${said.length > 240 ? `…${said.slice(-240)}` : said}")` : ""}`);
         }
         let parsed: unknown;
@@ -552,8 +570,22 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         await rm(dir, { recursive: true, force: true });
       }
     };
+    if (Array.isArray(req.fallbacks)) {
+      const id = createHash("sha256").update(JSON.stringify([cfg.server, job.id, input])).digest("hex");
+      resume = await resumablePipeline({
+        choices, attempt, meter, progress: progress.route, signal: abort.signal,
+        directory: join(dirname(configPath()), "pipeline-checkpoints", id),
+        resetAt: async choice => {
+          const account = login(choice);
+          if (choice.agent === "codex") await refreshCodexUsage(cfg, account);
+          const reading = usage?.get(account);
+          return reading && blockedUntil(reading);
+        },
+      });
+    }
+    const agent: AgentTask = resume?.agent ?? (task => attempt(primary, task));
     const cal = cfg.calendar;
-    const result = await runPipeline(JSON.parse(input), {
+    const result = await runPipeline(req, {
       root: sourcesRoot(cfg),
       agent,
       pdfPages: job.agent === "antigravity" ? undefined : (file, pages, side) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side),
@@ -580,21 +612,29 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       calendarOff: cal === false ? "turned off on this Mac" : !cal ? "not set up on this Mac" : "not signed in on this Mac",
       signal: abort.signal,
     });
+    abort.signal.throwIfAborted();
     progress.stop();
     await steps.close();
     const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     // A course's whole run: retried until the Worker has it, and never reported as an error after it finished.
     const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, tokenUsage: meter.result() }) }] }, { signal: shutdown.signal })
       .then(() => true, (e: Error) => (log(`job ${job.id}: couldn't deliver the result: ${e.message}`), false));
+    if (delivered) await resume?.clear().catch(() => {});
     if (delivered) log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
     if (job.agent === "codex") void refreshCodexUsage(cfg, o.account).catch(() => {});
   } catch (e) {
     progress.stop();
     if (abort.signal.aborted) {
-      if (shutdown.signal.aborted) await reportStopped(api, job.id);
-      else log(`job ${job.id} cancelled`);
+      if (shutdown.signal.aborted) {
+        // Leave resumable work running on the Worker for lease reclamation.
+        if (!resume) await reportStopped(api, job.id);
+      } else {
+        if (abort.signal.reason === "user cancelled") await resume?.clear().catch(() => {});
+        log(`job ${job.id} cancelled`);
+      }
       return;
     }
+    await resume?.clear().catch(() => {});
     log(`job ${job.id}: pipeline failed: ${(e as Error).message}`);
     await deliverFinal(api, job.id, { status: "error", error: (e as Error).message }, { signal: shutdown.signal }).catch(() => {});
   } finally {

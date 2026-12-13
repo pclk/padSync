@@ -116,7 +116,7 @@ function estimateReasoning(settings: Processing, runs: RunRecord[], work: Partia
   if (!choice?.options.model) return;
   const history = runs.filter(({ model, tokenUsage }) => model?.agent === choice.agent
     && model.options.model === choice.options.model && model.options.effort === choice.options.effort
-    && tokenUsage && tokenUsage.reported === tokenUsage.calls);
+    && tokenUsage && !tokenUsage.fallbackModels?.length && tokenUsage.reported === tokenUsage.calls);
   let total = 0;
   let samples = 0;
   for (const [phase, needed] of Object.entries(work)) {

@@ -176,6 +176,15 @@ async function nativeShell(notebook) {
   check(saved.account === "codex" && saved.model === "gpt-6.3-astra" && saved.effort === "high" && saved.tokens > 0,
     "native course controls retain the chosen login, model, effort and source estimate", JSON.stringify(saved));
 
+  const fallback = change => act("materialsReview", { courseId, change: { fallback: change } });
+  await fallback({ action: "add", account: "claude", model: "opus" });
+  await fallback({ action: "add", account: "claude", model: "sonnet" });
+  await fallback({ action: "up", index: 1 });
+  const ordered = await act("materialsReview", { courseId });
+  check(ordered.fallbacks?.join(",") === "sonnet,opus", "native course controls retain fallback order", JSON.stringify(ordered));
+  const removed = await fallback({ action: "remove", index: 0 });
+  check(removed.fallbacks?.join(",") === "opus", "native course controls remove a fallback", JSON.stringify(removed));
+
   // Switch to Web Mode and verify live padsyncMacNative PDFKit + Quartz bridge over WKScriptMessageHandlerWithReply.
   const webMode = await act("shell", { mode: "web" });
   check(webMode.shellMode === "web", "switches cleanly to Web Mode");

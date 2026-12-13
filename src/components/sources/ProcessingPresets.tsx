@@ -1,7 +1,7 @@
 import { useAccountUsage, atLimit, blockedUntil, effectiveWindows, resetsIn, readingAge } from "@/lib/account-usage";
-import { describeModel, modelChoice, sameModel } from "@/lib/chat-ui";
+import { filterEnabledAccounts, describeModel, modelChoice, sameModel } from "@/lib/chat-ui";
 import { courseKeys, useCourseValue, type RunRecord } from "@/lib/course-jobs";
-import { DEFAULT_PROCESSING, PRESETS, processingFor, suggestedProcessingModel, type Preset, type Processing } from "@/lib/course-processing";
+import { editFallbacks, type FallbackEdit, modelKey, DEFAULT_PROCESSING, PRESETS, processingFor, suggestedProcessingModel, type Preset, type Processing } from "@/lib/course-processing";
 import { estimateRun, type RunEstimate } from "@/lib/pipeline-estimate";
 import { taskModel, useModelCatalog, useTaskModel } from "@/lib/task-models";
 import type { CourseConcept, SourceEntity } from "@/lib/types";
@@ -39,12 +39,21 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
   const settings = processingFor(prefs);
   const change = (patch?: Partial<Processing>) => {
     const overrides = { ...prefs.overrides };
-    if (patch) overrides[current] = { ...overrides[current], ...patch };
+    if (patch) {
+      const next = { ...overrides[current], ...patch };
+      if (next.fallbacks) next.fallbacks = next.fallbacks.filter(f => modelKey(f) !== modelKey(next.model ?? base));
+      if (!next.fallbacks?.length) delete next.fallbacks;
+      if (Object.keys(next).length) overrides[current] = next;
+      else delete overrides[current];
+    }
     else delete overrides[current];
     save({ selected: current, overrides });
   };
   const choice = settings.model ?? base;
-  const { account } = describeModel(accounts, choice);
+  const { account, model: primaryModel } = describeModel(accounts, choice);
+  const enabled = filterEnabledAccounts(accounts, disabled);
+  const backups = settings.fallbacks ?? [];
+  const edit = (action: FallbackEdit) => change({ fallbacks: editFallbacks(backups, choice, action, enabled) });
   const reading = usage.find((x) => x.account === (choice.options.account ?? account?.id ?? choice.agent) && x.agent === choice.agent);
   const tight = reading && effectiveWindows(reading).sort((a, b) => a.leftPercent - b.leftPercent)[0];
   const [runs] = useCourseValue<RunRecord[]>(courseKeys(courseId).runs, []);
@@ -99,6 +108,37 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
         {settings.model && <button className="text-brand-700" onClick={() => change({ model: undefined })}>Use pipeline model</button>}
         <span>{reading && atLimit(reading) ? `At limit · usable again ${resetsIn(blockedUntil(reading))}`
           : reading && tight ? `${Math.round(tight.leftPercent)}% left · ${tight.label} · read ${readingAge(reading.at)}` : "No quota reading"}</span>
+      </div>
+      <div className="space-y-2 border-t border-slate-100 pt-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <strong>Fallback models</strong>
+          <select aria-label="Add fallback model" className="field ml-auto max-w-full text-xs" value="" onChange={e => {
+            if (!e.target.value) return;
+            const [account, model] = JSON.parse(e.target.value) as [string, string];
+            edit({ action: "add", account, model });
+          }}>
+            <option value="">Add fallback…</option>
+            {enabled.map(a => <optgroup key={a.id} label={a.label}>{a.models.map(m => {
+              const used = (account?.id === a.id && primaryModel?.id === m.id) ||
+                backups.some(c => (c.options.account ?? c.agent) === a.id && c.options.model === m.id);
+              return <option key={m.id} value={JSON.stringify([a.id, m.id])} disabled={used}>{m.label}</option>;
+            })}</optgroup>)}
+          </select>
+        </div>
+        {backups.map((c, index) => {
+          const item = describeModel(enabled, c);
+          return <div key={modelKey(c)} className="flex flex-wrap items-center gap-2">
+            <span className="mr-auto">{index + 1}. {item.label} · {item.account?.label ?? c.options.account ?? c.agent}{!item.model && " · Unavailable"}</span>
+            {!!item.model?.efforts.length && <select aria-label={`Fallback ${index + 1} effort`} value={c.options.effort ?? ""}
+              onChange={e => edit({ action: "effort", index, effort: e.target.value })}>
+              <option value="">Auto</option>{item.model.efforts.map(e => <option key={e} value={e}>{e}</option>)}
+            </select>}
+            <button type="button" className="btn btn-ghost btn-sm" aria-label={`Move fallback ${index + 1} up`} disabled={!index} onClick={() => edit({ action: "up", index })}>↑</button>
+            <button type="button" className="btn btn-ghost btn-sm" aria-label={`Move fallback ${index + 1} down`} disabled={index === backups.length - 1} onClick={() => edit({ action: "down", index })}>↓</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => edit({ action: "remove", index })}>Remove</button>
+          </div>;
+        })}
+        <p>Page updates try these in order on usage limits, then wait and retry. Estimates use the primary model.</p>
       </div>
       {suggestion && recommended && <p>
         Recommended for {PRESETS[current].label} · {recommended.label} · {recommended.effort} · {recommended.account?.label}{" "}
