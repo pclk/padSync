@@ -87,6 +87,8 @@ export class ProviderUnavailable extends Error {
   constructor(message: string, retryMs?: number) { super(message); this.retryMs = retryMs; }
 }
 export class RouteChanged extends Error {}
+/** A malformed inline answer can be retried once via the normal file protocol. */
+export class RetryWithFiles extends Error {}
 
 export function providerFailure(message: string) {
   if (quotaError(message)) return new QuotaRejected(message);
@@ -105,6 +107,8 @@ export function providerRefusal(output: string) {
 }
 
 interface Route {
+  /** With an explicit token allowance, wait for each usage receipt. */
+  serial?: boolean;
   choices: Choice[];
   mechanicalChoices?: Choice[];
   separateReview?: boolean;
@@ -120,7 +124,7 @@ interface Options extends Route {
   signal: AbortSignal;
   progress: (line: string) => void;
   resetAt: (choice: Choice) => Promise<number | undefined>;
-  attempt: (choice: Choice, task: Task) => Promise<unknown>;
+  attempt: (choice: Choice, task: Task, fileMode?: boolean) => Promise<unknown>;
   directory: string;
   meter?: ReturnType<typeof pipelineMeter>;
 }
@@ -155,6 +159,12 @@ export async function resumablePipeline(o: Options) {
   // After a reset or manual retry, send one probe per model. Other OCR
   // workers wait until it succeeds before spending more calls on that model.
   const probing = new Set<string>();
+  // Calls in flight finish normally. After a rejection, admit one new reader,
+  // then restore one slot per success instead of flooding a fallback account.
+  let readerWindow = 3;
+  let reading = 0;
+  let running = 0;
+  let pressure = 0;
   let lastRetry: string | undefined = state?.retryToken;
   let saving = Promise.resolve();
   function persist() {
@@ -173,6 +183,7 @@ export async function resumablePipeline(o: Options) {
     const checkpoint = await read(file);
     if (checkpoint) return checkpoint.result;
     const ticket = Symbol();
+    let fileMode = false;
     try {
       for (;;) {
         o.signal.throwIfAborted();
@@ -197,7 +208,8 @@ export async function resumablePipeline(o: Options) {
         }
         const until = (c: Choice) => blocked.get(key(c)) ?? 0;
         const choice = !route.error && eligible.find(c => !errors.has(key(c)) && until(c) <= Date.now());
-        if (choice && probing.has(key(choice))) {
+        if (choice && (probing.has(key(choice)) || (route.serial && running > 0) ||
+            (task.source && reading >= readerWindow))) {
           waiting.delete(ticket);
           await sleep(o.pollMs ?? 1000, undefined, { signal: o.signal });
           continue;
@@ -236,8 +248,12 @@ export async function resumablePipeline(o: Options) {
         const id = key(choice);
         const probe = blocked.has(id);
         if (probe) probing.add(id);
+        const generation = pressure;
+        running++;
+        if (task.source) reading++;
         try {
-          const result = await o.attempt(choice, task);
+          const result = fileMode ? await o.attempt(choice, task, true) : await o.attempt(choice, task);
+          if (task.source && generation === pressure) readerWindow = Math.min(3, readerWindow + 1);
           if (probe) {
             blocked.delete(id);
             transient.delete(id);
@@ -248,6 +264,16 @@ export async function resumablePipeline(o: Options) {
         } catch (e) {
           o.signal.throwIfAborted();
           if (e instanceof RouteChanged) continue;
+          if (e instanceof RetryWithFiles && !fileMode) {
+            fileMode = true;
+            await persist();
+            o.progress(task.label + " · invalid inline output, retrying with files");
+            continue;
+          }
+          if (task.source && (e instanceof QuotaRejected || e instanceof ProviderUnavailable)) {
+            readerWindow = 1;
+            pressure++;
+          }
           if (e instanceof ProviderUnavailable && o.route) {
             // Retry a transport outage once. Auth failures and a second
             // outage wait for the user or another configured model.
@@ -270,6 +296,8 @@ export async function resumablePipeline(o: Options) {
           await persist();
           if (!lastPause) o.progress("Usage limit · " + name(choice));
         } finally {
+          running--;
+          if (task.source) reading--;
           if (probe) probing.delete(id);
         }
       }

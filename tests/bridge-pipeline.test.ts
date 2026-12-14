@@ -241,6 +241,93 @@ describe("runPipeline", () => {
     recipes = {};
   });
 
+  it("makes verified week drafts before another file finishes and replaces them after reading", async () => {
+    const reading = sources().slice(0, 3);
+    const events: string[] = [];
+    const drafts: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    let started!: () => void;
+    const both = new Promise<void>(r => { started = r; });
+    let count = 0;
+    const result = await runPipeline(request({ sources: reading, commentary: false }), {
+      root, extract, progress: () => {}, signal: AbortSignal.timeout(4000),
+      agent: async task => {
+        if (++count === 2) started();
+        await both;
+        if (task.source?.id === "src-notes") {
+          await gate;
+          events.push("unblocked");
+        }
+        return agent(task);
+      },
+      snapshot: async (page, state) => {
+        if (page.provisional) {
+          events.push("early " + state);
+          if (page.kind === "reference") drafts.push(page.html);
+          if (count >= 3) release();
+        } else events.push(state);
+      },
+    });
+    expect(result.failed).toEqual([]);
+    expect(count).toBe(3);
+    expect(events[0]).toBe("early draft");
+    expect(events.indexOf("unblocked")).toBeLessThan(events.indexOf("ready"));
+    expect(drafts.length).toBeGreaterThanOrEqual(2);
+    expect(drafts[0]).toContain('data-source="src-epp"');
+    expect(drafts.at(-1)).toContain('data-source="src-tut"');
+    expect(result.pages[0].html).toContain('data-source="src-notes"');
+    expect(result.pages.every(p => !p.provisional)).toBe(true);
+    expect(result.processed.map(s => s.id)).toEqual(reading.map(s => s.id));
+  });
+
+  it("limits combined OCR load across files and honors cancellation while queued", async () => {
+    const docs = await Promise.all([1, 2, 3].map(async n => {
+      const name = "L" + n + ".pdf";
+      await writeFile(join(root, "CS1231S", name), name);
+      return { ...sources()[0], path: name, name, id: name, fingerprint: sha(name) };
+    }));
+    const abort = new AbortController();
+    let issued = 0;
+    let finished = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    await expect(runPipeline(request({ sources: docs }), {
+      root, readers: 99, progress: () => {}, signal: abort.signal,
+      extract: async () => Array(TRANSCRIBE_BATCH * 3).fill("Compute the following integral ∫ x dx."),
+      pdfPages: async (_, ns) => Object.fromEntries(ns.map(n => ["page-" + n + ".jpg", new Uint8Array([n])])),
+      agent: async () => {
+        if (++issued === 3) setTimeout(() => { abort.abort(); release(); }, 20);
+        await gate;
+        finished++;
+        return {};
+      },
+    })).rejects.toThrow();
+    expect(issued).toBe(3);
+    expect(finished).toBe(3);
+  });
+
+  it("indexes a still picture even without local text, without fabricating a caption", async () => {
+    const name = "diagram.jpg";
+    await writeFile(join(root, "CS1231S", name), name);
+    const r = await runPipeline(request({ commentary: false,
+      sources: [{ ...sources()[0], id: "image", name, path: name, fingerprint: sha(name) }] }), {
+      root, progress: () => {}, extract: async () => ({ pages: [""], figures: [1] }),
+      pdfPages: async () => ({ "page-1.jpg": new Uint8Array([1, 2, 3]) }),
+      figure: async (_, n, out) => { await mkdir(join(out, ".."), { recursive: true }); await writeFile(out, new Uint8Array([n])); },
+      agent: async t => {
+        expect(t.images).toEqual(["page-1.jpg"]);
+        if (t.phase === "maths") return {};
+        expect(t.prompt(".")).toContain("out/units.json");
+        return { units: [{ kind: "figure", page: 1, concepts: ["C5.1"] }] };
+      },
+    });
+    expect(r.failed).toEqual([]);
+    expect(r.processed[0].units).toBe(1);
+    expect(r.pages[0].html).toContain('data-source="image"');
+    expect(r.pages[0].html).toContain('data:image/jpeg;base64,');
+  });
+
   it("proposes a concept tree from the admin files, keeping what was approved", async () => {
     const r = await runPipeline(request({ step: "concepts" }), { root, agent, extract, progress: () => {} });
     expect(r.proposal?.added).toEqual(["C5.3"]);
@@ -312,6 +399,28 @@ describe("runPipeline", () => {
     expect(ov.indexOf('data-concept="C5.2"')).toBeLessThan(ov.indexOf('data-concept="C5.1"'));
     expect(ov.slice(ov.indexOf('data-concept="C5.2"'), ov.indexOf('data-concept="C5.1"'))).toContain("High priority");
     expect(ov.slice(ov.indexOf('data-concept="C5.1"'))).not.toContain("High priority");
+  });
+
+  it("reuses a disputed original on recovery, but lets explicit reprocessing try again", async () => {
+    const name = "proof.pdf";
+    const source = { ...sources()[0], name, path: name, fingerprint: sha(name) };
+    await writeFile(join(root, "CS1231S", name), name);
+    const text = "Compute the value of the integral ∫ x dx from zero to ";
+    let reads = 0;
+    const run = (force: boolean) => runPipeline(request({ commentary: false, sources: [source], only: force ? [source.id] : undefined }), {
+      root, extract: async () => [text + 1], progress: () => {},
+      pdfPages: async () => ({ "page-1.jpg": new Uint8Array([1]) }),
+      agent: async task => {
+        if (task.phase === "maths") return { "page-1.jpg": text + (++reads) };
+        throw new Error("interrupted after reading");
+      },
+    });
+    for (const force of [false, false, true]) {
+      const result = await run(force);
+      expect(result.failed[0].error).toContain("interrupted after reading");
+      expect(result.warnings.join()).toContain("shown as a picture");
+      expect(reads).toBe(force ? 6 : 3);
+    }
   });
 
   // PS-033: a failed maths batch stops new batches and waits for the ones already started.
@@ -579,8 +688,11 @@ describe("runPipeline", () => {
         return agent(task);
       },
     });
-    expect([...attempts.values()]).toEqual([2, 2, 1]);
-    expect(reports[0]).toEqual(["src-notes"]);
+    expect(attempts.get("Pick passages from notes.md")).toBe(2);
+    expect(attempts.get("Pick passages from Epp 8.3.txt")).toBe(2);
+    expect(attempts.get("Pick passages from T5.md")).toBe(1);
+    // Either independent file may report first. Both must be visible before retry.
+    expect(reports.map(ids => [...ids].sort())).toContainEqual(["src-epp", "src-notes"]);
     expect(run.processed.map(s => s.id).sort()).toEqual(["src-notes", "src-tut"]);
     expect(run.failed).toEqual([{ id: "src-epp", error: "permanent" }]);
   });

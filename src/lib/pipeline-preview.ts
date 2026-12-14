@@ -4,6 +4,7 @@ import type { PipelineProgress } from "./pipeline-progress";
 type Excerpt = { title: string; text: string; page?: number };
 export interface ReadingPreview {
   file: string;
+  sourceId?: string;
   title: string;
   pages: number[];
   page?: number;
@@ -58,6 +59,7 @@ export function readingPreview(activity: PipelineProgress | undefined, steps: Ru
   if (activity?.stage !== "sources" || !activity.file) return;
   const file = activity.file;
   const related = steps.filter(s => {
+    if (s.source) return activity.sourceId ? s.source.id === activity.sourceId : s.source.name === file;
     if (s.phase === "maths") {
       const prefix = s.title.split(": ")[0] + ": " + file + ", page";
       return s.title.startsWith(prefix.slice(0, 80));
@@ -94,7 +96,7 @@ export function readingPreview(activity: PipelineProgress | undefined, steps: Ru
   const part = task?.match(/\((part \d+ of \d+)\)$/)?.[1];
   const title = part ? "Picking passages · " + part : task?.startsWith("Read the disputed") ? "Resolving discrepancies" :
     task?.includes("again, to compare") ? "Checking transcription" : activity.caption || "Reading source";
-  return { file, title, pages, page, excerpts: results, outcome: from?.outcome,
+  return { file, sourceId: activity.sourceId, title, pages, page, excerpts: results, outcome: from?.outcome,
     streaming: !!active && active === from && results.length > 0,
     key: [file, active?.id, from?.id, page].join("/") };
 }

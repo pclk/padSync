@@ -110,7 +110,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: Parking
 
-    func park() {
+    func park(scheduledLaunch: Bool = false) {
         guard let window, !parked else { return }
         if window.styleMask.contains(.fullScreen) {
             parkAfterFullScreen = true
@@ -118,6 +118,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
             return
         }
         parked = true
+        (window as? ParkingWindow)?.scheduledLaunch = scheduledLaunch
         behaviourBeforePark = window.collectionBehavior
         window.collectionBehavior = [.transient, .ignoresCycle]
         window.isExcludedFromWindowsMenu = true
@@ -134,6 +135,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     func unpark() {
         guard let window, parked else { return }
         parked = false
+        (window as? ParkingWindow)?.scheduledLaunch = false
         window.collectionBehavior = behaviourBeforePark
         window.isExcludedFromWindowsMenu = false
         window.ignoresMouseEvents = false
@@ -173,6 +175,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
 /// Minimise (the yellow button, ⌘M and the Window menu) parks the window instead.
 final class ParkingWindow: NSWindow {
+    // AppKit may activate a newly ordered window after launch. A scheduled
+    // wake stays in the background until present() handles a Dock click,
+    // notification or deep link. Ordinary minimize keeps its usual behavior.
+    var scheduledLaunch = false
+    override var canBecomeKey: Bool { !scheduledLaunch && super.canBecomeKey }
+    override var canBecomeMain: Bool { !scheduledLaunch && super.canBecomeMain }
+
     var parkHandler: () -> Void = {}
 
     override func performMiniaturize(_ sender: Any?) {

@@ -143,13 +143,24 @@ with the same inputs verifies those selections again locally.
 For long documents and recordings, the model can return pairs of block numbers for
 passages and answers. The Mac restores the text, verifies it against the source and
 looks up page numbers and timestamps. For a partial block it can specify unique opening and closing words or quote it verbatim.
-The bridge removes white margins from maths images while keeping independent readings.
+The bridge removes white margins from maths images. For eligible Codex extraction and
+transcription calls the bridge sends the text and images together, disables shell tools
+and asks for JSON in a single turn. Malformed replies get one retry using files.
+Both attempts count toward the run allowance. Writing and review retain their configured models.
+
+By default two files are read at a time. Set **sources.readers** in the bridge configuration
+to 1, 2 or 3 to adjust this. Readers share three model slots, including image batches of
+up to six pages. After a quota or connection failure, the bridge allows one new reading
+call at a time and restores one slot per successful call. Duplicate files sharing the
+same content fingerprint take turns. Source order determines the final pages.
 
 Set optional limits under **Settings** on the Mac or **Plan** in the browser. Zero means
 unlimited. Open **Run log** on the Mac or **Inspector** in the browser to see reported
 usage by stage, largest first. The bridge checks the limits before each call in a job. The token counter
 adds reported input (including cached tokens) and output. It counts thinking once.
-In-flight calls finish and some providers omit counts. This is a soft limit per job,
+When a token limit is set the bridge starts one model call at a time, so the next call
+sees the latest receipt. Local file preparation can continue concurrently. In-flight calls
+finish and some providers omit counts. This is a soft limit per job,
 independent of the provider’s rolling account quota. Raise or clear it under **Direct**
 or the browser’s **Controls** to resume.
 
@@ -182,15 +193,18 @@ are checkpointed on the Mac until delivery so the same bridge can resume a recla
 ### Reading live progress
 
 The Mac sidebar and pipeline show the file or week in progress. **File 7 of 149** means
-six attempts finished and the seventh is underway. The percentage counts finished attempts.
+six attempts finished. Several files may be in progress. The percentage counts finished attempts.
 Failures in this run are shown separately. The course file filters show the last applied
 results until this run is applied. With **Auto** on, the original follows the file being
-read when its name is unique and jumps to the active PDF page. Picking a file pins it.
+read by the active call and jumps to its PDF page. With an older bridge it uses unique filenames. Picking a file pins it.
 **Follow live** releases pinned originals and page selections together.
 
 During file processing, **Live extraction** shows the current batch and text returned by the model,
 including draft maths transcriptions and passage titles. The preview labels original text separately
 while waiting for the first result. It uses existing step data and makes no extra model calls.
+Open **Week draft** to study checked excerpts from completed files while others are still
+being read. These provisional overviews and references update without extra model calls.
+They omit embedded pictures and cannot publish. **Follow live** returns to extraction.
 When writing starts, the newest page draft replaces the extraction. The original then follows the
 first citation, including its PDF page or recording time when available.
 
@@ -245,15 +259,20 @@ For each new, changed or previously failed file, the Mac:
      cell.
    - Scanned PDF pages are read by [[ocr]] (macOS's own Vision text recognition), and the result says
      how many pages were, since OCR can misread.
+   - JPEG, PNG, WebP and still GIF files up to 50 megapixels are read as one page.
+     The Mac corrects orientation, runs local OCR and can attach the image for visual
+     verification. A drawing without readable text can be indexed as a figure.
    - Recordings are transcribed on the Mac with [[parakeet]], with sentence and word timings (about a
      minute per lecture hour once loaded).
    - **Maths read from the page** (`bridge/math-pages.ts`). A PDF's text layer flattens maths
      (21/41 comes out as `21 41`, 10² as `102`) and turns formulas in maths fonts into noise. A page
-     that looks like that is rendered and the AI transcribes it to Markdown with LaTeX **twice,
-     independently**. A transcription is kept only if its words match the text layer and the two
-     readings agree on every digit and sign in the same order; otherwise a third reading decides. A
-     page with no agreement is shown as its picture, and the result says which. Checked
-     transcriptions are cached.
+     that looks like that is rendered and transcribed to Markdown with LaTeX. A long,
+     unambiguous transcription matching the ordered PDF text including punctuation needs
+     one model reading. Scans, broken glyphs, stacked expressions and uncertain matches
+     still need two independent readings. Disagreement on digits, signs or layout triggers
+     a third. Without agreement the page appears as its original picture. The bridge
+     caches checked text and remembers three-way disagreements for automatic retries.
+     Explicit reprocessing retries those disputed pages.
    - Unless you choose whole books, **textbooks** of 80 pages or more are first mapped to the concept tree
      (`bridge/book-outline.ts`): each section is *teaches*, *prerequisite*, *deeper* or *unrelated*,
      and only unrelated sections are skipped.

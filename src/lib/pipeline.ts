@@ -35,7 +35,7 @@ export interface PipelineResult {
   processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
-  pages: { doc: string; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
+  pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
   deferredWeeks: number[];
   /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
   staleWeeks?: number[];

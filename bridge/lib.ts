@@ -912,15 +912,17 @@ export function agentCommand(
     };
   }
   // --search is a top-level codex flag, so it goes before `exec`.
-  const sandbox = o.allowEdits ? "workspace-write" : "read-only";
+  const direct = cfg.noTools === true && !harness;
+  const sandbox = o.allowEdits && !direct ? "workspace-write" : "read-only";
   // --ignore-user-config: the job runs without the user's plugins, MCP servers and notify hooks
   // (about a second of start-up); auth still comes from CODEX_HOME, and the model is passed below.
   const args = [...(o.webSearch ? ["--search"] : []), "exec", "--ignore-user-config", "--json", "--skip-git-repo-check", "--sandbox", sandbox, "--output-last-message", "final.md"];
+  if (direct) args.push("--ephemeral", "--disable", "shell_tool", "--disable", "unified_exec");
   if (o.model) args.push("--model", o.model);
   if (o.effort) args.push("-c", `model_reasoning_effort="${o.effort}"`);
   // Reasoning summaries come through as "reasoning" items (Codex ignores config keys it doesn't know).
   // A spoken turn has no use for them, and writing them held the answer back 0.2-1 s.
-  if (o.dialogue) args.push("-c", 'model_reasoning_summary="none"');
+  if (o.dialogue || direct) args.push("-c", 'model_reasoning_summary="none"');
   else args.push("-c", 'model_reasoning_summary="detailed"', "-c", "hide_agent_reasoning=false");
   if (harness) {
     // Passed as config overrides, which apply even with --ignore-user-config (values are TOML).
@@ -1137,7 +1139,10 @@ export async function runAgent(opts: RunOptions): Promise<RunResult> {
       }
       if (u.final !== undefined) final = cap(u.final);
       if (u.error) error = u.error;
-      if (u.complete && !error && !stopReason) complete();
+      // Codex can send only a usage receipt and put the actual answer in
+      // --output-last-message. Wait for the file in that case, otherwise an
+      // empty answer would trigger a second paid extraction.
+      if (u.complete && !error && !stopReason && (!command.finalFile || final || lastText)) complete();
     };
 
     child.stdout.setEncoding("utf8");

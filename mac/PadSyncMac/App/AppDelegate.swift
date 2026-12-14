@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
         if ProcessInfo.processInfo.arguments.contains("-courseWake") {
-            window.park()
+            window.park(scheduledLaunch: true)
         } else {
             window.showWindow(nil)
             NSApp.activate()

@@ -60,8 +60,8 @@ import {
   vocabularyHint,
 } from "./lib.ts";
 import type { RecoveryControls, RecoveryStatus } from "./live-routing.ts";
-import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RouteChanged, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
-import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT } from "./pipeline-opt.ts";
+import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, RouteChanged, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
+import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, validExtraction } from "./pipeline-opt.ts";
 import { blockedUntil } from "./usage-windows.ts";
 import { pipelineMeter, reachedLimit } from "./pipeline-tokens.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
@@ -566,7 +566,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       } while (true);
       return control;
     };
-    const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase, onDraft }: Parameters<AgentTask>[0]) => {
+    const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase, onDraft, source }: Parameters<AgentTask>[0], fileMode = false) => {
       const { agent: provider, options: baseOptions } = choice;
       const supportedEfforts = catalog.accounts
         .find((a) => a.id === login(choice) && a.agent === provider)
@@ -577,7 +577,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       const limits = usageTap(provider, o.account);
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
       let hx: Awaited<ReturnType<HarnessHub["open"]>> | null = null;
-      const step = steps.start({ title: label, phase, inputs: files }, {
+      const step = steps.start({ title: label, phase, inputs: files, source }, {
         agent: provider, account: login(choice), model: o.model ?? "default", effort: o.effort,
       });
       let ended = false;
@@ -602,10 +602,10 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           guide = `\n\n${harnessGuide({ toolPrefix: provider === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, runMinutes: PIPELINE_AGENT_MS / 60_000, background: false })}\n\n${recipe}`;
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
-        const directJson = canDirectJson(provider, Boolean(hx), files, images);
+        const directJson = !fileMode && canDirectJson(provider, Boolean(hx), files, images, phase);
         const command = agentCommand(
           provider,
-          { ...cfg, claudeThinking, ...(provider === "claude" ? { lean: true, noTools: directJson, systemPrompt: PIPELINE_SYSTEM_PROMPT } : {}) },
+          { ...cfg, claudeThinking, noTools: directJson, ...(provider === "claude" ? { lean: true, systemPrompt: PIPELINE_SYSTEM_PROMPT } : {}) },
           images?.length ? images : false,
           { ...o, allowEdits: !directJson, allowCode: false, webSearch: false },
           hx ? { url: hx.url, token: hx.token } : undefined,
@@ -618,8 +618,12 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           : onDraft
             ? prompt(dir).replace("Write `out/composed.json`:", "Return the following JSON object directly as your complete answer. Do not use a code fence, add commentary or write a file:")
             : prompt(dir);
+        const codexInline = directJson && provider === "codex";
+        const reportProblems = codexInline
+          ? '\nIf the source is damaged or instructions conflict, include a "problems" array of short messages in the JSON and finish what you can.'
+          : "";
         const instruction = directJson
-          ? `${taskPrompt}\n\n${runLimitNote(PIPELINE_AGENT_MS)}`
+          ? `${taskPrompt}\n\n${runLimitNote(PIPELINE_AGENT_MS)}${reportProblems}`
           : `${taskPrompt}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`;
         const inputs = Object.fromEntries(Object.entries(files).map(([k,v]) => [k, typeof v === "string" ? v : {bytes: v.byteLength}]));
         const artifact = { prompt: instruction, inputs };
@@ -667,6 +671,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         if (r.status === "error") {
           const problem = providerFailure(r.error ?? "") ?? providerRefusal(r.output);
           if (problem) throw problem;
+          if (codexInline && /(?:unexpected argument|unknown (?:flag|feature))[^\n]*(?:--ephemeral|shell_tool|unified_exec)/i.test(r.error ?? ""))
+            throw new RetryWithFiles("Direct mode unsupported.");
         }
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
         const fromFile = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
@@ -677,13 +683,23 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         }
         const text = fromFile ?? ((directJson || onDraft) && r.output.trim() ? r.output.trim() : null);
         if (text === null) {
+          if (codexInline) throw new RetryWithFiles("Codex returned no JSON.");
           throw new Error(`${label}: the agent wrote no ${outFile}${said ? ` (it said: "${said.length > 240 ? `…${said.slice(-240)}` : said}")` : ""}`);
         }
         let parsed: unknown;
         try {
           parsed = parseJsonOutput(text);
+          if (codexInline && !validExtraction(parsed, phase, images)) {
+            throw new Error("Unexpected JSON shape");
+          }
         } catch {
+          if (codexInline) throw new RetryWithFiles("Codex returned invalid " + outFile);
           throw new Error(`${label}: ${outFile} isn't valid JSON`);
+        }
+        if (codexInline) {
+          const notes = (parsed as { problems?: unknown }).problems;
+          if (Array.isArray(notes)) for (const p of problemLines(notes.filter(n => typeof n === "string").join("\n")))
+            progress.line(label + ": problem reported: " + p);
         }
         await exchange("call/" + step, { ...artifact, output: parsed });
         await sendUsage();
@@ -707,7 +723,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       directory: join(dirname(configPath()), "pipeline-checkpoints", id),
       route: async () => {
         await controls(true);
-        return { ...resolve(), retryToken: control.retryToken };
+        return { ...resolve(), retryToken: control.retryToken, serial: tokenLimit() > 0 };
       },
       report: (status) => { recovery = status; publishRecovery(); },
       resetAt: async choice => {
@@ -753,6 +769,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       }),
       progress: progress.line,
       outcome: (label, md) => steps.outcome(label, md),
+      readers: cfg.sources?.readers,
       ...(cfg.sources && cfg.sources.writers ? { writers: cfg.sources.writers } : {}),
       ...(cal && cal.refreshToken ? { calendar: (course: string, events: Parameters<typeof syncCalendar>[2]) => syncCalendar(cal, course, events) } : {}),
       calendarOff: cal === false ? "turned off on this Mac" : !cal ? "not set up on this Mac" : "not signed in on this Mac",

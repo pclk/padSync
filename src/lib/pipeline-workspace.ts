@@ -42,6 +42,7 @@ export async function readWorkspace(id: string, since = 0, signal?: AbortSignal)
     if (row.key === "control") control = JSON.parse(row.data);
     if (row.key.startsWith("page/")) {
       const s = JSON.parse(row.data) as Snapshot;
+      if (s.page?.provisional) s.state = "draft";
       if (s.page?.doc && s.page.html && row.key === "page/" + s.page.doc) snapshots.push(s);
     }
     since = Math.max(since, row.revision);

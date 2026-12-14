@@ -53,6 +53,13 @@ describe("reading maths from the page image", () => {
     expect(agree(GOOD, GOOD.replace("\\qquad", "\\quad").replace("**Solution**", "Solution"))).toBe(true);
     expect(agree(GOOD, GOOD.replace("60 - 48i", "60 + 48i"))).toBe(false);
     expect(agree(GOOD, GOOD.replace(String.raw`\frac{9}{82}`, String.raw`\frac{9}{84}`))).toBe(false);
+    expect(agree("x > 0", "x 0")).toBe(false);
+    expect(agree("x^2", "x2")).toBe(false);
+    expect(agree("x_1", "x^1")).toBe(false);
+    expect(agree("\\frac{1}{2}", "12")).toBe(false);
+    expect(agree("\\overline{A}", "A")).toBe(false);
+    expect(agree("a \\ne b", "a \\neq b")).toBe(true);
+    expect(agree("A \\cap B", "A \\cup B")).toBe(false);
     expect(mathsOf(String.raw`\(x^2 \leq 10\)`)).toBe("2≤10");
     expect(likeness("the quotient is", "the quotent is")).toBeGreaterThan(0.9);
   });
@@ -281,5 +288,30 @@ angle\]`.repeat(6) + String.raw`\[2x+2y+z=4\]`;
   it("still refuses a reading that leaves out a passage", () => {
     const rep = repeatedLines(pages);
     expect(matchesTextLayer(pages[4], "Recall: The Cartesian product of sets consists of all ordered pairs.", rep)).toBe(false);
+  });
+});
+
+describe("adaptive maths reading", () => {
+  const exact = "A sufficiently long passage describing an equivalence relation and the fundamental properties of its equivalence classes in a finite set. Many independent researchers documented their observations carefully.";
+  const images = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => ["page-" + (i + 1) + ".jpg", new Uint8Array([i])]));
+  it("omits the second call for a full, unambiguous match", async () => {
+    const layer = exact.replace("passage describing", "passagedescribing").replace("researchers documented", "researchersdocumented");
+    expect(needsPageImage(layer)).toBe(true);
+    let calls = 0;
+    const result = await transcribeBatch(async () => {
+      calls++;
+      return { "page-1.jpg": "**" + exact + "**" };
+    }, images(1), [layer]);
+    expect(calls).toBe(1);
+    expect(result["page-1.jpg"]).toContain(exact);
+  });
+  it("still verifies scans, stacked fractions, bad glyphs, damaged exponents and altered signs in mixed batches", async () => {
+    const layers = [exact, exact, exact + " ∑", exact + " x2 = 4", exact + " \uE001", exact + " x + y", exact + "\nx\ny\nz\nw"];
+    const calls: string[][] = [];
+    await transcribeBatch(async ({ images }) => {
+      calls.push(images!);
+      return Object.fromEntries(images!.map(n => [n, layers[Number(n.match(/\d+/)![0]) - 1].replace("+", "-")]));
+    }, images(7), layers, { scanned: new Set([2]) });
+    expect(calls).toEqual([Object.keys(images(7)), Object.keys(images(7)).slice(1)]);
   });
 });

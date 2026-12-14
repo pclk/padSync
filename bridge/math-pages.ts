@@ -1,7 +1,8 @@
 // Pages whose text layer loses their maths (docs/developer/10-courses-and-pipeline.md, "Reading maths"): a PDF's text puts
 // 21/41 as "21 41", 10² as "102", runs words together, and turns formulas set in maths fonts into
 // noise ("u² + 2v² + 3w² = 10" comes out as "ư= + 2U₴ + 3г= = 10"). Such a page is rendered and the
-// model transcribes it to Markdown with LaTeX, twice, independently. A transcription is kept when
+// model transcribes it to Markdown with LaTeX. An exact, layout-safe text match needs no second call.
+// Otherwise a transcription is kept when
 // its prose says what the text layer says (the words are reliable there, the maths isn't) and the
 // two readings agree on every digit and sign and nearly every word; when they don't, a third decides.
 // A page with no agreement is shown as its picture instead. Erasable TypeScript only (see lib.ts).
@@ -59,7 +60,7 @@ export function skeleton(s: string, latex = false) {
     t = t.replace(/\[Figure:[^\]]*\]/gi, " ");
     for (const [re, sym] of LATEX_SYMBOLS) t = t.replace(re, sym);
     // \frac, \mathbb, \text, \left … : the command name goes, its arguments stay.
-    t = t.replace(/\\[a-zA-Z]+/g, "").replace(/[#*_`>|]/g, " ");
+    t = t.replace(/\\[a-zA-Z]+/g, "").replace(/[#*_`|]/g, " ");
   }
   return t.toLowerCase().replace(/[−–—‐]/g, "-").replace(/[^a-z0-9+\-=<>≤≥]/g, "");
 }
@@ -84,7 +85,7 @@ export function repeatedLines(pages: string[]): Set<string> {
  * letters or more, where a text layer is reliable) appear in it, in any order (a slide's text layer
  * often runs its boxes in another order than they read), and it isn't wildly longer than the page.
  * The running header and footer, and lines repeated across the file (`repeated`), are left out.
- * Two readings must also agree (agree, below), which is what holds the words and maths exact.
+ * Ambiguous pages also need agreement between two independent readings.
  */
 export function matchesTextLayer(text: string, transcription: string, repeated: Set<string> = new Set()) {
   const lines = text.trim().split("\n").filter((l) => !repeated.has(lineKey(l)));
@@ -111,11 +112,29 @@ export function matchesTextLayer(text: string, transcription: string, repeated: 
   return matched >= total * 0.9 && size <= layerSize * 8 + 1500;
 }
 
+/** Accept a single model reading only when the independent PDF text confirms
+ * the entire ordered content, including case and punctuation. A lossy word
+ * skeleton cannot distinguish exponents, fractions, missing operators or signs.
+ * Scans, corrupt glyphs, stacked formulae and short labels always get a second read. */
+export function confirmedByLayer(layer: string, reading: string) {
+  if (layer.length < 100 || (layer.match(/[A-Za-z]{3,}/g) ?? []).length < 12) return false;
+  if (/[\uE000-\uF8FF\uFFFDĀ-ɏЀ-ӿḀ-ỿ∫∑∏√^_⁰-₟¹²³]/u.test(layer) ||
+      /[a-zA-Z)]\d|\d\s+\d|[a-z,;:] {10,}[a-z]|[#$@₴]/i.test(layer)) return false;
+  if (layer.split("\n").some(l => /^[a-zA-Z0-9+\-−()=≤≥<>!,.]{1,8}$/.test(l.trim()))) return false;
+  // Only discard presentation marks and whitespace. Preserve braces, digits,
+  // all operators and LaTeX commands that could change mathematical meaning.
+  let plain = reading.replace(/^#{1,6} +/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/\\[()[\]]/g, "");
+  for (const [re, sym] of LATEX_SYMBOLS) plain = plain.replace(re, sym);
+  const compact = (s: string) => s.normalize("NFC").replace(/\s+/g, "");
+  return compact(layer) === compact(plain);
+}
+
 /** How alike two readings' words are, 0–1 (longest common subsequence of their letters). */
 export function likeness(a: string, b: string) {
   const x = skeleton(a, true).replace(/[^a-z]/g, "");
   const y = skeleton(b, true).replace(/[^a-z]/g, "");
-  if (!x.length && !y.length) return 1;
+  if (x === y) return 1;
   if (!x.length || !y.length) return 0;
   let prev = new Uint16Array(y.length + 1);
   let cur = new Uint16Array(y.length + 1);
@@ -129,15 +148,23 @@ export function likeness(a: string, b: string) {
 /** A reading's digits and signs, in order: two readings of the same maths must have exactly these. */
 export const mathsOf = (s: string) => skeleton(s, true).replace(/[a-z]/g, "");
 
-/**
- * Whether two independent readings of a page agree: every digit and sign the same and in the same
- * order (one wrong exponent changes the maths), and their words all but the same.
- */
-export const agree = (a: string, b: string) => mathsOf(a) === mathsOf(b) && likeness(a, b) >= 0.97;
+// Keep positions of bounds, powers and fractions among the digits. A flat
+// digit comparison alone would accept x² as x₂ and 1 over 2 as 12.
+function mathStructure(s: string) {
+  let text = s.replace(/\[Figure:[^\]]*\]/gi, "").replace(/\\[dt]frac\b/g, "\\frac")
+    .replace(/\\(?:bar|overline)\b/g, "\\bar").replace(/\\(?:neg|lnot)\b/g, "¬")
+    .replace(/\\(?:wedge|land)\b/g, "∧").replace(/\\(?:vee|lor)\b/g, "∨");
+  for (const [re, symbol] of LATEX_SYMBOLS) text = text.replace(re, symbol);
+  return text.match(/\\(?:frac|sqrt|bar|cup|cap|sum|prod|int|notin|subset|supset|supseteq|forall|exists|div)\b|[\d^_∑∏∫√∪∩±≠×÷∈∉⊂⊆⊃⊇∧∨¬∀∃⁰-₟¹²³]/gu)?.join("") ?? "";
+}
+
+/** Compare every digit, sign and structural operator, then the prose. */
+export const agree = (a: string, b: string) =>
+  mathsOf(a) === mathsOf(b) && mathStructure(a) === mathStructure(b) && likeness(a, b) >= 0.97;
 
 const PROMPT = (names: string[]) =>
   [
-    `The attached images are pages of a course PDF: ${names.map((n) => `\`${n}\``).join(", ")}, in that order (the number in each name is its page).`,
+    `The attached images are pages of course material: ${names.map((n) => `\`${n}\``).join(", ")}, in that order (the number in each name is its page).`,
     "Transcribe each page exactly, as Markdown:",
     "- every word on the page, in reading order, as written: no summary, no corrections, no added explanation;",
     "- maths in LaTeX: inline \\( … \\), display \\[ … \\]; every sign, exponent, subscript, bound and fraction as shown;",
@@ -148,10 +175,10 @@ const PROMPT = (names: string[]) =>
   ].join("\n");
 
 /**
- * Transcribes a batch of rendered pages (name → JPEG, "page-<n>.jpg") and returns the ones whose
- * readings agree and match their text layer (`pages`, 1-based by the number in the name).
+ * Transcribes rendered pages and returns only those verified by a precise text-layer
+ * match or independent model agreement and a matching text layer (`pages`, 1-based by the number in the name).
  */
-export async function transcribeBatch(agent: AgentTask, images: Record<string, Uint8Array>, pages: string[], o: { where?: string; outcome?: StepOutcome } = {}): Promise<Record<string, string>> {
+export async function transcribeBatch(agent: AgentTask, images: Record<string, Uint8Array>, pages: string[], o: { where?: string; outcome?: StepOutcome; scanned?: ReadonlySet<number>; noConsensus?: (name: string) => void } = {}): Promise<Record<string, string>> {
   const layer = (name: string) => pages[Number(name.match(/\d+/)?.[0]) - 1] ?? "";
   const repeated = repeatedLines(pages);
   const pageList = (names: string[]) => `page${names.length === 1 ? "" : "s"} ${names.map((n) => n.match(/\d+/)?.[0]).join(", ")}`;
@@ -170,12 +197,22 @@ export async function transcribeBatch(agent: AgentTask, images: Record<string, U
   const names = Object.keys(images);
   const r1 = await read(names, "Read the maths");
   const first = r1.out;
-  const candidates = names.filter((n) => first[n]);
-  o.outcome?.(r1.label, candidates.length === names.length ? "**Kept** every page: each reading's words match the PDF's text layer." : `**Kept** ${candidates.length} of ${names.length}. **Dropped** ${pageList(r1.off)}: missing, or the words don't match the PDF's text layer.`);
-  if (!candidates.length) return {};
+  const ok: Record<string, string> = {};
+  const candidates = names.filter(n => {
+    if (!first[n]) return false;
+    const page = Number(n.match(/\d+/)?.[0]);
+    if (o.scanned?.has(page) || !confirmedByLayer(layer(n), first[n])) return true;
+    ok[n] = first[n];
+    return false;
+  });
+  o.outcome?.(r1.label, [
+    Object.keys(ok).length ? "**Verified against the PDF text** " + pageList(Object.keys(ok)) + "." : "",
+    candidates.length ? "**Checking independently** " + pageList(candidates) + "." : "",
+    r1.off.length ? "**Dropped** " + pageList(r1.off) + " (missing or inconsistent text)." : "",
+  ].filter(Boolean).join(" "));
+  if (!candidates.length) return ok;
   const r2 = await read(candidates, "Read the maths again, to compare");
   const second = r2.out;
-  const ok: Record<string, string> = {};
   const disputed: string[] = [];
   for (const n of candidates) {
     if (second[n] && agree(first[n], second[n])) ok[n] = first[n];
@@ -193,6 +230,9 @@ export async function transcribeBatch(agent: AgentTask, images: Record<string, U
       if (ok[n]) settled.push(n);
     }
     const lost = disputed.filter((n) => !settled.includes(n));
+    // A completed three-way disagreement can be reused on automatic
+    // retries. Missing or malformed output always remains retryable.
+    for (const n of lost) if (second[n] && r3.out[n]) o.noConsensus?.(n);
     o.outcome?.(r3.label, `${settled.length ? `**Settled** ${pageList(settled)}: two of three readings agree.` : ""}${lost.length ? `${settled.length ? " " : ""}**No agreement** on ${pageList(lost)}: ${lost.length === 1 ? "it is" : "they are"} shown as a picture of the page.` : ""}`);
   }
   return ok;

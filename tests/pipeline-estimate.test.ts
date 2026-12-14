@@ -21,6 +21,15 @@ describe("estimateRun", () => {
     expect(describeEstimate(e)).toMatch(/^About \d+–\d+ AI calls, \d+–\d+ min$/);
   });
 
+  it("counts a large standalone image once and overlaps independent files", () => {
+    const photo = estimateRun([src("Appendix.JPG", 6_000_000)], concepts, PRESETS.saver);
+    expect(photo.calls).toEqual([1, 3]);
+    expect(photo.sourceTokens).toBe(500);
+    const stack = Array.from({length: 8}, (_, i) => src(i + ".md", 60_000));
+    const one = estimateRun([src("notes.md", 480_000)], concepts, PRESETS.saver);
+    expect(estimateRun(stack, concepts, PRESETS.saver).minutes[0]).toBeLessThan(one.minutes[0]);
+  });
+
   it("reads only part of a book, and a recording by the hour", () => {
     const book = estimateRun([src("Textbooks/Hammack.pdf", 300 * 35_000, "reading")], concepts);
     const notes = estimateRun([src("Week 5/notes.pdf", 300 * 35_000, "reading")], concepts);
