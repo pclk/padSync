@@ -60,6 +60,7 @@ import {
   vocabularyHint,
 } from "./lib.ts";
 import { login, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
+import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT } from "./pipeline-opt.ts";
 import { blockedUntil } from "./usage-windows.ts";
 import { pipelineMeter } from "./pipeline-tokens.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
@@ -532,7 +533,11 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     };
     const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase, onDraft }: Parameters<AgentTask>[0]) => {
       await controls(true);
-      const { agent: provider, options: o } = choice;
+      const { agent: provider, options: baseOptions } = choice;
+      const supportedEfforts = catalog.accounts
+        .find((a) => a.id === login(choice) && a.agent === provider)
+        ?.models.find((m) => m.id === baseOptions.model)?.efforts;
+      const o = phaseEffortOptions(baseOptions, phase, supportedEfforts);
       const profile = choice === primary ? primaryProfile : profileEnv(provider, o);
       if ("error" in profile) throw new Error(profile.error);
       const limits = usageTap(provider, o.account);
@@ -563,12 +568,25 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           guide = `\n\n${harnessGuide({ toolPrefix: provider === "claude" ? "mcp__padsync__" : "", agents: policy.agents, maxPerTurn: policy.maxPerTurn, runMinutes: PIPELINE_AGENT_MS / 60_000, background: false })}\n\n${recipe}`;
           progress.line(`${label}: may consult ${policy.agents.length} other model${policy.agents.length === 1 ? "" : "s"}`);
         }
-        const command = agentCommand(provider, { ...cfg, claudeThinking }, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false }, hx ? { url: hx.url, token: hx.token } : undefined);
+        const directJson = canDirectJson(provider, Boolean(hx), files, images);
+        const command = agentCommand(
+          provider,
+          { ...cfg, claudeThinking, ...(provider === "claude" ? { lean: true, noTools: directJson, systemPrompt: PIPELINE_SYSTEM_PROMPT } : {}) },
+          images?.length ? images : false,
+          { ...o, allowEdits: !directJson, allowCode: false, webSearch: false },
+          hx ? { url: hx.url, token: hx.token } : undefined,
+        );
         // Concurrent writers may have reserved the last call while files were prepared.
         while (exhausted()) await controls(true);
         const capture = meter.begin(provider, phase, choice === primary ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "));
-        const taskPrompt = onDraft ? prompt(dir).replace("Write `out/composed.json`:", "Return the following JSON object directly as your complete answer. Do not use a code fence, add commentary or write a file:") : prompt(dir);
-        const instruction = `${taskPrompt}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`;
+        const taskPrompt = directJson
+          ? buildDirectJsonPrompt(prompt(dir), dir, files, outFile, cleanText)
+          : onDraft
+            ? prompt(dir).replace("Write `out/composed.json`:", "Return the following JSON object directly as your complete answer. Do not use a code fence, add commentary or write a file:")
+            : prompt(dir);
+        const instruction = directJson
+          ? `${taskPrompt}\n\n${runLimitNote(PIPELINE_AGENT_MS)}`
+          : `${taskPrompt}${guide}\n\n${runLimitNote(PIPELINE_AGENT_MS)}\n${PROBLEMS_NOTE}`;
         const inputs = Object.fromEntries(Object.entries(files).map(([k,v]) => [k, typeof v === "string" ? v : {bytes: v.byteLength}]));
         const artifact = { prompt: instruction, inputs };
         await exchange("call/" + step, artifact);
@@ -614,8 +632,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         }
         if (r.status === "error" && quotaError(r.error ?? "")) throw new QuotaRejected(r.error);
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
-        const text = await readFile(join(dir, "out", outFile), "utf8").catch(() =>
-          onDraft && r.output.trim() ? r.output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, "") : null);
+        const text = (await readFile(join(dir, "out", outFile), "utf8").catch(() => null))
+          ?? ((directJson || onDraft) && r.output.trim() ? r.output.trim() : null);
         if (text === null) {
           const said = r.output.trim().replace(/\s+/g, " ");
           if (/^(?:you[’'](?:ve|re) |api error|error:|usage.limit|rate.limit|quota |too many requests|HTTP 429)/i.test(said) && quotaError(said)) throw new QuotaRejected(said.slice(0, 240));
@@ -623,7 +641,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         }
         let parsed: unknown;
         try {
-          parsed = JSON.parse(text) as unknown;
+          parsed = parseJsonOutput(text);
         } catch {
           throw new Error(`${label}: ${outFile} isn't valid JSON`);
         }

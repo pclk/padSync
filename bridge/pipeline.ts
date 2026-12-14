@@ -582,7 +582,7 @@ const EXTRACT = join(dirname(fileURLToPath(import.meta.url)), "extract.py");
 const EXTRACT_TIMEOUT_MS = 5 * 60_000;
 /** Text sent to one breakdown: a long book goes in parts of about this many characters. */
 /** Maths pages go to the model this many at a time, and this many batches at once. */
-const TRANSCRIBE_BATCH = 4;
+export const TRANSCRIBE_BATCH = 6;
 const TRANSCRIBE_PARALLEL = 3;
 
 export const CHUNK_CHARS = 60_000;
@@ -745,7 +745,7 @@ export async function renderFigure(file: string, page: number, out: string, uvBi
 }
 
 /** Whole PDF pages as JPEGs ("page-<n>.jpg"), for the model to read (1800 px) or to show (1100 px). */
-export async function renderPdfPages(file: string, numbers: number[], uvBin = "uv", signal?: AbortSignal, side = 1800) {
+export async function renderPdfPages(file: string, numbers: number[], uvBin = "uv", signal?: AbortSignal, side = 1400) {
   const dir = await mkdtemp(join(tmpdir(), "padsync-pages-"));
   try {
     await runExtract(["pages", file, dir, String(side), ...numbers.map(String)], uvBin, signal);

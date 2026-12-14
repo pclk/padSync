@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { packClaims, verifyPrompt } from "../bridge/compose";
+import { agentCommand } from "../bridge/lib";
+import { needsPageImage } from "../bridge/math-pages";
+import {
+  buildDirectJsonPrompt,
+  canDirectJson,
+  INLINE_TEXT_MAX,
+  parseJsonOutput,
+  phaseEffortOptions,
+  PIPELINE_SYSTEM_PROMPT,
+} from "../bridge/pipeline-opt";
+
+describe("needsPageImage precision", () => {
+  it("skips clean Unicode logic, sets, and simple equations", () => {
+    expect(needsPageImage("Consider a statement of the form: ∀x∈D (P(x) → Q(x)).\n1. Its contrapositive is: ∀x∈D (~Q(x) → ~P(x)).")).toBe(false);
+    expect(needsPageImage("g. ∃𝑥∈𝐴 ∃𝑦∈𝐵 (𝑥≠𝑦+1)\nTrue. Example: 𝑥=1, 𝑦=2, 𝑧=3")).toBe(false);
+    expect(needsPageImage("Let A = {1, 2}, B = {2, 3}, C = {3, 4}. Then A ⊆ B ∪ C and x₁ + x₂ = 2ⁿ.")).toBe(false);
+  });
+
+  it("still flags genuinely broken PDF text layers", () => {
+    // Private Use Area glyphs from Symbol / MT Extra fonts
+    expect(needsPageImage("Similarly, \uF024x\uF0CEU such that (P(x) and Q(x))")).toBe(true);
+    // Foreign-script noise from maths font
+    expect(needsPageImage("b) ư= + 2U₴ + 3г= = 10")).toBe(true);
+    // Corrupted exponent glyph
+    expect(needsPageImage("The following is a proof for: ∀𝑥∈ℝ (𝑥#≥0).")).toBe(true);
+    // 2D operators whose bounds flatten badly
+    expect(needsPageImage("Compute ∑ i = 1 to n of i^2.")).toBe(true);
+    // Stacked vertical binomial/fraction lines
+    expect(needsPageImage("Theorem\n𝑛\n𝑛1\n𝑛−𝑛1\n𝑛2\nDone")).toBe(true);
+    // Large mid-line blank gap where an inline formula image was omitted
+    expect(needsPageImage("Header\nA more compact notation identifies, say,               with the notation\nFooter")).toBe(true);
+  });
+});
+
+describe("lean single-turn Claude pipeline mode", () => {
+  it("disables built-in tools and coding-agent prompt for direct-JSON Claude calls", () => {
+    const cmd = agentCommand(
+      "claude",
+      { lean: true, noTools: true, systemPrompt: PIPELINE_SYSTEM_PROMPT },
+      ["page-1.jpg"],
+      { model: "claude-opus-5-5", effort: "low", allowEdits: false },
+    );
+    expect(cmd.args).toContain("--setting-sources");
+    expect(cmd.args[cmd.args.indexOf("--setting-sources") + 1]).toBe("");
+    expect(cmd.args).toContain("--no-session-persistence");
+    expect(cmd.args).toContain("--system-prompt");
+    expect(cmd.args[cmd.args.indexOf("--system-prompt") + 1]).toBe(PIPELINE_SYSTEM_PROMPT);
+    expect(cmd.args[cmd.args.indexOf("--tools") + 1]).toBe("");
+    expect(cmd.args).not.toContain("--allowedTools");
+    expect(cmd.args).not.toContain("--disallowedTools");
+    expect(cmd.args).not.toContain("--permission-mode");
+    expect(cmd.inlineImages).toEqual(["page-1.jpg"]);
+    expect(cmd.streamInput).toBe(true);
+  });
+
+  it("keeps MCP tools when a harness is attached while still using the lean prompt", () => {
+    const cmd = agentCommand(
+      "claude",
+      { lean: true, noTools: true, systemPrompt: PIPELINE_SYSTEM_PROMPT },
+      false,
+      { model: "claude-opus-5-5", effort: "medium", allowEdits: true },
+      { url: "http://127.0.0.1:9999", token: "tok" },
+    );
+    expect(cmd.args).toContain("--no-session-persistence");
+    expect(cmd.args).toContain("--system-prompt");
+    expect(cmd.args).toContain("--mcp-config");
+    expect(cmd.args[cmd.args.indexOf("--tools") + 1]).not.toBe("");
+  });
+
+  it("caps reasoning effort to low only on mechanical phases", () => {
+    expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "medium" }, "maths").effort).toBe("low");
+    expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "high" }, "breakdown").effort).toBe("low");
+    expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "max" }, "summary").effort).toBe("low");
+    expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "medium" }, "write").effort).toBe("medium");
+    expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "high" }, "check").effort).toBe("high");
+    expect(phaseEffortOptions({ model: "claude-opus-5-5" }, "maths").effort).toBeUndefined();
+    expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "medium" }, "maths", ["medium", "high"]).effort).toBe("medium");
+  });
+
+  it("decides eligibility, inlines text files, and parses JSON replies robustly", () => {
+    expect(canDirectJson("claude", false, { "source.txt": "hello", "page-1.jpg": new Uint8Array([1]) }, ["page-1.jpg"])).toBe(true);
+    expect(canDirectJson("claude", true, { "source.txt": "hello" })).toBe(false);
+    expect(canDirectJson("codex", false, { "source.txt": "hello" })).toBe(false);
+    expect(canDirectJson("claude", false, { "big.txt": "x".repeat(INLINE_TEXT_MAX + 1) })).toBe(false);
+
+    const prompt = buildDirectJsonPrompt(
+      "Read `/tmp/job/source.txt`.\nWrite `out/units.json`: `{ \"units\": [] }`.",
+      "/tmp/job",
+      { "source.txt": "Theorem 1", "page-1.jpg": new Uint8Array([1]) },
+      "units.json",
+    );
+    expect(prompt).toContain("Read `source.txt`.");
+    expect(prompt).toContain("Return the following JSON directly");
+    expect(prompt).toContain("### File: source.txt\nTheorem 1");
+    expect(prompt).not.toContain("page-1.jpg\n");
+
+    expect(parseJsonOutput('{"ok":true}')).toEqual({ ok: true });
+    expect(parseJsonOutput("```json\n{\"ok\":true}\n```")).toEqual({ ok: true });
+    expect(parseJsonOutput("Here is the result:\n{\"ok\":true}\nDone.")).toEqual({ ok: true });
+  });
+});
+
+describe("packClaims deduplication", () => {
+  it("stores each cited source once and references it by short id across claims", () => {
+    const shared = { source: "Lecture 1, p. 4", text: "A proposition is a declarative sentence that is either true or false." };
+    const other = { source: "Lecture 1, p. 5", text: "The negation of p is denoted ~p." };
+    const packed = packClaims([
+      { key: "C1/body/0", text: "Claim 1", cites: [shared] },
+      { key: "C1/body/1", text: "Claim 2", cites: [shared, other] },
+      { key: "C1/preview", text: "Preview", cites: [shared] },
+    ]);
+    expect(Object.keys(packed.sources)).toEqual(["s1", "s2"]);
+    expect(packed.sources.s1).toEqual(shared);
+    expect(packed.claims).toEqual([
+      { key: "C1/body/0", text: "Claim 1", cites: ["s1"] },
+      { key: "C1/body/1", text: "Claim 2", cites: ["s1", "s2"] },
+      { key: "C1/preview", text: "Preview", cites: ["s1"] },
+    ]);
+    expect(verifyPrompt("claims.json")).toContain("`sources`");
+  });
+});

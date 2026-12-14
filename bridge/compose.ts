@@ -203,7 +203,7 @@ export function weekPrompt(file: string) {
 export function verifyPrompt(file: string) {
   return [
     "You check study material written for a university student against the sources it cites. Be strict: a wrong statement in study material is worse than a missing one.",
-    `\`${file}\` lists claims. Each has its \`text\` and the full text of every source it \`cites\`.`,
+    `\`${file}\` has \`sources\` (each source id mapped to its name and full text) and \`claims\` (each with its \`key\`, \`text\`, and the source ids it \`cites\`).`,
     "Reject a claim if any part of it is not supported by its cited sources, is wrong, says more than they do (a stronger condition, a missing qualification, a different definition), takes a source out of context, or has a maths error. A question is fine if its answer is supported.",
     'Write `out/verdict.json`: `{ "reject": [ { "key": "…", "why": "…" } ] }`, with the key of every claim you reject (an empty list if all are fine).',
   ].join("\n");
@@ -299,6 +299,27 @@ export function claimsOf(composed: Composed[], week: WeekComposed, units: Map<st
     if (s) out.push({ key: `week/${k}`, text: s.text, cites: s.cite.map((id) => ({ source: `preview of ${id}`, text: previews.get(id) ?? "" })) });
   }
   return out;
+}
+
+/** Deduplicates cited source texts across claims so each source is sent once in claims.json. */
+export function packClaims(claims: ReturnType<typeof claimsOf>) {
+  const sources: Record<string, { source: string; text: string }> = {};
+  const ids = new Map<string, string>();
+  const packed = claims.map((c) => ({
+    key: c.key,
+    text: c.text,
+    cites: c.cites.map((s) => {
+      const sig = `${s.source}\0${s.text}`;
+      let id = ids.get(sig);
+      if (!id) {
+        id = `s${ids.size + 1}`;
+        ids.set(sig, id);
+        sources[id] = s;
+      }
+      return id;
+    }),
+  }));
+  return { sources, claims: packed };
 }
 
 /** Removes what the check rejected; returns how many claims went. */
@@ -498,7 +519,7 @@ export async function writeWeek(o: {
       const raw = (await o.agent({
         label,
         phase: "write",
-        files: { "concepts.json": JSON.stringify(batch.map((t) => t.ev.json), null, 1) },
+        files: { "concepts.json": JSON.stringify(batch.map((t) => t.ev.json)) },
         outFile: "composed.json",
         onDraft: o.preview ? async partial => {
           for (const t of batch) {
@@ -563,7 +584,7 @@ export async function writeWeek(o: {
   const weekFresh = !week && weekInput.concepts.length > 0 && !o.cacheOnly;
   if (weekFresh) {
     try {
-      const raw = (await o.agent({ label: `${o.label}: write the week's summary`, phase: "summary", files: { "week.json": JSON.stringify(weekInput, null, 1) }, outFile: "week.json", prompt: (dir) => weekPrompt(join(dir, "week.json")) })) as Record<string, unknown> | null;
+      const raw = (await o.agent({ label: `${o.label}: write the week's summary`, phase: "summary", files: { "week.json": JSON.stringify(weekInput) }, outFile: "week.json", prompt: (dir) => weekPrompt(join(dir, "week.json")) })) as Record<string, unknown> | null;
       const ok = (id: string) => previews.has(id);
       const said = (v: unknown, max: number): Said | undefined => {
         const x = (v ?? {}) as Record<string, unknown>;
@@ -588,7 +609,7 @@ export async function writeWeek(o: {
       o.progress(`${o.label}: checking ${claims.length} written claims against their sources`);
       const label = `${o.label}: check ${claims.length} written claim${claims.length === 1 ? "" : "s"} against the sources`;
       try {
-        const raw = (await o.agent({ label, phase: "check", files: { "claims.json": JSON.stringify(claims, null, 1) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
+        const raw = (await o.agent({ label, phase: "check", files: { "claims.json": JSON.stringify(packClaims(claims)) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
         if (!raw || !Array.isArray(raw.reject)) throw new Error("no verdict");
         const verdicts = new Map<string, string>();
         for (const r of raw.reject) {
@@ -773,7 +794,7 @@ export async function writeForYou(o: {
     const raw = (await o.agent({
       label,
       phase: "personal",
-      files: { "for-you.json": JSON.stringify(todo.map((t) => ({ ...(t.ev.json as object), open: t.basis.map((b) => ({ kind: b.kind, text: b.text })) })), null, 1) },
+      files: { "for-you.json": JSON.stringify(todo.map((t) => ({ ...(t.ev.json as object), open: t.basis.map((b) => ({ kind: b.kind, text: b.text })) }))) },
       outFile: "for-you.json",
       prompt: (dir) => forYouPrompt(join(dir, "for-you.json")),
     })) as Record<string, unknown> | null;
@@ -803,7 +824,7 @@ export async function writeForYou(o: {
   const checkLabel = `${o.label}: check ${claims.length} For-you claim${claims.length === 1 ? "" : "s"} against the sources`;
   try {
     if (claims.length) {
-      const raw = (await o.agent({ label: checkLabel, phase: "check", files: { "claims.json": JSON.stringify(claims, null, 1) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
+      const raw = (await o.agent({ label: checkLabel, phase: "check", files: { "claims.json": JSON.stringify(packClaims(claims)) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
       if (!raw || !Array.isArray(raw.reject)) throw new Error("no verdict");
       const verdicts = new Map<string, string>();
       for (const r of raw.reject) {

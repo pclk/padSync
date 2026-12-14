@@ -848,7 +848,13 @@ export async function harnessWorkspace(dir: string, h: HarnessLink) {
 }
 
 /** `claudeThinking`: pass --thinking-display summarized (see claudeThinkingSupported). `harness`: give the lead the sub-agent tools. */
-export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" | "codexBin" | "antigravityBin"> & { claudeThinking?: boolean }, images: boolean | string[], options?: JobOptions, harness?: HarnessLink): AgentCommand {
+export function agentCommand(
+  agent: Agent,
+  cfg: Pick<BridgeConfig, "claudeBin" | "codexBin" | "antigravityBin"> & { claudeThinking?: boolean; lean?: boolean; noTools?: boolean; systemPrompt?: string },
+  images: boolean | string[],
+  options?: JobOptions,
+  harness?: HarnessLink,
+): AgentCommand {
   const o = cleanOptions(agent, options);
   if (agent === "antigravity") {
     return {
@@ -868,14 +874,15 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
     };
   }
   if (agent === "claude") {
+    const noTools = cfg.noTools === true && !harness;
     const web = o.webSearch ? ["WebSearch", "WebFetch"] : [];
     const edit = o.allowEdits ? ["Write", "Edit"] : [];
     const code = o.allowCode ? ["Bash"] : [];
-    const tools = ["Read", ...(o.allowEdits ? ["Glob", "Grep"] : []), ...edit, ...code, ...web];
+    const tools = noTools ? [] : ["Read", ...(o.allowEdits ? ["Glob", "Grep"] : []), ...edit, ...code, ...web];
     // Write/Edit are available but not pre-approved: acceptEdits approves them inside the cwd only,
     // and anything outside would need a prompt, which print mode denies.
     const allowed = [...tools.filter((t) => !edit.includes(t)), ...(harness ? [`mcp__${HARNESS_SERVER}`] : [])];
-    const denied = ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"].filter((t) => !tools.includes(t));
+    const denied = noTools ? [] : ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"].filter((t) => !tools.includes(t));
     const inline = Array.isArray(images) ? images : [];
     return {
       bin: cfg.claudeBin ?? "claude",
@@ -888,14 +895,16 @@ export function agentCommand(agent: Agent, cfg: Pick<BridgeConfig, "claudeBin" |
         ...(inline.length || o.dialogue ? ["--input-format", "stream-json"] : []),
         // Thinking otherwise arrives empty (only a token count); summaries show the reasoning.
         ...(cfg.claudeThinking ? ["--thinking-display", "summarized"] : []),
+        ...(cfg.lean ? ["--setting-sources", "", "--no-session-persistence"] : []),
+        ...(cfg.systemPrompt ? ["--system-prompt", cfg.systemPrompt] : []),
         ...(o.model ? ["--model", o.model] : []),
         ...(o.effort ? ["--effort", o.effort] : []),
-        ...(o.allowEdits ? ["--permission-mode", "acceptEdits"] : []),
-        ...(o.allowCode ? ["--settings", CLAUDE_SANDBOX_SETTINGS] : []),
+        ...(!noTools && o.allowEdits ? ["--permission-mode", "acceptEdits"] : []),
+        ...(!noTools && o.allowCode ? ["--settings", CLAUDE_SANDBOX_SETTINGS] : []),
         "--tools", tools.join(","), "--strict-mcp-config",
         ...(harness ? ["--mcp-config", JSON.stringify({ mcpServers: { [HARNESS_SERVER]: { type: "stdio", ...harnessServer(harness) } } })] : []),
-        "--allowedTools", ...allowed,
-        "--disallowedTools", ...denied,
+        ...(allowed.length ? ["--allowedTools", ...allowed] : []),
+        ...(denied.length ? ["--disallowedTools", ...denied] : []),
       ],
       parse: parseClaudeLine,
       ...(inline.length || o.dialogue ? { streamInput: true } : {}),

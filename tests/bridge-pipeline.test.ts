@@ -9,7 +9,7 @@ import { explain, pullPanopto } from "../bridge/panopto";
 import { exportRecording } from "../bridge/lectern-export";
 import { readable, renderReference, type PageUnit } from "../bridge/pages";
 import { VERIFY_RECIPE } from "../bridge/compose";
-import { CONCEPTS_RECIPE, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runGroup, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
+import { CONCEPTS_RECIPE, TRANSCRIBE_BATCH, checkConcepts, checkEvents, checkUnits, chunkPages, conceptWeek, resultSummary, runGroup, runPipeline, sortConcepts, type AgentTask, type Concept, type PipelineRequest } from "../bridge/pipeline";
 
 // The source pipeline on the Mac (bridge/pipeline.ts, pages.ts, calendar.ts, canvas.ts), with a
 // fake agent: the AI picks passages, code checks they are in the file and lays out the pages.
@@ -316,7 +316,7 @@ describe("runPipeline", () => {
 
   // PS-033: a failed maths batch stops new batches and waits for the ones already started.
   it("stops transcribing a file's maths at the first failure, and waits for batches in flight", async () => {
-    const MATHS_PAGES = Array.from({ length: 16 }, (_, i) => `Page ${i + 1}: ∫ f(x) dx = F(b) − F(a)`);
+    const MATHS_PAGES = Array.from({ length: TRANSCRIBE_BATCH * 4 }, (_, i) => `Page ${i + 1}: ∫ f(x) dx = F(b) − F(a)`);
     const text = MATHS_PAGES.join("\f");
     await writeFile(join(root, "CS1231S", "Week 5", "maths.pdf"), text);
     const src = { id: "src-maths", path: "Week 5/maths.pdf", name: "maths.pdf", fingerprint: sha(text), class: "readable" as const, state: "new" as const, modifiedAt: 1 };
@@ -333,7 +333,7 @@ describe("runPipeline", () => {
     };
     const mathsAgent: AgentTask = async (task) => {
       const first = Number(task.images?.[0]?.match(/\d+/)?.[0]);
-      const batch = Math.ceil(first / 4);
+      const batch = Math.ceil(first / TRANSCRIBE_BATCH);
       started.add(batch);
       if (started.has(2) && started.has(3)) bothStarted();
       if (batch === 1) {
@@ -355,9 +355,9 @@ describe("runPipeline", () => {
     const r = await run;
     expect(r.failed).toEqual([{ id: "src-maths", error: "the model failed on batch 1" }]);
     // Batch 4 was never started, and batch 2 wrote nothing after the failure.
-    expect(asked.map((b) => b[0])).not.toContain(13);
+    expect(asked.map((b) => b[0])).not.toContain(TRANSCRIBE_BATCH * 3 + 1);
     expect(started.has(4)).toBe(false);
-    await expect(readFile(join(root, "CS1231S", ".padsync", "transcriptions", src.fingerprint, "5.json"), "utf8")).rejects.toThrow();
+    await expect(readFile(join(root, "CS1231S", ".padsync", "transcriptions", src.fingerprint, `${TRANSCRIBE_BATCH + 1}.json`), "utf8")).rejects.toThrow();
   });
 
   // Every model call's card says what code kept of it (bridge/steps.ts, src/lib/run-steps.ts).
