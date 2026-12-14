@@ -8,18 +8,38 @@
 
 import type { AgentTask, StepOutcome } from "./pipeline.ts";
 
-/** Maths symbols and the marks of maths that lost its layout. */
-const MATHS = /[∫∑∏√∂∞∀∃⊆⊂∈∉⇔⇒→↦≤≥≠≈±×÷∇∧∨¬λθπσμαβγδεφω′]/u;
+/** 2D operators whose bounds or radicands lose their layout in PDF text layers. */
+const TWO_D_MATHS = /[∫∑∏√]/u;
 
 /** Whether a page's text layer is likely to have lost maths or spacing. */
 export function needsPageImage(text: string) {
   if (!text.trim()) return false;
+  // Private Use Area / replacement glyphs: Symbol, MT Extra or Wingdings fonts read as noise.
+  if (/[\uE000-\uF8FF\uFFFD]/.test(text)) return true;
+  // Letters from other scripts inside a line of maths: a maths font read as text
+  // (excludes clean Unicode subscripts/superscripts like ₀–₉ and ⁰–⁹).
+  const noise = (text.match(/[Ā-ɏЀ-ӿḀ-ỿ]/g) ?? []).length;
+  if (noise >= 2) return true;
   const words = text.split(/\s+/).filter(Boolean);
   const runTogether = words.filter((w) => /^[A-Za-z’']{16,}$/.test(w) && !/^[A-Z][a-z]+$/.test(w)).length;
+  if (runTogether >= 2) return true;
+  if (/\b\d+ \d+ [a-z]\b/.test(text) || TWO_D_MATHS.test(text)) return true;
+  // Corrupted exponent/operator glyphs immediately after a variable (e.g. "𝑥#≥0").
+  if (/[a-zA-Z𝑎-𝑧𝐴-𝑍][#₴$@](?=[=<>≤≥+\-)\s])/u.test(text)) return true;
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  // Stacked single-token math lines (vertical fractions, binomials or matrices split across lines).
+  let stack = 0;
+  for (const l of lines) {
+    if (/^[a-zA-Z0-9𝑎-𝑧𝐴-𝑍+\-−()=≤≥<>!,.]{1,8}$/u.test(l) && !/^\d{1,3}$/.test(l)) {
+      if (++stack >= 4) return true;
+    } else stack = 0;
+  }
+  // Large mid-line blank gap on a body line where an inline formula image was omitted.
+  if (lines.slice(1, -1).some((l) => /[a-z,;:] {10,}[a-z]/i.test(l))) return true;
+  // Flattened exponents alongside multiple equations (e.g. "|z2|2 = 102 + 82 = 164", "24i2").
   const equations = (text.match(/[=<>≤≥]/g) ?? []).length;
-  // Letters from other scripts inside a line of maths: a maths font read as text.
-  const noise = (text.match(/[Ā-ɏЀ-ӿḀ-ỿ₀-₿]/g) ?? []).length;
-  return MATHS.test(text) || runTogether >= 2 || equations >= 3 || noise >= 2 || /\b\d+ \d+ [a-z]\b/.test(text);
+  if (equations >= 3 && /[a-z)|]\d\s*[=+\-−]|=\s*\d+[a-z]\d/.test(text)) return true;
+  return false;
 }
 
 const LATEX_SYMBOLS: [RegExp, string][] = [
