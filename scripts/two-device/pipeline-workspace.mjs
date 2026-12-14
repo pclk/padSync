@@ -94,6 +94,17 @@ try {
   }, token);
   const progress = mac.page.getByRole("region", { name: "Live progress" });
   await progress.getByText("Usage paused", {exact: true}).first().waitFor({timeout: 15000});
+  await api("/api/bridge/jobs/" + job.id + "/steps", {
+    claimId: job.claimId,
+    steps: [{ id: "a1", phase: "maths", status: "done", agent: "claude", account: "claude", model: "sonnet",
+      title: "Read the maths: Proofs.pdf, page 17", createdAt: Date.now(), output: JSON.stringify({ "page-17.jpg": "Synthetic proof extraction" }) }],
+  }, token);
+  const preview = mac.page.locator(".pw-preview");
+  await preview.getByText("Synthetic proof extraction").waitFor({ timeout: 15000 });
+  assert.equal(await mac.page.getByLabel("Original file").inputValue(), id + "-source");
+  await preview.getByRole("button", { name: "Follow live preview" }).click();
+  assert.equal(await mac.page.getByLabel("Original file").inputValue(), "");
+  assert.match(await mac.page.getByLabel("Original file").locator("option:checked").textContent(), /Proofs.pdf · p. 17/);
   await send("draft");
   await mac.page.locator(".pw-preview").getByText("Proof draft").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);

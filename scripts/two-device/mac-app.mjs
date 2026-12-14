@@ -156,6 +156,7 @@ async function nativeShell(notebook, bridge) {
   const row = (id, kind, data, n) => ({ id, kind, notebookId: courseId, parentId: "", deleted: 0, data, hlc: `${now}-000${n}-maccheck` });
   await api("POST", "/api/sync", { since: 0, events: [], changes: [
     row(courseId, "folder", { name: "CS1231", createdAt: now, course: { code: "CS1231", concepts: [{ id: "C1", label: "Logic", week: 1 }] } }, 1),
+    row("admin-" + notebook, "source", { name: "Deadlines.md", path: "Admin/Deadlines.md", size: 10, state: "processed", class: "readable", origin: "folder", fingerprint: "b", modifiedAt: now, addedAt: now, seenAt: now }, 3),
     row("lecture-" + notebook, "source", { name: "Logic.pdf", path: "Logic.pdf", size: 100000, state: "new", class: "readable", origin: "folder", fingerprint: "a", modifiedAt: now, addedAt: now, seenAt: now }, 2),
   ] });
   const inline = await until(async () => {
@@ -201,7 +202,7 @@ async function nativeShell(notebook, bridge) {
     claimId: pipeline.claimId, key: "recovery", data: JSON.stringify({ primary: "Opus", reason: "Usage paused", task: "Read notes" }),
   }, bridge);
   await api("POST", "/api/bridge/jobs/" + jobId, {
-    claimId: pipeline.claimId, output: "(6/149) Lecture01_full.pdf\nUsage paused · retrying 4:20 PM",
+    claimId: pipeline.claimId, output: "(6/149) Logic.pdf\nUsage paused · retrying 4:20 PM",
   }, bridge);
   const paused = await until(async () => (await state()).runProgress?.status === "Usage paused", 15000);
   check(!!paused, "The native sidebar shows an actual provider wait");
@@ -220,18 +221,33 @@ async function nativeShell(notebook, bridge) {
   const reading = await until(async () => {
     const view = (await state()).runProgress;
     return view?.status === "Running" && view.position === "File 6 of 149" && view.done === 5 &&
-      view.file === "Lecture01_full.pdf" && view.model === "sonnet · claude" && !view.message;
+      view.file === "Logic.pdf" && view.model === "sonnet · claude" && !view.message;
   }, 15000);
   check(!!reading, "Resuming replaces the old pause with the model, file and finished count");
+  const extracted = {};
+  for (const page of [17, 34]) {
+    extracted["page-" + page + ".jpg"] = "Live transcription from page " + page;
+    await api("POST", "/api/bridge/jobs/" + jobId + "/steps", {
+      claimId: pipeline.claimId,
+      steps: [{ id: "a1", phase: "maths", status: "running", agent: "claude", account: "claude", model: "sonnet",
+        title: "Read the maths: Logic.pdf, pages 17, 34", createdAt: now,
+        inputs: [17, 34].map(n => ({ name: "page-" + n + ".jpg", chars: 100 })), progress: JSON.stringify(extracted) }],
+    }, bridge);
+    const updated = await until(async () => {
+      const s = await state();
+      return s.originalName === "Logic.pdf" && s.originalPage === page && s.readingFile === "Logic.pdf" && s.readingExcerpt === "Page " + page;
+    }, 15000);
+    check(!!updated, "Original and live extraction follow Logic.pdf page " + page);
+  }
   for (const phase of ["draft", "ready"]) {
     const page = { doc: "cs1231/w01/reference", week: 1, kind: "reference", title: "Logic", solutions: {},
-      html: '<section data-concept="C1"><p>Native page ' + phase + '</p></section>' };
+      html: '<section data-concept="C1"><p data-source="lecture-' + notebook + '" data-source-page="2">Native page ' + phase + '</p></section>' };
     await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
       claimId: pipeline.claimId, key: "page/" + page.doc, data: JSON.stringify({ state: phase, warnings: [], page }),
     }, bridge);
     const live = await until(async () => {
       const s = await state();
-      return s.shellMode === "native" && !s.hasSheet && s.workspacePage === phase;
+      return s.shellMode === "native" && !s.hasSheet && s.workspacePage === phase && !s.readingFile && s.originalPage === 2;
     }, 18000);
     check(!!live, "Native workspace follows " + phase + " content while the job is running");
   }

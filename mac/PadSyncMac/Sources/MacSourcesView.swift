@@ -67,8 +67,12 @@ struct MacSourcesView: View {
                                maxWidth: showSidebar ? 460 : 0)
                         .clipped().accessibilityHidden(!showSidebar)
                     MacPipelineWorkspace(model: model, web: web, active: active, openNotebook: openNotebook, original: AnyView(preview)) { id, page, time in
-                        model.selectedSourceId = id
+                        if model.selectedSourceId != id { model.selectedSourceId = id }
+                        if citationPage != page { model.previewedTextContext = nil }
                         citationPage = page
+                        #if DEBUG
+                        model.previewPage = page
+                        #endif
                         seconds = time
                     }.id(model.selectedCourseId)
                 }
@@ -169,6 +173,7 @@ struct MacSourcesView: View {
         citationPage = nil
         seconds = nil
         model.selectedSourceId = id
+        model.followOriginal = false
         model.sourceSelection += 1
         model.workspaceTab = "Pipeline"
     }
@@ -418,11 +423,13 @@ struct MacSourcesView: View {
             if let url = model.localURL(for: src) {
                 switch src.previewKind {
                 case .pdf:
-                    NativePDFFilePreview(url: url, page: citationPage) { model.previewedTextContext = $0 }.id(citationPage)
+                    NativePDFFilePreview(url: url, page: citationPage) { text in
+                        if model.selectedSourceId == src.id { model.previewedTextContext = text }
+                    }
                 case .markdown:
                     NativeTextFilePreview(url: url, isMarkdown: true) { model.previewedTextContext = $0 }.id(url)
                 case .text:
-                    NativeTextFilePreview(url: url, isMarkdown: false) { model.previewedTextContext = $0 }
+                    NativeTextFilePreview(url: url, isMarkdown: false) { model.previewedTextContext = $0 }.id(url)
                 case .image:
                     if let img = NSImage(contentsOf: url) {
                         ScrollView([.horizontal, .vertical]) { Image(nsImage: img).resizable().scaledToFit().padding(20) }
@@ -503,7 +510,7 @@ private final class SendablePDFKitDoc: @unchecked Sendable {
 }
 
 /// Direct-from-disk native `PDFKit.PDFView` (vector zoom, hardware-accelerated, zero `pdf.js`).
-private struct NativePDFFilePreview: NSViewRepresentable {
+struct NativePDFFilePreview: NSViewRepresentable {
     let url: URL
     let page: Int?
     let onTextExtracted: (String?) -> Void
@@ -513,34 +520,51 @@ private struct NativePDFFilePreview: NSViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
-        load(url, into: view, coordinator: context.coordinator)
         return view
     }
 
     func updateNSView(_ view: PDFView, context: Context) {
-        if context.coordinator.lastURL != url {
-            load(url, into: view, coordinator: context.coordinator)
+        let coordinator = context.coordinator
+        let changed = coordinator.lastURL != url
+        guard changed || coordinator.page != page else { return }
+        coordinator.page = page
+        coordinator.onText = onTextExtracted
+        if changed {
+            coordinator.lastURL = url
+            coordinator.loading?.cancel()
+            view.document = nil
+            coordinator.loading = Task {
+                let box = await Task.detached(priority: .userInitiated) {
+                    PDFDocument(url: url).map(SendablePDFKitDoc.init)
+                }.value
+                guard !Task.isCancelled, coordinator.lastURL == url else { return }
+                view.document = box?.document
+                coordinator.showPage(in: view)
+            }
+        } else if view.document != nil {
+            Task { @MainActor in coordinator.showPage(in: view) }
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-
-    private func load(_ url: URL, into view: PDFView, coordinator: Coordinator) {
-        coordinator.lastURL = url
-        Task {
-            let box = await Task.detached(priority: .userInitiated) {
-                PDFDocument(url: url).map(SendablePDFKitDoc.init)
-            }.value
-            guard coordinator.lastURL == url else { return }
-            view.document = box?.document
-            if let page, page > 0, let target = view.document?.page(at: page - 1) { view.go(to: target) }
-            let sampleText = box?.document.page(at: 0)?.string
-            onTextExtracted(sampleText)
-        }
+    static func dismantleNSView(_ view: PDFView, coordinator: Coordinator) {
+        coordinator.loading?.cancel()
+        coordinator.onText = nil
     }
 
-    final class Coordinator {
+    @MainActor final class Coordinator {
         var lastURL: URL?
+        var page: Int?
+        var onText: ((String?) -> Void)?
+        var loading: Task<Void, Never>?
+        func showPage(in view: PDFView) {
+            guard let document = view.document else { return }
+            let index = max(0, min(document.pageCount, page ?? 1) - 1)
+            if let target = document.page(at: index) {
+                view.go(to: target)
+                onText?(target.string)
+            }
+        }
     }
 }
 

@@ -387,11 +387,13 @@ final class FullNativeTests: XCTestCase {
         let model = MacSourcesModel(database: try AppDatabase.inMemory())
         model.selectedCourseId = "one"
         model.selectedSourceId = "lecture"
+        model.followOriginal = false
         model.previewedTextContext = "old"
         model.stateFilter = "failed"
         model.searchQuery = "lecture"
         model.selectedCourseId = "two"
         XCTAssertNil(model.selectedSourceId)
+        XCTAssertTrue(model.followOriginal)
         XCTAssertNil(model.previewedTextContext)
         XCTAssertEqual(model.stateFilter, "all")
         XCTAssertEqual(model.searchQuery, "")

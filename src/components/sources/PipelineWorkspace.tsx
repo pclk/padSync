@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link } from "react-router";
 import { db } from "@/lib/db";
@@ -12,6 +12,8 @@ import {
   useCourseValue,
   type RunRecord,
 } from "@/lib/course-jobs";
+import { firstCitation, readingPreview, type ReadingPreview } from "@/lib/pipeline-preview";
+import { renderMarkdown } from "@/lib/markdown";
 import { pipelineProgress, progressLines, type PipelineProgress } from "@/lib/pipeline-progress";
 import { courseNotebooks } from "@/lib/sources";
 import { useLecternHost } from "@/lib/lectern";
@@ -272,7 +274,8 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
         if (delta.snapshots.length) {
           const changes = Object.fromEntries(delta.snapshots.map((s) => [keyOf(s.page.week, s.page.kind), s]));
           setSnapshots((old) => ({ ...old, ...changes }));
-          setLast(Object.keys(changes)[0]);
+          const newest = delta.snapshots.at(-1)!.page;
+          setLast(keyOf(newest.week, newest.kind));
         }
       } catch (e) {
         if (!controller.signal.aborted) fail((e as Error).message);
@@ -356,13 +359,32 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
       return (e as Error).message;
     }
   }, [page, stored]);
-  const cited = page?.html.match(/data-source="([^"]+)"/)?.[1];
+  const cited = useMemo(() => firstCitation(page?.html), [page?.html]);
   const active = steps.filter((s) => s.status === "running");
   const progress = live && (!queued || snapshot) ? snapshot ?? pipelineProgress(output ?? "", control, recovery,
     active.filter(s => !s.id.includes("t")).reverse()) : undefined;
-  const reading = progress?.stage === "sources" && !pick && !publishedId && !fileId
-    ? sources.filter(s => s.data.name === progress.file) : [];
-  const file = sources.find((s) => s.id === (fileId || (reading.length === 1 ? reading[0].id : cited))) ?? (fileId ? undefined : sources[0]);
+  const reading = !page && !pick && !publishedId ? readingPreview(progress, steps) : undefined;
+  const matches = reading ? sources.filter(s => s.data.name === reading.file || s.data.path === reading.file) : [];
+  const file = sources.find(s => s.id === (fileId || cited?.id || (matches.length === 1 ? matches[0].id : "")))
+    ?? (fileId || live ? undefined : sources[0]);
+  const autoLocation = useMemo(() => ({ page: reading?.page ?? cited?.page, seconds: cited?.seconds }),
+    [reading?.page, cited?.page, cited?.seconds]);
+  const [textFile, setTextFile] = useState("");
+  const onPreviewText = useCallback((value: PreviewText) => {
+    setText(value);
+    setTextFile(file?.id ?? "");
+  }, [file?.id]);
+  const followLive = () => {
+    select("");
+    target("");
+    setFile("");
+    jump(undefined);
+    setCompare(false);
+    toggleOriginal(true);
+  };
+  useEffect(() => {
+    if (preview.current) preview.current.scrollTop = 0;
+  }, [reading?.key, page?.doc]);
   useEffect(() => { followFile(file?.id ?? ""); }, [file?.id, followFile]);
   // Reopening the same file from the rail also clears a pinned citation or comparison.
   const [openedSelection, opened] = useState(fileSelection);
@@ -502,10 +524,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
           <nav>
             <button
               aria-pressed={!pick && !publishedId}
-              onClick={() => {
-                select("");
-                target("");
-              }}
+              onClick={followLive}
             >
               Follow generation
             </button>
@@ -626,7 +645,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                             ?.scrollIntoView({ block: "center" });
                       }}
                     >
-                      <option value="">Follow citations · {file?.data.name}</option>
+                      <option value="">Auto{file ? " · " + file.data.name : ""}{autoLocation.page ? " · p. " + autoLocation.page : ""}</option>
                       {sources.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.data.name}
@@ -641,8 +660,8 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                         host={host.host}
                         course={code}
                         source={file}
-                        location={location}
-                        onText={setText}
+                        location={fileId ? location : autoLocation}
+                        onText={onPreviewText}
                         onOpenPath={(path) => {
                           const next = sources.find((s) => s.data.path === path);
                           if (!next) return false;
@@ -653,7 +672,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                         }}
                       />
                     ) : (
-                      <p className="p-4 text-slate-500">{!file ? "Add files to the course folder and scan it to view originals here." :
+                      <p className="p-4 text-slate-500">{!file && live ? "Waiting for the current source. You can also pick an original above." : !file ? "Add files to the course folder and scan it to view originals here." :
                         host.status === "loading" ? "Finding the Mac…" : host.status === "error" ? host.error : "Connect the Mac bridge to view course files."}</p>
                     )}
                   </div>
@@ -662,7 +681,10 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
             )}
             <div ref={preview} className="pw-preview">
               <header>
-                <strong>{page?.title ?? "Page preview"}</strong>
+                <strong>{page?.title ?? (reading ? "Live extraction" : "Page preview")}</strong>
+                {live && (fileId || pick || publishedId || compare) && (
+                  <button onClick={followLive} aria-label="Follow live preview">Follow live</button>
+                )}
                 {book && (
                   <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
                     Compare published
@@ -717,10 +739,12 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                       />
                     ),
                 )
+              ) : reading ? (
+                <LiveReading reading={reading} original={!fileId && textFile === file?.id ? text : null} />
               ) : (
                 <p>
                   {live
-                    ? "The preview will appear as the Mac prepares this page."
+                    ? progress?.task || progress?.caption || "Waiting for the first draft…"
                     : "Open Pages to browse notebooks or Study pages to configure processing."}
                 </p>
               )}
@@ -1241,5 +1265,37 @@ function LiveProgress({ value }: { value?: PipelineProgress }) {
       </div>
       {message && <p className="text-amber-800">{message}{status === "Limit reached" && ". Adjust in Controls."}</p>}
     </section>
+  );
+}
+
+function LiveReading({ reading, original }: { reading: ReadingPreview; original: PreviewText }) {
+  return (
+    <div className="space-y-3 p-4">
+      <div className="text-xs text-slate-500">{reading.title}</div>
+      <h3 className="break-words font-semibold">{reading.file}</h3>
+      {!!reading.pages.length && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          Pages {reading.pages.map(n => <span key={n} className={n === reading.page ? "rounded bg-indigo-100 px-2 text-indigo-900" : ""}>{n}</span>)}
+        </div>
+      )}
+      {reading.excerpts.length ? (
+        <>
+          <p className="text-xs text-slate-500">{reading.streaming ? "Draft extraction · Streaming" : "Latest extraction · Before page review"}</p>
+          {reading.excerpts.map((e, i) => (
+            <article key={i}>
+              <h4 className="font-semibold">{e.title}</h4>
+              <div className="prose-pad" dangerouslySetInnerHTML={{ __html: renderMarkdown(e.text) }} />
+            </article>
+          ))}
+          {reading.outcome && <div className="prose-pad" dangerouslySetInnerHTML={{ __html: renderMarkdown(reading.outcome) }} />}
+        </>
+      ) : (
+        <>
+          <p>Waiting for model output</p>
+          {original?.body && <><h4>Original text · {original.label}</h4><p className="whitespace-pre-wrap">{original.body.slice(0, 8000)}</p></>}
+        </>
+      )}
+      <p className="text-xs text-slate-500">The study page opens here when writing begins.</p>
+    </div>
   );
 }

@@ -185,7 +185,14 @@ The Mac sidebar and pipeline show the file or week in progress. **File 7 of 149*
 six attempts finished and the seventh is underway. The percentage counts finished attempts.
 Failures in this run are shown separately. The course file filters show the last applied
 results until this run is applied. With **Auto** on, the original follows the file being
-read when its name is unique, then follows the citations on the page. Picking a file pins it.
+read when its name is unique and jumps to the active PDF page. Picking a file pins it.
+**Follow live** releases pinned originals and page selections together.
+
+During file processing, **Live extraction** shows the current batch and text returned by the model,
+including draft maths transcriptions and passage titles. The preview labels original text separately
+while waiting for the first result. It uses existing step data and makes no extra model calls.
+When writing starts, the newest page draft replaces the extraction. The original then follows the
+first citation, including its PDF page or recording time when available.
 
 The workspace returns a fresh progress snapshot with every poll, including empty page deltas.
 Active calls from the current bridge claim take precedence over an old usage message in the
