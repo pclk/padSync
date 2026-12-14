@@ -6,7 +6,8 @@
 // Erasable TypeScript only (see bridge/lib.ts).
 
 import { join } from "node:path";
-import type { Agent, JobOptions } from "./lib.ts";
+import type { CatalogAccount } from "./catalog.ts";
+import { cleanOptions, type Agent, type JobOptions } from "./lib.ts";
 import type { RunPhase } from "./steps.ts";
 
 /** Concise system prompt replacing Claude Code's coding-agent prompt for pipeline calls. */
@@ -18,6 +19,76 @@ export const INLINE_TEXT_MAX = 250_000;
 
 /** Mechanical phases that do not benefit from extended reasoning above "low". */
 export const LOW_EFFORT_PHASES: ReadonlySet<RunPhase> = new Set(["maths", "breakdown", "summary"]);
+
+/** Pure extraction/OCR phases eligible for a lighter mechanical model (e.g. Sonnet). */
+export const MECHANICAL_MODEL_PHASES: ReadonlySet<RunPhase> = new Set(["maths", "breakdown"]);
+
+export type MechanicalChoice = { agent: Agent; options: JobOptions };
+
+const choiceKey = (c: MechanicalChoice) => JSON.stringify([c.agent, c.options.account ?? c.agent, c.options.model]);
+
+/**
+ * Resolves the preferred model choice(s) for mechanical phases (`maths`, `breakdown`).
+ * - `"primary"` / `false`: use the primary model list unchanged.
+ * - `"<agent>:<account>:<model>"`: use that exact enabled account/model from the bridge catalog.
+ * - `"auto"` (default): when a Claude choice uses Opus, pair it with the newest enabled Sonnet on the same account.
+ */
+export function resolveMechanicalChoices(
+  setting: unknown,
+  choices: MechanicalChoice[],
+  accounts: CatalogAccount[],
+  disabled: Record<string, string[]> = {},
+): MechanicalChoice[] {
+  if (setting === "primary" || setting === "same" || setting === false) return [];
+  const raw = typeof setting === "string" ? setting.trim() : "";
+  if (raw && raw !== "auto") {
+    const first = raw.indexOf(":");
+    const second = first === -1 ? -1 : raw.indexOf(":", first + 1);
+    if (first > 0 && second > first + 1 && second < raw.length - 1) {
+      const agent = raw.slice(0, first) as Agent;
+      const accountId = raw.slice(first + 1, second);
+      const modelId = raw.slice(second + 1);
+      const account = accounts.find((a) => a.id === accountId && a.agent === agent);
+      const model = account?.models.find((m) => m.id === modelId);
+      if (account && model && !disabled[account.id]?.includes(model.id)) {
+        const effort = model.efforts.includes("low") ? "low" : undefined;
+        const options = cleanOptions(account.agent, {
+          model: model.id,
+          account: accountId === "claude" ? undefined : accountId,
+          ...(effort ? { effort } : {}),
+        });
+        if (options.model) return [{ agent: account.agent, options }];
+      }
+    }
+    return [];
+  }
+  const primary = choices[0];
+  if (!primary || primary.agent !== "claude" || !/opus/i.test(primary.options.model ?? "")) return [];
+  const out: MechanicalChoice[] = [];
+  const seen = new Set<string>();
+  for (const c of choices) {
+    if (c.agent !== "claude" || !/opus/i.test(c.options.model ?? "")) continue;
+    const accountId = c.options.account ?? c.agent;
+    const account = accounts.find((a) => a.id === accountId && a.agent === "claude");
+    const sonnet = account?.models.find((m) => /sonnet/i.test(m.id) && !disabled[account.id]?.includes(m.id));
+    if (!account || !sonnet) continue;
+    const effort = sonnet.efforts.includes("low") ? "low" : undefined;
+    const candidate: MechanicalChoice = {
+      agent: "claude",
+      options: cleanOptions("claude", {
+        model: sonnet.id,
+        account: accountId === "claude" ? undefined : accountId,
+        ...(effort ? { effort } : {}),
+      }),
+    };
+    const k = choiceKey(candidate);
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(candidate);
+    }
+  }
+  return out;
+}
 
 /** Caps reasoning effort to "low" for mechanical phases without raising unset/lower effort. */
 export function phaseEffortOptions(

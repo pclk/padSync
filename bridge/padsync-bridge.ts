@@ -60,7 +60,7 @@ import {
   vocabularyHint,
 } from "./lib.ts";
 import { login, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
-import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT } from "./pipeline-opt.ts";
+import { buildDirectJsonPrompt, canDirectJson, MECHANICAL_MODEL_PHASES, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, resolveMechanicalChoices } from "./pipeline-opt.ts";
 import { blockedUntil } from "./usage-windows.ts";
 import { pipelineMeter } from "./pipeline-tokens.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
@@ -482,12 +482,13 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { policy?: { separateReview?:boolean; maxCalls?:number }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { policy?: { separateReview?: boolean; maxCalls?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
     const primaryProfile = profileEnv(job.agent, o);
     if ("error" in primaryProfile) throw new Error(primaryProfile.error);
     const choices = pipelineChoices(primary, req.fallbacks, catalog.accounts, job.subagents?.disabled);
+    const mechanicalChoices = resolveMechanicalChoices(req.policy?.mechanicalModel, choices, catalog.accounts, job.subagents?.disabled);
     // A step with a recipe leads sub-agents, when the setting allows any (docs/developer/09-chat-and-voice.md).
     const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
     // Every model call is a step padSync shows as it streams (bridge/steps.ts).
@@ -660,7 +661,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (Array.isArray(req.fallbacks)) {
       const id = createHash("sha256").update(JSON.stringify([cfg.server, job.id, input])).digest("hex");
       resume = await resumablePipeline({
-        choices, attempt, meter, separateReview: req.policy?.separateReview === true, progress: progress.route, signal: abort.signal,
+        choices, mechanicalChoices, attempt, meter, separateReview: req.policy?.separateReview === true, progress: progress.route, signal: abort.signal,
         directory: join(dirname(configPath()), "pipeline-checkpoints", id),
         resetAt: async choice => {
           const account = login(choice);
@@ -670,7 +671,12 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         },
       });
     }
-    const agent: AgentTask = resume?.agent ?? (task => attempt(primary, task));
+    const agent: AgentTask = resume?.agent ?? (task => {
+      const preferred = task.phase && MECHANICAL_MODEL_PHASES.has(task.phase)
+        ? mechanicalChoices.find(c => !task.images?.length || c.agent !== "antigravity")
+        : undefined;
+      return attempt(preferred ?? primary, task);
+    });
     const cal = cfg.calendar;
     const result = await runPipeline(req, {
       controls,

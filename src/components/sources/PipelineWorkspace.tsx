@@ -30,6 +30,7 @@ import {
 import { sourcesBundle } from "@/lib/source-files";
 import { CourseTool } from "../CourseTool";
 import { inMacApp } from "@/lib/mac-app";
+import { processingCatalog } from "@/lib/mac-processing";
 import type { FolderEntity, SectionEntity, SourceEntity } from "@/lib/types";
 import { HtmlColumn, htmlPx } from "../SectionContent";
 import { ChatPanel } from "../chat/ChatPanel";
@@ -143,6 +144,23 @@ export function PipelineWorkspace(props: Props) {
 }
 
 function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; live: boolean; output?: string }) {
+  const [models, setModels] = useState<{ id: string; label: string }[]>([]);
+  useEffect(() => {
+    let active = true;
+    void processingCatalog()
+      .then((c) => {
+        if (!active) return;
+        setModels(
+          c.enabled.flatMap((a) =>
+            a.models.map((m) => ({ id: `${a.agent}:${a.id}:${m.id}`, label: `${m.label} (${a.label})` })),
+          ),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const id = run?.jobId;
   const [host] = useLecternHost(true);
   const books = useLiveQuery(() => courseNotebooks(course.id), [course.id]);
@@ -701,6 +719,21 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     <option value="0">Bridge setting</option>
                     {[1, 2, 3, 4].map((n) => (
                       <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  OCR &amp; passage extraction model
+                  <select
+                    value={policy.mechanicalModel ?? "auto"}
+                    onChange={(e) => configure({ ...policy, mechanicalModel: e.target.value })}
+                  >
+                    <option value="auto">Auto (Sonnet for Opus runs)</option>
+                    <option value="primary">Same as primary model</option>
+                    {models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
                     ))}
                   </select>
                 </label>

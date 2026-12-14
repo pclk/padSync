@@ -9,6 +9,7 @@ import {
   parseJsonOutput,
   phaseEffortOptions,
   PIPELINE_SYSTEM_PROMPT,
+  resolveMechanicalChoices,
 } from "../bridge/pipeline-opt";
 
 describe("needsPageImage precision", () => {
@@ -119,5 +120,51 @@ describe("packClaims deduplication", () => {
       { key: "C1/preview", text: "Preview", cites: ["s1"] },
     ]);
     expect(verifyPrompt("claims.json")).toContain("`sources`");
+  });
+});
+
+describe("resolveMechanicalChoices", () => {
+  const accounts = [
+    {
+      id: "claude",
+      agent: "claude" as const,
+      label: "Claude",
+      models: [
+        { id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "medium", "high"] },
+        { id: "claude-sonnet-4-6", label: "Sonnet 4.6", efforts: ["low", "medium", "high"] },
+        { id: "claude-haiku-4-5", label: "Haiku 4.5", efforts: ["low", "medium"] },
+      ],
+    },
+    {
+      id: "claude_work",
+      agent: "claude" as const,
+      label: "Claude Work",
+      models: [
+        { id: "claude-opus-5-5", label: "Opus 5.5", efforts: ["low", "medium", "high"] },
+        { id: "claude-sonnet-4-6", label: "Sonnet 4.6", efforts: ["low", "medium", "high"] },
+      ],
+    },
+  ];
+  const choices = [
+    { agent: "claude" as const, options: { model: "claude-opus-5-5", effort: "medium" } },
+    { agent: "claude" as const, options: { model: "claude-opus-5-5", account: "claude_work", effort: "medium" } },
+  ];
+
+  it("auto-routes Opus Claude accounts to Sonnet at low effort across all configured accounts", () => {
+    expect(resolveMechanicalChoices("auto", choices, accounts)).toMatchObject([
+      { agent: "claude", options: { model: "claude-sonnet-4-6", effort: "low" } },
+      { agent: "claude", options: { model: "claude-sonnet-4-6", account: "claude_work", effort: "low" } },
+    ]);
+  });
+
+  it("supports an explicit user-selected mechanical model and respects disabled models", () => {
+    expect(resolveMechanicalChoices("claude:claude:claude-haiku-4-5", choices, accounts)).toMatchObject([
+      { agent: "claude", options: { model: "claude-haiku-4-5", effort: "low" } },
+    ]);
+    expect(resolveMechanicalChoices("claude:claude:claude-haiku-4-5", choices, accounts, { claude: ["claude-haiku-4-5"] })).toEqual([]);
+  });
+
+  it("disables routing when set to primary", () => {
+    expect(resolveMechanicalChoices("primary", choices, accounts)).toEqual([]);
   });
 });
