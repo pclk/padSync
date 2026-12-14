@@ -561,6 +561,30 @@ describe("runPipeline", () => {
     expect(again.report!.weeks[0].concepts.find((c) => c.concept === "C5.2")).toMatchObject({ rewritten: true, cached: false });
   });
 
+  it("retries only failed sources once in the same run and retains terminal errors", async () => {
+    const attempts = new Map<string, number>();
+    const selected = sources().filter(s => ["src-notes", "src-epp", "src-tut"].includes(s.id));
+    const reports: string[][] = [];
+    const run = await runPipeline(request({ sources: selected, commentary: false }), {
+      root, extract, progress: () => {},
+      controls: async () => ({ priority: null, skip: [], instructions: "", retryFailed: true }),
+      fileFailures: files => { reports.push(files.map(f => f.id)); },
+      agent: async task => {
+        if (task.phase === "breakdown") {
+          const count = (attempts.get(task.label) ?? 0) + 1;
+          attempts.set(task.label, count);
+          if (task.label.includes("notes.md") && count === 1) throw new Error("recoverable");
+          if (task.label.includes("Epp")) throw new Error("permanent");
+        }
+        return agent(task);
+      },
+    });
+    expect([...attempts.values()]).toEqual([2, 2, 1]);
+    expect(reports[0]).toEqual(["src-notes"]);
+    expect(run.processed.map(s => s.id).sort()).toEqual(["src-notes", "src-tut"]);
+    expect(run.failed).toEqual([{ id: "src-epp", error: "permanent" }]);
+  });
+
   it("resumes verified parts of a long file across jobs, but never for an explicit reprocess", async () => {
     const sourcesToRead = sources().filter((s) => s.id === "src-epp");
     const labels: string[] = [];

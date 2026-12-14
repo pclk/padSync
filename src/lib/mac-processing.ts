@@ -109,6 +109,15 @@ function quota(account: CatalogAccount, readings: AccountUsage[]) {
   return tight ? `${Math.round(tight.leftPercent)}% left · ${tight.label} · read ${readingAge(reading.at)}` : "No quota reading";
 }
 
+export function liveModels(catalog: Catalog) {
+  return catalog.enabled.flatMap(a => a.models.map(m => ({
+    id: [a.agent, a.id, m.id].join(":"),
+    label: m.label + " (" + a.label + ")",
+    effortOptions: m.efforts,
+    quota: quota(a, catalog.readings),
+  })));
+}
+
 export function processingReview(catalog: Catalog, prefs: ProcessingPreferences, sources: SourceEntity[], concepts: CourseConcept[], runs: RunRecord[]) {
   const accounts = catalog.enabled.map(a => ({
     id: a.id, label: a.label, detail: a.detail, quota: quota(a, catalog.readings),

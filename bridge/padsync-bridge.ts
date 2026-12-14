@@ -59,8 +59,9 @@ import {
   VOICE_PATH_RE,
   vocabularyHint,
 } from "./lib.ts";
-import { login, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
-import { buildDirectJsonPrompt, canDirectJson, MECHANICAL_MODEL_PHASES, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, resolveMechanicalChoices } from "./pipeline-opt.ts";
+import type { RecoveryControls, RecoveryStatus } from "./live-routing.ts";
+import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RouteChanged, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
+import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT } from "./pipeline-opt.ts";
 import { blockedUntil } from "./usage-windows.ts";
 import { pipelineMeter, reachedLimit } from "./pipeline-tokens.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
@@ -482,13 +483,10 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { routing?: RecoveryControls["routing"]; policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
-    const primaryProfile = profileEnv(job.agent, o);
-    if ("error" in primaryProfile) throw new Error(primaryProfile.error);
     const choices = pipelineChoices(primary, req.fallbacks, catalog.accounts, job.subagents?.disabled);
-    const mechanicalChoices = resolveMechanicalChoices(req.policy?.mechanicalModel, choices, catalog.accounts, job.subagents?.disabled);
     // A step with a recipe leads sub-agents, when the setting allows any (docs/developer/09-chat-and-voice.md).
     const policy = harness && job.subagents ? resolvePolicy(catalog.accounts, job.subagents.pref, job.subagents.disabled) : null;
     // Every model call is a step padSync shows as it streams (bridge/steps.ts).
@@ -506,7 +504,36 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         return undefined;
       }
     };
-    let control = { paused: false, maxCalls: undefined as number | undefined, maxTokens: undefined as number | undefined, priority: null as number | null, skip: [] as number[], instructions: "" };
+    type Control = RecoveryControls & {
+      paused: boolean; maxCalls?: number; maxTokens?: number; priority: number | null; skip: number[]; instructions: string;
+    };
+    let control: Control = { routing: req.routing, paused: false, priority: null, skip: [], instructions: "" };
+    // Parallel OCR workers share one in-flight read. Don't launch a call if
+    // the control channel is offline or a different bridge took the lease.
+    let fetching: Promise<boolean> | undefined;
+    const refresh = () => fetching ??= api.workspace(job.id).then(({ rows }) => {
+      if (rows[0]) control = { routing: req.routing, ...JSON.parse(rows[0].data) };
+      return true;
+    }, (e) => {
+      if (e instanceof ApiError && (e.status === 409 || e.status === 401)) abort.abort();
+      return false;
+    }).finally(() => { fetching = undefined; });
+    let recovery: RecoveryStatus | undefined;
+    let failures: NonNullable<RecoveryStatus["failures"]> = [];
+    let reading = true;
+    let reported = "";
+    let reporting = Promise.resolve();
+    const publishRecovery = () => {
+      const snapshot = { ...recovery, limit: exhausted(), reading, failures: failures.slice(0, 100), failedCount: failures.length };
+      const json = JSON.stringify(snapshot);
+      if (json === reported) return;
+      reported = json;
+      reporting = reporting.then(async () => {
+        if (json !== reported || abort.signal.aborted) return;
+        try { await api.workspace(job.id, "recovery", json); }
+        catch { if (reported === json) reported = ""; }
+      });
+    };
     const meter = pipelineMeter();
     const callLimit = () => control.maxCalls ?? req.policy?.maxCalls ?? 0;
     const tokenLimit = () => control.maxTokens ?? req.policy?.maxTokens ?? 0;
@@ -516,17 +543,22 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const controls = async (forCall = false) => {
       do {
         abort.signal.throwIfAborted();
-        const data = await exchange();
-        if (data) control = JSON.parse(data);
+        if (!await refresh()) {
+          abort.signal.throwIfAborted();
+          await sleep(2000);
+          continue;
+        }
         if (!control.paused && (!forCall || !exhausted())) {
           if (limited && !exhausted()) {
             limited = false;
             progress.route("Usage resumed · allowance available");
+            publishRecovery();
           }
           break;
         }
         if (!control.paused && !limited) {
           limited = true;
+          publishRecovery();
           progress.route("Usage paused · " + exhausted() + " limit reached. Raise it in the run controls.");
           await sendUsage();
         }
@@ -535,14 +567,13 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       return control;
     };
     const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase, onDraft }: Parameters<AgentTask>[0]) => {
-      await controls(true);
       const { agent: provider, options: baseOptions } = choice;
       const supportedEfforts = catalog.accounts
         .find((a) => a.id === login(choice) && a.agent === provider)
         ?.models.find((m) => m.id === baseOptions.model)?.efforts;
       const o = phaseEffortOptions(baseOptions, phase, supportedEfforts);
-      const profile = choice === primary ? primaryProfile : profileEnv(provider, o);
-      if ("error" in profile) throw new Error(profile.error);
+      const profile = profileEnv(provider, o);
+      if ("error" in profile) throw new ProviderUnavailable(profile.error);
       const limits = usageTap(provider, o.account);
       const dir = await mkdtemp(join(tmpdir(), JOB_DIR_PREFIX));
       let hx: Awaited<ReturnType<HarnessHub["open"]>> | null = null;
@@ -580,7 +611,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           hx ? { url: hx.url, token: hx.token } : undefined,
         );
         // Concurrent writers may have reserved the last call while files were prepared.
-        while (exhausted()) await controls(true);
+        if (exhausted() || control.paused) throw new RouteChanged();
         const capture = meter.begin(provider, phase, choice === primary ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "));
         const taskPrompt = directJson
           ? buildDirectJsonPrompt(prompt(dir), dir, files, outFile, cleanText)
@@ -633,13 +664,19 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           end({ status: "cancelled" });
           throw new Error("cancelled");
         }
-        if (r.status === "error" && quotaError(r.error ?? "")) throw new QuotaRejected(r.error);
+        if (r.status === "error") {
+          const problem = providerFailure(r.error ?? "") ?? providerRefusal(r.output);
+          if (problem) throw problem;
+        }
         if (r.status !== "done") throw new Error(`${label}: ${r.error ?? "the agent failed"}`);
-        const text = (await readFile(join(dir, "out", outFile), "utf8").catch(() => null))
-          ?? ((directJson || onDraft) && r.output.trim() ? r.output.trim() : null);
+        const fromFile = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
+        const said = r.output.trim().replace(/\s+/g, " ");
+        if (fromFile === null) {
+          const problem = providerRefusal(r.output);
+          if (problem) throw problem;
+        }
+        const text = fromFile ?? ((directJson || onDraft) && r.output.trim() ? r.output.trim() : null);
         if (text === null) {
-          const said = r.output.trim().replace(/\s+/g, " ");
-          if (/^(?:you[’'](?:ve|re) |api error|error:|usage.limit|rate.limit|quota |too many requests|HTTP 429)/i.test(said) && quotaError(said)) throw new QuotaRejected(said.slice(0, 240));
           throw new Error(`${label}: the agent wrote no ${outFile}${said ? ` (it said: "${said.length > 240 ? `…${said.slice(-240)}` : said}")` : ""}`);
         }
         let parsed: unknown;
@@ -653,41 +690,51 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         end({ status: "done", raw: parsed });
         return parsed;
       } catch (e) {
-        end(abort.signal.aborted ? { status: "cancelled" } : { status: "error", error: (e as Error).message });
+        if (!abort.signal.aborted && !(e instanceof RouteChanged)) await sendUsage();
+        end(abort.signal.aborted || e instanceof RouteChanged ? { status: "cancelled" } : { status: "error", error: (e as Error).message });
         throw e;
       } finally {
         if (hx) await harness!.close(hx.session, false);
         await rm(dir, { recursive: true, force: true });
       }
     };
-    if (Array.isArray(req.fallbacks)) {
-      const id = createHash("sha256").update(JSON.stringify([cfg.server, job.id, input])).digest("hex");
-      resume = await resumablePipeline({
-        choices, mechanicalChoices, attempt, meter, separateReview: req.policy?.separateReview === true, progress: progress.route, signal: abort.signal,
-        directory: join(dirname(configPath()), "pipeline-checkpoints", id),
-        resetAt: async choice => {
-          const account = login(choice);
-          if (choice.agent === "codex") await refreshCodexUsage(cfg, account);
-          const reading = usage?.get(account);
-          return reading && blockedUntil(reading);
-        },
-      });
-    }
-    const agent: AgentTask = resume?.agent ?? (task => {
-      const preferred = task.phase && MECHANICAL_MODEL_PHASES.has(task.phase)
-        ? mechanicalChoices.find(c => !task.images?.length || c.agent !== "antigravity")
-        : undefined;
-      return attempt(preferred ?? primary, task);
+    // Keep the original input and checkpoint identity stable across switches.
+    const id = createHash("sha256").update(JSON.stringify([cfg.server, job.id, input])).digest("hex");
+    const resolve = () => liveRoute(primary, choices, req.policy?.mechanicalModel, req.policy?.separateReview === true,
+      control.routing, catalog.accounts, job.subagents?.disabled);
+    resume = await resumablePipeline({
+      choices, attempt, meter, progress: progress.route, signal: abort.signal,
+      directory: join(dirname(configPath()), "pipeline-checkpoints", id),
+      route: async () => {
+        await controls(true);
+        return { ...resolve(), retryToken: control.retryToken };
+      },
+      report: (status) => { recovery = status; publishRecovery(); },
+      resetAt: async choice => {
+        const account = login(choice);
+        if (choice.agent === "codex") await refreshCodexUsage(cfg, account);
+        const reading = usage?.get(account);
+        return reading && blockedUntil(reading);
+      },
     });
+    const agent = resume.agent;
+    await controls();
+    const initial = resolve();
+    const supportsImages = [...initial.choices, ...initial.mechanicalChoices ?? []].some(c => c.agent !== "antigravity");
     const cal = cfg.calendar;
     const result = await runPipeline(req, {
       controls,
+      fileFailures: (list, accepting) => {
+        failures = list;
+        reading = accepting;
+        publishRecovery();
+      },
       snapshot: async (page, state, warnings) => {
         await exchange("page/" + page.doc, { page, state, warnings });
       },
       root: sourcesRoot(cfg),
       agent,
-      pdfPages: job.agent === "antigravity" ? undefined : (file, pages, side) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side),
+      pdfPages: !supportsImages ? undefined : (file, pages, side) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       extractBatch: (files) => extractOfficeBatch(files, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
@@ -714,9 +761,10 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     abort.signal.throwIfAborted();
     progress.stop();
     await steps.close();
+    await reporting;
     const names = new Map((req.sources ?? []).map((s) => [s.id, s.name]));
     // A course's whole run: retried until the Worker has it, and never reported as an error after it finished.
-    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, tokenUsage: meter.result() }) }] }, { signal: shutdown.signal })
+    const delivered = await deliverFinal(api, job.id, { output: resultSummary(result, names), status: "done", files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({ ...result, ...(control.routing ? { routing: control.routing } : {}), tokenUsage: meter.result() }) }] }, { signal: shutdown.signal })
       .then(() => true, (e: Error) => (log(`job ${job.id}: couldn't deliver the result: ${e.message}`), false));
     if (delivered) await resume?.clear().catch(() => {});
     if (delivered) log(`job ${job.id} done: ${result.processed.length} processed, ${result.failed.length} failed, ${result.pages.length} page(s)`);
@@ -1280,6 +1328,9 @@ async function run() {
 
   let backoff = POLL_MS;
   let lastJobAt = 0;
+  // A restarted bridge may have missed its old job by seconds. Check again
+  // after the Worker's ten-minute lease even if no new jobs wake the socket.
+  const reclaimAfter = Date.now() + 610_000;
   while (!shutdown.signal.aborted) {
     const before = wake.sinceWake();
     await wake.steady(shutdown.signal).catch(() => {});
@@ -1319,7 +1370,9 @@ async function run() {
       continue;
     }
     const dialogue = Date.now() < dialogueUntil;
-    await nap(dialogue ? (live ? DIALOGUE_LIVE_POLL_MS : DIALOGUE_POLL_MS) : live ? LIVE_POLL_MS : Date.now() - lastJobAt < FOLLOW_UP_MS ? FOLLOW_UP_POLL_MS : POLL_MS);
+    const wait = dialogue ? (live ? DIALOGUE_LIVE_POLL_MS : DIALOGUE_POLL_MS) : live ? LIVE_POLL_MS : Date.now() - lastJobAt < FOLLOW_UP_MS ? FOLLOW_UP_POLL_MS : POLL_MS;
+    const reclaimIn = reclaimAfter - Date.now();
+    await nap(reclaimIn > 0 ? Math.min(wait, reclaimIn) : wait);
   }
 }
 

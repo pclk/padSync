@@ -135,7 +135,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
       {refresh && previewing && <RefreshPreview courseId={course.id} pending={refresh} onClose={() => setPreviewing(false)} onApplied={() => { setPreviewing(false); void remove().catch(e=>onError(e.message)); }} />}
       {proposal && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
 
-      {!busy && <ProcessingPresets courseId={course.id} sources={picked.length ? sources.filter((x) => picked.includes(x.id)) : todo} concepts={concepts} />}
+      {busy && <p className="px-3 pt-3 text-sm font-medium">Settings for future runs</p>}
+      <ProcessingPresets courseId={course.id} sources={picked.length ? sources.filter((x) => picked.includes(x.id)) : todo} concepts={concepts} />
 
       <div className="p-3 text-sm text-slate-600">
         {!concepts.length && !proposal ? (

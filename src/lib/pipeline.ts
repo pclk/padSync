@@ -29,6 +29,7 @@ export interface PipelineResult {
   version: 1;
   step: PipelineStep;
   course: string;
+  routing?: import("../../bridge/live-routing").RunRouting;
   tokenUsage?: import("../../bridge/pipeline-tokens").PipelineUsage;
   proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[] };
   processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
@@ -60,7 +61,7 @@ export interface PipelineJob {
 }
 
 /** The pipeline.json a job carries: the course's tree and every live source. */
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   return {
     version: 1 as const,

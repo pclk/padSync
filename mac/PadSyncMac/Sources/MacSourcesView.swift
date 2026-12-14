@@ -320,6 +320,13 @@ struct MacSourcesView: View {
                     Button("Select all") { excluded = [] }
                     Button("Clear") { excluded = Set(pending.map(\.id)) }
                 }.buttonStyle(.link).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
+                let failed = pending.filter { $0.state == "failed" }
+                if !failed.isEmpty && model.runningJob(courseId: model.selectedCourseId) == nil {
+                    Button("Select only failed files (\(failed.count))") {
+                        excluded = Set(pending.filter { $0.state != "failed" }.map(\.id))
+                        back()
+                    }.buttonStyle(.link)
+                }
             }
             if files.isEmpty {
                 VStack(spacing: 10) {

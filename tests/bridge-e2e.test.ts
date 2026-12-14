@@ -223,6 +223,48 @@ describe("bridge end to end", () => {
     expect(await leftovers()).toEqual([]);
   });
 
+  it("accepts a live model switch while quota and manual pause are both active, even without original fallbacks", async () => {
+    const root = await mkdtemp(join(tmpdir(), "padsync-live-route-"));
+    try {
+      await mkdir(join(root, "CS1231S"));
+      const text = "An equivalence relation is reflexive, symmetric and transitive.";
+      await writeFile(join(root, "CS1231S", "notes.md"), text);
+      await startBridge({ sources: { root } });
+      const request = {
+        version: 1, course: "CS1231S", step: "process", commentary: false, weeks: [],
+        concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }],
+        sources: [{ id: "n", name: "notes.md", path: "notes.md", fingerprint: createHash("sha256").update(text).digest("hex"),
+          class: "readable", state: "new", modifiedAt: 1 }],
+      };
+      const response = await api.call("POST", "/api/jobs", { kind: "pipeline", notebookId: "course",
+        agent: "claude", options: { model: "exhausted" }, question: "Process",
+        files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(request) }] });
+      const id = response.body.job.id;
+      const path = "/api/jobs/" + id + "/workspace";
+      const status = async () => {
+        const row = (await api.call("GET", path)).body.rows.find((r: { key: string }) => r.key === "recovery");
+        return row && JSON.parse(row.data);
+      };
+      const waiting = await waitFor(status, s => !!s?.reason);
+      expect(waiting.until).toBeGreaterThan(Date.now() + 60_000);
+      expect(waiting.primary).toBe("exhausted · claude");
+      const routing = { primary: "claude:claude:sonnet", effort: "low", mechanical: "primary", fallbacks: [] };
+      expect((await api.call("POST", path, { paused: true, routing })).status).toBe(200);
+      await new Promise(r => setTimeout(r, 3300));
+      expect((await job(id)).status).toBe("running");
+      expect((await api.call("POST", path, { paused: false })).status).toBe(200);
+      const done = await waitFor(() => job(id), j => j.status === "done" || j.status === "error");
+      expect(done.status).toBe("done");
+      const result = JSON.parse((await api.call("GET", "/api/jobs/" + id)).body.job.resultFiles[0].text);
+      expect(result.processed).toHaveLength(1);
+      expect(result.failed).toHaveLength(0);
+      expect(result.tokenUsage).toMatchObject({ calls: 2, reported: 1 });
+      expect(await status()).toMatchObject({ applied: routing, primary: "sonnet · claude" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("stops between extractions at the reported token limit and resumes when it is cleared", async () => {
     const root = await mkdtemp(join(tmpdir(), "padsync-budget-"));
     try {

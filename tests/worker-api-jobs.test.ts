@@ -480,6 +480,18 @@ describe("pipeline jobs (Process sources)", () => {
       files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify({ version: 1, course: "CS1231S", step: "process" }) }],
     });
 
+  it("uses live pipeline overrides when claiming a queued run and preserves the original job", async () => {
+    const id = (await process()).body.job.id as string;
+    const path = "/api/jobs/" + id + "/workspace";
+    const routing = { primary: "codex:codex_work:first:v1", effort: "high", mechanical: "primary", fallbacks: [] };
+    expect((await call(t, "POST", path, { paused: true, routing })).status).toBe(200);
+    expect(await claimAs(bridgeA, ["claude"], ["pipeline"])).toBeNull();
+    expect(await claimAs(bridgeA, ["codex"], ["pipeline"])).toMatchObject({ id, agent: "claude" });
+    expect((await call(t, "POST", path, { routing: null })).status).toBe(200);
+    expect(JSON.parse((await call(t, "GET", path + "?key=control")).body.rows[0].data)).toMatchObject({ paused: true, routing: null });
+    expect(await claimAs(bridgeB, ["claude"], ["pipeline"])).toBeNull();
+  });
+
   it("go only to a bridge with the pipeline that runs the agent named", async () => {
     const id = (await process()).body.job.id as string;
     expect(await claimAs(bridgeA, ["claude"], ["chat", "sources"])).toBeNull();

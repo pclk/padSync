@@ -463,7 +463,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   const next = job.kind === "concepts" ? [] : chainedWeeks(result);
   if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
     const folder = await course(job.courseId);
-    if (folder) await startPipeline(folder, "pages", { weeksToRender: next }, { chain: (job.chain ?? 0) + 1, processing: job.processing }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, routing: result.routing }, { chain: (job.chain ?? 0) + 1, processing: job.processing }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
   }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });

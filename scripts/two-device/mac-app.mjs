@@ -197,6 +197,18 @@ async function nativeShell(notebook, bridge) {
   const jobId = await inApp("return await window.padsyncMaterials({action:'pages',courseId:" + JSON.stringify(courseId) + "})");
   const { job: pipeline } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["pipeline"], notebookId: courseId }, bridge);
   check(pipeline?.id === jobId, "SwiftUI workspace uses the shared course job");
+  await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
+    claimId: pipeline.claimId, key: "recovery", data: JSON.stringify({ primary: "Opus", reason: "Usage paused", task: "Read notes" }),
+  }, bridge);
+  await act("recoverPipeline", { jobId });
+  const recovery = await until(async () => (await state()).hasSheet, 10000);
+  check(!!recovery, "A waiting pipeline exposes model recovery in a native sheet");
+  const control = { routing: { primary: "claude:claude:sonnet", mechanical: "primary", fallbacks: [] }, paused: true };
+  await inApp("return await window.padsyncMaterials(" + JSON.stringify({action:"workspace", op:"control", jobId, courseId, control}) + ")");
+  const rows = (await api("GET", "/api/jobs/" + jobId + "/workspace?key=control")).rows;
+  check(JSON.parse(rows[0].data).routing.primary === control.routing.primary, "The native service can redirect the existing job");
+  await act("recoverPipeline", {});
+  await api("POST", "/api/jobs/" + jobId + "/workspace", { paused: false });
   for (const phase of ["draft", "ready"]) {
     const page = { doc: "cs1231/w01/reference", week: 1, kind: "reference", title: "Logic", solutions: {},
       html: '<section data-concept="C1"><p>Native page ' + phase + '</p></section>' };

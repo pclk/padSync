@@ -82,6 +82,7 @@ struct MacPipelineWorkspace: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            if live { recoveryBar }
             Divider()
             if !issue.isEmpty {
                 HStack { PadInlineError(message: issue); Button("Dismiss") { issue = "" } }.padding(8)
@@ -118,6 +119,25 @@ struct MacPipelineWorkspace: View {
         .task(id: [tab, review, String(active)]) {
             guard active else { return }
             await reloadTab()
+        }
+        .onChange(of: model.recoveryJob) { _, id in
+            if let id, id != data.str("jobId") { run = id }
+        }
+        .sheet(isPresented: Binding(get: { model.recoveryJob != nil }, set: { if !$0 { model.recoveryJob = nil } })) {
+            if let id = model.recoveryJob, id == data.str("jobId"), live {
+                MacRunRecovery(data: data, reload: {
+                    try await request("reloadModels").array ?? []
+                }, save: { change in
+                    _ = try await request("control", ["jobId": id, "control": change])
+                    receipt = "Run controls saved. Waiting calls will use the new settings."
+                    await refresh()
+                })
+            } else {
+                VStack(spacing: 16) {
+                    Text(!issue.isEmpty ? issue : data.str("jobId") == model.recoveryJob ? "This run has finished." : "Loading run…")
+                    Button("Close") { model.recoveryJob = nil }
+                }.padding(28)
+            }
         }
         .sheet(item: $sheet) { item in detailView(item) }
         .confirmationDialog(confirm, isPresented: Binding(get: { !confirm.isEmpty }, set: { if !$0 { confirm = "" } }), titleVisibility: .visible) {
@@ -237,6 +257,24 @@ struct MacPipelineWorkspace: View {
                 Text("Study").tag("Study")
                 Text("Settings").tag("Settings")
             }.labelsHidden()
+    }
+
+    private var recoveryBar: some View {
+        let status = data["recovery"] ?? .null
+        let limit = status.str("limit")
+        let reason = limit.isEmpty ? status.str("reason") : "Run \(limit) limit reached. Adjust it in Direct."
+        let selected = status.str("selected")
+        let failed = status.num("failedCount")
+        return HStack(spacing: 8) {
+            Image(systemName: reason.isEmpty ? "cpu" : "exclamationmark.triangle")
+            Text(!reason.isEmpty ? reason : !selected.isEmpty ? selected : "Waiting for model selection")
+                .lineLimit(2).help(status.str("task"))
+            Spacer()
+            if failed > 0 { Text("\(failed) failed").foregroundStyle(.orange) }
+            Button("Models & recovery…") { model.recoveryJob = data.str("jobId") }
+                .buttonStyle(.pad(.secondary, small: true))
+        }.foregroundStyle(reason.isEmpty ? Color.secondary : Color.orange)
+            .padding(.horizontal, 14).padding(.bottom, 8)
     }
 
     private var toolbar: some View {

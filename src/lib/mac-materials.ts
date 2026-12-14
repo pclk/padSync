@@ -37,7 +37,7 @@ export async function macMaterials(request: Request) {
       if (job && job.id === jobId) await cancelCourseJob(job.id);
       return;
     }
-    if (edit && job && action !== "command") throw new Error("This course already has a job in progress.");
+    if (edit && job && action !== "command" && action !== "configure") throw new Error("This course already has a job in progress.");
     // On first launch the native store can be ahead of the background job store.
     const lookup = async () => await db.entities.get(courseId) as FolderEntity | undefined;
     let folder = await lookup();

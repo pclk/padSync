@@ -971,7 +971,8 @@ export const CONCEPTS_RECIPE = [
 ].join("\n");
 
 export interface PipelineDeps {
-  controls?: () => Promise<{ priority: number | null; skip: number[]; instructions: string }>;
+  fileFailures?: (files: { id: string; name: string; error: string }[], accepting: boolean) => void;
+  controls?: () => Promise<{ retryFailed?: boolean; priority: number | null; skip: number[]; instructions: string }>;
   snapshot?: (page: PageOut, state: "draft" | "ready", warnings: string[]) => Promise<void>;
   /** Where the course folders are (bridge/sources.ts). */
   root: string;
@@ -1205,8 +1206,23 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const unread: PipelineSource[] = [];
     for (const s of todo) if (!(await reusable(s))) unread.push(s);
     await prefetchOffice(unread);
-    for (const [i, s] of todo.entries()) {
+    const notifyFailures = (accepting: boolean) => deps.fileFailures?.(result.failed.map(f => ({
+      id: f.id, name: req.sources.find(s => s.id === f.id)?.name ?? f.id, error: f.error.slice(0, 320),
+    })), accepting);
+    // A live retry request adds one pass over failures only. A persistent
+    // permission or document error must never start an endless retry loop.
+    let retried = false;
+    for (let i = 0; ; i++) {
       aborted();
+      if (i === todo.length) {
+        if (retried || !result.failed.length || !(await deps.controls?.())?.retryFailed) break;
+        retried = true;
+        const failed = new Set(result.failed.map(f => f.id));
+        todo.push(...todo.filter(s => failed.has(s.id)));
+        deps.progress("Retrying " + failed.size + " failed file(s)");
+      }
+      const s = todo[i];
+      if (retried) result.failed = result.failed.filter(f => f.id !== s.id);
       if (s.class === "video" && !deps.transcribe) {
         result.skipped.push({ id: s.id, reason: `Recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"}).` });
         continue;
@@ -1427,8 +1443,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       } catch (e) {
         if (deps.signal?.aborted) throw e;
         result.failed.push({ id: s.id, error: (e as Error).message });
+        deps.progress("Failed: " + s.name + " · " + (e as Error).message.slice(0, 220));
+        notifyFailures(!retried);
       }
     }
+    notifyFailures(false);
     // Calendar: every course event from the admin sources in use; a newer source's version of an event wins.
     const admin = req.sources.filter((s) => done.has(s.id) && s.class === "admin").sort((a, b) => a.modifiedAt - b.modifiedAt);
     const events = new Map<string, CalendarEvent>();

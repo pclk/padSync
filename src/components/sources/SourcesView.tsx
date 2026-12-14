@@ -179,6 +179,12 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
             <div className="space-y-3 border-b border-slate-100 p-3">
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
               {!!live.length && <Progress counts={counts} total={live.length} />}
+              {!!counts.failed && (
+                <button className="btn btn-secondary btn-sm" onClick={() => {
+                  setPicked(new Set(live.filter(s => s.data.state === "failed").map(s => s.id)));
+                  processing();
+                }}>Select only failed files ({counts.failed})</button>
+              )}
               <CourseOffline courseId={courseId} />
               <details>
                 <summary className="cursor-pointer text-sm font-medium text-slate-700">Study tools & exports</summary>

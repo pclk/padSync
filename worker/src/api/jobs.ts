@@ -27,6 +27,17 @@ export type JobKind = (typeof JOB_KINDS)[number];
  *  heartbeats every few seconds (an empty update). */
 export const STALE_AFTER_MS = 600_000;
 export const MAX_OUTPUT = 200_000;
+
+const routeId = z.string().max(160).regex(/^(?:claude|codex|antigravity):[a-zA-Z0-9_-]{1,40}:[a-zA-Z0-9][a-zA-Z0-9._:[\]-]{0,79}$/);
+const runRouting = z.object({
+  primary: routeId.optional(),
+  effort: z.string().regex(/^[a-z0-9_-]{1,24}$/).optional(),
+  mechanical: z.union([routeId, z.enum(["auto", "primary"])]).optional(),
+  fallbacks: z.array(routeId).max(12).optional(),
+  separateReview: z.boolean().optional(),
+}).strict().refine(r => (!r.effort || !!r.primary) &&
+  new Set(r.fallbacks).size === (r.fallbacks?.length ?? 0) && !(r.primary && r.fallbacks?.includes(r.primary)));
+
 export const MAX_THINKING = 100_000;
 export const MAX_IMAGE = 3_000_000;
 // Only the bridge reads image, context and files, and only while running, so all are dropped when a job
@@ -481,10 +492,13 @@ export const jobs: Area = {
         }
         const size = room.sql.exec<{ n: number }>("select coalesce(sum(length(cast(data as blob))),0) n from pipeline_artifacts where job_id=? and key!=?", a.id, a.key).toArray()[0].n;
         // Keep space for checked pages and controls even when model inputs are large.
-        const cap = a.key === "control" ? 16_100_000 : a.key.startsWith("call/") ? 10_000_000 : 16_000_000;
+        const cap = a.key === "control" ? 16_300_000 : a.key === "recovery" ? 16_200_000 : a.key.startsWith("call/") ? 10_000_000 : 16_000_000;
         if (size + new TextEncoder().encode(a.data).length > cap) return null;
         room.sql.exec("insert or replace into pipeline_artifacts values(?,?,?,(select coalesce(max(revision),0)+1 from pipeline_artifacts where job_id=?))", a.id, a.key, a.data, a.id);
         jobHint(room, job);
+        // A change should wake the bridge even if it was restarted while the
+        // run was waiting and its normal idle poll is still minutes away.
+        if (a.key === "control") wakeBridge(room);
       }
       const rows = room.sql.exec<{key: string; data: string; revision: number}>(
         "select key,data,revision from pipeline_artifacts where job_id=? and revision>? and " +
@@ -589,13 +603,20 @@ export const jobs: Area = {
       const sources = a.features.includes("sources") ? 1 : 0;
       const pipeline = a.features.includes("pipeline") ? 1 : 0;
       // A sources job runs no agent: any bridge that can scan takes it, whatever agent it names.
-      // A pipeline job (src/lib/pipeline.ts) runs its agent on the course's folder, so it needs both.
+      // A queued or stale pipeline may have switched providers. Respect the
+      // saved override on claim without mutating the original job or its inputs.
+      const pipelineAgent = `coalesce((
+        select substr(id, 1, instr(id, ':') - 1) from (
+          select json_extract(data, '$.routing.primary') as id from pipeline_artifacts
+          where job_id=j.id and key='control'
+        )
+      ), j.agent)`;
       // Course jobs run side by side on the Mac, but never two for one course (they share its
       // folder and .padsync/): one for a course the bridge is busy with waits, and the next is picked.
       const busy = a.busy ?? [];
       const pick = room.sql.exec<JobRow>(
         `select * from jobs j
-         where ((agent in (${a.agents.map(() => "?").join(", ")}) and (kind = 'ask' or (kind = 'chat' and ? = 1) or (kind = 'pipeline' and ? = 1)))
+         where (((case when kind='pipeline' then ${pipelineAgent} else agent end) in (${a.agents.map(() => "?").join(", ")}) and (kind = 'ask' or (kind = 'chat' and ? = 1) or (kind = 'pipeline' and ? = 1)))
                 or (kind = 'sources' and ? = 1))
            and (? = 1 or not ${NEEDS_TRANSCRIPT("j")})
            and (j.thread_id is null or not exists (select 1 from jobs earlier where earlier.thread_id = j.thread_id and earlier.turn < j.turn and earlier.status in ('uploading', 'queued', 'running')))
@@ -827,7 +848,9 @@ export const jobs: Area = {
     {
       method: "POST", path: "/api/jobs/:id/workspace", auth: "session",
       async handler(ctx) {
-        const body = z.object({ paused: z.boolean(), maxCalls: z.number().int().min(0).max(10000), maxTokens: z.number().int().min(0).max(1000000000), priority: z.number().int().nullable(), skip: z.array(z.number().int()).max(500), instructions: z.string().max(4000), reviews: z.record(z.string().max(240), z.enum(["approve", "hold", "reject"])) }).partial().strict().safeParse(await ctx.req.json().catch(() => null));
+        const body = z.object({
+          routing: runRouting.nullable(), retryToken: z.string().uuid(), retryFailed: z.boolean(),
+          paused: z.boolean(), maxCalls: z.number().int().min(0).max(10000), maxTokens: z.number().int().min(0).max(1000000000), priority: z.number().int().nullable(), skip: z.array(z.number().int()).max(500), instructions: z.string().max(4000), reviews: z.record(z.string().max(240), z.enum(["approve", "hold", "reject"])) }).partial().strict().safeParse(await ctx.req.json().catch(() => null));
         if (!body.success) return error(400, "Invalid pipeline controls");
         const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, key: "control", data: JSON.stringify(body.data) });
         return r ? json(r) : error(409, "This run can no longer be changed");

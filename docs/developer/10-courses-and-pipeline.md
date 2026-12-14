@@ -179,6 +179,29 @@ even if the list is empty, the job waits for the earliest known reset or retries
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
 
+### Recovering an active run
+
+In **Sources**, use **Models & recovery** while a run is queued, running or paused. The Mac
+sidebar also has **Change model or recover**. Choose a login, pipeline model and effort.
+Changing the primary sets OCR and extraction to the same model and clears the fallback list.
+Adjust these independently before applying. Check the quota readings and their timestamps.
+Automatic follow-up weeks inherit your choices. **Restore original models** rolls back the
+override. **Settings for future runs** changes the preset for your next independent job.
+
+**Apply** keeps a manual pause. **Apply & resume** lifts it. During a provider wait, **Apply**
+alone lets an available replacement take the waiting call. Calls already in progress finish
+on the old model. An unavailable login or invalid choice keeps work waiting. Reload models
+and pick another login, or fix the login and choose **Retry now** to try again early.
+This also lifts a manual pause. Neither action increases a call or token cap. To adjust
+those, use **Direct** on the Mac or **Controls** in the browser.
+
+A temporary connection failure gets one automatic retry after a minute when no fallback
+can take over. The bridge remembers rejected choices and consumed retries on restart.
+When several calls are waiting on the same model, only one tests it after a reset.
+File errors stay visible separately. While reading, **Retry failed files once** adds
+one pass over just those files after reading the others. Once the run finishes,
+**Select only failed files** lets you review the selection before processing again.
+
 The panel estimates tokens for selected files, or all pending files when none are selected.
 Input includes source text at roughly four characters per token, prompts, topics and repeated
 evidence. Output assumes 10–35% of the text becomes passages, plus 400–1,200 tokens per

@@ -5,7 +5,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { CatalogAccount } from "./catalog.ts";
 import { cleanOptions, type Agent, type JobOptions } from "./lib.ts";
 import type { pipelineMeter } from "./pipeline-tokens.ts";
-import { MECHANICAL_MODEL_PHASES } from "./pipeline-opt.ts";
+import type { RecoveryStatus, RunRouting } from "./live-routing.ts";
+import { MECHANICAL_MODEL_PHASES, resolveMechanicalChoices } from "./pipeline-opt.ts";
 import type { AgentTask } from "./pipeline.ts";
 
 export type Choice = { agent: Agent; options: JobOptions };
@@ -36,16 +37,86 @@ export function pipelineChoices(primary: Choice, raw: unknown, accounts: Catalog
 
 // Only classify a provider rejection, never the prompt, generated page text,
 // a timeout, a context-length error or a generic transport failure.
+function providerStatus(message: string, code: number) {
+  // A page number, file name or character position is not an HTTP status.
+  return new RegExp("(?:^|\\b(?:http(?:/\\d(?:\\.\\d)?)?|api error|status(?: code)?|response|error)[: =]+)" + code + "\\b", "i").test(message.trim());
+}
+
 export function quotaError(message: string) {
-  return /\b(?:usage[_ -]limit(?:[_ -]reached)?|rate[_ -]limit(?:ed|[_ -]exceeded)?|too many requests|resource[_ ]exhausted|quota[_ -](?:has been )?(?:exceeded|exhausted)|exceeded (?:your |the )?(?:current )?quota|out of (?:extra )?(?:usage|credits)|(?:hit|reached|exceeded) (?:your |the )?(?:(?:claude|codex|weekly|session|plan|5.hour|daily|model) )*limit|429\b)/i.test(message);
+  return /\b(?:usage[_ -]limit(?:[_ -]reached)?|rate[_ -]limit(?:ed|[_ -]exceeded)?|too many requests|resource[_ ]exhausted|quota[_ -](?:has been )?(?:exceeded|exhausted)|exceeded (?:your |the )?(?:current )?quota|out of (?:extra )?(?:usage|credits)|(?:hit|reached|exceeded) (?:your |the )?(?:(?:claude|codex|weekly|session|plan|5.hour|daily|model) )*limit|credit balance is too low)\b/i.test(message) || providerStatus(message, 429);
 }
 
 export class QuotaRejected extends Error {}
 
-interface Options {
-  separateReview?: boolean;
-  mechanicalChoices?: Choice[];
+/** Resolve every explicit override against the bridge's enabled catalog. A
+ * stale model must never fall through to a different account or a CLI default. */
+export function liveRoute(
+  primary: Choice, originals: Choice[], mechanical: unknown, review: boolean,
+  routing: RunRouting | null | undefined, accounts: CatalogAccount[], disabled: Record<string, string[]> = {},
+): Route {
+  const resolve = (id: string, effort?: string): Choice => {
+    const account = accounts.find(a => id.startsWith(a.agent + ":" + a.id + ":"));
+    const model = account?.models.find(m => id === account.agent + ":" + account.id + ":" + m.id);
+    if (!account || !model || disabled[account.id]?.includes(model.id))
+      throw new Error("Model unavailable on this Mac. Reload the model list or select another login.");
+    const options = cleanOptions(account.agent, {
+      account: account.id === "claude" ? undefined : account.id, model: model.id, effort,
+    });
+    if (options.model !== model.id || (options.account ?? account.agent) !== account.id ||
+        (effort && (!model.efforts.includes(effort) || options.effort !== effort)))
+      throw new Error("Unsupported login, model or effort. Choose another model or use its default effort.");
+    return { agent: account.agent, options };
+  };
+  try {
+    const lead = routing?.primary ? resolve(routing.primary, routing.effort) : primary;
+    const backups = routing?.fallbacks?.map(id => resolve(id)) ?? originals.slice(1);
+    const choices = [lead, ...backups.filter(c => key(c) !== key(lead))];
+    const mode = routing?.mechanical ?? mechanical;
+    if (routing?.mechanical && !["primary", "auto"].includes(routing.mechanical)) resolve(routing.mechanical);
+    return {
+      choices, mechanicalChoices: resolveMechanicalChoices(mode, choices, accounts, disabled),
+      separateReview: routing?.separateReview ?? review, applied: routing ?? null,
+    };
+  } catch (e) {
+    return { choices: originals, error: (e as Error).message };
+  }
+}
+
+export class ProviderUnavailable extends Error {
+  readonly retryMs?: number;
+  constructor(message: string, retryMs?: number) { super(message); this.retryMs = retryMs; }
+}
+export class RouteChanged extends Error {}
+
+export function providerFailure(message: string) {
+  if (quotaError(message)) return new QuotaRejected(message);
+  if (/\b(?:unauthorized|authentication (?:failed|required|error)|invalid api key|invalid[_ -]grant|not (?:logged|signed) in|please (?:log|sign) in|token (?:expired|revoked)|model[_ -]not[_ -]found|unsupported model|unknown model|model .{0,100}(?:not available|unavailable|does not exist|not found|not supported)|access to .{1,80}model|ENOENT)\b/i.test(message) || providerStatus(message, 401) || providerStatus(message, 403))
+    return new ProviderUnavailable("Check the login and model access, then retry or change models.");
+  if (/\b(?:service unavailable|overloaded_error|bad gateway|connection (?:reset|refused)|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|network is unreachable)\b/i.test(message) || [502, 503, 504, 529].some(code => providerStatus(message, code)))
+    return new ProviderUnavailable("Provider unreachable. Check the connection, then retry or change models.", 60_000);
+}
+
+// A CLI may emit a plain-text refusal on stdout even when it exits successfully.
+// Don't classify arbitrary JSON, generated page text or quoted source material.
+export function providerRefusal(output: string) {
+  const text = output.trimStart().slice(0, 280).replace(/\s+/g, " ");
+  if (/^(?:you[’'](?:ve|re) |you (?:have|hit|reached) |your (?:usage|credit|plan)|api error|error:|usage.limit|rate.limit|quota |credit balance|too many requests|HTTP \d|please (?:log|sign) in|not (?:logged|signed) in|authentication (?:failed|required)|invalid api key)/i.test(text))
+    return providerFailure(text);
+}
+
+interface Route {
   choices: Choice[];
+  mechanicalChoices?: Choice[];
+  separateReview?: boolean;
+  error?: string;
+  applied?: RunRouting | null;
+  retryToken?: string;
+}
+
+interface Options extends Route {
+  route?: () => Promise<Route>;
+  report?: (status: RecoveryStatus) => void;
+  pollMs?: number;
   signal: AbortSignal;
   progress: (line: string) => void;
   resetAt: (choice: Choice) => Promise<number | undefined>;
@@ -79,61 +150,131 @@ export async function resumablePipeline(o: Options) {
   const state = await read("state.json");
   if (state?.usage) o.meter?.restore(state.usage);
   const blocked = new Map<string, number>(state?.limits ?? []);
+  const errors = new Map<string, string>(state?.errors ?? []);
+  const transient = new Set<string>(state?.transient ?? []);
+  // After a reset or manual retry, send one probe per model. Other OCR
+  // workers wait until it succeeds before spending more calls on that model.
+  const probing = new Set<string>();
+  let lastRetry: string | undefined = state?.retryToken;
   let saving = Promise.resolve();
   function persist() {
-    saving = saving.then(() => save("state.json", { limits: [...blocked], usage: o.meter?.result() }));
+    saving = saving.then(() => save("state.json", {
+      limits: [...blocked], errors: [...errors], transient: [...transient], retryToken: lastRetry, usage: o.meter?.result(),
+    }));
     return saving;
   }
-  let current: Choice | undefined = o.choices[0];
-  let pausedUntil = 0;
+
+  let current = name(o.choices[0]);
+  let lastPause = "";
+  const waiting = new Map<symbol, { task: string; reason: string; until?: number }>();
   const agent: AgentTask = async task => {
     o.signal.throwIfAborted();
     const file = taskKey(task) + ".json";
     const checkpoint = await read(file);
     if (checkpoint) return checkpoint.result;
-    const pool = task.phase && MECHANICAL_MODEL_PHASES.has(task.phase) && o.mechanicalChoices?.length
-      ? [...o.mechanicalChoices, ...o.choices.filter(c => !o.mechanicalChoices!.some(m => key(m) === key(c)))]
-      : o.choices;
-    const eligible = pool.filter(c => !task.images?.length || c.agent !== "antigravity");
-    // Verification can prefer the first configured fallback. Keep the primary
-    // available when the reviewer is out of quota, retaining the same checks.
-    if (o.separateReview && task.phase === "check" && eligible.length > 1) eligible.push(eligible.shift()!);
-    if (!eligible.length) throw new Error("No selected model supports this image step.");
-    for (;;) {
-      o.signal.throwIfAborted();
-      const now = Date.now();
-      const until = (c: Choice) => blocked.get(key(c)) ?? 0;
-      const choice = eligible.find(c => until(c) <= now);
-      if (!choice) {
-        const next = Math.min(...eligible.map(until));
-        if (pausedUntil !== next) o.progress("Usage paused · retrying " + new Date(next).toLocaleString());
-        pausedUntil = next;
-        current = undefined;
-        await sleep(Math.min(next - now, 2_000_000_000), undefined, { signal: o.signal });
-        continue;
-      }
-      if (current !== choice) {
-        o.progress("Usage resumed · using " + name(choice));
-        pausedUntil = 0;
-        current = choice;
-      }
-      try {
-        const result = await o.attempt(choice, task);
-        await persist();
-        await save(file, { result });
-        return result;
-      } catch (e) {
-        if (!(e instanceof QuotaRejected)) throw e;
+    const ticket = Symbol();
+    try {
+      for (;;) {
         o.signal.throwIfAborted();
-        // Block immediately so parallel writers do not keep choosing this model
-        // while the bridge refreshes its quota reading.
-        const retry = Date.now() + 5 * 60_000;
-        blocked.set(key(choice), retry);
-        const reset = await o.resetAt(choice).catch(() => undefined);
-        if (reset && reset > Date.now()) blocked.set(key(choice), reset);
-        await persist();
-        if (!pausedUntil) o.progress("Usage limit · " + name(choice));
+        const route = o.route ? await o.route() : o;
+        o.signal.throwIfAborted();
+        const mechanical = route.mechanicalChoices ?? [];
+        const pool = task.phase && MECHANICAL_MODEL_PHASES.has(task.phase)
+          ? [...mechanical, ...route.choices.filter(c => !mechanical.some(m => key(m) === key(c)))]
+          : route.choices;
+        const eligible = pool.filter(c => !task.images?.length || c.agent !== "antigravity");
+        if (route.separateReview && task.phase === "check" && eligible.length > 1) eligible.push(eligible.shift()!);
+        // Consume each explicit retry just once, including across a restart.
+        if (route.retryToken && route.retryToken !== lastRetry && !route.error) {
+          lastRetry = route.retryToken;
+          for (const c of [...mechanical, ...route.choices]) {
+            const id = key(c);
+            if (blocked.has(id) || errors.has(id)) blocked.set(id, 0);
+            errors.delete(id);
+            transient.delete(id);
+          }
+          await persist();
+        }
+        const until = (c: Choice) => blocked.get(key(c)) ?? 0;
+        const choice = !route.error && eligible.find(c => !errors.has(key(c)) && until(c) <= Date.now());
+        if (choice && probing.has(key(choice))) {
+          waiting.delete(ticket);
+          await sleep(o.pollMs ?? 1000, undefined, { signal: o.signal });
+          continue;
+        }
+        const describe = (selected?: Choice) => {
+          const first = waiting.values().next().value;
+          o.report?.({
+            primary: name(route.choices[0]), mechanical: mechanical.map(name), fallbacks: route.choices.slice(1).map(name),
+            separateReview: !!route.separateReview, selected: selected ? name(selected) : undefined,
+            applied: route.applied, retryToken: lastRetry, ...first,
+          });
+        };
+        if (!choice) {
+          const next = route.error ? Infinity : Math.min(...eligible.filter(c => !errors.has(key(c))).map(until));
+          const reason = route.error ?? (!eligible.length ? "Choose an image-capable model for this step." :
+            Number.isFinite(next) ? (eligible.some(c => transient.has(key(c)) && until(c) === next)
+              ? "Provider unreachable · retrying " : "Usage paused · retrying ") + new Date(next).toLocaleString() :
+            errors.get(key(eligible[0])) ?? "Choose another model.");
+          if (!o.route && !Number.isFinite(next)) throw new Error(reason);
+          waiting.set(ticket, { reason, task: task.label, ...(Number.isFinite(next) ? { until: next } : {}) });
+          describe();
+          if (lastPause !== reason) o.progress(reason);
+          lastPause = reason;
+          current = "";
+          // Check live controls even when the provider's reset is hours away.
+          await sleep(Math.max(1, Math.min(next - Date.now(), o.pollMs ?? 3000)), undefined, { signal: o.signal });
+          continue;
+        }
+        waiting.delete(ticket);
+        describe(choice);
+        if (current !== name(choice)) {
+          if (!waiting.size) o.progress("Usage resumed · using " + name(choice));
+          lastPause = "";
+          current = name(choice);
+        }
+        const id = key(choice);
+        const probe = blocked.has(id);
+        if (probe) probing.add(id);
+        try {
+          const result = await o.attempt(choice, task);
+          if (probe) {
+            blocked.delete(id);
+            transient.delete(id);
+          }
+          await persist();
+          await save(file, { result });
+          return result;
+        } catch (e) {
+          o.signal.throwIfAborted();
+          if (e instanceof RouteChanged) continue;
+          if (e instanceof ProviderUnavailable && o.route) {
+            // Retry a transport outage once. Auth failures and a second
+            // outage wait for the user or another configured model.
+            if (e.retryMs && !transient.has(id)) {
+              transient.add(id);
+              blocked.set(id, Date.now() + e.retryMs);
+            } else {
+              errors.set(id, e.message);
+            }
+            await persist();
+            continue;
+          }
+          if (!(e instanceof QuotaRejected)) { await persist(); throw e; }
+          // Other concurrent tasks must see this limit before the quota lookup.
+          const retry = Date.now() + 5 * 60_000;
+          transient.delete(id);
+          blocked.set(id, retry);
+          const reset = await o.resetAt(choice).catch(() => undefined);
+          if (reset && reset > Date.now() && blocked.get(key(choice)) === retry) blocked.set(key(choice), reset);
+          await persist();
+          if (!lastPause) o.progress("Usage limit · " + name(choice));
+        } finally {
+          if (probe) probing.delete(id);
+        }
       }
+    } finally {
+      waiting.delete(ticket);
     }
   };
   return { agent, clear: () => rm(dir, { recursive: true, force: true }) };
