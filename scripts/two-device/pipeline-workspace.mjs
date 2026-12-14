@@ -24,6 +24,11 @@ try {
     events: [],
     changes: [
       {
+        id: id + "-source", kind: "source", notebookId: id, parentId: "", deleted: 0, hlc: t + "-0002-seed",
+        data: { name: "Proofs.pdf", path: "Proofs.pdf", size: 4000, state: "new", class: "readable",
+          origin: "folder", fingerprint: "proofs", modifiedAt: t, addedAt: t, seenAt: t },
+      },
+      {
         id,
         kind: "folder",
         notebookId: id,
@@ -38,7 +43,10 @@ try {
       },
     ],
   });
-  await mac.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
+  await mac.page.goto(BASE + "/sources?course=" + id);
+  await mac.page.getByTestId("source-row").getByText("Proofs.pdf", { exact: true }).first().click();
+  assert.equal(await mac.page.getByLabel("Original file").inputValue(), id + "-source");
+  await mac.page.getByRole("heading", {name: "Model output"}).waitFor();
   await mac.page.getByRole("button", { name: "Process pending files" }).click({ timeout: 20000 });
   const { token } = await api("/api/tokens", { name: "Workspace test" });
   const claim = await until(
@@ -72,17 +80,25 @@ try {
       },
       token,
     );
+  await api("/api/bridge/jobs/" + job.id + "/workspace", {
+    claimId: job.claimId, key: "usage",
+    data: JSON.stringify({ calls: 2, reported: 2, input: 100, output: 30, phases: { maths: { calls: 2, input: 100, output: 30 } } }),
+  }, token);
   await send("draft");
   await mac.page.locator(".pw-preview").getByText("Proof draft").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
   assert.equal(await mac.page.getByText("Open activity").count(), 0);
   const path = "/api/jobs/" + job.id + "/workspace";
-  await api(path, { reviews: { [page.doc]: "hold" } });
+  const updated = await api(path, { maxTokens: 75000, reviews: { [page.doc]: "hold" } });
+  assert.equal(JSON.parse(updated.rows[0].data).maxTokens, 75000);
+  await assert.rejects(api(path, { maxTokens: -1 }), /400/);
   await send("ready");
   await mac.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
   await ipad.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
   await ipad.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
+  await ipad.page.getByRole("button", {name: "Inspector & chat"}).click();
+  await ipad.page.getByRole("table", { name: "Reported tokens by stage" }).getByText("Reading maths").waitFor();
   await ipad.page.getByRole("button", { name: "Controls", exact: true }).click();
   await ipad.page.getByRole("button", { name: "Approve page", exact: true }).click();
   const link = mac.page.getByText("Open notebook ↗");
@@ -100,7 +116,9 @@ try {
   await frame.getByRole("button", { name: "Calculate" }).click({ timeout: 10000 });
   await frame.getByRole("button", { name: "2" }).waitFor({ timeout: 10000 });
   assert.equal(await ipad.page.locator("dialog iframe").getAttribute("sandbox"), "allow-scripts");
+  await mac.page.getByRole("button", {name: /^Pages ·/}).click();
   await mac.page.getByLabel("Published notebooks").selectOption(notebook);
+  await mac.page.getByRole("button", {name: "Inspector & chat"}).click();
   await mac.page.getByRole("button", { name: "Controls", exact: true }).click();
   await mac.page.getByRole("combobox", { name: "Section", exact: true }).selectOption("C1");
   await mac.page.getByRole("button", { name: "Rewrite section", exact: true }).click();

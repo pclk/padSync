@@ -187,7 +187,7 @@ final class MacAppModel {
             case "workspace": sources.workspaceTab = "Pipeline"
             case "materials", "review": sources.workspaceTab = "Review"
             case "orphans", "topics": sources.workspaceTab = "Topics"
-            default: sources.workspaceTab = nil
+            default: sources.workspaceTab = "Pipeline"
             }
         }
         route = next
@@ -198,7 +198,7 @@ final class MacAppModel {
         if let courseId, !courseId.isEmpty, sources.courseSetup == nil {
             sources.selectedCourseId = courseId
         }
-        sources.workspaceTab = nil
+        sources.workspaceTab = "Pipeline"
         route = .sources(courseId: courseId)
     }
 

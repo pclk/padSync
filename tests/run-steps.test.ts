@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { describeOutput, phaseOf, StepLog, tail, type RunStep as BridgeStep } from "../bridge/steps";
+import { stageUsage } from "../src/lib/pipeline-workspace";
 import { groupSteps, lastLine, mergeSteps, stepParent, type RunStep } from "../src/lib/run-steps";
 
 // A course run's AI steps (src/lib/run-steps.ts, bridge/steps.ts): the Mac sends them as they stream,
@@ -108,4 +109,13 @@ describe("the Sources page's grouping", () => {
     expect(merged.map((s) => `${s.id}:${s.status}`)).toEqual(["a1:done", "a2:done", "a3:done"]);
     expect(lastLine("first\n\nsecond line  \n")).toBe("second line");
   });
+});
+
+it("ranks stages using only reported input and output, including for old jobs without stage data", () => {
+  expect(stageUsage()).toEqual([]);
+  const rows = stageUsage({ calls: 4, reported: 3, input: 110, output: 21, phases: {
+    maths: { calls: 2, input: 70, output: 4 },
+    write: { calls: 1, input: 40, output: 17, cached: 35, reasoning: 10 },
+  } });
+  expect(rows.map((s) => [s.label, s.total])).toEqual([["Reading maths", 74], ["Writing", 57]]);
 });

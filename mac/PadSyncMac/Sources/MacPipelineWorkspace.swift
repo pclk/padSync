@@ -48,6 +48,8 @@ struct MacPipelineWorkspace: View {
     @State private var separate = false
     @State private var writers = 0
     @State private var budget = 0
+    @State private var tokenBudget = 0
+    @State private var tokenLimit = 0
     @State private var time = ""
     @State private var initialized = false
     @State private var review = ""
@@ -67,7 +69,7 @@ struct MacPipelineWorkspace: View {
     }
 
     private var course: String { model.selectedCourseId }
-    private var tab: String { model.workspaceTab ?? "Pipeline" }
+    private var tab: String { model.workspaceTab }
     private var current: JSONValue { data["selected"] ?? .null }
     private var control: JSONValue { data["control"] ?? .null }
     private var live: Bool { ["running", "queued"].contains(data.str("status")) }
@@ -97,6 +99,11 @@ struct MacPipelineWorkspace: View {
         }
         .controlSize(.small)
         .onAppear { followSource = model.selectedSourceId == nil }
+        .onChange(of: model.sourceSelection) { _, _ in
+            followSource = false
+            highlightSource = model.selectedSourceId ?? ""
+            showOriginal = true
+        }
         .onChange(of: [current.str("book"), current.str("state"), part.rowID], initial: true) { _, _ in
             model.rewriteTarget = current.str("book").isEmpty || current.str("state") == "draft" || part.rowID.isEmpty ? nil :
                 ["courseId": course, "action": "workspace", "op": "rewrite", "book": current.str("book"), "section": part.rowID]
@@ -138,7 +145,7 @@ struct MacPipelineWorkspace: View {
         let version = generation
         do {
             let result = try await request("status")
-            guard version == generation, before == key, model.workspaceTab != nil else { return }
+            guard version == generation, before == key else { return }
             if result.str("jobId") != data.str("jobId") { step = "" }
             if result["selected"]?.str("doc") != current.str("doc") {
                 section = ""
@@ -156,6 +163,7 @@ struct MacPipelineWorkspace: View {
                 instructions = policy.str("instructions")
                 writers = policy.num("writers")
                 budget = policy.num("maxCalls")
+                tokenBudget = policy.num("maxTokens")
                 time = data.str("time")
                 manual = data.yes("manual")
                 initialized = true
@@ -199,9 +207,10 @@ struct MacPipelineWorkspace: View {
             guard id == course else { return }
             do {
                 let response = try await request(op, params)
-                guard id == course, model.workspaceTab != nil else { return }
+                guard id == course else { return }
                 if let show { detail = response; sheet = show; return }
                 sheet = nil
+                if ["settings", "apply", "remove", "revision", "reject"].contains(op) { model.materialsRevision += 1 }
                 if op == "revision" {
                     review = response.string ?? ""
                     model.workspaceTab = "Review"
@@ -219,8 +228,7 @@ struct MacPipelineWorkspace: View {
 
     private func patch(_ change: [String: Any]) { perform("control", ["control": change]) }
 
-    private var toolbar: some View {
-        HStack(spacing: 12) {
+    private var sections: some View {
             Picker("View", selection: Binding(get: { tab }, set: { model.workspaceTab = $0 })) {
                 Text("Pipeline").tag("Pipeline")
                 Text("Review (\(data.rows("queue").count))").tag("Review")
@@ -228,7 +236,15 @@ struct MacPipelineWorkspace: View {
                 Text("Topics").tag("Topics")
                 Text("Study").tag("Study")
                 Text("Settings").tag("Settings")
-            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+            }.labelsHidden()
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                sections.pickerStyle(.segmented).fixedSize()
+                sections.pickerStyle(.menu).fixedSize()
+            }
             Spacer()
             if busy { ProgressView().controlSize(.small) }
             if !data.str("status").isEmpty {
@@ -298,7 +314,7 @@ struct MacPipelineWorkspace: View {
                     }.padding(10)
                     Divider()
                     if model.selectedSource != nil { original.frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    else { placeholder("No original selected", "Add a file on the course board or choose one above.") }
+                    else { placeholder("No original selected", "Import a course file or choose one above.") }
                 }.frame(minWidth: 245)
                 }
                 studyPage.frame(minWidth: 275)
@@ -310,7 +326,13 @@ struct MacPipelineWorkspace: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
                 let usage = data["usage"] ?? .null
-                Text("\(usage.num("calls")) calls · \(usage.num("input") + usage.num("output")) tokens").foregroundStyle(.secondary)
+                let ceiling = Int(control["maxTokens"]?.int ?? usage["maxTokens"]?.int ?? 0)
+                let used = usage.num("input") + usage.num("output")
+                Button { model.workspaceTab = "Run log" } label: {
+                    Text("\(usage.num("calls")) calls · \(used.formatted())" + (ceiling > 0 ? " / \(ceiling.formatted())" : "") + " tokens")
+                        .foregroundStyle(ceiling > 0 && used >= ceiling ? Color.orange : Color.secondary)
+                }.buttonStyle(.plain)
+                    .help("Show usage by stage · \(usage.num("input")) input · \(usage.num("output")) output · \(usage.num("reported")) calls reported usage")
                 if live {
                     Button(control.yes("paused") ? "Resume" : "Pause") { patch(["paused": !control.yes("paused")]) }
                     Button("Direct…") { run = data.str("jobId"); note = control.str("instructions"); sheet = .direct }
@@ -358,7 +380,32 @@ struct MacPipelineWorkspace: View {
         List {
             Section("Run summary") {
                 Text(data.str("output").isEmpty ? "Waiting for a summary" : data.str("output")).textSelection(.enabled)
-                if let usage = data["usage"] { Text(usage.pretty).font(.caption).textSelection(.enabled) }
+                if let usage = data["usage"], usage.num("calls") > 0 {
+                    Text("\(usage.num("reported")) of \(usage.num("calls")) calls reported usage · \(usage.num("input").formatted()) input · \(usage.num("output").formatted()) output")
+                    if !data.rows("stageUsage").isEmpty {
+                        Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 7) {
+                            GridRow {
+                                Text("Stage").gridColumnAlignment(.leading)
+                                Text("Calls")
+                                Text("Input")
+                                Text("Output")
+                                Text("Total")
+                            }.font(.headline)
+                            ForEach(data.rows("stageUsage"), id: \.rowID) { stage in
+                                GridRow {
+                                    Text(stage.str("label"))
+                                    Text(stage.num("calls").formatted())
+                                    Text(stage.num("input").formatted())
+                                    Text(stage.num("output").formatted())
+                                    Text(stage.num("total").formatted()).bold()
+                                }
+                            }
+                        }.monospacedDigit().textSelection(.enabled)
+                    }
+                    DisclosureGroup("Raw usage") {
+                        Text(usage.pretty).font(.caption).textSelection(.enabled)
+                    }
+                }
             }
             Section("Execution sequence") {
                 ForEach(data.rows("steps"), id: \.rowID) { s in
@@ -574,16 +621,18 @@ struct MacPipelineWorkspace: View {
                 }
                 Toggle("Prefer the first fallback model for citation review", isOn: $separate)
                 TextField("Model call limit (0 for unlimited)", value: $budget, format: .number)
+                TextField("Token limit per job (0 for unlimited)", value: $tokenBudget, format: .number)
+                Text("Pauses new calls when reported input and output reach the limit, including cached input. In-flight calls finish. Providers may omit usage.").foregroundStyle(.secondary)
             }
             Section("Daily processing") {
                 TextField("Local time", text: $time, prompt: Text("08:30"))
                 Text("Use 24-hour time or leave blank to turn scheduling off. Keep this Mac signed in. Missed scans catch up on wake.")
                 Button("Save settings") {
                     let policy: [String: Any] = ["adaptive": adaptive, "instructions": instructions, "writers": writers,
-                                                  "separateReview": separate, "maxCalls": budget,
+                                                  "separateReview": separate, "maxCalls": budget, "maxTokens": tokenBudget,
                                                   "mechanicalModel": mechanicalModel]
                     perform("settings", ["policy": policy, "manual": manual, "time": time])
-                }.buttonStyle(.pad(.primary)).disabled(!(0...10000).contains(budget))
+                }.buttonStyle(.pad(.primary)).disabled(!(0...10000).contains(budget) || !(0...1_000_000_000).contains(tokenBudget))
             }
         }.formStyle(.grouped).disabled(!initialized || busy)
     }
@@ -708,17 +757,21 @@ struct MacPipelineWorkspace: View {
             if item == .edit { Text("Plain text replaces this section’s formatting, answer and citations. Review the result before applying.") }
             if item == .direct {
                 TextField("Model call limit (0 for unlimited)", value: $limit, format: .number)
-                    .onAppear { limit = control["maxCalls"] == nil ? data["usage"]?.num("maxCalls") ?? 0 : control.num("maxCalls") }
+                TextField("Token limit (0 for unlimited)", value: $tokenLimit, format: .number)
+                    .onAppear {
+                        limit = Int(control["maxCalls"]?.int ?? data["usage"]?["maxCalls"]?.int ?? Int64(budget))
+                        tokenLimit = Int(control["maxTokens"]?.int ?? data["usage"]?["maxTokens"]?.int ?? Int64(tokenBudget))
+                    }
             }
             Text(item == .edit ? part.rowID : "Instructions").font(Pad.smMedium)
             TextEditor(text: $note).font(.body).border(.secondary.opacity(0.25))
             Button(item == .edit ? "Preview changes" : "Submit") {
                 switch item {
                 case .create: perform("create", ["week": week, "note": note])
-                case .direct: patch(["instructions": note, "maxCalls": limit])
+                case .direct: patch(["instructions": note, "maxCalls": limit, "maxTokens": tokenLimit])
                 default: perform(item == .edit ? "revision" : "rewrite", ["section": section, "note": note])
                 }
-            }.buttonStyle(.pad(.primary)).disabled(busy || (item != .direct && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (item == .direct && !(0...10000).contains(limit)))
+            }.buttonStyle(.pad(.primary)).disabled(busy || (item != .direct && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (item == .direct && (!(0...10000).contains(limit) || !(0...1_000_000_000).contains(tokenLimit))))
         }
     }
 

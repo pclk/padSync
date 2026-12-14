@@ -1,17 +1,18 @@
 .pipeline-workspace {
   --edge: #dce3e9;
-  display: flex; flex-direction: column; height: 100dvh; overflow: auto;
+  display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: auto; container-type: inline-size;
   color: #233648; background: #f4f7f9; font-size: 13px;
 }
-.pipeline-workspace :is(header, .pw-body, .pw-pair) { display: flex; align-items: stretch; min-width: 0; }
-.pipeline-workspace header {
+.pipeline-workspace > header, .pw-body > aside > header, .pw-source > header, .pw-preview > header, .pw-body, .pw-pair { display: flex; align-items: stretch; min-width: 0; }
+.pipeline-workspace > header, .pw-body > aside > header, .pw-source > header, .pw-preview > header {
   background: white; align-items: center; flex-wrap: wrap; padding: 8px 12px; gap: 8px;
   border-bottom: 1px solid var(--edge);
 }
 .pipeline-workspace header > strong { flex: 1; }
 .pipeline-workspace header > label { margin-left: auto; }
 .pipeline-workspace header a { color: #00665f; font-weight: 600; }
-.pipeline-workspace :is(header,nav,.pw-detail) > :is(button,select),
+.pipeline-workspace > header > :is(button, select), .pw-body > aside > header > button,
+.pw-source > header > select, .pw-preview > header > button, .pipeline-workspace :is(nav,.pw-detail) > :is(button,select),
 .pipeline-workspace nav > div > button,.pipeline-workspace textarea {
   max-width: 100%; border: 1px solid var(--edge); border-radius: 7px;
   background: white; padding: 6px 9px; text-align: left; overflow-wrap: anywhere;
@@ -23,12 +24,12 @@
   font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 650; color: #586b80; margin: 12px 0 5px;
 }
 .pipeline-workspace :is(.pw-body,.pw-pair,.pw-preview,.pw-center,.pw-detail) { flex: 1; min-height: 0; min-width: 0; }
-.pipeline-workspace .pw-body { min-width: 880px; min-height: 450px; }
+.pipeline-workspace .pw-body { position: relative; min-height: 380px; }
 .pw-body > :is(nav,aside), .pw-source, .pw-stream { resize: horizontal; overflow: auto; flex-shrink: 0; }
 .pw-body > nav { padding: 12px; width: 175px; min-width: 130px; max-width: 27%; border-right: 1px solid var(--edge); }
 .pw-body > nav button { width: 100%; margin-bottom: 4px; text-transform: capitalize; }
 .pw-body > nav small { float: right; }
-.pw-body > aside { width: 320px; min-width: 255px; max-width: 48%; border-left: 1px solid var(--edge); }
+.pw-body > aside { width: 368px; min-width: 255px; max-width: 48%; border-left: 1px solid var(--edge); }
 .pw-center, .pw-body > aside, .pw-source, .pw-stream { display: flex; flex-direction: column; background: white; }
 .pw-stream { resize: vertical; height: 28%; min-height: 70px; max-height: 75%; background: #192e3d; color: #e2f2f5; padding: 0 16px 12px; }
 .pipeline-workspace .pw-stream > h3 { color: #96dacf; }
@@ -48,3 +49,22 @@
 .pw-graph > div, .pw-graph button { padding: 7px; background: #edf5f6; border: 1px solid #c7dce0; border-radius: 6px; }
 .pw-graph section { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-transform: capitalize; }
 .pw-detail input[type=number] { width: 6em; margin: 4px; border: 1px solid var(--edge); border-radius: 4px; padding: 4px; }
+
+.pw-source > header > select { width: 100%; }
+.pw-body > aside > header { gap: 4px; }
+.pw-body > aside > header > button { flex-grow: 1; text-align: center; }
+@container (max-width: 1020px) {
+  .pw-body > aside {
+    position: absolute; inset: 0 0 0 auto; z-index: 3; max-width: 100%;
+    box-shadow: -5px 0 18px #15263716;
+  }
+}
+@container (max-width: 700px) {
+  .pw-body > nav {
+    position: absolute; inset: 0 auto 0 0; z-index: 2; max-width: 85%; background: white;
+    box-shadow: 5px 0 18px #15263716;
+  }
+  .pw-pair { flex-direction: column; }
+  .pw-source { resize: vertical; width: 100%; height: 45%; max-width: none; border-bottom: 1px solid var(--edge); }
+  .pipeline-workspace > header { padding: 5px 8px; gap: 5px; }
+}

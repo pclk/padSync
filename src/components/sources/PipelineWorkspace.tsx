@@ -23,6 +23,7 @@ import {
   pipelineCommand,
   initialControls,
   readWorkspace,
+  stageUsage,
   workspaceURL,
   type Controls,
   type Snapshot,
@@ -39,12 +40,30 @@ import { PipelineRun, useRunSteps } from "./PipelineRun";
 import { SourcePreview, type PreviewText } from "./SourcePreview";
 import "./workspace.css";
 
-type Props = { course: FolderEntity; sources: SourceEntity[] };
+type Props = {
+  course: FolderEntity;
+  sources: SourceEntity[];
+  fileId: string;
+  setFile(id: string): void;
+  fileSelection: number;
+  follow(id: string): void;
+  right: boolean;
+  toggleRight(open: boolean): void;
+  tab: string;
+  setTab(tab: string): void;
+  processing(): void;
+  picked: string[];
+  onPicked(): void;
+  studyPanel: React.ReactNode;
+  orphansPanel: React.ReactNode;
+  orphanCount: number;
+};
 const keyOf = (week: number, kind: string) => week + "/" + kind;
 
 export function PipelineWorkspace(props: Props) {
   const { course } = props;
-  const jobs = useCourseJobs(course.id).filter((j) => j.kind !== "scan");
+  const allJobs = useCourseJobs(course.id);
+  const jobs = allJobs.filter((j) => j.kind !== "scan");
   const [local] = useCourseValue<RunRecord[]>(courseKeys(course.id).runs, []);
   const [remote, setRemote] = useState<(RunRecord & { status: string; output: string })[]>([]);
   useEffect(() => {
@@ -97,9 +116,8 @@ export function PipelineWorkspace(props: Props) {
   const observed = active.find((r) => r.jobId === run?.jobId);
   const [error, fail] = useState("");
   return (
-    <main className="pipeline-workspace">
+    <section className="pipeline-workspace" aria-label="Pipeline">
       <header>
-        <Link to={`/sources?course=${encodeURIComponent(course.id)}&panel=pages`}>‹ Sources</Link>
         <strong>{course.data.course?.code} / Pipeline</strong>
         {queue.first && <button onClick={() => openReview(true)}>Review changes ({queue.count})</button>}
         {reviewOpen && queue.first && (
@@ -124,10 +142,20 @@ export function PipelineWorkspace(props: Props) {
         </select>
         {job && <span role="status">{job.status}</span>}
         {observed && <span role="status">{observed.status} · started on another device</span>}
-        {!jobs.length && !active.length && (
-          <button onClick={() => void startPipeline(course, "process").catch((e) => fail(e.message))}>
-            Process pending files
-          </button>
+        {!allJobs.length && !active.length && !queue.first && !props.right && (
+          course.data.course?.concepts?.length ? (
+            <button
+              disabled={!props.picked.length && !props.sources.some((s) => ["new", "changed", "failed"].includes(s.data.state))}
+              onClick={() => {
+                const only = props.picked;
+                void startPipeline(course, "process", only.length ? { only, reusePending: true } : {})
+                  .then(() => { choose(""); if (only.length) props.onPicked(); })
+                  .catch((e) => fail(e.message));
+              }}
+            >
+              {props.picked.length ? "Process " + props.picked.length + " ticked" : "Process pending files"}
+            </button>
+          ) : <button onClick={props.processing}>Set up concepts</button>
         )}
         {job && <button onClick={() => void cancelCourseJob(job.id).catch((e) => fail(e.message))}>Cancel run</button>}
       </header>
@@ -139,11 +167,11 @@ export function PipelineWorkspace(props: Props) {
         live={!!job || !!observed}
         output={job?.output ?? observed?.output}
       />
-    </main>
+    </section>
   );
 }
 
-function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; live: boolean; output?: string }) {
+function Run({ course, sources, run, live, output, ...board }: Props & { run?: RunRecord; live: boolean; output?: string }) {
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   useEffect(() => {
     let active = true;
@@ -168,9 +196,12 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
   const [policy, configure] = useCourseValue(courseKeys(course.id).policy, defaultPolicy);
   const [usage, setUsage] = useState<Awaited<ReturnType<typeof readWorkspace>>["usage"]>();
   const tokens = run?.tokenUsage ?? usage;
+  const stages = stageUsage(tokens);
   const [manual, setManual] = useCourseValue(courseKeys(course.id).manual, false);
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
   const [control, setControl] = useState(initialControls);
+  const ceiling = control.maxTokens ?? usage?.maxTokens ?? 0;
+  const spent = tokens ? tokens.input + tokens.output : 0;
   const [grouping, groupBy] = useState("Week");
   const [pick, setPick] = useState("");
   const [publishedId, publishFocus] = useState("");
@@ -188,8 +219,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
       .sort((a, b) => a.data.order - b.data.order);
     return { id: nb.id, week: Number(match[1]), kind: match[2] as Snapshot["page"]["kind"], rows, nb };
   }, [publishedId, books]);
-  const [tab, setTab] = useState("Inspector");
-  const [fileId, setFile] = useState("");
+  const { tab, setTab, right, toggleRight, fileId, setFile, fileSelection, follow: followFile } = board;
   const [location, jump] = useState<{ page?: number; seconds?: number }>();
   const preview = useRef<HTMLDivElement>(null);
   const [text, setText] = useState<PreviewText>(null);
@@ -207,8 +237,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
   const [brief, describe] = useState("");
   const [note, instruct] = useState("");
   const [concept, target] = useState("");
-  const [left, toggleLeft] = useState(true);
-  const [right, toggleRight] = useState(true);
+  const [left, toggleLeft] = useState(false);
   const [compare, setCompare] = useState(false);
   const [original, toggleOriginal] = useState(true);
   const { steps } = useRunSteps(id ?? null, live);
@@ -324,7 +353,17 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
     }
   }, [page, stored]);
   const cited = page?.html.match(/data-source="([^"]+)"/)?.[1];
-  const file = sources.find((s) => s.id === (fileId || cited)) ?? sources[0];
+  const file = sources.find((s) => s.id === (fileId || cited)) ?? (fileId ? undefined : sources[0]);
+  useEffect(() => { followFile(file?.id ?? ""); }, [file?.id, followFile]);
+  // Reopening the same file from the rail also clears a pinned citation or comparison.
+  const [openedSelection, opened] = useState(fileSelection);
+  if (openedSelection !== fileSelection) {
+    opened(fileSelection);
+    jump(undefined);
+    setText(null);
+    setCompare(false);
+    toggleOriginal(true);
+  }
   const active = steps.filter((s) => s.status === "running");
   const shown = active.length ? active : steps.slice(-1);
   const stream =
@@ -431,8 +470,8 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
         <button aria-pressed={original} onClick={() => toggleOriginal(!original)}>
           Original
         </button>
-        <button aria-pressed={right} onClick={() => toggleRight(!right)}>
-          Inspector & chat
+        <button aria-pressed={right} onClick={() => { if (!right && tab === "Study pages") setTab("Inspector"); toggleRight(!right); }}>
+          {right ? "Hide panel" : "Inspector & chat"}
         </button>
         {live && (
           <button onClick={() => void action(() => update({ paused: !control.paused }))}>
@@ -532,7 +571,16 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
         )}
         <div className="pw-center">
           <div className="pw-stream">
-            <h3>Model output</h3>
+            <h3>Model output
+              {tokens && (
+                <span className="float-right" title={tokens.reported + " of " + tokens.calls + " calls reported usage"}>
+                  {spent.toLocaleString()}{ceiling > 0 && " / " + ceiling.toLocaleString()} tokens
+                </span>
+              )}
+            </h3>
+            {live && ceiling > 0 && spent >= ceiling && (
+              <div role="status">Token limit reached. Raise it under Controls to continue.</div>
+            )}
             <pre
               ref={tail}
               onScroll={(e) => {
@@ -581,9 +629,18 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                         source={file}
                         location={location}
                         onText={setText}
+                        onOpenPath={(path) => {
+                          const next = sources.find((s) => s.data.path === path);
+                          if (!next) return false;
+                          setFile(next.id);
+                          setText(null);
+                          jump(undefined);
+                          return true;
+                        }}
                       />
                     ) : (
-                      <p>Connect the Mac bridge to view course files.</p>
+                      <p className="p-4 text-slate-500">{!file ? "Add files to the course folder and scan it to view originals here." :
+                        host.status === "loading" ? "Finding the Mac…" : host.status === "error" ? host.error : "Connect the Mac bridge to view course files."}</p>
                     )}
                   </div>
                 </div>
@@ -650,28 +707,47 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                 <p>
                   {live
                     ? "The preview will appear as the Mac prepares this page."
-                    : "Select a generated page or render this week from Sources."}
+                    : "Open Pages to browse notebooks or Study pages to configure processing."}
                 </p>
               )}
             </div>
           </div>
         </div>
         {right && (
-          <aside>
+          <aside aria-label="Course panel">
             <header>
-              {["Inspector", "Controls", "Chat", "Plan"].map((t) => (
+              {["Study pages", "Inspector", "Controls", "Chat", "Plan", "Orphans"].map((t) => (
                 <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
-                  {t}
+                  {t}{t === "Orphans" && board.orphanCount > 0 && " (" + board.orphanCount + ")"}
                 </button>
               ))}
             </header>
+            {tab === "Study pages" && board.studyPanel}
+            {tab === "Orphans" && board.orphansPanel}
             {tab === "Inspector" && (
               <div className="pw-detail">
                 {tokens && (
                   <p>
                     {tokens.calls} calls · {tokens.input.toLocaleString()} input · {tokens.output.toLocaleString()} output
                     tokens · {tokens.reported} calls reported usage
+                    {tokens.cached !== undefined && <span> · {tokens.cached.toLocaleString()} cached input tokens</span>}
                   </p>
+                )}
+                {!!stages.length && (
+                  <table className="mb-3 w-full text-right text-xs tabular-nums">
+                    <caption className="mb-1 text-left font-medium">Reported tokens by stage</caption>
+                    <thead>
+                      <tr><th className="text-left">Stage</th><th>Calls</th><th>Input</th><th>Output</th></tr>
+                    </thead>
+                    <tbody>
+                      {stages.map((s) => (
+                        <tr key={s.id} className="border-t border-slate-100">
+                          <th className="py-1 text-left font-normal">{s.label}</th>
+                          <td>{s.calls}</td><td>{s.input.toLocaleString()}</td><td>{s.output.toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
                 {id && <PipelineRun jobId={id} live={live} />}
                 <h3>Prompts, inputs & results</h3>
@@ -767,6 +843,12 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     }
                   />
                 </label>
+                <label>
+                  Token limit per job (0 for unlimited)
+                  <input type="number" min="0" max="1000000000" value={policy.maxTokens ?? 0}
+                    onChange={(e) => configure({ ...policy, maxTokens: Math.max(0, Math.min(1e9, Math.floor(Number(e.target.value)))) })} />
+                </label>
+                <p>Pauses new calls after reported input and output reach the limit, including cached input. In-flight calls finish. Providers may omit usage.</p>
                 <h3>Daily scan and processing</h3>
                 <input
                   type="time"
@@ -832,7 +914,8 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     onSubmit={(e) => {
                       e.preventDefault();
                       const maxCalls = Number(new FormData(e.currentTarget).get("limit"));
-                      void action(() => update({ maxCalls }));
+                      const maxTokens = Number(new FormData(e.currentTarget).get("tokens"));
+                      void action(() => update({ maxCalls, maxTokens }));
                     }}
                   >
                     <label>
@@ -844,10 +927,16 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                         max="10000"
                         required
                         key={control.maxCalls ?? usage?.maxCalls ?? 0}
-                        defaultValue={control.maxCalls ?? usage?.maxCalls ?? 0}
+                        defaultValue={control.maxCalls ?? usage?.maxCalls ?? policy.maxCalls ?? 0}
                       />
                     </label>
-                    <button className="btn btn-secondary btn-sm">Apply limit</button>
+                    <label>
+                      Token limit for this job (0 for unlimited)
+                      <input name="tokens" type="number" min="0" max="1000000000" required
+                        key={"tokens-" + (control.maxTokens ?? usage?.maxTokens ?? policy.maxTokens ?? 0)}
+                        defaultValue={control.maxTokens ?? usage?.maxTokens ?? policy.maxTokens ?? 0} />
+                    </label>
+                    <button className="btn btn-secondary btn-sm">Apply limits</button>
                   </form>
                 )}
                 {Number.isFinite(week) && (

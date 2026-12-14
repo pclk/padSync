@@ -160,9 +160,9 @@ async function nativeShell(notebook, bridge) {
   ] });
   const inline = await until(async () => {
     const s = await state();
-    return s.updatePagesCourse === courseId && s.webStarted && s.shellMode === "native" && !s.hasSheet;
+    return s.updatePagesCourse === courseId && s.sourcesWorkspace === "Pipeline" && s.workspaceReady && s.webStarted && s.shellMode === "native" && !s.hasSheet;
   }, 20000);
-  check(!!inline, "Sources loads course processing inline without opening a sheet");
+  check(!!inline, "Sources displays course processing and the live pipeline together without opening a sheet");
   let review;
   const ready = await until(async () => {
     review = await act("materialsReview", { courseId });

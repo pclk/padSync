@@ -62,7 +62,7 @@ import {
 import { login, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
 import { buildDirectJsonPrompt, canDirectJson, MECHANICAL_MODEL_PHASES, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, resolveMechanicalChoices } from "./pipeline-opt.ts";
 import { blockedUntil } from "./usage-windows.ts";
-import { pipelineMeter } from "./pipeline-tokens.ts";
+import { pipelineMeter, reachedLimit } from "./pipeline-tokens.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { dialoguePartsOf, nextSentences, speakable } from "./speech-text.ts";
@@ -482,7 +482,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { policy?: { separateReview?: boolean; maxCalls?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
     const primaryProfile = profileEnv(job.agent, o);
@@ -506,10 +506,12 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         return undefined;
       }
     };
-    let control = { paused: false, maxCalls: undefined as number | undefined, priority: null as number | null, skip: [] as number[], instructions: "" };
+    let control = { paused: false, maxCalls: undefined as number | undefined, maxTokens: undefined as number | undefined, priority: null as number | null, skip: [] as number[], instructions: "" };
     const meter = pipelineMeter();
     const callLimit = () => control.maxCalls ?? req.policy?.maxCalls ?? 0;
-    const exhausted = () => Number.isSafeInteger(callLimit()) && callLimit() > 0 && meter.result().calls >= callLimit();
+    const tokenLimit = () => control.maxTokens ?? req.policy?.maxTokens ?? 0;
+    const exhausted = () => reachedLimit(meter.result(), callLimit(), tokenLimit());
+    const sendUsage = () => exchange("usage", { ...meter.result(), maxCalls: callLimit(), maxTokens: tokenLimit() });
     let limited = false;
     const controls = async (forCall = false) => {
       do {
@@ -519,14 +521,14 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         if (!control.paused && (!forCall || !exhausted())) {
           if (limited && !exhausted()) {
             limited = false;
-            progress.route("Usage resumed · call allowance available");
+            progress.route("Usage resumed · allowance available");
           }
           break;
         }
         if (!control.paused && !limited) {
           limited = true;
-          progress.route("Usage paused · model call limit reached. Raise it in Pipeline controls.");
-          await exchange("usage", { ...meter.result(), maxCalls: callLimit() });
+          progress.route("Usage paused · " + exhausted() + " limit reached. Raise it in the run controls.");
+          await sendUsage();
         }
         await sleep(2000);
       } while (true);
@@ -647,7 +649,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           throw new Error(`${label}: ${outFile} isn't valid JSON`);
         }
         await exchange("call/" + step, { ...artifact, output: parsed });
-        await exchange("usage", { ...meter.result(), maxCalls: callLimit() });
+        await sendUsage();
         end({ status: "done", raw: parsed });
         return parsed;
       } catch (e) {

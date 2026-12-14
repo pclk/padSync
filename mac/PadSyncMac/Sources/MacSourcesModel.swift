@@ -102,9 +102,9 @@ final class MacSourcesModel {
             searchQuery = ""
         }
     }
-    var workspaceTab: String? {
-        didSet { if workspaceTab == nil { rewriteTarget = nil; workspaceContext = ""; workspaceReady = false } }
-    }
+    var workspaceTab = "Pipeline"
+    var sourceSelection = 0
+    var materialsRevision = 0
     var rewriteTarget: [String: String]?
     var courseSetup: LibraryFolder?
     var workspaceContext = ""

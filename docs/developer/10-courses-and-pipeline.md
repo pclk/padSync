@@ -89,9 +89,11 @@ for dates and the concept tree; problem files for problems and solutions.
 
 ### The Sources page
 
-Laid out like a notebook: the course's files on the left (grouped by class, with their state and a
-tick to process just those), the selected file in the middle, and on the right a chat about the
-files, the **Study pages** panel and the **Orphans** tray.
+The course files and the live pipeline share one screen. Select a file on the left to pin
+it beside the study page. The checkboxes control which files to process independently of
+the open preview. On the Mac, use **Processing & estimate** in the sidebar to change
+the preset, login and model. In the browser, use **Study pages** for setup and processing.
+The panel also has the inspector, run controls, plan, chat and orphan tray.
 
 Files are read straight from the Mac through the bridge's file server (the same one, and the same
 ticket, as the lecture library), which serves only regular files inside that course's folder. PDFs
@@ -130,6 +132,26 @@ approved concepts are kept as they are.
 padSync estimates the run (`src/lib/pipeline-estimate.ts`): the number of AI calls and minutes, as a
 range from "no page needs reading as maths" to "every page does", next to how much of the chosen
 login's plan is left.
+
+### Keeping usage down
+
+The bridge reuses checked extractions for pending files when the content, concept tree
+and reading settings match. An explicit reprocess still starts a fresh selection.
+For long files it saves successful parts until the complete result is on disk. A retry
+with the same inputs verifies those selections again locally.
+
+For long documents and recordings, the model can return pairs of block numbers for
+passages and answers. The Mac restores the text, verifies it against the source and
+looks up page numbers and timestamps. For a partial block it can specify unique opening and closing words or quote it verbatim.
+The bridge removes white margins from maths images while keeping independent readings.
+
+Set optional limits under **Settings** on the Mac or **Plan** in the browser. Zero means
+unlimited. Open **Run log** on the Mac or **Inspector** in the browser to see reported
+usage by stage, largest first. The bridge checks the limits before each call in a job. The token counter
+adds reported input (including cached tokens) and output. It counts thinking once.
+In-flight calls finish and some providers omit counts. This is a soft limit per job,
+independent of the provider’s rolling account quota. Raise or clear it under **Direct**
+or the browser’s **Controls** to resume.
 
 ### Choosing a processing preset
 
@@ -377,22 +399,23 @@ When a lecturer uploads a **revised PDF**, annotations move page by page to wher
 
 ## Live workspace
 
-On the Mac, choose **Sources → Pipeline**. The SwiftUI workspace keeps model output
+On the Mac, open **Sources** and select the course. The SwiftUI workspace keeps model output
 above a resizable original and page preview. **Auto** follows citations. **Compare**
 shows the published version alongside the new one. **Run log** lists calls in sequence.
-**Direct** changes instructions and the current call limit. Use **Create page** for a
+**Direct** changes instructions and the current call and token limits. Use **Create page** for a
 new brief, **Actions** for section edits and **Review** to check the impact before
 applying a proposal. **Topics** includes study priorities, exports and the orphan tray.
 **Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
-and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling. Go back to
-**Course board** for imports, model selection and the processing estimate.
+and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling.
+The sidebar stays available for importing, scanning and processing. Open a larger file preview
+from a file’s context menu.
 
 The native screens send data requests through the background course job service
 (`src/lib/mac-sources.ts`). No Sources route or web sheet is mounted. A separate
 local WebKit reader draws the same sanitized notebook column with bundled styles and
 math fonts. Activities open in their own ephemeral reader without app handlers.
 
-In the browser, open **Study pages** and choose **Open live workspace**.
+In the browser, open the course in **Sources**. **Pages** shows the notebook list.
 Choose **Follow generation** to see
 the latest draft or select an Overview or Reference to stay on it. The top pane shows the
 model activity exposed by the provider. Below, the original file sits beside the rendered

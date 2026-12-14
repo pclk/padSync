@@ -97,7 +97,7 @@ struct MacMaterialsView: View {
     let model: MacSourcesModel
     let web: WebController
     let active: Bool
-    let width: CGFloat
+    @Binding var showEstimate: Bool
     @Binding var excluded: Set<String>
     let needsScan: Bool
     let showFiles: () -> Void
@@ -138,6 +138,8 @@ struct MacMaterialsView: View {
                 Button { refreshCatalog = true; revision += 1 } label: {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
+            }
+            HStack {
                 Button("Scan folder") { send("scan") }
                     .buttonStyle(.pad(needsScan || pending.isEmpty ? .primary : .secondary, small: true))
                     .disabled(job != nil || busy || review == nil)
@@ -181,7 +183,7 @@ struct MacMaterialsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: "\(active)-\(revision)-\(job?.id ?? "")") {
+        .task(id: "\(active)-\(model.materialsRevision)-\(revision)-\(job?.id ?? "")") {
             guard active else { return }
             await load()
         }
@@ -195,8 +197,33 @@ struct MacMaterialsView: View {
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
         if let notes = data.notes { PadInlineError(message: notes) }
-        MacProcessingView(data: data, count: picked.count, width: width) { preset, change in
-            send("configure", ["preset": preset, "change": change, "picked": picked])
+        Button { showEstimate = true } label: {
+            HStack {
+                Image(systemName: "slider.horizontal.3")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Processing & estimate").font(Pad.smMedium)
+                    if let preset = data.presets.first(where: { $0.id == data.selected }) {
+                        Text("\(preset.label) · \(preset.model)").font(Pad.xs).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+            }.padding(10).contentShape(Rectangle()).padCard()
+        }.buttonStyle(.plain)
+        .sheet(isPresented: $showEstimate) {
+            VStack {
+                HStack {
+                    Text("Processing & estimate").font(.headline)
+                    Spacer()
+                    Button("Done") { showEstimate = false }.keyboardShortcut(.cancelAction)
+                }
+                if let error { PadInlineError(message: error) }
+                ScrollView {
+                    MacProcessingView(data: data, count: picked.count, width: 740) { preset, change in
+                        send("configure", ["preset": preset, "change": change, "picked": picked])
+                    }.disabled(busy)
+                }
+            }.padding(18).frame(width: 780, height: 580)
         }
         if data.refresh {
             Text("Review changes to existing pages, handwriting or cards before continuing.")
@@ -213,8 +240,8 @@ struct MacMaterialsView: View {
                     } else { Text(label).foregroundStyle(Pad.textMuted) }
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading).padCard()
+            TextField("What should change?", text: $note)
             HStack {
-                TextField("What should change?", text: $note)
                 Button("Ask again") { send("concepts", ["note": note, "jobId": proposal.id]) }
                     .disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Dismiss") { send("dismiss", ["jobId": proposal.id]) }

@@ -96,7 +96,7 @@ export async function macMaterials(request: Request) {
         throw new Error("Files or topics are still syncing. Reload to review the latest list.");
       if (refresh || proposal || !preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Review the pending changes first.");
       writeValue(keys.processing, { ...prefs, selected: preset });
-      return await startPipeline(folder, "process", { only: sources.map(s => s.id) });
+      return await startPipeline(folder, "process", { only: sources.map(s => s.id), reusePending: true });
     }
     const runs = read<RunRecord[]>(keys.runs, []);
     const catalog = await processingCatalog(request.refreshCatalog);

@@ -75,3 +75,11 @@ export function pipelineMeter() {
     result: () => totals,
   };
 }
+
+// A soft guard between model calls. Use total reported input (including cache
+// reads) and output once. Thinking is already part of the output.
+export function reachedLimit(usage: Pick<PipelineUsage, "input" | "output" | "calls">, calls: number, tokens: number) {
+  if (Number.isSafeInteger(calls) && calls > 0 && usage.calls >= calls) return "model call";
+  if (Number.isSafeInteger(tokens) && tokens > 0 && usage.input + usage.output >= tokens) return "token";
+  return undefined;
+}

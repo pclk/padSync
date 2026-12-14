@@ -40,7 +40,8 @@ if (fs.existsSync("source.txt")) {
   const tree = JSON.parse(fs.readFileSync("concepts.json", "utf8"));
   const line = fs.readFileSync("source.txt", "utf8").split("\\n").find((l) => l.length > 20 && !l.startsWith("---"));
   fs.writeFileSync("out/units.json", JSON.stringify({ units: [{ kind: "passage", concepts: [tree[1].id], title: "From the fake", quote: line }, { kind: "passage", concepts: [tree[1].id], quote: "Not in the file at all." }] }));
-  out({ type: "result", subtype: "success", is_error: false, result: "ok" });
+  out({ type: "result", subtype: "success", is_error: false, result: "ok",
+    usage: { input_tokens: 10, cache_read_input_tokens: 8, output_tokens: 2 } });
   process.exit(0);
 }
 if (fs.existsSync("week.json")) {
@@ -221,6 +222,44 @@ describe("bridge end to end", () => {
     expect(result.pages[0].html).not.toContain("Not in the file");
     expect(await leftovers()).toEqual([]);
   });
+
+  it("stops between extractions at the reported token limit and resumes when it is cleared", async () => {
+    const root = await mkdtemp(join(tmpdir(), "padsync-budget-"));
+    try {
+      await mkdir(join(root, "CS1231S"));
+      const sources = [];
+      for (const id of ["first", "second"]) {
+        const text = "An equivalence relation is reflexive, symmetric and transitive. " + id;
+        const path = id + ".md";
+        await writeFile(join(root, "CS1231S", path), text);
+        sources.push({ id, name: path, path, fingerprint: createHash("sha256").update(text).digest("hex"),
+          class: "readable", state: "new", modifiedAt: 1 });
+      }
+      await startBridge({ sources: { root } });
+      const request = {
+        version: 1, course: "CS1231S", step: "process", commentary: false, fallbacks: [], sources,
+        policy: { maxTokens: 20 }, weeks: [],
+        concepts: [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence relations", parent: "C5" }],
+      };
+      const response = await api.call("POST", "/api/jobs", { kind: "pipeline", notebookId: "course", agent: "claude",
+        question: "Process", files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(request) }] });
+      const id = response.body.job.id;
+      await waitFor(async () => logs, (text) => text.includes("token limit reached"));
+      const path = "/api/jobs/" + id + "/workspace";
+      const workspace = await api.call("GET", path);
+      const usage = workspace.body.rows.find((r: { key: string }) => r.key === "usage");
+      expect(JSON.parse(usage.data)).toMatchObject({ calls: 1, input: 18, output: 2, maxTokens: 20 });
+      expect((await job(id)).status).toBe("running");
+      expect((await api.call("POST", path, { maxTokens: 0 })).status).toBe(200);
+      const done = await waitFor(() => job(id), (j) => j.status === "done" || j.status === "error");
+      expect(done.status).toBe("done");
+      const result = JSON.parse((await api.call("GET", "/api/jobs/" + id)).body.job.resultFiles[0].text);
+      expect(result.tokenUsage).toMatchObject({ calls: 2, reported: 2, input: 36, output: 4 });
+      expect(result.processed).toHaveLength(2);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 25_000);
 
   it("stops the agent when the user cancels", async () => {
     await startBridge();

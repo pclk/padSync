@@ -166,7 +166,7 @@ describe("course jobs", () => {
     await expect(macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: [] })).rejects.toThrow("syncing");
     await macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: ["a"] });
     expect(posted[0]).toMatchObject({ agent: "codex", options: { account: "work", model: "gpt-6.3-astra", effort: "medium" },
-      pipeline: { only: ["a"], fullBooks: false, smallParts: true } });
+      pipeline: { only: ["a"], reusePending: true, fullBooks: false, smallParts: true } });
     await cancelCourseJob(inFlight()[0].id);
     await configure({ recommend: true });
     expect(stored(courseKeys(courseId).processing).overrides.high.model.options.effort).toBe("high");
@@ -190,8 +190,9 @@ describe("course jobs", () => {
     await pollCourseJobs();
     expect(posted[1]).toMatchObject({ ...model, pipeline: { step: "pages", fallbacks, commentary: true, weeksToRender: [3] } });
     await cancelCourseJob(inFlight()[0].id);
+    writeValue(courseKeys(a.id).policy, { adaptive: true, mechanicalModel: "primary", maxTokens: 32000 });
     await startPipeline(a, "process");
-    expect(posted[2].pipeline).toMatchObject({ commentary: false, fullBooks: false, smallParts: false });
+    expect(posted[2].pipeline).toMatchObject({ policy: { adaptive: false, mechanicalModel: "primary", maxTokens: 32000 }, commentary: false, fullBooks: false, smallParts: false });
     expect(posted[2].pipeline).not.toHaveProperty("plainFirst");
     expect(posted[2].pipeline).not.toHaveProperty("study");
     await startPipeline(b, "process");
