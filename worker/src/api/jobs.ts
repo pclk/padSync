@@ -1,3 +1,6 @@
+import { pipelineProgress } from "../../../src/lib/pipeline-progress";
+import type { RecoveryStatus } from "../../../bridge/live-routing";
+import type { RunStep } from "../../../src/lib/run-steps";
 import { z } from "zod";
 import type { Subtask } from "../../../src/lib/chat-types";
 import { BUNDLE_MIMES, BUNDLE_PATH_RE, MAX_BUNDLE_BYTES, MAX_BUNDLE_FILES, fileBytes, isBinaryMime } from "../../../src/lib/bundle";
@@ -438,6 +441,25 @@ function subtaskMap(rows: { job_id: string; data: string; cancel: number }[]) {
   return out;
 }
 
+// The bridge can be in the middle of a multi-hour job when the app updates.
+// Report one current snapshot, even when no artifact changed since the last
+// poll. The partial index skips completed calls and their output.
+function liveProgress(room: RoomContext, id: string) {
+  const job = room.sql.exec<{ output: string; claimed_at: number }>(
+    "select output, claimed_at from jobs where id=?", id).toArray()[0];
+  const rows = room.sql.exec<{ key: string; data: string }>(
+    "select key, data from pipeline_artifacts where job_id=? and key in ('control','recovery')", id).toArray();
+  const control = parse<{ paused: boolean } | undefined>(rows.find(r => r.key === "control")?.data ?? null, undefined);
+  const recovery = parse<RecoveryStatus | undefined>(rows.find(r => r.key === "recovery")?.data ?? null, undefined);
+  const calls = room.sql.exec<{ title: string; model: string; account: string; phase?: RunStep["phase"] }>(
+    `select json_extract(data,'$.title') title, json_extract(data,'$.model') model,
+            json_extract(data,'$.account') account, json_extract(data,'$.phase') phase
+       from job_subtasks
+      where job_id=? and updated_at>=? and id not like '%t%' and json_extract(data,'$.status')='running'
+      order by json_extract(data,'$.createdAt') desc, rowid desc`, id, job.claimed_at).toArray();
+  return pipelineProgress(job.output, control, recovery, calls);
+}
+
 export const jobs: Area = {
   name: "jobs",
   schema: [
@@ -505,6 +527,8 @@ export const jobs: Area = {
         (a.deviceId ? "key='control'" : a.data ? "key='control'" : a.key ? "key=?" : "key not like 'call/%'") + " order by revision",
         a.id, a.since ?? 0, ...(!a.deviceId && !a.data && a.key ? [a.key] : []),
       ).toArray();
+      if (job.status === "running" && !a.deviceId && !a.key)
+        return { rows, progress: liveProgress(room, a.id) };
       return { rows };
     },
     create(room: RoomContext, input: NewJob) {

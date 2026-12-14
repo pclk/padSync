@@ -89,6 +89,11 @@ try {
     data: JSON.stringify({ primary: "Opus", mechanical: [], fallbacks: [], reason: "Usage paused", task: "Read notes",
       failedCount: 1, failures: [{ id: "f", name: "Failed.pdf", error: "Try again" }], reading: true }),
   }, token);
+  await api("/api/bridge/jobs/" + job.id, {
+    claimId: job.claimId, output: "(6/149) Proofs.pdf\nUsage paused · retrying 4:20 PM",
+  }, token);
+  const progress = mac.page.getByRole("region", { name: "Live progress" });
+  await progress.getByText("Usage paused", {exact: true}).first().waitFor({timeout: 15000});
   await send("draft");
   await mac.page.locator(".pw-preview").getByText("Proof draft").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
@@ -115,6 +120,15 @@ try {
   assert.ok(saved.retryToken && saved.retryFailed);
   assert.equal(saved.maxTokens, 75000);
   assert.equal(saved.reviews[page.doc], "hold");
+  await api("/api/bridge/jobs/" + job.id + "/workspace", {
+    claimId: job.claimId, key: "recovery", data: JSON.stringify({ primary: model, selected: "Replacement · Work" }),
+  }, token);
+  await progress.getByText("Replacement · Work").waitFor({timeout: 12000});
+  assert.equal(await progress.getByText(/Usage paused/).count(), 0);
+  assert.equal(await progress.getByText("File 6 of 149").count(), 1);
+  assert.equal(await progress.getByText("5 finished").count(), 1);
+  assert.equal(await progress.getByText("3%").count(), 1);
+  assert.equal(await progress.getByRole("progressbar").getAttribute("value"), "5");
   await send("ready");
   await mac.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);

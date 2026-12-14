@@ -115,6 +115,7 @@ final class TestControlServer {
             "shellMode": app.window.shellMode.rawValue,
             "webStarted": app.web.hasStarted,
             "workspacePage": app.appModel.sources.workspaceContext.split(separator: "\n").dropFirst().first.map(String.init) ?? "",
+            "runProgress": app.appModel.sources.activeJob?.activity.any ?? NSNull(),
             "workspaceReady": app.appModel.sources.workspaceReady,
             "sourcesWorkspace": app.appModel.sources.workspaceTab,
             "updatePagesCourse": app.appModel.sources.updatePagesCourse ?? "",

@@ -480,6 +480,47 @@ describe("pipeline jobs (Process sources)", () => {
       files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify({ version: 1, course: "CS1231S", step: "process" }) }],
     });
 
+  it("keeps the current file and model after parallel calls resume under an old pause line", async () => {
+    const id = (await process()).body.job.id as string;
+    const { claimId } = await claimAs(bridgeA, ["claude"], ["pipeline"]);
+    const path = "/api/jobs/" + id + "/workspace";
+    const poll = async () => (await call(t, "GET", path + "?since=9999")).body;
+    const emit = async (key: string, data: unknown) => {
+      const r = await call(t, "POST", "/api/bridge/jobs/" + id + "/" + key, { claimId, ...data as object }, { bearer: bridgeA.token });
+      expect(r.status).toBe(200);
+    };
+    const report = (value: object) => emit("workspace", { key: "recovery", data: JSON.stringify(value) });
+    const output = "(6/149) Lecture01_full.pdf\n(7/149) Lecture02.pdf: reading the maths on pages 36, 62\nUsage paused · retrying 4:20 PM";
+    await update(bridgeA, id, { output, claimId });
+    await report({ reason: "Usage paused · retrying 4:20 PM", task: "Transcribe pages", failedCount: 2 });
+    expect(await poll()).toMatchObject({ rows: [], progress: {
+      status: "Usage paused", blocked: true, position: "File 7 of 149", done: 6, total: 149, file: "Lecture02.pdf", failed: 2,
+    } });
+    const step = { id: "a2", phase: "maths", title: "Read pages 36 and 62", status: "running", createdAt: 1,
+      model: "gpt-6.3-astra", account: "codex_home", agent: "codex" };
+    await emit("steps", { steps: [step, { ...step, id: "a3" }] });
+    expect((await poll()).progress).toMatchObject({ active: 2, blocked: false, status: "Running", message: "Another task is waiting · Transcribe pages" });
+    await report({ selected: "gpt-6.3-astra · codex_home" });
+    for (const offset of [10, 20]) {
+      const steps = Array.from({ length: 10 }, (_, n) => ({ ...step, id: "a" + (offset + n), status: "done" }));
+      await emit("steps", { steps });
+    }
+    const live = (await poll()).progress;
+    expect(live).toMatchObject({ status: "Running", caption: "Reading maths", model: "gpt-6.3-astra · codex_home", active: 2 });
+    expect(live.message).toBeUndefined();
+    expect(JSON.stringify(live)).not.toContain("Usage paused");
+    await call(t, "POST", path, { paused: true });
+    expect((await poll()).progress.status).toBe("Pausing");
+    await emit("steps", { steps: [{ ...step, status: "done" }, { ...step, id: "a3", status: "done" }] });
+    expect((await poll()).progress.status).toBe("Paused");
+    await call(t, "POST", path, { paused: false });
+    expect((await poll()).progress).toMatchObject({ status: "Running", active: 0 });
+    await update(bridgeA, id, { output: "(2/7) Week 4\nWeek 4: pages", claimId });
+    expect((await poll()).progress).toMatchObject({ stage: "weeks", position: "Week 2 of 7", done: 1, total: 7 });
+    await call(t, "POST", "/api/jobs/" + id + "/cancel");
+    expect((await poll()).progress).toBeUndefined();
+  });
+
   it("uses live pipeline overrides when claiming a queued run and preserves the original job", async () => {
     const id = (await process()).body.job.id as string;
     const path = "/api/jobs/" + id + "/workspace";

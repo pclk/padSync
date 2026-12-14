@@ -3,6 +3,8 @@ import { useMemo, useSyncExternalStore } from "react";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { taskModel } from "./task-models";
 import { db } from "./db";
+import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
+export { runFraction } from "./pipeline-progress";
 import { readWorkspace, type Controls } from "./pipeline-workspace";
 import { planPage, writePagePlan, applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, saveScan, summary } from "./sources";
@@ -62,6 +64,7 @@ export interface CourseJobProgress {
   /** The Mac's latest progress lines. */
   output?: string;
   routing?: string;
+  activity?: PipelineProgress;
   error?: string;
   /** How far the current stage is (sources read, weeks written), from the Mac's "(i/n)" lines. */
   fraction?: RunFraction;
@@ -73,22 +76,6 @@ export interface RunFraction {
   total: number;
   stage: "sources" | "weeks";
   since: number;
-}
-
-/**
- * The run's place from its progress lines (bridge/pipeline.ts): the last "(i/n) …" line says item i
- * of n has started, so i - 1 are done. A stage is "weeks" when its lines name a week.
- */
-export function runFraction(output: string): Omit<RunFraction, "since"> | null {
-  const lines = output.split("\n");
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const m = /^\((\d+)\/(\d+)\)\s*(.*)$/.exec(lines[i].trim());
-    if (!m) continue;
-    const total = Number(m[2]);
-    if (!total) return null;
-    return { done: Math.min(total, Math.max(0, Number(m[1]) - 1)), total, stage: /^Week \d/.test(m[3]) ? "weeks" : "sources" };
-  }
-  return null;
 }
 
 /** Time left in the stage, from its pace so far; null until one item is done. */
@@ -250,7 +237,7 @@ const withProgress = () => {
 };
 const setProgress = (id: string, p: CourseJobProgress) => {
   const was = progress.get(id);
-  if (was && was.status === p.status && was.routing === p.routing && was.output === p.output && was.error === p.error && was.fraction?.done === p.fraction?.done) return;
+  if (was && was.status === p.status && was.routing === p.routing && JSON.stringify(was.activity) === JSON.stringify(p.activity) && was.output === p.output && was.error === p.error && was.fraction?.done === p.fraction?.done) return;
   progress.set(id, p);
   version++;
   notify();
@@ -501,10 +488,8 @@ export async function recordApplied(courseId: string, applied: ApplySummary, res
 // Only the client that queued the run publishes. Existing notebooks always go through
 // the final refresh plan, including pages annotated while later weeks are still writing.
 const cursors = new Map<string, number>();
-async function publishNew(job: CourseJob, requested?: Controls) {
+async function publishNew(job: CourseJob, since: number, delta: Awaited<ReturnType<typeof readWorkspace>>, requested?: Controls) {
   const manual = read(courseKeys(job.courseId).manual, false);
-  const since = cursors.get(job.id) ?? 0;
-  const delta = await readWorkspace(job.id, since);
   const control = delta.control ?? requested;
   const snapshots = since && delta.control?.reviews ? (await readWorkspace(job.id)).snapshots : delta.snapshots;
   for (const s of snapshots) {
@@ -550,20 +535,27 @@ export async function pollCourseJobs() {
       setJobs(jobs().filter((j) => j.id !== job.id));
       continue;
     }
-    if (s.status === "running" && (job.kind === "pages" || job.kind === "process")) {
-      // Older bridges and temporary network failures still deliver the complete final result.
-      await once(job.id, () => publishNew(job, s.control)).catch(() => {});
+    let activity: PipelineProgress | undefined;
+    if (s.status === "running" && job.kind !== "scan") {
+      // Every tab can observe the run, even when another tab has the publication lock.
+      const since = cursors.get(job.id) ?? 0;
+      const delta = await readWorkspace(job.id, since).catch(() => undefined);
+      activity = delta ? delta.progress : progress.get(job.id)?.activity;
+      if (delta && job.kind !== "concepts")
+        await once(job.id, () => publishNew(job, since, delta, s.control)).catch(() => {});
     }
     const lines = s.status === "running" ? s.output.split("\n").filter(Boolean) : [];
     // Queued behind this course's other job, or while the Mac runs other courses': waiting, not away.
     const behind = list.some((o) => o.id !== job.id && o.courseId === job.courseId && o.at < job.at) || running.size > 0;
     const status = s.status === "running" ? "running" : behind ? "waiting" : now - Date.parse(s.createdAt) > AWAY_MS ? "away" : "queued";
-    const f = runFraction(lines.join("\n"));
+    const f = activity?.total && activity.stage && activity.done !== undefined
+      ? { stage: activity.stage, total: activity.total, done: activity.done } : runFraction(lines.join("\n"));
     const was = progress.get(job.id)?.fraction;
     // The pace is timed from when this device first saw the stage, so a stage keeps its start.
     const fraction = f ? { ...f, since: was && was.stage === f.stage && was.total === f.total ? was.since : now } : undefined;
-    const routing = lines.findLast(line => /^Usage (paused|resumed|limit) · /.test(line));
-    setProgress(job.id, { status, routing, output: lines.slice(-8).join("\n") || undefined, ...(fraction ? { fraction } : {}) });
+    const routing = activity ? activity.message || activity.model : lines.findLast(line => /^Usage (paused|resumed|limit) · /.test(line));
+    const output = activity ? progressLines(s.output).split("\n") : lines;
+    setProgress(job.id, { status, routing, activity, output: output.slice(-8).join("\n") || undefined, ...(fraction ? { fraction } : {}) });
   }
 }
 

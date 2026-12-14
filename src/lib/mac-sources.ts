@@ -16,6 +16,7 @@ import {
   type RunRecord,
 } from "./course-jobs";
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
+import { pipelineProgress, progressLines, type PipelineProgress } from "./pipeline-progress";
 import { liveModels, processingCatalog } from "./mac-processing";
 import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
 import {
@@ -77,6 +78,7 @@ function stateFor(id: string) {
     since: 0,
     pages: new Map<string, Snapshot>(),
     control: initialControls,
+    activity: undefined as PipelineProgress | undefined,
     recovery: undefined as Awaited<ReturnType<typeof readWorkspace>>["recovery"],
     usage: undefined as RunRecord["tokenUsage"],
     finished: false,
@@ -253,6 +255,7 @@ export async function nativeSources(r: NativeRequest) {
         const [delta, steps] = await Promise.all([readWorkspace(jobId, run.since), fetchRunSteps(jobId, run.at)]);
         run.steps = mergeSteps(run.steps, steps.steps);
         run.at = steps.at;
+        run.activity = delta.progress;
         if (delta.recovery) run.recovery = delta.recovery;
         if (delta.control) run.control = delta.control;
         if (delta.usage) run.usage = delta.usage;
@@ -322,12 +325,17 @@ export async function nativeSources(r: NativeRequest) {
     if (r.op !== "status") throw new Error("Unavailable course action.");
     const catalog = await processingCatalog().catch(() => null);
     const models = catalog ? liveModels(catalog) : [];
+    const status = job?.status ?? jobs.find((j) => j.id === jobId)?.status;
+    const output = job?.error || job?.output || history.find((h) => h.jobId === jobId)?.summary;
+    const activity = status === "running" ? run.activity ?? pipelineProgress(output ?? "", run.control, run.recovery,
+      run.steps.filter(s => s.status === "running" && !s.id.includes("t")).reverse()) : undefined;
     return {
       jobId,
       jobs,
       warning,
-      output: job?.error || job?.output || history.find((h) => h.jobId === jobId)?.summary,
-      status: job?.status ?? jobs.find((j) => j.id === jobId)?.status,
+      output: activity && output ? progressLines(output) : output,
+      status,
+      activity,
       control: run.control,
       recovery: run.recovery,
       usage: run.usage ?? {},
