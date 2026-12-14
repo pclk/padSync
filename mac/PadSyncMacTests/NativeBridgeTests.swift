@@ -44,6 +44,26 @@ final class NativeBridgeTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testLiveOriginalFollowsPageWithinSamePDF() throws {
+        let data = try XCTUnwrap(QuartzRenderer.buildVectorPDF(pages: makeSamplePages(count: 4), pdfProvider: { _ in nil }))
+        let document = try XCTUnwrap(PDFDocument(data: data))
+        let view = PDFView(frame: NSRect(x: 0, y: 0, width: 540, height: 390))
+        view.displayMode = .singlePageContinuous
+        view.document = document
+        view.autoScales = true
+        view.layoutDocumentView()
+        let coordinator = NativePDFFilePreview.Coordinator()
+        var text: String?
+        coordinator.onText = { text = $0 }
+        for target in [2, 4, 1] {
+            coordinator.page = target
+            coordinator.showPage(in: view)
+            XCTAssertEqual(view.currentPage, document.page(at: target - 1))
+            XCTAssertTrue(text?.contains("Page \(target)") == true)
+        }
+    }
+
     func testBuildVectorPDFAndExtractWithPDFKit() throws {
         let pages = makeSamplePages(count: 20)
         let tExport = ContinuousClock().now

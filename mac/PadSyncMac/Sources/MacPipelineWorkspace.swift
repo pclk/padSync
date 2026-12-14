@@ -35,7 +35,6 @@ struct MacPipelineWorkspace: View {
     @State private var section = ""
     @State private var compare = false
     @State private var follow = true
-    @State private var followSource = true
     @State private var sheet: Detail?
     @State private var detail = JSONValue.null
     @State private var confirm = ""
@@ -74,6 +73,28 @@ struct MacPipelineWorkspace: View {
     private var control: JSONValue { data["control"] ?? .null }
     private var activity: JSONValue { data["activity"] ?? .null }
     private var live: Bool { ["running", "queued"].contains(data.str("status")) }
+    private var reading: JSONValue { data["reading"] ?? .null }
+    private struct Original: Equatable {
+        let id: String
+        var page: Int?
+        var seconds: Double?
+    }
+    private var autoTarget: Original? {
+        guard model.followOriginal else { return nil }
+        if let citation = current["citation"], let id = citation["id"]?.string, files.contains(where: { $0.id == id }) {
+            return Original(id: id, page: citation["page"]?.int.map(Int.init), seconds: citation["seconds"]?.double)
+        }
+        if reading != .null {
+            let name = reading.str("file")
+            let matches = files.filter { $0.state != "deleted" && ($0.name == name || $0.path == name) }
+            if matches.count == 1 {
+                return Original(id: matches[0].id, page: reading["page"]?.int.map(Int.init))
+            }
+            return nil
+        }
+        guard !live, let first = files.first else { return nil }
+        return Original(id: first.id)
+    }
     private var files: [MacSourcesModel.SourceItem] { model.sourcesByCourse[course] ?? [] }
     private var part: JSONValue {
         current.rows("sections").first { $0.str("id") == section } ?? current.rows("sections").first ?? .null
@@ -100,9 +121,17 @@ struct MacPipelineWorkspace: View {
             }
         }
         .controlSize(.small)
-        .onAppear { followSource = model.selectedSourceId == nil }
+        .onChange(of: autoTarget, initial: true) { _, target in
+            guard model.followOriginal else { return }
+            if let target {
+                highlightSource = ""
+                cite(target.id, target.page, target.seconds)
+            } else if live && reading != .null {
+                model.selectedSourceId = nil
+            }
+        }
         .onChange(of: model.sourceSelection) { _, _ in
-            followSource = false
+            model.followOriginal = false
             highlightSource = model.selectedSourceId ?? ""
             showOriginal = true
         }
@@ -110,7 +139,7 @@ struct MacPipelineWorkspace: View {
             model.rewriteTarget = current.str("book").isEmpty || current.str("state") == "draft" || part.rowID.isEmpty ? nil :
                 ["courseId": course, "action": "workspace", "op": "rewrite", "book": current.str("book"), "section": part.rowID]
         }
-        .task(id: key + [String(active)]) {
+        .task(id: key + [String(active), step, String(tab == "Run log")]) {
             guard active else { return }
             while !Task.isCancelled {
                 await refresh()
@@ -165,7 +194,7 @@ struct MacPipelineWorkspace: View {
         generation += 1
         let version = generation
         do {
-            let result = try await request("status")
+            let result = try await request("status", ["step": step, "fullSteps": tab == "Run log"])
             guard version == generation, before == key else { return }
             if result.str("jobId") != data.str("jobId") { step = "" }
             if result["selected"]?.str("doc") != current.str("doc") {
@@ -193,14 +222,10 @@ struct MacPipelineWorkspace: View {
                 review = data.rows("queue").first?.str("id") ?? ""
                 plan = .null
             }
-            if followSource {
-                let source = data.rows("pages").first { $0.str("id") == current.str("doc") }?.rows("sources").first?.string
-                let reading = activity.str("stage") == "sources" && doc.isEmpty && book.isEmpty
-                let matches = reading ? files.filter { $0.name == activity.str("file") } : []
-                let id = matches.count == 1 ? matches[0].id : files.first { $0.id == source }?.id ?? files.first?.id
-                if id != model.selectedSourceId, let id { cite(id, nil, nil) }
-            }
-            model.workspaceContext = ([current.str("title"), current.str("state"), String(stream.suffix(5000))]
+            #if DEBUG
+            model.previewReading = reading
+            #endif
+            model.workspaceContext = ([current.str("title"), current.str("state"), reading.str("file"), reading.str("title"), String(stream.suffix(5000))]
                 + current.rows("sections").map { $0.str("text") }).joined(separator: "\n")
         } catch { if !Task.isCancelled && before == key { issue = error.localizedDescription } }
     }
@@ -242,7 +267,7 @@ struct MacPipelineWorkspace: View {
                     receipt = "Submitted for processing."
                 } else if op == "settings" { receipt = "Course settings saved." }
                 else if op == "apply" { receipt = "Changes applied." }
-                else if op == "remove" { followSource = true; receipt = "Removed from this course. The original file is still on disk." }
+                else if op == "remove" { model.followOriginal = true; receipt = "Removed from this course. The original file is still on disk." }
                 await refresh()
                 if tab == "Topics" { await reloadTab() }
             } catch { issue = error.localizedDescription }
@@ -341,18 +366,22 @@ struct MacPipelineWorkspace: View {
                 VStack(spacing: 0) {
                     HStack {
                         Picker("Original", selection: Binding(get: { model.selectedSourceId ?? "" }, set: { id in
-                            followSource = false; highlightSource = id; cite(id, nil, nil)
+                            model.followOriginal = false; highlightSource = id; cite(id, nil, nil)
                         })) {
                             Text("Choose file").tag("")
                             ForEach(files) { f in Text(f.name).tag(f.id) }
                         }
-                        Toggle("Auto", isOn: $followSource).help("Follow the current file while reading and the first citation on each page")
+                        Toggle("Auto", isOn: $model.followOriginal).help("Follow the current file while reading and the first citation on each page")
                         Button("Details…") { perform("trace", ["file": model.selectedSourceId ?? ""], show: .file) }
                             .disabled(model.selectedSource == nil || busy)
                     }.padding(10)
                     Divider()
                     if model.selectedSource != nil { original.frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    else { placeholder("No original selected", "Import a course file or choose one above.") }
+                    else if live && model.followOriginal {
+                        placeholder("Following original", reading != .null
+                                    ? "Unable to identify a single matching file. Choose one above."
+                                    : "The current source opens here as soon as it’s available.")
+                    } else { placeholder("No original selected", "Import a course file or choose one above.") }
                 }.frame(minWidth: 245)
                 }
                 studyPage.frame(minWidth: 275)
@@ -463,6 +492,23 @@ struct MacPipelineWorkspace: View {
         }
     }
 
+    private var liveLabel: String {
+        if !doc.isEmpty || !book.isEmpty { return "Follow live preview" }
+        if !current.str("title").isEmpty { return (live ? "Live · " : "") + current.str("title") }
+        if reading != .null { return "Live extraction" }
+        return live ? "Following run" : "Follow live preview"
+    }
+
+    private func followLive() {
+        book = ""
+        doc = ""
+        step = ""
+        compare = false
+        showOriginal = true
+        model.followOriginal = true
+        follow = true
+    }
+
     private var studyPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -483,21 +529,32 @@ struct MacPipelineWorkspace: View {
                 } label: { Label(grouping, systemImage: "line.3.horizontal.decrease.circle") }
                     .fixedSize().onChange(of: grouping) { _, _ in pageFilter = "" }
                 Picker("Page", selection: Binding(get: { book.isEmpty ? doc : "book:" + book }, set: { id in
+                    if id.isEmpty { followLive(); return }
                     book = id.hasPrefix("book:") ? String(id.dropFirst(5)) : ""
                     doc = book.isEmpty ? id : ""
                 })) {
-                    Text("Follow live page").tag("")
+                    Text(liveLabel).tag("")
                     ForEach(visiblePages, id: \.rowID) { p in
                         Text(pageLabel(p)).tag(p.rowID)
                     }
                     Divider()
                     ForEach(data.rows("books"), id: \.rowID) { b in Text(b.str("title") + " · Published").tag("book:" + b.rowID) }
                 }
+                if live && (!model.followOriginal || !book.isEmpty || !doc.isEmpty || compare) {
+                    Button("Follow live", action: followLive).help("Follow the current file and live preview")
+                }
                 if !current.rows("comparison").isEmpty { Toggle("Compare", isOn: $compare) }
             }.padding(10)
             Divider()
             if current.str("title").isEmpty {
-                placeholder("Page preview", "Follow a run or select a published notebook above.")
+                if reading != .null {
+                    MacReadingPreview(reading: reading, sourceText: model.followOriginal && autoTarget != nil ? model.previewedTextContext : nil)
+                } else if live {
+                    placeholder(activity["caption"]?.string ?? "Preparing preview",
+                                activity["task"]?.string ?? "The first draft will open automatically.")
+                } else {
+                    placeholder("Page preview", "Choose a run or a published notebook above.")
+                }
             } else {
                 pageHeader.padding(10)
                 let html = current.rows("sections").map { $0.str("markup") }.joined()
@@ -516,9 +573,9 @@ struct MacPipelineWorkspace: View {
     }
 
     private func preview(_ html: String) -> some View {
-        MacStudyPreview(markup: html, highlight: followSource ? "" : highlightSource) { id, page, time in
+        MacStudyPreview(markup: html, highlight: model.followOriginal ? "" : highlightSource) { id, page, time in
             guard files.contains(where: { $0.id == id }) else { issue = "This citation’s source is no longer in the course."; return }
-            followSource = false
+            model.followOriginal = false
             highlightSource = ""
             cite(id, page, time)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -16,6 +16,7 @@ import {
   type RunRecord,
 } from "./course-jobs";
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
+import { firstCitation, readingPreview } from "./pipeline-preview";
 import { pipelineProgress, progressLines, type PipelineProgress } from "./pipeline-progress";
 import { liveModels, processingCatalog } from "./mac-processing";
 import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
@@ -65,6 +66,7 @@ interface NativeRequest {
   week?: number;
   signature?: string;
   step?: string;
+  fullSteps?: boolean;
   to?: string;
   from?: string;
 }
@@ -76,6 +78,8 @@ function stateFor(id: string) {
     steps: [] as RunStep[],
     at: 0,
     since: 0,
+    request: 0,
+    applied: 0,
     pages: new Map<string, Snapshot>(),
     control: initialControls,
     activity: undefined as PipelineProgress | undefined,
@@ -252,18 +256,30 @@ export async function nativeSources(r: NativeRequest) {
     let warning = "";
     if (jobId && !run.finished) {
       try {
-        const [delta, steps] = await Promise.all([readWorkspace(jobId, run.since), fetchRunSteps(jobId, run.at)]);
-        run.steps = mergeSteps(run.steps, steps.steps);
-        run.at = steps.at;
-        run.activity = delta.progress;
-        if (delta.recovery) run.recovery = delta.recovery;
-        if (delta.control) run.control = delta.control;
-        if (delta.usage) run.usage = delta.usage;
-        for (const s of delta.snapshots) {
-          run.pages.delete(s.page.doc);
-          run.pages.set(s.page.doc, s);
+        // A slow response to a previous selection must not rewind the live page.
+        // A failed call-log fetch must not freeze page snapshots (or vice versa).
+        const request = ++run.request;
+        const [workspace, calls] = await Promise.allSettled([readWorkspace(jobId, run.since), fetchRunSteps(jobId, run.at)]);
+        if (calls.status === "fulfilled" && calls.value.at >= run.at) {
+          run.steps = mergeSteps(run.steps, calls.value.steps);
+          run.at = calls.value.at;
+        } else if (calls.status === "rejected") {
+          warning = "Could not refresh the call log.";
         }
-        run.since = delta.since;
+        if (workspace.status === "rejected") throw workspace.reason;
+        const delta = workspace.value;
+        if (request > run.applied && delta.since >= run.since) {
+          run.applied = request;
+          run.activity = delta.progress;
+          if (delta.recovery) run.recovery = delta.recovery;
+          if (delta.control) run.control = delta.control;
+          if (delta.usage) run.usage = delta.usage;
+          for (const s of delta.snapshots) {
+            run.pages.delete(s.page.doc);
+            run.pages.set(s.page.doc, s);
+          }
+          run.since = delta.since;
+        }
         if (job?.status === "done" || (!job && !local.some((j) => j.id === jobId))) {
           const result = parseResult(await getPipelineJob(jobId));
           if (result?.tokenUsage) run.usage = result.tokenUsage;
@@ -336,11 +352,16 @@ export async function nativeSources(r: NativeRequest) {
       output: activity && output ? progressLines(output) : output,
       status,
       activity,
+      reading: !r.book && !r.doc && !draft ? readingPreview(activity, run.steps) : undefined,
       control: run.control,
       recovery: run.recovery,
       usage: run.usage ?? {},
       stageUsage: stageUsage(run.usage),
-      steps: run.steps,
+      // The picker needs titles. Keep large historical outputs in the cache
+      // until a specific call or the full run log is opened.
+      steps: r.fullSteps === false ? run.steps.map(s =>
+        s.status === "running" || s.id === r.step || s === run.steps.at(-1) ? s :
+          { id: s.id, title: s.title, model: s.model, status: s.status }) : run.steps,
       policy: { ...defaultPolicy, ...read(k.policy, defaultPolicy) },
       models,
       time: read(k.schedule, ""),
@@ -357,6 +378,7 @@ export async function nativeSources(r: NativeRequest) {
         concepts: [...v.page.html.matchAll(/data-concept="([^"]+)"/g)].map((m) => m[1]),
       })),
       selected: {
+        citation: firstCitation(r.book ? sections.map(s => s.markup).join("") : draft?.html),
         doc: r.book ? book?.data.doc : draft?.doc,
         book: book?.id,
         title: r.book ? book?.data.title : draft?.title,

@@ -100,12 +100,18 @@ final class MacSourcesModel {
             recoveryJob = nil
             workspaceContext = ""
             selectedSourceId = nil
+            followOriginal = true
             stateFilter = "all"
             searchQuery = ""
         }
     }
     var workspaceTab = "Pipeline"
+    var followOriginal = true
     var sourceSelection = 0
+    #if DEBUG
+    var previewReading = JSONValue.null
+    var previewPage: Int?
+    #endif
     var materialsRevision = 0
     var recoveryJob: String?
     var rewriteTarget: [String: String]?
