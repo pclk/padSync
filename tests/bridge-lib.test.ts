@@ -300,6 +300,15 @@ describe("runAgent (with fake agent processes)", () => {
     expect(r.error).toMatch(/timed out/);
   });
 
+  it("reads a Codex answer delivered only via the final file after the usage event", async () => {
+    const { cwd, command } = await fake(
+      `import { writeFileSync } from "node:fs"; ${line({ type: "turn.completed" })} writeFileSync("final.md", '{"units":[]}');`,
+      parseCodexLine, "final.md",
+    );
+    const r = await runAgent({ cwd, prompt: "", command, timeoutMs: 10_000, onText: () => {} });
+    expect(r).toEqual({ status: "done", output: '{"units":[]}' });
+  });
+
   it("prefers the final-message file (codex -o) over streamed text", async () => {
     const { cwd, command } = await fake(
       `import { writeFileSync } from "node:fs"; ${line({ type: "item.completed", item: { type: "agent_message", text: "streamed" } })} writeFileSync("final.md", "from file\\n");`,

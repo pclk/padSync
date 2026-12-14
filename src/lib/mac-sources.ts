@@ -294,7 +294,13 @@ export async function nativeSources(r: NativeRequest) {
     }
     const snapshots = [...run.pages.values()];
     // Never serve the previous selection when a page disappears between a click and a refresh.
-    const s = r.doc ? run.pages.get(r.doc) : snapshots.at(-1);
+    const status = job?.status ?? jobs.find((j) => j.id === jobId)?.status;
+    const output = job?.error || job?.output || history.find((h) => h.jobId === jobId)?.summary;
+    const activity = status === "running" ? run.activity ?? pipelineProgress(output ?? "", run.control, run.recovery,
+      run.steps.filter(s => s.status === "running" && !s.id.includes("t")).reverse()) : undefined;
+    const latest = snapshots.at(-1);
+    const early = !r.doc && !r.book && latest?.page.provisional && activity?.stage === "sources" ? latest.page : undefined;
+    const s = r.doc ? run.pages.get(r.doc) : early ? undefined : latest;
     const book = books.find((b) => (r.book ? b.id === r.book : b.data.doc === s?.page.doc));
     if (r.book && !book) throw new Error("This notebook is no longer in the course.");
     const published = book
@@ -341,10 +347,6 @@ export async function nativeSources(r: NativeRequest) {
     if (r.op !== "status") throw new Error("Unavailable course action.");
     const catalog = await processingCatalog().catch(() => null);
     const models = catalog ? liveModels(catalog) : [];
-    const status = job?.status ?? jobs.find((j) => j.id === jobId)?.status;
-    const output = job?.error || job?.output || history.find((h) => h.jobId === jobId)?.summary;
-    const activity = status === "running" ? run.activity ?? pipelineProgress(output ?? "", run.control, run.recovery,
-      run.steps.filter(s => s.status === "running" && !s.id.includes("t")).reverse()) : undefined;
     return {
       jobId,
       jobs,
@@ -352,6 +354,7 @@ export async function nativeSources(r: NativeRequest) {
       output: activity && output ? progressLines(output) : output,
       status,
       activity,
+      early: early && { doc: early.doc, week: early.week },
       reading: !r.book && !r.doc && !draft ? readingPreview(activity, run.steps) : undefined,
       control: run.control,
       recovery: run.recovery,
@@ -378,6 +381,7 @@ export async function nativeSources(r: NativeRequest) {
         concepts: [...v.page.html.matchAll(/data-concept="([^"]+)"/g)].map((m) => m[1]),
       })),
       selected: {
+        provisional: !r.book && draft?.provisional,
         citation: firstCitation(r.book ? sections.map(s => s.markup).join("") : draft?.html),
         doc: r.book ? book?.data.doc : draft?.doc,
         book: book?.id,

@@ -16,6 +16,7 @@
 // <course>/.padsync/ (hidden, so scans skip it), by content fingerprint: an unchanged file is never
 // read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
 
+import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
@@ -139,6 +140,8 @@ export interface CalendarEvent {
 }
 
 export interface PageOut {
+  /** Reading-stage preview, never a publishable result. */
+  provisional?: true;
   /** cs1231s/w05/reference: how padSync finds the notebook to update. */
   doc: string;
   week: number;
@@ -704,13 +707,15 @@ export async function extractOfficeBatch(files: string[], uvBin = "uv", signal?:
   return out;
 }
 
+const STILL_IMAGE = /\.(?:jpe?g|png|webp|gif)$/i;
+
 export async function extractPages(file: string, uvBin = "uv", signal?: AbortSignal): Promise<Extracted> {
   if (PLAIN.test(file)) return { pages: [cleanText(await readFile(file, "utf8"))] };
   if (/\.ipynb$/i.test(file)) {
     const nb = JSON.parse(await readFile(file, "utf8")) as { cells?: { cell_type?: string; source?: string | string[] }[] };
     return { pages: (nb.cells ?? []).map((c) => cleanText(`${c.cell_type === "code" ? "# code cell\n" : ""}${Array.isArray(c.source) ? c.source.join("") : (c.source ?? "")}`)) };
   }
-  if (!/\.(pdf|docx|pptx)$/i.test(file)) throw new Error("padSync can't read this kind of file yet");
+  if (!STILL_IMAGE.test(file) && !/\.(pdf|docx|pptx)$/i.test(file)) throw new Error("padSync can't read this kind of file yet");
   const out = await runExtract([file], uvBin, signal);
   let got: Extracted;
   try {
@@ -751,7 +756,7 @@ export async function renderFigure(file: string, page: number, out: string, uvBi
   await runExtract(["figure", file, String(page), out], uvBin, signal);
 }
 
-/** Whole PDF pages as JPEGs ("page-<n>.jpg"), for the model to read (1400 px) or to show (1100 px). */
+/** Whole PDF pages or a single still image as JPEGs ("page-<n>.jpg"), for the model to read (1400 px) or to show (1100 px). */
 export async function renderPdfPages(file: string, numbers: number[], uvBin = "uv", signal?: AbortSignal, side = 1400) {
   const dir = await mkdtemp(join(tmpdir(), "padsync-pages-"));
   try {
@@ -942,6 +947,7 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
  * `recipe`: how this step should use sub-agents (docs/developer/09-chat-and-voice.md), when the setting allows any.
  */
 export type AgentTask = (t: {
+  source?: { id: string; name: string };
   onDraft?: (partial: Record<string, unknown>) => Promise<void>;
   files: Record<string, string | Uint8Array>;
   prompt: (dir: string) => string;
@@ -970,9 +976,13 @@ export const CONCEPTS_RECIPE = [
   "Write the reconciled tree. If no sub-agent is available or it fails, write your own tree anyway.",
 ].join("\n");
 
+type PipelineControl = { retryFailed?: boolean; priority: number | null; skip: number[]; instructions: string };
+
 export interface PipelineDeps {
+  /** Number of independent source files to read at once. */
+  readers?: number;
   fileFailures?: (files: { id: string; name: string; error: string }[], accepting: boolean) => void;
-  controls?: () => Promise<{ retryFailed?: boolean; priority: number | null; skip: number[]; instructions: string }>;
+  controls?: () => Promise<PipelineControl>;
   snapshot?: (page: PageOut, state: "draft" | "ready", warnings: string[]) => Promise<void>;
   /** Where the course folders are (bridge/sources.ts). */
   root: string;
@@ -1193,6 +1203,46 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
   }
 
+  // Never let file completion order decide duplicate IDs or paired solutions.
+  // Both passes work on copies. Drafts omit heavy embedded images.
+  async function indexEvidence(includePictures: boolean) {
+    const byConcept = new Map<string, PageUnit[]>();
+    const unitById = new Map<string, PageUnit>();
+    /** The picture as a data: URL, read when the page is rendered (pages are self-contained). */
+    const picture = async (name?: string) => {
+      if (!name || !/^[0-9a-f]{16}-[ptm]\d+\.jpg$/.test(name)) return undefined;
+      const buf = await readFile(join(work, "figures", name)).catch(() => null);
+      return buf ? `data:image/jpeg;base64,${buf.toString("base64")}` : undefined;
+    };
+    const all: PageUnit[] = [];
+    const ids = new Set<string>();
+    for (const s of req.sources) {
+      const sid = s.id;
+      const b = done.get(sid);
+      if (!b) continue;
+      for (const u of b.units) {
+        const { image: file, ...unit } = u;
+        // Ids come from the quote: the same words in two files (a question and its answer file) get the file's id too.
+        const rest = ids.has(u.id) ? { ...unit, id: `${u.id}-${sid}` } : unit;
+        ids.add(rest.id);
+        const image = includePictures && u.concepts.some((c) => weeksTouched.has(conceptWeek(c, byId))) ? await picture(file) : undefined;
+        all.push({ ...rest, ...(image ? { image } : {}), sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class, ...(b.lectern && u.t !== undefined ? { watch: `/watch/${encodeURIComponent(b.lectern.module)}/${encodeURIComponent(b.lectern.id)}?t=${Math.floor(u.t)}` } : {}) });
+      }
+    }
+    // Answer files join their question files: a problem takes its solution, and the answer file's copy goes.
+    const folded = joinAnswers(all, pairSources(req.sources.filter((s) => done.has(s.id))));
+    for (const u of all) {
+      if (folded.has(u)) continue;
+      unitById.set(u.id, u);
+      for (const c of new Set(u.concepts)) {
+        const list = byConcept.get(c);
+        if (list) list.push(u);
+        else byConcept.set(c, [u]);
+      }
+    }
+    return { byConcept, unitById };
+  }
+
   if (req.step === "process") {
     const want = req.only ? new Set(req.only) : null;
     const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
@@ -1209,25 +1259,33 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const notifyFailures = (accepting: boolean) => deps.fileFailures?.(result.failed.map(f => ({
       id: f.id, name: req.sources.find(s => s.id === f.id)?.name ?? f.id, error: f.error.slice(0, 320),
     })), accepting);
-    // A live retry request adds one pass over failures only. A persistent
-    // permission or document error must never start an endless retry loop.
-    let retried = false;
-    for (let i = 0; ; i++) {
+    const calls = callPool(TRANSCRIBE_PARALLEL);
+    const videos = callPool(1);
+    const active = new Map<string, string>();
+    let completed = 0;
+    let total = todo.length;
+    const progress = () => {
+      const description = [...active.values()].at(-1);
+      if (description) deps.progress("(" + (completed + 1) + "/" + total + ") " + description);
+    };
+    const processSource = async (s: PipelineSource, retried: boolean) => {
       aborted();
-      if (i === todo.length) {
-        if (retried || !result.failed.length || !(await deps.controls?.())?.retryFailed) break;
-        retried = true;
-        const failed = new Set(result.failed.map(f => f.id));
-        todo.push(...todo.filter(s => failed.has(s.id)));
-        deps.progress("Retrying " + failed.size + " failed file(s)");
-      }
-      const s = todo[i];
-      if (retried) result.failed = result.failed.filter(f => f.id !== s.id);
+      const status = (detail = "") => {
+        active.delete(s.id);
+        active.set(s.id, s.name + (detail ? ": " + detail : ""));
+        progress();
+      };
+      const run = (task: Parameters<AgentTask>[0], stopped?: AbortSignal) => calls(async () => {
+        stopped?.throwIfAborted();
+        aborted();
+        return deps.agent({ ...task, source: { id: s.id, name: s.name } });
+      });
+      const read: AgentTask = task => run(task);
       if (s.class === "video" && !deps.transcribe) {
         result.skipped.push({ id: s.id, reason: `Recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"}).` });
-        continue;
+        return;
       }
-      deps.progress(`(${i + 1}/${todo.length}) ${s.name}`);
+      status();
       try {
         const file = await fileOf(s);
         const prev = await loadBreakdown(work, s.fingerprint);
@@ -1235,26 +1293,37 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const extra: Parameters<typeof sourceReport>[2] = { fresh: !b };
         if (!b) {
           const video = s.class === "video";
-          if (video) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: transcribing`);
-          const { pages, times, figures, ocr } = await textOf(s, file);
+          if (video) status(`transcribing`);
+          const { pages, times, figures, ocr } = await (video ? videos(() => textOf(s, file)) : textOf(s, file));
           const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
-          const selected = book && !req.fullBooks ? await selectBookPages(pages, tree, deps.agent, deps.progress, { name: s.name, outcome: deps.outcome }) : null;
+          const selected = book && !req.fullBooks ? await selectBookPages(pages, tree, read, deps.progress, { name: s.name, outcome: deps.outcome }) : null;
           const originals = new Map<number, string>();
           /** Pages whose text is now a checked transcription (Markdown with LaTeX). */
           const transcribed = new Set<number>();
           const pdfPages = deps.pdfPages;
-          if (pdfPages && /\.pdf$/i.test(file) && s.class !== "admin") {
+          const still = STILL_IMAGE.test(file);
+          const scanned = new Set(ocr);
+          if (still) scanned.add(1);
+          if (pdfPages && (/\.pdf$/i.test(file) || still) && s.class !== "admin") {
             const pending: number[] = [];
             const cache = join(work, "transcriptions", s.fingerprint);
+            const originalName = (number: number) => s.fingerprint.slice(0, 16) + "-m" + number + ".jpg";
+            const recordOriginal = (number: number) => {
+              originals.set(number, originalName(number));
+              result.warnings.push(s.name + ", page " + number + ": its maths couldn't be read reliably, so the page is shown as a picture");
+            };
             for (const [p, page] of pages.entries()) {
-              if ((selected && !selected.has(p + 1)) || !needsPageImage(page)) continue;
-              const saved = await readJson<string>(join(cache, `${p + 1}.json`));
+              if ((selected && !selected.has(p + 1)) || !(still || needsPageImage(page))) continue;
+              const saved = await readJson<string | { disputed?: boolean }>(join(cache, `${p + 1}.json`));
               if (typeof saved === "string") {
                 pages[p] = saved;
                 transcribed.add(p + 1);
+              } else if (!forced(s) && saved?.disputed &&
+                await stat(join(work, "figures", originalName(p + 1))).then(f => f.isFile() && f.size > 0, () => false)) {
+                recordOriginal(p + 1);
               } else pending.push(p + 1);
             }
-            // Batches of pages, a few side by side: a 100-page lecture is ~25 batches of a minute each.
+            // A file can use all free reading slots while other files are still extracting text.
             const batches: number[][] = [];
             for (let k = 0; k < pending.length; k += TRANSCRIBE_BATCH) batches.push(pending.slice(k, k + TRANSCRIBE_BATCH));
             let doneBatches = 0;
@@ -1263,10 +1332,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             const readBatch = async (numbers: number[], stopped: AbortSignal) => {
               aborted();
               if (stopped.aborted) return;
-              deps.progress(`(${i + 1}/${todo.length}) ${s.name}: reading the maths on page${numbers.length === 1 ? "" : "s"} ${numbers.join(", ")}${batches.length > 1 ? ` (batch ${++doneBatches} of ${batches.length})` : ""}`);
+              status(`reading the maths on page${numbers.length === 1 ? "" : "s"} ${numbers.join(", ")}${batches.length > 1 ? ` (batch ${++doneBatches} of ${batches.length})` : ""}`);
               const images = await pdfPages(file, numbers);
               if (stopped.aborted) return;
-              const verified = await transcribeBatch(deps.agent, images, pages, { where: s.name, outcome: deps.outcome });
+              const disputed = new Set<string>();
+              const verified = await transcribeBatch(task => run(task, stopped), images, pages, {
+                where: s.name, outcome: deps.outcome, scanned, noConsensus: n => disputed.add(n),
+              });
               if (stopped.aborted) return;
               for (const number of numbers) {
                 if (stopped.aborted) return;
@@ -1277,12 +1349,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
                   await writeJson(join(cache, `${number}.json`), text);
                 } else {
                   // Shown as the page itself, smaller than the model's copy.
-                  const name = `${s.fingerprint.slice(0, 16)}-m${number}.jpg`;
+                  const name = originalName(number);
                   const small = await pdfPages(file, [number], 1100).catch(() => null);
                   await mkdir(join(work, "figures"), { recursive: true });
                   await writeFile(join(work, "figures", name), small?.[`page-${number}.jpg`] ?? images[`page-${number}.jpg`]);
-                  originals.set(number, name);
-                  result.warnings.push(`${s.name}, page ${number}: its maths couldn't be read reliably, so the page is shown as a picture`);
+                  recordOriginal(number);
+                  if (disputed.has("page-" + number + ".jpg"))
+                    await writeJson(join(cache, number + ".json"), { disputed: true });
                 }
               }
             };
@@ -1322,6 +1395,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
           if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
           if (video && !pages.length) throw new Error("no speech found in the recording");
+          // Without reliable text a drawing still belongs in the course.
+          // Route its original pixels to a concept, never invent a transcript.
+          const pictureOnly = still && !pages[0]?.trim();
+          if (pictureOnly && !pdfPages) throw new Error("No readable text. Choose an image-capable model to index this picture.");
           const included = pages.map((_, index) => index).filter((index) => !selected || selected.has(index + 1));
           const size = req.smallParts ? CHUNK_CHARS / 2 : CHUNK_CHARS;
           const addressed = video || (s.class !== "admin" && chars >= 1500);
@@ -1333,7 +1410,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const checkpoints: string[] = [];
           for (const [k, part] of parts.entries()) {
             aborted();
-            if (parts.length > 1) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: part ${k + 1} of ${parts.length}`);
+            if (parts.length > 1) status(`part ${k + 1} of ${parts.length}`);
             const stepLabel = `Pick passages from ${s.name}${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ""}`;
             const task: Parameters<AgentTask>[0] = {
               label: stepLabel,
@@ -1345,6 +1422,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
                 return addressed ? spanPrompt(prompt) : breakdownPrompt(prompt);
               },
             };
+            if (pictureOnly) {
+              task.files = { "concepts.json": tree, ...await pdfPages!(file, [1]) };
+              task.images = ["page-1.jpg"];
+              task.prompt = dir => "Match this image to relevant concept IDs from " + join(dir, "concepts.json") +
+                '. Write `out/units.json`: {"units":[{"kind":"figure","page":1,"concepts":["id"]}]}. If unrelated return {"units":[]}. Do not transcribe or caption it.';
+            }
             // Resume an interrupted multi-part file in a new job. Recheck the raw
             // selection against the source even when all prompt inputs match.
             const checkpoint = parts.length > 1 && !forced(s) && s.class !== "admin"
@@ -1353,7 +1436,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               : undefined;
             const saved = checkpoint ? await readJson<{ units: unknown[] }>(checkpoint) : null;
             const reused = Array.isArray(saved?.units);
-            const raw = reused ? saved : await deps.agent(task);
+            const raw = reused ? saved : await read(task);
             const checked = checkUnits(raw, pages, conceptIds, times, figures, part.spans);
             if (checkpoint) {
               checkpoints.push(checkpoint);
@@ -1367,6 +1450,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             if (!reused) deps.outcome?.(stepLabel, unitsOutcome(checked.units, checked.dropped));
             if (s.class === "admin") events.push(...checkEvents(raw));
           }
+          if (still && !units.length) throw new Error("No matching material found in this image. Check the course topics or retry with a different model.");
           for (const unit of units) {
             if (unit.page && transcribed.has(unit.page)) unit.md = true;
             const original = originals.get(unit.page ?? 0);
@@ -1385,7 +1469,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         // Pictures: each figure's crop, each lecture clip's key frame (made once, kept in .padsync/figures).
         const missing = b.units.filter((u) => !u.image && ((u.kind === "figure" && u.page) || (u.t !== undefined && u.kind === "passage")));
         if (missing.length && (deps.figure || deps.frame)) {
-          deps.progress(`(${i + 1}/${todo.length}) ${s.name}: pictures`);
+          status(`pictures`);
           let failed = 0;
           const units: Unit[] = [];
           for (const u of b.units) {
@@ -1416,10 +1500,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         }
         // A recording goes into Lectern (once), so the page's lecture quotes can play it.
         if (s.class === "video" && deps.lectern && !b.lectern) {
-          deps.progress(`(${i + 1}/${todo.length}) ${s.name}: adding to Lectern`);
+          status(`adding to Lectern`);
           try {
             const { words = [] } = await textOf(s, file);
-            b = { ...b, lectern: await deps.lectern({ course: req.course, file, source: s, words, units: b.units, labels: new Map(req.concepts.map((c) => [c.id, c.label])) }) };
+            b = { ...b, lectern: await videos(() => deps.lectern!({ course: req.course, file, source: s, words, units: b!.units, labels: new Map(req.concepts.map((c) => [c.id, c.label])) })) };
             await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
           } catch (e) {
             result.warnings.push(`${s.name}: not added to Lectern (${(e as Error).message})`);
@@ -1446,7 +1530,95 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         deps.progress("Failed: " + s.name + " · " + (e as Error).message.slice(0, 220));
         notifyFailures(!retried);
       }
+    };
+    // Early study pages are deterministic views of already-checked excerpts.
+    // Coalesce changes while a previous update is uploading. File readers
+    // never wait for preview I/O, and final pages cannot race a stale draft.
+    const changed = new Set<number>();
+    const sent = new Map<string, { hash: string; bytes: number }>();
+    let draftBytes = 0;
+    let publishing = Promise.resolve();
+    const refreshDrafts = async () => {
+      const snapshot = deps.snapshot;
+      if (!snapshot || !changed.size || deps.signal?.aborted) return;
+      const control = await deps.controls?.();
+      const weeks = urgencyOrder([...changed], req.urgency).filter(w =>
+        !control?.skip.includes(w) && (control?.priority == null || control.priority === w));
+      changed.clear();
+      if (!weeks.length) return;
+      const { byConcept: units, unitById } = await indexEvidence(false);
+      for (const week of weeks) {
+        const concepts = sortConcepts(req.concepts.filter(c => conceptWeek(c.id, byId) === week &&
+          units.get(c.id)?.some(u => u.concepts[0] === c.id)));
+        if (!concepts.length) continue;
+        for (const kind of ["reference", "overview"] as const) {
+          aborted();
+          const doc = docId(req.course, week, kind);
+          const ctx = { course: req.course, week, doc, weekInfo: req.weeks.find(w => w.n === week),
+            concepts, tree: byId, units, byId: unitById, pictures: false };
+          const old = sent.get(doc);
+          // A large week can grow beyond the live workspace. Keep a
+          // representative selection per topic until final rendering.
+          const budget = Math.min(320_000, 2_500_000 - draftBytes + (old?.bytes ?? 0));
+          const render = (selection: typeof units) => {
+            const context = { ...ctx, units: selection };
+            const { html } = kind === "reference" ? referencePage(context) : overviewPage(context);
+            const page: PageOut = { doc, week, kind, provisional: true,
+              title: pageTitle(req.course, week, kind, req.weeks), html, solutions: {} };
+            return { page, bytes: Buffer.byteLength(JSON.stringify(page)) };
+          };
+          let { page, bytes } = render(units);
+          for (const limit of [6, 2, 1]) {
+            if (bytes <= budget) break;
+            const selection = new Map(concepts.map(({ id }) => [id,
+              (units.get(id) ?? []).filter(u => u.concepts[0] === id).slice(-limit)]));
+            ({ page, bytes } = render(selection));
+          }
+          if (bytes > budget) continue;
+          const hash = createHash("sha256").update(page.html).digest("hex");
+          if (old?.hash === hash) continue;
+          await snapshot(page, "draft", []);
+          sent.set(doc, { hash, bytes });
+          draftBytes += bytes - (old?.bytes ?? 0);
+        }
+      }
+    };
+    const execute = async (files: PipelineSource[], retried: boolean) => {
+      try {
+        await readSources(files, deps.readers, async s => {
+          await deps.controls?.();
+          if (retried) result.failed = result.failed.filter(f => f.id !== s.id);
+          await processSource(s, retried);
+          active.delete(s.id);
+          completed++;
+          progress();
+          const b = done.get(s.id);
+          if (b && deps.snapshot && completed < total) {
+            for (const u of b.units) for (const id of u.concepts) changed.add(conceptWeek(id, byId));
+            publishing = publishing.then(refreshDrafts).catch(e => {
+              if (!deps.signal?.aborted) deps.progress("Could not refresh provisional pages: " + (e as Error).message);
+            });
+          }
+        }, deps.signal);
+      } finally {
+        await publishing;
+      }
+      aborted();
+    };
+    await execute(todo, false);
+    // A live retry request adds at most one pass over failures.
+    if (result.failed.length && (await deps.controls?.())?.retryFailed) {
+      const failed = new Set(result.failed.map(f => f.id));
+      total += failed.size;
+      deps.progress("Retrying " + failed.size + " failed file(s)");
+      await execute(todo.filter(s => failed.has(s.id)), true);
     }
+    const order = new Map(req.sources.map((s, i) => [s.id, i]));
+    const bySource = (a: { id: string }, b: { id: string }) => order.get(a.id)! - order.get(b.id)!;
+    result.processed.sort(bySource);
+    result.failed.sort(bySource);
+    result.skipped.sort(bySource);
+    reportSources.sort(bySource);
     notifyFailures(false);
     // Calendar: every course event from the admin sources in use; a newer source's version of an event wins.
     const admin = req.sources.filter((s) => done.has(s.id) && s.class === "admin").sort((a, b) => a.modifiedAt - b.modifiedAt);
@@ -1466,36 +1638,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
 
   // ── Pages: every unit in use, under each concept it serves ──
-  const sourceById = new Map(req.sources.map((s) => [s.id, s]));
-  const byConcept = new Map<string, PageUnit[]>();
-  const unitById = new Map<string, PageUnit>();
-  /** The picture as a data: URL, read when the page is rendered (pages are self-contained). */
-  const picture = async (name?: string) => {
-    if (!name || !/^[0-9a-f]{16}-[ptm]\d+\.jpg$/.test(name)) return undefined;
-    const buf = await readFile(join(work, "figures", name)).catch(() => null);
-    return buf ? `data:image/jpeg;base64,${buf.toString("base64")}` : undefined;
-  };
-  const all: PageUnit[] = [];
-  const ids = new Set<string>();
-  for (const [sid, b] of done) {
-    const s = sourceById.get(sid);
-    if (!s) continue;
-    for (const u of b.units) {
-      const { image: file, ...unit } = u;
-      // Ids come from the quote: the same words in two files (a question and its answer file) get the file's id too.
-      const rest = ids.has(u.id) ? { ...unit, id: `${u.id}-${sid}` } : unit;
-      ids.add(rest.id);
-      const image = u.concepts.some((c) => weeksTouched.has(conceptWeek(c, byId))) ? await picture(file) : undefined;
-      all.push({ ...rest, ...(image ? { image } : {}), sourceId: sid, sourceName: s.name, sourcePath: s.path, sourceClass: s.class, ...(b.lectern && u.t !== undefined ? { watch: `/watch/${encodeURIComponent(b.lectern.module)}/${encodeURIComponent(b.lectern.id)}?t=${Math.floor(u.t)}` } : {}) });
-    }
-  }
-  // Answer files join their question files: a problem takes its solution, and the answer file's copy goes.
-  const folded = joinAnswers(all, pairSources(req.sources.filter((s) => done.has(s.id))));
-  for (const u of all) {
-    if (folded.has(u)) continue;
-    unitById.set(u.id, u);
-    for (const c of new Set(u.concepts)) byConcept.set(c, [...(byConcept.get(c) ?? []), u]);
-  }
+  const { byConcept, unitById } = await indexEvidence(true);
   const primary = (id: string) => (byConcept.get(id) ?? []).filter((u) => u.concepts[0] === id);
   /** Writing for concepts of other weeks, read from the cache only (for the refresh questions). */
   const earlierWriting = new Map<string, Awaited<ReturnType<typeof cachedComposed>>>();

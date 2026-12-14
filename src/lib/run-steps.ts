@@ -31,6 +31,7 @@ export const MAX_STEP_OUTCOME = 6_000;
 /** A step (id a1, a2…), or a sub-agent a step consulted (a12t1: no phase, thinking or inputs). */
 export interface RunStep extends Subtask {
   phase?: RunPhase;
+  source?: { id: string; name: string };
   /** Its thinking as it streams (the end, when long). */
   thinking?: string;
   /** What it was given: file names and sizes. */

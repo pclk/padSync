@@ -451,13 +451,14 @@ function liveProgress(room: RoomContext, id: string) {
     "select key, data from pipeline_artifacts where job_id=? and key in ('control','recovery')", id).toArray();
   const control = parse<{ paused: boolean } | undefined>(rows.find(r => r.key === "control")?.data ?? null, undefined);
   const recovery = parse<RecoveryStatus | undefined>(rows.find(r => r.key === "recovery")?.data ?? null, undefined);
-  const calls = room.sql.exec<{ title: string; model: string; account: string; phase?: RunStep["phase"] }>(
+  const calls = room.sql.exec<{ title: string; model: string; account: string; phase?: RunStep["phase"]; source?: string }>(
     `select json_extract(data,'$.title') title, json_extract(data,'$.model') model,
-            json_extract(data,'$.account') account, json_extract(data,'$.phase') phase
+            json_extract(data,'$.account') account, json_extract(data,'$.phase') phase, json_extract(data,'$.source') source
        from job_subtasks
       where job_id=? and updated_at>=? and id not like '%t%' and json_extract(data,'$.status')='running'
       order by json_extract(data,'$.createdAt') desc, rowid desc`, id, job.claimed_at).toArray();
-  return pipelineProgress(job.output, control, recovery, calls);
+  return pipelineProgress(job.output, control, recovery,
+    calls.map(c => ({ ...c, source: c.source ? parse<RunStep["source"]>(c.source, undefined) : undefined })));
 }
 
 export const jobs: Area = {

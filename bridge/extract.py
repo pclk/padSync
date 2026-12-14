@@ -119,13 +119,36 @@ def graphic_boxes(page):
     return boxes
 
 
-def ocr_page(page):
+def image_text(img):
     from ocrmac import ocrmac
-    img = page.render(scale=2).to_pil()
     found = ocrmac.OCR(img, recognition_level="accurate").recognize()
     # Vision's boxes are normalised with the origin at the bottom left: top to bottom, then left to right.
     found.sort(key=lambda r: (-round(r[2][1] + r[2][3], 2), r[2][0]))
     return "\n".join(r[0] for r in found)
+
+
+def ocr_page(page):
+    return image_text(page.render(scale=2).to_pil())
+
+
+IMAGE_EXTENSIONS = ("jpg", "jpeg", "png", "webp", "gif")
+
+
+def still(path, side):
+    from PIL import Image, ImageOps
+    with Image.open(path) as src:
+        if src.format not in ("JPEG", "PNG", "WEBP", "GIF") or getattr(src, "is_animated", False):
+            raise ValueError("Expected one still image")
+        if src.width * src.height > 50_000_000:
+            raise ValueError("Image exceeds 50 megapixels")
+        src.draft("RGB", (side, side))
+        img = ImageOps.exif_transpose(src)
+        img.thumbnail((side, side), Image.Resampling.LANCZOS)
+        if "A" in img.getbands() or "transparency" in img.info:
+            rgba = img.convert("RGBA")
+            img = Image.new("RGB", rgba.size, "white")
+            img.paste(rgba, mask=rgba.getchannel("A"))
+        return img.convert("RGB")
 
 
 def pdf_text(path):
@@ -202,6 +225,13 @@ def pptx_figure(path, n, out):
 
 
 def figure(path, n, out):
+    if path.lower().rsplit(".", 1)[-1] in IMAGE_EXTENSIONS:
+        if n != 1:
+            raise ValueError("Image has only one page")
+        img = still(path, 1100)
+        img.save(out, "JPEG", quality=82, optimize=True)
+        print(json.dumps({"width": img.width, "height": img.height}))
+        return
     if path.lower().endswith(".pptx"):
         return pptx_figure(path, n, out)
     import pypdfium2
@@ -279,6 +309,12 @@ def main(argv):
         # pages <file.pdf> <out dir> <longest side px> <page>…: whole pages, for a model to read (or show).
         import pypdfium2
         from pathlib import Path
+        if argv[2].lower().rsplit(".", 1)[-1] in IMAGE_EXTENSIONS:
+            if argv[5:] != ["1"]:
+                raise ValueError("Image has only one page")
+            img = still(argv[2], int(argv[4]))
+            img.save(Path(argv[3]) / "page-1.jpg", quality=87, optimize=True)
+            return
         doc = pypdfium2.PdfDocument(argv[2])
         side = int(argv[4])
         for number in map(int, argv[5:]):
@@ -309,6 +345,14 @@ def main(argv):
     ext = path.lower().rsplit(".", 1)[-1]
     if ext == "pdf":
         out = pdf_text(path)
+    elif ext in IMAGE_EXTENSIONS:
+        img = still(path, 2600)
+        try:
+            text = image_text(img)
+        except Exception as e:
+            print(f"image OCR unavailable: {e}", file=sys.stderr)
+            text = ""
+        out = {"pages": [text], "figures": [1], "ocr": [1] if text.strip() else []}
     elif ext in ("docx", "pptx"):
         out = office_text(path)
     else:

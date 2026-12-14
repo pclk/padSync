@@ -348,7 +348,12 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
         : undefined,
     [stored],
   );
-  const current = publishedId ? savedPage : snapshots[key];
+  const active = steps.filter((s) => s.status === "running");
+  const progress = live && (!queued || snapshot) ? snapshot ?? pipelineProgress(output ?? "", control, recovery,
+    active.filter(s => !s.id.includes("t")).reverse()) : undefined;
+  const early = !publishedId && !pick && snapshots[key]?.page.provisional && progress?.stage === "sources"
+    ? snapshots[key].page : undefined;
+  const current = publishedId ? savedPage : early ? undefined : snapshots[key];
   const page = current?.page;
   const book = books?.find((b) => b.data.doc === page?.doc && !!page);
   const sections = useMemo(() => {
@@ -360,11 +365,8 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
     }
   }, [page, stored]);
   const cited = useMemo(() => firstCitation(page?.html), [page?.html]);
-  const active = steps.filter((s) => s.status === "running");
-  const progress = live && (!queued || snapshot) ? snapshot ?? pipelineProgress(output ?? "", control, recovery,
-    active.filter(s => !s.id.includes("t")).reverse()) : undefined;
   const reading = !page && !pick && !publishedId ? readingPreview(progress, steps) : undefined;
-  const matches = reading ? sources.filter(s => s.data.name === reading.file || s.data.path === reading.file) : [];
+  const matches = reading ? sources.filter(s => reading.sourceId ? s.id === reading.sourceId : s.data.name === reading.file || s.data.path === reading.file) : [];
   const file = sources.find(s => s.id === (fileId || cited?.id || (matches.length === 1 ? matches[0].id : "")))
     ?? (fileId || live ? undefined : sources[0]);
   const autoLocation = useMemo(() => ({ page: reading?.page ?? cited?.page, seconds: cited?.seconds }),
@@ -682,6 +684,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
             <div ref={preview} className="pw-preview">
               <header>
                 <strong>{page?.title ?? (reading ? "Live extraction" : "Page preview")}</strong>
+                {early && <button onClick={() => select(key)}>Week {early.week} draft</button>}
                 {live && (fileId || pick || publishedId || compare) && (
                   <button onClick={followLive} aria-label="Follow live preview">Follow live</button>
                 )}
@@ -692,7 +695,9 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                 )}
                 {book && <Link to={`/notebook?id=${encodeURIComponent(book.id)}`}>Open notebook ↗</Link>}
               </header>
-              {current?.state === "draft" && <p role="status">Draft · citations and writing still under review</p>}
+              {current?.state === "draft" && <p role="status">{page?.provisional
+                ? "Early draft · Verified excerpts so far. Updates as more files are read."
+                : "Draft · citations and writing still under review"}</p>}
               {current?.warnings.map((w) => (
                 <p role="alert" key={w}>
                   {w}{" "}

@@ -1,7 +1,7 @@
 import type { RecoveryStatus } from "../../bridge/live-routing";
 import { PHASE_LABELS, type RunStep } from "./run-steps";
 
-type Call = Pick<RunStep, "title" | "model" | "account" | "phase">;
+type Call = Pick<RunStep, "title" | "model" | "account" | "phase" | "source">;
 type Recovery = Pick<RecoveryStatus, "reason" | "task" | "limit" | "selected" | "failedCount" | "reading">;
 const routingLine = /^Usage (?:paused|resumed|limit) · /;
 
@@ -54,7 +54,8 @@ export function pipelineProgress(output: string, control: { paused: boolean } | 
   const progress = item && {
     done: item.done, total: item.total, stage: item.stage,
     position: (item.stage === "weeks" ? "Week " : "File ") + (item.done + 1) + " of " + item.total,
-    file: item.file,
+    file: item.stage === "sources" ? latest?.source?.name ?? item.file : item.file,
+    sourceId: item.stage === "sources" ? latest?.source?.id : undefined,
   };
   return {
     ...progress, status, blocked, model, task, caption,

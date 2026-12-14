@@ -14,8 +14,8 @@ const PDF_PAGE_BYTES = 35_000;
 /** Characters of text per page, and per part the model reads at once (bridge/pipeline.ts CHUNK_CHARS). */
 const PAGE_CHARS = 2_000;
 const PART_CHARS = 60_000;
-/** Maths pages go 4 to a call, and many are read twice to compare (bridge/math-pages.ts). */
-const MATHS_BATCH = 4;
+/** Maths pages go 6 to a call, and many are read twice to compare (bridge/math-pages.ts). */
+const MATHS_BATCH = 6;
 const MATHS_READS = 1.6;
 /** A lecture recording: bytes per hour of video, and calls per hour (one part of transcript each). */
 const VIDEO_BYTES_PER_HOUR = 300_000_000;
@@ -46,6 +46,9 @@ const pagesOf = (size: number) => Math.max(1, Math.round(size / PDF_PAGE_BYTES))
 export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate, runs: RunRecord[] = []): RunEstimate {
   let reading = 0;
   let mathsHigh = 0;
+  // Default bridge has two source readers. A single long file still
+  // selects its passages in order even if the second reader is free.
+  let longestRead = 0;
   let characters = 0;
   let outlinePages = 0;
   let outlineCalls = 0;
@@ -54,18 +57,21 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
   for (const { data: d } of sources) {
     const pdf = /\.pdf$/i.test(d.path);
     const video = d.class === "video";
-    const pages = pdf ? pagesOf(d.size) : Math.max(1, Math.round(d.size / PAGE_CHARS));
+    const still = /\.(?:jpe?g|png|gif|webp)$/i.test(d.path);
+    const pages = still ? 1 : pdf ? pagesOf(d.size) : Math.max(1, Math.round(d.size / PAGE_CHARS));
     const outline = !video && !settings.fullBooks && pages >= 80 && BOOK_RE.test(d.path);
     // An outline per 120 pages, then roughly a quarter of the book read in detail.
     const read = outline ? Math.ceil(pages / 4) : pages;
-    const chars = video ? PART_CHARS * d.size / VIDEO_BYTES_PER_HOUR : pdf || outline ? read * PAGE_CHARS : d.size;
+    const chars = video ? PART_CHARS * d.size / VIDEO_BYTES_PER_HOUR : pdf || still || outline ? read * PAGE_CHARS : d.size;
     characters += chars;
-    reading += Math.max(1, Math.ceil(chars / partSize));
+    const parts = Math.max(1, Math.ceil(chars / partSize));
+    longestRead = Math.max(longestRead, parts + (outline ? Math.ceil(pages / 120) : 0));
+    reading += parts;
     if (outline) {
       outlinePages += pages;
       outlineCalls += Math.ceil(pages / 120);
     }
-    if (pdf && d.class !== "admin" && !video && settings.model?.agent !== "antigravity") {
+    if ((pdf || still) && d.class !== "admin" && !video && settings.model?.agent !== "antigravity") {
       mathsHigh += Math.ceil(Math.ceil(read / MATHS_BATCH) * MATHS_READS);
       mathsPages += read;
     }
@@ -99,7 +105,7 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
     breakdown: reading, outline: outlineCalls, write: batches * writingWeeks, summary: writingWeeks, check: writingWeeks,
   });
   const minutes = (maths: number) => calls ? Math.max(1, Math.round(
-    (reading + outlineCalls + maths / 3 + writingWeeks * (Math.ceil(batches / WRITERS) + 2)) * SECONDS_PER_CALL / 60,
+    (Math.max(longestRead, Math.ceil((reading + outlineCalls) / 2)) + maths / 3 + writingWeeks * (Math.ceil(batches / WRITERS) + 2)) * SECONDS_PER_CALL / 60,
   )) : 0;
   return { calls: [calls, calls + mathsHigh], minutes: [minutes(0), minutes(mathsHigh)], weeks: touched,
     sourceTokens, writingCalls, inputTokens: [low.input, high.input], outputTokens: [low.output, high.output], reasoningTokens,

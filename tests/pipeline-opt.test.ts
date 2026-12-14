@@ -10,6 +10,7 @@ import {
   phaseEffortOptions,
   PIPELINE_SYSTEM_PROMPT,
   resolveMechanicalChoices,
+  validExtraction,
 } from "../bridge/pipeline-opt";
 
 describe("needsPageImage precision", () => {
@@ -78,6 +79,17 @@ describe("lean single-turn Claude pipeline mode", () => {
     expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "high" }, "check").effort).toBe("high");
     expect(phaseEffortOptions({ model: "claude-opus-5-5" }, "maths").effort).toBeUndefined();
     expect(phaseEffortOptions({ model: "claude-opus-5-5", effort: "medium" }, "maths", ["medium", "high"]).effort).toBe("medium");
+  });
+
+  it("accepts intentional omissions but retries misformatted inline replies", () => {
+    const pages = ["page-1.jpg", "page-2.jpg"];
+    expect(validExtraction({}, "maths", pages)).toBe(true);
+    expect(validExtraction({ "page-1.jpg": "A", problems: ["blur"] }, "maths", pages)).toBe(true);
+    expect(validExtraction({ pages: {} }, "maths", pages)).toBe(false);
+    expect(validExtraction({ "page-3.jpg": "wrong page" }, "maths", pages)).toBe(false);
+    expect(validExtraction({ units: [] }, "breakdown")).toBe(true);
+    expect(validExtraction({}, "breakdown")).toBe(false);
+    expect(validExtraction(null, "breakdown")).toBe(false);
   });
 
   it("decides eligibility, inlines text files, and parses JSON replies robustly", () => {
@@ -166,5 +178,22 @@ describe("resolveMechanicalChoices", () => {
 
   it("disables routing when set to primary", () => {
     expect(resolveMechanicalChoices("primary", choices, accounts)).toEqual([]);
+  });
+});
+
+describe("single-turn Codex reading", () => {
+  it("inlines text or image extraction only, reserving tools for larger and non-mechanical work", () => {
+    const files = { "source.txt": "test" };
+    const img = { "page-3.jpg": new Uint8Array([42]) };
+    expect(canDirectJson("codex", false, files, undefined, "breakdown")).toBe(true);
+    expect(canDirectJson("codex", false, img, ["page-3.jpg"], "maths")).toBe(true);
+    expect(canDirectJson("codex", false, img, [], "maths")).toBe(false);
+    expect(canDirectJson("codex", false, files, undefined, "write")).toBe(false);
+    expect(canDirectJson("codex", true, files, undefined, "breakdown")).toBe(false);
+    expect(canDirectJson("codex", false, { large: "a".repeat(INLINE_TEXT_MAX + 1) }, [], "breakdown")).toBe(false);
+    const cmd = agentCommand("codex", { noTools: true }, ["page-3.jpg"], { allowEdits: true });
+    expect(cmd.args).toEqual(expect.arrayContaining(["--ephemeral", "read-only", "--image", "page-3.jpg", "shell_tool", "unified_exec"]));
+    expect(cmd.args).not.toContain("workspace-write");
+    expect(cmd.args).not.toContain('model_reasoning_summary="detailed"');
   });
 });

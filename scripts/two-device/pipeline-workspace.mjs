@@ -62,7 +62,7 @@ try {
   assert.ok(claim);
   const job = claim.value;
   const page = { doc: "cs1231s/w01/reference", week: 1, kind: "reference", title: "Live reference", solutions: {} };
-  const send = (state) =>
+  const send = (state, provisional = false) =>
     api(
       "/api/bridge/jobs/" + job.id + "/workspace",
       {
@@ -73,6 +73,7 @@ try {
           warnings: [],
           page: {
             ...page,
+            provisional,
             tools: { C1: '<button onclick="this.textContent=1+1">Calculate</button>' },
             html: `<section data-concept="C1"><p>Proof ${state}</p></section>`,
           },
@@ -105,6 +106,13 @@ try {
   await preview.getByRole("button", { name: "Follow live preview" }).click();
   assert.equal(await mac.page.getByLabel("Original file").inputValue(), "");
   assert.match(await mac.page.getByLabel("Original file").locator("option:checked").textContent(), /Proofs.pdf · p. 17/);
+  await send("draft", true);
+  await preview.getByRole("button", { name: "Week 1 draft" }).click({ timeout: 15000 });
+  await preview.getByText(/Early draft/).waitFor();
+  await preview.getByText("Proof draft").waitFor();
+  assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
+  await preview.getByRole("button", { name: "Follow live preview" }).click();
+  await preview.getByText("Synthetic proof extraction").waitFor();
   await send("draft");
   await mac.page.locator(".pw-preview").getByText("Proof draft").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);

@@ -224,13 +224,23 @@ async function nativeShell(notebook, bridge) {
       view.file === "Logic.pdf" && view.model === "sonnet · claude" && !view.message;
   }, 15000);
   check(!!reading, "Resuming replaces the old pause with the model, file and finished count");
+  // The last log line belongs to a different reader. Follow the active model
+  // call, including its original page, even with an early study draft available.
+  await api("POST", "/api/bridge/jobs/" + jobId, {
+    claimId: pipeline.claimId, output: "(7/149) Deadlines.md",
+  }, bridge);
+  await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
+    claimId: pipeline.claimId, key: "page/cs1231/w01/reference",
+    data: JSON.stringify({ state: "draft", warnings: [], page: { provisional: true, doc: "cs1231/w01/reference",
+      week: 1, kind: "reference", title: "Logic", solutions: {}, html: '<section data-concept="C1"><p>Early</p></section>' } }),
+  }, bridge);
   const extracted = {};
   for (const page of [17, 34]) {
     extracted["page-" + page + ".jpg"] = "Live transcription from page " + page;
     await api("POST", "/api/bridge/jobs/" + jobId + "/steps", {
       claimId: pipeline.claimId,
       steps: [{ id: "a1", phase: "maths", status: "running", agent: "claude", account: "claude", model: "sonnet",
-        title: "Read the maths: Logic.pdf, pages 17, 34", createdAt: now,
+        title: "Read the maths: Logic.pdf, pages 17, 34", createdAt: now, source: { id: "lecture-" + notebook, name: "Logic.pdf" },
         inputs: [17, 34].map(n => ({ name: "page-" + n + ".jpg", chars: 100 })), progress: JSON.stringify(extracted) }],
     }, bridge);
     const updated = await until(async () => {
@@ -491,11 +501,15 @@ try {
   const originalPort = PORT;
   try {
     PORT = wakePort;
+    let wakeStatus = {};
     const parked = await until(async()=>{
-      const s=await state().catch(()=>null);
-      return s?.parked && s.webStarted && (await inApp('return location.protocol.startsWith("http") && document.readyState==="complete"').catch(duringNavigation));
+      if (wake.exitCode !== null || wake.signalCode)
+        throw new Error("Scheduled-wake check exited " + (wake.signalCode ?? wake.exitCode));
+      const s=await state().catch(e=>{ wakeStatus={ error: e.cause?.code ?? e.message }; });
+      if (s) wakeStatus = { parked:s.parked, key:s.key, alpha:s.alpha, web:s.webStarted, url:s.url };
+      return s?.parked && !s.key && s.alpha === 0 && s.webStarted && (await inApp('return location.protocol.startsWith("http") && document.readyState==="complete"').catch(duringNavigation));
     },30000);
-    check(!!parked,"schedule wake starts the signed-in workspace without showing the window");
+    check(!!parked,"schedule wake starts the signed-in workspace without showing the window", parked ? "" : JSON.stringify(wakeStatus));
     if(parked){
       const courseId = "course-"+notebook;
       const before = new Set((await api("GET","/api/jobs?notebookId="+courseId)).jobs.map(j=>j.id));
@@ -503,6 +517,9 @@ try {
       const scan = await until(async()=> (await api("GET","/api/jobs?notebookId="+courseId)).jobs.find(j=>!before.has(j.id) && j.kind==="sources"),85000);
       check(!!scan && (await state()).parked,"a parked wake submits the due course scan");
       if(scan) await api("POST","/api/jobs/"+scan.value.id+"/cancel",{});
+      await act("present");
+      const opened = await state();
+      check(!opened.parked && opened.alpha === 1, "an explicit open restores the scheduled window");
     }
   } finally {
     PORT=originalPort;

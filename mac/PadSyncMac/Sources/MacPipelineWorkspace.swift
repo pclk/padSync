@@ -86,7 +86,8 @@ struct MacPipelineWorkspace: View {
         }
         if reading != .null {
             let name = reading.str("file")
-            let matches = files.filter { $0.state != "deleted" && ($0.name == name || $0.path == name) }
+            let id = reading.str("sourceId")
+            let matches = files.filter { $0.state != "deleted" && (id.isEmpty ? ($0.name == name || $0.path == name) : $0.id == id) }
             if matches.count == 1 {
                 return Original(id: matches[0].id, page: reading["page"]?.int.map(Int.init))
             }
@@ -540,6 +541,10 @@ struct MacPipelineWorkspace: View {
                     Divider()
                     ForEach(data.rows("books"), id: \.rowID) { b in Text(b.str("title") + " · Published").tag("book:" + b.rowID) }
                 }
+                if let early = data["early"], !early.str("doc").isEmpty {
+                    Button("Week \(early.num("week")) draft") { doc = early.str("doc") }
+                        .help("Read this week's verified excerpts while other files are processing")
+                }
                 if live && (!model.followOriginal || !book.isEmpty || !doc.isEmpty || compare) {
                     Button("Follow live", action: followLive).help("Follow the current file and live preview")
                 }
@@ -557,6 +562,10 @@ struct MacPipelineWorkspace: View {
                 }
             } else {
                 pageHeader.padding(10)
+                if current.yes("provisional") {
+                    Text("Verified excerpts so far. This draft updates as more files are read.")
+                        .font(Pad.xs).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 6)
+                }
                 let html = current.rows("sections").map { $0.str("markup") }.joined()
                 HSplitView {
                     if compare {
@@ -586,9 +595,9 @@ struct MacPipelineWorkspace: View {
             HStack {
                 Text(current.str("title")).font(Pad.smMedium).lineLimit(1)
                 Spacer()
-                Text(current.str("state").capitalized).foregroundStyle(.secondary)
+                Text(current.yes("provisional") ? "Early draft" : current.str("state").capitalized).foregroundStyle(.secondary)
                 if !current.str("book").isEmpty { Button("Open") { openNotebook(current.str("book")) } }
-                if live && book.isEmpty {
+                if live && book.isEmpty && !current.yes("provisional") {
                     let id = current.str("doc")
                     Menu(control["reviews"]?[id]?.string?.capitalized ?? "Decision") {
                         ForEach(["approve", "hold", "reject"], id: \.self) { decision in

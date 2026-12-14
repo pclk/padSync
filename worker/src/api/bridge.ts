@@ -124,6 +124,7 @@ const subtasksSchema = z.object({ claimId: claimIdSchema.optional(), subtasks: z
 const runStepSchema = subtaskSchema.extend({
   id: z.string().regex(/^a\d{1,4}$/),
   phase: z.enum(RUN_PHASES).optional(),
+  source: z.object({ id: z.string().min(1).max(250), name: z.string().min(1).max(1024) }).optional(),
   thinking: z.string().max(MAX_STEP_THINKING).optional(),
   output: z.string().max(MAX_STEP_OUTPUT).optional(),
   outcome: z.string().max(MAX_STEP_OUTCOME).optional(),

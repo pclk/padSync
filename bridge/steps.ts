@@ -21,6 +21,7 @@ export interface RunStep {
   id: string;
   title: string;
   phase?: RunPhase;
+  source?: { id: string; name: string };
   agent: string;
   account: string;
   model: string;
@@ -107,13 +108,14 @@ export class StepLog {
   }
 
   /** A model call starting; returns its id (a1, a2…), the prefix its sub-agents' cards take. */
-  start(t: { title: string; phase?: RunPhase; inputs?: Record<string, string | Uint8Array> }, model = this.model): string {
+  start(t: { title: string; phase?: RunPhase; source?: RunStep["source"]; inputs?: Record<string, string | Uint8Array> }, model = this.model): string {
     const id = `a${++this.n}`;
     const now = Date.now();
     const inputs = Object.entries(t.inputs ?? {}).slice(0, 24).map(([name, v]) => ({ name: name.slice(0, 120), chars: typeof v === "string" ? v.length : v.byteLength }));
     this.steps.set(id, {
       id,
       title: t.title.slice(0, MAX_TITLE) || "AI step",
+      ...(t.source ? { source: t.source } : {}),
       ...(t.phase ?? phaseOf(t.title) ? { phase: t.phase ?? phaseOf(t.title) } : {}),
       agent: model.agent,
       account: model.account,

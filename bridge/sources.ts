@@ -17,6 +17,8 @@ export interface SourcesConfig {
   root?: string;
   /** A week's concepts written side by side (bridge/compose.ts writeWeek): default 2, at most 4. */
   writers?: number;
+  /** Independent file workers. Default 2, range 1–3. */
+  readers?: number;
 }
 
 export type SourceClass = "video" | "readable" | "interactive" | "problem" | "admin";

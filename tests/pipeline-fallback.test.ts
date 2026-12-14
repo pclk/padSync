@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { liveRoute, providerFailure, providerRefusal, ProviderUnavailable, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
+import { liveRoute, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
 import { editFallbacks } from "@/lib/course-processing";
 import type { CatalogAccount } from "@/lib/chat-types";
 
@@ -208,4 +208,37 @@ it("tests a previously blocked login with a single call before releasing paralle
   const other = agent({ ...task, label: "Parallel batch" });
   expect(await Promise.all([first, other])).toEqual(["ok", "ok"]);
   expect(attempts).toBe(3);
+});
+
+it("rechecks routing and retries broken inline JSON only once, then checkpoints the file result", async () => {
+  const calls: boolean[] = [];
+  const route = vi.fn(async () => ({ choices }));
+  const { agent } = await resumablePipeline({ ...setup(), route, attempt: async (_, t, fileMode) => {
+    calls.push(!!fileMode);
+    if (!fileMode || t.label === "invalid") throw new RetryWithFiles("malformed");
+    return { units: [] };
+  } });
+  await agent(task);
+  await agent(task);
+  expect(calls).toEqual([false, true]);
+  expect(route).toHaveBeenCalledTimes(2);
+  await expect(agent({ ...task, label: "invalid" })).rejects.toThrow("malformed");
+  expect(calls).toEqual([false, true, false, true]);
+});
+
+it("backs off across parallel files after a rejection and restores throughput on a healthy login", async () => {
+  const source = { id: "id", name: "source" };
+  const outstanding: number[] = [];
+  let inflight = 0;
+  const { agent } = await resumablePipeline({ ...setup(), pollMs: 1, signal: AbortSignal.timeout(3000),
+    attempt: async choice => {
+      if (choice === primary) throw new QuotaRejected("Usage limit");
+      outstanding.push(++inflight);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      inflight--;
+      return "ok";
+    } });
+  await Promise.all([1, 2, 3, 4].map(n => agent({ ...task, label: "File " + n, source })));
+  expect(outstanding.slice(0, 2)).toEqual([1, 1]);
+  expect(Math.max(...outstanding)).toBeGreaterThan(1);
 });

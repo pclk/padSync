@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { OFFICE_BATCH, PY_PACKAGES, extractOfficeBatch, runPipeline, type AgentTask, type BatchExtracted, type PipelineRequest } from "../bridge/pipeline.ts";
+import { OFFICE_BATCH, PY_PACKAGES, extractPages, renderPdfPages, renderFigure, extractOfficeBatch, runPipeline, type AgentTask, type BatchExtracted, type PipelineRequest } from "../bridge/pipeline.ts";
 
 // bridge/extract.py on real Office files: slides in the order the deck shows them (PS-037), and many
 // files read by one process (PS-100). Text needs only Python's standard library; figures need Pillow
@@ -21,6 +21,7 @@ def png(w, h, rgb):
     raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
     chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 0)) + chunk(b"IEND", b"")
+open(sys.argv[1] + "/sample.png", "wb").write(png(120, 60, (0, 120, 240)))
 P = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
 REL = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"'
 slide = lambda text: f'<p:sld {P}><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>'
@@ -152,3 +153,16 @@ describe("Office files read together (PS-100)", () => {
     expect(got.get("/c/notes.pdf")).toMatchObject({ ok: false });
   });
 });
+
+it.skipIf(!hasUv)("ingests a standalone image and renders a single JPEG for the model and the study page", async () => {
+  const path = join(dir, "sample.png");
+  const extracted = await extractPages(path);
+  expect(extracted.pages).toHaveLength(1);
+  expect(extracted.figures).toEqual([1]);
+  const images = await renderPdfPages(path, [1]);
+  expect([...images["page-1.jpg"].slice(0, 2)]).toEqual([255, 216]);
+  const jpg = join(dir, "standalone.jpg");
+  await renderFigure(path, 1, jpg);
+  expect((await extractPages(jpg)).pages).toHaveLength(1);
+  await expect(renderPdfPages(path, [2])).rejects.toThrow("only one page");
+}, 120_000);
