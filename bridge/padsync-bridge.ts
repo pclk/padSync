@@ -8,6 +8,7 @@
 //   node bridge/padsync-bridge.ts install      # background via launchd, starts at login
 //   node bridge/padsync-bridge.ts uninstall
 
+import { watchCourseWake } from "./course-wake.ts";
 import { draftBlocks } from "./draft.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -573,23 +574,32 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         await exchange("call/" + step, artifact);
         let sending: Promise<void> | undefined;
         let lastDraft = "", nextDraft = 0;
-        const stream = (t: string) => {
-          steps.text(step, t);
+        const preview = (t: string) => {
           if (!onDraft || sending || Date.now() < nextDraft) return;
-          nextDraft = Date.now() + 1500;
           const blocks = draftBlocks(t);
           if (!blocks) return;
+          nextDraft = Date.now() + 1500;
           const key = JSON.stringify(blocks);
           if (key === lastDraft) return;
           lastDraft = key;
           sending = onDraft(blocks).catch(e => log("Preview unavailable: " + e.message)).finally(() => { sending = undefined; });
         };
+        // Some providers write the output file before sending any answer text.
+        // Drain the final read before allowing a checked snapshot to replace the draft.
+        let reading: Promise<void> | undefined;
+        const path = join(dir,"out",outFile);
+        const timer = onDraft ? setInterval(()=>{
+          if(reading || sending || Date.now()<nextDraft) return;
+          reading=stat(path).then(async info=>{
+            if(info.isFile() && info.size>0 && info.size<=1_000_000) preview(await readFile(path,"utf8"));
+          }).catch(()=>{}).finally(()=>{reading=undefined;});
+        },1500) : undefined;
         const r = await runAgent({
           cwd: dir, prompt: instruction, command, timeoutMs: PIPELINE_AGENT_MS, signal: abort.signal, env,
           onLine: (line) => { limits?.(line); capture(line); },
-          onText: stream,
+          onText: t=>{ steps.text(step,t); preview(t); },
           onThinking: (t) => steps.thinking(step, t),
-        }).finally(() => sending);
+        }).finally(async () => { clearInterval(timer); await reading; await sending; });
         if (hx) {
           await harness!.close(hx.session, false);
           hx = null;
@@ -1132,6 +1142,7 @@ async function run() {
     log(`speech: ${uv}, loading the voice model`);
     void speech.start().catch(() => {});
   } else log(speechCfg ? "speech: uv not found, voice messages are off (brew install uv)" : "speech: turned off in the config");
+  if (process.platform === "darwin" && cfg.sources !== false && new URL(cfg.server).origin === "https://p.siew.dev") watchCourseWake(log);
   const features = ["chat", ...(speech ? ["voice"] : []), ...(cfg.sources === false ? [] : ["sources", "pipeline"])];
   // Course jobs (Update sources with its downloads, the pipeline) can run for an hour: they run
   // beside the claim loop, so chats go on, and side by side, so proposing one course's concepts

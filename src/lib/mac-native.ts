@@ -17,6 +17,10 @@ function bridge(): NativeBridgeHandler | undefined {
   return (window as NativeBridgeWindow).webkit?.messageHandlers?.padsyncMacNative;
 }
 
+export async function saveCourseWake(days: { time: string; last: string }[], pending: boolean) {
+  return callNative<boolean>({ op: "courseWake", days, pending });
+}
+
 /** True when running inside the Mac app with the native PDF/export bridge installed. */
 export function canUseMacNative(): boolean {
   return !!bridge();

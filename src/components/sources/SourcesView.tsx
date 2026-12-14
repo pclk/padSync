@@ -478,6 +478,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                         if (!pipeline) throw new Error("No active pipeline.");
                         await changeControls(pipeline.id,patch);
                       },
+                      create: (n,instruction) => startPipeline(folder,"pages",{weeksToRender:[n], commentary:true, studio:{kind:`custom-${crypto.randomUUID()}`,instruction}}),
                       repair: week => startPipeline(folder,"pages",{weeksToRender:[week],commentary:true}),
                     });
                     if (handled) setReceipt(message + " · requested");

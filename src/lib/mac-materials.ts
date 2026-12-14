@@ -1,4 +1,4 @@
-import { activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
+import { pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { DEFAULT_PROCESSING, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
@@ -56,6 +56,7 @@ export async function macMaterials(request: Request) {
           if (!job || job.kind === "scan") throw new Error("No active pipeline for this course.");
           await changeControls(job.id,patch);
         },
+        create: (n,instruction) => startPipeline(folder,"pages",{weeksToRender:[n], commentary:true, studio:{kind:`custom-${crypto.randomUUID()}`,instruction}}),
         repair: week => startPipeline(folder,"pages",{weeksToRender:[week],commentary:true}),
       });
       if (!handled) throw new Error("Unknown pipeline command.");
@@ -77,7 +78,7 @@ export async function macMaterials(request: Request) {
     }
     const concepts = course.concepts ?? [];
     const weeks = [...new Set(concepts.flatMap(c => c.week === undefined ? [] : [c.week]))].sort((a, b) => a - b);
-    const refresh = !!read(keys.refresh, null);
+    const refresh = !!read(keys.refresh, null) || (await pendingReviews(courseId)).length > 0;
     if (action === "pages") {
       if (!weeks.length || refresh || proposal) throw new Error("Reload to review changes before rendering.");
       return await startPipeline(folder, "pages", { weeksToRender: weeks });

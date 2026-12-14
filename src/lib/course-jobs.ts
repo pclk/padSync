@@ -1,3 +1,4 @@
+import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { taskModel } from "./task-models";
@@ -12,6 +13,7 @@ import { studyOpen } from "./for-you";
 import { weekUrgency } from "./urgency";
 import type { FolderEntity } from "./types";
 import { planCourseRefresh } from "./course-refresh";
+import { saveCourseWake, canUseMacNative } from "./mac-native";
 import { keepAwake } from "./mac-app";
 import { onRoomFrame, roomSocketOpen } from "./sync-socket";
 import { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotices, type CourseNotice, type NoticeLink } from "./course-notices";
@@ -134,6 +136,39 @@ export const courseKeys = (courseId: string) => ({
   runs: `padsync.pipeline.runs.${courseId}`,
 });
 
+export type PendingReview = { jobId:string; result:PipelineResult };
+
+// Independent rewrites can finish back to back. Keep large results out of localStorage
+// and delete only the job the user actually saw, even if another tab advanced the queue.
+export async function pendingReviews(courseId:string) {
+  return ((await db.meta.get(courseKeys(courseId).refresh))?.value as PendingReview[] | undefined) ?? [];
+}
+
+export async function queueReview(courseId:string, entry:PendingReview) {
+  await db.transaction("rw", db.meta, async () => {
+    const rows = await pendingReviews(courseId);
+    if (!rows.some(row=>row.jobId===entry.jobId)) await db.meta.put({key:courseKeys(courseId).refresh,value:[...rows,entry]});
+  });
+}
+
+export function useReviewQueue(courseId:string) {
+  const key = courseKeys(courseId).refresh;
+  const [legacy,clearLegacy] = useCourseValue<PendingReview|null>(key,null);
+  const queue = useLiveQuery(async()=>({courseId,rows:await pendingReviews(courseId)}),[courseId]);
+  const rows = queue?.courseId===courseId ? queue.rows : [];
+  const first = legacy ?? rows[0];
+  const remove = async () => {
+    if(!first) return;
+    if(legacy) return clearLegacy(null);
+    await db.transaction("rw",db.meta,async()=>{
+      const rest = (await pendingReviews(courseId)).filter(r=>r.jobId!==first.jobId);
+      if(rest.length) await db.meta.put({key,value:rest});
+      else await db.meta.delete(key);
+    });
+  };
+  return {first, count:rows.length+Number(!!legacy), remove};
+}
+
 /** A pipeline run whose steps the Sources page can show again. */
 export interface RunRecord {
   jobId: string;
@@ -171,6 +206,7 @@ export function writeValue<T>(key: string, value: T) {
     if (value === null || value === undefined) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
   } catch {}
+  if (key.startsWith("padsync.pipeline.daily.") || key === JOBS_KEY) void syncWake();
   notify();
 }
 
@@ -440,7 +476,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   // waits for the preview; one only adding things applies at once.
   const plan = await planCourseRefresh(job.courseId, job.id, result);
   if ((plan.touchesExisting || waiting) && !plan.alreadyApplied) {
-    writeValue<{ jobId: string; result: PipelineResult }>(keys.refresh, { jobId: job.id, result });
+    await queueReview(job.courseId, { jobId: job.id, result });
     showNotice({ tone: "done", message: `${job.code}: changes to review before they're applied`, href: sourcesHref(job.courseId), action: "Review" });
     return;
   }
@@ -471,7 +507,7 @@ async function publishNew(job: CourseJob, requested?: Controls) {
   for (const s of snapshots) {
     const choice = control?.reviews?.[s.page.doc];
     if (choice === "reject" || choice === "hold" || (manual && choice !== "approve")) continue;
-    if (s.state !== "ready" || !freshJobs().some(j => j.id === job.id)) continue;
+    if (s.page.onlySection || s.state !== "ready" || !freshJobs().some(j => j.id === job.id)) continue;
     const plan = await planPage(job.courseId, s.page);
     if (!plan?.create) continue;
     const change = await writePagePlan(job.courseId, plan);
@@ -580,10 +616,26 @@ export function scheduledDay(time: string, now: Date) {
   return [now.getFullYear(),now.getMonth()+1,now.getDate()].join("-");
 }
 
+let wakeState = "";
+async function syncWake() {
+  if (!canUseMacNative()) return;
+  const days = Object.keys(localStorage).filter(k => k.startsWith("padsync.pipeline.daily.") && !k.endsWith(".last"))
+    .map(k => ({ time: read(k, ""), last: localStorage.getItem(k + ".last") ?? "" })).filter(d => !!d.time);
+  const pending = days.length > 0 && jobs().length > 0;
+  const state = JSON.stringify([days,pending]);
+  if (wakeState === state) return;
+  wakeState = state;
+  if (!await saveCourseWake(days,pending)) {
+    wakeState = "";
+    if (days.length) showNotice({tone:"error",message:"Could not save the background schedule. Keep padSync open and update the Mac app."});
+  }
+}
+
 // Schedules belong to the initiating Mac/browser profile. A missed daily check runs
 // on wake, and a Web Lock keeps the same schedule from firing in multiple tabs.
 export async function scheduledScans(now = new Date()) {
   const prefix = "padsync.pipeline.daily.";
+  void syncWake();
   for (const key of Object.keys(localStorage).filter(k => k.startsWith(prefix) && !k.endsWith(".last"))) {
     const id = key.slice(prefix.length);
     await once("daily-" + id, async () => {
@@ -593,6 +645,7 @@ export async function scheduledScans(now = new Date()) {
       if (!folder?.data.course?.code || folder.deleted) return;
       await startScan(id, folder.data.course.code, true);
       localStorage.setItem(key + ".last", day);
+      void syncWake();
     }).catch((e: Error) => writeValue(courseKeys(id).notes, e.message));
   }
 }

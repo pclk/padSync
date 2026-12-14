@@ -8,6 +8,7 @@ import {
   defaultPolicy,
   startPipeline,
   useCourseJobs,
+  useReviewQueue,
   useCourseValue,
   type RunRecord,
 } from "@/lib/course-jobs";
@@ -27,7 +28,8 @@ import {
   type Snapshot,
 } from "@/lib/pipeline-workspace";
 import { sourcesBundle } from "@/lib/source-files";
-import { setWritingNote } from "@/lib/struggle";
+import { CourseTool } from "../CourseTool";
+import { inMacApp } from "@/lib/mac-app";
 import type { FolderEntity, SectionEntity, SourceEntity } from "@/lib/types";
 import { HtmlColumn, htmlPx } from "../SectionContent";
 import { ChatPanel } from "../chat/ChatPanel";
@@ -86,6 +88,8 @@ export function PipelineWorkspace(props: Props) {
   const runs = [...local, ...other].sort((a, b) => b.at - a.at);
   const active = other.filter((r) => ["running", "queued"].includes(r.status));
 
+  const queue = useReviewQueue(course.id);
+  const [reviewOpen, openReview] = useState(false);
   const [chosen, choose] = useState("");
   const run = runs.find((r) => r.jobId === chosen) ?? runs.find((r) => r.jobId === jobs[0]?.id) ?? active[0] ?? runs[0];
   const job = jobs.find((j) => j.id === run?.jobId);
@@ -96,6 +100,19 @@ export function PipelineWorkspace(props: Props) {
       <header>
         <Link to={`/sources?course=${encodeURIComponent(course.id)}&panel=pages`}>‹ Sources</Link>
         <strong>{course.data.course?.code} / Pipeline</strong>
+        {queue.first && <button onClick={() => openReview(true)}>Review changes ({queue.count})</button>}
+        {reviewOpen && queue.first && (
+          <RefreshPreview
+            key={queue.first.jobId}
+            courseId={course.id}
+            pending={queue.first}
+            onClose={() => openReview(false)}
+            onApplied={() => {
+              openReview(false);
+              void queue.remove().catch((e) => fail(e.message));
+            }}
+          />
+        )}
         <select aria-label="Run history" value={chosen} onChange={(e) => choose(e.target.value)}>
           <option value="">Follow latest run</option>
           {runs.map((r) => (
@@ -114,7 +131,13 @@ export function PipelineWorkspace(props: Props) {
         {job && <button onClick={() => void cancelCourseJob(job.id).catch((e) => fail(e.message))}>Cancel run</button>}
       </header>
       {error && <p role="alert">{error}</p>}
-      <Run key={run?.jobId ?? "empty"} {...props} run={run} live={!!job || !!observed} output={job?.output ?? observed?.output} />
+      <Run
+        key={run?.jobId ?? "empty"}
+        {...props}
+        run={run}
+        live={!!job || !!observed}
+        output={job?.output ?? observed?.output}
+      />
     </main>
   );
 }
@@ -131,7 +154,22 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
   const [control, setControl] = useState(initialControls);
   const [grouping, groupBy] = useState("Week");
-  const [pick, select] = useState("");
+  const [pick, setPick] = useState("");
+  const [publishedId, publishFocus] = useState("");
+  const select = (value: string) => {
+    setPick(value);
+    publishFocus("");
+  };
+  const published = useLiveQuery(async () => {
+    if (!publishedId) return;
+    const nb = books?.find((b) => b.id === publishedId);
+    const match = nb?.data.doc?.match(/\/w(\d+)\/(overview|reference|custom-[a-z0-9-]+)$/);
+    if (!nb || !match) return;
+    const rows = ((await db.entities.where("[notebookId+kind]").equals([nb.id, "section"]).toArray()) as SectionEntity[])
+      .filter((s) => !s.deleted && !s.data.orphaned && s.data.html?.concept)
+      .sort((a, b) => a.data.order - b.data.order);
+    return { id: nb.id, week: Number(match[1]), kind: match[2] as Snapshot["page"]["kind"], rows, nb };
+  }, [publishedId, books]);
   const [tab, setTab] = useState("Inspector");
   const [fileId, setFile] = useState("");
   const [location, jump] = useState<{ page?: number; seconds?: number }>();
@@ -139,8 +177,16 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
   const [text, setText] = useState<PreviewText>(null);
   const [error, fail] = useState("");
   const [artifact, inspect] = useState("");
-  const [revision, review] = useState<{ jobId: string; result: ReturnType<typeof pageRevision> } | null>(null);
-  const [edit, editText] = useState<{ concept: string; body: string; page: string } | null>(null);
+  const [revision, review] = useState<{
+    jobId: string;
+    result: ReturnType<typeof pageRevision>;
+  } | null>(null);
+  const [edit, editText] = useState<{
+    concept: string;
+    body: string;
+    page: string;
+  } | null>(null);
+  const [brief, describe] = useState("");
   const [note, instruct] = useState("");
   const [concept, target] = useState("");
   const [left, toggleLeft] = useState(true);
@@ -165,7 +211,11 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
           const result = parseResult(await getPipelineJob(id));
           for (const page of result?.pages ?? [])
             if (!delta.snapshots.some((s) => s.page.doc === page.doc && s.state === "ready"))
-              delta.snapshots.push({ page, state: "ready", warnings: result?.warnings ?? [] });
+              delta.snapshots.push({
+                page,
+                state: "ready",
+                warnings: result?.warnings ?? [],
+              });
         }
         if (controller.signal.aborted) return;
         if (delta.snapshots.length) {
@@ -213,18 +263,48 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
     }
     return [...index];
   }, [grouping, course, snapshots, sources, control.reviews]);
-  const key = pick || last || keyOf(weeks[0], "reference");
+  const kinds = (n: number) => [
+    "overview",
+    "reference",
+    ...Object.values(snapshots)
+      .filter((s) => s.page.week === n && s.page.kind.startsWith("custom-"))
+      .map((s) => s.page.kind),
+  ];
+  const stored = publishedId && published?.id === publishedId ? published : undefined;
+  const key = stored ? keyOf(stored.week, stored.kind) : pick || last || keyOf(weeks[0], "reference");
   const week = Number(key.split("/")[0]);
-  const current = snapshots[key];
+  const savedPage = useMemo<Snapshot | undefined>(
+    () =>
+      stored
+        ? {
+            state: "ready",
+            warnings: [],
+            page: {
+              doc: stored.nb.data.doc!,
+              week: stored.week,
+              kind: stored.kind,
+              title: stored.nb.data.title,
+              html: stored.rows.map((s) => s.data.html!.body).join(""),
+              solutions: {},
+              tools: Object.fromEntries(
+                stored.rows.filter((s) => s.data.html!.tool).map((s) => [s.data.html!.concept!, s.data.html!.tool!]),
+              ),
+            },
+          }
+        : undefined,
+    [stored],
+  );
+  const current = publishedId ? savedPage : snapshots[key];
   const page = current?.page;
   const book = books?.find((b) => b.data.doc === page?.doc && !!page);
   const sections = useMemo(() => {
     try {
+      if (stored) return { sections: stored.rows.map((s) => s.data) };
       return page ? parseHtmlPage(page.html, page.title) : null;
     } catch (e) {
       return (e as Error).message;
     }
-  }, [page]);
+  }, [page, stored]);
   const cited = page?.html.match(/data-source="([^"]+)"/)?.[1];
   const file = sources.find((s) => s.id === (fileId || cited)) ?? sources[0];
   const active = steps.filter((s) => s.status === "running");
@@ -248,14 +328,37 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
   };
   const update = async (patch: Partial<Controls>) => {
     if (!id || !live) throw new Error("No active run.");
-    const next = { ...control, ...patch, reviews: { ...control.reviews, ...patch.reviews } };
+    const next = {
+      ...control,
+      ...patch,
+      reviews: { ...control.reviews, ...patch.reviews },
+    };
     await changeControls(id, patch);
     setControl(next);
   };
   const repair = async (weeksToRender: number[], instruction = note, section = concept) => {
-    if (section && !course.data.course?.concepts?.some((c) => c.id === section && c.week === week))
-      throw new Error("Choose a section in this week.");
-    if (section && instruction.trim()) await setWritingNote(course.id, section, instruction.trim());
+    if (section) {
+      if (!page || !book || current.state !== "ready")
+        throw new Error("Open a checked, published page before rewriting a section.");
+      const original = [
+        ...new DOMParser().parseFromString(page.html, "text/html").querySelectorAll("section[data-concept]"),
+      ].find((s) => s.getAttribute("data-concept") === section);
+      if (!original) throw new Error("Choose a section of this page.");
+      const previous = [original.textContent, page.tools?.[section]].filter(Boolean).join("\n");
+      await startPipeline(course, "pages", {
+        weeksToRender: [week],
+        commentary: true,
+        studio: {
+          kind: page.kind,
+          section,
+          title: page.title,
+          previous,
+          instruction: instruction.trim() || "Check and improve this section while preserving its purpose.",
+        },
+      });
+      instruct("");
+      return;
+    }
     const fresh = (await db.entities.get(course.id)) as FolderEntity;
     await startPipeline(fresh, "pages", { weeksToRender, commentary: true });
     instruct("");
@@ -263,7 +366,10 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
   const propose = (replacement?: { concept: string; body: string }) =>
     action(async () => {
       if (!current) return;
-      review({ jobId: "revision-" + crypto.randomUUID(), result: pageRevision(code, current, replacement) });
+      review({
+        jobId: "revision-" + crypto.randomUUID(),
+        result: pageRevision(code, current, replacement),
+      });
     });
   const warnings = Object.values(snapshots).filter((s) => s.warnings.length);
   const ready = Object.values(snapshots).filter((s) => s.state === "ready").length;
@@ -275,6 +381,12 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
       skip: control.skip,
       update,
       repair: (n) => repair([n], "", ""),
+      create: (n, instruction) =>
+        startPipeline(course, "pages", {
+          weeksToRender: [n],
+          commentary: true,
+          studio: { kind: `custom-${crypto.randomUUID()}`, instruction },
+        }),
       rewrite: concept ? (arg) => repair([week], arg) : undefined,
     });
     if (!handled) return false;
@@ -318,7 +430,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
         {left && (
           <nav>
             <button
-              aria-pressed={!pick}
+              aria-pressed={!pick && !publishedId}
               onClick={() => {
                 select("");
                 target("");
@@ -326,6 +438,26 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
             >
               Follow generation
             </button>
+            {!!books?.length && (
+              <select
+                aria-label="Published notebooks"
+                value={publishedId}
+                onChange={(e) => {
+                  publishFocus(e.target.value);
+                  target("");
+                  setCompare(false);
+                }}
+              >
+                <option value="">Browse published notebooks</option>
+                {books
+                  .filter((b) => /\/w\d+\/(overview|reference|custom-[a-z0-9-]+)$/.test(b.data.doc ?? ""))
+                  .map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.data.title}
+                    </option>
+                  ))}
+              </select>
+            )}
             <select aria-label="Group pages" value={grouping} onChange={(e) => groupBy(e.target.value)}>
               {["Week", "Concept", "Source", "Run order", "Attention"].map((g) => (
                 <option key={g}>{g}</option>
@@ -346,7 +478,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                       target("");
                     }}
                   >
-                    W{snapshots[k].page.week} · {snapshots[k].page.kind} <small>{snapshots[k].state}</small>
+                    W{snapshots[k].page.week} · {snapshots[k].page.title} <small>{snapshots[k].state}</small>
                   </button>
                 ))}
               </div>
@@ -355,7 +487,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
               weeks.map((w) => (
                 <div key={w}>
                   <h3>Week {w}</h3>
-                  {["overview", "reference"].map((kind) => {
+                  {kinds(w).map((kind) => {
                     const k = keyOf(w, kind),
                       s = snapshots[k];
                     return (
@@ -367,7 +499,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                           target("");
                         }}
                       >
-                        {kind}{" "}
+                        {s?.page.kind.startsWith("custom-") ? s.page.title : kind}{" "}
                         <small>
                           {s?.warnings.length ? "⚠ " : ""}
                           {s?.state ?? (control.skip.includes(w) ? "Skipped" : "—")}
@@ -472,9 +604,12 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     s.html && (
                       <PreviewSection
                         key={s.html.concept ?? i}
-                        html={s.html}
+                        html={{
+                          ...s.html,
+                          tool: current?.state === "ready" ? page?.tools?.[s.html.concept ?? ""] : undefined,
+                        }}
                         select={(c) => {
-                          select(key);
+                          if (!publishedId) select(key);
                           target(c);
                         }}
                         show={(el) => {
@@ -484,7 +619,10 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                             setFile(source);
                             toggleOriginal(true);
                             setCompare(false);
-                            jump({ page: Number(sourcePage) || undefined, seconds: t && Number.isFinite(+t) ? +t : undefined });
+                            jump({
+                              page: Number(sourcePage) || undefined,
+                              seconds: t && Number.isFinite(+t) ? +t : undefined,
+                            });
                           }
                         }}
                       />
@@ -513,8 +651,8 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
               <div className="pw-detail">
                 {tokens && (
                   <p>
-                    {tokens.calls} calls · {tokens.input.toLocaleString()} input · {tokens.output.toLocaleString()} output tokens
-                    · {tokens.reported} calls reported usage
+                    {tokens.calls} calls · {tokens.input.toLocaleString()} input · {tokens.output.toLocaleString()} output
+                    tokens · {tokens.reported} calls reported usage
                   </p>
                 )}
                 {id && <PipelineRun jobId={id} live={live} />}
@@ -549,7 +687,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                   />{" "}
                   AI planning
                 </label>
-                <p>Plan the teaching approach and order before writing. Adds a model call and skips the plain first pass.</p>
+                <p>Plan the teaching approach and order. The planner can add custom activities. Planning and each activity use additional model calls and skip the plain first pass.</p>
                 <textarea
                   aria-label="Course preferences"
                   placeholder="Preferences for future writing…"
@@ -571,7 +709,12 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     <input
                       type="checkbox"
                       checked={policy.separateReview ?? false}
-                      onChange={(e) => configure({ ...policy, separateReview: e.target.checked })}
+                      onChange={(e) =>
+                        configure({
+                          ...policy,
+                          separateReview: e.target.checked,
+                        })
+                      }
                     />{" "}
                     Prefer the first fallback model for citation review
                   </label>
@@ -584,16 +727,26 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     max="10000"
                     value={policy.maxCalls ?? 0}
                     onChange={(e) =>
-                      configure({ ...policy, maxCalls: Math.min(10000, Math.max(0, Math.floor(Number(e.target.value)))) })
+                      configure({
+                        ...policy,
+                        maxCalls: Math.min(10000, Math.max(0, Math.floor(Number(e.target.value)))),
+                      })
                     }
                   />
                 </label>
                 <h3>Daily scan and processing</h3>
-                <input type="time" aria-label="Daily scan time" value={schedule} onChange={(e) => scheduleAt(e.target.value)} />
+                <input
+                  type="time"
+                  aria-label="Daily scan time"
+                  value={schedule}
+                  onChange={(e) => scheduleAt(e.target.value)}
+                />
                 {!!schedule && <button onClick={() => scheduleAt("")}>Turn off</button>}
                 <p>
-                  Runs here while padSync is open, or on the next visit today. Processes changed files after a complete scan with
-                  approved concepts.
+                  {inMacApp()
+                    ? "The Mac bridge reopens padSync in the background for scheduled scans and unfinished jobs. Keep your Mac signed in. Missed scans catch up on wake."
+                    : "Browser schedules run while this profile is open. Set a schedule in the Mac app for unattended processing."}{" "}
+                  Processes changed files after a complete scan with approved concepts.
                 </p>
                 <h3>Writing workflow · current settings</h3>
                 <div className="pw-graph">
@@ -610,11 +763,11 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                   <div>Writing and citation checks</div>
                   <span aria-hidden>↙　　　↘</span>
                   <section>
-                    {["overview", "reference"].map((kind) => {
+                    {kinds(week).map((kind) => {
                       const k = keyOf(week, kind);
                       return (
                         <button key={kind} disabled={!week} onClick={() => select(k)}>
-                          {kind}
+                          {snapshots[k]?.page.title ?? kind}
                           <br />
                           {snapshots[k]?.state ?? "Waiting"}
                         </button>
@@ -669,9 +822,9 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     {current?.state === "ready" && (
                       <>
                         <h3>Page revision</h3>
-                        <button onClick={() => void propose()}>Review and apply this version</button>
+                        {!stored && <button onClick={() => void propose()}>Review and apply this version</button>}
                         <p>Select a section in the preview to edit it. The source file stays unchanged.</p>
-                        {concept && (
+                        {!stored && concept && (
                           <button
                             onClick={() => {
                               const section = [
@@ -679,7 +832,12 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                                   .parseFromString(current.page.html, "text/html")
                                   .querySelectorAll("section[data-concept]"),
                               ].find((s) => s.getAttribute("data-concept") === concept);
-                              if (section) editText({ concept, body: section.textContent?.trim() ?? "", page: current.page.doc });
+                              if (section)
+                                editText({
+                                  concept,
+                                  body: section.textContent?.trim() ?? "",
+                                  page: current.page.doc,
+                                });
                             }}
                           >
                             Edit {concept} as text
@@ -703,7 +861,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                         )}
                       </>
                     )}
-                    {page && live && (
+                    {page && !stored && live && (
                       <>
                         <h3>Publication · {control.reviews?.[page.doc] ?? (manual ? "Review" : "Automatic")}</h3>
                         <p>
@@ -716,7 +874,11 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                             disabled={choice === "approve" && current.state !== "ready"}
                             onClick={() => void action(() => update({ reviews: { [page.doc]: choice } }))}
                           >
-                            {choice === "approve" ? "Approve page" : choice === "hold" ? "Hold for review" : "Reject revision"}
+                            {choice === "approve"
+                              ? "Approve page"
+                              : choice === "hold"
+                                ? "Hold for review"
+                                : "Reject revision"}
                           </button>
                         ))}
                       </>
@@ -744,20 +906,51 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     )}
                     <button onClick={() => void action(() => repair([week], "", ""))}>Render week again</button>
                     {!!warnings.length && (
-                      <button onClick={() => void action(() => repair([...new Set(warnings.map((s) => s.page.week))], "", ""))}>
+                      <button
+                        onClick={() => void action(() => repair([...new Set(warnings.map((s) => s.page.week))], "", ""))}
+                      >
                         Retry all flagged weeks
                       </button>
                     )}
+                    <h3>Create a page · Week {week}</h3>
+                    <textarea
+                      aria-label="Custom page brief"
+                      value={brief}
+                      onChange={(e) => describe(e.target.value)}
+                      maxLength={4000}
+                      placeholder="Build an interactive graph with sliders and a short worked example…"
+                    />
+                    <button
+                      disabled={!brief.trim()}
+                      onClick={() =>
+                        void action(async () => {
+                          await startPipeline(course, "pages", {
+                            weeksToRender: [week],
+                            commentary: true,
+                            studio: {
+                              kind: `custom-${crypto.randomUUID()}`,
+                              instruction: brief,
+                            },
+                          });
+                          describe("");
+                        })
+                      }
+                    >
+                      Create custom page
+                    </button>
                     <h3>Writing instructions</h3>
                     <select aria-label="Section" value={concept} onChange={(e) => target(e.target.value)}>
                       <option value="">Remaining weeks</option>
-                      {course.data.course?.concepts
-                        ?.filter((c) => c.week === week)
-                        .map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.label}
-                          </option>
-                        ))}
+                      {sections &&
+                        typeof sections !== "string" &&
+                        sections.sections.map(
+                          (s) =>
+                            s.html?.concept && (
+                              <option key={s.html.concept} value={s.html.concept}>
+                                {s.title ?? s.html.concept}
+                              </option>
+                            ),
+                        )}
                     </select>
                     <textarea
                       placeholder="Explain the derivation step by step…"
@@ -766,7 +959,7 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                       onChange={(e) => instruct(e.target.value)}
                     />
                     <button
-                      disabled={!note.trim() || (!concept && !live)}
+                      disabled={concept ? !book || current?.state !== "ready" : !note.trim() || !live}
                       onClick={() => void action(() => (concept ? repair([week]) : update({ instructions: note })))}
                     >
                       {concept ? "Rewrite section" : "Direct upcoming weeks"}
@@ -791,11 +984,16 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                   chip: <small>{info || file?.data.name || code}</small>,
                   command,
                   intro: {
-                    text: "Discuss this run or use /pause, /resume, /next 5, /skip 5, /direct instructions, /repair 5 or /rewrite instructions.",
+                    text: "Discuss this run or use /pause, /resume, /next 5, /skip 5, /direct instructions, /repair 5 /create 5 description or /rewrite instructions.",
                     suggestions: ["Explain the current run", "What needs repair?"],
                   },
                   prepare: async () => {
-                    const files = sourcesBundle({ course: code, sources, file: file ?? null, text });
+                    const files = sourcesBundle({
+                      course: code,
+                      sources,
+                      file: file ?? null,
+                      text,
+                    });
                     files.push({
                       path: "source/run.json",
                       mime: "application/json",
@@ -812,7 +1010,13 @@ function Run({ course, sources, run, live, output }: Props & { run?: RunRecord; 
                     const bytes = files.reduce((n, f) => n + new TextEncoder().encode(f.text ?? "").length, 0);
                     return {
                       files,
-                      context: { scope: "sources", sectionIds: [], label: "Pipeline", bytes, tokens: Math.round(bytes / 4) },
+                      context: {
+                        scope: "sources",
+                        sectionIds: [],
+                        label: "Pipeline",
+                        bytes,
+                        tokens: Math.round(bytes / 4),
+                      },
                       options: { allowEdits: false },
                     };
                   },
@@ -873,6 +1077,7 @@ function PreviewSection({
       }}
     >
       <div style={{ zoom: scale }}>
+        {html.tool && <CourseTool code={html.tool} title={html.concept ?? "Study activity"} />}
         <HtmlColumn html={html} />
       </div>
     </div>

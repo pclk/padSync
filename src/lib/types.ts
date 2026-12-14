@@ -138,6 +138,8 @@ export type Template =
 
 /** The page side of a padSync HTML page section (src/lib/html-page.ts). */
 export interface HtmlSide {
+  /** Optional source for an isolated, user-launched course activity. */
+  tool?: string;
   /** Sanitised HTML of the section's body. */
   body: string;
   /** The page's stylesheet (every <style>), shared by its sections, scoped on render. */

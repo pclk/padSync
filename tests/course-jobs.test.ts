@@ -215,6 +215,15 @@ describe("course jobs", () => {
     expect(server.get(id)?.status).toBe("cancelled");
   });
 
+  it("queues independent reviews without overwriting earlier work or duplicating a job", async () => {
+    const {queueReview,pendingReviews}=await import("@/lib/course-jobs");
+    const course=await makeCourse("Q");
+    const a={jobId:"a",result:proposal([])},b={...a,jobId:"b"};
+    await Promise.all([queueReview(course.id,a),queueReview(course.id,b)]);
+    await queueReview(course.id,a);
+    expect((await pendingReviews(course.id)).map(r=>r.jobId)).toEqual(["a","b"]);
+  });
+
   it("starts one scheduled scan after the configured hour even across repeated wakeups", async () => {
     const { scheduledScans } = await import("@/lib/course-jobs");
     const a = await makeCourse("CS3230");

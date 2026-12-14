@@ -41,6 +41,12 @@ final class CourseOffline {
     private(set) var readiness: Readiness?
     private(set) var progress: (done: Int, total: Int, current: String?)?
     private(set) var jobs: [Job] = []
+    struct Activity: Identifiable, Sendable {
+        let id: String
+        let title: String
+        let code: String
+    }
+    private(set) var activities: [Activity] = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let database: AppDatabase
     @ObservationIgnored private let sync: SyncEngine
@@ -122,6 +128,16 @@ final class CourseOffline {
         let courseId = courseId
         guard let (c, record) = try? await database.writer.read({ db in (try Self.contents(db, courseId: courseId), try AppDatabase.meta(db, Self.recordKey(courseId))) }) else { return }
         let titles = Dictionary(c.notebooks.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        activities = (try? await database.writer.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT id, notebookId, json_extract(data, '$.title') AS title, json_extract(data, '$.html.tool') AS code
+                FROM entity WHERE kind = 'section' AND deleted = 0 AND json_extract(data, '$.html.tool') IS NOT NULL
+                AND json_extract(data, '$.orphaned') IS NULL ORDER BY notebookId, json_extract(data, '$.order')
+                """).compactMap { row -> Activity? in
+                    guard let book = titles[row["notebookId"] as String], let code = row["code"] as String? else { return nil }
+                    return Activity(id: row["id"], title: book + " · " + ((row["title"] as String?) ?? "Activity"), code: code)
+                }
+        }) ?? []
         let all = c.pdfs.map { MissingPdf(documentId: $0.documentId, name: $0.name, notebookId: $0.notebookId, notebookTitle: titles[$0.notebookId] ?? "Untitled") }
             .sorted { Library.localeCompare($0.notebookTitle, $1.notebookTitle) != 0 ? Library.localeCompare($0.notebookTitle, $1.notebookTitle) < 0 : Library.localeCompare($0.name, $1.name) < 0 }
         let failures = record?["failures"]?.object ?? [:]
@@ -226,6 +242,7 @@ struct CourseBar: View {
     @Environment(AppModel.self) private var model
     let courseId: String
     @State private var course: CourseOffline?
+    @State private var activity: CourseOffline.Activity?
     @State private var previewJob: CourseOffline.Job?
     @State private var showMissing = false
 
@@ -256,6 +273,13 @@ struct CourseBar: View {
                     .accessibilityLabel("Course options")
                 }
                 if let current = course.progress?.current { Text("Downloading \(current)…").font(.caption).foregroundStyle(.secondary) }
+                if !course.activities.isEmpty {
+                    Menu {
+                        ForEach(course.activities) { item in
+                            Button(item.title) { activity = item }
+                        }
+                    } label: { Label("Study activities (\(course.activities.count))", systemImage: "slider.horizontal.3") }
+                }
                 if let pipeline = course.jobs.first(where: { $0.kind == "pipeline" }) {
                     Button("Preview study pages", systemImage: "doc.text.magnifyingglass") { previewJob = pipeline }
                 }
@@ -270,6 +294,14 @@ struct CourseBar: View {
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .sheet(item: $activity) { item in
+            NavigationStack {
+                CourseDraftView(html: item.code, activity: true)
+                    .navigationTitle(item.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { Button("Done") { activity = nil } }
+            }
+        }
         .sheet(item: $previewJob) { job in
             CoursePipelinePreview(job: job)
         }
@@ -431,6 +463,7 @@ private struct CoursePipelinePreview: View {
 /// Draft markup has not passed publication checks. Keep it isolated from signed-in pages.
 private struct CourseDraftView: UIViewRepresentable {
     let html: String
+    var activity = false
     final class Coordinator: NSObject, WKNavigationDelegate {
         var last = ""
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -442,7 +475,7 @@ private struct CourseDraftView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.defaultWebpagePreferences.allowsContentJavaScript = activity
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         return view
@@ -450,8 +483,11 @@ private struct CourseDraftView: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {
         guard context.coordinator.last != html else { return }
         context.coordinator.last = html
+        // Run only explicitly opened, published activities. No cookies, message handlers,
+        // external resources, frames or navigation into the signed-in app.
+        let scripts = activity ? "script-src 'unsafe-inline';" : ""
         view.loadHTMLString("""
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; \(scripts) img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         \(html)
         """, baseURL: nil)

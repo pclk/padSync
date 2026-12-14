@@ -11,7 +11,7 @@ import {
   type PipelineResult,
   type PipelineStep,
 } from "@/lib/pipeline";
-import { cancelCourseJob, courseKeys, etaMs, startPipeline, useCourseJobs, useCourseValue, type RunFraction, type RunRecord } from "@/lib/course-jobs";
+import { useReviewQueue, cancelCourseJob, courseKeys, etaMs, startPipeline, useCourseJobs, useCourseValue, type RunFraction, type RunRecord } from "@/lib/course-jobs";
 import { ProgressBar, timeLeft } from "../ProgressBar";
 import { PipelineRun } from "./PipelineRun";
 import { courseStruggles, exportSignal, noteFor, setWritingNote, struggleLine, type Struggle } from "@/lib/struggle";
@@ -38,7 +38,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   const job = useCourseJobs(course.id).find((j) => j.kind !== "scan");
   const [proposal, setProposal] = useCourseValue<{ jobId: string; result: PipelineResult } | null>(keys.proposal, null);
   const [last] = useCourseValue<string | null>(keys.pipelineLast, null);
-  const [refresh, setRefresh] = useCourseValue<{ jobId: string; result: PipelineResult } | null>(keys.refresh, null);
+  const {first:refresh,count,remove} = useReviewQueue(course.id);
   const [previewing, setPreviewing] = useState(false);
   const [deferred] = useCourseValue<number[]>(keys.deferred, []);
   const concepts = useMemo(() => course.data.course?.concepts ?? [], [course]);
@@ -128,12 +128,12 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
 
       {refresh && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900" data-refresh-pending>
-          <span className="min-w-0 flex-1">New course material changes pages, ink or cards you already have.</span>
+          <span className="min-w-0 flex-1">{count} {count===1?"revision":"revisions"} waiting for review · {refresh.result.pages[0]?.title ?? "Course material"}</span>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setPreviewing(true)}>Preview changes</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRefresh(null)} title="Don't apply these changes">Dismiss</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void remove().catch(e=>onError(e.message))} title="Don't apply these changes">Dismiss</button>
         </div>
       )}
-      {refresh && previewing && <RefreshPreview courseId={course.id} pending={refresh} onClose={() => setPreviewing(false)} onApplied={() => { setPreviewing(false); setRefresh(null); }} />}
+      {refresh && previewing && <RefreshPreview courseId={course.id} pending={refresh} onClose={() => setPreviewing(false)} onApplied={() => { setPreviewing(false); void remove().catch(e=>onError(e.message)); }} />}
       {proposal && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
 
       {!busy && <ProcessingPresets courseId={course.id} sources={picked.length ? sources.filter((x) => picked.includes(x.id)) : todo} concepts={concepts} />}

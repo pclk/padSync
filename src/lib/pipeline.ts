@@ -34,7 +34,7 @@ export interface PipelineResult {
   processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
-  pages: { doc: string; week: number; kind: "overview" | "reference"; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
+  pages: { doc: string; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
   deferredWeeks: number[];
   /** Weeks rendered from an older recipe's writing, and weeks the next job writes (bridge/pipeline.ts). */
   staleWeeks?: number[];
@@ -60,7 +60,7 @@ export interface PipelineJob {
 }
 
 /** The pipeline.json a job carries: the course's tree and every live source. */
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { policy?: {adaptive: boolean; instructions: string; writers: number}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   return {
     version: 1 as const,
@@ -285,10 +285,22 @@ export async function planPage(courseId: string, page: PipelineResult["pages"][n
       ...s,
       // What the HTML was made from (plan 4.7), so the AI and the app read the pieces, not the markup.
       ...(page.semantic?.[s.html!.concept!] ? { html: { ...s.html!, semantic: page.semantic[s.html!.concept!] } } : {}),
+      ...(Object.hasOwn(page.tools ?? {},s.html!.concept!) ? {html:{...s.html!,tool:page.tools![s.html!.concept!]}} : {}),
       sources: quotedSources(s.html!.body).map((id) => ({ attachmentId: id })),
       ...(page.solutions[s.html!.concept!] ? { solution: page.solutions[s.html!.concept!] } : {}),
     }));
   const nb = (await courseNotebooks(courseId)).find((n) => n.data.doc === page.doc);
+  if (page.onlySection) {
+    const concept = page.onlySection;
+    if (!nb || fresh.length!==1 || fresh[0].html!.concept!==concept) throw new Error("This section needs a published notebook. Refresh the page before retrying.");
+    const old = ((await db.entities.where("[notebookId+kind]").equals([nb.id,"section"]).toArray()) as SectionEntity[]).find(s=>!s.deleted && !s.data.orphaned && s.data.html?.concept===concept);
+    if(!old) throw new Error("The original section has moved. Reload the notebook before retrying.");
+    const f = fresh[0];
+    const data = {...old.data, title:f.title, html:{...f.html!,width:old.data.html?.width},sources:f.sources};
+    return {doc:page.doc,title:nb.data.title,writes:[{...old,data}],
+      sections:[{concept,title:f.title ?? concept,sectionId:old.id,action:"update",ink:await inkCount(old.id)}],
+      change:{notebookId:nb.id,title:nb.data.title,created:false,added:0,updated:1,orphaned:0,removed:0}};
+  }
   if (!nb) {
     if (!fresh.length) return null;
     return {

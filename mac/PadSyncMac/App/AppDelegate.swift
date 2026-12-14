@@ -108,6 +108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // Native GRDB store starts immediately in native mode (<5 ms); WebKit loads eagerly only in web mode.
         if mode == .native {
             store.start()
+            if (Server.testBase == nil && UserDefaults.standard.bool(forKey: "courseWake")) || ProcessInfo.processInfo.arguments.contains("-courseWake") {
+                Task { if !web.hasStarted { await web.start() } }
+            }
             started = true
             for path in pending { window.present(path: path) }
             pending = []
@@ -119,8 +122,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 pending = []
             }
         }
-        window.showWindow(nil)
-        NSApp.activate()
+        if ProcessInfo.processInfo.arguments.contains("-courseWake") {
+            window.park()
+        } else {
+            window.showWindow(nil)
+            NSApp.activate()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
