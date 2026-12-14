@@ -979,6 +979,8 @@ export const CONCEPTS_RECIPE = [
 type PipelineControl = { retryFailed?: boolean; priority: number | null; skip: number[]; instructions: string };
 
 export interface PipelineDeps {
+  /** Original queue time, supplied only after restoring this job's local checkpoints. */
+  resumedJobCreatedAt?: number;
   /** Number of independent source files to read at once. */
   readers?: number;
   fileFailures?: (files: { id: string; name: string; error: string }[], accepting: boolean) => void;
@@ -1247,10 +1249,17 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const want = req.only ? new Set(req.only) : null;
     const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
     /** A cached breakdown to reuse: never for a file you asked to reprocess, nor one made from another tree, class or version. */
-    const forced = (s: PipelineSource) => want?.has(s.id) && !(req.reusePending && ["new", "changed", "failed"].includes(s.state));
+    const pending = (s: PipelineSource) => s.state === "new" || s.state === "changed" || s.state === "failed";
+    const forced = (s: PipelineSource) => want?.has(s.id) && !(req.reusePending && pending(s));
     const reusable = async (s: PipelineSource) => {
       const prev = await loadBreakdown(work, s.fingerprint);
-      return prev && !forced(s) && prev.inputHash === breakdownInputHash(req.concepts, s.class, req) ? prev : null;
+      if (!prev || prev.inputHash !== breakdownInputHash(req.concepts, s.class, req)) return null;
+      if (!forced(s)) return prev;
+      // Earlier clients sent only the selected IDs, even for pending files.
+      // On reclaim accept matching work completed since this job was queued.
+      // Never relax explicit reprocessing or use a pre-run result.
+      return req.reusePending === undefined && pending(s) && deps.resumedJobCreatedAt !== undefined &&
+        prev.at >= deps.resumedJobCreatedAt ? prev : null;
     };
     // Only those without one need their text (which stays cached either way).
     const unread: PipelineSource[] = [];

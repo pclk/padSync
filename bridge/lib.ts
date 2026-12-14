@@ -64,6 +64,8 @@ export interface UploadSpec {
 
 export interface ClaimedJob {
   id: string;
+  /** Original queue time, unchanged when the same job is claimed again. */
+  createdAt?: string;
   /** This run's lease (worker/src/api/jobs.ts claim); absent from Workers before leases. */
   claimId?: string;
   /** Default "ask". "sources" scans a course folder (bridge/sources.ts) and runs no agent;

@@ -739,6 +739,24 @@ describe("runPipeline", () => {
     expect(parts).toHaveLength(6);
   });
 
+  it("restores legacy pending selections only for matching work done during the reclaimed run", async () => {
+    const notes = sources().filter(s => s.id === "src-notes").map(s => ({ ...s, state: "failed" as const }));
+    const run = (resumedJobCreatedAt?: number, over: Partial<PipelineRequest> = {}) =>
+      runPipeline(request({ sources: notes, only: ["src-notes"], commentary: false, ...over }),
+        { root, extract, agent, progress: () => {}, now: () => 200, resumedJobCreatedAt });
+    const reads = () => calls.filter(c => c.startsWith("Pick passages from")).length;
+    await run();
+    expect(reads()).toBe(1);
+    await run(100);
+    expect(reads()).toBe(1);
+    await run(201);
+    await run(100, { reusePending: false });
+    await run(100, { sources: notes.map(s => ({ ...s, state: "processed" })) });
+    await run(100, { smallParts: true });
+    await run(undefined, { smallParts: true });
+    expect(reads()).toBe(6);
+  });
+
   // PS-034: a cached breakdown is reused only for the same file, tree, class and version.
   it("makes a file's breakdown again for a new concept tree, an explicit reprocess or an old cache", async () => {
     const notes = sources().filter((s) => s.id === "src-notes");
