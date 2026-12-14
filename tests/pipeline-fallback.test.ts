@@ -92,3 +92,24 @@ it("can route checks to another configured model without changing the writer", a
   await agent({...task,phase:"check"});
   expect(calls).toEqual(["opus","first"]);
 });
+
+it("routes maths and breakdown to mechanicalChoices and falls back to primary on quota", async () => {
+  const calls: string[] = [];
+  let hitQuota = false;
+  const { agent } = await resumablePipeline({
+    ...setup(),
+    mechanicalChoices: [{ agent: "claude", options: { model: "sonnet", effort: "low" } }],
+    attempt: async (choice, t) => {
+      calls.push(`${t.phase}:${choice.options.model}`);
+      if (t.phase === "breakdown" && choice.options.model === "sonnet" && !hitQuota) {
+        hitQuota = true;
+        throw new QuotaRejected("usage_limit_reached");
+      }
+      return {};
+    },
+  });
+  await agent({ ...task, label: "m", phase: "maths" });
+  await agent({ ...task, label: "w", phase: "write" });
+  await agent({ ...task, label: "b", phase: "breakdown" });
+  expect(calls).toEqual(["maths:sonnet", "write:opus", "breakdown:sonnet", "breakdown:opus"]);
+});

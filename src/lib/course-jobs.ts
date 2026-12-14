@@ -304,7 +304,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     extra = { ...extra, plainFirst: true, inkWeeks: extra.inkWeeks ?? await weeksWithInk(folder.id).catch(() => []) };
   }
   if (step !== "concepts" && processing.commentary) {
-    const policy = read(courseKeys(folder.id).policy, defaultPolicy);
+    const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
     extra = { ...extra, policy };
     if (policy.adaptive) extra.plainFirst = false;
   }
@@ -607,7 +607,14 @@ async function tick() {
   }
 }
 
-export const defaultPolicy = { adaptive: false, instructions: "", writers: 0, separateReview: false, maxCalls: 0 };
+export const defaultPolicy: {
+  adaptive: boolean;
+  instructions: string;
+  writers: number;
+  separateReview?: boolean;
+  maxCalls?: number;
+  mechanicalModel?: string;
+} = { adaptive: false, instructions: "", writers: 0, separateReview: false, maxCalls: 0, mechanicalModel: "auto" };
 
 export function scheduledDay(time: string, now: Date) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return;

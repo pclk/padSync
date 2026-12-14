@@ -16,6 +16,7 @@ import {
   type RunRecord,
 } from "./course-jobs";
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
+import { processingCatalog } from "./mac-processing";
 import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
 import {
   changeControls,
@@ -315,6 +316,13 @@ export async function nativeSources(r: NativeRequest) {
       return entry.jobId;
     }
     if (r.op !== "status") throw new Error("Unavailable course action.");
+    const catalog = await processingCatalog().catch(() => null);
+    const models = (catalog?.enabled ?? []).flatMap((a) =>
+      a.models.map((m) => ({
+        id: `${a.agent}:${a.id}:${m.id}`,
+        label: `${m.label} (${a.label})`,
+      })),
+    );
     return {
       jobId,
       jobs,
@@ -324,7 +332,8 @@ export async function nativeSources(r: NativeRequest) {
       control: run.control,
       usage: run.usage,
       steps: run.steps,
-      policy: read(k.policy, defaultPolicy),
+      policy: { ...defaultPolicy, ...read(k.policy, defaultPolicy) },
+      models,
       time: read(k.schedule, ""),
       manual: read(k.manual, false),
       queue: queue.map((q) => ({ id: q.jobId, title: q.result.pages[0]?.title ?? "Course material" })),

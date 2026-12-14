@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { CatalogAccount } from "./catalog.ts";
 import { cleanOptions, type Agent, type JobOptions } from "./lib.ts";
 import type { pipelineMeter } from "./pipeline-tokens.ts";
+import { MECHANICAL_MODEL_PHASES } from "./pipeline-opt.ts";
 import type { AgentTask } from "./pipeline.ts";
 
 export type Choice = { agent: Agent; options: JobOptions };
@@ -43,6 +44,7 @@ export class QuotaRejected extends Error {}
 
 interface Options {
   separateReview?: boolean;
+  mechanicalChoices?: Choice[];
   choices: Choice[];
   signal: AbortSignal;
   progress: (line: string) => void;
@@ -89,7 +91,10 @@ export async function resumablePipeline(o: Options) {
     const file = taskKey(task) + ".json";
     const checkpoint = await read(file);
     if (checkpoint) return checkpoint.result;
-    const eligible = o.choices.filter(c => !task.images?.length || c.agent !== "antigravity");
+    const pool = task.phase && MECHANICAL_MODEL_PHASES.has(task.phase) && o.mechanicalChoices?.length
+      ? [...o.mechanicalChoices, ...o.choices.filter(c => !o.mechanicalChoices!.some(m => key(m) === key(c)))]
+      : o.choices;
+    const eligible = pool.filter(c => !task.images?.length || c.agent !== "antigravity");
     // Verification can prefer the first configured fallback. Keep the primary
     // available when the reviewer is out of quota, retaining the same checks.
     if (o.separateReview && task.phase === "check" && eligible.length > 1) eligible.push(eligible.shift()!);

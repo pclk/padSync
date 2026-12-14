@@ -43,6 +43,7 @@ struct MacPipelineWorkspace: View {
     @State private var week = 1
     @State private var instructions = ""
     @State private var adaptive = false
+    @State private var mechanicalModel = "auto"
     @State private var manual = false
     @State private var separate = false
     @State private var writers = 0
@@ -150,6 +151,8 @@ struct MacPipelineWorkspace: View {
                 let policy = data["policy"] ?? .null
                 adaptive = policy.yes("adaptive")
                 separate = policy.yes("separateReview")
+                let mech = policy.str("mechanicalModel")
+                mechanicalModel = mech.isEmpty ? "auto" : mech
                 instructions = policy.str("instructions")
                 writers = policy.num("writers")
                 budget = policy.num("maxCalls")
@@ -562,6 +565,13 @@ struct MacPipelineWorkspace: View {
                     Text("Automatic").tag(0)
                     ForEach(1...4, id: \.self) { n in Text(String(n)).tag(n) }
                 }
+                Picker("OCR & extraction model", selection: $mechanicalModel) {
+                    Text("Auto (Sonnet for Opus)").tag("auto")
+                    Text("Same as primary model").tag("primary")
+                    ForEach(data.rows("models"), id: \.rowID) { m in
+                        Text(m.str("label")).tag(m.rowID)
+                    }
+                }
                 Toggle("Prefer the first fallback model for citation review", isOn: $separate)
                 TextField("Model call limit (0 for unlimited)", value: $budget, format: .number)
             }
@@ -570,7 +580,8 @@ struct MacPipelineWorkspace: View {
                 Text("Use 24-hour time or leave blank to turn scheduling off. Keep this Mac signed in. Missed scans catch up on wake.")
                 Button("Save settings") {
                     let policy: [String: Any] = ["adaptive": adaptive, "instructions": instructions, "writers": writers,
-                                                  "separateReview": separate, "maxCalls": budget]
+                                                  "separateReview": separate, "maxCalls": budget,
+                                                  "mechanicalModel": mechanicalModel]
                     perform("settings", ["policy": policy, "manual": manual, "time": time])
                 }.buttonStyle(.pad(.primary)).disabled(!(0...10000).contains(budget))
             }
