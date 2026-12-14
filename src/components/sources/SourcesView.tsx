@@ -3,7 +3,7 @@ import { EmptyLine } from "../Quiet";
 import { FOLDER_KEY, LibrarySidebar, sourcesHref } from "../LibraryNav";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import "@/lib/rich-styles";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { db } from "@/lib/db";
 import { useStoredState } from "@/lib/hooks";
 import {
@@ -25,14 +25,10 @@ import { Icon, type IconName } from "../Icons";
 import { SyncBadge } from "../SyncBadge";
 import { PipelineWorkspace } from "./PipelineWorkspace";
 import { PipelinePanel } from "./PipelinePanel";
-import { defaultSourcesTab, initialNarrowPane, visiblePanes, type NarrowPane, type SourcesTab } from "./layout";
-import { changeControls, commandGuide, pipelineCommand, readWorkspace } from "@/lib/pipeline-workspace";
-import { cancelCourseJob, courseKeys, startPipeline, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
-import { SourcePreview, type PreviewText } from "./SourcePreview";
-import { ChatPanel } from "../chat/ChatPanel";
-import type { ContextHandle } from "../chat/ContextPicker";
-import { useLecternHost } from "@/lib/lectern";
-import { sourcesBundle } from "@/lib/source-files";
+import { initialNarrowPane, visiblePanes, type NarrowPane } from "./layout";
+
+import { cancelCourseJob, courseKeys, startScan, useCourseJobs, useCourseValue } from "@/lib/course-jobs";
+
 import { CourseOffline } from "./CourseOffline";
 import { AUTHORITY_TAG, sourceAuthority } from "@/lib/evidence-check";
 import { updateData } from "@/lib/store";
@@ -41,11 +37,7 @@ import { CoursePractice } from "./CoursePractice";
 import { StudyTools } from "./StudyTools";
 import { CourseExports } from "./CourseExports";
 
-// A course's sources (docs/developer/10-courses-and-pipeline.md), laid out like a notebook: the files Update sources found in
-// the course's folder on the Mac on the left (their state, ticks to process), the one picked in the
-// middle, read from the Mac (SourcePreview), and on the right a chat about the files, the study
-// pages the pipeline makes from them, and the orphan tray. Removing a file shows what it fed first.
-
+// The file rail, course controls and live run share one selection and one chat.
 const CLASSES: { key: SourceClass; label: string; icon: IconName }[] = [
   { key: "admin", label: "Admin", icon: "clock" },
   { key: "video", label: "Video", icon: "video" },
@@ -65,50 +57,12 @@ const STATE: Record<SourceState, [string, string, string]> = {
 };
 
 const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
-
-
 const size = (n: number) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`);
 
 export default function SourcesView() {
   const [params] = useSearchParams();
   const courseId = params.get("course");
-  // Re-read the saved file on each course change and drop the previous course's selection.
-  if (courseId && params.get("panel") === "materials") return <MaterialsPanel key={courseId} courseId={courseId} />;
   return courseId ? <CourseSources key={courseId} courseId={courseId} params={params} /> : <CourseIndex missing={false} />;
-}
-
-/** The Mac board opens just the course controls in a sheet. Keep job ownership, proposal
- * review and the preview of changes to existing notebooks in the same place as the browser. */
-function MaterialsPanel({ courseId }: { courseId: string }) {
-  const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
-  const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
-  const [notes, setNotes] = useCourseValue<string | null>(courseKeys(courseId).notes, null);
-  const [error, setError] = useState("");
-  const code = folder?.data.course?.code;
-  if (folder === undefined || !sources) return <p className="p-6" role="status">Loading course…</p>;
-  if (!folder || folder.deleted || folder.kind !== "folder" || !code)
-    return <p className="p-6" role="status">Waiting for this course to sync. Check that you’re signed in to the same account on this Mac.</p>;
-  const pending = sources.filter((s) => ["new", "changed", "failed"].includes(s.data.state));
-  return (
-    <main className="h-dvh overflow-y-auto bg-slate-50 p-5 text-slate-800">
-      <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-base font-semibold">{code} · Course files</h1>
-            <p className="mt-1 text-sm text-slate-600">{sources.filter((s) => s.data.state !== "deleted").length} in folder · {pending.length} to process</p>
-          </div>
-          <div className="w-64"><UpdateBar courseId={courseId} code={code} onError={setError} /></div>
-        </div>
-        {!!pending.length && <details className="mt-2 text-sm">
-          <summary className="cursor-pointer">Files to process</summary>
-          {pending.map((s) => <p className="mt-1 break-words" key={s.id}>{STATE[s.data.state][0]} · {s.data.path}</p>)}
-        </details>}
-      </section>
-      {error && <p role="alert" className="mb-3 text-sm text-rose-700">{error}</p>}
-      {notes && <div className="mb-3 whitespace-pre-wrap text-sm text-amber-800">{notes} <button className="btn btn-ghost btn-sm" onClick={() => setNotes(null)}>Dismiss</button></div>}
-      <PipelinePanel course={folder} sources={sources} onError={setError} />
-    </main>
-  );
 }
 
 function CourseSources({ courseId, params }: { courseId: string; params: URLSearchParams }) {
@@ -126,49 +80,25 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const [error, setError] = useState("");
   // Problems from the course's last finished job, wherever you were when it finished (course-jobs.ts).
   const [notes, setNotes] = useCourseValue<string | null>(courseKeys(courseId).notes, null);
-  // The file in the middle, remembered per course.
-  const pipeline = useCourseJobs(courseId).find(j => j.kind !== "scan");
-  const [receipt, setReceipt] = useState("");
   const [fileId, setFileId] = useStoredState<string | null>(`padsync.sources.file.${courseId}`, null);
   // Like the notebook: the files on the left, the chat and the study pages on the right.
   // Below the wide breakpoint, one active pane is tracked so left and right never both block each other.
   const wide = useWide();
   const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
-  const [pickedPane, setPickedPane] = useState<{ courseId: string; pane: NarrowPane } | null>(() =>
-    params.get("panel") === "pages" ? { courseId, pane: "panel" } : null,
-  );
-  const setNarrowPane = (pane: NarrowPane) => setPickedPane({ courseId, pane });
-  // A notice's Review opens Study pages (?panel=pages); otherwise default follows setup/unprocessed state.
-  const [pickedTab, setPickedTab] = useState<{ courseId: string; tab: SourcesTab } | null>(() =>
-    params.get("panel") === "pages" ? { courseId, tab: "pages" } : null,
-  );
-  const setTab = (next: SourcesTab) => setPickedTab({ courseId, tab: next });
-  const [host] = useLecternHost(!!folder?.data.course?.code);
-  const [text, setText] = useState<PreviewText>(null);
-
-  const file = sources?.find((s) => s.id === fileId) ?? null;
-  const context = useRef({ sources: sources ?? [], file, text });
-  useEffect(() => {
-    context.current = { sources: sources ?? [], file, text };
-  });
+  const panel = params.get("panel");
+  const setup = panel === "pages" || panel === "materials";
+  const [rightOpen, setRightOpen] = useState(setup);
+  const [pane, setPane] = useState<NarrowPane>();
+  const [tab, setTab] = useState(setup ? "Study pages" : "Inspector");
+  const [fileSelection, selectFile] = useState(0);
+  const [following, follow] = useState("");
   const code = folder?.data.course?.code;
-  const prepare: ContextHandle["prepare"] = useCallback(async () => {
-    const c = context.current;
-    const files = sourcesBundle({ course: code ?? "", sources: c.sources, file: c.file, text: c.text });
-    files.push({path:"source/run.json", mime:"application/json", text:JSON.stringify({commandGuide, job:pipeline?.kind, progress:pipeline?.output, weeks:folder?.data.course?.weeks})});
-    const bytes = files.reduce((n, f) => n + new TextEncoder().encode(f.text ?? "").length, 0);
-    return {
-      files,
-      context: { scope: "sources", sectionIds: [], label: c.file ? `${c.file.data.name}${c.text ? "" : " (name only)"} + ${c.sources.length} files` : `${c.sources.length} course files`, bytes, tokens: Math.round(bytes / 4) },
-      options: { allowEdits: false },
-    };
-  }, [code, pipeline, folder]);
+  const file = sources?.find((s) => s.id === (fileId || following));
 
   if (folder === undefined || !sources) return null;
   if (!folder || folder.deleted || folder.kind !== "folder")
     return <CourseIndex missing />;
-  if (code && params.get("panel") === "workspace") return <PipelineWorkspace course={folder} sources={sources.filter(s => s.data.state !== "deleted")} />;
+
   const counts = Object.fromEntries((Object.keys(STATE) as SourceState[]).map((s) => [s, sources.filter((x) => x.data.state === s).length])) as Record<SourceState, number>;
   const term = query.trim().toLocaleLowerCase();
   const shown = sources.filter((s) => (filter === "all" || s.data.state === filter) && (!term || s.data.path.toLocaleLowerCase().includes(term)));
@@ -179,30 +109,13 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
       .map((dir) => ({ key: dir || "/", label: dir || "Top level", icon: "folder" as IconName, list: shown.filter((s) => dirOf(s.data.path) === dir) }));
   const live = sources.filter((s) => s.data.state !== "deleted");
   const pickedLive = [...picked].filter((id) => live.some((s) => s.id === id));
-  const conceptsCount = folder.data.course?.concepts?.length ?? 0;
-  const tab = pickedTab?.courseId === courseId
-    ? pickedTab.tab
-    : defaultSourcesTab({ panelParam: params.get("panel"), conceptsCount, sources });
-  const narrowPane = pickedPane?.courseId === courseId
-    ? pickedPane.pane
-    : initialNarrowPane({ hasCourse: !!code, hasFile: !!file, panelParam: params.get("panel") });
+  const narrowPane = pane ?? (setup ? "panel" : panel === "workspace" ? "preview" :
+    initialNarrowPane({ hasCourse: !!code, hasFile: !!fileId, panelParam: panel }));
   const { showLeft, showRight } = visiblePanes({ wide, hasCourse: !!code, leftOpen, rightOpen, narrowPane });
-  const openLeft = () => {
-    if (wide) setLeftOpen(true);
-    else setNarrowPane("files");
-  };
-  const closeLeft = () => {
-    if (wide) setLeftOpen(false);
-    else setNarrowPane("preview");
-  };
-  const openRight = () => {
-    if (wide) setRightOpen(true);
-    else setNarrowPane("panel");
-  };
-  const closeRight = () => {
-    if (wide) setRightOpen(false);
-    else setNarrowPane("preview");
-  };
+  const openLeft = () => wide ? setLeftOpen(true) : setPane("files");
+  const closeLeft = () => wide ? setLeftOpen(false) : setPane("preview");
+  const toggleRight = (open: boolean) => wide ? setRightOpen(open) : setPane(open ? "panel" : "preview");
+  const processing = () => { setTab("Study pages"); toggleRight(true); };
   const backLabel = fromIndex ? "Sources" : folder.data.name;
   const back = {
     to: fromIndex ? "/sources" : "/",
@@ -214,18 +127,33 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   };
   const pick = (s: SourceEntity) => {
     setFileId(s.id);
-    setText(null);
-    if (!wide) setNarrowPane("preview");
+    selectFile((n) => n + 1);
+    if (!wide) setPane("preview");
   };
-  const openPanel = (t: typeof tab) => {
-    setTab(t);
-    if (wide) setRightOpen(true);
-    else setNarrowPane("panel");
-  };
-  const chip = (
-    <div className="flex min-w-0 flex-1 items-center gap-2 px-1 text-xs text-slate-500">
-      <Icon name="file" className="shrink-0" />
-      <span className="truncate">{file ? `${file.data.name}${text ? ` · ${text.label.split(" (")[0]}` : ""}` : "No file open"} + {sources.length} course files</span>
+  const orphansPanel = (
+    <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <p className="mb-3 text-sm text-slate-500">Sections left empty when their source was removed. Their ink is kept; put one back to see it in its notebook.</p>
+      {!tray?.length && (
+        <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+          <Icon name="archive" className="mx-auto mb-2 text-lg" />
+          Nothing here.
+        </div>
+      )}
+      <ul className={tray?.length ? "divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white" : "hidden"}>
+        {tray?.map((o) => (
+          <li key={o.section.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium text-slate-800">{o.section.data.title ?? "Untitled section"}</span>
+              <span className="text-xs text-slate-500">
+                {o.notebookTitle} · from {o.section.data.orphaned!.sourceName} · {o.ink ? `${o.ink} piece${o.ink === 1 ? "" : "s"} of ink and text` : "no ink"}
+              </span>
+            </span>
+            <button className="btn btn-secondary btn-sm" onClick={() => void restoreOrphan(o.section)}>
+              Put back
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 
@@ -252,9 +180,14 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
               {!!live.length && <Progress counts={counts} total={live.length} />}
               <CourseOffline courseId={courseId} />
-              <CoursePractice course={folder} />
-              <StudyTools course={folder} />
-              <CourseExports course={folder} />
+              <details>
+                <summary className="cursor-pointer text-sm font-medium text-slate-700">Study tools & exports</summary>
+                <div className="mt-2 space-y-3">
+                  <CoursePractice course={folder} />
+                  <StudyTools course={folder} />
+                  <CourseExports course={folder} />
+                </div>
+              </details>
               {code && <CodeLine folder={folder} code={code} />}
             </div>
             {!!sources.length && (
@@ -329,7 +262,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
               <div role="status" className="flex items-center gap-2 border-t border-slate-200 px-3 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 font-medium text-slate-800">{pickedLive.length} ticked</span>
                 <button className="btn btn-ghost btn-sm" onClick={() => setPicked(new Set())}>Clear</button>
-                {code && <button className="btn btn-primary btn-sm" onClick={() => openPanel("pages")}>Process…</button>}
+                {code && <button className="btn btn-primary btn-sm" onClick={processing}>Process…</button>}
               </div>
             )}
           </aside>
@@ -383,9 +316,9 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
             ) : (
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-700">{code ? "Preview" : folder.data.name}</span>
             )}
-            {code && !showRight && (
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={openRight} aria-label="Show chat and study pages" title="Show chat and study pages">
-                <Icon name="panel" />
+            {code && (
+              <button className="btn btn-secondary btn-sm shrink-0" onClick={processing} aria-pressed={showRight && tab === "Study pages"}>
+                <Icon name="panel" /> Study pages{pickedLive.length ? " (" + pickedLive.length + ")" : ""}
               </button>
             )}
           </div>
@@ -399,138 +332,38 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
           <div className="min-h-0 flex-1 overflow-y-auto" data-source-preview>
             {!code ? (
               <div className="mx-auto max-w-xl p-6"><CourseSetup folder={folder} /></div>
-            ) : !file ? (
-              <EmptyPreview
-                code={code}
-                counts={counts}
-                total={live.length}
-                conceptsCount={conceptsCount}
-                showLeft={showLeft}
-                showRight={showRight}
-                onShow={(st) => {
-                  setFilter(st);
-                  setQuery("");
-                  openLeft();
-                }}
-                onOpenFiles={openLeft}
-                onOpenPages={() => openPanel("pages")}
-              />
-            ) : host.status === "ready" ? (
-              <SourcePreview
-                host={host.host}
-                course={code}
-                source={file}
-                onText={setText}
-                onOpenPath={(path) => {
-                  const to = sources.find((s) => s.data.path === path && s.data.state !== "deleted");
-                  if (to) pick(to);
-                  return !!to;
-                }}
-              />
             ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-slate-500">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-lg text-slate-500"><Icon name={host.status === "loading" ? "refresh" : "wifiOff"} className={host.status === "loading" ? "animate-spin motion-reduce:animate-none" : ""} /></span>
-                <p className="max-w-sm">{host.status === "loading" ? "Finding the Mac…" : host.status === "error" ? host.error : "The Mac's bridge isn't reachable, so its files can't be shown. Is it awake, with the bridge running?"}</p>
-              </div>
+              <PipelineWorkspace
+                course={folder}
+                sources={live}
+                fileId={fileId ?? ""}
+                setFile={setFileId}
+                fileSelection={fileSelection}
+                follow={follow}
+                right={showRight}
+                toggleRight={toggleRight}
+                tab={tab}
+                setTab={setTab}
+                processing={processing}
+                picked={pickedLive}
+                onPicked={() => setPicked(new Set())}
+                orphansPanel={orphansPanel}
+                orphanCount={tray?.length ?? 0}
+                studyPanel={
+                  <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                    <PipelinePanel course={folder} sources={sources} onError={setError} picked={pickedLive} onPicked={() => setPicked(new Set())} />
+                  </div>
+                }
+              />
             )}
           </div>
         </main>
-
-        {/* The chat about the course's files, and what the pipeline makes of them. */}
-        {showRight && code && (
-          <aside aria-label="Course panel" className={`flex w-[min(26rem,40vw)] shrink-0 flex-col border-l border-slate-200 bg-white ${wide ? "" : "md:w-[min(26rem,46vw)] max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-30 max-md:w-[min(26rem,100vw)] max-md:shadow-lift"}`}>
-            <div className="flex shrink-0 items-center gap-2 border-b border-slate-200 px-3 py-2.5">
-              <Link {...back} className="icon-btn hidden h-9 w-9 shrink-0 text-lg max-md:inline-flex pointer-coarse:h-11 pointer-coarse:w-11">
-                <Icon name="back" />
-              </Link>
-              <div className="segmented min-w-0 flex-1" role="tablist" aria-label="Course panel">
-                {(["chat", "pages", "orphans"] as const).map((t) => (
-                  <button key={t} role="tab" aria-selected={tab === t} className="flex-1 justify-center whitespace-nowrap pointer-coarse:py-2" onClick={() => setTab(t)}>
-                    {t === "chat" ? "Chat" : t === "pages" ? "Study pages" : "Orphans"}
-                    {t === "pages" && !!pickedLive.length && <span className="rounded-full bg-brand-600 px-1.5 text-xs font-semibold tabular-nums text-on-accent">{pickedLive.length}</span>}
-                    {t === "orphans" && !!tray?.length && <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold tabular-nums text-amber-800">{tray.length}</span>}
-                  </button>
-                ))}
-              </div>
-              <button className="icon-btn h-9 w-9 shrink-0 text-lg pointer-coarse:h-11 pointer-coarse:w-11" onClick={closeRight} aria-label="Hide the panel" title="Hide the panel">
-                <Icon name="x" />
-              </button>
-            </div>
-            <div className={tab === "chat" ? "flex min-h-0 flex-1" : "hidden"}>
-              <ChatPanel
-                mode="drawing"
-                visible={tab === "chat"}
-                notebookId={`sources:${courseId}`}
-                notebookTitle={`${folder.data.name} sources`}
-                sections={[]}
-                current={null}
-                selection={null}
-                sectionEl={() => undefined}
-                ipad={null}
-                source={{ chip: receipt ? <small>{receipt}</small> : chip, prepare, intro: CHAT_INTRO,
-                  command: async message => {
-                    if (!message.startsWith("/")) return false;
-                    const current = pipeline && message.startsWith("/skip") ? await readWorkspace(pipeline.id) : null;
-                    const handled = await pipelineCommand(message, {
-                      weeks: folder.data.course?.concepts?.flatMap(c => c.week == null ? [] : [c.week]) ?? [],
-                      skip: current?.control?.skip ?? [],
-                      update: async patch => {
-                        if (!pipeline) throw new Error("No active pipeline.");
-                        await changeControls(pipeline.id,patch);
-                      },
-                      create: (n,instruction) => startPipeline(folder,"pages",{weeksToRender:[n], commentary:true, studio:{kind:`custom-${crypto.randomUUID()}`,instruction}}),
-                      repair: week => startPipeline(folder,"pages",{weeksToRender:[week],commentary:true}),
-                    });
-                    if (handled) setReceipt(message + " · requested");
-                    return handled;
-                  },
-                }}
-              />
-            </div>
-            {tab === "pages" && (
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <PipelinePanel course={folder} sources={sources} onError={setError} picked={pickedLive} onPicked={() => setPicked(new Set())} />
-              </div>
-            )}
-            {tab === "orphans" && (
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                <p className="mb-3 text-sm text-slate-500">Sections left empty when their source was removed. Their ink is kept; put one back to see it in its notebook.</p>
-                {!tray?.length && (
-                  <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
-                    <Icon name="archive" className="mx-auto mb-2 text-lg" />
-                    Nothing here.
-                  </div>
-                )}
-                <ul className={tray?.length ? "divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white" : "hidden"}>
-                  {tray?.map((o) => (
-                    <li key={o.section.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm">
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-medium text-slate-800">{o.section.data.title ?? "Untitled section"}</span>
-                        <span className="text-xs text-slate-500">
-                          {o.notebookTitle} · from {o.section.data.orphaned!.sourceName} · {o.ink ? `${o.ink} piece${o.ink === 1 ? "" : "s"} of ink and text` : "no ink"}
-                        </span>
-                      </span>
-                      <button className="btn btn-secondary btn-sm" onClick={() => void restoreOrphan(o.section)}>
-                        Put back
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </aside>
-        )}
       </div>
 
       {removing && <RemoveDialog source={removing} onClose={() => setRemoving(null)} />}
     </div>
   );
 }
-
-const CHAT_INTRO = {
-  text: "Ask about this course's files: the one on screen goes with your message (the page you're on, for a PDF).",
-  suggestions: ["What does this file cover?", "Which week is this for?", "Which files should I process first?"],
-};
 
 /** Room for the files, the file and the panel side by side; narrower, the side panels open over the file. */
 function useWide() {
@@ -579,122 +412,6 @@ function Progress({ counts, total }: { counts: Record<SourceState, number>; tota
       </div>
       <div className="flex h-1.5 gap-px overflow-hidden rounded-full bg-slate-100" aria-hidden>
         {order.map((st) => counts[st] > 0 && <span key={st} className={STATE[st][2]} style={{ width: `${(100 * counts[st]) / total}%` }} />)}
-      </div>
-    </div>
-  );
-}
-
-/** The middle pane before a file is picked: an ordered setup checklist while empty, or file counts once scanned. */
-function EmptyPreview({
-  code,
-  counts,
-  total,
-  conceptsCount,
-  showLeft,
-  showRight,
-  onShow,
-  onOpenFiles,
-  onOpenPages,
-}: {
-  code: string;
-  counts: Record<SourceState, number>;
-  total: number;
-  conceptsCount: number;
-  showLeft: boolean;
-  showRight: boolean;
-  onShow(st: SourceState): void;
-  onOpenFiles(): void;
-  onOpenPages(): void;
-}) {
-  const tiles: SourceState[] = ["new", "changed", "processed", "failed"];
-  const unprocessed = counts.new + counts.changed + counts.failed;
-  const steps = [
-    {
-      title: "Put files in the Mac folder",
-      detail: <>Drop the syllabus, slides and readings into <code className="rounded bg-slate-100 px-1 text-xs">~/padSync/Courses/{code}/</code>.</>,
-      done: total > 0,
-    },
-    {
-      title: "Scan folder",
-      detail: "Scan the folder so padSync lists every file.",
-      done: total > 0,
-      action: !showLeft && total === 0 ? { label: "Open Files", onClick: onOpenFiles } : undefined,
-    },
-    {
-      title: "Propose concepts",
-      detail: "Build and approve the concept tree from the syllabus in Study pages.",
-      done: conceptsCount > 0,
-      action: !showRight && total > 0 && conceptsCount === 0 ? { label: "Open Study pages", onClick: onOpenPages } : undefined,
-    },
-    {
-      title: "Process",
-      detail: "Turn new and changed files into weekly Overview and Reference notebooks.",
-      done: counts.processed > 0 && unprocessed === 0,
-      action: !showRight && conceptsCount > 0 && unprocessed > 0 ? { label: "Open Study pages", onClick: onOpenPages } : undefined,
-    },
-  ];
-  const nextStep = steps.findIndex((s) => !s.done);
-
-  if (!total) {
-    return (
-      <div className="flex min-h-full items-center justify-center p-6 sm:p-8">
-        <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-card">
-          <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-lg text-brand-600"><Icon name="school" /></span>
-          <h2 className="text-lg font-semibold text-slate-900">Set up {code}</h2>
-          <p className="mt-1 text-sm text-slate-500">Follow these four steps to turn your course files into weekly study notebooks.</p>
-          <ol className="mt-5 space-y-3" data-testid="sources-checklist">
-            {steps.map((step, i) => (
-              <li key={step.title} className="flex items-start gap-3">
-                <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${step.done ? "bg-emerald-100 text-emerald-700" : i === nextStep ? "bg-brand-600 text-on-accent" : "bg-slate-100 text-slate-500"}`}>
-                  {step.done ? <Icon name="tick" /> : i + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-slate-900">{step.title}</p>
-                  <p className="text-xs text-slate-500">{step.detail}</p>
-                </div>
-                {step.action && (
-                  <button type="button" onClick={step.action.onClick} className="btn btn-secondary btn-sm shrink-0">
-                    {step.action.label}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ol>
-          {!showRight && (
-            <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
-              <button type="button" onClick={onOpenPages} className="btn btn-secondary btn-sm">
-                <Icon name="panel" /> Study pages
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex min-h-full items-center justify-center p-8">
-      <div className="w-full max-w-md text-center">
-        <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-2xl text-brand-600"><Icon name="file" /></span>
-        <h2 className="text-lg font-semibold text-slate-900">Pick a file to read it here</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          It&apos;s read straight from the Mac. Tick files to process only those from Study pages.
-        </p>
-        <ul className="mt-6 grid grid-cols-2 gap-2 @sm:grid-cols-4">
-          {tiles.map((st) => (
-            <li key={st}>
-              <button
-                disabled={!counts[st]}
-                onClick={() => onShow(st)}
-                title={`Show the ${STATE[st][0].toLowerCase()} files`}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors enabled:hover:border-slate-300 enabled:hover:bg-slate-50 disabled:opacity-60"
-              >
-                <span className="flex items-center gap-1.5 text-xs text-slate-500"><span aria-hidden className={`h-1.5 w-1.5 rounded-full ${STATE[st][2]}`} />{STATE[st][0]}</span>
-                <span className="mt-0.5 block text-lg font-semibold tabular-nums text-slate-900">{counts[st]}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
       </div>
     </div>
   );

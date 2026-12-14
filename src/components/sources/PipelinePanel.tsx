@@ -63,7 +63,6 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 p-3">
-        <a className="btn btn-secondary btn-sm" href={`/sources?course=${encodeURIComponent(course.id)}&panel=workspace`}>Open live workspace</a>
         <h2 id="pipeline" className="mr-auto text-sm font-semibold uppercase tracking-wide text-slate-500">Study pages</h2>
         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("concepts")}>
           {concepts.length ? "Look for new concepts" : "Propose concepts from the syllabus"}
@@ -72,7 +71,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
           className="btn btn-primary btn-sm"
           disabled={busy || !concepts.length || (!picked.length && !todo.length)}
           onClick={async () => {
-            const ok = picked.length ? await start("process", { only: picked }) : await start("process");
+            const ok = picked.length ? await start("process", { only: picked, reusePending: true }) : await start("process");
             if (ok && picked.length) onPicked?.();
           }}
           title={concepts.length ? (picked.length ? "Process only the ticked sources" : "Tick sources below to process only those") : "Approve the concept tree first"}

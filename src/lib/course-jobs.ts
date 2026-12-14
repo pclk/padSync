@@ -303,10 +303,13 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "process" && processing.commentary && (extra.plainFirst ?? selected.plainFirst)) {
     extra = { ...extra, plainFirst: true, inkWeeks: extra.inkWeeks ?? await weeksWithInk(folder.id).catch(() => []) };
   }
-  if (step !== "concepts" && processing.commentary) {
-    const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
-    extra = { ...extra, policy };
-    if (policy.adaptive) extra.plainFirst = false;
+  const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
+  if (step !== "concepts") {
+    // Even a source-only run pays for OCR and passage selection.
+    extra = { ...extra, policy: processing.commentary ? policy : { ...policy, adaptive: false } };
+    if (processing.commentary && policy.adaptive) extra.plainFirst = false;
+  } else if (policy.maxCalls || policy.maxTokens) {
+    extra = { ...extra, policy: { ...defaultPolicy, maxCalls: policy.maxCalls, maxTokens: policy.maxTokens } };
   }
   const id = await requestPipeline(folder, step, extra, {}, processing.model);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
@@ -613,8 +616,9 @@ export const defaultPolicy: {
   writers: number;
   separateReview?: boolean;
   maxCalls?: number;
+  maxTokens?: number;
   mechanicalModel?: string;
-} = { adaptive: false, instructions: "", writers: 0, separateReview: false, maxCalls: 0, mechanicalModel: "auto" };
+} = { adaptive: false, instructions: "", writers: 0, separateReview: false, maxCalls: 0, maxTokens: 0, mechanicalModel: "auto" };
 
 export function scheduledDay(time: string, now: Date) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return;

@@ -16,6 +16,7 @@
 // <course>/.padsync/ (hidden, so scans skip it), by content fingerprint: an unchanged file is never
 // read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
 
+import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { joinAnswers, pairSources } from "./pairs.ts";
@@ -83,8 +84,10 @@ export interface PipelineRequest {
   sources: PipelineSource[];
   /** process: the sources to process (default: every new and changed one). */
   only?: string[];
+  /** Picking pending files narrows scope. Explicit reprocessing still bypasses the unit cache. */
+  reusePending?: boolean;
   /** pages: the weeks to render. */
-  policy?: { adaptive: boolean; instructions: string; writers: number };
+  policy?: { adaptive: boolean; instructions: string; writers: number; maxCalls?: number; maxTokens?: number; mechanicalModel?: string; separateReview?: boolean };
   weeksToRender?: number[];
   /** concepts: what to change about the last proposal, and that proposal. */
   note?: string;
@@ -294,7 +297,7 @@ const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.
  * Keeps the units that are really in the source: each quote must appear in its text (as normalized
  * above); concepts must be in the tree. The page is where the quote was found, not what the AI said.
  */
-export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string>, times?: [number, number][], figures?: number[]): { units: Unit[]; dropped: string[] } {
+export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string>, times?: [number, number][], figures?: number[], spans: Span[] = []): { units: Unit[]; dropped: string[] } {
   const list = Array.isArray((raw as { units?: unknown })?.units) ? ((raw as { units: unknown[] }).units) : [];
   const { text, starts } = joinPages(pages);
   const units: Unit[] = [];
@@ -303,7 +306,8 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
   const problems: PlacedProblem[] = [];
   for (const [i, u] of list.entries()) {
     const r = (u ?? {}) as Record<string, unknown>;
-    const quote = str(r.quote, MAX_QUOTE + 1);
+    const span = r.kind === "figure" ? undefined : resolveSpan(r.quote, spans, MAX_QUOTE);
+    const quote = span?.quote ?? str(r.quote, MAX_QUOTE + 1);
     const label = str(r.title, 80) ?? `unit ${i + 1}`;
     if (r.kind === "figure") {
       // Only on a page that has a picture or drawing; the caption, if given, must be on that page.
@@ -333,8 +337,8 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
       dropped.push(`${label}: quote over ${MAX_QUOTE} characters`);
       continue;
     }
-    const at = text.indexOf(normalizeText(quote));
-    if (at < 0) {
+    const at = text.indexOf(normalizeText(quote), span ? starts[span.page] : 0);
+    if (at < 0 || (span && pageAt(starts, at) !== span.page + 1)) {
       dropped.push(`${label}: quote not found in the file`);
       continue;
     }
@@ -350,9 +354,12 @@ export function checkUnits(raw: unknown, pages: string[], conceptIds: Set<string
     const clip = times?.length ? { t: times[page - 1]?.[0] ?? 0, tEnd: times[pageAt(starts, at + normalizeText(quote).length - 1) - 1]?.[1] ?? 0 } : {};
     seen.add(id);
     const kind: UnitKind = r.kind === "problem" || r.kind === "exercise" ? r.kind : "passage";
-    const solution = kind !== "passage" ? str(r.solution, MAX_QUOTE) : undefined;
+    const answer = kind !== "passage" ? resolveSpan(r.solution, spans, MAX_QUOTE) : undefined;
+    const solution = kind !== "passage" ? answer?.quote ?? str(r.solution, MAX_QUOTE) : undefined;
+    if (kind !== "passage" && Array.isArray(r.solution) && !solution) dropped.push(`${label}: invalid solution range (problem kept without it)`);
     // A solution is looked for from its problem on: an answer printed before the question isn't its answer.
-    const solAt = solution ? text.indexOf(normalizeText(solution), at) : -1;
+    const found = solution ? text.indexOf(normalizeText(solution), answer ? starts[answer.page] : at) : -1;
+    const solAt = found < at || (answer && pageAt(starts, found) !== answer.page + 1) ? -1 : found;
     if (solution && solAt < 0) dropped.push(`${label}: solution not found ${text.includes(normalizeText(solution)) ? "after the problem" : "in the file"} (problem kept without it)`);
     const marks = typeof r.marks === "number" && r.marks > 0 && r.marks <= 1000 ? r.marks : undefined;
     const unit: Unit = {
@@ -744,7 +751,7 @@ export async function renderFigure(file: string, page: number, out: string, uvBi
   await runExtract(["figure", file, String(page), out], uvBin, signal);
 }
 
-/** Whole PDF pages as JPEGs ("page-<n>.jpg"), for the model to read (1800 px) or to show (1100 px). */
+/** Whole PDF pages as JPEGs ("page-<n>.jpg"), for the model to read (1400 px) or to show (1100 px). */
 export async function renderPdfPages(file: string, numbers: number[], uvBin = "uv", signal?: AbortSignal, side = 1400) {
   const dir = await mkdtemp(join(tmpdir(), "padsync-pages-"));
   try {
@@ -1162,7 +1169,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   if (!req.concepts.length) throw new Error("Approve the course's concept tree first.");
   const byId = new Map(req.concepts.map((c) => [c.id, c]));
   const conceptIds = new Set(byId.keys());
-  const tree = JSON.stringify(req.concepts.map((c) => ({ ...c, week: conceptWeek(c.id, byId) })), null, 1);
+  const tree = JSON.stringify(req.concepts.map(({ id, label, parent }) => ({ id, label, parent, week: conceptWeek(id, byId) })));
   const weeksTouched = new Set<number>();
   const touched = new Set<string>();
   const touch = (units: Unit[]) => {
@@ -1189,9 +1196,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const want = req.only ? new Set(req.only) : null;
     const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
     /** A cached breakdown to reuse: never for a file you asked to reprocess, nor one made from another tree, class or version. */
+    const forced = (s: PipelineSource) => want?.has(s.id) && !(req.reusePending && ["new", "changed", "failed"].includes(s.state));
     const reusable = async (s: PipelineSource) => {
       const prev = await loadBreakdown(work, s.fingerprint);
-      return prev && !want?.has(s.id) && prev.inputHash === breakdownInputHash(req.concepts, s.class, req) ? prev : null;
+      return prev && !forced(s) && prev.inputHash === breakdownInputHash(req.concepts, s.class, req) ? prev : null;
     };
     // Only those without one need their text (which stays cached either way).
     const unread: PipelineSource[] = [];
@@ -1299,30 +1307,48 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
           if (video && !pages.length) throw new Error("no speech found in the recording");
           const included = pages.map((_, index) => index).filter((index) => !selected || selected.has(index + 1));
-          const parts = chunkPages(included.map((index) => pages[index]), req.smallParts ? CHUNK_CHARS / 2 : CHUNK_CHARS, (k) => {
-            const index = included[k];
-            return video ? clock(times?.[index]?.[0] ?? 0) : `page ${index + 1}`;
-          });
+          const size = req.smallParts ? CHUNK_CHARS / 2 : CHUNK_CHARS;
+          const addressed = video || (s.class !== "admin" && chars >= 1500);
+          const parts: { text: string; from: number; spans?: Span[] }[] = addressed ? addressedParts(pages, included, video, size)
+            : chunkPages(included.map((index) => pages[index]), size, (k) => `page ${included[k] + 1}`);
           const units: Unit[] = [];
           const events: CalendarEvent[] = [];
           const dropped: string[] = [];
+          const checkpoints: string[] = [];
           for (const [k, part] of parts.entries()) {
             aborted();
             if (parts.length > 1) deps.progress(`(${i + 1}/${todo.length}) ${s.name}: part ${k + 1} of ${parts.length}`);
             const stepLabel = `Pick passages from ${s.name}${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ""}`;
-            const raw = await deps.agent({
+            const task: Parameters<AgentTask>[0] = {
               label: stepLabel,
               phase: "breakdown",
               files: { "concepts.json": tree, "source.txt": part.text, "source.md": `# ${s.name}\n\nPath in the course folder: ${s.path}\nClass: ${s.class}\n${video ? `Length: ${clock(times?.at(-1)?.[1] ?? 0)}` : `Pages: ${pages.length}${parts.length > 1 ? ` (this part starts at page ${included[part.from - 1] + 1})` : ""}`}\n` },
               outFile: "units.json",
-              prompt: (dir) => breakdownPrompt({ tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video, figurePages: figuresIn(figures, part.text) }),
-            });
-            // Checked against the whole file, so a quote's page (or time) is right whichever part it came from.
-            const checked = checkUnits(raw, pages, conceptIds, times, figures);
+              prompt: (dir) => {
+                const prompt = { tree: join(dir, "concepts.json"), text: join(dir, "source.txt"), meta: join(dir, "source.md"), part: k + 1, parts: parts.length, admin: s.class === "admin", video, figurePages: figuresIn(figures, part.text) };
+                return addressed ? spanPrompt(prompt) : breakdownPrompt(prompt);
+              },
+            };
+            // Resume an interrupted multi-part file in a new job. Recheck the raw
+            // selection against the source even when all prompt inputs match.
+            const checkpoint = parts.length > 1 && !forced(s) && s.class !== "admin"
+              ? join(work, "parts", s.fingerprint, createHash("sha256")
+                  .update(JSON.stringify([task.prompt(""), task.files, part.spans])).digest("hex") + ".json")
+              : undefined;
+            const saved = checkpoint ? await readJson<{ units: unknown[] }>(checkpoint) : null;
+            const reused = Array.isArray(saved?.units);
+            const raw = reused ? saved : await deps.agent(task);
+            const checked = checkUnits(raw, pages, conceptIds, times, figures, part.spans);
+            if (checkpoint) {
+              checkpoints.push(checkpoint);
+              if (!reused && !checked.dropped.length && Array.isArray((raw as { units?: unknown })?.units)) {
+                await writeJson(checkpoint, raw);
+              }
+            }
             const have = new Set(units.map((u) => u.id));
             units.push(...checked.units.filter((u) => !have.has(u.id)));
             dropped.push(...checked.dropped);
-            deps.outcome?.(stepLabel, unitsOutcome(checked.units, checked.dropped));
+            if (!reused) deps.outcome?.(stepLabel, unitsOutcome(checked.units, checked.dropped));
             if (s.class === "admin") events.push(...checkEvents(raw));
           }
           for (const unit of units) {
@@ -1338,6 +1364,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           // Made again for the same file: what it had before counts as touched, so pages drop what moved.
           if (prev) touch(prev.units);
           await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+          for (const path of checkpoints) await rm(path, { force: true }).catch(() => {});
         } else b = await wholeSolutions(s, b);
         // Pictures: each figure's crop, each lecture clip's key frame (made once, kept in .padsync/figures).
         const missing = b.units.filter((u) => !u.image && ((u.kind === "figure" && u.page) || (u.t !== undefined && u.kind === "passage")));

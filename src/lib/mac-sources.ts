@@ -23,6 +23,7 @@ import {
   initialControls,
   pageRevision,
   readWorkspace,
+  stageUsage,
   workspaceURL,
   type Controls,
   type Snapshot,
@@ -76,7 +77,7 @@ function stateFor(id: string) {
     since: 0,
     pages: new Map<string, Snapshot>(),
     control: initialControls,
-    usage: {} as object,
+    usage: undefined as RunRecord["tokenUsage"],
     finished: false,
   };
 }
@@ -330,7 +331,8 @@ export async function nativeSources(r: NativeRequest) {
       output: job?.error || job?.output || history.find((h) => h.jobId === jobId)?.summary,
       status: job?.status ?? jobs.find((j) => j.id === jobId)?.status,
       control: run.control,
-      usage: run.usage,
+      usage: run.usage ?? {},
+      stageUsage: stageUsage(run.usage),
       steps: run.steps,
       policy: { ...defaultPolicy, ...read(k.policy, defaultPolicy) },
       models,

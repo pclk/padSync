@@ -60,38 +60,16 @@ struct MacSourcesView: View {
                          message: "Create a course, add your syllabus and lectures, then make weekly study pages.") {
                     Button("New course…") { panel = .course }.buttonStyle(.pad(.primary))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.workspaceTab != nil {
-                MacPipelineWorkspace(model: model, web: web, active: active, openNotebook: openNotebook, original: AnyView(preview)) { id, page, time in
-                    model.selectedSourceId = id
-                    citationPage = page
-                    seconds = time
-                }.id(model.selectedCourseId)
             } else {
-                GeometryReader { geometry in
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 18) {
-                                courseHeading.id(Anchor.processing)
-                                MacMaterialsView(
-                                    model: model, web: web, active: active, width: geometry.size.width,
-                                    excluded: $excluded, needsScan: needsScan.contains(model.selectedCourseId),
-                                    showFiles: { withAnimation { proxy.scrollTo(Anchor.files, anchor: .top) } },
-                                    advanced: { model.workspaceTab = "Review" }
-                                )
-                                let columns = geometry.size.width >= 790
-                                let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
-                                                     : AnyLayout(VStackLayout(spacing: 18))
-                                layout {
-                                    fileList {
-                                        withAnimation { proxy.scrollTo(Anchor.processing, anchor: .top) }
-                                    }.id(Anchor.files)
-                                    studyMaterials.frame(width: columns ? min(360, geometry.size.width * 0.35) : nil)
-                                }
-                            }
-                            .frame(maxWidth: 1440)
-                            .padding(geometry.size.width < 700 ? 14 : 24)
-                            .frame(maxWidth: .infinity)
-                        }
+                HSplitView {
+                    courseSidebar
+                        .frame(minWidth: showSidebar ? 308 : 0, idealWidth: showSidebar ? 348 : 0,
+                               maxWidth: showSidebar ? 460 : 0)
+                        .clipped().accessibilityHidden(!showSidebar)
+                    MacPipelineWorkspace(model: model, web: web, active: active, openNotebook: openNotebook, original: AnyView(preview)) { id, page, time in
+                        model.selectedSourceId = id
+                        citationPage = page
+                        seconds = time
                     }.id(model.selectedCourseId)
                 }
             }
@@ -101,6 +79,8 @@ struct MacSourcesView: View {
             citationPage = nil
             seconds = nil
             excluded = []
+            showStudy = false
+            showEstimate = false
             showTopics = false
             showAllPages = false
         }
@@ -110,7 +90,7 @@ struct MacSourcesView: View {
         .onChange(of: model.selectedSourceId) { _, id in
             if id == nil && panel == .preview { panel = nil }
         }
-        .sheet(item: $panel, onDismiss: { if model.workspaceTab == nil { model.selectedSourceId = nil } }) { item in
+        .sheet(item: $panel) { item in
             switch item {
             case .course:
                 NewCourseDialog(onCancel: { panel = nil }) { name, code in
@@ -159,6 +139,40 @@ struct MacSourcesView: View {
         }
     }
 
+    @State private var showSidebar = true
+    @State private var showStudy = false
+    @State private var showEstimate = false
+
+    private var courseSidebar: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    courseHeading.id(Anchor.processing)
+                    MacMaterialsView(
+                        model: model, web: web, active: active, showEstimate: $showEstimate,
+                        excluded: $excluded, needsScan: needsScan.contains(model.selectedCourseId),
+                        showFiles: { withAnimation { proxy.scrollTo(Anchor.files, anchor: .top) } },
+                        advanced: { model.workspaceTab = "Review" }
+                    )
+                    Divider()
+                    DisclosureGroup("Study pages (\(model.currentMaterials.notebooks.count))", isExpanded: $showStudy) {
+                        studyMaterials.padding(.top, 8)
+                    }.font(Pad.smMedium)
+                    Divider()
+                    fileList { showEstimate = true }.id(Anchor.files)
+                }.padding(14)
+            }
+        }.id(model.selectedCourseId)
+    }
+
+    private func selectFile(_ id: String) {
+        citationPage = nil
+        seconds = nil
+        model.selectedSourceId = id
+        model.sourceSelection += 1
+        model.workspaceTab = "Pipeline"
+    }
+
     private var header: some View {
         PadTopBar {
             Text("Sources").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
@@ -176,9 +190,8 @@ struct MacSourcesView: View {
             }
             Spacer()
             if model.selectedCourse != nil && model.courseSetup == nil {
-                Button { model.workspaceTab = model.workspaceTab == nil ? "Pipeline" : nil } label: {
-                    Label(model.workspaceTab == nil ? "Pipeline" : "Course board", systemImage: "rectangle.split.3x1")
-                }.buttonStyle(.pad(.secondary, small: true)).help("Follow generation and inspect study pages")
+                Button { showSidebar.toggle() } label: { Image(systemName: "sidebar.left") }
+                    .buttonStyle(.padIcon).help(showSidebar ? "Hide course files" : "Show course files")
                 Button { panel = .chat } label: { Image(systemName: "bubble.left") }
                     .buttonStyle(.padIcon).help("Course chat")
                 Button { panel = .course } label: { Label("New course", systemImage: "plus") }
@@ -189,7 +202,7 @@ struct MacSourcesView: View {
 
     private var courseHeading: some View {
         HStack(spacing: 12) {
-            Text(model.selectedCourse?.name ?? "").font(Pad.font(24, .semibold)).foregroundStyle(Pad.text)
+            Text(model.selectedCourse?.name ?? "").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             Button { model.courseSetup = model.selectedCourse } label: { Image(systemName: "pencil") }
                 .buttonStyle(.padIcon).help("Change the linked course directory")
@@ -230,10 +243,6 @@ struct MacSourcesView: View {
     private var studyMaterials: some View {
         let materials = model.currentMaterials
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Study pages").font(Pad.font(16, .semibold))
-                Spacer()
-            }
             if materials.notebooks.isEmpty {
                 materialHint("Overview", "A reading guide before each lecture.", "sunrise")
                 materialHint("Reference", "Definitions and results to revisit after class.", "books.vertical")
@@ -299,7 +308,7 @@ struct MacSourcesView: View {
                 Text("Course files").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
                 PadChip(text: String(files.filter { $0.state != "deleted" }.count))
                 Spacer()
-                if !pending.isEmpty {
+                if !pending.isEmpty && model.runningJob(courseId: model.selectedCourseId) == nil {
                     Button("Review cost", action: back).buttonStyle(.pad(.ghost, small: true))
                 }
             }
@@ -343,18 +352,13 @@ struct MacSourcesView: View {
                                     .disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
                             }
                             SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) {
-                                model.selectedSourceId = item.id
-                                citationPage = nil
-                                seconds = nil
-                                panel = .preview
+                                selectFile(item.id)
                             }
                         }
                         .contextMenu {
-                            Button("Inspect in Pipeline") {
-                                citationPage = nil
-                                seconds = nil
-                                model.selectedSourceId = item.id
-                                model.workspaceTab = "Pipeline"
+                            Button("Open larger preview") {
+                                selectFile(item.id)
+                                panel = .preview
                             }
                             if let url = model.localURL(for: item) {
                                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }

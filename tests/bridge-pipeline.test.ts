@@ -561,6 +561,26 @@ describe("runPipeline", () => {
     expect(again.report!.weeks[0].concepts.find((c) => c.concept === "C5.2")).toMatchObject({ rewritten: true, cached: false });
   });
 
+  it("resumes verified parts of a long file across jobs, but never for an explicit reprocess", async () => {
+    const sourcesToRead = sources().filter((s) => s.id === "src-epp");
+    const labels: string[] = [];
+    const read: AgentTask = async (task) => {
+      if (task.phase !== "breakdown") return agent(task);
+      labels.push(task.label);
+      if (labels.length === 2) throw new Error("interrupted");
+      return { units: [{ concepts: ["C5.1"], quote: [1, 1] }] };
+    };
+    const run = (over: Partial<PipelineRequest> = {}) => runPipeline(request({
+      sources: sourcesToRead, fullBooks: true, commentary: false, ...over,
+    }), { root, agent: read, extract: async () => Array(80).fill(EPP.padEnd(1000, ".")), progress: () => {} });
+    expect((await run()).failed).toHaveLength(1);
+    expect((await run({ only: ["src-epp"], reusePending: true })).failed).toEqual([]);
+    expect(labels).toHaveLength(3);
+    expect(labels[2]).toBe(labels[1]);
+    expect((await run({ only: ["src-epp"] })).failed).toEqual([]);
+    expect(labels).toHaveLength(5);
+  });
+
   it("reads full books in shorter parts when requested and keeps the two scopes out of each other's cache", async () => {
     const book = sources().filter((s) => s.id === "src-epp");
     const parts: number[] = [];
@@ -595,6 +615,9 @@ describe("runPipeline", () => {
     expect(breakdowns()).toBe(1);
     // Same file, same tree: reused.
     await run({});
+    expect(breakdowns()).toBe(1);
+    // Selecting a pending file in the board is not a forced refresh.
+    await run({ only: ["src-notes"], reusePending: true });
     expect(breakdowns()).toBe(1);
     // A concept approved since: made again, and both old and new concepts' pages rebuilt.
     const grown = [...TREE, { id: "C5.3", label: "Equivalence classes", parent: "C5" }];

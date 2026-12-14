@@ -827,7 +827,7 @@ export const jobs: Area = {
     {
       method: "POST", path: "/api/jobs/:id/workspace", auth: "session",
       async handler(ctx) {
-        const body = z.object({ paused: z.boolean(), maxCalls: z.number().int().min(0).max(10000), priority: z.number().int().nullable(), skip: z.array(z.number().int()).max(500), instructions: z.string().max(4000), reviews: z.record(z.string().max(240), z.enum(["approve", "hold", "reject"])) }).partial().strict().safeParse(await ctx.req.json().catch(() => null));
+        const body = z.object({ paused: z.boolean(), maxCalls: z.number().int().min(0).max(10000), maxTokens: z.number().int().min(0).max(1000000000), priority: z.number().int().nullable(), skip: z.array(z.number().int()).max(500), instructions: z.string().max(4000), reviews: z.record(z.string().max(240), z.enum(["approve", "hold", "reject"])) }).partial().strict().safeParse(await ctx.req.json().catch(() => null));
         if (!body.success) return error(400, "Invalid pipeline controls");
         const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, key: "control", data: JSON.stringify(body.data) });
         return r ? json(r) : error(409, "This run can no longer be changed");

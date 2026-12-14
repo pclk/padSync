@@ -116,7 +116,7 @@ final class TestControlServer {
             "webStarted": app.web.hasStarted,
             "workspacePage": app.appModel.sources.workspaceContext.split(separator: "\n").dropFirst().first.map(String.init) ?? "",
             "workspaceReady": app.appModel.sources.workspaceReady,
-            "sourcesWorkspace": app.appModel.sources.workspaceTab ?? "",
+            "sourcesWorkspace": app.appModel.sources.workspaceTab,
             "updatePagesCourse": app.appModel.sources.updatePagesCourse ?? "",
             "hasSheet": window?.attachedSheet != nil,
             "nativeNotebooks": app.appModel.library.snapshot.notebooks.count,

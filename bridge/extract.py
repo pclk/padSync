@@ -263,6 +263,17 @@ def crop(path, number, x, y, w, h, dpi, side, out):
         doc.close()
 
 
+def trim_white_margins(image):
+    """Keep every non-white pixel, plus breathing room for tiny exponents at the edges."""
+    from PIL import Image, ImageChops
+    box = ImageChops.difference(image, Image.new("RGB", image.size, "white")).getbbox()
+    if not box:
+        return image
+    left, top, right, bottom = box
+    return image.crop((max(0, left - 16), max(0, top - 16),
+                       min(image.width, right + 16), min(image.height, bottom + 16)))
+
+
 def main(argv):
     if argv[1] == "pages":
         # pages <file.pdf> <out dir> <longest side px> <page>…: whole pages, for a model to read (or show).
@@ -274,7 +285,10 @@ def main(argv):
             page = doc[number - 1]
             width, height = page.get_size()
             image = page.render(scale=min(3, side / max(width, height))).to_pil()
-            image.convert("RGB").save(Path(argv[3]) / f"page-{number}.jpg", quality=85 if side > 1200 else 70, optimize=True)
+            image = image.convert("RGB")
+            if side > 1200:
+                image = trim_white_margins(image)
+            image.save(Path(argv[3]) / f"page-{number}.jpg", quality=85 if side > 1200 else 70, optimize=True)
             page.close()
         doc.close()
         return

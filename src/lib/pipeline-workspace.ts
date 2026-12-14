@@ -1,4 +1,13 @@
 import type { PipelineResult } from "./pipeline";
+import { PHASE_LABELS, RUN_PHASES } from "./run-steps";
+
+/** Sort by reported volume. Cached input and reasoning are subsets of these totals. */
+export function stageUsage(usage?: PipelineResult["tokenUsage"]) {
+  return RUN_PHASES.flatMap((id) => {
+    const counts = usage?.phases?.[id];
+    return counts ? [{ id, label: PHASE_LABELS[id], ...counts, total: counts.input + counts.output }] : [];
+  }).sort((a, b) => b.total - a.total);
+}
 
 export interface Snapshot {
   page: PipelineResult["pages"][number];
@@ -8,6 +17,7 @@ export interface Snapshot {
 export interface Controls {
   reviews?: Record<string, "approve" | "hold" | "reject">;
   maxCalls?: number;
+  maxTokens?: number;
   paused: boolean;
   priority: number | null;
   skip: number[];
@@ -21,7 +31,7 @@ export async function readWorkspace(id: string, since = 0, signal?: AbortSignal)
   if (!response.ok) throw new Error("Could not load this run’s previews.");
   const { rows } = (await response.json()) as { rows: { key: string; data: string; revision: number }[] };
   const snapshots: Snapshot[] = [];
-  let usage: (NonNullable<PipelineResult["tokenUsage"]> & { maxCalls: number }) | undefined;
+  let usage: (NonNullable<PipelineResult["tokenUsage"]> & { maxCalls: number; maxTokens?: number }) | undefined;
   let control: Controls | undefined;
   for (const row of rows) {
     if (row.key === "usage") usage = JSON.parse(row.data);
