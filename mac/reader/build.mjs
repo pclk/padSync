@@ -15,3 +15,4 @@ await build({
 });
 await cp(root + "index.html", outDir + "/index.html");
 await buildRendererStyles(outDir);
+await cp(root + "page.html", outDir + "/page.html");

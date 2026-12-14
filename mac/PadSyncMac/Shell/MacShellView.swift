@@ -124,8 +124,7 @@ struct MacShellView: View {
                     model: app.sources,
                     active: isSources,
                     web: app.webController,
-                    openPipeline: { app.openWeb("/sources?course=\($0)&panel=workspace", title: "Pipeline") },
-                    openAdvanced: { app.openWeb("/sources?course=\($0)&panel=materials", title: "Course details") },
+                    setCourseCode: { try app.library.setCourseCode($0, folder: $1) },
                     createCourse: { try app.library.createCourse(name: $0, code: $1, under: "") },
                     openNotebook: { app.openNotebook($0) }
                 )

@@ -8,8 +8,9 @@ struct MacSourcesView: View {
     @Bindable var model: MacSourcesModel
     let active: Bool
     let web: WebController
-    let openPipeline: (String) -> Void
-    let openAdvanced: (String) -> Void
+    @State private var citationPage: Int?
+    @State private var seconds: Double?
+    let setCourseCode: (String, String) throws -> Void
     let createCourse: (String, String) throws -> String
     let openNotebook: (String) -> Void
 
@@ -18,6 +19,7 @@ struct MacSourcesView: View {
         var id: String { rawValue }
     }
 
+    @State private var folderCode = ""
     @State private var receipt = ""
     @State private var panel: Panel?
     private enum Anchor { case processing, files }
@@ -35,11 +37,35 @@ struct MacSourcesView: View {
         VStack(spacing: 0) {
             header
             if let error = model.statusError { PadInlineError(message: error).padding() }
-            if model.selectedCourse == nil {
+            if let folder = model.courseSetup {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(folder.name).font(.title2)
+                    TextField("Course folder name", text: $folderCode)
+                    Text("~/padSync/Courses/" + folderCode + "/").textSelection(.enabled)
+                    Text("This links the course to that directory. Files already on disk stay where they are.").foregroundStyle(.secondary)
+                    HStack {
+                        Button("Cancel") { model.courseSetup = nil }
+                        Button(folder.courseCode == nil ? "Make this a course" : "Save folder name") {
+                            do {
+                                try setCourseCode(folderCode, folder.id)
+                                model.selectedCourseId = folder.id
+                                model.courseSetup = nil
+                            } catch { message = error.localizedDescription }
+                        }.buttonStyle(.pad(.primary)).disabled(!NewCourseDialog.codeOK(folderCode))
+                    }
+                }.frame(maxWidth: 420).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onChange(of: folder.id, initial: true) { _, _ in folderCode = folder.courseCode ?? NewCourseDialog.suggestCode(folder.name) }
+            } else if model.selectedCourse == nil {
                 PadEmpty(icon: "graduationcap", title: "Prepare your first course",
                          message: "Create a course, add your syllabus and lectures, then make weekly study pages.") {
                     Button("New course…") { panel = .course }.buttonStyle(.pad(.primary))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.workspaceTab != nil {
+                MacPipelineWorkspace(model: model, web: web, active: active, openNotebook: openNotebook, original: AnyView(preview)) { id, page, time in
+                    model.selectedSourceId = id
+                    citationPage = page
+                    seconds = time
+                }.id(model.selectedCourseId)
             } else {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
@@ -50,7 +76,7 @@ struct MacSourcesView: View {
                                     model: model, web: web, active: active, width: geometry.size.width,
                                     excluded: $excluded, needsScan: needsScan.contains(model.selectedCourseId),
                                     showFiles: { withAnimation { proxy.scrollTo(Anchor.files, anchor: .top) } },
-                                    advanced: { openAdvanced(model.selectedCourseId) }
+                                    advanced: { model.workspaceTab = "Review" }
                                 )
                                 let columns = geometry.size.width >= 790
                                 let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
@@ -72,6 +98,8 @@ struct MacSourcesView: View {
         }
         .background(Pad.chrome)
         .onChange(of: model.selectedCourseId) { _, _ in
+            citationPage = nil
+            seconds = nil
             excluded = []
             showTopics = false
             showAllPages = false
@@ -82,7 +110,7 @@ struct MacSourcesView: View {
         .onChange(of: model.selectedSourceId) { _, id in
             if id == nil && panel == .preview { panel = nil }
         }
-        .sheet(item: $panel, onDismiss: { model.selectedSourceId = nil }) { item in
+        .sheet(item: $panel, onDismiss: { if model.workspaceTab == nil { model.selectedSourceId = nil } }) { item in
             switch item {
             case .course:
                 NewCourseDialog(onCancel: { panel = nil }) { name, code in
@@ -95,13 +123,22 @@ struct MacSourcesView: View {
             case .chat:
                 VStack(spacing: 0) {
                     sheetHeader("Course chat")
-                    Text(receipt.isEmpty ? "Pipeline commands · /pause · /resume · /next 5 · /skip 5 · /direct instructions · /repair 5 · /create 5 description" : receipt)
+                    Text(receipt.isEmpty ? "Pipeline commands · /pause · /resume · /next 5 · /skip 5 · /direct instructions · /repair 5 · /create 5 description · /rewrite instructions" : receipt)
                         .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(8)
                     MacChatView(model: model.chat)
                         .onAppear {
                             receipt = ""
                             model.chat.sourceCommand = { command in
-                                _ = try await web.materials(["action": "command", "courseId": model.selectedCourseId, "note": command])
+                                if command.lowercased().hasPrefix("/rewrite") {
+                                    let note = String(command.dropFirst(8)).trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard var args = model.rewriteTarget, !note.isEmpty else {
+                                        throw NSError(domain: "Sources", code: 1, userInfo: [NSLocalizedDescriptionKey: "Select a published section in Pipeline and enter /rewrite followed by instructions."])
+                                    }
+                                    args["note"] = note
+                                    _ = try await web.materials(args)
+                                } else {
+                                    _ = try await web.materials(["action": "command", "courseId": model.selectedCourseId, "note": command])
+                                }
                                 receipt = "Requested · " + command
                             }
                         }
@@ -125,7 +162,7 @@ struct MacSourcesView: View {
     private var header: some View {
         PadTopBar {
             Text("Sources").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
-            if model.selectedCourse != nil {
+            if model.selectedCourse != nil && model.courseSetup == nil {
                 Image(systemName: "chevron.right").foregroundStyle(Pad.textFaint)
                 PadDropdown(items: model.courses.map { course in
                     PadDropdownItem(id: course.id, title: course.name, detail: course.courseCode,
@@ -138,9 +175,9 @@ struct MacSourcesView: View {
                 }.help("Switch course")
             }
             Spacer()
-            if model.selectedCourse != nil {
-                Button { openPipeline(model.selectedCourseId) } label: {
-                    Label("Pipeline", systemImage: "rectangle.split.3x1")
+            if model.selectedCourse != nil && model.courseSetup == nil {
+                Button { model.workspaceTab = model.workspaceTab == nil ? "Pipeline" : nil } label: {
+                    Label(model.workspaceTab == nil ? "Pipeline" : "Course board", systemImage: "rectangle.split.3x1")
                 }.buttonStyle(.pad(.secondary, small: true)).help("Follow generation and inspect study pages")
                 Button { panel = .chat } label: { Image(systemName: "bubble.left") }
                     .buttonStyle(.padIcon).help("Course chat")
@@ -154,6 +191,8 @@ struct MacSourcesView: View {
         HStack(spacing: 12) {
             Text(model.selectedCourse?.name ?? "").font(Pad.font(24, .semibold)).foregroundStyle(Pad.text)
                 .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Button { model.courseSetup = model.selectedCourse } label: { Image(systemName: "pencil") }
+                .buttonStyle(.padIcon).help("Change the linked course directory")
             Button {
                 do { NSWorkspace.shared.open(try MacSourcesModel.courseDirectory(code)) }
                 catch { message = error.localizedDescription }
@@ -305,10 +344,18 @@ struct MacSourcesView: View {
                             }
                             SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) {
                                 model.selectedSourceId = item.id
+                                citationPage = nil
+                                seconds = nil
                                 panel = .preview
                             }
                         }
                         .contextMenu {
+                            Button("Inspect in Pipeline") {
+                                citationPage = nil
+                                seconds = nil
+                                model.selectedSourceId = item.id
+                                model.workspaceTab = "Pipeline"
+                            }
                             if let url = model.localURL(for: item) {
                                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                                 Button("Open with Default App") { NSWorkspace.shared.open(url) }
@@ -354,7 +401,7 @@ struct MacSourcesView: View {
             if let url = model.localURL(for: src) {
                 switch src.previewKind {
                 case .pdf:
-                    NativePDFFilePreview(url: url) { model.previewedTextContext = $0 }
+                    NativePDFFilePreview(url: url, page: citationPage) { model.previewedTextContext = $0 }.id(citationPage)
                 case .markdown:
                     NativeTextFilePreview(url: url, isMarkdown: true) { model.previewedTextContext = $0 }.id(url)
                 case .text:
@@ -366,7 +413,7 @@ struct MacSourcesView: View {
                         PadEmpty(icon: "photo", title: "Can't show this image", message: src.path) { EmptyView() }.frame(maxWidth: 480)
                     }
                 case .video, .audio:
-                    NativeAVFilePreview(url: url)
+                    NativeAVFilePreview(url: url, seconds: seconds).id(seconds)
                 case .other:
                     PadEmpty(icon: "doc", title: "No preview for this file", message: src.path) {
                         Button("Open in its app") { NSWorkspace.shared.open(url) }.buttonStyle(.padSecondary)
@@ -439,6 +486,7 @@ private final class SendablePDFKitDoc: @unchecked Sendable {
 /// Direct-from-disk native `PDFKit.PDFView` (vector zoom, hardware-accelerated, zero `pdf.js`).
 private struct NativePDFFilePreview: NSViewRepresentable {
     let url: URL
+    let page: Int?
     let onTextExtracted: (String?) -> Void
 
     func makeNSView(context: Context) -> PDFView {
@@ -464,7 +512,9 @@ private struct NativePDFFilePreview: NSViewRepresentable {
             let box = await Task.detached(priority: .userInitiated) {
                 PDFDocument(url: url).map(SendablePDFKitDoc.init)
             }.value
+            guard coordinator.lastURL == url else { return }
             view.document = box?.document
+            if let page, page > 0, let target = view.document?.page(at: page - 1) { view.go(to: target) }
             let sampleText = box?.document.page(at: 0)?.string
             onTextExtracted(sampleText)
         }
@@ -516,10 +566,12 @@ private struct NativeTextFilePreview: View {
 private struct NativeAVFilePreview: NSViewRepresentable {
     let url: URL
 
+    let seconds: Double?
     func makeNSView(context: Context) -> AVPlayerView {
         let view = AVPlayerView()
         view.controlsStyle = .inline
         view.player = AVPlayer(url: url)
+        if let seconds { view.player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600)) }
         context.coordinator.lastURL = url
         return view
     }

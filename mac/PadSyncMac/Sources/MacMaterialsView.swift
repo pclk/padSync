@@ -71,8 +71,9 @@ extension WebController {
             if let url = web.url, Server.isServer(url),
                (try? await web.evaluateJavaScript("typeof window.padsyncMaterials === 'function'") as? Bool) == true {
                 let result = try await web.callAsyncJavaScript("""
+                    const duration = ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
                     const timeout = new Promise((_, reject) => setTimeout(() =>
-                      reject(new Error("No response. Reload to check the job before trying again.")), 20000));
+                      reject(new Error("No response. Reload to check the job before trying again.")), duration));
                     try {
                       const data = await Promise.race([window.padsyncMaterials(request), timeout]);
                       return {json: JSON.stringify(data ?? null)};
@@ -199,7 +200,7 @@ struct MacMaterialsView: View {
         }
         if data.refresh {
             Text("Review changes to existing pages, handwriting or cards before continuing.")
-            Button("Preview changes in web view", action: advanced).buttonStyle(.pad(.primary))
+            Button("Preview changes", action: advanced).buttonStyle(.pad(.primary))
         } else if let proposal = data.proposal {
             Text("\(proposal.added.count) new concepts").font(Pad.smMedium)
             LazyVStack(alignment: .leading, spacing: 10) {

@@ -178,16 +178,27 @@ final class MacAppModel {
     func navigate(to path: String) {
         let next = MacRoute.from(path: path)
         if case .cards(let t) = next { cardsTab = t }
-        if case .sources(let cid) = next, let cid, !cid.isEmpty {
-            sources.selectedCourseId = cid
+        if case .sources(let cid) = next {
+            sources.courseSetup = library.snapshot.folders.first { $0.id == cid && $0.courseCode == nil }
+            if let cid, !cid.isEmpty, sources.courseSetup == nil { sources.selectedCourseId = cid }
+            let panel = URLComponents(string: path)?.queryItems?.first { $0.name == "panel" }?.value
+            switch panel {
+            case "study": sources.workspaceTab = "Study"
+            case "workspace": sources.workspaceTab = "Pipeline"
+            case "materials", "review": sources.workspaceTab = "Review"
+            case "orphans", "topics": sources.workspaceTab = "Topics"
+            default: sources.workspaceTab = nil
+            }
         }
         route = next
     }
 
     func openSources(courseId: String? = nil) {
-        if let courseId, !courseId.isEmpty {
+        sources.courseSetup = library.snapshot.folders.first { $0.id == courseId && $0.courseCode == nil }
+        if let courseId, !courseId.isEmpty, sources.courseSetup == nil {
             sources.selectedCourseId = courseId
         }
+        sources.workspaceTab = nil
         route = .sources(courseId: courseId)
     }
 

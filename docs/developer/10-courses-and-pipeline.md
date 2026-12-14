@@ -377,8 +377,23 @@ When a lecturer uploads a **revised PDF**, annotations move page by page to wher
 
 ## Live workspace
 
-From Mac Sources choose **Pipeline**. In the browser, open **Study pages** and choose
-**Open live workspace**. Both open the same workspace. Choose **Follow generation** to see
+On the Mac, choose **Sources → Pipeline**. The SwiftUI workspace keeps model output
+above a resizable original and page preview. **Auto** follows citations. **Compare**
+shows the published version alongside the new one. **Run log** lists calls in sequence.
+**Direct** changes instructions and the current call limit. Use **Create page** for a
+new brief, **Actions** for section edits and **Review** to check the impact before
+applying a proposal. **Topics** includes study priorities, exports and the orphan tray.
+**Study** offers diagnostics, practice, exam setup, printable workbooks, reference sheets
+and offline notebook PDF downloads. **Settings** controls future runs, publication and daily scheduling. Go back to
+**Course board** for imports, model selection and the processing estimate.
+
+The native screens send data requests through the background course job service
+(`src/lib/mac-sources.ts`). No Sources route or web sheet is mounted. A separate
+local WebKit reader draws the same sanitized notebook column with bundled styles and
+math fonts. Activities open in their own ephemeral reader without app handlers.
+
+In the browser, open **Study pages** and choose **Open live workspace**.
+Choose **Follow generation** to see
 the latest draft or select an Overview or Reference to stay on it. The top pane shows the
 model activity exposed by the provider. Below, the original file sits beside the rendered
 page. Group pages by week, concept, source, run order or items needing attention.
@@ -456,7 +471,7 @@ notebook. Review and apply an earlier checked version from run history to restor
 A text replacement is a student-authored section and drops its generated citations,
 formatting and answer. The impact review covers the entire selected page revision.
 
-Set a daily time under **Plan** in the Mac app. The app writes the local times,
+Set a daily time under **Settings** in the Mac workspace or **Plan** in the browser. The app writes the local times,
 last scan dates, process ID and a pending flag to its Application Support folder.
 The production bridge checks once a minute and can reopen the installed app parked
 in the background when a scan is due or work remains with a schedule enabled.

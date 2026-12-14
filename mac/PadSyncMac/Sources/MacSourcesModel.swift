@@ -94,11 +94,21 @@ final class MacSourcesModel {
     var selectedCourseId: String = "" {
         didSet {
             guard oldValue != selectedCourseId else { return }
+            rewriteTarget = nil
+            workspaceReady = false
+            workspaceContext = ""
             selectedSourceId = nil
             stateFilter = "all"
             searchQuery = ""
         }
     }
+    var workspaceTab: String? {
+        didSet { if workspaceTab == nil { rewriteTarget = nil; workspaceContext = ""; workspaceReady = false } }
+    }
+    var rewriteTarget: [String: String]?
+    var courseSetup: LibraryFolder?
+    var workspaceContext = ""
+    var workspaceReady = false
     var selectedSourceId: String? { didSet { previewedTextContext = nil } }
     var stateFilter: String = "all"
     var searchQuery: String = ""
@@ -291,6 +301,10 @@ final class MacSourcesModel {
 
     private func buildSourceChatContext() -> (files: [JSONValue], label: String) {
         var files: [JSONValue] = []
+        if !workspaceContext.isEmpty {
+            files.append(.object(["path": .string("source/live-page.txt"), "mime": .string("text/plain"),
+                                  "text": .string(String(workspaceContext.prefix(40000)))]))
+        }
         if let job = runningJob(courseId: selectedCourseId) {
             let line = [job.runningLabel, job.progressStage, job.routing].compactMap { $0 }.joined(separator: " · ")
             files.append(.object([
