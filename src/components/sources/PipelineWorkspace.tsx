@@ -12,6 +12,7 @@ import {
   useCourseValue,
   type RunRecord,
 } from "@/lib/course-jobs";
+import { pipelineProgress, progressLines, type PipelineProgress } from "@/lib/pipeline-progress";
 import { courseNotebooks } from "@/lib/sources";
 import { useLecternHost } from "@/lib/lectern";
 import { parseHtmlPage } from "@/lib/html-page";
@@ -141,8 +142,7 @@ export function PipelineWorkspace(props: Props) {
             </option>
           ))}
         </select>
-        {job && <span role="status">{job.status}</span>}
-        {observed && <span role="status">{observed.status} · started on another device</span>}
+        {observed && <span>Started on another device</span>}
         {!allJobs.length && !active.length && !queue.first && !props.right && (
           course.data.course?.concepts?.length ? (
             <button
@@ -166,15 +166,17 @@ export function PipelineWorkspace(props: Props) {
         {...props}
         run={run}
         live={!!job || !!observed}
+        queued={!!job ? job.status !== "running" : observed?.status === "queued"}
         output={job?.output ?? observed?.output}
       />
     </section>
   );
 }
 
-function Run({ course, sources, run, live, output, ...board }: Props & { run?: RunRecord; live: boolean; output?: string }) {
+function Run({ course, sources, run, live, queued, output, ...board }: Props & { run?: RunRecord; live: boolean; queued: boolean; output?: string }) {
   const [models, setModels] = useState<ReturnType<typeof liveModels>>([]);
   const [recovery, setRecovery] = useState<Awaited<ReturnType<typeof readWorkspace>>["recovery"]>();
+  const [snapshot, setProgress] = useState<PipelineProgress>();
   const [editingRoute, editRoute] = useState(false);
   useEffect(() => {
     let active = true;
@@ -250,7 +252,9 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
     const poll = async () => {
       try {
         const delta = await readWorkspace(id, since, controller.signal);
+        if (controller.signal.aborted) return;
         since = delta.since;
+        setProgress(delta.progress);
         if (delta.usage) setUsage(delta.usage);
         if (delta.recovery) setRecovery(delta.recovery);
         if (delta.control) setControl(delta.control);
@@ -353,7 +357,12 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
     }
   }, [page, stored]);
   const cited = page?.html.match(/data-source="([^"]+)"/)?.[1];
-  const file = sources.find((s) => s.id === (fileId || cited)) ?? (fileId ? undefined : sources[0]);
+  const active = steps.filter((s) => s.status === "running");
+  const progress = live && (!queued || snapshot) ? snapshot ?? pipelineProgress(output ?? "", control, recovery,
+    active.filter(s => !s.id.includes("t")).reverse()) : undefined;
+  const reading = progress?.stage === "sources" && !pick && !publishedId && !fileId
+    ? sources.filter(s => s.data.name === progress.file) : [];
+  const file = sources.find((s) => s.id === (fileId || (reading.length === 1 ? reading[0].id : cited))) ?? (fileId ? undefined : sources[0]);
   useEffect(() => { followFile(file?.id ?? ""); }, [file?.id, followFile]);
   // Reopening the same file from the rail also clears a pinned citation or comparison.
   const [openedSelection, opened] = useState(fileSelection);
@@ -364,11 +373,10 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
     setCompare(false);
     toggleOriginal(true);
   }
-  const active = steps.filter((s) => s.status === "running");
   const shown = active.length ? active : steps.slice(-1);
   const stream =
     shown.map((s) => [s.title, s.thinking, s.progress, s.output].filter(Boolean).join("\n")).join("\n\n") ||
-    output ||
+    (live ? progressLines(output ?? "") : output) ||
     run?.summary;
   const tail = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
@@ -488,8 +496,7 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
         </label>
       </header>
       {error && <p role="alert">{error}</p>}
-      {live && recovery?.limit && <p role="alert">Run {recovery.limit} limit reached. Adjust it in Controls.</p>}
-      {live && recovery?.reason && <p role="alert">{recovery.reason} · {recovery.task}</p>}
+      {live && <LiveProgress value={progress} />}
       <div className="pw-body">
         {left && (
           <nav>
@@ -578,7 +585,7 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
         )}
         <div className="pw-center">
           <div className="pw-stream">
-            <h3>Model output{live && recovery?.selected && " · " + recovery.selected}
+            <h3>Model output
               {tokens && (
                 <span className="float-right" title={tokens.reported + " of " + tokens.calls + " calls reported usage"}>
                   {spent.toLocaleString()}{ceiling > 0 && " / " + ceiling.toLocaleString()} tokens
@@ -1210,5 +1217,29 @@ function PreviewSection({
         <HtmlColumn html={html} />
       </div>
     </div>
+  );
+}
+
+function LiveProgress({ value }: { value?: PipelineProgress }) {
+  if (!value) return <p className="bg-white px-3 py-2" role="status">Queued · Waiting for the Mac bridge</p>;
+  const { position, total, done = 0, model, caption, file, task, failed, blocked, message, active, status } = value;
+  return (
+    <section className="pw-progress" aria-label="Live progress">
+      <div>
+        <strong className={blocked ? "text-amber-800" : "text-teal-800"} role="status">{status}</strong>
+        {position && <strong>{position}</strong>}
+        {!blocked && <span>{caption}</span>}
+        {!blocked && model && <span className="truncate text-slate-600" title={model}>{model}</span>}
+        {!!total && <strong className="ml-auto">{Math.floor(done * 100 / total)}%</strong>}
+      </div>
+      {!!total && <progress aria-label={value.stage === "weeks" ? "Week progress" : "File progress"} value={done} max={total} />}
+      <div className="text-xs text-slate-600">
+        <span className="mr-auto truncate" title={task ?? file}>{file || task}</span>
+        {active > 1 && <span>{active} active calls</span>}
+        {!!total && <span>{done} finished</span>}
+        {!!failed && <strong className="text-amber-800">{failed} failed</strong>}
+      </div>
+      {message && <p className="text-amber-800">{message}{status === "Limit reached" && ". Adjust in Controls."}</p>}
+    </section>
   );
 }

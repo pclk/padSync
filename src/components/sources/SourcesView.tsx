@@ -70,6 +70,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
   const folder = useLiveQuery(async () => ((await db.entities.get(courseId)) as FolderEntity | undefined) ?? null, [courseId]);
   const sources = useLiveQuery(() => courseSources(courseId), [courseId]);
   const tray = useLiveQuery(() => orphans(courseId), [courseId]);
+  const processingFiles = useCourseJobs(courseId).some(j => j.kind === "process" && j.status === "running");
   const [filter, setFilter] = useState<SourceState | "all">("all");
   const [query, setQuery] = useState("");
   // By kind of file, or by the folder it sits in on the Mac (usually its week).
@@ -179,7 +180,8 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
             <div className="space-y-3 border-b border-slate-100 p-3">
               {code ? <UpdateBar courseId={courseId} code={code} onError={setError} /> : <p className="text-xs text-slate-500">Make this folder a course to see its files.</p>}
               {!!live.length && <Progress counts={counts} total={live.length} />}
-              {!!counts.failed && (
+              {processingFiles && <p className="text-xs text-slate-500">Saved file results update when this run is applied. Live progress is in the pipeline.</p>}
+              {!!counts.failed && !processingFiles && (
                 <button className="btn btn-secondary btn-sm" onClick={() => {
                   setPicked(new Set(live.filter(s => s.data.state === "failed").map(s => s.id)));
                   processing();
@@ -221,7 +223,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                         className="flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:text-slate-900 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white pointer-coarse:py-1.5"
                       >
                         {st !== "all" && <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${STATE[st][2]}`} />}
-                        {st === "all" ? "All" : STATE[st][0]} <span className="tabular-nums opacity-60">{n}</span>
+                        {st === "all" ? "All" : processingFiles && st === "failed" ? "Previously failed" : STATE[st][0]} <span className="tabular-nums opacity-60">{n}</span>
                       </button>
                     );
                   })}

@@ -72,6 +72,7 @@ struct MacPipelineWorkspace: View {
     private var tab: String { model.workspaceTab }
     private var current: JSONValue { data["selected"] ?? .null }
     private var control: JSONValue { data["control"] ?? .null }
+    private var activity: JSONValue { data["activity"] ?? .null }
     private var live: Bool { ["running", "queued"].contains(data.str("status")) }
     private var files: [MacSourcesModel.SourceItem] { model.sourcesByCourse[course] ?? [] }
     private var part: JSONValue {
@@ -129,7 +130,7 @@ struct MacPipelineWorkspace: View {
                     try await request("reloadModels").array ?? []
                 }, save: { change in
                     _ = try await request("control", ["jobId": id, "control": change])
-                    receipt = "Run controls saved. Waiting calls will use the new settings."
+                    receipt = "Run controls saved."
                     await refresh()
                 })
             } else {
@@ -194,7 +195,9 @@ struct MacPipelineWorkspace: View {
             }
             if followSource {
                 let source = data.rows("pages").first { $0.str("id") == current.str("doc") }?.rows("sources").first?.string
-                let id = files.first { $0.id == source }?.id ?? files.first?.id
+                let reading = activity.str("stage") == "sources" && doc.isEmpty && book.isEmpty
+                let matches = reading ? files.filter { $0.name == activity.str("file") } : []
+                let id = matches.count == 1 ? matches[0].id : files.first { $0.id == source }?.id ?? files.first?.id
                 if id != model.selectedSourceId, let id { cite(id, nil, nil) }
             }
             model.workspaceContext = ([current.str("title"), current.str("state"), String(stream.suffix(5000))]
@@ -260,21 +263,17 @@ struct MacPipelineWorkspace: View {
     }
 
     private var recoveryBar: some View {
-        let status = data["recovery"] ?? .null
-        let limit = status.str("limit")
-        let reason = limit.isEmpty ? status.str("reason") : "Run \(limit) limit reached. Adjust it in Direct."
-        let selected = status.str("selected")
-        let failed = status.num("failedCount")
-        return HStack(spacing: 8) {
-            Image(systemName: reason.isEmpty ? "cpu" : "exclamationmark.triangle")
-            Text(!reason.isEmpty ? reason : !selected.isEmpty ? selected : "Waiting for model selection")
-                .lineLimit(2).help(status.str("task"))
-            Spacer()
-            if failed > 0 { Text("\(failed) failed").foregroundStyle(.orange) }
+        HStack(spacing: 14) {
+            if activity != .null {
+                MacRunProgress(activity: activity, compact: false)
+            } else {
+                Text(control.yes("paused") ? "Manually paused" : "Waiting for the Mac bridge")
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
             Button("Models & recovery…") { model.recoveryJob = data.str("jobId") }
                 .buttonStyle(.pad(.secondary, small: true))
-        }.foregroundStyle(reason.isEmpty ? Color.secondary : Color.orange)
-            .padding(.horizontal, 14).padding(.bottom, 8)
+        }.padding(.horizontal, 14).padding(.bottom, 10)
     }
 
     private var toolbar: some View {
@@ -286,8 +285,9 @@ struct MacPipelineWorkspace: View {
             Spacer()
             if busy { ProgressView().controlSize(.small) }
             if !data.str("status").isEmpty {
-                Circle().fill(live ? Color.green : Color.secondary).frame(width: 7, height: 7)
-                Text(control.yes("paused") ? "Paused" : data.str("status").capitalized).font(Pad.smMedium)
+                let status = activity["status"]?.string ?? (live && control.yes("paused") ? "Paused" : data.str("status").capitalized)
+                Circle().fill(status == "Running" ? Color.green : live ? Color.orange : Color.secondary).frame(width: 7, height: 7)
+                Text(status).font(Pad.smMedium)
             }
             Button { Task { await refresh(); await reloadTab() } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh")
             Button("Create page…") { note = ""; sheet = .create }.disabled(busy || !initialized)
@@ -346,7 +346,7 @@ struct MacPipelineWorkspace: View {
                             Text("Choose file").tag("")
                             ForEach(files) { f in Text(f.name).tag(f.id) }
                         }
-                        Toggle("Auto", isOn: $followSource).help("Follow the first citation on each page")
+                        Toggle("Auto", isOn: $followSource).help("Follow the current file while reading and the first citation on each page")
                         Button("Details…") { perform("trace", ["file": model.selectedSourceId ?? ""], show: .file) }
                             .disabled(model.selectedSource == nil || busy)
                     }.padding(10)

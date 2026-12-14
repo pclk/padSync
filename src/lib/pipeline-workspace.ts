@@ -1,3 +1,4 @@
+import type { PipelineProgress } from "./pipeline-progress";
 import type { RecoveryControls, RecoveryStatus } from "../../bridge/live-routing";
 import type { PipelineResult } from "./pipeline";
 import { PHASE_LABELS, RUN_PHASES } from "./run-steps";
@@ -30,7 +31,7 @@ export const workspaceURL = (id: string) => `/api/jobs/${encodeURIComponent(id)}
 export async function readWorkspace(id: string, since = 0, signal?: AbortSignal) {
   const response = await fetch(workspaceURL(id) + "?since=" + since, { signal });
   if (!response.ok) throw new Error("Could not load this run’s previews.");
-  const { rows } = (await response.json()) as { rows: { key: string; data: string; revision: number }[] };
+  const { rows, progress } = (await response.json()) as { progress?: PipelineProgress; rows: { key: string; data: string; revision: number }[] };
   const snapshots: Snapshot[] = [];
   let usage: (NonNullable<PipelineResult["tokenUsage"]> & { maxCalls: number; maxTokens?: number }) | undefined;
   let recovery: RecoveryStatus | undefined;
@@ -45,7 +46,7 @@ export async function readWorkspace(id: string, since = 0, signal?: AbortSignal)
     }
     since = Math.max(since, row.revision);
   }
-  return { snapshots, control, since, usage, recovery };
+  return { snapshots, control, since, usage, recovery, progress };
 }
 
 export async function changeControls(id: string, control: Partial<Controls>) {

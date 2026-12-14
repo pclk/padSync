@@ -1,3 +1,4 @@
+import PadModel
 import SwiftUI
 import WebKit
 
@@ -126,7 +127,9 @@ struct MacMaterialsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                if !pending.isEmpty {
+                if let job, job.kind == "process" {
+                    Button("View course files", action: showFiles).buttonStyle(.link)
+                } else if !pending.isEmpty {
                     Button("\(picked.count) of \(pending.count) files selected", action: showFiles)
                         .buttonStyle(.link).help("Choose files below")
                 } else {
@@ -167,13 +170,20 @@ struct MacMaterialsView: View {
             if let job {
                 HStack {
                     Text(job.runningLabel).font(Pad.smMedium)
-                    Text(job.status == "away" ? "Waiting for the Mac bridge" : job.status.capitalized)
+                    Text(job.activity["status"]?.string ?? (job.status == "away" ? "Waiting for the Mac bridge" : job.status.capitalized))
+                        .foregroundStyle(job.activity.yes("blocked") ? Color.orange : Color.secondary)
                     Spacer()
                     Button("Cancel job") { send("cancel", ["jobId": job.id]) }.disabled(submitting)
                 }
-                if let routing = job.routing { Text(routing).font(Pad.smMedium).foregroundStyle(Pad.brand700) }
-                if let total = job.progressTotal, total > 0 {
-                    ProgressView(value: Double(job.progressDone ?? 0), total: Double(total))
+                if job.activity != .null {
+                    MacRunProgress(activity: job.activity, compact: true)
+                } else {
+                    if let routing = job.routing { Text(routing).font(Pad.smMedium).foregroundStyle(Pad.brand700) }
+                    if let total = job.progressTotal, total > 0 {
+                        let done = job.progressDone ?? 0
+                        Text("\(job.progressStage == "weeks" ? "Week" : "File") \(min(done + 1, total)) of \(total)").monospacedDigit()
+                        ProgressView(value: Double(done), total: Double(total))
+                    }
                 }
                 if job.kind != "scan" {
                     Button("Change model or recover…") {

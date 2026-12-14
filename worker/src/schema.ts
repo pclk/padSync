@@ -166,6 +166,15 @@ export const MIGRATIONS: readonly Migration[] = [
       sql.exec("create table if not exists pipeline_artifacts (job_id text not null, key text not null, data text not null, revision integer not null, primary key(job_id,key))");
     },
   },
+  {
+    version: 14,
+    name: "active pipeline calls",
+    up(sql) {
+      // A slow OCR call may still be running after many shorter calls finish.
+      // Keep the live query proportional to current concurrency, not run length.
+      sql.exec("create index if not exists job_subtasks_running on job_subtasks(job_id, updated_at) where json_extract(data,'$.status')='running'");
+    },
+  },
 ];
 
 export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map(m => m.version));

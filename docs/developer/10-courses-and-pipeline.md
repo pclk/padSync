@@ -179,6 +179,19 @@ even if the list is empty, the job waits for the earliest known reset or retries
 five minutes for an unknown reset. You can cancel while it waits. Completed model calls
 are checkpointed on the Mac until delivery so the same bridge can resume a reclaimed job.
 
+### Reading live progress
+
+The Mac sidebar and pipeline show the file or week in progress. **File 7 of 149** means
+six attempts finished and the seventh is underway. The percentage counts finished attempts.
+Failures in this run are shown separately. The course file filters show the last applied
+results until this run is applied. With **Auto** on, the original follows the file being
+read when its name is unique, then follows the citations on the page. Picking a file pins it.
+
+The workspace returns a fresh progress snapshot with every poll, including empty page deltas.
+Active calls from the current bridge claim take precedence over an old usage message in the
+progress log. When one parallel call waits and others continue, the run stays **Running**.
+A manual pause shows **Pausing** until active calls finish, then **Paused**.
+
 ### Recovering an active run
 
 In **Sources**, use **Models & recovery** while a run is queued, running or paused. The Mac

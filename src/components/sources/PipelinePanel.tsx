@@ -86,6 +86,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
             <span className="text-slate-700">
               {job.status === "away"
                 ? "Waiting for the Mac. Is it awake, with an up-to-date bridge running?"
+                : job.activity?.blocked
+                  ? job.activity.status
                 : job.status === "waiting"
                   ? "Waiting its turn on the Mac (it runs one job per course, and a few courses at once)…"
                   : job.status === "running"
@@ -103,7 +105,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
             </button>
           </div>
           {job.routing && <p className="mt-2 font-medium text-brand-700">{job.routing}</p>}
-          {job.status === "running" && job.fraction && (
+          {job.status === "running" && !job.activity?.blocked && job.fraction && (
             <div className="mt-2">
               <RunProgress f={job.fraction} chain={job.chain} />
             </div>

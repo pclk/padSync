@@ -53,6 +53,7 @@ final class MacSourcesModel {
         var progressTotal: Int?
         var progressStage: String?
         var routing: String?
+        var activity: JSONValue = .null
         var courseId: String = ""
 
         var running: Bool { !["done", "error", "cancelled"].contains(status) }
@@ -268,7 +269,8 @@ final class MacSourcesModel {
                   let kind = row["kind"] as? String, let status = row["status"] as? String else { return nil }
             return ActiveJob(id: id, kind: kind, status: status,
                              progressDone: row["done"] as? Int, progressTotal: row["total"] as? Int,
-                             progressStage: row["stage"] as? String, routing: row["routing"] as? String, courseId: course)
+                             progressStage: row["stage"] as? String, routing: row["routing"] as? String,
+                             activity: row["activity"].map(JSONValue.init(any:)) ?? .null, courseId: course)
         }
     }
 

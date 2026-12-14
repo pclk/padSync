@@ -291,12 +291,15 @@ struct MacSourcesView: View {
         }
     }
 
+    private var processingFiles: Bool { model.runningJob(courseId: model.selectedCourseId)?.kind == "process" }
+
     private var filters: [(value: String, label: String, count: Int)] {
         let counts = Dictionary(grouping: files, by: \.state).mapValues(\.count)
         let states = ["new", "changed", "failed", "processed", "deleted"]
         return [("all", "All", files.count)] + states.compactMap { state in
             guard let count = counts[state] ?? (model.stateFilter == state ? 0 : nil) else { return nil }
-            return (state, state == "deleted" ? "Missing" : state.capitalized, count)
+            let label = state == "deleted" ? "Missing" : state.capitalized
+            return (state, processingFiles && state == "failed" ? "Previously failed" : label, count)
         }
     }
 
@@ -312,7 +315,10 @@ struct MacSourcesView: View {
                     Button("Review cost", action: back).buttonStyle(.pad(.ghost, small: true))
                 }
             }
-            if !pending.isEmpty {
+            if processingFiles {
+                Text("Saved file results update when this run is applied. See live progress above.")
+                    .font(Pad.xs).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if !pending.isEmpty {
                 HStack {
                     Text("\(pending.count - pending.filter { excluded.contains($0.id) }.count) of \(pending.count) pending selected")
                         .font(Pad.xs).foregroundStyle(Pad.textMuted)
@@ -352,13 +358,13 @@ struct MacSourcesView: View {
                 LazyVStack(spacing: 2) {
                     ForEach(shown) { item in
                         HStack(spacing: 6) {
-                            if item.needsProcessing {
+                            if item.needsProcessing && !processingFiles {
                                 Toggle("Process \(item.name)", isOn: Binding(get: { !excluded.contains(item.id) }, set: { on in
                                     if on { excluded.remove(item.id) } else { excluded.insert(item.id) }
                                 })).labelsHidden().toggleStyle(.checkbox)
                                     .disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
                             }
-                            SourceRow(item: item, icon: icon(for: item), selected: model.selectedSourceId == item.id) {
+                            SourceRow(item: item, icon: icon(for: item), previous: processingFiles, selected: model.selectedSourceId == item.id) {
                                 selectFile(item.id)
                             }
                         }
@@ -454,6 +460,7 @@ struct MacSourcesView: View {
 private struct SourceRow: View {
     let item: MacSourcesModel.SourceItem
     let icon: String
+    let previous: Bool
     let selected: Bool
     let action: () -> Void
     @State private var hovering = false
@@ -478,7 +485,8 @@ private struct SourceRow: View {
                 case "failed": (Pad.rose700, Pad.rose50)
                 default: (Pad.slate500, Pad.slate100)
                 }
-                PadChip(text: item.state == "deleted" ? "Missing" : item.state.capitalized, capsule: false, color: fg, fill: bg)
+                let label = previous && item.state == "failed" ? "Prior failure" : item.state.capitalized
+                PadChip(text: item.state == "deleted" ? "Missing" : label, capsule: false, color: fg, fill: bg)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(selected ? Pad.brand50 : hovering ? Pad.slate100 : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

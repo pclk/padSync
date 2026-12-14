@@ -200,6 +200,11 @@ async function nativeShell(notebook, bridge) {
   await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
     claimId: pipeline.claimId, key: "recovery", data: JSON.stringify({ primary: "Opus", reason: "Usage paused", task: "Read notes" }),
   }, bridge);
+  await api("POST", "/api/bridge/jobs/" + jobId, {
+    claimId: pipeline.claimId, output: "(6/149) Lecture01_full.pdf\nUsage paused · retrying 4:20 PM",
+  }, bridge);
+  const paused = await until(async () => (await state()).runProgress?.status === "Usage paused", 15000);
+  check(!!paused, "The native sidebar shows an actual provider wait");
   await act("recoverPipeline", { jobId });
   const recovery = await until(async () => (await state()).hasSheet, 10000);
   check(!!recovery, "A waiting pipeline exposes model recovery in a native sheet");
@@ -209,6 +214,15 @@ async function nativeShell(notebook, bridge) {
   check(JSON.parse(rows[0].data).routing.primary === control.routing.primary, "The native service can redirect the existing job");
   await act("recoverPipeline", {});
   await api("POST", "/api/jobs/" + jobId + "/workspace", { paused: false });
+  await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
+    claimId: pipeline.claimId, key: "recovery", data: JSON.stringify({ primary: "Sonnet", selected: "sonnet · claude" }),
+  }, bridge);
+  const reading = await until(async () => {
+    const view = (await state()).runProgress;
+    return view?.status === "Running" && view.position === "File 6 of 149" && view.done === 5 &&
+      view.file === "Lecture01_full.pdf" && view.model === "sonnet · claude" && !view.message;
+  }, 15000);
+  check(!!reading, "Resuming replaces the old pause with the model, file and finished count");
   for (const phase of ["draft", "ready"]) {
     const page = { doc: "cs1231/w01/reference", week: 1, kind: "reference", title: "Logic", solutions: {},
       html: '<section data-concept="C1"><p>Native page ' + phase + '</p></section>' };
