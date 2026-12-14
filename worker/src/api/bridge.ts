@@ -315,7 +315,7 @@ export const bridge: Area = {
     {
       method: "POST", path: "/api/bridge/jobs/:id/workspace", auth: "device",
       async handler(ctx) {
-        const b = z.object({ claimId: claimIdSchema, key: z.string().regex(/^(?:usage|(?:page|call)\/.{1,250})$/).optional(), data: z.string().max(1_900_000).optional() }).safeParse(await ctx.req.json().catch(() => null));
+        const b = z.object({ claimId: claimIdSchema, key: z.string().regex(/^(?:usage|recovery|(?:page|call)\/.{1,250})$/).optional(), data: z.string().max(1_900_000).optional() }).safeParse(await ctx.req.json().catch(() => null));
         if (!b.success || (b.data.data && new TextEncoder().encode(b.data.data).length > 1_950_000)) return error(400, "Invalid pipeline artifact");
         const r = await ctx.room("jobs", "workspace", { id: ctx.params.id, deviceId: device(ctx).deviceId, ...b.data });
         return r ? json(r) : error(409, "Workspace storage full or job no longer claimed");

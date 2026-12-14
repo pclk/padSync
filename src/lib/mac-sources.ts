@@ -16,7 +16,7 @@ import {
   type RunRecord,
 } from "./course-jobs";
 import { applyCourseRefresh, planCourseRefresh, planSignature } from "./course-refresh";
-import { processingCatalog } from "./mac-processing";
+import { liveModels, processingCatalog } from "./mac-processing";
 import { fetchRunSteps, mergeSteps, type RunStep } from "./run-steps";
 import {
   changeControls,
@@ -77,6 +77,7 @@ function stateFor(id: string) {
     since: 0,
     pages: new Map<string, Snapshot>(),
     control: initialControls,
+    recovery: undefined as Awaited<ReturnType<typeof readWorkspace>>["recovery"],
     usage: undefined as RunRecord["tokenUsage"],
     finished: false,
   };
@@ -252,6 +253,7 @@ export async function nativeSources(r: NativeRequest) {
         const [delta, steps] = await Promise.all([readWorkspace(jobId, run.since), fetchRunSteps(jobId, run.at)]);
         run.steps = mergeSteps(run.steps, steps.steps);
         run.at = steps.at;
+        if (delta.recovery) run.recovery = delta.recovery;
         if (delta.control) run.control = delta.control;
         if (delta.usage) run.usage = delta.usage;
         for (const s of delta.snapshots) {
@@ -316,14 +318,10 @@ export async function nativeSources(r: NativeRequest) {
       await queueReview(id, entry);
       return entry.jobId;
     }
+    if (r.op === "reloadModels") return liveModels(await processingCatalog(true));
     if (r.op !== "status") throw new Error("Unavailable course action.");
     const catalog = await processingCatalog().catch(() => null);
-    const models = (catalog?.enabled ?? []).flatMap((a) =>
-      a.models.map((m) => ({
-        id: `${a.agent}:${a.id}:${m.id}`,
-        label: `${m.label} (${a.label})`,
-      })),
-    );
+    const models = catalog ? liveModels(catalog) : [];
     return {
       jobId,
       jobs,
@@ -331,6 +329,7 @@ export async function nativeSources(r: NativeRequest) {
       output: job?.error || job?.output || history.find((h) => h.jobId === jobId)?.summary,
       status: job?.status ?? jobs.find((j) => j.id === jobId)?.status,
       control: run.control,
+      recovery: run.recovery,
       usage: run.usage ?? {},
       stageUsage: stageUsage(run.usage),
       steps: run.steps,

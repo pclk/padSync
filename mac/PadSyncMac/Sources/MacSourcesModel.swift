@@ -96,6 +96,7 @@ final class MacSourcesModel {
             guard oldValue != selectedCourseId else { return }
             rewriteTarget = nil
             workspaceReady = false
+            recoveryJob = nil
             workspaceContext = ""
             selectedSourceId = nil
             stateFilter = "all"
@@ -105,6 +106,7 @@ final class MacSourcesModel {
     var workspaceTab = "Pipeline"
     var sourceSelection = 0
     var materialsRevision = 0
+    var recoveryJob: String?
     var rewriteTarget: [String: String]?
     var courseSetup: LibraryFolder?
     var workspaceContext = ""

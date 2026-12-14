@@ -31,7 +31,8 @@ import {
 import { sourcesBundle } from "@/lib/source-files";
 import { CourseTool } from "../CourseTool";
 import { inMacApp } from "@/lib/mac-app";
-import { processingCatalog } from "@/lib/mac-processing";
+import { RunRecovery } from "./RunRecovery";
+import { liveModels, processingCatalog } from "@/lib/mac-processing";
 import type { FolderEntity, SectionEntity, SourceEntity } from "@/lib/types";
 import { HtmlColumn, htmlPx } from "../SectionContent";
 import { ChatPanel } from "../chat/ChatPanel";
@@ -172,17 +173,15 @@ export function PipelineWorkspace(props: Props) {
 }
 
 function Run({ course, sources, run, live, output, ...board }: Props & { run?: RunRecord; live: boolean; output?: string }) {
-  const [models, setModels] = useState<{ id: string; label: string }[]>([]);
+  const [models, setModels] = useState<ReturnType<typeof liveModels>>([]);
+  const [recovery, setRecovery] = useState<Awaited<ReturnType<typeof readWorkspace>>["recovery"]>();
+  const [editingRoute, editRoute] = useState(false);
   useEffect(() => {
     let active = true;
     void processingCatalog()
       .then((c) => {
         if (!active) return;
-        setModels(
-          c.enabled.flatMap((a) =>
-            a.models.map((m) => ({ id: `${a.agent}:${a.id}:${m.id}`, label: `${m.label} (${a.label})` })),
-          ),
-        );
+        setModels(liveModels(c));
       })
       .catch(() => {});
     return () => {
@@ -253,6 +252,7 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
         const delta = await readWorkspace(id, since, controller.signal);
         since = delta.since;
         if (delta.usage) setUsage(delta.usage);
+        if (delta.recovery) setRecovery(delta.recovery);
         if (delta.control) setControl(delta.control);
         if (!live) {
           const result = parseResult(await getPipelineJob(id));
@@ -452,6 +452,10 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
   };
   return (
     <>
+      {live && editingRoute && (
+        <RunRecovery control={control} status={recovery} models={models} close={() => editRoute(false)}
+          reload={async () => setModels(liveModels(await processingCatalog(true)))} update={update} />
+      )}
       <header>
         {revision && (
           <RefreshPreview
@@ -473,6 +477,7 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
         <button aria-pressed={right} onClick={() => { if (!right && tab === "Study pages") setTab("Inspector"); toggleRight(!right); }}>
           {right ? "Hide panel" : "Inspector & chat"}
         </button>
+        {live && <button onClick={() => editRoute(true)}>Models & recovery{recovery?.failedCount ? " · " + recovery.failedCount + " failed" : ""}</button>}
         {live && (
           <button onClick={() => void action(() => update({ paused: !control.paused }))}>
             {control.paused ? "Resume" : "Pause after current calls"}
@@ -483,6 +488,8 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
         </label>
       </header>
       {error && <p role="alert">{error}</p>}
+      {live && recovery?.limit && <p role="alert">Run {recovery.limit} limit reached. Adjust it in Controls.</p>}
+      {live && recovery?.reason && <p role="alert">{recovery.reason} · {recovery.task}</p>}
       <div className="pw-body">
         {left && (
           <nav>
@@ -571,7 +578,7 @@ function Run({ course, sources, run, live, output, ...board }: Props & { run?: R
         )}
         <div className="pw-center">
           <div className="pw-stream">
-            <h3>Model output
+            <h3>Model output{live && recovery?.selected && " · " + recovery.selected}
               {tokens && (
                 <span className="float-right" title={tokens.reported + " of " + tokens.calls + " calls reported usage"}>
                   {spent.toLocaleString()}{ceiling > 0 && " / " + ceiling.toLocaleString()} tokens

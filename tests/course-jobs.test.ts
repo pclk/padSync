@@ -186,9 +186,10 @@ describe("course jobs", () => {
     expect(posted[0]).toMatchObject({ ...model, pipeline: { fallbacks, smallParts: true, fullBooks: true, commentary: true } });
     expect(posted[0].pipeline?.plainFirst).toBeFalsy();
     writeValue(courseKeys(a.id).processing, { selected: "saver", overrides: {} });
-    finish(job, { ...proposal([]), step: "process", proposal: undefined, deferredWeeks: [3] });
+    const routing = { primary: "claude:claude:sonnet", mechanical: "primary", fallbacks: [] };
+    finish(job, { ...proposal([]), step: "process", proposal: undefined, deferredWeeks: [3], routing });
     await pollCourseJobs();
-    expect(posted[1]).toMatchObject({ ...model, pipeline: { step: "pages", fallbacks, commentary: true, weeksToRender: [3] } });
+    expect(posted[1]).toMatchObject({ ...model, pipeline: { step: "pages", routing, fallbacks, commentary: true, weeksToRender: [3] } });
     await cancelCourseJob(inFlight()[0].id);
     writeValue(courseKeys(a.id).policy, { adaptive: true, mechanicalModel: "primary", maxTokens: 32000 });
     await startPipeline(a, "process");

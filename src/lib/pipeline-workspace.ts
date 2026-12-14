@@ -1,3 +1,4 @@
+import type { RecoveryControls, RecoveryStatus } from "../../bridge/live-routing";
 import type { PipelineResult } from "./pipeline";
 import { PHASE_LABELS, RUN_PHASES } from "./run-steps";
 
@@ -14,7 +15,7 @@ export interface Snapshot {
   state: "draft" | "ready";
   warnings: string[];
 }
-export interface Controls {
+export interface Controls extends RecoveryControls {
   reviews?: Record<string, "approve" | "hold" | "reject">;
   maxCalls?: number;
   maxTokens?: number;
@@ -32,8 +33,10 @@ export async function readWorkspace(id: string, since = 0, signal?: AbortSignal)
   const { rows } = (await response.json()) as { rows: { key: string; data: string; revision: number }[] };
   const snapshots: Snapshot[] = [];
   let usage: (NonNullable<PipelineResult["tokenUsage"]> & { maxCalls: number; maxTokens?: number }) | undefined;
+  let recovery: RecoveryStatus | undefined;
   let control: Controls | undefined;
   for (const row of rows) {
+    if (row.key === "recovery") recovery = JSON.parse(row.data);
     if (row.key === "usage") usage = JSON.parse(row.data);
     if (row.key === "control") control = JSON.parse(row.data);
     if (row.key.startsWith("page/")) {
@@ -42,7 +45,7 @@ export async function readWorkspace(id: string, since = 0, signal?: AbortSignal)
     }
     since = Math.max(since, row.revision);
   }
-  return { snapshots, control, since, usage };
+  return { snapshots, control, since, usage, recovery };
 }
 
 export async function changeControls(id: string, control: Partial<Controls>) {

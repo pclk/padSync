@@ -84,6 +84,11 @@ try {
     claimId: job.claimId, key: "usage",
     data: JSON.stringify({ calls: 2, reported: 2, input: 100, output: 30, phases: { maths: { calls: 2, input: 100, output: 30 } } }),
   }, token);
+  await api("/api/bridge/jobs/" + job.id + "/workspace", {
+    claimId: job.claimId, key: "recovery",
+    data: JSON.stringify({ primary: "Opus", mechanical: [], fallbacks: [], reason: "Usage paused", task: "Read notes",
+      failedCount: 1, failures: [{ id: "f", name: "Failed.pdf", error: "Try again" }], reading: true }),
+  }, token);
   await send("draft");
   await mac.page.locator(".pw-preview").getByText("Proof draft").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
@@ -92,6 +97,24 @@ try {
   const updated = await api(path, { maxTokens: 75000, reviews: { [page.doc]: "hold" } });
   assert.equal(JSON.parse(updated.rows[0].data).maxTokens, 75000);
   await assert.rejects(api(path, { maxTokens: -1 }), /400/);
+  await assert.rejects(api(path, { routing: { primary: "no such model" } }), /400/);
+  await assert.rejects(api(path, { routing: { primary: "claude:claude:sonnet", allowCode: true } }), /400/);
+  await mac.page.getByRole("button", { name: /Models & recovery/ }).click();
+  const dialog = mac.page.getByRole("dialog", { name: "Models & recovery" });
+  await dialog.waitFor({timeout:5000});
+  const picker = dialog.getByRole("combobox", { name:"Pipeline model", exact: true });
+  const [model] = await picker.selectOption({ index: 1 });
+  assert.ok(model);
+  await dialog.getByLabel("Retry failed files once", {exact: false}).check();
+  await dialog.getByRole("button", {name: "Retry now"}).click();
+  await dialog.waitFor({state:"hidden"});
+  const saved = JSON.parse((await api(path + "?key=control")).rows[0].data);
+  assert.equal(saved.routing.primary, model);
+  assert.equal(saved.routing.mechanical, "primary");
+  assert.deepEqual(saved.routing.fallbacks, []);
+  assert.ok(saved.retryToken && saved.retryFailed);
+  assert.equal(saved.maxTokens, 75000);
+  assert.equal(saved.reviews[page.doc], "hold");
   await send("ready");
   await mac.page.locator(".pw-preview").getByText("Proof ready").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);

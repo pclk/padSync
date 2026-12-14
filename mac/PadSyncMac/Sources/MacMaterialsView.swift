@@ -175,7 +175,13 @@ struct MacMaterialsView: View {
                 if let total = job.progressTotal, total > 0 {
                     ProgressView(value: Double(job.progressDone ?? 0), total: Double(total))
                 }
-                Text("You can switch courses while this runs.").foregroundStyle(Pad.textMuted)
+                if job.kind != "scan" {
+                    Button("Change model or recover…") {
+                        model.workspaceTab = "Pipeline"
+                        model.recoveryJob = job.id
+                    }.buttonStyle(.pad(.primary, small: true))
+                }
+                if let review { estimate(review).disabled(busy) }
             } else if let review, matches(review) {
                 controls(review).disabled(busy || error != nil)
             } else if error == nil {
@@ -197,11 +203,16 @@ struct MacMaterialsView: View {
 
     @ViewBuilder private func controls(_ data: MaterialsReview) -> some View {
         if let notes = data.notes { PadInlineError(message: notes) }
+        estimate(data)
+        actions(data)
+    }
+
+    private func estimate(_ data: MaterialsReview) -> some View {
         Button { showEstimate = true } label: {
             HStack {
                 Image(systemName: "slider.horizontal.3")
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Processing & estimate").font(Pad.smMedium)
+                    Text(job == nil ? "Processing & estimate" : "Settings for future runs").font(Pad.smMedium)
                     if let preset = data.presets.first(where: { $0.id == data.selected }) {
                         Text("\(preset.label) · \(preset.model)").font(Pad.xs).foregroundStyle(.secondary).lineLimit(2)
                     }
@@ -213,7 +224,7 @@ struct MacMaterialsView: View {
         .sheet(isPresented: $showEstimate) {
             VStack {
                 HStack {
-                    Text("Processing & estimate").font(.headline)
+                    Text(job == nil ? "Processing & estimate" : "Settings for future runs").font(.headline)
                     Spacer()
                     Button("Done") { showEstimate = false }.keyboardShortcut(.cancelAction)
                 }
@@ -225,6 +236,9 @@ struct MacMaterialsView: View {
                 }
             }.padding(18).frame(width: 780, height: 580)
         }
+    }
+
+    @ViewBuilder private func actions(_ data: MaterialsReview) -> some View {
         if data.refresh {
             Text("Review changes to existing pages, handwriting or cards before continuing.")
             Button("Preview changes", action: advanced).buttonStyle(.pad(.primary))

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
+import { liveRoute, providerFailure, providerRefusal, ProviderUnavailable, pipelineChoices, quotaError, QuotaRejected, resumablePipeline, type Choice } from "../bridge/pipeline-fallback";
 import { editFallbacks } from "@/lib/course-processing";
 import type { CatalogAccount } from "@/lib/chat-types";
 
@@ -112,4 +112,100 @@ it("routes maths and breakdown to mechanicalChoices and falls back to primary on
   await agent({ ...task, label: "w", phase: "write" });
   await agent({ ...task, label: "b", phase: "breakdown" });
   expect(calls).toEqual(["maths:sonnet", "write:opus", "breakdown:sonnet", "breakdown:opus"]);
+});
+
+it("honours exact logins, efforts and colon-bearing models and never substitutes a disabled choice", () => {
+  const catalog = [...accounts, { ...accounts[1], id: "codex_home", models: [{ id: "first:v1", label: "v1", efforts: ["high"] }] }];
+  const primaryId = "codex:codex_home:first:v1";
+  const settings = { primary: primaryId, effort: "high", mechanical: "claude:claude:opus", fallbacks: ["codex:codex_work:first"] };
+  const route = liveRoute(primary, choices, "auto", false, settings, catalog);
+  expect(route.choices).toMatchObject([
+    { agent: "codex", options: { model: "first:v1", account: "codex_home", effort: "high" } },
+    { agent: "codex", options: { model: "first", account: "codex_work" } },
+  ]);
+  expect(route.mechanicalChoices).toMatchObject([primary]);
+  for (const patch of [{ effort: "low" }, { mechanical: "claude:other:opus" }, { fallbacks: ["codex:codex_work:missing"] }]) {
+    expect(liveRoute(primary, choices, "auto", false, { ...settings, ...patch }, catalog).error).toBeTruthy();
+  }
+  expect(liveRoute(primary, choices, "auto", false, settings, catalog, { codex_home: ["first:v1"] }).error).toBeTruthy();
+  expect(liveRoute(primary, choices, "auto", false, null, catalog).choices).toEqual(choices);
+});
+
+it("never spends on an invalid route or text-only image request while waiting for a replacement", async () => {
+  const attempt = vi.fn(async () => "done");
+  let edit = 0;
+  const { agent } = await resumablePipeline({
+    ...setup(), pollMs: 1, signal: AbortSignal.timeout(3000), attempt,
+    route: async () => edit === 0 ? { choices, error: "Unavailable" } :
+      edit === 1 ? { choices: [{ agent: "antigravity", options: {} }] } : { choices: [choices[2]] },
+    report: s => { if (s.reason) edit++; },
+  });
+  expect(await agent({ ...task, images: ["page.png"] })).toBe("done");
+  expect(edit).toBe(2);
+  expect(attempt).toHaveBeenCalledExactlyOnceWith(choices[2], expect.objectContaining({ label: task.label }));
+});
+
+it("consumes each retry once and remembers a second rejection across bridge restarts", async () => {
+  let token = "first";
+  const attempt = vi.fn().mockRejectedValueOnce(new ProviderUnavailable("Sign in")).mockResolvedValue("done");
+  const stop = new AbortController();
+  const opts = { ...setup(), attempt, pollMs: 1, route: async () => ({ choices: [primary], retryToken: token }) };
+  const initial = await resumablePipeline({ ...opts, signal: stop.signal, report(s) { if (s.reason) stop.abort(); } });
+  await expect(initial.agent(task)).rejects.toThrow();
+  let waited = false;
+  const restart = await resumablePipeline({ ...opts, signal: AbortSignal.timeout(3000), report(s) {
+    if (!s.reason) return;
+    expect(attempt).toHaveBeenCalledTimes(1);
+    waited = true;
+    token = "second";
+  } });
+  expect(await restart.agent(task)).toBe("done");
+  expect(waited).toBe(true);
+  expect(attempt).toHaveBeenCalledTimes(2);
+});
+
+it("tries a transport outage once before parking until the user switches logins", async () => {
+  let pool = [primary as Choice];
+  const attempt = vi.fn(async (c: Choice) => {
+    if (c === primary) throw new ProviderUnavailable("Offline", 5);
+    return "done";
+  });
+  const { agent } = await resumablePipeline({ ...setup(), signal: AbortSignal.timeout(3000), pollMs: 1,
+    route: async () => ({ choices: pool }), attempt, report(s) { if (s.reason === "Offline") pool = [choices[1]]; } });
+  expect(await agent(task)).toBe("done");
+  expect(attempt.mock.calls.map(([c]) => c)).toEqual([primary, primary, choices[1]]);
+});
+
+it("distinguishes provider rejections from source text, page numbers and bad output", () => {
+  expect(providerFailure("API Error: 401")).toBeInstanceOf(ProviderUnavailable);
+  expect(providerFailure("HTTP 503")).toMatchObject({ retryMs: 60_000 });
+  expect(providerRefusal("Your usage limit has been reached")).toBeInstanceOf(QuotaRejected);
+  expect(providerRefusal("Credit balance is too low")).toBeInstanceOf(QuotaRejected);
+  expect(providerRefusal("Not logged in")).toBeInstanceOf(ProviderUnavailable);
+  expect(providerRefusal('{"text":"API Error: 401 and 429"}')).toBeUndefined();
+  for (const line of ["page 401", "unexpected token at position 429", "file 403", "context limit exceeded", "bad JSON"])
+    expect(providerFailure(line)).toBeUndefined();
+});
+
+it("tests a previously blocked login with a single call before releasing parallel workers", async () => {
+  let attempts = 0;
+  let token: string | undefined;
+  const { agent } = await resumablePipeline({
+    ...setup(), pollMs: 1, signal: AbortSignal.timeout(3000),
+    route: async () => ({ choices: [primary], retryToken: token }),
+    report(s) { if (s.reason) token = "retry"; },
+    attempt: async () => {
+      if (++attempts === 1) throw new QuotaRejected("Rate limited");
+      if (attempts === 2) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        expect(attempts).toBe(2);
+      }
+      return "ok";
+    },
+  });
+  const first = agent(task);
+  await vi.waitFor(() => expect(token).toBe("retry"), { interval: 1 });
+  const other = agent({ ...task, label: "Parallel batch" });
+  expect(await Promise.all([first, other])).toEqual(["ok", "ok"]);
+  expect(attempts).toBe(3);
 });
