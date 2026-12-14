@@ -4,6 +4,31 @@ import XCTest
 
 final class SourceMarkdownTests: XCTestCase {
     @MainActor
+    func testNativePageFollowsCitationsAndReplacesDraftInPlace() async throws {
+        var citation = ""
+        let preview = MacStudyPreview(markup: """
+            <div data-html-page class="html-page" style="width:700px"><p data-source="lecture" data-source-page="4">Draft</p></div>
+            """) { id, page, _ in citation = id + String(page ?? 0) }
+        let reader = preview.makeCoordinator()
+        let view = preview.makeReader(reader)
+        view.frame = NSRect(x: 0, y: 0, width: 400, height: 600)
+        for _ in 0..<120 {
+            try await Task.sleep(for: .milliseconds(50))
+            if reader.ready, try await view.evaluateJavaScript("!!document.querySelector('[data-source]')") as? Bool == true {
+                _ = try await view.evaluateJavaScript("document.querySelector('[data-source]').click()")
+                reader.markup = "<p>Reviewed</p>"
+                reader.render(view)
+                let text = try await view.evaluateJavaScript("document.body.textContent")
+                XCTAssertEqual(text as? String, "Reviewed")
+                XCTAssertEqual(citation, "lecture4")
+                XCTAssertFalse(view.configuration.websiteDataStore.isPersistent)
+                return
+            }
+        }
+        XCTFail("The bundled study page did not render")
+    }
+
+    @MainActor
     func testBundledReaderTypesetsDocumentAndSanitizesHTML() async throws {
         let page = try XCTUnwrap(SourceMarkdownView.Coordinator.page)
         let reader = SourceMarkdownView.Coordinator(text: """

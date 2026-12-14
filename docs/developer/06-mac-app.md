@@ -6,11 +6,13 @@ in the background ([Philosophy](#md-philosophy), "The role of each device"). The
 Flashcards & keyboard Approval Queue (with native `SwiftMath` LaTeX), the PDFKit / canonical-artifact
 Notebook viewer with viewport windowing, live iPad following, and **native SwiftUI AI Chat &
 AVAudioEngine/AVSpeechSynthesizer Dialogue**, **native Settings (`⌘,`)**, and **native Course
-Sources (direct-from-disk PDFKit/AVKit/RichText preview + Pipeline watcher)**—directly over the
-shared `PadModel` and `PadData` (GRDB [[sqlite]]) packages with zero WebKit boot. A lazy scoped
-`WKWebView` is mounted only for Developer Guide (`/doc`), ` ```interactive ` HTML widgets in chat
-answers, canonical artifact production, or optional Web Mode (`⌘⌥W`). The browser tab stays supported
-for everything the web app does.
+Sources**. Library and notebook data use the shared PadModel and PadData packages.
+The SwiftUI course board, live pipeline, reviews and study tools share a background
+WebKit job service with the browser implementation. Native mode keeps the Sources
+route out of the web shell. PDFKit and AVKit open original files from disk. Separate
+local readers display Markdown, generated notebook content and interactive activities.
+WebKit also serves the Developer Guide, chat widgets, canonical artifacts and optional
+Web Mode (⌘⌥W).
 
 ## Why an app at all
 
@@ -191,7 +193,7 @@ app continues in Safari instead. Handoff needs both apps signed by the same team
 
 ## Native PDFKit & Quartz offloads (`padsyncMacNative`)
 
-Inside the Mac app's web views (scoped Chat/Sources or full Web Mode), `src/lib/mac-native.ts`
+Inside the Mac app's web views (background services or full Web Mode), `src/lib/mac-native.ts`
 talks to `PadSyncMac/Web/NativeBridge.swift` over `WKScriptMessageHandlerWithReply` to offload the
 heaviest browser bottlenecks to native macOS frameworks, with automatic browser-tab fallbacks:
 

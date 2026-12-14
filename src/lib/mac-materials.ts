@@ -9,7 +9,8 @@ import type { FolderEntity } from "./types";
 
 interface Request {
   courseId: string;
-  action: "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  action: "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  op?: string;
   jobId?: string;
   keep?: string[];
   note?: string;
@@ -25,6 +26,7 @@ interface Request {
 const submitting = new Set<string>();
 export async function macMaterials(request: Request) {
   const { courseId, action, jobId, preset } = request;
+  if (action === "workspace") return (await import("./mac-sources")).nativeSources({ ...request, op: request.op ?? "" });
   const edit = action !== "review";
   if (edit && submitting.has(courseId)) throw new Error("A course action is already in progress.");
   if (edit) submitting.add(courseId);

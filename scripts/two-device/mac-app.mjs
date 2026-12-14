@@ -131,7 +131,7 @@ const AUDIO_PROBE = `
 
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
-async function nativeShell(notebook) {
+async function nativeShell(notebook, bridge) {
   const initial = await state();
   check(initial.shellMode === "native" && initial.webStarted === false, "starts in Native Shell with WebKit lazy/unloaded", JSON.stringify({ shellMode: initial.shellMode, webStarted: initial.webStarted }));
 
@@ -184,6 +184,33 @@ async function nativeShell(notebook) {
   check(ordered.fallbacks?.join(",") === "sonnet,opus", "native course controls retain fallback order", JSON.stringify(ordered));
   const removed = await fallback({ action: "remove", index: 0 });
   check(removed.fallbacks?.join(",") === "opus", "native course controls remove a fallback", JSON.stringify(removed));
+
+  for (const [panel, tab] of [["workspace", "Pipeline"], ["materials", "Review"], ["orphans", "Topics"], ["study", "Study"]]) {
+    await act("open", { path: "/sources?course=" + courseId + "&panel=" + panel });
+    const ready = await until(async () => {
+      const s = await state();
+      return s.shellMode === "native" && s.sourcesWorkspace === tab && s.workspaceReady && !s.hasSheet && !s.url?.includes("/sources");
+    }, 15000);
+    check(!!ready, "Native Sources opens " + tab + " without the web shell");
+  }
+  await act("open", { path: "/sources?course=" + courseId + "&panel=workspace" });
+  const jobId = await inApp("return await window.padsyncMaterials({action:'pages',courseId:" + JSON.stringify(courseId) + "})");
+  const { job: pipeline } = await api("POST", "/api/bridge/claim", { agents: ["claude", "codex", "antigravity"], features: ["pipeline"], notebookId: courseId }, bridge);
+  check(pipeline?.id === jobId, "SwiftUI workspace uses the shared course job");
+  for (const phase of ["draft", "ready"]) {
+    const page = { doc: "cs1231/w01/reference", week: 1, kind: "reference", title: "Logic", solutions: {},
+      html: '<section data-concept="C1"><p>Native page ' + phase + '</p></section>' };
+    await api("POST", "/api/bridge/jobs/" + jobId + "/workspace", {
+      claimId: pipeline.claimId, key: "page/" + page.doc, data: JSON.stringify({ state: phase, warnings: [], page }),
+    }, bridge);
+    const live = await until(async () => {
+      const s = await state();
+      return s.shellMode === "native" && !s.hasSheet && s.workspacePage === phase;
+    }, 18000);
+    check(!!live, "Native workspace follows " + phase + " content while the job is running");
+  }
+  await api("POST", "/api/jobs/" + jobId + "/cancel", {});
+  await act("open", { path: "/sources?course=" + courseId });
 
   // Switch to Web Mode and verify live padsyncMacNative PDFKit + Quartz bridge over WKScriptMessageHandlerWithReply.
   const webMode = await act("shell", { mode: "web" });
@@ -273,7 +300,7 @@ try {
   }, 30_000);
   if (!up) throw new Error(`Debug control startup timed out: ${lastError?.message ?? PORT}`);
 
-  await nativeShell(notebook);
+  await nativeShell(notebook, bridge);
 
   // 1. The app shows the web app, signed in, as the Mac app: never taken for the iPad app.
   await act("open", { path: `/notebook?id=${notebook}` });

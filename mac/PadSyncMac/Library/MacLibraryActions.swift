@@ -172,6 +172,17 @@ extension MacLibraryModel {
 
     /// A folder set up as a course (`newCourse`): its files live in ~/padSync/Courses/<code>/ on the Mac.
     @discardableResult
+    func setCourseCode(_ code: String, folder id: String) throws {
+        guard NewCourseDialog.codeOK(code), var e = try fetchEntity(id), e.kind == .folder,
+              !e.deleted, var object = e.data.object else { throw CocoaError(.fileReadNoSuchFile) }
+        var course = object["course"]?.object ?? [:]
+        course["code"] = .string(code)
+        object["course"] = .object(course)
+        e.data = .object(object)
+        try database.save([e])
+        sync.requestEditSync()
+    }
+
     func createCourse(name: String, code: String, under: String) throws -> String {
         let id = try createFolder(name: name, parentId: under)
         guard var e = try fetchEntity(id), var obj = e.data.object else { return id }

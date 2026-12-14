@@ -62,6 +62,55 @@ beforeEach(async () => {
 });
 
 describe("course jobs", () => {
+  it("saves native study settings and reference sheets without replacing other course data", async () => {
+    const { courseTools } = await import("@/lib/mac-course-tools");
+    const folder = await makeCourse("CS2100");
+    const reload = async () => (await db.entities.get(folder.id)) as FolderEntity;
+    await courseTools(folder, { op: "tool:format", count: 4, minutes: 45, note: "Definitions" });
+    await courseTools(await reload(), { op: "tool:sheetText", note: "Logic" });
+    expect(await courseTools(await reload(), { op: "tool:load" })).toMatchObject({
+      format: { questionCount: 4, durationMinutes: 45 }, sheet: { items: [{ markdown: "Logic" }] }, pdfs: [],
+    });
+    await expect(courseTools(await reload(), { op: "tool:worksheet", picked: [] })).rejects.toThrow("Select");
+  });
+
+  it("drives the native workspace from draft to reviewed publication without a Sources route", async () => {
+    const { nativeSources } = await import("@/lib/mac-sources");
+    const { id: courseId } = await makeCourse("CS1231S");
+    const jobId = "native-live";
+    const page = { doc: "CS1231S/w5/overview", week: 5, kind: "overview", title: "Logic",
+      html: '<section data-concept="C1"><p data-source="lecture">First</p><script>unsafe()</script></section>', solutions: {} };
+    let state = "draft";
+    const status = () => macMaterials({ courseId, action: "workspace", op: "status" });
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("/workspace")) return Response.json({ rows: [{ key: "page/" + page.doc, revision: 2,
+        data: JSON.stringify({ page, state, warnings: ["Check this quote"] }) }] });
+      if (url.includes("/steps")) return Response.json({ steps: [{ id: "a1", title: "Writing", output: "Output" }], at: 1 });
+      return Response.json({ jobs: [{ id: jobId, kind: "pipeline", status: "running" }] });
+    });
+    const draft = await status();
+    expect(draft).toMatchObject({ jobId, pages: [{ sources: ["lecture"], flagged: true }],
+      steps: [{ output: "Output" }], selected: { state, sections: [{ id: "C1", markup: expect.stringContaining("First") }] } });
+    expect(JSON.stringify(draft)).not.toContain("unsafe()");
+    await expect(nativeSources({ courseId, op: "revision", jobId })).rejects.toThrow("verification");
+    state = "ready";
+    const id = await nativeSources({ courseId, op: "revision", jobId, section: "C1", note: "Edited" }) as string;
+    expect(await status()).toMatchObject({ queue: [{ id }] });
+    const plan = await nativeSources({ courseId, op: "reviewPlan", jobId: id }) as { signature: string };
+    expect(plan).toMatchObject({ preview: [{ markup: expect.stringContaining("Edited") }] });
+    await expect(nativeSources({ courseId, op: "apply", jobId: id, signature: "old" })).rejects.toThrow("Preview");
+    expect(await courseNotebooks(courseId)).toHaveLength(0);
+    await nativeSources({ courseId, op: "apply", jobId: id, signature: plan.signature });
+    const [book] = await courseNotebooks(courseId);
+    expect(await nativeSources({ courseId, op: "status", book: book.id })).toMatchObject({
+      queue: [], selected: { state: "published", sections: [{ text: expect.stringContaining("Edited") }] },
+    });
+    await nativeSources({ courseId, op: "settings", time: "12:45", manual: true,
+      policy: { adaptive: true, writers: 2, instructions: "Focus on logic", separateReview: true, maxCalls: 20 } });
+    expect(await status()).toMatchObject({ time: "12:45", manual: true, policy: { adaptive: true, maxCalls: 20 } });
+  });
+
+
   it("reviews a Mac proposal and updates only the files shown in the native sheet", async () => {
     const { id: courseId } = await makeCourse("CS3230");
     const request = { courseId, action: "process", preset: "saver" } as const;
