@@ -29,6 +29,21 @@ final class NativeBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
 
         switch op {
+        case "courseWake":
+            guard Server.testBase == nil, message.frameInfo.isMainFrame,
+                  let days = body["days"] as? [[String: String]], days.count <= 500,
+                  let pending = body["pending"] as? Bool else { return (nil, "Invalid schedule") }
+            do {
+                let folder = FileManager.default.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library/Application Support/padSync", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let url = folder.appendingPathComponent("course-wake.json")
+                let state: [String: Any] = ["days": days, "pending": pending, "pid": ProcessInfo.processInfo.processIdentifier]
+                try JSONSerialization.data(withJSONObject: state).write(to: url, options: .atomic)
+                UserDefaults.standard.set(!days.isEmpty || pending, forKey: "courseWake")
+                return (true, nil)
+            } catch { return (nil, error.localizedDescription) }
+
         case "extractPdf":
             guard let b64 = body["pdfBase64"] as? String, let data = Data(base64Encoded: b64) else {
                 return (nil, "missing pdfBase64")

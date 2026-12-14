@@ -287,3 +287,20 @@ describe("approveConcepts", () => {
     expect(f.data.course?.code).toBe("CS1231S");
   });
 });
+
+it("applies one checked activity to its original section without changing its siblings, order or ink", async () => {
+  const p = page(["C5.1","C5.2"],[unit("C5.1","First."),unit("C5.2","Second.")]);
+  await applyPage(course,p);
+  const [nb] = await courseNotebooks(course);
+  const [first,second] = await liveSections(nb.id);
+  await ink(nb.id,second.id);
+  const patch = {...p,onlySection:"C5.2",html:'<section data-concept="C5.2"><h2>Practice</h2><p>Try this</p></section>',tools:{"C5.2":"<button>Check</button>"}};
+  await applyPage(course,patch);
+  const after = await liveSections(nb.id);
+  expect(after[0]).toEqual(first);
+  expect(after[1].id).toBe(second.id);
+  expect(after[1].data.html?.tool).toBe(patch.tools["C5.2"]);
+  expect(await db.entities.where("parentId").equals(second.id).count()).toBe(1);
+  await expect(applyPage(course,{...patch,onlySection:"C5.1"})).rejects.toThrow("published notebook");
+  expect(await liveSections(nb.id)).toEqual(after);
+});

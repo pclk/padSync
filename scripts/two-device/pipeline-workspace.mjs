@@ -63,7 +63,11 @@ try {
         data: JSON.stringify({
           state,
           warnings: [],
-          page: { ...page, html: `<section data-concept="C1"><p>Proof ${state}</p></section>` },
+          page: {
+            ...page,
+            tools: { C1: '<button onclick="this.textContent=1+1">Calculate</button>' },
+            html: `<section data-concept="C1"><p>Proof ${state}</p></section>`,
+          },
         }),
       },
       token,
@@ -71,6 +75,7 @@ try {
   await send("draft");
   await mac.page.locator(".pw-preview").getByText("Proof draft").waitFor({ timeout: 20000 });
   assert.equal(await mac.page.getByText("Open notebook ↗").count(), 0);
+  assert.equal(await mac.page.getByText("Open activity").count(), 0);
   const path = "/api/jobs/" + job.id + "/workspace";
   await api(path, { reviews: { [page.doc]: "hold" } });
   await send("ready");
@@ -90,9 +95,31 @@ try {
       25000,
     ),
   );
+  await ipad.page.getByRole("button", { name: "Open activity" }).click({ timeout: 15000 });
+  const frame = ipad.page.frameLocator("dialog iframe");
+  await frame.getByRole("button", { name: "Calculate" }).click({ timeout: 10000 });
+  await frame.getByRole("button", { name: "2" }).waitFor({ timeout: 10000 });
+  assert.equal(await ipad.page.locator("dialog iframe").getAttribute("sandbox"), "allow-scripts");
+  await mac.page.getByLabel("Published notebooks").selectOption(notebook);
+  await mac.page.getByRole("button", { name: "Controls", exact: true }).click();
+  await mac.page.getByRole("combobox", { name: "Section", exact: true }).selectOption("C1");
+  await mac.page.getByRole("button", { name: "Rewrite section", exact: true }).click();
+  assert.ok(
+    await until(
+      async () =>
+        (await api("/api/jobs?notebookId=" + id)).jobs.some(
+          (j) => j.id !== job.id && j.kind === "pipeline" && j.status === "queued",
+        ),
+      10000,
+    ),
+  );
   assert.equal((await api("/api/jobs/" + job.id)).job.status, "running");
   await api("/api/jobs/" + job.id + "/cancel", {});
-  console.log("✓ Draft preview on Mac, checked page on iPad while the rest of the run is active");
+  for (const queued of (await api("/api/jobs?notebookId=" + id)).jobs.filter((j) => j.status === "queued"))
+    await api("/api/jobs/" + queued.id + "/cancel", {});
+  console.log(
+    "✓ Draft preview, checked notebook and working sandboxed activity on iPad, independent rewrite queued during the run",
+  );
 } finally {
   await close();
 }

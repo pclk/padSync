@@ -463,6 +463,32 @@ describe("runPipeline", () => {
     expect(r.pages.map(p => p.week)).toEqual([6,6,5,5]);
   });
 
+  it("creates an isolated tool, rejects invented citations and targets one section without writing other weeks", async () => {
+    await runPipeline(request({}),{root,extract,agent,progress:()=>{}});
+    const events:string[]=[];
+    const run = (section?:string,bad=false, tool="<button>Run</button>") => runPipeline(request({
+      step:"pages", weeksToRender:[5], sources:sources("processed").map(s=>({...s,processed:s.fingerprint})),
+      studio:{kind:section?"overview":"custom-example",instruction:"Create practice",section,title:"Practice"}
+    }),{root,extract,progress:()=>{},snapshot:async (p,state)=>{events.push(state+p.doc);},agent:async task=>{
+      if(task.phase==="check") return {warnings:[]};
+      const evidence = JSON.parse(String(task.files["brief.json"])).evidence;
+      const data = {title:"Practice",sections:[{id:"practice",heading:"Example",text:"Check <script>markup</script>",cite:[bad?"invented":evidence[0].id],tool}]};
+      await task.onDraft?.(data);
+      return data;
+    }});
+    const result = await run();
+    expect(result.pages).toHaveLength(1);
+    expect(result.pages[0].html).not.toContain("<script>");
+    expect(result.pages[0].tools?.practice).toContain("<button>");
+    expect(events.map(e=>e.slice(0,5))).toEqual(["draft","draft","ready"]);
+    const patch = await run("C5.1");
+    expect(patch.pages.map(p=>p.onlySection)).toEqual(["C5.1"]);
+    await expect(run(undefined,true)).rejects.toThrow("citation");
+    const broken = await run("C5.1",false,"<script>var = broken</script>");
+    expect(broken.pages[0].tools).toEqual({});
+    expect(broken.warnings.join(" ")).toContain("Rewrite this section");
+  });
+
   it("streams drafts, honors live priority and delivers checked pages before the next week", async () => {
     const events: string[] = [];
     const ready: string[] = [];

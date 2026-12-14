@@ -95,7 +95,7 @@ struct MacSourcesView: View {
             case .chat:
                 VStack(spacing: 0) {
                     sheetHeader("Course chat")
-                    Text(receipt.isEmpty ? "Pipeline commands · /pause · /resume · /next 5 · /skip 5 · /direct instructions · /repair 5" : receipt)
+                    Text(receipt.isEmpty ? "Pipeline commands · /pause · /resume · /next 5 · /skip 5 · /direct instructions · /repair 5 · /create 5 description" : receipt)
                         .font(Pad.xs).foregroundStyle(Pad.textMuted).padding(8)
                     MacChatView(model: model.chat)
                         .onAppear {

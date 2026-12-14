@@ -408,6 +408,43 @@ try {
   check(revoked.health === "tokenRejected" && revoked.summary?.[0] === "This Mac's sign-in was rejected", "revoking its token in Settings shows in the bridge's status", revoked.summary?.slice(0, 2).join(" · "));
   const back = await act("shell", { mode: "native" });
   check(back.shellMode === "native", "switches back to Native Shell");
+
+  // A schedule wake starts a parked app in its own test profile. The debug build
+  // uses a nonpersistent store, so seed its local schedule and reload the page.
+  const listener = createServer().listen(0,"127.0.0.1");
+  await once(listener,"listening");
+  const wakePort = listener.address().port;
+  await new Promise(resolve=>listener.close(resolve));
+  const wake = spawn(binary, ["-nativeShell","-courseWake","-testControlPort",String(wakePort),"-noBridgeMenu","-ApplePersistenceIgnoreState","YES"], {
+    env:{...process.env,PADSYNC_TEST_BASE_URL:BASE,PADSYNC_TEST_SESSION:sessionToken(),PADSYNC_BRIDGE_CONFIG:path.join(work,"wake.json")},
+    stdio:"ignore"
+  });
+  const originalPort = PORT;
+  try {
+    PORT = wakePort;
+    const parked = await until(async()=>{
+      const s=await state().catch(()=>null);
+      return s?.parked && s.webStarted && (await inApp('return location.protocol.startsWith("http") && document.readyState==="complete"').catch(duringNavigation));
+    },30000);
+    check(!!parked,"schedule wake starts the signed-in workspace without showing the window");
+    if(parked){
+      const courseId = "course-"+notebook;
+      const before = new Set((await api("GET","/api/jobs?notebookId="+courseId)).jobs.map(j=>j.id));
+      await inApp(`localStorage.setItem(${JSON.stringify("padsync.pipeline.daily."+courseId)},JSON.stringify("00:00"));setTimeout(()=>location.reload(),50);return true`);
+      const scan = await until(async()=> (await api("GET","/api/jobs?notebookId="+courseId)).jobs.find(j=>!before.has(j.id) && j.kind==="sources"),85000);
+      check(!!scan && (await state()).parked,"a parked wake submits the due course scan");
+      if(scan) await api("POST","/api/jobs/"+scan.value.id+"/cancel",{});
+    }
+  } finally {
+    PORT=originalPort;
+    if(wake.pid && wake.exitCode===null && !wake.signalCode){
+      const closed=once(wake,"exit");
+      wake.kill("SIGTERM");
+      const timer=setTimeout(()=>wake.kill("SIGKILL"),3000);
+      await closed;
+      clearTimeout(timer);
+    }
+  }
 } finally {
   if (app?.pid && app.exitCode === null && !app.signalCode) {
     const closed = once(app, "exit");

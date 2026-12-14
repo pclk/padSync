@@ -391,7 +391,8 @@ results that fit in the run history. Token counts reflect only calls with provid
 The **Plan** tab shows the call sequence. Its defaults apply to future jobs started in this
 Mac or browser profile. AI planning adds a call to order the available weeks and choose
 teaching strategies in light of study evidence. It skips the plain first pass. A bad plan
-falls back to deadline order. The page types and citation checks stay in place. A separate
+falls back to deadline order. The planner may request an additional interactive activity for a week. Each activity
+adds a writing call and a review call. Overview and Reference keep their citation checks. A separate
 reviewer prefers the first enabled fallback for checks, subject to availability. The call
 limit counts top-level model invocations per job, including fallback attempts. Reaching
 it waits for an increase in **Controls**. Zero removes the limit. A follow-up job has its
@@ -401,7 +402,9 @@ Use **Controls** to prioritize or skip a queued week, direct the remaining writi
 a flagged week or rewrite a concept. Overview and Reference share their writing calls.
 Pause takes effect at a call or week boundary. The existing Sources chat accepts
 `/pause`, `/resume`, `/next 5`, `/skip 5`, `/direct instructions` and `/repair 5`.
-Workspace chat also accepts `/rewrite instructions` for a selected concept. Web chat can
+Use `/create 5 build a quiz about partitions` from Sources chat or enter the brief under
+**Controls → Create custom page**. Workspace chat also accepts `/rewrite instructions`
+for the selected section of a published notebook. Web chat can
 offer a suggested command to run. Sending a command directly executes it.
 
 The iPad course bar opens **Preview study pages** for the most recent pipeline job.
@@ -410,9 +413,30 @@ the run. The read-only draft uses an isolated web view without scripts. Study an
 belong in the synced notebook. The Mac and browser use the same sanitized HTML column
 as the notebook, scaled to fit. Drafts can change or disappear during checking.
 
+### Custom pages and independent revisions
+
+Select **Browse published notebooks** to work with a section even after its run history
+expires. Select the section and choose **Controls → Rewrite section**. The bridge runs a
+separate job for this section using cached evidence, including for surveys and review
+sections. Jobs in a course still share one execution slot. Another course can work in
+parallel. The checked revision waits in **Review changes** in the submitting profile.
+Each waiting result has its own job ID in IndexedDB, so later revisions cannot displace it.
+Applying it updates only the targeted section, preserving its ID, order, solution and ink.
+
+The studio accepts up to 24 sections with source IDs from the provided evidence.
+The writer can add an HTML, CSS and JavaScript activity to each section. The bridge
+escapes printed prose, inserts quotations from source units, asks a reviewer to check
+claims and logic, and checks inline script syntax without executing it. Unresolved
+issues appear as warnings. The student explicitly opens each activity. On the web
+and Mac use **Open activity**. On iPad choose **Study activities** on the course.
+The synced section stores both the printed notes and the self-contained activity.
+The web viewer uses a scripts-only sandbox. The iPad uses an isolated ephemeral
+web view with external navigation disabled. Activities must work without network
+requests or external libraries. Closing an activity resets its working state.
+
 ### Publication, storage and scheduling
 
-The bridge renders snapshots from complete blocks of streamed JSON where available,
+The bridge renders snapshots from complete blocks of streamed JSON or a growing output file where available,
 then from writing batches, then from the checked page. Only a complete response goes
 through verification and into the writing cache. A draft never creates a notebook.
 The bridge writes to `/api/bridge/jobs/:id/workspace` under its current claim. Signed-in
@@ -432,10 +456,16 @@ notebook. Review and apply an earlier checked version from run history to restor
 A text replacement is a student-authored section and drops its generated citations,
 formatting and answer. The impact review covers the entire selected page revision.
 
-Daily scanning runs in the scheduling profile, once per local day at or after the chosen
-time while padSync is open. After a complete scan a course with approved concepts
-processes pending files. Leaving the workspace open is unnecessary. Closing all clients
-delays the scan until the next eligible visit. The schedule does not wake a sleeping Mac.
+Set a daily time under **Plan** in the Mac app. The app writes the local times,
+last scan dates, process ID and a pending flag to its Application Support folder.
+The production bridge checks once a minute and can reopen the installed app parked
+in the background when a scan is due or work remains with a schedule enabled.
+This uses the same signed-in profile for scans, publication, review and follow-up jobs.
+The bridge must be running, with the Mac awake and signed in. A missed time catches
+up on wake that day. After a complete scan a course with approved concepts processes
+pending files. Clear all daily times to stop background launches. Browser schedules
+belong to that browser profile and catch up when reopened. Browsers cannot register
+a native launch or give the Mac app access to their local job state.
 
 ## Watching a run
 
