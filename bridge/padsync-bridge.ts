@@ -12,7 +12,7 @@ import { watchCourseWake } from "./course-wake.ts";
 import { draftBlocks } from "./draft.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -540,6 +540,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     const exhausted = () => reachedLimit(meter.result(), callLimit(), tokenLimit());
     const sendUsage = () => exchange("usage", { ...meter.result(), maxCalls: callLimit(), maxTokens: tokenLimit() });
     let limited = false;
+    let loggedPause = false;
     const controls = async (forCall = false) => {
       do {
         abort.signal.throwIfAborted();
@@ -548,6 +549,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           await sleep(2000);
           continue;
         }
+        if (control.paused && !loggedPause) log("job " + job.id + ": paused by user; waiting for Resume");
+        loggedPause = !!control.paused;
         if (!control.paused && (!forCall || !exhausted())) {
           if (limited && !exhausted()) {
             limited = false;
@@ -734,12 +737,15 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       },
     });
     const agent = resume.agent;
+    const restored = meter.result().calls;
+    if (restored) log("job " + job.id + ": restored usage for " + restored + " calls");
     await controls();
     const initial = resolve();
     const supportsImages = [...initial.choices, ...initial.mechanicalChoices ?? []].some(c => c.agent !== "antigravity");
     const cal = cfg.calendar;
     const result = await runPipeline(req, {
       controls,
+      resumedJobCreatedAt: restored && job.createdAt ? Date.parse(job.createdAt) : undefined,
       fileFailures: (list, accepting) => {
         failures = list;
         reading = accepting;
@@ -1348,6 +1354,10 @@ async function run() {
   // A restarted bridge may have missed its old job by seconds. Check again
   // after the Worker's ten-minute lease even if no new jobs wake the socket.
   const reclaimAfter = Date.now() + 610_000;
+  // A second restart during the lease must not restart the full wait. For a
+  // Mac with unfinished work, check once a minute until the lease has aged out.
+  const restoring = cfg.sources !== false && await readdir(join(dirname(configPath()), "pipeline-checkpoints"))
+    .then(entries => entries.some(n => /^[0-9a-f]{64}$/.test(n)), () => false);
   while (!shutdown.signal.aborted) {
     const before = wake.sinceWake();
     await wake.steady(shutdown.signal).catch(() => {});
@@ -1389,7 +1399,8 @@ async function run() {
     const dialogue = Date.now() < dialogueUntil;
     const wait = dialogue ? (live ? DIALOGUE_LIVE_POLL_MS : DIALOGUE_POLL_MS) : live ? LIVE_POLL_MS : Date.now() - lastJobAt < FOLLOW_UP_MS ? FOLLOW_UP_POLL_MS : POLL_MS;
     const reclaimIn = reclaimAfter - Date.now();
-    await nap(reclaimIn > 0 ? Math.min(wait, reclaimIn) : wait);
+    const recoveryWait = restoring && !courseRuns.size ? 60_000 : wait;
+    await nap(reclaimIn > 0 ? Math.min(wait, recoveryWait, reclaimIn) : wait);
   }
 }
 
