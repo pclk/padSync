@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { InkController, type SectionHandle } from "@/ink/controller";
-import { MAX_RECORDING_BYTES, parseRecording, recordingFileName, serializeRecording, validateRecording, type PencilRecording, type RecordedSample } from "@/ink/recording";
+import { MAX_RECORDING_BYTES, MAX_SAMPLES_PER_EVENT, parseRecording, recordingFileName, serializeRecording, validateRecording, type PencilRecording, type RecordedSample } from "@/ink/recording";
+import { PencilRecorder } from "@/ink/recorder";
 import { PencilReplayer, type Scheduler } from "@/ink/replay";
 import { baselineOf, compareBaselines, recordingStats, replayStrokes, runReplay } from "@/ink/replay-harness";
 import { STROKE_STRIDE, type StrokeData } from "@/lib/types";
 import { FIXTURES } from "./helpers/pencil-fixtures";
-import { letterPaths, synthesize } from "./helpers/synthetic-pencil";
+import { letterPaths, SYNTH_TOOL, synthesize } from "./helpers/synthetic-pencil";
 
 // The record → file → replay workflow, end to end through the real InkController and render
 // pipeline, on SYNTHETIC input (tests/helpers/synthetic-pencil.ts). See docs/developer/12-testing-and-operations.md.
@@ -50,6 +51,27 @@ describe("sample fidelity and order", () => {
     expect(ts).toEqual([...ts].sort((a, b) => a - b));
     // Raw values are kept as delivered: client coordinates aren't rounded to the stored 0.01.
     expect(rec.events.some((e) => e.sample.clientX !== round(e.sample.clientX, 100))).toBe(true);
+  });
+
+  it("keeps raw timestamps and tilt on dispatched, coalesced and predicted samples", () => {
+    const recorder = new PencilRecorder({ source: "synthetic", state: () => ({ tool: SYNTH_TOOL, zoom: 1.25 }) });
+    const rect = { left: 40.5, top: 113.25, width: 1376, height: 900 };
+    const sec = { id: "sec-a", el: { getBoundingClientRect: () => rect } as unknown as HTMLElement, strokes: () => [] };
+    const pointer = { pointerType: "pen", pointerId: 1, buttons: 1, preventDefault() {} };
+    const down = { clientX: 100.157, clientY: 200, pressure: 0.34, timeStamp: 1000.123, tiltX: 12, tiltY: -3 };
+    recorder.input("down", { ...pointer, ...down, type: "pointerdown", button: 0 }, sec);
+    const move = { ...pointer, type: "pointermove", button: -1 };
+    const samples = [1, 2, 3].map((i) => ({ ...down, clientX: down.clientX + i, timeStamp: down.timeStamp + i * 4.1666, tiltX: 12 + i }));
+    recorder.input("move", {
+      ...move, ...samples[1],
+      getCoalescedEvents: () => samples.slice(0, 2).map((s) => ({ ...move, ...s })),
+      getPredictedEvents: () => [{ ...move, ...samples[2] }],
+    }, sec);
+    const recording = recorder.finish();
+    expect(recording.timeOrigin).toBe(down.timeStamp);
+    expect(recording.events[0]).toMatchObject({ sample: down, rect, zoom: 1.25, section: sec.id, tool: SYNTH_TOOL });
+    expect(recording.events[1]).toMatchObject({ sample: samples[1], coalesced: samples.slice(0, 2), predicted: [samples[2]] });
+    expect(recording.events[1].tool).toBeUndefined();
   });
 
   it("stores exactly the samples the recording holds, in order, as section-local points", () => {
@@ -104,6 +126,16 @@ describe("timing", () => {
     player.runToEnd();
     expect(player.position).toBe(rec.events.length);
     expect(player.state).toBe("done");
+
+    player.restart();
+    expect(player.state).toBe("ready");
+    expect(player.position).toBe(0);
+    expect(player.time).toBe(0);
+    expect(player.skipped).toBe(0);
+    const down = rec.events.findIndex((e) => e.kind === "down");
+    player.stepTo(rec.events[down].sample.timeStamp - rec.timeOrigin);
+    expect(player.position).toBe(down + 1);
+    expect(() => player.setSpeed(0)).toThrow(/positive/);
   });
 
   it("plays back at the recorded times, scaled by speed", () => {
@@ -133,10 +165,13 @@ describe("timing", () => {
   });
 
   it("gives replayed strokes a t0 from the recording, not the wall clock", () => {
-    const a = replayStrokes(rec).strokes[0].data.t0;
-    const b = replayStrokes(rec).strokes[0].data.t0;
-    expect(a).toBe(b);
-    expect(a).toBeGreaterThanOrEqual(Date.parse(rec.createdAt));
+    const words = FIXTURES["synthetic-words"]();
+    const starts = words.events.filter((e) => e.kind === "down")
+      .map((e) => Date.parse(words.createdAt) + Math.round(e.sample.timeStamp - words.timeOrigin));
+    const replayTimes = () => replayStrokes(words).strokes.map((s) => s.data.t0);
+    const first = replayTimes();
+    expect(first).toEqual(starts);
+    expect(replayTimes()).toEqual(first);
   });
 });
 
@@ -238,6 +273,9 @@ describe("file round trip and validation", () => {
     if (!parsed.ok) throw new Error(parsed.errors.join("; "));
     expect(parsed.recording).toEqual(rec);
     expect(Object.isFrozen(parsed.recording.events[0].sample)).toBe(true);
+    const move = parsed.recording.events.find((e) => e.coalesced?.length && e.predicted?.length)!;
+    expect(Object.isFrozen(move.coalesced![0])).toBe(true);
+    expect(Object.isFrozen(move.predicted![0])).toBe(true);
     expect(baselineOf(runReplay(parsed.recording))).toEqual(baselineOf(runReplay(rec)));
     expect(recordingFileName(rec)).toMatch(/^pencil-synthetic-edge-cases-2026-01-01-00-00-00\.json$/);
   });
@@ -250,10 +288,17 @@ describe("file round trip and validation", () => {
   };
 
   it("rejects files that aren't recordings, or another version", () => {
-    expect(parseRecording("{nope")).toMatchObject({ ok: false });
-    expect(parseRecording(JSON.stringify({ hello: 1 })).ok).toBe(false);
+    expect(parseRecording("{nope")).toMatchObject({ ok: false, errors: [expect.stringMatching(/not valid JSON/)] });
+    expect(parseRecording(JSON.stringify({ hello: 1 }))).toMatchObject({ ok: false, errors: [expect.stringMatching(/^format:/)] });
     expect(broken((r) => (r.version = 99 as 1))[0]).toMatch(/version/);
-    expect(parseRecording(" ".repeat(MAX_RECORDING_BYTES + 1)).ok).toBe(false);
+    expect(parseRecording(" ".repeat(MAX_RECORDING_BYTES + 1))).toMatchObject({ ok: false, errors: [expect.stringMatching(/limit/)] });
+  });
+
+  it.each(["coalesced", "predicted"] as const)("rejects oversized %s sample lists", (field) => {
+    const errors = broken((r) => {
+      r.events[1][field] = Array(MAX_SAMPLES_PER_EVENT + 1).fill(r.events[1].sample);
+    });
+    expect(errors[0]).toContain("events[1]." + field);
   });
 
   it("names the field that is wrong", () => {
@@ -299,7 +344,16 @@ describe("coordinate context", () => {
     new PencilReplayer(rec, { controller: () => c, section: () => sec, reset() {} }).runToEnd();
     const headless = replayStrokes(rec).strokes;
     expect(out.length).toBe(headless.length);
-    out.forEach((d, i) => points(d).forEach((q, j) => expect(q[0]).toBeCloseTo(points(headless[i].data)[j][0], 1)));
+    out.forEach((d, i) => {
+      const expected = points(headless[i].data);
+      const actual = points(d);
+      expect(actual).toHaveLength(expected.length);
+      actual.forEach((q, j) => {
+        expect(q[0]).toBeCloseTo(expected[j][0], 1);
+        expect(q[1]).toBeCloseTo(expected[j][1], 1);
+        expect(q.slice(2)).toEqual(expected[j].slice(2));
+      });
+    });
   });
 });
 

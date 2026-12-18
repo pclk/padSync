@@ -34,6 +34,9 @@ describe("zoom limits", () => {
 
   it("goes down to 25% and up to 300%", () => {
     expect(MIN_ZOOM).toBe(0.25);
+    expect(MAX_ZOOM).toBe(3);
+    expect(clampZoom(-1)).toBe(MIN_ZOOM);
+    expect(clampZoom(0)).toBe(MIN_ZOOM);
     expect(clampZoom(0.1)).toBe(0.25);
     expect(clampZoom(0.25)).toBe(0.25);
     expect(clampZoom(0.3)).toBe(0.3);
@@ -86,6 +89,7 @@ describe("panel width beside the notebook", () => {
         const insets = overlayInsets({ kind: "desktop", sidebarOpen, panelWidth: w });
         const zoom = fitZoom(vw, insets, gutterFor("desktop"), PAGE_WIDTH);
         expect(zoom).toBeGreaterThanOrEqual(MIN_ZOOM);
+        expect(zoom).toBeLessThan(0.4);
         // Fitted, the whole page shows and nothing pans sideways.
         expect(columnLayout(vw, PAGE_WIDTH * zoom, insets, gutterFor("desktop")).maxScrollX).toBe(0);
       }
@@ -102,8 +106,8 @@ describe("panel width beside the notebook", () => {
 type Case = { kind: DeviceKind; vw: number; vh: number; sidebarOpen: boolean; panel: "closed" | "half" | "chat"; zoom: number };
 function cases(): Case[] {
   const out: Case[] = [];
-  const zooms = [MIN_ZOOM, 0.4, 0.5, 0.75, 1, 1.5, 2, MAX_ZOOM];
-  for (const vw of [1024, 1280, 1440, 1728])
+  const zooms = [MIN_ZOOM, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2, MAX_ZOOM];
+  for (const vw of [800, 1024, 1280, 1440, 1512, 1728, 2560])
     for (const sidebarOpen of [true, false])
       for (const panel of ["closed", "half", "chat"] as const)
         for (const zoom of zooms) out.push({ kind: "desktop", vw, vh: 860, sidebarOpen, panel, zoom });
@@ -237,6 +241,8 @@ describe("ink coordinates under the new layout", () => {
 });
 
 describe("toolbar markup per device", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   const tool = { kind: "pen" as const, penColor: "#111827", penSize: 2.2, hlColor: "#facc15", hlSize: 14, eraserSize: 12 };
   const render = async (extra: Record<string, unknown>) => {
     const { Toolbar } = await import("@/components/Toolbar");
@@ -280,6 +286,21 @@ describe("toolbar markup per device", () => {
     // Tools and undo/redo stay one click away while collapsed with touch (and when rendered on the
     // server); a desktop browser's mouse gets only the tool in use (H-097).
     for (const label of ["Pen", "Highlighter", "Eraser", "Lasso", "Text", "Undo", "Redo"]) expect(closed).toContain(`aria-label="${label}"`);
+  });
+
+  it("removes hidden tools from keyboard navigation on a mouse-only Mac while keeping the selected tool", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: fine)" }));
+    const sidebar = { variant: "sidebar", tool: { ...tool, kind: "highlighter" } };
+    const open = await render({ ...sidebar, sidebarOpen: true });
+    const closed = await render({ ...sidebar, sidebarOpen: false });
+    expect(open).toMatch(/<button[^>]*aria-expanded="true"[^>]*aria-label="Collapse tools"/);
+    expect(closed).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-label="Expand tools"/);
+    for (const html of [open, closed]) expect(html).toMatch(/<button[^>]*aria-label="Highlighter"[^>]*aria-pressed="true"/);
+    for (const label of ["Pen", "Eraser", "Lasso", "Text", "Undo", "Redo"]) {
+      expect(open).toContain(`aria-label="${label}"`);
+      expect(closed).not.toContain(`aria-label="${label}"`);
+    }
   });
 
   it("has no top bar: the Mac's sidebar holds the way back, title, zoom, layout controls", async () => {
