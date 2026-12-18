@@ -135,8 +135,34 @@ login's plan is left.
 
 ### Keeping usage down
 
+In **Processing & estimate** on the Mac or **Study pages** in the browser, open
+**Customize** for the current preset. Three optional checks control the next update
+and scheduled updates. They start off. Each course and preset remembers its own choices
+on this device.
+
+- **Leave out PDFs in Books, Textbooks, Readings and References folders** when updating
+  lectures and tutorials first. This also covers short chapters, singular folder
+  names and nested folders. The estimate shows the number excluded. The files stay
+  available for a later update. Previously processed books can still supply citations.
+- **Hold PDFs when at least half the pages needed OCR** to inspect scans before spending
+  model calls on them. A good scan can also meet this threshold. Check the original,
+  replace it with a searchable PDF or turn off the hold and select it again.
+- **New maths pages per PDF** counts selected pages that still need image transcription.
+  A limit of 6 allows one initial batch per PDF. Zero holds any PDF needing a new reading.
+  **No limit** removes the check. A page can still take up to three readings. Textbook
+  mapping can use calls before this check. Use the separate job limits for total calls
+  or tokens.
+
+The Mac leaves the whole file pending when a check holds it. The run reports why and
+continues with the other files. The estimate includes text for possible holds because
+only the bridge knows the page contents and cache. Empty text files and PDFs with no
+readable text after local OCR fail before a model call. Standalone pictures can still be
+indexed without text.
+
 The bridge reuses checked extractions for pending files when the content, concept tree
 and reading settings match. An explicit reprocess still starts a fresh selection.
+For four or more topics, the bridge sends the reading model one table with the ID, label,
+parent and week columns named once (`bridge/reading-input.ts`).
 For long files it saves successful parts until the complete result is on disk. A retry
 with the same inputs verifies those selections again locally.
 
@@ -275,7 +301,9 @@ For each new, changed or previously failed file, the Mac:
      Explicit reprocessing retries those disputed pages.
    - Unless you choose whole books, **textbooks** of 80 pages or more are first mapped to the concept tree
      (`bridge/book-outline.ts`): each section is *teaches*, *prerequisite*, *deeper* or *unrelated*,
-     and only unrelated sections are skipped.
+     and only unrelated sections are skipped. The Mac saves each complete map of up to
+     120 pages. A pending file can reuse it when the file, page samples, topics and
+     instructions match. The Mac rechecks range coverage before reuse.
 3. **Asks the AI for [[unit]]s**, in parts of about 60,000 or 30,000 characters (split at a page, a heading or
    a numbered item):
    - **passages**: definitions, theorems, explanations, each with a role (definition, intuition,

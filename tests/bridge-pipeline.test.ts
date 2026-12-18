@@ -241,6 +241,63 @@ describe("runPipeline", () => {
     recipes = {};
   });
 
+  it("holds a scan before mapping it and rejects empty input without spending model calls", async () => {
+    const docs = await Promise.all(["scan", "empty", "clean"].map(async id => {
+      const path = "Textbooks/" + id + ".pdf";
+      await writeFile(join(root, "CS1231S", path), id);
+      return { ...sources()[0], id, path, name: id + ".pdf", fingerprint: sha(id) };
+    }));
+    const model = vi.fn<AgentTask>(async () => ({ units: [] }));
+    const r = await runPipeline(request({ sources: docs, holdScans: true, commentary: false }), {
+      root, agent: model, progress: () => {},
+      extract: async file => file.endsWith("empty.pdf") ? Array(100).fill(" \n")
+        : file.endsWith("scan.pdf") ? { pages: Array(80).fill(NOTES), ocr: Array.from({ length: 40 }, (_, i) => i + 1) }
+        : { pages: [NOTES, EPP, TUT], ocr: [2] },
+    });
+    expect(r.skipped).toEqual([{ id: "scan", reason: expect.stringContaining("40 of 80") }]);
+    expect(r.failed).toEqual([{ id: "empty", error: expect.stringContaining("searchable PDF") }]);
+    expect(r.processed.map(x => x.id)).toEqual(["clean"]);
+    expect(model.mock.calls.map(([t]) => t.source?.id)).toEqual(["clean"]);
+  });
+
+  it("holds a whole book before rendering, then reuses its syllabus map and counts only uncached selected pages", async () => {
+    const name = "Calculus.pdf";
+    const source = { ...sources()[0], path: "Textbooks/" + name, name, fingerprint: sha(name) };
+    await writeFile(join(root, "CS1231S", source.path), name);
+    const pages = Array.from({ length: 80 }, (_, p) => "Compute the definite integral ∫ x dx over interval " + (p + 1) + ".");
+    const phases: string[] = [];
+    const pdfPages = vi.fn(async (_: string, ns: number[]) => Object.fromEntries(ns.map(n => ["page-" + n + ".jpg", new Uint8Array([n])])));
+    const run = (maxMathsPages: number, over: Partial<PipelineRequest> = {}) =>
+      runPipeline(request({ sources: [source], maxMathsPages, commentary: false, ...over }), {
+        root, pdfPages, progress: () => {}, extract: async () => [...pages],
+        agent: async task => {
+          phases.push(task.phase!);
+          if (task.phase === "outline") return [{ first: 1, last: 78, relation: "unrelated" }, { first: 79, last: 80, relation: "teaches" }];
+          if (task.phase === "maths") return { "page-80.jpg": pages[79] };
+          return { units: [{ concepts: ["C5"], quote: pages[79] }] };
+        },
+      });
+    const held = await run(1);
+    expect(held.skipped[0].reason).toContain("2 pages");
+    expect([held.processed, held.failed, held.pages, held.touched]).toEqual([[], [], [], []]);
+    expect(pdfPages).not.toHaveBeenCalled();
+    expect(phases).toEqual(["outline"]);
+    const work = join(root, "CS1231S", ".padsync");
+    const dir = join(work, "transcriptions", source.fingerprint);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "79.json"), JSON.stringify(pages[78]));
+    expect((await run(0)).skipped[0].reason).toContain("limit of 0");
+    const ok = await run(1);
+    expect(ok.processed[0].units).toBe(1);
+    expect(pdfPages.mock.calls.map(c => c[1])).toEqual([[80]]);
+    expect(phases).toEqual(["outline", "maths", "maths", "breakdown"]);
+    expect(JSON.parse(await readFile(join(work, "units", source.fingerprint + ".json"), "utf8")).units[0].page).toBe(80);
+    // An explicit request to start over gets a fresh syllabus map.
+    await run(0, { only: [source.id] });
+    expect(phases.slice(4)).toEqual(["outline", "breakdown"]);
+    await expect(run(-1)).rejects.toThrow("per-PDF");
+  });
+
   it("makes verified week drafts before another file finishes and replaces them after reading", async () => {
     const reading = sources().slice(0, 3);
     const events: string[] = [];

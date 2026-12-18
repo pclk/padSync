@@ -64,6 +64,7 @@ import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, Pr
 import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, validExtraction } from "./pipeline-opt.ts";
 import { blockedUntil } from "./usage-windows.ts";
 import { pipelineMeter, reachedLimit } from "./pipeline-tokens.ts";
+import { readingFiles } from "./reading-input.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { dialoguePartsOf, nextSentences, speakable } from "./speech-text.ts";
@@ -569,7 +570,8 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       } while (true);
       return control;
     };
-    const attempt = async (choice: Choice, { files, prompt, outFile, label, recipe, images, phase, onDraft, source }: Parameters<AgentTask>[0], fileMode = false) => {
+    const attempt = async (choice: Choice, { files: inputsForTask, prompt, outFile, label, recipe, images, phase, onDraft, source }: Parameters<AgentTask>[0], fileMode = false) => {
+      const files = readingFiles(inputsForTask, phase);
       const { agent: provider, options: baseOptions } = choice;
       const supportedEfforts = catalog.accounts
         .find((a) => a.id === login(choice) && a.agent === provider)

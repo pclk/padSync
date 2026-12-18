@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
-import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
+import { bookPdf, DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { taskModel } from "./task-models";
 import { db } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
@@ -276,6 +276,8 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     if (step === "process") {
       extra.smallParts = selected.smallParts;
       extra.fullBooks = selected.fullBooks;
+      if (selected.holdScans) extra.holdScans = true;
+      if (selected.maxMathsPages !== undefined) extra.maxMathsPages = selected.maxMathsPages;
     }
   }
   // The pages come out in priority order (the Overview reads most important first).
@@ -298,16 +300,25 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   } else if (policy.maxCalls || policy.maxTokens) {
     extra = { ...extra, policy: { ...defaultPolicy, maxCalls: policy.maxCalls, maxTokens: policy.maxTokens } };
   }
-  const id = await requestPipeline(folder, step, extra, {}, processing.model);
-  if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   let count: number | undefined;
   if (step === "process") {
     const sources = await courseSources(folder.id);
     const want = extra.only ? new Set(extra.only) : null;
-    count = sources.filter(
+    const requested = sources.filter(
       (s) => (want ? want.has(s.id) : s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed") && s.data.state !== "deleted",
-    ).length;
+    );
+    count = requested.length;
+    // Narrow the work list, never the course's evidence. Existing book
+    // citations still participate in weeks updated by another source.
+    if (selected.excludeBookPdfs) {
+      extra.only = requested.filter(s => !bookPdf(s.data.path)).map(s => s.id);
+      if (!extra.only.length) throw new Error("No files left to process. Include book PDFs in Customize or select other files.");
+      if (!want) extra.reusePending = true;
+      count = extra.only.length;
+    }
   }
+  const id = await requestPipeline(folder, step, extra, {}, processing.model);
+  if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
   return id;
 }
@@ -377,9 +388,10 @@ export function pipelineCompletionNotice(
   job: Pick<CourseJob, "courseId" | "code" | "kind">,
   applied: Pick<ApplySummary, "pages">,
   problems: readonly string[],
+  skipped = 0,
 ): Omit<CourseNotice, "id"> {
   const label = LABELS[job.kind];
-  const message = `${job.code}: ${label.done.toLowerCase()}${problems.length ? ` (${problems.length} problem${problems.length === 1 ? "" : "s"})` : ""}`;
+  const message = `${job.code}: ${label.done.toLowerCase()}${skipped ? ` · ${skipped} skipped` : ""}${problems.length ? ` (${problems.length} problem${problems.length === 1 ? "" : "s"})` : ""}`;
   const tone = problems.length ? "error" : "done";
   const seen = new Set<string>();
   const uniquePages = applied.pages.filter((p) => {
@@ -388,14 +400,14 @@ export function pipelineCompletionNotice(
     return true;
   });
   if (!uniquePages.length) {
-    return { tone, message, href: sourcesHref(job.courseId, "pages"), action: problems.length ? "See why" : "Open" };
+    return { tone, message, href: sourcesHref(job.courseId, "pages"), action: problems.length || skipped ? "See why" : "Open" };
   }
   const links: NoticeLink[] = uniquePages.slice(0, 3).map((p) => ({
     label: shortPageTitle(p.title),
     href: notebookHref(p.notebookId),
     notebookId: p.notebookId,
   }));
-  if (problems.length) links.push({ label: "See why", href: sourcesHref(job.courseId, "pages") });
+  if (problems.length || skipped) links.push({ label: "See why", href: sourcesHref(job.courseId, "pages") });
   else if (uniquePages.length > 3) links.push({ label: "Study pages", href: sourcesHref(job.courseId, "pages") });
   return {
     tone,
@@ -432,7 +444,9 @@ async function finish(job: CourseJob, done: ServerJob) {
     const r = await saveScan(job.courseId, scan);
     if (job.scheduled && read(keys.schedule, "") && scan.complete !== false) {
       const folder = await course(job.courseId);
-      const pending = (await courseSources(job.courseId)).some(s => ["new","changed","failed"].includes(s.data.state));
+      const settings = courseProcessing(job.courseId);
+      const pending = (await courseSources(job.courseId)).some(s => ["new","changed","failed"].includes(s.data.state)
+        && !(settings.excludeBookPdfs && bookPdf(s.data.path)));
       if (pending && folder?.data.course?.concepts?.length) await startPipeline(folder, "process", {plainFirst:false});
     }
     const down = downloadSummary(scan);
@@ -471,15 +485,18 @@ async function finish(job: CourseJob, done: ServerJob) {
     return;
   }
   const applied = await applyResult(job.courseId, job.id, result);
-  showNotice(pipelineCompletionNotice(job, applied, await recordApplied(job.courseId, applied, result)));
+  showNotice(pipelineCompletionNotice(job, applied, await recordApplied(job.courseId, applied, result), result.skipped.length));
 }
 
 /** After a result is applied (at once, or once its preview is accepted): what the panels show. Returns the problems. */
 export async function recordApplied(courseId: string, applied: ApplySummary, result: PipelineResult): Promise<string[]> {
   const keys = courseKeys(courseId);
   writeValue(keys.deferred, result.deferredWeeks);
-  writeValue(keys.pipelineLast, `${applySummary(applied, result)} · ${new Date().toLocaleString()}`);
   const names = new Map((await courseSources(courseId)).map((s) => [s.id, s.data.name]));
+  const summary = [`${applySummary(applied, result)} · ${new Date().toLocaleString()}`];
+  for (const s of result.skipped.slice(0, 6)) summary.push(`${names.get(s.id) ?? s.id} · ${s.reason}`);
+  if (result.skipped.length > 6) summary.push(`${result.skipped.length - 6} more skipped. See the run log for details.`);
+  writeValue(keys.pipelineLast, summary.join("\n"));
   const problems = [...result.failed.map((f) => `${names.get(f.id) ?? f.id}: ${f.error}`), ...result.warnings];
   if (problems.length) writeValue(keys.notes, problems.slice(0, 6).join("\n"));
   return problems;

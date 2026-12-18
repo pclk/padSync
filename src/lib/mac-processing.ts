@@ -4,7 +4,7 @@ import { BUILTIN_PRICES, formatUsd, priceFor } from "./chat-cost";
 import type { AccountUsage, CatalogAccount, DisabledModels } from "./chat-types";
 import { chooseModel, describeModel, EFFORTS, fallbackCatalog, filterEnabledAccounts, modelChoice, readStored, sameModel, writeStored } from "./chat-ui";
 import type { RunRecord } from "./course-jobs";
-import { editFallbacks, modelKey, type FallbackEdit, PRESETS, processingFor, suggestedProcessingModel, type Preset, type ProcessingPreferences } from "./course-processing";
+import { editFallbacks, modelKey, type FallbackEdit, PDF_MATHS_LIMITS, PRESETS, processingFor, suggestedProcessingModel, type Preset, type ProcessingPreferences } from "./course-processing";
 import { estimateRun } from "./pipeline-estimate";
 import { taskModel } from "./task-models";
 import type { CourseConcept, SourceEntity } from "./types";
@@ -51,7 +51,8 @@ export interface ProcessingChange {
   model?: string;
   customId?: boolean;
   effort?: string;
-  option?: "commentary" | "plainFirst" | "smallParts" | "fullBooks";
+  option?: "commentary" | "plainFirst" | "smallParts" | "fullBooks" | "holdScans" | "excludeBookPdfs";
+  maxMathsPages?: number;
   enabled?: boolean;
   reset?: boolean;
   pipeline?: boolean;
@@ -87,7 +88,11 @@ export function configureProcessing(prefs: ProcessingPreferences, preset: Preset
       const efforts = current.model?.efforts ?? EFFORTS[choice.agent];
       if (change.effort && !efforts.includes(change.effort)) throw new Error("Unsupported reasoning effort.");
       custom.model = modelChoice({ agent: choice.agent, options: { ...choice.options, effort: change.effort || undefined } });
-    } else if (change.option && ["commentary", "plainFirst", "smallParts", "fullBooks"].includes(change.option) && typeof change.enabled === "boolean") {
+    } else if (change.maxMathsPages !== undefined) {
+      if (change.maxMathsPages === -1) delete custom.maxMathsPages;
+      else if (PDF_MATHS_LIMITS.includes(change.maxMathsPages)) custom.maxMathsPages = change.maxMathsPages;
+      else throw new Error("Unsupported maths page limit.");
+    } else if (change.option && ["commentary", "plainFirst", "smallParts", "fullBooks", "holdScans", "excludeBookPdfs"].includes(change.option) && typeof change.enabled === "boolean") {
       custom[change.option] = change.enabled;
     } else throw new Error("Unknown processing setting.");
     if (custom.fallbacks) {
@@ -134,6 +139,7 @@ export function processingReview(catalog: Catalog, prefs: ProcessingPreferences,
     const recommended = suggestion && describeModel(catalog.accounts, suggestion);
     return {
       ...config,
+      mathsLimits: PDF_MATHS_LIMITS,
       fallbacks: (config.fallbacks ?? []).map(c => {
         const item = describeModel(catalog.enabled, c);
         return { label: item.label, model: c.options.model, account: c.options.account ?? c.agent,

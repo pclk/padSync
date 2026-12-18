@@ -40,6 +40,7 @@ struct MaterialsReview: Decodable {
             struct Maths: Decodable { let input, output: Int }
             let minutes, calls, inputTokens, outputTokens: [Int]
             let sourceTokens, writingCalls: Int
+            let excludedBooks: Int?
             let reasoningTokens: Int?
             let mathsTokens: Maths
         }
@@ -47,6 +48,10 @@ struct MaterialsReview: Decodable {
         let account, modelId, cost, suggestion: String?
         let efforts: [String]
         let commentary, fullBooks, smallParts, plainFirst: Bool
+        let holdScans: Bool?
+        let excludeBookPdfs: Bool?
+        let maxMathsPages: Int?
+        let mathsLimits: [Int]?
         let custom, followsPipeline, recommended: Bool
         let estimate: Estimate
     }
@@ -150,7 +155,9 @@ struct MacMaterialsView: View {
                    data.topics > 0, !pending.isEmpty, matches(data) {
                     Button("Update pages") {
                         send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
-                    }.buttonStyle(.pad(.primary, small: true)).disabled(busy || picked.isEmpty || error != nil)
+                    }.buttonStyle(.pad(.primary, small: true))
+                        .disabled(busy || picked.isEmpty || error != nil ||
+                            data.presets.first(where: { $0.id == data.selected })?.estimate.excludedBooks == picked.count)
                     #if DEBUG
                     .onAppear { model.updatePagesCourse = course }
                     .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
@@ -225,6 +232,9 @@ struct MacMaterialsView: View {
                     Text(job == nil ? "Processing & estimate" : "Settings for future runs").font(Pad.smMedium)
                     if let preset = data.presets.first(where: { $0.id == data.selected }) {
                         Text("\(preset.label) · \(preset.model)").font(Pad.xs).foregroundStyle(.secondary).lineLimit(2)
+                        if let excluded = preset.estimate.excludedBooks, excluded > 0 {
+                            Text("Leaving out \(excluded) book PDF\(excluded == 1 ? "" : "s")").font(Pad.xs)
+                        }
                     }
                 }
                 Spacer()

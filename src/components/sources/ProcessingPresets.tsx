@@ -1,7 +1,7 @@
 import { useAccountUsage, atLimit, blockedUntil, effectiveWindows, resetsIn, readingAge } from "@/lib/account-usage";
 import { filterEnabledAccounts, describeModel, modelChoice, sameModel } from "@/lib/chat-ui";
 import { courseKeys, useCourseValue, type RunRecord } from "@/lib/course-jobs";
-import { editFallbacks, type FallbackEdit, modelKey, DEFAULT_PROCESSING, PRESETS, processingFor, suggestedProcessingModel, type Preset, type Processing } from "@/lib/course-processing";
+import { editFallbacks, type FallbackEdit, modelKey, DEFAULT_PROCESSING, PDF_MATHS_LIMITS, PRESETS, processingFor, suggestedProcessingModel, type Preset, type Processing } from "@/lib/course-processing";
 import { estimateRun, type RunEstimate } from "@/lib/pipeline-estimate";
 import { taskModel, useModelCatalog, useTaskModel } from "@/lib/task-models";
 import type { CourseConcept, SourceEntity } from "@/lib/types";
@@ -41,6 +41,7 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
     const overrides = { ...prefs.overrides };
     if (patch) {
       const next = { ...overrides[current], ...patch };
+      if (next.maxMathsPages === undefined) delete next.maxMathsPages;
       if (next.fallbacks) next.fallbacks = next.fallbacks.filter(f => modelKey(f) !== modelKey(next.model ?? base));
       if (!next.fallbacks?.length) delete next.fallbacks;
       if (Object.keys(next).length) overrides[current] = next;
@@ -65,7 +66,9 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
     ["commentary", "Write and check explanations, weekly summaries and personal study notes"],
     ["plainFirst", "Show source pages while writing, except on weeks with ink"],
     ["smallParts", "Read in smaller parts (30,000 instead of 60,000 characters)"],
+    ["excludeBookPdfs", "Leave out PDFs in Books, Textbooks, Readings and References folders"],
     ["fullBooks", "Read whole textbooks, including chapters outside the syllabus"],
+    ["holdScans", "Hold PDFs when at least half the pages needed OCR"],
   ] as const;
   return (
     <div className="space-y-2 border-b border-slate-100 p-3 text-xs text-slate-600" data-estimate>
@@ -95,12 +98,17 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
       {!!sources.length && <p className="tabular-nums">
         ~{range(estimate.minutes)} min · {range(estimate.calls)} {estimate.calls[1] === 1 ? "call" : "calls"}
         {estimate.reasoningTokens === undefined && " · Thinking needs matching run history"}
-        {!!estimate.mathsTokens.input && <span className="block">If all pages need maths transcription, add ~{compact.format(estimate.mathsTokens.input)} input and ~{compact.format(estimate.mathsTokens.output)} output tokens.</span>}
+        {!!estimate.mathsTokens.input && <span className="block">Heavy maths transcription could add ~{compact.format(estimate.mathsTokens.input)} input and ~{compact.format(estimate.mathsTokens.output)} output tokens.</span>}
+      </p>}
+      {(settings.holdScans || settings.maxMathsPages !== undefined) && <p>
+        PDF checks on · {settings.holdScans && "Hold scans · "}{settings.maxMathsPages === undefined ? "No maths limit" : `${settings.maxMathsPages} new maths pages per PDF`}. Estimates include text from files that may be held.
       </p>}
       <p aria-live="polite">
         {settings.commentary ? "Checked explanations and summaries." : "Source passages only. No generated explanations or personal notes."}
         {settings.plainFirst && " Early preview."} {settings.smallParts ? "Shorter reading batches." : "Standard reading batches."}
-        {settings.fullBooks ? " Full textbooks can use many more calls." : " Syllabus-relevant book sections."}
+        {settings.excludeBookPdfs
+          ? ` Leaving out ${estimate.excludedBooks} book PDF${estimate.excludedBooks === 1 ? "" : "s"} from this estimate and update.`
+          : settings.fullBooks ? " Full textbooks can use many more calls." : " Syllabus-relevant book sections."}
       </p>
       <div className="flex flex-wrap items-center gap-x-2">
         <ModelPicker accounts={accounts} fallback={fallback} disabledModels={disabled} value={choice}
@@ -149,10 +157,20 @@ export function ProcessingPresets({ courseId, sources, concepts }: { courseId: s
         <div className="mt-2 space-y-2 rounded-lg bg-slate-50 p-3">
           {options.map(([key, label]) => (
             <label key={key} className="flex items-start gap-2">
-              <input type="checkbox" checked={settings[key]} disabled={key === "plainFirst" && !settings.commentary}
+              <input type="checkbox" checked={!!settings[key]}
+                disabled={(key === "plainFirst" && !settings.commentary) || (key === "fullBooks" && settings.excludeBookPdfs)}
                 onChange={(e) => change({ [key]: e.target.checked })} />{label}
             </label>
           ))}
+          <label className="flex flex-wrap items-center gap-2">
+            New maths pages per PDF
+            <select className="field text-xs" value={settings.maxMathsPages ?? ""}
+              onChange={e => change({ maxMathsPages: e.target.value === "" ? undefined : Number(e.target.value) })}>
+              <option value="">No limit</option>
+              {PDF_MATHS_LIMITS.map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+          <p>Held PDFs stay pending. The maths limit applies after textbook mapping and skips cached pages. Each new page can take up to three readings.</p>
           <p>Saved for this course on this device. Changes apply to new jobs. Scans use no model.</p>
           <button type="button" className="font-medium text-brand-700" onClick={() => change()}>Reset {PRESETS[current].label}</button>
         </div>
