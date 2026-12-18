@@ -29,6 +29,11 @@ try {
           origin: "folder", fingerprint: "proofs", modifiedAt: t, addedAt: t, seenAt: t },
       },
       {
+        id: id + "-later", kind: "source", notebookId: id, parentId: "", deleted: 0, hlc: t + "-0003-seed",
+        data: { name: "Later.pdf", path: "Week 02/Later.pdf", size: 5000, state: "new", class: "readable",
+          origin: "folder", fingerprint: "later", modifiedAt: t, addedAt: t, seenAt: t },
+      },
+      {
         id,
         kind: "folder",
         notebookId: id,
@@ -47,7 +52,24 @@ try {
   await mac.page.getByTestId("source-row").getByText("Proofs.pdf", { exact: true }).first().click();
   assert.equal(await mac.page.getByLabel("Original file").inputValue(), id + "-source");
   await mac.page.getByRole("heading", {name: "Model output"}).waitFor();
+  await mac.page.getByRole("button", { name: "Study pages", exact: true }).first().click();
+  await mac.page.getByRole("button", {name:"Inspect sources", exact:true}).click({timeout:10000});
+  const inspection = mac.page.getByRole("dialog",{name:"Inspect sources"});
+  await inspection.getByLabel("Weeks to update").selectOption("only");
+  await inspection.getByText("0 of 2 files in this update").waitFor({timeout:5000});
+  await inspection.getByLabel("Week for Proofs.pdf").selectOption("1");
+  await inspection.getByLabel("PDF pages for Proofs.pdf").fill("17");
+  await inspection.getByText("1 of 2 files in this update").waitFor({timeout:5000});
+  await inspection.getByRole("button",{name:"Done",exact:true}).click();
+  await mac.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
+  await mac.page.getByRole("button", {name:/Only Week 1 · 1 files?/}).waitFor({timeout:15000});
+  const queued = mac.page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
   await mac.page.getByRole("button", { name: "Process pending files" }).click({ timeout: 20000 });
+  const request = JSON.parse((await queued).postDataJSON().files.find(f=>f.path==="pipeline.json").text);
+  assert.deepEqual(request.weekScope,[1]);
+  assert.deepEqual(request.only,[id+"-source"]);
+  assert.deepEqual(request.pageRanges,{[id+"-source"]:"17"});
+  console.log("✓ Saved week assignment and PDF selection exclude later lectures before the bridge starts");
   const { token } = await api("/api/tokens", { name: "Workspace test" });
   const claim = await until(
     async () =>

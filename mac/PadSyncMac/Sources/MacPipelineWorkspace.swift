@@ -409,11 +409,12 @@ struct MacPipelineWorkspace: View {
                 Stepper("Week \(week)", value: $week, in: 0...999)
                 if live {
                     let skip = control.rows("skip").compactMap { $0.int.map(Int.init) }
-                    Button(control.num("priority") == week && control["priority"]?.int != nil ? "Clear priority" : "Do next") {
+                    Button(control.num("priority") == week && control["priority"]?.int != nil ? "Clear priority" : "Write next") {
                         if control["priority"]?.int == Int64(week) { patch(["priority": NSNull()]) }
                         else { patch(["priority": week]) }
                     }
-                    Button(skip.contains(week) ? "Unskip" : "Skip") { patch(["skip": skip.contains(week) ? skip.filter { $0 != week } : skip + [week]]) }
+                    .help("Changes writing order. Choose weeks in Sources before starting to limit file reading.")
+                    Button(skip.contains(week) ? "Unskip" : "Skip writing") { patch(["skip": skip.contains(week) ? skip.filter { $0 != week } : skip + [week]]) }
                 }
                 Button("Regenerate week") { perform("render", ["week": week]) }
             }.disabled(busy || !initialized)

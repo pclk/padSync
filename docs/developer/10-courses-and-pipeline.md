@@ -133,6 +133,48 @@ padSync estimates the run (`src/lib/pipeline-estimate.ts`): the number of AI cal
 range from "no page needs reading as maths" to "every page does", next to how much of the chosen
 login's plan is left.
 
+### Choosing weeks and checking files
+
+On the Mac choose **Sources → Inspect sources**. In the browser use **Study pages → Inspect
+sources**. Select **Only Week 1** to read that week's files. **Through Week 3** also collects
+late additions from weeks 1 and 2. **All weeks** is the initial setting. These choices stay
+with the course on this device, including scheduled updates. Ticking files narrows one update.
+
+An explicit Week 01, W1 or Wk 1 in the path assigns a file automatically. Turn on lecture
+number matching for courses where Lecture01 means Week 1. Tutorial numbers, lecture groups
+like L2, dates and ambiguous paths need a manual assignment. A limited update leaves
+unassigned files waiting. Weeks detected from file names can be planned before topic
+approval. Their files wait until the week has at least one approved topic. To use a shared source, assign it a week and optionally choose a chapter.
+**Reference only** and **Hold** keep the original available and leave it out of new readings.
+**Wait for replacement** waits for the next changed fingerprint. Replace the original in
+Finder, then scan again. A replacement with a previous page selection waits for review.
+
+The job owner in `src/lib/course-jobs.ts` applies `src/lib/source-plan.ts` before submitting.
+The bridge checks the assignments again before opening pending files, extracting text,
+transcribing maths or speech and retrying failures. Only the chosen weeks supply reading
+topics and receive drafts, writing and follow-up jobs. Previously checked evidence stays
+available for those topics. **Write next** changes the writing order during a run. Set
+the week limit before starting. Folder scans still discover the full course and a separate
+syllabus proposal can look at file headings across weeks.
+
+**Check PDF** uses the same signed bridge connection as file previews. The Mac extracts
+and caches text locally. `bridge/inspect-pdf.ts` counts possible new maths pages, cache
+hits, OCR pages, sparse text and damaged characters. Compare a sample page with the
+extracted text. A soft image or a broken symbol is a warning to check the original.
+Counts precede syllabus filtering and can change as the cache fills. Identical files,
+matching extracted text, similar export names and recordings with slides in the same
+week are flagged for review. Different examples or annotations may make both files useful.
+
+Enter PDF page numbers such as **4-12, 17** to include just an assigned chapter, even
+under the book exclusion. Local extraction can read the whole PDF. Only the selected
+pages reach image transcription and passage selection. Quotes, figures and solutions
+are checked within those pages and keep the original page numbers. Each range has its own
+cache entry and appears in the source's reading history. A partial PDF stays pending.
+Choose a new range and assign the appropriate week when the next chapter becomes available.
+The same pages are never automatically queued again. Enter **all** to return to processing
+the file under the preset's book settings. Requests with week limits or chapter selections
+require a bridge that understands them.
+
 ### Keeping usage down
 
 In **Processing & estimate** on the Mac or **Study pages** in the browser, open

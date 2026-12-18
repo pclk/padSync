@@ -260,6 +260,68 @@ describe("runPipeline", () => {
     expect(model.mock.calls.map(([t]) => t.source?.id)).toEqual(["clean"]);
   });
 
+  it("filters before reading, even if a broad picker includes later PDFs, decks or recordings", async () => {
+    const src = { ...sources()[0], path:"Week 5/notes.pdf", name:"notes.pdf" };
+    const later = { ...src, id:"later", path:"Week 6/later.pdf" };
+    await writeFile(join(root, "CS1231S", src.path), NOTES);
+    const all = [src, later, sources()[4], {...later, id:"slides",path:"future.pptx"}];
+    const pages = [NOTES, "Compute the definite integral ∫ x dx over today's interval.", "SECRET WEEK SIX ∫ x dx should never be read or verified."];
+    const extract = vi.fn(async () => ({pages, figures:[0,0,1]}));
+    const transcribe = vi.fn();
+    const pdfPages = vi.fn(async (_:string, ns:number[]) => Object.fromEntries(ns.map(n=>["page-"+n+".jpg",new Uint8Array([n])])));
+    const seen:string[] = [];
+    const run = (over: Partial<PipelineRequest> = {}) => runPipeline(request({ sources:all,
+      only: all.map(s=>s.id), reusePending:true, commentary:false, weekScope:[5],
+      sourceWeeks:{[src.id]:5,later:6,"src-video":6}, pageRanges:{[src.id]:"2"}, ...over }), {
+      root, progress:()=>{}, extract, transcribe, pdfPages,
+      agent: async task => {
+        seen.push(JSON.stringify(task.files));
+        if (task.phase === "maths") return {"page-2.jpg":pages[1]};
+        return { units:[{concepts:["C5.1","C6"],quote:pages[1]}, {concepts:["C5"],quote:pages[2]}, {kind:"figure",page:3,concepts:["C5"]}] };
+      }
+    });
+    const result=await run();
+    expect(result.failed).toEqual([]);
+    expect(result.processed).toEqual([expect.objectContaining({id:src.id,parts:["2"],units:1})]);
+    expect(result.touched).toEqual(["C5.1"]);
+    expect(result.pages.map(p=>p.week)).toEqual([5,5]);
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(pdfPages.mock.calls.map(c=>c[1])).toEqual([[2]]);
+    expect(seen.join(" ")).not.toMatch(/SECRET WEEK SIX|Functions|page-3.jpg/);
+    expect((await run({sourceWeeks:{}})).processed).toEqual([]);
+    const partial={...src,state:"changed" as const,processed:src.fingerprint,readParts:["2"]};
+    const saved=await run({sources:[partial],step:"pages",weeksToRender:[5,6]});
+    expect(saved.pages.map(p=>p.week)).toEqual([5,5]);
+    expect(saved.pages[0].html).toContain("integral");
+    expect((await run({pageRanges:{[src.id]:"7"}})).failed[0].error).toContain("outside this PDF");
+    expect((await run({pageRanges:undefined,maxMathsPages:0})).skipped[0].reason).toContain("above the limit");
+  });
+
+  it("adds a later chapter without rereading or losing earlier chapters when rendering from cache", async () => {
+    const book = { ...sources()[0], path:"Textbooks/book.pdf", name:"book.pdf" };
+    await writeFile(join(root, "CS1231S", book.path), NOTES);
+    const pages = [NOTES, "A function maps each element of the domain to a unique output."];
+    const sent:string[] = [];
+    const read = (week:number, page:string, readParts?:string[]) => runPipeline(request({
+      version:2, weekScope:[week], sourceWeeks:{[book.id]:week}, pageRanges:{[book.id]:page},
+      sources:[{...book,readParts,processed:readParts ? book.fingerprint : undefined}], commentary:false
+    }), { root, extract:async()=>pages, progress:()=>{}, agent:async task=>{
+      sent.push(String(task.files["source.txt"]));
+      return week===5 ? answers["Week 5 notes"] : {units:[{concepts:["C6"],quote:pages[1]}]};
+    }});
+    const first = await read(5,"1");
+    const second = await read(6,"2",first.processed[0].parts);
+    expect(second.processed[0].parts).toEqual(["1","2"]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).not.toContain("relation");
+    const render = await runPipeline(request({version:2,step:"pages",weeksToRender:[5,6],commentary:false,
+      sources:[{...book,state:"changed",processed:book.fingerprint,readParts:second.processed[0].parts}]
+    }), {root,extract:async()=>{ throw new Error("unexpected extraction"); },agent:async()=>{throw new Error("unexpected call");},progress:()=>{}});
+    expect(render.pages.find(p=>p.week===5 && p.kind==="reference")?.html).toContain("equivalence");
+    expect(render.pages.find(p=>p.week===6 && p.kind==="reference")?.html).toContain("unique output");
+  });
+
   it("holds a whole book before rendering, then reuses its syllabus map and counts only uncached selected pages", async () => {
     const name = "Calculus.pdf";
     const source = { ...sources()[0], path: "Textbooks/" + name, name, fingerprint: sha(name) };

@@ -1,6 +1,7 @@
 import { pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
-import { DEFAULT_PROCESSING, PRESETS, type Preset } from "./course-processing";
+import { courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
+import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
 import { configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
@@ -9,7 +10,10 @@ import type { FolderEntity } from "./types";
 
 interface Request {
   courseId: string;
-  action: "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  edit?: PlanEdit;
+  file?:string;
+  fingerprint?:string;
+  action: "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -27,7 +31,7 @@ const submitting = new Set<string>();
 export async function macMaterials(request: Request) {
   const { courseId, action, jobId, preset } = request;
   if (action === "workspace") return (await import("./mac-sources")).nativeSources({ ...request, op: request.op ?? "" });
-  const edit = action !== "review";
+  const edit = action !== "review" && action !== "inspect";
   if (edit && submitting.has(courseId)) throw new Error("A course action is already in progress.");
   if (edit) submitting.add(courseId);
   try {
@@ -80,12 +84,22 @@ export async function macMaterials(request: Request) {
     }
     const concepts = course.concepts ?? [];
     const weeks = [...new Set(concepts.flatMap(c => c.week === undefined ? [] : [c.week]))].sort((a, b) => a - b);
+    const available = courseWeeks(course);
+    let plan = read(keys.sourcePlan,defaultPlan);
     const refresh = !!read(keys.refresh, null) || (await pendingReviews(courseId)).length > 0;
     if (action === "pages") {
       if (!weeks.length || refresh || proposal) throw new Error("Reload to review changes before rendering.");
-      return await startPipeline(folder, "pages", { weeksToRender: weeks });
+      const scope = scopeWeeks(plan,available);
+      const render = weeks.filter(n=>!scope || scope.includes(n));
+      if (!render.length) throw new Error("No approved topics in these weeks.");
+      return await startPipeline(folder, "pages", { weeksToRender: render, weekScope:scope });
     }
-    const pending = (await courseSources(courseId)).filter(s => ["new", "changed", "failed"].includes(s.data.state));
+    const all = await courseSources(courseId);
+    if (action === "sourcePlan" && request.edit) {
+      plan = editPlan(plan,request.edit,all);
+      writeValue(keys.sourcePlan,plan);
+    }
+    const pending = all.filter(s => ["new", "changed", "failed"].includes(s.data.state));
     let prefs = read(keys.processing, DEFAULT_PROCESSING);
     const picked = request.picked && new Set(request.picked);
     const sources = picked ? pending.filter(s => picked.has(s.id)) : pending;
@@ -98,6 +112,11 @@ export async function macMaterials(request: Request) {
       writeValue(keys.processing, { ...prefs, selected: preset });
       return await startPipeline(folder, "process", { only: sources.map(s => s.id), reusePending: true });
     }
+    if (action === "inspect") {
+      const row = sourceSelection(all,plan,available).rows.find(r=>r.id===request.file);
+      if (!row?.pdf || row.fingerprint!==request.fingerprint) throw new Error("The PDF changed. Reload the list.");
+      return (await import("./inspect-pdf")).checkPdf(course.code,row.path,row.fingerprint,row.choice.pages,row.admin);
+    }
     const runs = read<RunRecord[]>(keys.runs, []);
     const catalog = await processingCatalog(request.refreshCatalog);
     if (action === "configure") {
@@ -105,8 +124,11 @@ export async function macMaterials(request: Request) {
       prefs = configureProcessing(prefs, preset, request.change ?? {}, catalog);
       writeValue(keys.processing, prefs);
     }
+    const estimate = sourceSelection(all,plan,available,request.picked);
+    const {rows,files,label} = sourceSelection(all,plan,available,request.picked,processingFor(prefs).excludeBookPdfs);
     return {
-      ...processingReview(catalog, prefs, sources, concepts, runs),
+      ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs),
+      inspection:{rows, label, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
       refresh, notes: read(keys.notes, null), last: read(keys.pipelineLast, null), scan: read(keys.scanLast, null),

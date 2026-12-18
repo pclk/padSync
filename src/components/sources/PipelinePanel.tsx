@@ -1,3 +1,5 @@
+import { selectedTopics } from "@/lib/source-plan";
+import { SourceInspection, useSourceSelection } from "./SourceInspection";
 import { RefreshPreview } from "./RefreshPreview";
 import { ProcessingPresets } from "./ProcessingPresets";
 import { useEffect, useMemo, useState } from "react";
@@ -40,7 +42,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   const [last] = useCourseValue<string | null>(keys.pipelineLast, null);
   const {first:refresh,count,remove} = useReviewQueue(course.id);
   const [previewing, setPreviewing] = useState(false);
-  const [deferred] = useCourseValue<number[]>(keys.deferred, []);
+  const [deferredWeeks] = useCourseValue<number[]>(keys.deferred, []);
   const concepts = useMemo(() => course.data.course?.concepts ?? [], [course]);
 
   const start = async (step: PipelineStep, extra: Parameters<typeof startPipeline>[2] = {}) => {
@@ -54,11 +56,14 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
     }
   };
 
-  const todo = sources.filter((s) => s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed");
+  const review = useSourceSelection(course,sources,picked);
+  const todo = review.files;
+  const deferred = deferredWeeks.filter(n=>!review.scope || review.scope.includes(n));
   const videos = todo.filter((s) => s.data.class === "video").length;
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
+  const render = weeks.filter(n=>!review.scope || review.scope.includes(n));
   const busy = !!job;
-  const label = processButtonLabel({ todoCount: todo.length, pickedCount: picked.length, job });
+  const label = processButtonLabel({ todoCount: todo.length, pickedCount: picked.length ? todo.length : 0, job });
 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
@@ -69,7 +74,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </button>
         <button
           className="btn btn-primary btn-sm"
-          disabled={busy || !concepts.length || (!picked.length && !todo.length)}
+          disabled={busy || !concepts.length || !todo.length}
           onClick={async () => {
             const ok = picked.length ? await start("process", { only: picked, reusePending: true }) : await start("process");
             if (ok && picked.length) onPicked?.();
@@ -80,6 +85,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </button>
       </div>
 
+      {!busy && <SourceInspection review={review}/>}
       {job && (
         <div className="border-b border-slate-100 p-3 text-sm" role="status">
           <div className="flex items-center gap-2">
@@ -138,7 +144,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
       {proposal && <Proposal course={course} proposal={proposal.result} onDone={() => setProposal(null)} onAgain={(note) => void start("concepts", { note, previous: proposal.result.proposal?.concepts })} busy={busy} />}
 
       {busy && <p className="px-3 pt-3 text-sm font-medium">Settings for future runs</p>}
-      <ProcessingPresets courseId={course.id} sources={picked.length ? sources.filter((x) => picked.includes(x.id)) : todo} concepts={concepts} />
+      <ProcessingPresets courseId={course.id} sources={review.estimates} concepts={selectedTopics(concepts,review.scope)} />
 
       <div className="p-3 text-sm text-slate-600">
         {!concepts.length && !proposal ? (
@@ -153,13 +159,13 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         {!!concepts.length && (
           <div className="mt-2 flex flex-wrap gap-2">
             {!!deferred.length && (
-              <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("pages", { weeksToRender: deferred })}>
+              <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void start("pages", { weeksToRender: deferred, weekScope:review.scope })}>
                 Render weeks {deferred.join(", ")}
               </button>
             )}
-            {!!weeks.length && (
-              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void start("pages", { weeksToRender: weeks })} title="Render every week's pages again from what the Mac has, e.g. after approving new concepts">
-                Render all pages again
+            {!!render.length && (
+              <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void start("pages", { weeksToRender: render, weekScope:review.scope })} title="Render selected weeks again from checked passages">
+                {review.scope ? "Render again · " + review.label : "Render all pages again"}
               </button>
             )}
             <button

@@ -1171,6 +1171,7 @@ async function serveLectern(api: BridgeApi, cfg: BridgeConfig) {
       if (was < Date.now()) expectTurn?.();
     },
     // The Sources page previews the course files from here (off when scans are).
+    uvBin: cfg.speech ? cfg.speech.uvBin : undefined,
     sourcesRoot: cfg.sources === false ? null : sourcesRoot(cfg),
     report: (next) => {
       url = next;

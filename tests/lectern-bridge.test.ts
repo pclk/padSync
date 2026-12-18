@@ -128,6 +128,13 @@ describe("bridge: a course's files for the Sources page", () => {
   });
   const get = (p: string, h: Record<string, string> = {}) => fetch(`${base}${p}${p.includes("?") ? "&" : "?"}k=${ticket}`, { headers: h });
 
+  it("checks the same ticket, course path and fingerprint before inspecting a PDF", async () => {
+    expect((await fetch(base+"/inspect/MA1521/notes.pdf")).status).toBe(401);
+    expect((await get("/inspect/MA1521/.secret")).status).toBe(404);
+    expect((await get("/inspect/MA1521/Admin/Guide.md")).status).toBe(404);
+    expect((await get("/inspect/MA1521/notes.pdf?fp="+"a".repeat(64))).status).toBe(400);
+  });
+
   it("serves a course's files with a ticket, text as plain text and with ranges", async () => {
     expect((await fetch(`${base}/files/MA1521/Admin/Guide.md`)).status).toBe(401);
     const md = await get("/files/MA1521/Admin/Guide.md");
@@ -164,7 +171,8 @@ describe("bridge: the tunnel", () => {
       check: async (u) => !dead.has(u), checkMs: 20, misses: 2,
     });
     try {
-      await expect.poll(() => urls.length).toBe(1);
+      // Allow the same time to launch the temporary executable on both starts.
+      await expect.poll(() => urls.length, { timeout: 5000 }).toBe(1);
       dead.add(urls[0]!);
       await expect.poll(() => urls.filter(Boolean).length, { timeout: 5000 }).toBe(2);
       expect(urls[1]).toBeNull();

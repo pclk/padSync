@@ -89,8 +89,17 @@ export async function applyCourseRefresh(shown: CourseRefreshPlan, r: PipelineRe
   for (const s of plan.sources) {
     const row = rows.get(s.id);
     if (!row) continue;
-    const fp = r.processed.find((p) => p.id === s.id)?.fingerprint;
-    marks.push(s.state === "processed" && fp ? { ...row, data: { ...row.data, state: "processed", processed: processedInfo(fp, now, r.report?.sources.find((x) => x.id === s.id)), error: undefined } } : { ...row, data: { ...row.data, state: "failed", error: s.error } });
+    const item = r.processed.find((p) => p.id === s.id);
+    const fp = item?.fingerprint;
+    if (s.state === "processed" && fp) {
+      const processed = processedInfo(fp, now, r.report?.sources.find(x=>x.id===s.id));
+      // Keep a partially read book in the file picker. The selection excludes
+      // completed ranges from both manual and scheduled jobs until edited.
+      if (item.parts?.length) processed.parts = item.parts;
+      marks.push({ ...row, data: { ...row.data, state: processed.parts ? "changed" : "processed", processed, error: undefined } });
+    } else {
+      marks.push({ ...row, data: { ...row.data, state: "failed", error: s.error } });
+    }
   }
   await putEntities(marks);
   await recordFlags(plan.courseId, plan.evidence);
@@ -103,7 +112,7 @@ export async function applyCourseRefresh(shown: CourseRefreshPlan, r: PipelineRe
     ...(r.assessments ? { assessments: r.assessments.slice(0, 50).map(({ key, title, kind, start }) => ({ key, title, kind, start })) } : {}),
   }));
   await logEvent(plan.courseId, null, "pipeline_apply", { job: plan.jobId, step: r.step, processed: r.processed.length, failed: r.failed.length, pages: pages.length, touched: r.touched.length, affectedCards: plan.cards.length });
-  return { processed: marks.filter((m) => m.data.state === "processed").length, failed: plan.sources.filter((s) => s.state === "failed").length, pages, alreadyApplied: false };
+  return { processed: fresh.length, failed: plan.sources.filter((s) => s.state === "failed").length, pages, alreadyApplied: false };
 }
 
 /** A processed source's line: when, and what the check against the file took out (plan 1.3). */

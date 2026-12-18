@@ -1,0 +1,205 @@
+import { pageNumbers, pageRanges } from "../../bridge/page-ranges";
+import { bookPdf } from "./course-processing";
+import type { CourseConcept, CourseData, SourceEntity } from "./types";
+
+export interface FileChoice {
+  week?: number;
+  role?: "reference" | "hold" | "replace";
+  pages?: string;
+  fingerprint?: string;
+}
+export interface SourcePlan {
+  mode: "all" | "through" | "only";
+  week: number;
+  lectures: boolean;
+  files: Record<string, FileChoice>;
+}
+export const defaultPlan: SourcePlan = { mode: "all", week: 1, lectures: false, files: {} };
+
+export function courseWeeks(course: CourseData) {
+  const values = (course.concepts ?? []).map((c) => c.week);
+  return [...new Set(values.filter((n): n is number => Number.isInteger(n) && !!n && n > 0))].sort((a, b) => a - b);
+}
+// Planning can start before topic approval. Only teaching weeks with an
+// approved concept can actually receive a scoped update.
+export function pickerWeeks(course: CourseData, sources: SourceEntity[], plan: SourcePlan) {
+  const options = new Set([...courseWeeks(course), ...(course.weeks ?? []).map((w) => w.n)]);
+  for (const source of sources) {
+    if (source.deleted || source.data.state === "deleted") continue;
+    options.add(inferWeek(source.data.path, plan.lectures));
+    options.add(fileChoice(plan, source).week ?? 0);
+  }
+  if (plan.mode !== "all") options.add(plan.week);
+  return [...options].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+}
+export function scopeWeeks(plan: SourcePlan, weeks: number[]) {
+  if (plan.mode === "all") return undefined;
+  return weeks.filter((n) => n === plan.week || (plan.mode === "through" && n < plan.week));
+}
+export function selectedTopics(concepts: CourseConcept[], scope?: number[]) {
+  if (!scope) return concepts;
+  const byId = new Map(concepts.map((c) => [c.id, c]));
+  return concepts.filter((c) => {
+    let topic: CourseConcept | undefined = c;
+    const seen = new Set<string>();
+    while (topic && topic.week === undefined && topic.parent && !seen.has(topic.id)) {
+      seen.add(topic.id);
+      topic = byId.get(topic.parent);
+    }
+    return !!topic?.week && scope.includes(topic.week);
+  });
+}
+export function scopeLabel(plan: SourcePlan) {
+  return plan.mode === "all" ? "All weeks" : (plan.mode === "through" ? "Through Week " : "Only Week ") + plan.week;
+}
+
+// Dates, years, tutorial numbers, L1 lecture groups and problem numbers aren't week labels.
+export function inferWeek(path: string, lectures: boolean) {
+  const extract = (pattern: RegExp) => {
+    const hits = [...path.matchAll(pattern)];
+    if (!hits.length) return undefined;
+    const first = Number(hits[0][1]);
+    return first && hits.every((m) => +m[1] === first && !m[2]) ? first : 0;
+  };
+  return (
+    extract(/(?:^|[^a-z0-9])(?:week|wk|w)[ ._-]*0*(\d{1,2})(?!\d)(\s*(?:[-–&+,]|to)\s*\d{1,2}(?!\d))?/gi) ??
+    (lectures
+      ? extract(/(?:^|[^a-z0-9])(?:lecture|lec)[ ._-]*0*(\d{1,2})(?!\d)(\s*(?:[-–&+,]|to)\s*\d{1,2}(?!\d))?/gi)
+      : 0) ??
+    0
+  );
+}
+export function fileChoice(plan: SourcePlan, s: SourceEntity) {
+  const entry = plan.files[s.id];
+  if (!entry || !Object.hasOwn(plan.files, s.id)) return {};
+  if (entry.fingerprint && entry.fingerprint !== s.data.fingerprint) {
+    // A new edition can move page numbers. Do not quietly read the whole replacement.
+    return { week: entry.week, role: entry.pages ? ("hold" as const) : entry.role === "replace" ? undefined : entry.role };
+  }
+  return entry;
+}
+
+export function sourceSelection(
+  sources: SourceEntity[],
+  plan: SourcePlan,
+  weeks: number[],
+  picked?: string[],
+  excludeBooks = false,
+) {
+  const scope = scopeWeeks(plan, weeks);
+  const want = picked ? new Set(picked) : null;
+  const live = sources.filter((s) => !s.deleted && s.data.state !== "deleted");
+  const base = live.filter((s) => (want ? want.has(s.id) : s.data.state !== "processed"));
+  const byId = new Map(live.map((s) => [s.id, s]));
+  const byHash = new Map<string, string>(),
+    byName = new Map<string, string>();
+  const stem = (path: string) =>
+    path
+      .split("/")
+      .pop()!
+      .toLowerCase()
+      .replace(/\.[^.]+$/, "")
+      .replace(/(?:[ _-]+(?:copy|export|print|handout|annotated|full|slides|recording|\(\d+\)))+$/i, "")
+      .replace(/[^\p{L}\p{N}]/gu, "");
+  const getWeek = (s: SourceEntity) => fileChoice(plan, s).week ?? inferWeek(s.data.path, plan.lectures);
+  const slides = new Set<number>();
+  for (const s of [...live].sort((a, b) => Number(b.data.state === "processed") - Number(a.data.state === "processed"))) {
+    if (!byHash.has(s.data.fingerprint)) byHash.set(s.data.fingerprint, s.id);
+    const name = stem(s.data.path);
+    if (name.length > 5 && !byName.has(name)) byName.set(name, s.id);
+    if (/\.(?:pptx?|pdf)$/i.test(s.data.path) && s.data.class === "readable") slides.add(getWeek(s));
+  }
+  const rows = live
+    .filter((s) => s.data.state !== "processed" || want?.has(s.id))
+    .map((s) => {
+      const d = s.data,
+        choice = fileChoice(plan, s),
+        inferred = inferWeek(d.path, plan.lectures),
+        week = choice.week ?? inferred;
+      const pdf = /\.pdf$/i.test(d.path);
+      const read = d.processed?.fingerprint === d.fingerprint ? d.processed.parts : undefined;
+      const warnings: string[] = [];
+      const same = byHash.get(d.fingerprint),
+        similar = byName.get(stem(d.path));
+      const duplicate = same !== s.id ? byId.get(same!) : undefined;
+      if (duplicate) warnings.push("Identical to " + duplicate.data.path);
+      else if (similar && similar !== s.id) warnings.push("Possible alternate export of " + byId.get(similar)!.data.path);
+      if (d.class === "video" && week && slides.has(week))
+        warnings.push("Same week as slides. Check for repeated material.");
+      if (d.error) warnings.push(d.error);
+      if (!d.size) warnings.push("Empty file");
+      if (d.processed?.mathsPictures?.length) warnings.push("Previous maths readings disagreed");
+      if (read?.length) warnings.push("Already read PDF pages " + read.join(", "));
+      let pages: string | undefined;
+      let reason = "";
+      if (choice.pages && choice.pages !== "all") {
+        try {
+          pages = pageRanges(choice.pages);
+          if (!pdf) reason = "Only PDFs support page selection";
+          if (read?.length) {
+            const prior = new Set(read.flatMap((r) => [...pageNumbers(r)]));
+            const fresh = [...pageNumbers(pages)].filter((n) => !prior.has(n));
+            if (!fresh.length) reason = "Selected pages already read";
+            else if (fresh.length < pageNumbers(pages).size) reason = "Choose pages outside the ranges already read";
+          }
+        } catch (e) {
+          reason = (e as Error).message;
+        }
+      } else if (read?.length && choice.pages !== "all") reason = "Choose more pages or enter all";
+      if (choice.role)
+        reason =
+          choice.role === "reference" ? "Reference only" : choice.role === "replace" ? "Waiting for replacement" : "On hold";
+      else if (want && !want.has(s.id)) reason = "Not selected";
+      else if (scope && !week) reason = "Assign a week";
+      else if (scope && (plan.mode === "only" ? week !== plan.week : week > plan.week)) reason = "Outside selected weeks";
+      else if (scope && !scope.includes(week)) reason = "Awaiting Week " + week + " topics";
+      else if (excludeBooks && bookPdf(d.path) && !pages) reason = "Books excluded by preset";
+      return {
+        id: s.id,
+        path: d.path,
+        name: d.name,
+        fingerprint: d.fingerprint,
+        size: d.size,
+        pdf,
+        admin: d.class === "admin",
+        week,
+        inferred,
+        choice,
+        pages,
+        warnings,
+        duplicate: !!duplicate,
+        reason,
+        video: d.class === "video",
+        book: bookPdf(d.path),
+      };
+    });
+  const included = rows.filter((row) => !row.reason);
+  const ids = new Set(included.map((r) => r.id));
+  return {
+    rows,
+    scope,
+    label: scopeLabel(plan),
+    files: base.filter((s) => ids.has(s.id)),
+    sourceWeeks: Object.fromEntries(included.map((r) => [r.id, r.week])),
+    pageRanges: Object.fromEntries(included.flatMap((r) => (r.pages ? [[r.id, r.pages]] : []))) as Record<string, string>,
+  };
+}
+
+export type SelectionRow = ReturnType<typeof sourceSelection>["rows"][number];
+export type PlanEdit = Partial<Omit<SourcePlan, "files">> & { id?: string; fingerprint?: string; choice?: FileChoice };
+
+export function editPlan(plan: SourcePlan, edit: PlanEdit, sources: SourceEntity[]): SourcePlan {
+  const { id, fingerprint, choice, ...settings } = edit;
+  if (!id) return { ...plan, ...settings };
+  const row = sources.find((s) => s.id === id);
+  if (!row || row.data.fingerprint !== fingerprint) throw new Error("The file changed. Reload the list.");
+  const files = { ...plan.files };
+  if (choice && (choice.role || choice.pages || choice.week != null)) files[id] = { ...choice, fingerprint };
+  else delete files[id];
+  return { ...plan, files };
+}
+
+// Share the exact same list with the presets. Each preset then applies its own book preference.
+export function estimateFiles(selection: ReturnType<typeof sourceSelection>) {
+  return selection.files.map((s) => (selection.pageRanges[s.id] ? { ...s, readingPages: selection.pageRanges[s.id] } : s));
+}

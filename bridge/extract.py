@@ -304,7 +304,29 @@ def trim_white_margins(image):
                        min(image.width, right + 16), min(image.height, bottom + 16)))
 
 
+def inspect_page(path, number):
+    """Show one suspect page. Compare edge strength at two scales as a blur warning."""
+    import base64, io, pypdfium2
+    from PIL import ImageFilter, ImageStat
+    doc = pypdfium2.PdfDocument(path)
+    page = doc[number - 1]
+    image = page.render(scale=min(3, 1100 / max(page.get_size()))).to_pil().convert("RGB")
+    mono = image.convert("L")
+    def edges(img):
+        return ImageStat.Stat(img.filter(ImageFilter.FIND_EDGES).crop((2, 2, img.width-2, img.height-2))).rms[0]
+    soft = False
+    if min(image.size) > 8:
+        sharp = edges(mono)
+        soft = sharp > 0 and edges(mono.filter(ImageFilter.GaussianBlur(1))) > sharp * 0.72
+    buf = io.BytesIO()
+    image.thumbnail((760, 760))
+    image.save(buf, "JPEG", quality=78)
+    print(json.dumps({"image": base64.b64encode(buf.getvalue()).decode(), "soft": soft}))
+
+
 def main(argv):
+    if argv[1] == "inspect":
+        return inspect_page(argv[2], int(argv[3]))
     if argv[1] == "pages":
         # pages <file.pdf> <out dir> <longest side px> <page>…: whole pages, for a model to read (or show).
         import pypdfium2
