@@ -73,6 +73,39 @@ describe("timing", () => {
     expect(recordingStats(rec).penIntervalMs).toBeCloseTo(1000 / 240, 2);
   });
 
+  it("cancels scheduled playback on pause and steps one event at a time", () => {
+    const pending = new Map<number, () => void>();
+    let id = 0;
+    const scheduler: Scheduler = {
+      now: () => 0,
+      set(fn) {
+        pending.set(++id, fn);
+        return id;
+      },
+      clear(handle) {
+        pending.delete(handle as number);
+      },
+    };
+    // Isolate the replay clock from drawing by leaving the section unmounted.
+    const player = new PencilReplayer(rec, {
+      controller: () => { throw new Error("No mounted section"); },
+      section: () => null,
+      reset() {},
+    }, { scheduler });
+    player.play();
+    expect(pending.size).toBe(1);
+    player.pause();
+    expect(pending.size).toBe(0);
+    const next = player.position;
+    expect(player.step()).toBe(rec.events[next]);
+    expect(player.position).toBe(next + 1);
+    expect(player.state).toBe("paused");
+    expect(pending.size).toBe(0);
+    player.runToEnd();
+    expect(player.position).toBe(rec.events.length);
+    expect(player.state).toBe("done");
+  });
+
   it("plays back at the recorded times, scaled by speed", () => {
     for (const speed of [1, 4]) {
       let clock = 0;

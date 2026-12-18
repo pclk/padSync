@@ -28,6 +28,10 @@ import { PAGE_WIDTH, type DeviceKind, type StrokeData, type StrokeEntity } from 
 // panel: at any zoom from 25% up, panning has to bring every edge into the clear strip.
 
 describe("zoom limits", () => {
+  it("falls back to 100% for a non-finite zoom", () => {
+    for (const z of [NaN, Infinity, -Infinity]) expect(clampZoom(z)).toBe(1);
+  });
+
   it("goes down to 25% and up to 300%", () => {
     expect(MIN_ZOOM).toBe(0.25);
     expect(clampZoom(0.1)).toBe(0.25);
