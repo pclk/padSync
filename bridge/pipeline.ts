@@ -21,6 +21,7 @@ import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spa
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { joinAnswers, pairSources } from "./pairs.ts";
+import { pageNumbers, pageRanges } from "./page-ranges.ts";
 import { selectBookPages } from "./book-outline.ts";
 import { needsPageImage, transcribeBatch } from "./math-pages.ts";
 import { readableClips } from "./clips.ts";
@@ -68,6 +69,7 @@ export interface PipelineSource {
   modifiedAt: number;
   /** The content the pipeline last processed, when it has. */
   processed?: string;
+  readParts?: string[];
 }
 
 export type PipelineStep = "concepts" | "process" | "pages";
@@ -75,7 +77,7 @@ export type PipelineStep = "concepts" | "process" | "pages";
 import { studioPage, type StudioRequest } from "./studio.ts";
 export interface PipelineRequest {
   studio?: StudioRequest;
-  version: 1;
+  version: 1 | 2;
   course: string;
   step: PipelineStep;
   /** The approved tree (empty before the first approval). */
@@ -87,6 +89,10 @@ export interface PipelineRequest {
   only?: string[];
   /** Picking pending files narrows scope. Explicit reprocessing still bypasses the unit cache. */
   reusePending?: boolean;
+  /** Approved teaching weeks and explicit per-source assignments, frozen at submission. */
+  weekScope?: number[];
+  sourceWeeks?: Record<string, number>;
+  pageRanges?: Record<string, string>;
   /** pages: the weeks to render. */
   policy?: { adaptive: boolean; instructions: string; writers: number; maxCalls?: number; maxTokens?: number; mechanicalModel?: string; separateReview?: boolean };
   weeksToRender?: number[];
@@ -168,7 +174,7 @@ export interface PipelineResult {
   course: string;
   /** concepts: the proposed tree (approved ids kept as they were) and the ids it adds. */
   proposal?: { concepts: Concept[]; weeks: Week[]; added: string[] };
-  processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
+  processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
   pages: PageOut[];
@@ -831,7 +837,7 @@ export function chunkPages(pages: string[], size = CHUNK_CHARS, label = (i: numb
   return parts;
 }
 
-const sha256 = (file: string) =>
+export const sha256 = (file: string) =>
   new Promise<string>((resolve, reject) => {
     const h = createHash("sha256");
     createReadStream(file).on("error", reject).on("data", (c) => h.update(c)).on("end", () => resolve(h.digest("hex")));
@@ -842,7 +848,7 @@ const sha256 = (file: string) =>
 export const workDir = (courseFolder: string) => join(courseFolder, ".padsync");
 const FP_RE = /^[0-9a-f]{64}$/;
 
-async function readJson<T>(file: string): Promise<T | null> {
+export async function readJson<T>(file: string): Promise<T | null> {
   try {
     return JSON.parse(await readFile(file, "utf8")) as T;
   } catch {
@@ -850,9 +856,9 @@ async function readJson<T>(file: string): Promise<T | null> {
   }
 }
 
-async function writeJson(file: string, v: unknown) {
+export async function writeJson(file: string, v: unknown) {
   await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
   await writeFile(tmp, JSON.stringify(v), { mode: 0o600 });
   await rename(tmp, file);
 }
@@ -1028,14 +1034,14 @@ const pageCost = (p: PageOut[]) => Buffer.byteLength(JSON.stringify(JSON.stringi
 
 function parseRequest(raw: unknown): PipelineRequest {
   const r = (raw ?? {}) as Partial<PipelineRequest>;
-  if (r.version !== 1) throw new Error("This Mac's bridge is older than padSync's pipeline: update it.");
+  if (r.version !== 1 && r.version !== 2) throw new Error("This Mac's bridge is older than padSync's pipeline: update it.");
   if (typeof r.course !== "string" || !COURSE_RE.test(r.course)) throw new Error("A pipeline job needs a course folder name.");
   if (r.step !== "concepts" && r.step !== "process" && r.step !== "pages") throw new Error(`Unknown pipeline step "${String(r.step)}".`);
   if (r.maxMathsPages !== undefined && (!Number.isSafeInteger(r.maxMathsPages) || r.maxMathsPages < 0))
     throw new Error("The per-PDF maths limit must be a non-negative whole number.");
   const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c) => c && CONCEPT_ID_RE.test(c.id) && typeof c.label === "string");
   const sources = (Array.isArray(r.sources) ? r.sources : []).filter((s) => s && typeof s.id === "string" && typeof s.path === "string" && FP_RE.test(s.fingerprint ?? ""));
-  return { ...r, version: 1, course: r.course, step: r.step, concepts, weeks: Array.isArray(r.weeks) ? r.weeks : [], sources } as PipelineRequest;
+  return { ...r, course: r.course, step: r.step, concepts, weeks: Array.isArray(r.weeks) ? r.weeks : [], sources } as PipelineRequest;
 }
 
 const docId = (course: string, week: number, kind: string) => `${course.toLowerCase().replace(/[^a-z0-9]+/g, "-")}/w${String(week).padStart(2, "0")}/${kind}`;
@@ -1186,14 +1192,21 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
 
   if (!req.concepts.length) throw new Error("Approve the course's concept tree first.");
+  const scope = req.weekScope;
+  if (scope !== undefined && (!Array.isArray(scope) || !scope.length || scope.some(w=>!Number.isSafeInteger(w) || w < 1)))
+    throw new Error("Choose at least one valid teaching week.");
   const byId = new Map(req.concepts.map((c) => [c.id, c]));
-  const conceptIds = new Set(byId.keys());
-  const tree = JSON.stringify(req.concepts.map(({ id, label, parent }) => ({ id, label, parent, week: conceptWeek(id, byId) })));
+  const inScope = (week:number) => !scope || scope.includes(week);
+  const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
+  if (!topics.length) throw new Error("There are no approved topics for the selected weeks.");
+  const conceptIds = new Set(topics.map(c=>c.id));
+  const tree = JSON.stringify(topics.map(({ id, label, parent }) => ({ id, label, parent, week: conceptWeek(id, byId) })));
   const weeksTouched = new Set<number>();
   const touched = new Set<string>();
   const touch = (units: Unit[]) => {
     for (const u of units) {
       for (const c of u.concepts) {
+        if (!inScope(conceptWeek(c, byId))) continue;
         touched.add(c);
         weeksTouched.add(conceptWeek(c, byId));
       }
@@ -1203,10 +1216,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const done = new Map<string, Breakdown>();
   const reportSources: SourceReport[] = [];
   const reportWeeks: WeekReport[] = [];
+  // A range has its own cache key. It must never satisfy a whole-document read.
+  const partKey = (fp:string, range:string) => createHash("sha256").update(JSON.stringify(["pdf-part", fp, range])).digest("hex");
+  const joinParts = (a:Breakdown, b:Breakdown): Breakdown => ({
+    ...b, units:[...a.units,...b.units], events:[...a.events,...b.events], dropped:[...a.dropped,...b.dropped],
+  });
   for (const s of req.sources) {
-    if (s.state === "processed" && s.processed === s.fingerprint) {
+    if (s.state !== "deleted" && s.processed === s.fingerprint && s.readParts?.length) {
+      for (const range of s.readParts) {
+        const b = await loadBreakdown(work, partKey(s.fingerprint, pageRanges(range)));
+        if (!b) { result.warnings.push(s.name + ": missing saved pages " + range); continue; }
+        const prev = done.get(s.id);
+        done.set(s.id, prev ? joinParts(prev, b) : b);
+      }
+    } else if (s.state === "processed" && s.processed === s.fingerprint) {
       const b = await loadBreakdown(work, s.fingerprint);
-      if (b) done.set(s.id, await wholeSolutions(s, b));
+      if (b) done.set(s.id, scope ? b : await wholeSolutions(s, b));
       else if (await readJson(join(work, "units", `${s.fingerprint}.json`))) result.warnings.push(`${s.name}: its breakdown is from an older padSync and was left out; Reprocess it to bring it back`);
     }
   }
@@ -1253,13 +1278,23 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
 
   if (req.step === "process") {
     const want = req.only ? new Set(req.only) : null;
-    const todo = req.sources.filter((s) => (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
+    const rangeOf = (s:PipelineSource) => {
+      if (!req.pageRanges || !Object.hasOwn(req.pageRanges,s.id)) return undefined;
+      if (!/\.pdf$/i.test(s.path)) throw new Error("Only PDFs support page selection.");
+      return pageRanges(req.pageRanges[s.id]);
+    };
+    const keyOf = (s:PipelineSource) => {
+      const range = rangeOf(s);
+      return range ? partKey(s.fingerprint,range) : s.fingerprint;
+    };
+    // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
+    const todo = req.sources.filter((s) => (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
     /** A cached breakdown to reuse: never for a file you asked to reprocess, nor one made from another tree, class or version. */
     const pending = (s: PipelineSource) => s.state === "new" || s.state === "changed" || s.state === "failed";
     const forced = (s: PipelineSource) => want?.has(s.id) && !(req.reusePending && pending(s));
     const reusable = async (s: PipelineSource) => {
-      const prev = await loadBreakdown(work, s.fingerprint);
-      if (!prev || prev.inputHash !== breakdownInputHash(req.concepts, s.class, req)) return null;
+      const prev = await loadBreakdown(work, keyOf(s));
+      if (!prev || prev.inputHash !== breakdownInputHash(topics, s.class, req)) return null;
       if (!forced(s)) return prev;
       // Earlier clients sent only the selected IDs, even for pending files.
       // On reclaim accept matching work completed since this job was queued.
@@ -1303,13 +1338,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       status();
       try {
         const file = await fileOf(s);
-        const prev = await loadBreakdown(work, s.fingerprint);
+        const prev = await loadBreakdown(work, keyOf(s));
         let b = await reusable(s);
         const extra: Parameters<typeof sourceReport>[2] = { fresh: !b };
         if (!b) {
           const video = s.class === "video";
           if (video) status(`transcribing`);
-          const { pages, times, figures, ocr } = await (video ? videos(() => textOf(s, file)) : textOf(s, file));
+          const text = await (video ? videos(() => textOf(s, file)) : textOf(s, file));
+          const range = rangeOf(s);
+          const explicit = range ? pageNumbers(range, text.pages.length) : undefined;
+          const accepts = (n:number) => !explicit || explicit.has(n);
+          // Mask the rest for quote verification, figure checks and solution extension too.
+          const pages = text.pages.map((v,i)=>accepts(i+1) ? v : "");
+          const figures = text.figures?.map((v,i)=>accepts(i+1) ? v : 0);
+          const ocr = text.ocr?.filter(accepts);
+          const times = text.times;
+          const pageCount = explicit?.size ?? pages.length;
           const pdf = /\.pdf$/i.test(file);
           const still = STILL_IMAGE.test(file);
           // An empty PDF cannot trigger maths transcription. Avoid mapping
@@ -1322,15 +1366,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             result.skipped.push({ id: s.id, reason });
             deps.progress(`Held ${s.name} · ${reason}`);
           };
-          if (pdf && req.holdScans === true && ocr && ocr.length * 2 >= pages.length)
-            return hold(`OCR supplied ${ocr.length} of ${pages.length} pages. Check the scan or turn off the scan hold in Customize.`);
+          if (pdf && req.holdScans === true && ocr && ocr.length * 2 >= pageCount)
+            return hold(`OCR supplied ${ocr.length} of ${pageCount} pages. Check the scan or turn off the scan hold in Customize.`);
           const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
           const outlineFile = (key: string) => join(work, "outlines", s.fingerprint, key + ".json");
-          const selected = book && !req.fullBooks ? await selectBookPages(pages, tree, read, deps.progress, {
+          const selected = explicit ?? (book && !req.fullBooks ? await selectBookPages(pages, tree, read, deps.progress, {
             name: s.name, outcome: deps.outcome,
             load: forced(s) ? undefined : key => readJson(outlineFile(key)),
             save: (key, ranges) => writeJson(outlineFile(key), ranges),
-          }) : null;
+          }) : null);
           const originals = new Map<number, string>();
           /** Pages whose text is now a checked transcription (Markdown with LaTeX). */
           const transcribed = new Set<number>();
@@ -1429,7 +1473,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           extra.skippedPages = selected ? pages.length - selected.size : 0;
           if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
-          if (pdf && chars < 30 * pages.length) throw new Error("Too little readable text after OCR. Try a searchable PDF or a clearer scan.");
+          if (pdf && chars < 30 * pageCount) throw new Error("Too little readable text after OCR. Try a searchable PDF or a clearer scan.");
           // Without reliable text a drawing still belongs in the course.
           // Route its original pixels to a concept, never invent a transcript.
           const pictureOnly = still && !pages[0]?.trim();
@@ -1495,10 +1539,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               delete unit.solution;
             }
           }
-          b = { version: BREAKDOWN_VERSION, fingerprint: s.fingerprint, units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash: breakdownInputHash(req.concepts, s.class, req), ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
+          b = { version: BREAKDOWN_VERSION, fingerprint: keyOf(s), units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash: breakdownInputHash(topics, s.class, req), ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
           // Made again for the same file: what it had before counts as touched, so pages drop what moved.
           if (prev) touch(prev.units);
-          await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+          await writeJson(join(work, "units", `${keyOf(s)}.json`), b);
           for (const path of checkpoints) await rm(path, { force: true }).catch(() => {});
         } else b = await wholeSolutions(s, b);
         // Pictures: each figure's crop, each lecture clip's key frame (made once, kept in .padsync/figures).
@@ -1531,7 +1575,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           }
           if (failed) result.warnings.push(`${s.name}: ${failed} picture${failed === 1 ? "" : "s"} couldn't be made`);
           b = { ...b, units };
-          await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+          await writeJson(join(work, "units", `${keyOf(s)}.json`), b);
         }
         // A recording goes into Lectern (once), so the page's lecture quotes can play it.
         if (s.class === "video" && deps.lectern && !b.lectern) {
@@ -1539,7 +1583,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           try {
             const { words = [] } = await textOf(s, file);
             b = { ...b, lectern: await videos(() => deps.lectern!({ course: req.course, file, source: s, words, units: b!.units, labels: new Map(req.concepts.map((c) => [c.id, c.label])) })) };
-            await writeJson(join(work, "units", `${s.fingerprint}.json`), b);
+            await writeJson(join(work, "units", `${keyOf(s)}.json`), b);
           } catch (e) {
             result.warnings.push(`${s.name}: not added to Lectern (${(e as Error).message})`);
           }
@@ -1555,8 +1599,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           }
         }
         touch(b.units);
-        done.set(s.id, b);
-        result.processed.push({ id: s.id, fingerprint: s.fingerprint, units: b.units.length, dropped: b.dropped.length, events: b.events.length });
+        const range = rangeOf(s);
+        const previous = range && s.processed === s.fingerprint ? s.readParts ?? [] : [];
+        const parts = range ? [...new Set([...previous, range])] : undefined;
+        const prior = done.get(s.id);
+        done.set(s.id, prior && range && previous.length && !previous.includes(range) ? joinParts(prior,b) : b);
+        result.processed.push({ id: s.id, fingerprint: s.fingerprint, ...(parts ? { parts } : {}), units: b.units.length, dropped: b.dropped.length, events: b.events.length });
         reportSources.push(sourceReport(s, b, extra));
         if (b.dropped.length) result.warnings.push(`${s.name}: ${b.dropped.length} piece${b.dropped.length === 1 ? "" : "s"} left out (${b.dropped.slice(0, 3).join("; ")}${b.dropped.length > 3 ? "; …" : ""})`);
       } catch (e) {
@@ -1578,7 +1626,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (!snapshot || !changed.size || deps.signal?.aborted) return;
       const control = await deps.controls?.();
       const weeks = urgencyOrder([...changed], req.urgency).filter(w =>
-        !control?.skip.includes(w) && (control?.priority == null || control.priority === w));
+        inScope(w) && !control?.skip.includes(w) && (control?.priority == null || control.priority === w));
       changed.clear();
       if (!weeks.length) return;
       const { byConcept: units, unitById } = await indexEvidence(false);
@@ -1669,7 +1717,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       }
     }
   } else {
-    for (const w of req.weeksToRender ?? []) if (Number.isInteger(w)) weeksTouched.add(w);
+    for (const w of req.weeksToRender ?? []) if (Number.isInteger(w) && inScope(w)) weeksTouched.add(w);
   }
 
   // ── Pages: every unit in use, under each concept it serves ──

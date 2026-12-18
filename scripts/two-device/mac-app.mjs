@@ -177,6 +177,14 @@ async function nativeShell(notebook, bridge) {
   check(saved.account === "codex" && saved.model === "gpt-6.3-astra" && saved.effort === "high" && saved.tokens > 0,
     "native course controls retain the chosen login, model, effort and source estimate", JSON.stringify(saved));
 
+  const setPlan = sourcePlan => act("materialsReview", {courseId, sourcePlan});
+  const limited = await setPlan({mode:"only",week:1});
+  check(limited.scope === "Only Week 1" && limited.included === 0 && limited.tokens === 0, "Week 1 waits for an unassigned PDF");
+  const assigned = await setPlan({id:"lecture-"+notebook,fingerprint:"a",choice:{week:1,pages:"2"}});
+  check(assigned.included === 1 && assigned.tokens === 500, "Assigning a PDF page updates the Mac estimate");
+  await setPlan({id:"lecture-"+notebook,fingerprint:"a",choice:{}});
+  await setPlan({mode:"all"});
+
   const fallback = change => act("materialsReview", { courseId, change: { fallback: change } });
   await fallback({ action: "add", account: "claude", model: "opus" });
   await fallback({ action: "add", account: "claude", model: "sonnet" });

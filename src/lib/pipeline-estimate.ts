@@ -1,3 +1,4 @@
+import { pageNumbers } from "../../bridge/page-ranges";
 import { bookPdf, BOOK_FOLDER, PRESETS, type Processing } from "./course-processing";
 import { readingTree } from "../../bridge/reading-input";
 import type { RunRecord } from "./course-jobs";
@@ -44,8 +45,8 @@ export interface RunEstimate {
 const pagesOf = (size: number) => Math.max(1, Math.round(size / PDF_PAGE_BYTES));
 
 /** The AI calls and minutes processing these sources will take, low to high, with the weeks they touch written again. */
-export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate, runs: RunRecord[] = []): RunEstimate {
-  const included = settings.excludeBookPdfs ? sources.filter(s => !bookPdf(s.data.path)) : sources;
+export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate, runs: RunRecord[] = []): RunEstimate {
+  const included = settings.excludeBookPdfs ? sources.filter(s => s.readingPages || !bookPdf(s.data.path)) : sources;
   let reading = 0;
   let mathsHigh = 0;
   // Default bridge has two source readers. A single long file still
@@ -56,12 +57,12 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
   let outlineCalls = 0;
   let mathsPages = 0;
   const partSize = settings.smallParts ? PART_CHARS / 2 : PART_CHARS;
-  for (const { data: d } of included) {
+  for (const { data: d, readingPages } of included) {
     const pdf = /\.pdf$/i.test(d.path);
     const video = d.class === "video";
     const still = /\.(?:jpe?g|png|gif|webp)$/i.test(d.path);
-    const pages = still ? 1 : pdf ? pagesOf(d.size) : Math.max(1, Math.round(d.size / PAGE_CHARS));
-    const outline = !video && !settings.fullBooks && pages >= 80 && BOOK_FOLDER.test(d.path);
+    const pages = readingPages ? pageNumbers(readingPages).size : still ? 1 : pdf ? pagesOf(d.size) : Math.max(1, Math.round(d.size / PAGE_CHARS));
+    const outline = !readingPages && !video && !settings.fullBooks && pages >= 80 && BOOK_FOLDER.test(d.path);
     // An outline per 120 pages, then roughly a quarter of the book read in detail.
     const read = outline ? Math.ceil(pages / 4) : pages;
     const chars = video ? PART_CHARS * d.size / VIDEO_BYTES_PER_HOUR : pdf || still || outline ? read * PAGE_CHARS : d.size;

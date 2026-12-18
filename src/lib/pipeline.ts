@@ -32,7 +32,7 @@ export interface PipelineResult {
   routing?: import("../../bridge/live-routing").RunRouting;
   tokenUsage?: import("../../bridge/pipeline-tokens").PipelineUsage;
   proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[] };
-  processed: { id: string; fingerprint: string; units: number; dropped: number; events: number }[];
+  processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
   skipped: { id: string; reason: string }[];
   pages: { doc: string; provisional?: true; week: number; kind: "overview" | "reference" | `custom-${string}`; onlySection?:string; tools?:Record<string,string>; title: string; html: string; solutions: Record<string, string>; semantic?: Record<string, import("../../bridge/page-tree").PageSemantic> }[];
@@ -61,21 +61,36 @@ export interface PipelineJob {
 }
 
 /** The pipeline.json a job carries: the course's tree and every live source. */
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export type ReadingReceipt = Pick<PipelineResult["processed"][number], "id" | "fingerprint" | "parts">;
+
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { receipts?:ReadingReceipt[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
+  // A plain-page follow-up can be queued before the first result passes review.
+  // Supply its checked evidence without marking any source processed in the database.
+  const {receipts, ...options} = extra;
+  const ready = new Map(receipts?.map(item=>[item.id,item]));
+  const version = extra.weekScope || extra.pageRanges || receipts?.some(r=>r.parts) ||
+    sources.some(s=>s.data.processed?.parts) ? 2 as const : 1 as const;
   return {
-    version: 1 as const,
+    version,
     course: c.code,
     step,
     concepts: c.concepts ?? [],
     weeks: c.weeks ?? [],
-    sources: sources.filter((s) => !s.deleted && s.data.state !== "deleted").map((s) => ({
-      id: s.id, path: s.data.path, name: s.data.name, fingerprint: s.data.fingerprint, class: s.data.class as SourceClass,
-      state: s.data.state, modifiedAt: s.data.modifiedAt, ...(s.data.processed ? { processed: s.data.processed.fingerprint } : {}),
-    })),
+    sources: sources.filter((s) => !s.deleted && s.data.state !== "deleted").map(({id,data}) => {
+      const receipt = ready.get(id);
+      const checked = receipt?.fingerprint === data.fingerprint ? receipt : undefined;
+      const previous = checked ?? data.processed;
+      return {
+        id, path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass,
+        ...(previous?.parts ? { readParts: previous.parts } : {}),
+        state: checked ? "processed" as const : data.state, modifiedAt: data.modifiedAt,
+        ...(previous ? { processed: previous.fingerprint } : {}),
+      };
+    }),
     // What students still found hard in a section, for the Mac to write it again with (plan 4.1).
     ...(c.writingNotes && Object.keys(c.writingNotes).length ? { notes: Object.fromEntries(Object.entries(c.writingNotes).map(([k, v]) => [k, v.note])) } : {}),
-    ...extra,
+    ...options,
   };
 }
 
@@ -86,15 +101,15 @@ const QUESTIONS: Record<PipelineStep, string> = {
 };
 
 /** Queues a pipeline job for the Mac; returns its id. */
-export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline")): Promise<string> {
-  const sources = await courseSources(course.id);
+export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline"), snapshot?: SourceEntity[]): Promise<string> {
+  const sources = snapshot ?? await courseSources(course.id);
   const body = pipelineRequest(course, sources, step, extra);
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       kind: "pipeline", notebookId: course.id, agent: model.agent, options: { ...model.options, ...options },
-      question: `${QUESTIONS[step]} for ${body.course}`,
+      question: `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
       files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
     }),
   });

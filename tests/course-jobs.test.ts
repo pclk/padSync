@@ -152,6 +152,40 @@ describe("course jobs", () => {
     await cancelCourseJob(picked);
   });
 
+  it("keeps a chapter pending for later weeks and never widens a scheduled run",async()=>{
+    const folder=await makeCourse("CS1010");
+    const courseId=folder.id;
+    const course={code:"CS1010",concepts:[{id:"C1",label:"Logic",week:1},{id:"C2",label:"Algorithms",week:2}]};
+    const files=["Books/Text.pdf","Week 2/Lecture.pdf","Week 1/Late.pdf"].map((path,i)=>({
+      path,sha256:String(i+1).repeat(64),class:"readable" as const,size:600000,mtime:1,
+    }));
+    await putEntities([{...folder,data:{...folder.data,course}},...files.slice(0,2).map((f,i)=>newEntity<"source",SourceData>("source",courseId,"",{
+      name:f.path,path:f.path,class:f.class,origin:"folder",fingerprint:f.sha256,size:f.size,state:"new",modifiedAt:1,addedAt:1,seenAt:1
+    },String(i)))]);
+    await macMaterials({courseId,action:"sourcePlan",edit:{mode:"only",week:1}});
+    const review=await macMaterials({courseId,action:"sourcePlan",edit:{id:"0",fingerprint:files[0].sha256,choice:{week:1,pages:"2-4"}}});
+    expect(review).toMatchObject({inspection:{label:"Only Week 1",count:1}});
+    await macMaterials({courseId,action:"process",preset:"saver",pending:["0","1"]});
+    expect(posted[0].pipeline).toMatchObject({version:2,only:["0"],sourceWeeks:{"0":1},pageRanges:{"0":"2-4"},weekScope:[1]});
+    finish(inFlight()[0].id,{...proposal([]),step:"process",proposal:undefined,processed:[
+      {id:"0",parts:["2-4"],fingerprint:files[0].sha256,units:1,dropped:0,events:0}
+    ],writeNext:[1,2]});
+    await pollCourseJobs();
+    expect(posted[1].pipeline).toMatchObject({step:"pages",weeksToRender:[1],weekScope:[1],
+      sources:expect.arrayContaining([expect.objectContaining({id:"0",readParts:["2-4"],processed:files[0].sha256})])});
+    await cancelCourseJob(inFlight()[0].id);
+    expect((await courseSources(courseId)).find(s=>s.id==="0")?.data).toMatchObject({state:"changed",processed:{parts:["2-4"]}});
+    expect(await macMaterials({courseId,action:"review"})).toMatchObject({inspection:{count:0}});
+    writeValue(courseKeys(courseId).schedule,"08:00");
+    const scan=await startScan(courseId,course.code,true);
+    server.set(scan,{...server.get(scan)!,status:"done",output:JSON.stringify({version:1,course:course.code,folder:"test",found:true,files,skipped:[],scannedAt:2})});
+    await pollCourseJobs();
+    const late=(await courseSources(courseId)).find(s=>s.data.path===files[2].path)!;
+    expect(posted.at(-1)?.pipeline).toMatchObject({only:[late.id],weekScope:[1]});
+    await cancelCourseJob(inFlight()[0].id);
+    writeValue(courseKeys(courseId).schedule,"");
+  });
+
   it("prices the selected files and sends the saved Mac login, model, effort and reading options", async () => {
     const original = fetch;
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {

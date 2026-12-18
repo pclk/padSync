@@ -55,6 +55,7 @@ struct MaterialsReview: Decodable {
         let custom, followsPipeline, recommended: Bool
         let estimate: Estimate
     }
+    let inspection: SourceInspectionData?
     let accounts: [Account]
     let recent: [Run]
     let fallback: Bool
@@ -77,7 +78,7 @@ extension WebController {
             if let url = web.url, Server.isServer(url),
                (try? await web.evaluateJavaScript("typeof window.padsyncMaterials === 'function'") as? Bool) == true {
                 let result = try await web.callAsyncJavaScript("""
-                    const duration = ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
+                    const duration = request.action === "inspect" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
                     const timeout = new Promise((_, reject) => setTimeout(() =>
                       reject(new Error("No response. Reload to check the job before trying again.")), duration));
                     try {
@@ -116,6 +117,7 @@ struct MacMaterialsView: View {
     @State private var error: String?
     @State private var submitting = false
     @State private var revision = 0
+    @State private var inspecting = false
 
     private var course: String { model.selectedCourseId }
     private var job: MacSourcesModel.ActiveJob? { model.runningJob(courseId: course) }
@@ -135,7 +137,7 @@ struct MacMaterialsView: View {
                 if let job, job.kind == "process" {
                     Button("View course files", action: showFiles).buttonStyle(.link)
                 } else if !pending.isEmpty {
-                    Button("\(picked.count) of \(pending.count) files selected", action: showFiles)
+                    Button("\(review?.inspection?.count ?? picked.count) of \(pending.count) files included", action: showFiles)
                         .buttonStyle(.link).help("Choose files below")
                 } else {
                     Text(needsScan ? "Files copied. Scan to include them." : "No files waiting to process.")
@@ -147,6 +149,17 @@ struct MacMaterialsView: View {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
             }
+            if let inspection = review?.inspection, job == nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    MacScopePicker(data: inspection, change: planEdit)
+                    Button("Inspect sources…") { inspecting = true }.buttonStyle(.link)
+                    Text("Applies to scheduled updates too.").font(Pad.xs).foregroundStyle(.secondary)
+                }.disabled(busy).sheet(isPresented: $inspecting) {
+                    if let data = review?.inspection {
+                        MacSourceInspection(data: data, model: model, web: web, course: course, busy: busy, error: error, change: planEdit)
+                    }
+                }
+            }
             HStack {
                 Button("Scan folder") { send("scan") }
                     .buttonStyle(.pad(needsScan || pending.isEmpty ? .primary : .secondary, small: true))
@@ -157,7 +170,7 @@ struct MacMaterialsView: View {
                         send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
                     }.buttonStyle(.pad(.primary, small: true))
                         .disabled(busy || picked.isEmpty || error != nil ||
-                            data.presets.first(where: { $0.id == data.selected })?.estimate.excludedBooks == picked.count)
+                            data.inspection?.count == 0)
                     #if DEBUG
                     .onAppear { model.updatePagesCourse = course }
                     .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
@@ -250,7 +263,7 @@ struct MacMaterialsView: View {
                 }
                 if let error { PadInlineError(message: error) }
                 ScrollView {
-                    MacProcessingView(data: data, count: picked.count, width: 740) { preset, change in
+                    MacProcessingView(data: data, count: data.inspection?.count ?? picked.count, width: 740) { preset, change in
                         send("configure", ["preset": preset, "change": change, "picked": picked])
                     }.disabled(busy)
                 }
@@ -288,8 +301,8 @@ struct MacMaterialsView: View {
                 Spacer()
                 Button(data.topics == 0 ? "Propose concepts" : "Look for new concepts") { send("concepts") }
             }
-            if pending.isEmpty && !data.weeks.isEmpty {
-                Button("Render all pages again") { send("pages") }
+            if (pending.isEmpty || data.inspection?.count == 0) && !data.weeks.isEmpty {
+                Button(data.inspection?.mode == "all" ? "Render all pages again" : "Render selected weeks again") { send("pages") }
             }
         }
         if let last = data.last { Text(last).font(Pad.xs) }
@@ -325,6 +338,10 @@ struct MacMaterialsView: View {
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
+    private func planEdit(_ edit: [String: Any]) {
+        send("sourcePlan", ["edit": edit, "picked": picked])
+    }
+
     private func send(_ action: String, _ arguments: [String: Any] = [:]) {
         guard !submitting else { return }
         submitting = true
@@ -333,7 +350,7 @@ struct MacMaterialsView: View {
             defer { submitting = false }
             do {
                 let json = try await web.materials(request)
-                if action == "configure" {
+                if action == "configure" || action == "sourcePlan" {
                     review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 } else {
                     if action == "process" { excluded = [] }

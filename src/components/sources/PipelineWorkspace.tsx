@@ -1,3 +1,4 @@
+import { useSourceSelection } from "./SourceInspection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Link } from "react-router";
@@ -66,6 +67,7 @@ const keyOf = (week: number, kind: string) => week + "/" + kind;
 
 export function PipelineWorkspace(props: Props) {
   const { course } = props;
+  const selection = useSourceSelection(course,props.sources,props.picked);
   const allJobs = useCourseJobs(course.id);
   const jobs = allJobs.filter((j) => j.kind !== "scan");
   const [local] = useCourseValue<RunRecord[]>(courseKeys(course.id).runs, []);
@@ -147,8 +149,9 @@ export function PipelineWorkspace(props: Props) {
         {observed && <span>Started on another device</span>}
         {!allJobs.length && !active.length && !queue.first && !props.right && (
           course.data.course?.concepts?.length ? (
+            <><button onClick={props.processing}>{selection.label} · {selection.files.length} {selection.files.length === 1 ? "file" : "files"}…</button>
             <button
-              disabled={!props.picked.length && !props.sources.some((s) => ["new", "changed", "failed"].includes(s.data.state))}
+              disabled={!selection.files.length}
               onClick={() => {
                 const only = props.picked;
                 void startPipeline(course, "process", only.length ? { only, reusePending: true } : {})
@@ -156,8 +159,8 @@ export function PipelineWorkspace(props: Props) {
                   .catch((e) => fail(e.message));
               }}
             >
-              {props.picked.length ? "Process " + props.picked.length + " ticked" : "Process pending files"}
-            </button>
+              {props.picked.length ? "Process " + selection.files.length + " ticked" : "Process pending files"}
+            </button></>
           ) : <button onClick={props.processing}>Set up concepts</button>
         )}
         {job && <button onClick={() => void cancelCourseJob(job.id).catch((e) => fail(e.message))}>Cancel run</button>}
@@ -1051,7 +1054,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                     <h3>Week {week}</h3>
                     {live && (
                       <>
-                        <button onClick={() => void action(() => update({ priority: week }))}>
+                        <button title="Changes writing order. Choose weeks before processing to limit file reading." onClick={() => void action(() => update({ priority: week }))}>
                           {control.priority === week ? "Prioritized" : "Write next"}
                         </button>
                         <button
@@ -1065,7 +1068,7 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                             )
                           }
                         >
-                          {control.skip.includes(week) ? "Restore week" : "Skip if queued"}
+                          {control.skip.includes(week) ? "Restore week" : "Skip writing"}
                         </button>
                       </>
                     )}

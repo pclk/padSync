@@ -1,12 +1,13 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
-import { bookPdf, DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
+import { courseWeeks, defaultPlan, sourceSelection } from "./source-plan";
+import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { taskModel } from "./task-models";
 import { db } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
 export { runFraction } from "./pipeline-progress";
 import { readWorkspace, type Controls } from "./pipeline-workspace";
-import { planPage, writePagePlan, applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type PipelineResult, type PipelineStep } from "./pipeline";
+import { planPage, writePagePlan, applyResult, applySummary, parseResult, requestPipeline, weeksWithInk, type ApplySummary, type ReadingReceipt, type PipelineResult, type PipelineStep } from "./pipeline";
 import { courseNotebooks, courseSources, downloadSummary, parseScanJob, requestScan, saveScan, summary } from "./sources";
 import { cardStates, liveCards } from "./cards";
 import { courseStudy } from "./study";
@@ -47,6 +48,8 @@ export interface CourseJob {
   chain?: number;
   scheduled?: boolean;
   /** Freeze the resolved model and reading choices across reloads and follow-up jobs. */
+  weekScope?: number[];
+  receipts?: ReadingReceipt[];
   processing?: Processing;
 }
 
@@ -110,6 +113,7 @@ export const courseKeys = (courseId: string) => ({
   schedule: `padsync.pipeline.daily.${courseId}`,
   policy: `padsync.pipeline.policy.${courseId}`,
   manual: `padsync.pipeline.manual.${courseId}`,
+  sourcePlan: `padsync.pipeline.sourcePlan.${courseId}`,
   processing: `padsync.pipeline.processing.${courseId}`,
   proposal: `padsync.pipeline.proposal.${courseId}`,
   /** A finished job that would change pages, ink or cards already there: applied once reviewed (FT-022). */
@@ -301,25 +305,27 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     extra = { ...extra, policy: { ...defaultPolicy, maxCalls: policy.maxCalls, maxTokens: policy.maxTokens } };
   }
   let count: number | undefined;
+  // Freeze the fingerprints used for the review. A concurrent scan must never
+  // transfer a chapter selection to a replacement that reuses the source ID.
+  const sources = await courseSources(folder.id);
   if (step === "process") {
-    const sources = await courseSources(folder.id);
-    const want = extra.only ? new Set(extra.only) : null;
-    const requested = sources.filter(
-      (s) => (want ? want.has(s.id) : s.data.state === "new" || s.data.state === "changed" || s.data.state === "failed") && s.data.state !== "deleted",
-    );
-    count = requested.length;
-    // Narrow the work list, never the course's evidence. Existing book
-    // citations still participate in weeks updated by another source.
-    if (selected.excludeBookPdfs) {
-      extra.only = requested.filter(s => !bookPdf(s.data.path)).map(s => s.id);
-      if (!extra.only.length) throw new Error("No files left to process. Include book PDFs in Customize or select other files.");
-      if (!want) extra.reusePending = true;
-      count = extra.only.length;
+    const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
+    const selection = sourceSelection(sources, plan, courseWeeks(folder.data.course!), extra.only, selected.excludeBookPdfs);
+    count = selection.files.length;
+    if (selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
+      if (!count) throw new Error("No files left to process. Check weeks, pages and held files in Inspect sources.");
+      if (!extra.only) extra.reusePending = true;
+      extra.only = selection.files.map(s => s.id);
+      if (selection.scope) {
+        extra.weekScope = selection.scope;
+        extra.sourceWeeks = selection.sourceWeeks;
+      }
+      if (Object.keys(selection.pageRanges).length) extra.pageRanges = selection.pageRanges;
     }
   }
-  const id = await requestPipeline(folder, step, extra, {}, processing.model);
+  const id = await requestPipeline(folder, step, extra, {}, processing.model, sources);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
-  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
+  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
   return id;
 }
 
@@ -445,9 +451,11 @@ async function finish(job: CourseJob, done: ServerJob) {
     if (job.scheduled && read(keys.schedule, "") && scan.complete !== false) {
       const folder = await course(job.courseId);
       const settings = courseProcessing(job.courseId);
-      const pending = (await courseSources(job.courseId)).some(s => ["new","changed","failed"].includes(s.data.state)
-        && !(settings.excludeBookPdfs && bookPdf(s.data.path)));
-      if (pending && folder?.data.course?.concepts?.length) await startPipeline(folder, "process", {plainFirst:false});
+      if (folder?.data.course?.concepts?.length) {
+        const selection = sourceSelection(await courseSources(job.courseId), read(keys.sourcePlan, defaultPlan),
+          courseWeeks(folder.data.course), undefined, settings.excludeBookPdfs);
+        if (selection.files.length) await startPipeline(folder, "process", {plainFirst:false});
+      }
     }
     const down = downloadSummary(scan);
     const line = summary(r);
@@ -461,10 +469,11 @@ async function finish(job: CourseJob, done: ServerJob) {
   if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
   // What the run left (weeks past its time budget, plain pages to write, stale writing) goes to the
   // next job at once, whatever happens to this result (plan 3.1, 3.2, 3.4).
-  const next = job.kind === "concepts" ? [] : chainedWeeks(result);
+  const next = job.kind === "concepts" ? [] : chainedWeeks(result).filter(n=>!job.weekScope || job.weekScope.includes(n));
   if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
     const folder = await course(job.courseId);
-    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, routing: result.routing }, { chain: (job.chain ?? 0) + 1, processing: job.processing }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+    const receipts = job.receipts ?? result.processed.map(({id,fingerprint,parts})=>({id,fingerprint,parts}));
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, processing: job.processing }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
   }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });

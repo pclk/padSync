@@ -276,7 +276,7 @@ export type CuesFn = (jobId: string, after: number, signal: AbortSignal) => Prom
  * `local`: this server on 127.0.0.1, which a page on this Mac can reach without the tunnel's round
  * trip (src/lib/voice.ts); `id` tells this bridge from any other that answers on the port.
  */
-export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn; warm?: () => void; cues?: CuesFn; sourcesRoot?: string | null; local?: { port: number; id: string } }) {
+export function lecternHandler(store: LibraryStore, o: { key: string; origins: string[]; speak?: SpeakFn; warm?: () => void; cues?: CuesFn; uvBin?: string; sourcesRoot?: string | null; local?: { port: number; id: string } }) {
   return (req: http.IncomingMessage, res: http.ServerResponse) => {
     const origin = req.headers.origin;
     const cors: Record<string, string> = origin && o.origins.includes(origin)
@@ -371,6 +371,19 @@ export function lecternHandler(store: LibraryStore, o: { key: string; origins: s
           return;
         }
         return json(404, { error: "unknown endpoint" });
+      }
+      // Same ticket and path checks as the original. No scan, download or model call.
+      if (parts[0] === "inspect" && parts.length >= 3 && req.method === "GET") {
+        const file = o.sourcesRoot ? courseFile(o.sourcesRoot, parts[1], parts.slice(2)) : null;
+        if (!file || !/\.pdf$/i.test(file)) return json(404, {error:"No such PDF. Scan the folder again."});
+        const stop = new AbortController();
+        res.once("close", () => stop.abort());
+        const work = path.join(o.sourcesRoot!, parts[1], ".padsync");
+        void import("./inspect-pdf.ts").then(({inspectPdf}) =>
+          inspectPdf(file, work, url.searchParams.get("fp") ?? "", url.searchParams.get("pages"), o.uvBin, stop.signal)
+        ).then(data=>{ if (!res.destroyed) json(200, data); },
+          (e:Error)=>{ if (!res.destroyed) json(400, {error:e.message}); });
+        return;
       }
       // A course's file for the Sources page's preview (docs/developer/10-courses-and-pipeline.md): /files/<course>/<path…>
       if (parts[0] === "files" && parts.length >= 3) {
@@ -501,11 +514,11 @@ export function runTunnel(o: {
  * Starts the library server and its tunnel. `report` is called with each new public address (null when it goes
  * away); the bridge sends it to padSync. Returns a stop function.
  */
-export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void; speak?: SpeakFn; warm?: () => void; cues?: CuesFn; sourcesRoot?: string | null }) {
+export async function startLectern(o: { cfg: LecternConfig; token: string; server: string; report: (url: string | null) => void; log: (...a: unknown[]) => void; speak?: SpeakFn; warm?: () => void; cues?: CuesFn; uvBin?: string; sourcesRoot?: string | null }) {
   const store = new LibraryStore(o.cfg.library ?? defaultLibrary());
   const port = o.cfg.port ?? LECTERN_PORT;
   const origins = [o.server, "http://localhost:3000"];
-  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins, speak: o.speak, warm: o.warm, cues: o.cues, sourcesRoot: o.sourcesRoot, local: { port, id: randomBytes(9).toString("base64url") } }));
+  const server = http.createServer(lecternHandler(store, { key: tokenHash(o.token), origins, speak: o.speak, warm: o.warm, cues: o.cues, uvBin:o.uvBin, sourcesRoot: o.sourcesRoot, local: { port, id: randomBytes(9).toString("base64url") } }));
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () => resolve());

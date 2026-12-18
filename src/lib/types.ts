@@ -318,6 +318,8 @@ export type SourceState = "new" | "changed" | "processed" | "failed" | "deleted"
  * (bridge/report.ts SourceReport; docs/course-generation-plan.md 1.3). Older rows have only the first two.
  */
 export interface ProcessedInfo {
+  /** Separate PDF ranges already checked. More pages can be added later. */
+  parts?: string[];
   fingerprint: string;
   at: number;
   units?: number;

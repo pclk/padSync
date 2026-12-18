@@ -195,10 +195,15 @@ final class TestControlServer {
                     request["preset"] = "saver"
                     request["change"] = change
                 }
+                if let edit = body["sourcePlan"] as? [String: Any] {
+                    request["action"] = "sourcePlan"
+                    request["edit"] = edit
+                }
                 let json = try await app.web.materials(request)
                 let review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 let selected = review.presets.first { $0.id == review.selected }
                 return (200, ["topics": review.topics, "pending": review.pending, "presets": review.presets.count,
+                              "included": review.inspection?.count ?? -1, "scope": review.inspection?.label ?? "",
                               "fallbacks": selected?.fallbacks?.map(\.model) ?? [],
                               "account": selected?.account ?? "", "model": selected?.modelId ?? "",
                               "effort": selected?.effort ?? "", "tokens": selected?.estimate.sourceTokens ?? 0])

@@ -140,7 +140,7 @@ export function reconcile(courseId: string, existing: SourceEntity[], scan: Scan
     }
     // Back after being missing, or new content. Content the pipeline already processed is processed
     // again; other new content is "changed" once processed, else still "new".
-    const state = d.processed?.fingerprint === f.sha256 ? "processed" : d.processed ? "changed" : "new";
+    const state = d.processed?.fingerprint === f.sha256 && !d.processed.parts?.length ? "processed" : d.processed ? "changed" : "new";
     if (d.state === "deleted") out.added.push(f.path);
     else out.changed.push(f.path);
     out.rows.push({ ...s, data: { ...d, fingerprint: f.sha256, size: f.size, modifiedAt: f.mtime, class: f.class, state, seenAt: now, error: undefined } });
@@ -152,7 +152,7 @@ export function reconcile(courseId: string, existing: SourceEntity[], scan: Scan
     if (was) {
       seen.add(was.id);
       out.moved.push(`${was.data.path} → ${f.path}`);
-      out.rows.push({ ...was, data: { ...was.data, path: f.path, name: baseName(f.path), state: was.data.state === "deleted" ? (was.data.processed?.fingerprint === f.sha256 ? "processed" : "new") : was.data.state, seenAt: now, modifiedAt: f.mtime } });
+      out.rows.push({ ...was, data: { ...was.data, path: f.path, name: baseName(f.path), state: was.data.state === "deleted" ? (was.data.processed?.fingerprint === f.sha256 && !was.data.processed.parts?.length ? "processed" : "new") : was.data.state, seenAt: now, modifiedAt: f.mtime } });
       continue;
     }
     out.added.push(f.path);
