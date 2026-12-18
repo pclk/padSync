@@ -148,7 +148,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         ) : (
           <ConceptTree concepts={concepts} course={course} />
         )}
-        {last && <p className="mt-2 text-slate-700" data-testid="pipeline-last">{last}</p>}
+        {last && <p className="mt-2 whitespace-pre-line text-slate-700" data-testid="pipeline-last">{last}</p>}
         {!!videos && <p className="mt-1 text-xs text-slate-500">{videos} of them {videos === 1 ? "is a recording" : "are recordings"}: the Mac transcribes {videos === 1 ? "it" : "them"} first (a few minutes each), then files what the lecturer says under the concepts.</p>}
         {!!concepts.length && (
           <div className="mt-2 flex flex-wrap gap-2">

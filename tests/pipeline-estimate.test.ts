@@ -12,6 +12,22 @@ const src = (path: string, size: number, cls = "lecture"): SourceEntity => ({
 const concepts: CourseConcept[] = [{ id: "C5", label: "Relations", week: 5 }, { id: "C5.1", label: "Equivalence", parent: "C5", week: 5 }, { id: "C6", label: "Functions", week: 6 }];
 
 describe("estimateRun", () => {
+  it("removes excluded books from reading, writing and maths before estimating", () => {
+    const files = [src("Books/chapter.pdf", 300), src("course/Reading/notes.pdf", 50000000)];
+    const settings = { ...PRESETS.high, excludeBookPdfs: true };
+    expect(estimateRun(files, concepts, settings)).toEqual({ ...estimateRun([], concepts), excludedBooks: 2 });
+  });
+  it("limits the PDF transcription scenario per file, leaving text and standalone images in the forecast", () => {
+    const pdf = src("notes.pdf", 100 * 35_000);
+    const photo = src("photo.png", 1000);
+    const files = [pdf, src("more.pdf", pdf.data.size), photo];
+    const all = estimateRun(files, concepts);
+    const limited = estimateRun(files, concepts, { ...PRESETS.moderate, maxMathsPages: 6, holdScans: true });
+    expect(limited.mathsTokens.input).toBe(13 * 1600 * 1.6);
+    expect(limited.calls[1]).toBeLessThan(all.calls[1]);
+    expect(limited.inputTokens).toEqual(all.inputTokens);
+    expect(estimateRun([pdf], concepts, { ...PRESETS.moderate, maxMathsPages: 0 }).mathsTokens.input).toBe(0);
+  });
   it("ranges from no maths pages to every page read as maths, and writes the weeks after", () => {
     // Lecture 6 of CS1231S: 3.8 MB, 103 pages.
     const e = estimateRun([src("Week 6/Lecture06_Relations_full.pdf", 3_837_383)], concepts);

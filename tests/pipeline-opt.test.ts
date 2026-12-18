@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { packClaims, verifyPrompt } from "../bridge/compose";
 import { agentCommand } from "../bridge/lib";
 import { needsPageImage } from "../bridge/math-pages";
+import { readingFiles } from "../bridge/reading-input";
+import { selectBookPages } from "../bridge/book-outline";
 import {
   buildDirectJsonPrompt,
   canDirectJson,
@@ -12,6 +14,51 @@ import {
   resolveMechanicalChoices,
   validExtraction,
 } from "../bridge/pipeline-opt";
+
+it("packs repeated topic fields only on reading calls and leaves saved task inputs intact", () => {
+  const topics = Array.from({ length: 150 }, (_, i) => ({
+    id: i ? "C1." + i : "C1", label: "A \"quoted\" topic ∫ " + i, parent: i ? "C1" : undefined, week: 1,
+  }));
+  const original = JSON.stringify(topics);
+  const files = { "concepts.json": original, "source.txt": "Original words" };
+  for (const phase of ["breakdown", "outline"]) {
+    const compact = readingFiles(files, phase)["concepts.json"] as string;
+    expect(compact.length).toBeLessThan(original.length * 0.75);
+    expect(JSON.parse(compact)).toEqual({
+      columns: ["id", "label", "parent", "week"],
+      rows: topics.map(c => [c.id, c.label, c.parent ?? null, c.week]),
+    });
+  }
+  expect(files["concepts.json"]).toBe(original);
+  expect(readingFiles(files, "write")).toBe(files);
+});
+
+it("reuses complete textbook batches after an interruption and rejects gaps, damaged caches and changed inputs", async () => {
+  const cache = new Map<string, unknown>();
+  const pages = Array(121).fill("Heading");
+  let calls = 0;
+  const read = (tree = "A") => selectBookPages(pages, tree, async t => {
+    calls++;
+    const batch = JSON.parse(t.files["outline.json"] as string);
+    if (calls === 2) return [];
+    return [{ first: batch[0].page, last: batch.at(-1).page, relation: "prerequisite" }];
+  }, () => {}, {
+    load: async key => cache.get(key),
+    save: async (key, value) => { cache.set(key, value); },
+  });
+  await expect(read()).rejects.toThrow("page ranges");
+  expect(cache.size).toBe(1);
+  expect((await read()).size).toBe(121);
+  expect(calls).toBe(3);
+  cache.set([...cache.keys()][0], [{ first: 2, last: 120, relation: "unrelated" }]);
+  expect((await read()).size).toBe(121);
+  expect(calls).toBe(4);
+  pages[120] = "New heading";
+  await read();
+  expect(calls).toBe(5);
+  await read("B");
+  expect(calls).toBe(7);
+});
 
 describe("needsPageImage precision", () => {
   it("skips clean Unicode logic, sets, and simple equations", () => {

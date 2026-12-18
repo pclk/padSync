@@ -1,4 +1,5 @@
-import { PRESETS, type Processing } from "./course-processing";
+import { bookPdf, BOOK_FOLDER, PRESETS, type Processing } from "./course-processing";
+import { readingTree } from "../../bridge/reading-input";
 import type { RunRecord } from "./course-jobs";
 import type { RunPhase } from "./run-steps";
 import type { CourseConcept, SourceEntity } from "./types";
@@ -23,9 +24,9 @@ const VIDEO_BYTES_PER_HOUR = 300_000_000;
 const SECONDS_PER_CALL = 45;
 /** A week's writing calls side by side (bridge/compose.ts WRITERS). */
 const WRITERS = 2;
-const BOOK_RE = /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i;
 
 export interface RunEstimate {
+  excludedBooks: number;
   calls: [number, number];
   minutes: [number, number];
   /** Approximate tokens in the source text alone, before prompts, images and writing. */
@@ -44,6 +45,7 @@ const pagesOf = (size: number) => Math.max(1, Math.round(size / PDF_PAGE_BYTES))
 
 /** The AI calls and minutes processing these sources will take, low to high, with the weeks they touch written again. */
 export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], settings: Processing = PRESETS.moderate, runs: RunRecord[] = []): RunEstimate {
+  const included = settings.excludeBookPdfs ? sources.filter(s => !bookPdf(s.data.path)) : sources;
   let reading = 0;
   let mathsHigh = 0;
   // Default bridge has two source readers. A single long file still
@@ -54,12 +56,12 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
   let outlineCalls = 0;
   let mathsPages = 0;
   const partSize = settings.smallParts ? PART_CHARS / 2 : PART_CHARS;
-  for (const { data: d } of sources) {
+  for (const { data: d } of included) {
     const pdf = /\.pdf$/i.test(d.path);
     const video = d.class === "video";
     const still = /\.(?:jpe?g|png|gif|webp)$/i.test(d.path);
     const pages = still ? 1 : pdf ? pagesOf(d.size) : Math.max(1, Math.round(d.size / PAGE_CHARS));
-    const outline = !video && !settings.fullBooks && pages >= 80 && BOOK_RE.test(d.path);
+    const outline = !video && !settings.fullBooks && pages >= 80 && BOOK_FOLDER.test(d.path);
     // An outline per 120 pages, then roughly a quarter of the book read in detail.
     const read = outline ? Math.ceil(pages / 4) : pages;
     const chars = video ? PART_CHARS * d.size / VIDEO_BYTES_PER_HOUR : pdf || still || outline ? read * PAGE_CHARS : d.size;
@@ -72,13 +74,16 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
       outlineCalls += Math.ceil(pages / 120);
     }
     if ((pdf || still) && d.class !== "admin" && !video && settings.model?.agent !== "antigravity") {
-      mathsHigh += Math.ceil(Math.ceil(read / MATHS_BATCH) * MATHS_READS);
-      mathsPages += read;
+      // We cannot know which PDFs will be held until the Mac reads them.
+      // Bound only the transcription scenario. Keep the text forecast intact.
+      const images = pdf ? Math.min(read, settings.maxMathsPages ?? read) : read;
+      mathsHigh += Math.ceil(Math.ceil(images / MATHS_BATCH) * MATHS_READS);
+      mathsPages += images;
     }
   }
   const weeks = new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined));
   const weekCount = weeks.size || (concepts.length ? 1 : 0);
-  const touched = sources.length ? Math.min(weekCount, Math.ceil(sources.length / 3)) : 0;
+  const touched = included.length ? Math.min(weekCount, Math.ceil(included.length / 3)) : 0;
   // compose.ts packs up to four concepts per call, then summarises and checks each week.
   // Use two per batch as a midpoint, since evidence size is unknown before reading.
   const batches = weekCount ? Math.ceil(concepts.length / weekCount / 2) : 0;
@@ -88,7 +93,7 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
   // Workload scenarios, not billing limits. Reading repeats the topic tree and
   // instructions per part. Book outlines sample up to 600 characters per page.
   const sourceTokens = Math.ceil(characters / 4);
-  const treeTokens = Math.ceil(JSON.stringify(concepts).length / 4);
+  const treeTokens = Math.ceil(readingTree(concepts).length / 4);
   const textIn = sourceTokens + reading * (treeTokens + 800) + outlinePages * 150 + outlineCalls * (treeTokens + 200);
   const topics = weekCount ? Math.ceil(writingWeeks * concepts.length / weekCount) : 0;
   // Sparse vs dense extraction. Include the selected passages as evidence in
@@ -107,7 +112,7 @@ export function estimateRun(sources: SourceEntity[], concepts: CourseConcept[], 
   const minutes = (maths: number) => calls ? Math.max(1, Math.round(
     (Math.max(longestRead, Math.ceil((reading + outlineCalls) / 2)) + maths / 3 + writingWeeks * (Math.ceil(batches / WRITERS) + 2)) * SECONDS_PER_CALL / 60,
   )) : 0;
-  return { calls: [calls, calls + mathsHigh], minutes: [minutes(0), minutes(mathsHigh)], weeks: touched,
+  return { excludedBooks: sources.length - included.length, calls: [calls, calls + mathsHigh], minutes: [minutes(0), minutes(mathsHigh)], weeks: touched,
     sourceTokens, writingCalls, inputTokens: [low.input, high.input], outputTokens: [low.output, high.output], reasoningTokens,
     // Same 1,600 tokens per image as chat-cost.ts. Keep this scenario separate
     // so a regular PDF is not automatically priced as a scan.

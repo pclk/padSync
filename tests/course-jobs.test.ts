@@ -132,6 +132,26 @@ describe("course jobs", () => {
     expect(inFlight()).toEqual([]);
   });
 
+  it("can set aside even short book PDFs without losing the course evidence or broadening a selection", async () => {
+    const course = await makeCourse("MA1000");
+    const paths = ["Week 1/References/part.PDF", "Textbooks/Ch1.pdf", "Notebooks/demo.pdf", "Readings/notes.md"];
+    await putEntities(paths.map(path => newEntity<"source", SourceData>("source", course.id, "", {
+      path, name: path, class: "readable", origin: "folder", fingerprint: path, size: 500,
+      state: "new", modifiedAt: 1, addedAt: 1, seenAt: 1,
+    }, path)));
+    writeValue(courseKeys(course.id).processing, { selected: "moderate", overrides: { moderate: { excludeBookPdfs: true } } });
+    await expect(startPipeline(course, "process", { only: paths.slice(0, 2) })).rejects.toThrow("No files left");
+    expect(posted).toHaveLength(0);
+    const id = await startPipeline(course, "process");
+    expect(posted[0].pipeline).toMatchObject({ only: expect.arrayContaining(paths.slice(2)), reusePending: true });
+    expect(posted[0].pipeline?.sources).toHaveLength(4);
+    expect(inFlight()[0].count).toBe(2);
+    await cancelCourseJob(id);
+    const picked = await startPipeline(course, "process", { only: [paths[1], paths[2]], reusePending: true });
+    expect(posted[1].pipeline?.only).toEqual([paths[2]]);
+    await cancelCourseJob(picked);
+  });
+
   it("prices the selected files and sends the saved Mac login, model, effort and reading options", async () => {
     const original = fetch;
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -163,15 +183,25 @@ describe("course jobs", () => {
     await expect(configure({ effort: "max" })).rejects.toThrow("Unsupported");
     await configure({ effort: "medium" });
     await configure({ option: "fullBooks", enabled: false });
+    await configure({ option: "holdScans", enabled: true });
+    await expect(configure({ maxMathsPages: -2 })).rejects.toThrow("limit");
+    expect(await configure({ maxMathsPages: 0 })).toMatchObject({
+      presets: expect.arrayContaining([expect.objectContaining({ id: "high", maxMathsPages: 0, holdScans: true })]),
+    });
     await expect(macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: [] })).rejects.toThrow("syncing");
     await macMaterials({ courseId, action: "process", preset: "high", pending: ["a", "b"], picked: ["a"] });
     expect(posted[0]).toMatchObject({ agent: "codex", options: { account: "work", model: "gpt-6.3-astra", effort: "medium" },
-      pipeline: { only: ["a"], reusePending: true, fullBooks: false, smallParts: true } });
-    await cancelCourseJob(inFlight()[0].id);
+      pipeline: { only: ["a"], reusePending: true, fullBooks: false, smallParts: true, holdScans: true, maxMathsPages: 0 } });
+    finish(inFlight()[0].id, { ...proposal([]), step: "process", skipped: [{ id: "a", reason: "Check the scan" }] });
+    await pollCourseJobs();
+    expect(stored(courseKeys(courseId).pipelineLast)).toContain("a · Check the scan");
+    expect(currentNotices()).toContainEqual(expect.objectContaining({ message: expect.stringContaining("1 skipped"), tone: "done" }));
+    expect((await courseSources(courseId)).find(s => s.id === "a")?.data.state).toBe("new");
+    await configure({ maxMathsPages: -1 });
     await configure({ recommend: true });
     expect(stored(courseKeys(courseId).processing).overrides.high.model.options.effort).toBe("high");
     await configure({ pipeline: true });
-    expect(stored(courseKeys(courseId).processing).overrides.high).toEqual({ fullBooks: false });
+    expect(stored(courseKeys(courseId).processing).overrides.high).toEqual({ fullBooks: false, holdScans: true });
     await configure({ reset: true });
     expect(stored(courseKeys(courseId).processing).overrides).toEqual({});
   });

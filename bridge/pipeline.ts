@@ -98,6 +98,10 @@ export interface PipelineRequest {
   /** Read shorter sections per call, or include every chapter of long books. */
   smallParts?: boolean;
   fullBooks?: boolean;
+  /** Leave the whole PDF pending if at least half its pages needed local OCR. */
+  holdScans?: boolean;
+  /** Per PDF, after section selection and cache lookup. Absent means unlimited. */
+  maxMathsPages?: number;
   /** Concepts highest priority first, as padSync works it out (src/lib/priority.ts): the Overview's order. */
   priority?: { id: string; level: "high" | "medium" | "low" }[];
   /** What's open in each studied concept's record (src/lib/study.ts), for its For-you block (plan 2.3). */
@@ -1027,6 +1031,8 @@ function parseRequest(raw: unknown): PipelineRequest {
   if (r.version !== 1) throw new Error("This Mac's bridge is older than padSync's pipeline: update it.");
   if (typeof r.course !== "string" || !COURSE_RE.test(r.course)) throw new Error("A pipeline job needs a course folder name.");
   if (r.step !== "concepts" && r.step !== "process" && r.step !== "pages") throw new Error(`Unknown pipeline step "${String(r.step)}".`);
+  if (r.maxMathsPages !== undefined && (!Number.isSafeInteger(r.maxMathsPages) || r.maxMathsPages < 0))
+    throw new Error("The per-PDF maths limit must be a non-negative whole number.");
   const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c) => c && CONCEPT_ID_RE.test(c.id) && typeof c.label === "string");
   const sources = (Array.isArray(r.sources) ? r.sources : []).filter((s) => s && typeof s.id === "string" && typeof s.path === "string" && FP_RE.test(s.fingerprint ?? ""));
   return { ...r, version: 1, course: r.course, step: r.step, concepts, weeks: Array.isArray(r.weeks) ? r.weeks : [], sources } as PipelineRequest;
@@ -1304,22 +1310,39 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const video = s.class === "video";
           if (video) status(`transcribing`);
           const { pages, times, figures, ocr } = await (video ? videos(() => textOf(s, file)) : textOf(s, file));
+          const pdf = /\.pdf$/i.test(file);
+          const still = STILL_IMAGE.test(file);
+          // An empty PDF cannot trigger maths transcription. Avoid mapping
+          // hundreds of empty headings or charging for a blank text file.
+          if (!still && !pages.some(p => p.trim())) {
+            if (video) throw new Error("no speech found in the recording");
+            throw new Error(pdf ? "No readable text after OCR. Try a searchable PDF or a clearer scan." : "No readable text. Check the file and try again.");
+          }
+          const hold = (reason: string) => {
+            result.skipped.push({ id: s.id, reason });
+            deps.progress(`Held ${s.name} · ${reason}`);
+          };
+          if (pdf && req.holdScans === true && ocr && ocr.length * 2 >= pages.length)
+            return hold(`OCR supplied ${ocr.length} of ${pages.length} pages. Check the scan or turn off the scan hold in Customize.`);
           const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
-          const selected = book && !req.fullBooks ? await selectBookPages(pages, tree, read, deps.progress, { name: s.name, outcome: deps.outcome }) : null;
+          const outlineFile = (key: string) => join(work, "outlines", s.fingerprint, key + ".json");
+          const selected = book && !req.fullBooks ? await selectBookPages(pages, tree, read, deps.progress, {
+            name: s.name, outcome: deps.outcome,
+            load: forced(s) ? undefined : key => readJson(outlineFile(key)),
+            save: (key, ranges) => writeJson(outlineFile(key), ranges),
+          }) : null;
           const originals = new Map<number, string>();
           /** Pages whose text is now a checked transcription (Markdown with LaTeX). */
           const transcribed = new Set<number>();
           const pdfPages = deps.pdfPages;
-          const still = STILL_IMAGE.test(file);
           const scanned = new Set(ocr);
           if (still) scanned.add(1);
-          if (pdfPages && (/\.pdf$/i.test(file) || still) && s.class !== "admin") {
+          if (pdfPages && (pdf || still) && s.class !== "admin") {
             const pending: number[] = [];
             const cache = join(work, "transcriptions", s.fingerprint);
             const originalName = (number: number) => s.fingerprint.slice(0, 16) + "-m" + number + ".jpg";
             const recordOriginal = (number: number) => {
               originals.set(number, originalName(number));
-              result.warnings.push(s.name + ", page " + number + ": its maths couldn't be read reliably, so the page is shown as a picture");
             };
             for (const [p, page] of pages.entries()) {
               if ((selected && !selected.has(p + 1)) || !(still || needsPageImage(page))) continue;
@@ -1332,6 +1355,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
                 recordOriginal(p + 1);
               } else pending.push(p + 1);
             }
+            if (pdf && req.maxMathsPages !== undefined && pending.length > req.maxMathsPages)
+              return hold(`${pending.length} pages need new maths transcription, above the limit of ${req.maxMathsPages}. Raise the limit in Customize to include this PDF.`);
             // A file can use all free reading slots while other files are still extracting text.
             const batches: number[][] = [];
             for (let k = 0; k < pending.length; k += TRANSCRIBE_BATCH) batches.push(pending.slice(k, k + TRANSCRIBE_BATCH));
@@ -1398,12 +1423,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             aborted();
           }
           extra.mathsPictures = [...originals.keys()].sort((x, y) => x - y);
+          for (const number of extra.mathsPictures)
+            result.warnings.push(s.name + ", page " + number + ": its maths couldn't be read reliably, so the page is shown as a picture");
           extra.ocrPages = ocr?.length ?? 0;
           extra.skippedPages = selected ? pages.length - selected.size : 0;
           if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
-          if (chars < 30 * Math.max(1, pages.length) && /\.pdf$/i.test(s.path)) throw new Error("no text in this PDF (a scan?); padSync can't read scans yet");
-          if (video && !pages.length) throw new Error("no speech found in the recording");
+          if (pdf && chars < 30 * pages.length) throw new Error("Too little readable text after OCR. Try a searchable PDF or a clearer scan.");
           // Without reliable text a drawing still belongs in the course.
           // Route its original pixels to a concept, never invent a transcript.
           const pictureOnly = still && !pages[0]?.trim();
@@ -1924,7 +1950,7 @@ export function resultSummary(r: PipelineResult, names: Map<string, string>) {
   if (r.proposal) lines.push(`Proposed ${r.proposal.concepts.length} concepts${r.proposal.added.length ? `, ${r.proposal.added.length} new` : ""}.`);
   if (r.processed.length) lines.push(`Processed ${r.processed.length}: ${r.processed.map((p) => `${name(p.id)} (${p.units} piece${p.units === 1 ? "" : "s"})`).join(", ")}.`);
   if (r.failed.length) lines.push(`Failed ${r.failed.length}: ${r.failed.map((f) => `${name(f.id)}: ${f.error}`).join("; ")}.`);
-  if (r.skipped.length) lines.push(`Skipped ${r.skipped.length}: ${r.skipped.map((s) => name(s.id)).join(", ")} (${r.skipped[0].reason})`);
+  for (const s of r.skipped) lines.push(`Skipped ${name(s.id)} · ${s.reason}`);
   if (r.pages.length) lines.push(`Pages: ${[...new Set(r.pages.map((p) => p.week))].map((w) => (w ? `week ${w}` : "unscheduled")).join(", ")}${r.touched.length ? `; sections ${r.touched.join(", ")}` : ""}.`);
   if (r.deferredWeeks.length) lines.push(`Not yet rendered (too much for one result): weeks ${r.deferredWeeks.join(", ")}.`);
   if (r.calendar) lines.push("created" in r.calendar ? `Calendar: ${r.calendar.created} added, ${r.calendar.updated} changed, ${r.calendar.deleted} removed.` : "error" in r.calendar ? `Calendar failed: ${r.calendar.error}` : `Calendar: ${r.calendar.off}.`);

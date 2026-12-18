@@ -8,7 +8,16 @@ export const PRESETS = {
 };
 
 export type Preset = keyof typeof PRESETS;
-export type Processing = Omit<(typeof PRESETS)[Preset], "label"> & { model?: ModelChoice; fallbacks?: ModelChoice[] };
+export const PDF_MATHS_LIMITS = [0, 6, 24, 60, 120];
+export const BOOK_FOLDER = /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i;
+export const bookPdf = (path: string) => /\.pdf$/i.test(path) && BOOK_FOLDER.test(path);
+export type Processing = Omit<(typeof PRESETS)[Preset], "label"> & {
+  model?: ModelChoice;
+  fallbacks?: ModelChoice[];
+  holdScans?: boolean;
+  excludeBookPdfs?: boolean;
+  maxMathsPages?: number;
+};
 export interface ProcessingPreferences {
   selected: Preset;
   overrides: Partial<Record<Preset, Partial<Processing>>>;
@@ -24,6 +33,9 @@ export function processingFor(prefs: ProcessingPreferences, preset = prefs.selec
     plainFirst: commentary && (custom?.plainFirst ?? base.plainFirst),
     smallParts: custom?.smallParts ?? base.smallParts,
     fullBooks: custom?.fullBooks ?? base.fullBooks,
+    holdScans: custom?.holdScans === true,
+    excludeBookPdfs: custom?.excludeBookPdfs === true,
+    maxMathsPages: custom?.maxMathsPages,
     model: custom?.model,
     fallbacks: custom?.fallbacks,
   };
