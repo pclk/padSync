@@ -6,6 +6,7 @@ import {
   defaultPlan,
   editPlan,
   estimateFiles,
+  handwritingSettings,
   pickerWeeks,
   qualityControls,
   sourceSelection,
@@ -219,8 +220,8 @@ export function SourceInspection({ review: r }: { review: Review }) {
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Source quality and reuse</summary>
               <label className="mt-3 flex items-center gap-2">Handwriting detail
-                <select className="field" disabled={!!active || assigning} value={r.plan.inkDetail??""}
-                  onChange={e=>r.edit({inkDetail:(e.target.value||undefined) as import("../../../bridge/ink-steps").InkDetail|undefined})}>
+                <select className="field" disabled={!!active || assigning} value={handwritingSettings(r.plan).inkDetail??""}
+                  onChange={e=>r.edit({inkDetail:(e.target.value||null) as SourcePlan["inkDetail"]})}>
                   <option value="">Automatic · complete for maths</option>
                   <option value="answers">Answers only</option>
                   <option value="standard">Standard · matching lines</option>
@@ -229,7 +230,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
                 </select>
               </label>
               <label className="mt-3 flex items-center gap-2">Handwriting verification
-                <select className="field" disabled={!!active || assigning} value={r.plan.handwriting??"balanced"}
+                <select className="field" disabled={!!active || assigning} value={handwritingSettings(r.plan).handwriting}
                   onChange={e=>r.edit({handwriting:e.target.value as import("../../../bridge/handwriting").VerificationMode})}>
                   <option value="economy">Economy · one read</option>
                   <option value="balanced">Balanced · independent checks</option>

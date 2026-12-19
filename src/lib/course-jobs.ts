@@ -1,7 +1,7 @@
 import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
-import { defaultPlan, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
+import { defaultPlan, handwritingSettings, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun } from "./pipeline-estimate";
 import { taskModel } from "./task-models";
@@ -339,8 +339,10 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
 
 function readingSettings(folder: FolderEntity, scope: number[] | undefined, processing: Processing) {
   const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
-  const { lectureGroup: group, quality, handwriting, inkDetail, inkRetries, inkBudget } = read(courseKeys(folder.id).sourcePlan, defaultPlan);
-  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : []), ...(quality ? [quality] : []), handwriting ?? "balanced", inkDetail, inkRetries, inkBudget]);
+  const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
+  const { lectureGroup: group, quality, inkRetries, inkBudget } = plan;
+  const { handwriting, inkDetail } = handwritingSettings(plan);
+  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : []), ...(quality ? [quality] : []), handwriting, inkDetail, inkRetries, inkBudget]);
 }
 
 function readingContext(settings: string, workflow: Workflow, files: [string, string, number, string | undefined][]) {
@@ -448,8 +450,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   }
   if (planning) step = "plan";
   if(step==="process" || step==="pages"){
-    extra.handwriting=plan.handwriting??"balanced";
-    extra.inkDetail=plan.inkDetail;
+    Object.assign(extra, handwritingSettings(plan));
     extra.inkRetries=plan.inkRetries;
     extra.inkBudget=plan.inkBudget;
     const reviews=await (await import("./handwriting")).courseInk(folder.id,sources,step==="process");

@@ -11,7 +11,9 @@ export interface FileChoice {
   pages?: string;
   fingerprint?: string;
 }
-export interface SourcePlan extends InkOptions {
+export interface SourcePlan extends Omit<InkOptions, "inkDetail"> {
+  // An explicit null selects Automatic, including on older Mac clients.
+  inkDetail?: InkOptions["inkDetail"] | null;
   mode: "all" | "through" | "only";
   week: number;
   lectures: boolean;
@@ -35,7 +37,14 @@ export function qualityControls(plan: SourcePlan) {
   return qualityOptions.map(({ key, label, initial }) => ({key, label, enabled: plan.quality?.[key] ?? initial}));
 }
 
-export const defaultPlan: SourcePlan = { mode: "all", week: 1, lectures: false, files: {} };
+export const defaultHandwriting = { inkDetail: "complete", handwriting: "balanced" } as const;
+export const defaultPlan: SourcePlan = { mode: "all", week: 1, lectures: false, files: {}, ...defaultHandwriting };
+
+// Saved plans replace the fallback object, so resolve missing fields on read too.
+export function handwritingSettings(plan: SourcePlan) {
+  const { inkDetail = defaultHandwriting.inkDetail, handwriting = defaultHandwriting.handwriting } = plan;
+  return { inkDetail: inkDetail ?? undefined, handwriting };
+}
 
 export function courseWeeks(course: CourseData) {
   const values = (course.concepts ?? []).map((c) => c.week);

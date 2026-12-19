@@ -276,13 +276,14 @@ describe("course jobs", () => {
       }, String(i)));
     await putEntities([{ ...folder, data: { ...folder.data, course } }, ...sources]);
     const review = await macMaterials({ courseId, action: "sourcePlan", edit: { lectureGroup: 1 } });
-    expect(review).toMatchObject({ inspection: { groups: [1, 2], lectureGroup: 1, count: 2 } });
+    expect(review).toMatchObject({ inspection: { groups: [1, 2], lectureGroup: 1, count: 2,
+      inkDetail: "complete", handwriting: "balanced" }, orchestration: { config: { mode: "manual" } } });
     await macMaterials({ courseId, action: "process", preset: "saver", pending: ["0", "1", "2"] });
-    expect(posted[0].pipeline).toMatchObject({ only: ["0", "2"], sources: [{ id: "0" }, { id: "2" }] });
+    expect(posted[0].pipeline).toMatchObject({ inkDetail: "complete", handwriting: "balanced", only: ["0", "2"], sources: [{ id: "0" }, { id: "2" }] });
     finish(inFlight()[0].id, { ...proposal([]), step: "process", proposal: undefined, processed: [] });
     await pollCourseJobs();
     await macMaterials({ courseId, action: "pages" });
-    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "pages", sources: [{ id: "0" }, { id: "2" }] });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "pages", inkDetail: "complete", handwriting: "balanced", sources: [{ id: "0" }, { id: "2" }] });
     await cancelCourseJob(inFlight()[0].id);
   });
 
