@@ -221,7 +221,11 @@ describe("runPipeline", () => {
       return out;
     }
     if (outFile === "week.json") return { summary: { text: "This week is about relations that behave like equality, and the classes they make.", cite: ["C5.1", "C5.2"] }, oneIdea: { text: "Equivalence relations and partitions are two views of one thing.", cite: ["C5.1", "C5.2", "C9"] } };
-    if (outFile === "verdict.json") return { reject: [{ key: "C5.1/body/1", why: "Not every relation is." }] };
+    if (outFile === "verdict.json") {
+      const { claims } = JSON.parse(String(files["claims.json"]));
+      const key = "C5.1/body/1";
+      return { reject: claims.some((c: {key: string}) => c.key === key) ? [{ key, why: "Not every relation is." }] : [] };
+    }
     if (outFile === "concepts.json") return { concepts: [...TREE, { id: "C5.3", label: "Equivalence classes", parent: "C5" }], weeks: [{ n: 5, label: "Relations" }] };
     const source = files["source.txt"];
     const key = Object.keys(answers).find((k) => typeof source === "string" && source.includes(k));
@@ -571,6 +575,16 @@ describe("runPipeline", () => {
     expect(calls).toEqual(["Draft the concept tree"]);
     // The tree gets an independent check by a sub-agent when the setting allows one (docs/developer/09-chat-and-voice.md).
     expect(recipes["Draft the concept tree"]).toBe(CONCEPTS_RECIPE);
+  });
+
+  it("withholds unchecked writing if a verdict refers to a claim that was never submitted", async () => {
+    const r = await runPipeline(request(), {
+      root, extract, progress: () => {},
+      agent: task => task.phase === "check" ? Promise.resolve({ reject: [{ key: "C9/body/0" }] }) : agent(task),
+    });
+    expect(r.warnings.join(" ")).toContain("unrecognized claim");
+    expect(r.report!.weeks[0].concepts.some(c => c.written)).toBe(false);
+    expect(r.pages.find(p => p.kind === "reference")?.html).not.toContain("An equivalence relation bundles");
   });
 
   it("breaks the sources down, renders the week and updates the calendar", async () => {

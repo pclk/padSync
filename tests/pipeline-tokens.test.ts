@@ -37,3 +37,13 @@ it("checks restored token and call budgets without counting cached and reasoning
   expect(reachedLimit(used, 3, 0)).toBe("model call");
   expect(reachedLimit(used, 0, 0)).toBeUndefined();
 });
+
+it("counts Neon's terminal usage once, with cached and thinking tokens already included", () => {
+  const meter = pipelineMeter();
+  const check = meter.begin("antigravity", "check");
+  const usage = { input_tokens: 50, output_tokens: 9, total_tokens: 59, cache_read_tokens: 24, thinking_tokens: 6 };
+  check(JSON.stringify({ event: "step_update", usage }));
+  expect(meter.result().reported).toBe(0);
+  for (let i = 0; i < 2; i++) check(JSON.stringify({ event: "result", result: { usage } }));
+  expect(meter.result()).toMatchObject({ calls: 1, reported: 1, input: 50, output: 9, cached: 24, reasoning: 6 });
+});

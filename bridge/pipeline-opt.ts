@@ -102,7 +102,7 @@ export function phaseEffortOptions(
   return { ...options, effort: "low" };
 }
 
-/** Keep writing, review, oversized input and harness calls on their existing paths.
+/** Claim checks need no file tools. Other review workflows keep their existing paths.
  * Codex can read the supplied text and attached images in one read-only turn. */
 export function canDirectJson(
   provider: Agent,
@@ -111,8 +111,11 @@ export function canDirectJson(
   images?: string[],
   phase?: RunPhase,
 ): boolean {
-  if (hasHarness || (provider !== "claude" &&
-    !(provider === "codex" && phase && (MECHANICAL_MODEL_PHASES.has(phase) || phase === "plan" || phase === "coverage")))) return false;
+  if (hasHarness) return false;
+  const claims = phase === "check" && typeof files["claims.json"] === "string";
+  const codexTask = provider === "codex" && phase &&
+    (MECHANICAL_MODEL_PHASES.has(phase) || phase === "plan" || phase === "coverage");
+  if (provider !== "claude" && !claims && !codexTask) return false;
   const imageSet = new Set(images ?? []);
   let totalChars = 0;
   for (const [name, data] of Object.entries(files)) {
@@ -164,6 +167,7 @@ export function buildDirectJsonPrompt(
 export function validExtraction(value: unknown, phase?: RunPhase, images?: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if (phase === "plan") return ("files" in value && Array.isArray(value.files)) || ("weeks" in value && Array.isArray(value.weeks));
+  if (phase === "check") return "reject" in value && Array.isArray(value.reject);
   if (phase === "coverage") return "gaps" in value && Array.isArray(value.gaps);
   if (phase === "assign") return Array.isArray((value as { matches?: unknown }).matches);
   if (phase === "breakdown") return Array.isArray((value as { units?: unknown }).units);

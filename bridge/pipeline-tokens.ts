@@ -20,17 +20,18 @@ export interface PipelineUsage extends TokenCounts {
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
 /** Only terminal events carry the full invocation. Claude lists cache reads and
- * writes separately from input. Codex includes cached input in input_tokens. */
+ * writes separately from input. Codex and Antigravity include cached input in input_tokens. */
 export function pipelineTokens(agent: string, line: string): TokenCounts | undefined {
   if (!line.includes('"usage"')) return;
   try {
     const event = JSON.parse(line);
     const claude = agent === "claude" && event?.type === "result";
-    if (!claude && !(agent === "codex" && event?.type === "turn.completed")) return;
-    const u = event.usage;
+    const agy = agent === "antigravity" && event?.event === "result";
+    if (!claude && !agy && !(agent === "codex" && event?.type === "turn.completed")) return;
+    const u = agy ? event.result?.usage : event.usage;
     if (!count(u?.input_tokens) || !count(u?.output_tokens)) return;
-    const cached = claude ? u.cache_read_input_tokens : u.cached_input_tokens;
-    const reasoning = claude ? u.output_tokens_details?.thinking_tokens : u.reasoning_output_tokens;
+    const cached = claude ? u.cache_read_input_tokens : agy ? u.cache_read_tokens : u.cached_input_tokens;
+    const reasoning = claude ? u.output_tokens_details?.thinking_tokens : agy ? u.thinking_tokens : u.reasoning_output_tokens;
     const writes = claude && count(u.cache_creation_input_tokens) ? u.cache_creation_input_tokens : 0;
     return {
       input: u.input_tokens + writes + (claude && count(cached) ? cached : 0),

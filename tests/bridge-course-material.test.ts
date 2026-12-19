@@ -103,6 +103,47 @@ describe("answers in their own files", () => {
     expect(["Tutorial 5 Q2(b)", "Week 05 Mon Q4(a)", "Question 3", "Exercise 4"].map(questionLabel)).toEqual(["2b", "4a", "3", "4"]);
   });
 
+  const problem = (title: string, quote: string, solution?: string): PageUnit => ({
+    id: title, title, quote, solution, kind: "problem", concepts: ["C1"], sourceId: solution ? "a" : "q",
+    sourceName: "tutorial.pdf", sourcePath: "tutorial.pdf", sourceClass: "problem",
+  });
+  const partners = new Map([["a", "q"]]);
+  it("preserves dotted numbers and nested parts, and never attaches a conflicting formula", () => {
+    expect(["Q01.9", "Q01.10", "Q1.2(b)(ii)", "Q2a", "Q2(b)"].map(questionLabel))
+      .toEqual(["01.9", "01.10", "1.2b(ii)", "2a", "2b"]);
+    const text = "Let f(x) = x^3 + x^2 tan x. Find f'(x).";
+    const nine = problem("Q01.9", text);
+    const question = problem("Q01.10", "Q01.10. " + text);
+    const answer = problem("Q01.10", "**Q01.10.** " + text.replace("tan", "\\sin"), "Different answer");
+    const warnings: string[] = [];
+    joinAnswers([nine, question, answer], partners, m => warnings.push(m));
+    expect([nine.solution, question.solution]).toEqual([undefined, undefined]);
+    expect(warnings[0]).toContain("Q01.10");
+    const correct = problem("Q01.10", text.replace("tan", "\\tan"), "Correct answer");
+    joinAnswers([nine, question, correct], partners);
+    expect(nine.solution).toBeUndefined();
+    expect(question.solution).toBe("Correct answer");
+  });
+
+  it("does not guess between copies, conflicting headings, signs, or incomplete answer fragments", () => {
+    const text = "Differentiate x2 + x with respect to x.";
+    for (const answers of [
+      [problem("Q1", text, "One"), problem("Q1", text, "Two")],
+      [problem("Q1", "Q2. " + text, "Two")],
+      [problem("Q1", text.replace("+", "-"), "Other sign")],
+      [problem("Q1", text, "Solution. By the quotient rule,")],
+      [problem("Q2", text, "Wrong number")],
+    ]) {
+      const question = problem("Q1", text);
+      joinAnswers([question, ...answers], partners);
+      expect(question.solution).toBeUndefined();
+    }
+    const a = problem("Q1", text, "An answer");
+    const b = problem("Q1", text), c = problem("Q1", text);
+    joinAnswers([a, b, c], partners);
+    expect([b.solution, c.solution]).toEqual([undefined, undefined]);
+  });
+
   it("gives a problem the solution of the answer file's copy, by number or wording, and folds the copy away", () => {
     const u = (o: Partial<PageUnit>): PageUnit => ({ id: o.id!, kind: "problem", concepts: ["C1"], quote: "", sourceId: "q", sourceName: "tut05qns.pdf", sourcePath: "tut05qns.pdf", sourceClass: "problem", ...o });
     const units = [

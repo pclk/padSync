@@ -1,7 +1,7 @@
 import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
-import { defaultPlan, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
+import { defaultPlan, inLectureGroup, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { describeEstimate, estimateRun } from "./pipeline-estimate";
 import { taskModel } from "./task-models";
@@ -339,7 +339,8 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
 
 function readingSettings(folder: FolderEntity, scope: number[] | undefined, processing: Processing) {
   const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
-  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy]);
+  const group = read(courseKeys(folder.id).sourcePlan, defaultPlan).lectureGroup;
+  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : [])]);
 }
 
 function readingContext(settings: string, workflow: Workflow, files: [string, string, number, string | undefined][]) {
@@ -416,9 +417,10 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   let review: CourseJob["review"];
   // Freeze the fingerprints used for the review. A concurrent scan must never
   // transfer a chapter selection to a replacement that reuses the source ID.
-  const sources = await courseSources(folder.id);
+  const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
+  // A previous group's cached units must not enter planning, writing or a page rebuild either.
+  const sources = (await courseSources(folder.id)).filter(s => step === "concepts" || inLectureGroup(plan, s.data.path));
   if (step === "process") {
-    const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
     const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs);
     count = selection.files.length;
     if (adaptive) {
@@ -431,7 +433,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
       extra.sourceWeeks = selection.sourceWeeks;
     }
-    if (adaptive || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
+    if (adaptive || plan.lectureGroup || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
       if (!count) throw new Error("No files left to process. Check weeks, pages and held files in Inspect sources.");
       if (!extra.only) extra.reusePending = true;
       extra.only = selection.files.map(s => s.id);

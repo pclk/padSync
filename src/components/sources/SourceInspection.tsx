@@ -194,6 +194,16 @@ export function SourceInspection({ review: r }: { review: Review }) {
                 />
                 Auto-assign after scans
               </label>
+              {r.groups.length > 0 && (
+                <label className="flex items-center gap-2">
+                  Lecture group
+                  <select className="select select-sm" value={r.plan.lectureGroup ?? 0}
+                    onChange={(e) => r.edit({ lectureGroup: +e.target.value })}>
+                    <option value={0}>All groups</option>
+                    {r.groups.map((group) => <option key={group} value={group}>L{group} and shared</option>)}
+                  </select>
+                </label>
+              )}
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={r.plan.lectures} onChange={(e) => r.edit({ lectures: e.target.checked })} />
                 Treat lecture numbers as week numbers

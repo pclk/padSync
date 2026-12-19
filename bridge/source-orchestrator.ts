@@ -1,9 +1,10 @@
 import { join } from "node:path";
 import type { Coverage, Decision, Gap, Planning, SourceProposal, Use } from "./course-workflow.ts";
-import type { PipelineDeps, PipelineSource, Unit } from "./pipeline.ts";
+import type { PageUnit } from "./pages.ts";
+import type { PipelineDeps, PipelineSource } from "./pipeline.ts";
 import { pageNumbers } from "./page-ranges.ts";
 
-type Topic = { id: string; week: number; label: string };
+type Topic = { id: string; week: number; label: string; parent?: string };
 type Deps = Pick<PipelineDeps, "agent" | "signal" | "controls" | "progress" | "outcome">;
 type Inventory = { week?: number; pages?: string; cached?: { pages: string[]; ocr?: number[] } | null };
 const brief = (s: unknown, n = 240) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, n) : "");
@@ -39,6 +40,10 @@ function describe(s: PipelineSource, { week, pages, cached }: Inventory, slot: n
   };
 }
 
+function customized(plan: Planning) {
+  return !!(plan.instructions.trim() || plan.strategy.trim() || plan.criteria.length || plan.locked);
+}
+
 export async function proposeSources(
   sources: PipelineSource[],
   topics: Topic[],
@@ -71,6 +76,16 @@ export async function proposeSources(
     candidates.push(item);
   }
   if (!candidates.length) throw new Error("No eligible sources to plan.");
+  // Do not spend a planner turn picking between a handful of explicitly bounded inputs.
+  // Unknown sizes, recordings and course-specific priorities still go to the planner.
+  if (!customized(plan) && candidates.length <= 4 &&
+      candidates.reduce((n, c) => n + (c.estimate ?? Infinity), 0) <= 12) {
+    for (const { slot } of candidates) {
+      files[slot].use = "read";
+      files[slot].reason = "Small selection · read locally selected pages without AI planning";
+    }
+    return { strategy: "", criteria: [], files };
+  }
   const label = "Plan source reading";
   deps.progress(label);
   await deps.controls?.();
@@ -148,43 +163,75 @@ export function checkProposal(
 }
 
 // Count checked units once per primary topic. An unreadable image isn't a verified worked solution.
-export function evidenceSummary(topics: Topic[], done: Map<string, { units: Unit[] }>) {
+export function evidenceSummary(topics: Topic[], units: Iterable<PageUnit>) {
   const rows = new Map(
     topics.map((t) => [t.id, { topic: t.id, counts: {} as Record<string, number>, examples: [] as string[] }]),
   );
   const seen = new Set<string>();
-  for (const { units } of done.values())
-    for (const u of units) {
-      const row = rows.get(u.concepts[0]);
-      if (!row || seen.has(u.id)) continue;
-      seen.add(u.id);
-      const kind = u.originalPage ? "unverified image" : u.role || u.kind;
-      row.counts[kind] = (row.counts[kind] ?? 0) + 1;
-      if (u.solution && !u.originalPage) row.counts.solutions = (row.counts.solutions ?? 0) + 1;
-      if (row.examples.length < 2 && !u.originalPage) row.examples.push(brief(u.title || u.quote, 95));
-    }
+  for (const u of units) {
+    const row = rows.get(u.concepts[0]);
+    if (!row || seen.has(u.id)) continue;
+    seen.add(u.id);
+    const kind = u.originalPage ? "unverified image" : u.role || u.kind;
+    row.counts[kind] = (row.counts[kind] ?? 0) + 1;
+    if (u.solution && !u.originalPage) row.counts.solutions = (row.counts.solutions ?? 0) + 1;
+    if (row.examples.length < 2 && !u.originalPage) row.examples.push(brief(u.title || u.quote, 95));
+  }
   return [...rows.values()].filter((r) => Object.keys(r.counts).length);
+}
+
+// A conservative proxy for avoided work, not a token estimate. Don't credit duplicate
+// copies, which were already free to skip. Keep a margin for the planner and coverage call.
+function readingWeight(file: Decision) {
+  return Math.max(1, Math.ceil((file.estimate ?? 1) / 6));
+}
+
+function localCoverage(topics: Topic[], summary: ReturnType<typeof evidenceSummary>, reason: string): Coverage {
+  const parents = new Set(topics.map(t => t.parent));
+  const covered = new Set(summary.filter(row =>
+    Object.keys(row.counts).some(k => k !== "unverified image")).map(row => row.topic));
+  const gaps = topics.filter(t => !parents.has(t.id) && !covered.has(t.id))
+    .map(t => ({ topic: t.id, missing: "No checked source material" }));
+  return { gaps, rounds: 0, added: [], reason: reason + " Checked for missing evidence locally. Depth was not assessed." };
 }
 
 export async function fillGaps(
   plan: SourceProposal,
   topics: Topic[],
-  done: Map<string, { units: Unit[] }>,
-  limit: number,
+  summarize: () => Promise<ReturnType<typeof evidenceSummary>>,
+  settings: Planning,
   read: (ids: Set<string>) => Promise<void>,
   deps: Deps,
 ): Promise<Coverage> {
   const report: Coverage = { gaps: [], rounds: 0, added: [], reason: "" };
   const available = new Map(plan.files.flatMap((f, i) => (f.use === "reserve" ? [[i, f] as const] : [])));
+  const limit = settings.rounds;
   const max = Number.isInteger(limit) ? Math.min(2, Math.max(0, limit)) : 0;
   const byId = new Map(topics.map((t) => [t.id, t]));
+  const prioritizeCoverage = customized(settings) || (!!settings.approved && available.size > 0);
+  const keyOf = (f: Decision) => JSON.stringify([f.fingerprint || f.id, f.pages, f.week]);
+  const distinct = new Set(plan.files.filter(f => f.use === "read").map(keyOf));
+  const planningMargin = 2;
+  let budget = -planningMargin;
+  for (const f of plan.files) {
+    const key = keyOf(f);
+    if (!distinct.has(key)) budget += readingWeight(f);
+    distinct.add(key);
+  }
+  if (!prioritizeCoverage) {
+    if (!max || !available.size) return localCoverage(topics, await summarize(), "No supplementary reading available.");
+    if (![...available.values()].some(f => readingWeight(f) <= budget))
+      return localCoverage(topics, await summarize(), "Supplementary reading would erase the estimated savings. Review the reserved files.");
+  }
   for (;;) {
     deps.signal?.throwIfAborted();
     await deps.controls?.();
     const label = "Check concept coverage · " + (report.rounds + 1);
     deps.progress(label);
-    const reserve =
-      report.rounds < max ? [...available].map(([slot, f]) => ({ slot, name: f.path, week: f.week, reason: f.reason })) : [];
+    const reserve = report.rounds < max
+      ? [...available].filter(([, f]) => prioritizeCoverage || readingWeight(f) <= budget)
+          .map(([slot, f]) => ({ slot, name: f.path, week: f.week, reason: f.reason }))
+      : [];
     const result = (await deps.agent({
       label,
       phase: "coverage",
@@ -194,7 +241,7 @@ export async function fillGaps(
           strategy: plan.strategy,
           criteria: plan.criteria,
           topics,
-          evidence: evidenceSummary(topics, done),
+          evidence: await summarize(),
           reserve,
         }),
       },
@@ -212,10 +259,14 @@ export async function fillGaps(
     if (result.gaps.length && !gaps.size) throw new Error("Coverage gaps did not match any selected topic.");
     report.gaps = [...gaps.values()];
     const ids = new Set<string>();
+    const addressed = new Set<string>();
     if (reserve.length && Array.isArray(result.retrieve))
       for (const r of result.retrieve) {
         const file = available.get(r?.slot);
         if (!file || !gaps.has(r.topic) || (file.week && byId.get(r.topic)?.week !== file.week)) continue;
+        if (addressed.has(r.topic) || (!prioritizeCoverage && readingWeight(file) > budget)) continue;
+        addressed.add(r.topic);
+        budget -= readingWeight(file);
         ids.add(file.id);
         available.delete(r.slot);
         if (ids.size === 2) break;

@@ -13,6 +13,7 @@ export interface SourcePlan {
   mode: "all" | "through" | "only";
   week: number;
   lectures: boolean;
+  lectureGroup?: number;
   autoAssign?: boolean;
   matches?: { syllabus: string; files: Record<string, WeekAssignment> };
   files: Record<string, FileChoice>;
@@ -57,7 +58,21 @@ export function selectedTopics(concepts: CourseConcept[], scope?: number[]) {
   });
 }
 export function scopeLabel(plan: SourcePlan) {
-  return plan.mode === "all" ? "All weeks" : (plan.mode === "through" ? "Through Week " : "Only Week ") + plan.week;
+  const weeks = plan.mode === "all" ? "All weeks" : (plan.mode === "through" ? "Through Week " : "Only Week ") + plan.week;
+  return plan.lectureGroup ? weeks + " · L" + plan.lectureGroup + " and shared" : weeks;
+}
+
+// Lecture 2 and L02 often number a session. Only filter unambiguous group tags.
+// A shared file (L1/L2, L1 & 2, etc.) stays eligible for every group.
+function lectureGroup(path: string) {
+  const tags = [...path.matchAll(/(?:^|[^a-z0-9])(?:lecture[ _-]*group[ _-]*|l)([1-9]\d?)(?![a-z0-9])/gi)];
+  if (!tags.length || tags.some(t => t[1] !== tags[0][1]) || /\bL\d+\s*[-–&+,/]\s*\d+\b/i.test(path)) return 0;
+  return Number(tags[0][1]);
+}
+
+export function inLectureGroup(plan: SourcePlan, path: string) {
+  const group = lectureGroup(path);
+  return !plan.lectureGroup || !group || plan.lectureGroup === group;
 }
 
 // Dates, years, tutorial numbers, L1 lecture groups and problem numbers aren't week labels.
@@ -142,6 +157,9 @@ export function sourceSelection(
     if (name.length > 5 && !byName.has(name)) byName.set(name, s.id);
     if (/\.(?:pptx?|pdf)$/i.test(s.data.path) && s.data.class === "readable") slides.add(getWeek(s));
   }
+  const groups = new Set(live.map(s => lectureGroup(s.data.path)));
+  if (plan.lectureGroup) groups.add(plan.lectureGroup);
+  groups.delete(0);
   const rows = live
     .filter((s) => s.data.state !== "processed" || want?.has(s.id))
     .map((s) => {
@@ -189,7 +207,9 @@ export function sourceSelection(
       } else if (read?.length && choice.pages !== "all") reason = "Choose more pages or enter all";
       // Matching is a separate course-wide pass over unassigned files. Keep every
       // other gate, including explicit "Leave unassigned" and previously read pages.
+      const outsideGroup = !inLectureGroup(plan, d.path);
       const canAssign =
+        !outsideGroup &&
         !!weeks.length &&
         !reason &&
         !choice.role &&
@@ -213,6 +233,7 @@ export function sourceSelection(
         reason =
           choice.role === "reference" ? "Reference only" : choice.role === "replace" ? "Waiting for replacement" : "On hold";
       else if (want && !want.has(s.id)) reason = "Not selected";
+      else if (outsideGroup) reason = "Outside selected lecture group · L" + lectureGroup(d.path);
       else if (scope && !week) reason = "Assign a week";
       else if (scope && (plan.mode === "only" ? week !== plan.week : week > plan.week)) reason = "Outside selected weeks";
       else if (scope && !scope.includes(week)) reason = "Awaiting Week " + week + " topics";
@@ -243,6 +264,7 @@ export function sourceSelection(
   const ids = new Set(included.map((r) => r.id));
   return {
     rows,
+    groups: [...groups].sort((a, b) => a - b),
     candidates: rows.filter((row) => row.canAssign),
     scope,
     label: scopeLabel(plan),

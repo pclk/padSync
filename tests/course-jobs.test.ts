@@ -265,6 +265,27 @@ describe("course jobs", () => {
     writeValue(keys.schedule, "");
   });
 
+  it("uses the saved Mac lecture group even on all-week manual runs and page rebuilds", async () => {
+    const folder = await makeCourse("MA1521");
+    const courseId = folder.id;
+    const course = { code: "MA1521", concepts: [{ id: "C1", label: "Limits", week: 1 }] };
+    const sources = ["L1 Week 01.pdf", "L2 Week 01.pdf", "Tutorial.pdf"].map((path, i) =>
+      newEntity<"source", SourceData>("source", courseId, "", {
+        name: path, path, class: "readable", origin: "folder", fingerprint: String(i + 1).repeat(64),
+        size: 12000, state: "new", modifiedAt: 1, addedAt: 1, seenAt: 1,
+      }, String(i)));
+    await putEntities([{ ...folder, data: { ...folder.data, course } }, ...sources]);
+    const review = await macMaterials({ courseId, action: "sourcePlan", edit: { lectureGroup: 1 } });
+    expect(review).toMatchObject({ inspection: { groups: [1, 2], lectureGroup: 1, count: 2 } });
+    await macMaterials({ courseId, action: "process", preset: "saver", pending: ["0", "1", "2"] });
+    expect(posted[0].pipeline).toMatchObject({ only: ["0", "2"], sources: [{ id: "0" }, { id: "2" }] });
+    finish(inFlight()[0].id, { ...proposal([]), step: "process", proposal: undefined, processed: [] });
+    await pollCourseJobs();
+    await macMaterials({ courseId, action: "pages" });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "pages", sources: [{ id: "0" }, { id: "2" }] });
+    await cancelCourseJob(inFlight()[0].id);
+  });
+
   it("keeps a chapter pending for later weeks and never widens a scheduled run",async()=>{
     const folder=await makeCourse("CS1010");
     const courseId=folder.id;
