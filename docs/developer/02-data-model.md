@@ -62,6 +62,7 @@ wire.
 | `card` | `CardData`: type, front, back, source quote, concept, tags, `status`, `suspended` | section or none | A flashcard. |
 | `cardstate` | `CardStateData`: the [[fsrs]] scheduling state, when it is due, first and last answered | card | The schedule of one prompt of a card. |
 | `source` | `SourceData`: path, size, modification time, [[sha256]] fingerprint, class, state | — | One file in a course folder on the Mac. Its `notebookId` is the course folder. |
+| `mathreview` | `ReviewData` with question options, cropped image, readings, checks and a review decision | solution source | One handwritten region in a course. The decision takes effect when the week is rendered. |
 | `study` | `StudyData`: questions, gaps, satisfied, summary, links, the conversations it came from | — | What you understand about one concept of a course: the [[study-record]]. |
 
 Why are flashcard content (`card`) and schedule (`cardstate`) separate entities? Because of

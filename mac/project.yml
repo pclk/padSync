@@ -27,6 +27,7 @@ targets:
     platform: macOS
     sources:
       - path: PadSyncMac
+      - path: ../ios/PadSync/Library/HandwritingReview.swift
       - path: ../bridge/transcribe.py
         buildPhase: resources
       - path: MarkdownReader

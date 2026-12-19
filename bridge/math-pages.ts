@@ -166,7 +166,14 @@ function mathStructure(s: string) {
 
 // Prose can tolerate a spelling difference. A single changed variable, function or
 // operator matters even on a page with hundreds of otherwise identical words.
+// TeX permits omitting braces around exactly one script atom. Leave compound
+// scripts grouped: x^12 and x^{12} are different expressions.
+function scripts(value: string) {
+  return value.replace(/([_^])\{\s*([a-zA-Z0-9])\s*\}/g, "$1$2");
+}
+
 export function formulaTokens(input: string) {
+  input = scripts(input);
   let value = input.normalize("NFC").replace(/\\(?:left|right|quad|qquad|displaystyle)\b|\\[,;! ]/g, "")
     .replace(/\\[dt]frac\b/g, "\\frac").replace(/\\(?:bar|overline)\b/g, "\\bar")
     .replace(/\\(?:neg|lnot)\b/g, "¬").replace(/\\(?:wedge|land)\b/g, "∧").replace(/\\(?:vee|lor)\b/g, "∨")
@@ -180,7 +187,7 @@ export function formulaTokens(input: string) {
 
 /** Compare every digit, sign and structural operator, then the prose. */
 export const agree = (a: string, b: string) =>
-  mathsOf(a) === mathsOf(b) && formulaTokens(a) === formulaTokens(b) && mathStructure(a) === mathStructure(b) && likeness(a, b) >= 0.97;
+  mathsOf(a) === mathsOf(b) && formulaTokens(a) === formulaTokens(b) && mathStructure(a) === mathStructure(b) && likeness(scripts(a), scripts(b)) >= 0.97;
 
 export const mathsPrompt = (names: string[]) =>
   [

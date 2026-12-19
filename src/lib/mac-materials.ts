@@ -1,7 +1,7 @@
 import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from "../../bridge/course-workflow";
 import { approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
-import { qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
+import { inLectureGroup, qualityControls, courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
@@ -16,7 +16,9 @@ interface Request {
   edit?: PlanEdit;
   file?:string;
   fingerprint?:string;
-  action: "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  decision?: import("../../bridge/handwriting").InkDecision;
+  stamp?:string;
+  action: "renderInk" | "ink" | "decideInk" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -34,7 +36,7 @@ const submitting = new Set<string>();
 export async function macMaterials(request: Request) {
   const { courseId, action, jobId, preset } = request;
   if (action === "workspace") return (await import("./mac-sources")).nativeSources({ ...request, op: request.op ?? "" });
-  const edit = action !== "review" && action !== "inspect";
+  const edit = action !== "ink" && action !== "review" && action !== "inspect";
   if (edit && submitting.has(courseId)) throw new Error("A course action is already in progress.");
   if (edit) submitting.add(courseId);
   try {
@@ -55,6 +57,17 @@ export async function macMaterials(request: Request) {
     const course = folder?.data.course;
     if (!folder || folder.deleted || folder.kind !== "folder" || !course?.code)
       throw new Error("This course hasn’t synced yet. Check your sign-in and retry.");
+    if(action==="ink"){
+      const rows=await (await import("./handwriting")).courseInk(courseId);
+      const selected=read(keys.sourcePlan,defaultPlan);
+      const weeks=scopeWeeks(selected,courseWeeks(course));
+      return rows.filter(({data:r})=>inLectureGroup(selected,r.path??r.file) && (!weeks || weeks.includes(r.week)))
+        .map(e=>({...e.data,stamp:e.hlc}));
+    }
+    if(action==="decideInk" && request.decision && request.stamp){
+      await (await import("./handwriting")).decideInk(courseId,request.stamp,request.decision);
+      return;
+    }
     if (action === "command") {
       const message = request.note ?? "";
       const current = job && message.toLowerCase().startsWith("/skip") ? await readWorkspace(job.id) : null;
@@ -105,6 +118,14 @@ export async function macMaterials(request: Request) {
         throw new Error("Choose a planning mode and up to two supplementary rounds.");
       writeValue(keys.workflow, config);
     }
+    if(action==="renderInk"){
+      if(refresh || proposal)throw new Error("Review previous changes first.");
+      const {courseInk,waiting}=await import("./handwriting");
+      const scope=scopeWeeks(plan,available);
+      const target=[...new Set((await courseInk(courseId)).filter(e=>waiting(e.data) && inLectureGroup(plan,e.data.path??e.data.file) && (!scope || scope.includes(e.data.week))).map(e=>e.data.week))];
+      if(!target.length)throw new Error("No edits in the selected weeks. Check your week selection.");
+      return await startPipeline(folder,"pages",{applyHandwriting:true,weeksToRender:target,weekScope:target});
+    }
     if (action === "pages") {
       if (!weeks.length || refresh || proposal) throw new Error("Reload to review changes before rendering.");
       const scope = scopeWeeks(plan,available);
@@ -150,7 +171,7 @@ export async function macMaterials(request: Request) {
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models:liveModels(catalog),
         defaults:roles.map(id => ({id,...roleDefaults[id]})), pending:read(keys.readingPlan,null), report:read(keys.readingReport,null)},
-      inspection:{rows, label, quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
+      inspection:{rows, label, handwriting:plan.handwriting??"balanced", quality:qualityControls(plan), choices:plan.quality ?? {}, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
       refresh, notes: read(keys.notes, null), last: read(keys.pipelineLast, null), scan: read(keys.scanLast, null),

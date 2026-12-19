@@ -12,7 +12,13 @@ export interface SourcePart {
 
 // Split at paragraph or sentence boundaries. Keep whitespace on the left so
 // consecutive references concatenate back into the exact original text.
-function* blocks(text: string, video: boolean) {
+function* blocks(text: string, video: boolean, questions: boolean) {
+  // Keep short exercises independently addressable, including the first
+  // derivative and second derivative of the same expression.
+  if (questions && !video) {
+    yield* text.match(/[\s\S]+?(?:\n[ \t]*\n+|$)/g) ?? [];
+    return;
+  }
   if (video || text.length <= 180) { yield text; return; }
   let start = 0;
   for (const m of text.matchAll(/\n[ \t]*\n+|[.!?][”’"')\]]?\s+|\n/g)) {
@@ -24,12 +30,12 @@ function* blocks(text: string, video: boolean) {
   if (start < text.length) yield text.slice(start);
 }
 
-export function addressedParts(pages: string[], included: number[], video: boolean, size: number): SourcePart[] {
+export function addressedParts(pages: string[], included: number[], video: boolean, size: number, questions = false): SourcePart[] {
   if (!Number.isSafeInteger(size) || size < 128) throw new RangeError("Source part is too small");
   const parts: SourcePart[] = [];
   let part: SourcePart | undefined;
   for (const [index, page] of included.entries()) {
-    for (const block of blocks(pages[page], video)) {
+    for (const block of blocks(pages[page], video, questions)) {
       let rest = block;
       do {
         // Long unbroken text is still bounded. Break before a word if possible.

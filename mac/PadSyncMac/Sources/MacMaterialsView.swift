@@ -119,6 +119,7 @@ struct MacMaterialsView: View {
     @State private var submitting = false
     @State private var revision = 0
     @State private var inspecting = false
+    @State private var handwriting = false
     @State private var planning = false
     @State private var reviewingPlan = false
 
@@ -155,7 +156,18 @@ struct MacMaterialsView: View {
             if let inspection = review?.inspection, job == nil {
                 VStack(alignment: .leading, spacing: 6) {
                     MacScopePicker(data: inspection, change: planEdit)
-                    Button("Inspect sources…") { inspecting = true }.buttonStyle(.link)
+                    HStack {
+                        Button("Inspect sources…") { inspecting = true }.buttonStyle(.link)
+                        Button("Review handwriting…") { handwriting = true }.buttonStyle(.link)
+                    }
+                    .sheet(isPresented: $handwriting) {
+                        HandwritingReview(load: {
+                            let data = try await web.materials(["action":"ink","courseId":course])
+                            return try JSONDecoder().decode([HandwritingRecord].self, from: Data(data.utf8))
+                        }, save: { row,d in
+                            _ = try await web.materials(["action":"decideInk","courseId":course,"decision":d,"stamp":row.stamp])
+                        }, render: { send("renderInk") })
+                    }
                     Text("Applies to scheduled updates too.").font(Pad.xs).foregroundStyle(.secondary)
                 }.disabled(busy).sheet(isPresented: $inspecting) {
                     if let data = review?.inspection {

@@ -340,7 +340,7 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
 function readingSettings(folder: FolderEntity, scope: number[] | undefined, processing: Processing) {
   const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
   const { lectureGroup: group, quality } = read(courseKeys(folder.id).sourcePlan, defaultPlan);
-  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : []), ...(quality ? [quality] : [])]);
+  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : []), ...(quality ? [quality] : []), read(courseKeys(folder.id).sourcePlan,defaultPlan).handwriting ?? "balanced"]);
 }
 
 function readingContext(settings: string, workflow: Workflow, files: [string, string, number, string | undefined][]) {
@@ -447,6 +447,12 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     }
   }
   if (planning) step = "plan";
+  if(step==="process" || step==="pages"){
+    extra.handwriting=plan.handwriting??"balanced";
+    const reviews=await (await import("./handwriting")).courseInk(folder.id,sources,step==="process");
+    extra.inkDecisions=reviews.flatMap(({data:r})=>r.decision && (!extra.weekScope || extra.weekScope.includes(r.week)) &&
+      (!extra.weeksToRender || extra.weeksToRender.includes(r.week)) ? [r.decision] : []);
+  }
   const id = await requestPipeline(folder, step, extra, {}, processing.model, sources);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
   add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });

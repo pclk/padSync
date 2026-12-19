@@ -1,3 +1,4 @@
+import { HandwritingReview } from "./HandwritingReview";
 import { useLiveQuery } from "dexie-react-hooks";
 import { EmptyLine } from "../Quiet";
 import { FOLDER_KEY, LibrarySidebar, sourcesHref } from "../LibraryNav";
@@ -188,6 +189,7 @@ function CourseSources({ courseId, params }: { courseId: string; params: URLSear
                 }}>Select only failed files ({counts.failed})</button>
               )}
               <CourseOffline courseId={courseId} />
+              <HandwritingReview folder={folder} />
               <details>
                 <summary className="cursor-pointer text-sm font-medium text-slate-700">Study tools & exports</summary>
                 <div className="mt-2 space-y-3">

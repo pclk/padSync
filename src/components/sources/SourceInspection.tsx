@@ -218,6 +218,15 @@ export function SourceInspection({ review: r }: { review: Review }) {
             </p>
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Source quality and reuse</summary>
+              <label className="mt-3 flex items-center gap-2">Handwriting verification
+                <select className="field" disabled={!!active || assigning} value={r.plan.handwriting??"balanced"}
+                  onChange={e=>r.edit({handwriting:e.target.value as import("../../../bridge/handwriting").VerificationMode})}>
+                  <option value="economy">Economy · one read</option>
+                  <option value="balanced">Balanced · independent checks</option>
+                  <option value="strict">Strict · require symbolic verification</option>
+                  <option value="manual">Manual · approve every answer</option>
+                </select>
+              </label>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {qualityControls(r.plan).map(({ key, label, enabled }) => (
                   <label key={key} className="flex items-center gap-2">
