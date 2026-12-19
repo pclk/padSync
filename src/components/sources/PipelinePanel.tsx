@@ -1,3 +1,5 @@
+import { CourseWorkflow } from "./CourseWorkflow";
+import { defaultWorkflow } from "../../../bridge/course-workflow";
 import { selectedTopics } from "@/lib/source-plan";
 import { SourceInspection, useSourceSelection } from "./SourceInspection";
 import { RefreshPreview } from "./RefreshPreview";
@@ -56,6 +58,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
     }
   };
 
+  const [workflow] = useCourseValue(keys.workflow, defaultWorkflow);
+  const [pendingPlan] = useCourseValue(keys.readingPlan, null);
   const review = useSourceSelection(course,sources,picked);
   const todo = review.files;
   const deferred = deferredWeeks.filter(n=>!review.scope || review.scope.includes(n));
@@ -63,7 +67,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
   const weeks = [...new Set(concepts.map((c) => c.week).filter((w): w is number => w !== undefined))].sort((a, b) => a - b);
   const render = weeks.filter(n=>!review.scope || review.scope.includes(n));
   const busy = !!job;
-  const label = processButtonLabel({ todoCount: todo.length, pickedCount: picked.length ? todo.length : 0, job });
+  const label = workflow.mode === "assisted" ? "Plan update" : processButtonLabel({ todoCount: todo.length, pickedCount: picked.length ? todo.length : 0, job });
 
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white" aria-labelledby="pipeline">
@@ -74,7 +78,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </button>
         <button
           className="btn btn-primary btn-sm"
-          disabled={busy || !concepts.length || !todo.length}
+          disabled={busy || !!pendingPlan || !concepts.length || !todo.length}
           onClick={async () => {
             const ok = picked.length ? await start("process", { only: picked, reusePending: true }) : await start("process");
             if (ok && picked.length) onPicked?.();
@@ -85,6 +89,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
         </button>
       </div>
 
+      {!busy && <CourseWorkflow course={course} onError={onError}/>}
       {!busy && <SourceInspection review={review}/>}
       {job && (
         <div className="border-b border-slate-100 p-3 text-sm" role="status">
@@ -99,6 +104,7 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
                   : job.status === "running"
                     ? (job.kind === "concepts"
                       ? "The Mac is reading the syllabus…"
+                      : job.kind === "plan" ? "Planning the source selection…"
                       : job.kind === "assign"
                         ? "Matching source samples to syllabus weeks…"
                       : job.chain
@@ -234,7 +240,7 @@ function PagesToImprove({ course, busy, onError }: { course: FolderEntity; busy:
   );
 }
 
-const RUN_KINDS: Record<PipelineStep, string> = { concepts: "Concept tree", assign: "Week assignments", process: "Processing", pages: "Rendering pages" };
+const RUN_KINDS: Record<PipelineStep, string> = { concepts: "Concept tree", assign: "Week assignments", plan: "Source plan", process: "Processing", pages: "Rendering pages" };
 
 /** The course's last few runs: each opens to every AI step it took (src/lib/run-steps.ts). */
 function RecentRuns({ courseId, running }: { courseId: string; running?: string }) {

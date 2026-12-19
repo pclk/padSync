@@ -23,6 +23,8 @@ import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { joinAnswers, pairSources } from "./pairs.ts";
 import { pageNumbers, pageRanges } from "./page-ranges.ts";
+import { checkProposal, evidenceSummary, fillGaps, proposeSources } from "./source-orchestrator.ts";
+import type { Planning, RoleSettings, Coverage, SourceProposal } from "./course-workflow.ts";
 import { assignWeeks, type WeekAssignment } from "./week-assignment.ts";
 import { selectBookPages } from "./book-outline.ts";
 import { needsPageImage, transcribeBatch } from "./math-pages.ts";
@@ -62,6 +64,7 @@ export interface Week {
 }
 
 export interface PipelineSource {
+  size?: number;
   id: string;
   path: string;
   name: string;
@@ -74,12 +77,16 @@ export interface PipelineSource {
   readParts?: string[];
 }
 
-export type PipelineStep = "concepts" | "assign" | "process" | "pages";
+export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 
 import { studioPage, type StudioRequest } from "./studio.ts";
 export interface PipelineRequest {
   studio?: StudioRequest;
-  version: 1 | 2;
+  version: 1 | 2 | 3;
+  roles?: RoleSettings;
+  escalate?: boolean;
+  planning?: Planning;
+  segment?: boolean;
   course: string;
   step: PipelineStep;
   /** The approved tree (empty before the first approval). */
@@ -172,6 +179,8 @@ const semantics = (sections: PageSection[]) => Object.fromEntries(sections.filte
 
 export interface PipelineResult {
   assignments?: WeekAssignment[];
+  sourcePlan?: SourceProposal;
+  coverage?: Coverage;
   version: 1;
   step: PipelineStep;
   course: string;
@@ -960,6 +969,7 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
  * `recipe`: how this step should use sub-agents (docs/developer/09-chat-and-voice.md), when the setting allows any.
  */
 export type AgentTask = (t: {
+  escalate?: boolean;
   source?: { id: string; name: string };
   onDraft?: (partial: Record<string, unknown>) => Promise<void>;
   files: Record<string, string | Uint8Array>;
@@ -1037,9 +1047,9 @@ const pageCost = (p: PageOut[]) => Buffer.byteLength(JSON.stringify(JSON.stringi
 
 function parseRequest(raw: unknown): PipelineRequest {
   const r = (raw ?? {}) as Partial<PipelineRequest>;
-  if (r.version !== 1 && r.version !== 2) throw new Error("This Mac's bridge is older than padSync's pipeline: update it.");
+  if (r.version !== 1 && r.version !== 2 && r.version !== 3) throw new Error("This Mac's bridge is older than padSync's pipeline: update it.");
   if (typeof r.course !== "string" || !COURSE_RE.test(r.course)) throw new Error("A pipeline job needs a course folder name.");
-  if (r.step !== "concepts" && r.step !== "assign" && r.step !== "process" && r.step !== "pages") throw new Error(`Unknown pipeline step "${String(r.step)}".`);
+  if (r.step !== "concepts" && r.step !== "assign" && r.step !== "plan" && r.step !== "process" && r.step !== "pages") throw new Error(`Unknown pipeline step "${String(r.step)}".`);
   if (r.maxMathsPages !== undefined && (!Number.isSafeInteger(r.maxMathsPages) || r.maxMathsPages < 0))
     throw new Error("The per-PDF maths limit must be a non-negative whole number.");
   const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c) => c && CONCEPT_ID_RE.test(c.id) && typeof c.label === "string");
@@ -1216,7 +1226,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       // Never start speech, maths transcription or page generation just to decide a week.
       if (s.class === "video") return cachedText(s);
       return textOf(s, await fileOf(s));
-    }, deps);
+    }, deps, req.segment);
     return result;
   }
   const inScope = (week:number) => !scope || scope.includes(week);
@@ -1254,7 +1264,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       }
     } else if (s.state === "processed" && s.processed === s.fingerprint) {
       const b = await loadBreakdown(work, s.fingerprint);
-      if (b) done.set(s.id, scope ? b : await wholeSolutions(s, b));
+      // Upgrading a legacy solution can reopen its original file. Planning and
+      // limited reads may only use the saved breakdown of unselected sources.
+      if (b) done.set(s.id, scope || req.planning ? b : await wholeSolutions(s, b));
       else if (await readJson(join(work, "units", `${s.fingerprint}.json`))) result.warnings.push(`${s.name}: its breakdown is from an older padSync and was left out; Reprocess it to bring it back`);
     }
   }
@@ -1299,7 +1311,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     return { byConcept, unitById };
   }
 
-  if (req.step === "process") {
+  if (req.step === "process" || req.step === "plan") {
     const want = req.only ? new Set(req.only) : null;
     const rangeOf = (s:PipelineSource) => {
       if (!req.pageRanges || !Object.hasOwn(req.pageRanges,s.id)) return undefined;
@@ -1312,6 +1324,18 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     };
     // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
     const todo = req.sources.filter((s) => (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
+    const planning = req.planning;
+    const teaching = topics.map(c => ({id:c.id, label:c.label, week:conceptWeek(c.id, byId)}));
+    if (req.step === "plan" && !planning) throw new Error("Choose Assisted or Autonomous processing first.");
+    if (planning) {
+      result.sourcePlan = planning.approved ?? await proposeSources(todo, teaching, planning, async s => ({
+        week: req.sourceWeeks?.[s.id], pages: rangeOf(s), cached: await cachedText(s),
+      }), deps, evidenceSummary(teaching, done));
+      checkProposal(result.sourcePlan, todo, req.pageRanges, req.sourceWeeks);
+      if (req.step === "plan") return result;
+    }
+    const decisions = new Map(result.sourcePlan?.files.map(f => [f.id, f]));
+    const primaryFiles = planning ? todo.filter(s => decisions.get(s.id)?.use === "read") : todo;
     /** A cached breakdown to reuse: never for a file you asked to reprocess, nor one made from another tree, class or version. */
     const pending = (s: PipelineSource) => s.state === "new" || s.state === "changed" || s.state === "failed";
     const forced = (s: PipelineSource) => want?.has(s.id) && !(req.reusePending && pending(s));
@@ -1326,9 +1350,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         prev.at >= deps.resumedJobCreatedAt ? prev : null;
     };
     // Only those without one need their text (which stays cached either way).
-    const unread: PipelineSource[] = [];
-    for (const s of todo) if (!(await reusable(s))) unread.push(s);
-    await prefetchOffice(unread);
+    const prepare = async (files: PipelineSource[]) => {
+      const unread: PipelineSource[] = [];
+      for (const s of files) if (!(await reusable(s))) unread.push(s);
+      await prefetchOffice(unread);
+    };
+    await prepare(primaryFiles);
     const notifyFailures = (accepting: boolean) => deps.fileFailures?.(result.failed.map(f => ({
       id: f.id, name: req.sources.find(s => s.id === f.id)?.name ?? f.id, error: f.error.slice(0, 320),
     })), accepting);
@@ -1336,7 +1363,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const videos = callPool(1);
     const active = new Map<string, string>();
     let completed = 0;
-    let total = todo.length;
+    let total = primaryFiles.length;
     const progress = () => {
       const description = [...active.values()].at(-1);
       if (description) deps.progress("(" + (completed + 1) + "/" + total + ") " + description);
@@ -1438,7 +1465,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               if (stopped.aborted) return;
               const disputed = new Set<string>();
               const verified = await transcribeBatch(task => run(task, stopped), images, pages, {
-                where: s.name, outcome: deps.outcome, scanned, noConsensus: n => disputed.add(n),
+                where: s.name, outcome: deps.outcome, scanned, escalate: !!req.roles && req.escalate, noConsensus: n => disputed.add(n),
               });
               if (stopped.aborted) return;
               for (const number of numbers) {
@@ -1538,8 +1565,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               : undefined;
             const saved = checkpoint ? await readJson<{ units: unknown[] }>(checkpoint) : null;
             const reused = Array.isArray(saved?.units);
-            const raw = reused ? saved : await read(task);
-            const checked = checkUnits(raw, pages, conceptIds, times, figures, part.spans);
+            let raw = reused ? saved : await read(task);
+            let checked = checkUnits(raw, pages, conceptIds, times, figures, part.spans);
+            if (req.roles && req.escalate && !reused && s.class !== "admin" && !checked.units.length && checked.dropped.length) {
+              const label = "Retry rejected evidence · " + stepLabel;
+              deps.outcome?.(stepLabel, "All proposed passages failed validation. Retrying once with the orchestrator.");
+              raw = await read({ ...task, label, escalate:true });
+              checked = checkUnits(raw, pages, conceptIds, times, figures, part.spans);
+              deps.outcome?.(label, unitsOutcome(checked.units, checked.dropped));
+            }
             if (checkpoint) {
               checkpoints.push(checkpoint);
               if (!reused && !checked.dropped.length && Array.isArray((raw as { units?: unknown })?.units)) {
@@ -1711,7 +1745,24 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       }
       aborted();
     };
-    await execute(todo, false);
+    const attempted = new Set(primaryFiles.map(s => s.id));
+    await execute(primaryFiles, false);
+    if (planning && result.sourcePlan) {
+      try {
+        result.coverage = await fillGaps(result.sourcePlan, teaching, done, planning.rounds, async ids => {
+          const extra = todo.filter(s => ids.has(s.id) && !attempted.has(s.id) && decisions.get(s.id)?.use === "reserve");
+          for (const s of extra) attempted.add(s.id);
+          total += extra.length;
+          await prepare(extra);
+          await execute(extra, false);
+        }, deps);
+      } catch (e) {
+        aborted();
+        result.warnings.push("Coverage check incomplete. No more supplementary reading. " + (e as Error).message);
+      }
+      for (const s of todo) if (!attempted.has(s.id))
+        result.skipped.push({ id:s.id, reason:"Deferred · " + decisions.get(s.id)!.reason });
+    }
     // A live retry request adds at most one pass over failures.
     if (result.failed.length && (await deps.controls?.())?.retryFailed) {
       const failed = new Set(result.failed.map(f => f.id));
@@ -1785,7 +1836,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }));
     try {
       const plan = await deps.agent({
-        label, phase:"outline", files: { "course.json": JSON.stringify({ instructions: policy.instructions, outline }) },
+        label, phase:"plan", files: { "course.json": JSON.stringify({ instructions: policy.instructions, outline }) },
         outFile: "sequence.json",
         prompt: dir => [
           "Plan a learning sequence from course.json in " + dir + ". The existing order reflects deadlines.",
@@ -2018,6 +2069,11 @@ export function pageTitle(course: string, week: number, kind: "overview" | "refe
 export function resultSummary(r: PipelineResult, names: Map<string, string>) {
   const name = (id: string) => names.get(id) ?? id;
   const lines: string[] = [];
+  if (r.sourcePlan) {
+    const n = r.sourcePlan.files.filter(d => d.use === "read").length;
+    lines.push(`Planned ${n} primary files of ${r.sourcePlan.files.length}.`);
+  }
+  if (r.coverage) lines.push(`Coverage · ${r.coverage.gaps.length} gaps · ${r.coverage.added.length} supplements requested. ${r.coverage.reason}`);
   if (r.assignments) {
     const n = r.assignments.filter(a => a.week).length;
     lines.push(`Assigned weeks to ${n} files. ${r.assignments.length - n} need review.`);

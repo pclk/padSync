@@ -241,6 +241,81 @@ describe("runPipeline", () => {
     recipes = {};
   });
 
+  it("plans before extraction and retrieves only approved same-week supplements for specific gaps", async () => {
+    const files = sources();
+    const sourceWeeks = Object.fromEntries(files.map(s => [s.id,s.class === "video" ? 6 : 5]));
+    const planning = { instructions:"Use tutorials for practice", criteria:[], strategy:"", rounds:1 };
+    const seen:string[]=[];
+    let rounds = 0;
+    const model: AgentTask = async task => {
+      if (task.phase === "plan") {
+        const input = JSON.parse(String(task.files["inventory.json"]));
+        expect(input.candidates).toHaveLength(3);
+        expect(input.topics.some((t:Concept)=>t.id==="C6")).toBe(false);
+        expect(JSON.stringify(input)).not.toContain("L09");
+        return {strategy:"Prefer the lecture",criteria:["Proof","Practice"],files:[
+          {slot:0,use:"read",reason:"Main lecture"},{slot:1,use:"skip",reason:"Duplicate"},
+          {slot:2,use:"reserve",reason:"Tutorial problems"},{slot:99,use:"read"},
+        ]};
+      }
+      if (task.phase === "coverage") {
+        const summary = JSON.parse(String(task.files["coverage.json"]));
+        expect(summary.evidence.length).toBeGreaterThan(0);
+        if (rounds++===0) {
+          expect(summary.reserve.map((r:{slot:number})=>r.slot)).toEqual([2]);
+          return {gaps:[{topic:"C5.1",missing:"problem"}],retrieve:[
+            {topic:"C5.1",slot:99},{topic:"C5.1",slot:1},{topic:"C6",slot:2},{topic:"C5.1",slot:2}
+          ]};
+        }
+        expect(summary.reserve).toEqual([]);
+        return {gaps:[],retrieve:[],reason:"Enough evidence"};
+      }
+      return agent(task);
+    };
+    const deps = { root, agent:model, progress:()=>{}, extract:async(file:string)=>{seen.push(file);return extract(file);} };
+    const base = request({version:3, commentary:false, weekScope:[5], sourceWeeks, planning, roles:{},
+      only:files.filter(s=>s.class!=="admin").map(s=>s.id) });
+    const plan = await runPipeline({...base,step:"plan"},deps);
+    expect(plan.pages).toEqual([]);
+    expect(seen).toEqual([]);
+    expect(plan.sourcePlan?.files.map(d=>d.use)).toEqual(["read","skip","reserve"]);
+    const approved = {...planning,approved:plan.sourcePlan};
+    await expect(runPipeline({...base,planning:approved,only:["src-notes"]},deps)).rejects.toThrow("selection changed");
+    const got = await runPipeline({...base,planning:approved},deps);
+    expect(got.processed.map(s=>s.id)).toEqual(["src-notes","src-tut"]);
+    expect(got.skipped.map(s=>s.id)).toEqual(["src-epp"]);
+    expect(got.coverage).toEqual({rounds:1,added:["src-tut"],gaps:[],reason:"Enough evidence"});
+    expect(seen).toHaveLength(2);
+    expect(got.pages.every(p=>p.week===5)).toBe(true);
+    const stop = await runPipeline({...base,planning:{...planning,rounds:0}}, {...deps,agent:async task=>
+      task.phase==="coverage" ? {gaps:[],retrieve:[{slot:2,topic:"C5.1"}]} : model(task)});
+    expect(stop.processed.map(s=>s.id)).toEqual(["src-notes"]);
+  });
+
+  it("requires disjoint and quote-backed PDF segments and escalates rejected selections only once", async () => {
+    const path = "mixed.pdf";
+    await writeFile(join(root,"CS1231S",path),"mixed");
+    const src = {...sources()[0],path,fingerprint:sha("mixed")};
+    const segments = [{from:1,to:2,page:1,topic:"C5.1",quote:"equivalence relation"},
+      {from:3,to:4,page:3,topic:"C6",quote:"A function assigns"}];
+    const run = (parts:typeof segments) => runPipeline(request({version:3,step:"assign",segment:true,sources:[src]}),{
+      root, progress:()=>{},extract:async()=>[EPP,EPP,"A function assigns a unique value to each element", "Functions"],
+      agent:async()=>({matches:[{slot:0,confidence:"high",segments:parts}]}),
+    });
+    expect((await run(segments)).assignments?.[0].segments).toMatchObject([{from:1,to:2,week:5},{from:3,to:4,week:6}]);
+    for (const patch of [{from:2},{from:4},{quote:"invalid quote"},{page:1}])
+      expect((await run([segments[0],{...segments[1],...patch}])).assignments?.[0].week).toBe(0);
+    const tries:boolean[]=[];
+    const r = await runPipeline(request({version:3,roles:{},escalate:true,commentary:false,sources:[sources()[0]]}),{
+      root,progress:()=>{},extract,agent:async task=>{
+        tries.push(!!task.escalate);
+        return task.escalate ? agent(task) : {units:[{kind:"passage",concepts:["C5.1"],quote:"forged evidence"}]};
+      },
+    });
+    expect(tries).toEqual([false,true]);
+    expect(r.processed[0].units).toBeGreaterThan(0);
+  });
+
   it("matches sampled chapters to inherited syllabus weeks without maths, speech or page writes", async () => {
     const docs = await Promise.all(["chapter", "ambiguous", "scan", "wrong", "duplicate", "unknown"].map(async id => {
       const path = "Textbooks/" + id + ".pdf";

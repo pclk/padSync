@@ -138,6 +138,12 @@ describe("lean single-turn Claude pipeline mode", () => {
     expect(validExtraction({ "page-1.jpg": "A", problems: ["blur"] }, "maths", pages)).toBe(true);
     expect(validExtraction({ pages: {} }, "maths", pages)).toBe(false);
     expect(validExtraction({ "page-3.jpg": "wrong page" }, "maths", pages)).toBe(false);
+    expect(canDirectJson("codex", false, { "inventory.json": "{}" }, [], "plan")).toBe(true);
+    expect(canDirectJson("codex", false, { "coverage.json": "{}" }, [], "coverage")).toBe(true);
+    expect(validExtraction({ files: [] }, "plan")).toBe(true);
+    expect(validExtraction({ weeks: [] }, "plan")).toBe(true);
+    expect(validExtraction({ gaps: [] }, "coverage")).toBe(true);
+    expect(validExtraction({ gaps: [] }, "plan")).toBe(false);
     expect(validExtraction({ units: [] }, "breakdown")).toBe(true);
     expect(validExtraction({}, "breakdown")).toBe(false);
     expect(validExtraction(null, "breakdown")).toBe(false);

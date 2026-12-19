@@ -43,8 +43,8 @@ export function processingFor(prefs: ProcessingPreferences, preset = prefs.selec
 
 // Suggestions are opt-in. Prefer the current login when it offers the model.
 const SUGGESTIONS = {
-  saver: ["claude", "claude-haiku-5-5", "low"],
-  moderate: ["claude", "claude-sonnet-5-5", "medium"],
+  saver: ["codex", "gpt-6.2-sol", "low"],
+  moderate: ["claude", "claude-opus-5-5", "medium"],
   high: ["codex", "gpt-6.3-astra", "high"],
 } as const;
 

@@ -112,7 +112,7 @@ export function canDirectJson(
   phase?: RunPhase,
 ): boolean {
   if (hasHarness || (provider !== "claude" &&
-    !(provider === "codex" && phase && MECHANICAL_MODEL_PHASES.has(phase)))) return false;
+    !(provider === "codex" && phase && (MECHANICAL_MODEL_PHASES.has(phase) || phase === "plan" || phase === "coverage")))) return false;
   const imageSet = new Set(images ?? []);
   let totalChars = 0;
   for (const [name, data] of Object.entries(files)) {
@@ -163,6 +163,8 @@ export function buildDirectJsonPrompt(
  * misnamed page map is a protocol error and merits the one file-mode retry. */
 export function validExtraction(value: unknown, phase?: RunPhase, images?: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (phase === "plan") return ("files" in value && Array.isArray(value.files)) || ("weeks" in value && Array.isArray(value.weeks));
+  if (phase === "coverage") return "gaps" in value && Array.isArray(value.gaps);
   if (phase === "assign") return Array.isArray((value as { matches?: unknown }).matches);
   if (phase === "breakdown") return Array.isArray((value as { units?: unknown }).units);
   return phase === "maths" && Object.entries(value).every(([key, text]) =>

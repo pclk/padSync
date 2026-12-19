@@ -255,6 +255,54 @@ finish and some providers omit counts. This is a soft limit per job,
 independent of the provider’s rolling account quota. Raise or clear it under **Direct**
 or the browser’s **Controls** to resume.
 
+### Strategy & model roles
+
+Open **Strategy & model roles** in Sources on the Mac, or in **Study pages** in a
+browser. Settings, approvals and reports stay on the device that starts the update,
+per course. **Manual** initially keeps the existing processing preset. You can still
+turn on separate models in Manual. **Assisted** asks for approval before reading.
+**Autonomous** runs the plan immediately. Both use the following defaults.
+
+| Task | Model | Effort |
+| --- | --- | --- |
+| Orchestrate, propose concepts, plan reading and check coverage | GPT-6.3 Astra | High |
+| Match weeks, outline and extract | GPT-6.2 Sol | Low |
+| Transcribe maths | GPT-6.3 Astra | Medium |
+| Write pages, summaries and study notes | Opus 5.5 | High |
+| Verify claims | Gemini 4 Neon | Medium |
+
+Choose a model, login, effort and optional fallback for each role. The bridge checks
+the available models on each call. A missing role pauses the job for recovery if
+there is no usable fallback. A live routing change supersedes the saved roles for
+that job. While roles are active, preset model routing and additional agent delegation
+are off. The preset still controls reading depth and whether to write commentary.
+Optional escalation asks the orchestrator to retry an extraction once when every
+proposed unit fails validation, or to break a tie between maths readings.
+
+**Assign weeks with AI** in either planning mode samples up to 100 characters from
+each selected PDF page, up to 120 pages per file, in batches of three files. For
+longer documents choose a chapter. The bridge only accepts a split if disjoint
+ranges cover exactly the submitted pages, each with a verified quote and topic.
+In **Only Week 1**, for example, matching may consider the whole syllabus. Subsequent
+maths transcription and reading receive only the eligible Week 1 pages, excluding
+previously read ranges. A manual week assignment overrides a split.
+
+Planning starts after applying the file, week and page selections. Astra receives
+metadata, up to two short excerpts from cached text per candidate and a summary of
+existing evidence. It proposes a reusable course strategy, coverage criteria and
+a reason for each file. Edit priorities or lock the strategy to keep it unchanged.
+In Assisted, review **Read first**, **Reserve** and **Skip**. The estimate covers
+the original primary selection. Changes to the syllabus, eligible files, ranges or
+processing settings invalidate approval. Planning and approved processing are
+separate jobs with their own usage limits.
+
+After reading, Astra checks topic counts and short examples. A missing item can
+trigger up to two reserve files per round within the approved selection. The default
+is one round. Choose zero to report gaps only, or two for more evidence. Inspect
+**Last source decisions** to see supplements, remaining gaps and the stopping reason.
+Skipped and unused reserve files stay pending. Scheduled scans skip an unchanged
+deferred set and reconsider it when later material arrives. A manual run can retry it.
+
 ### Choosing a processing preset
 
 **Moderate** is the default. It reads syllabus-relevant sections of long textbooks, writes
@@ -269,8 +317,8 @@ Each preset follows the pipeline model until you choose its own model, account a
 Automatic follow-ups use the original job’s choices. Changing a preset does not start a job
 or reprocess completed files. In the browser you can select specific files to reprocess.
 
-When the bridge offers the model and effort, **Use recommendation** sets Haiku 5.5 at low
-effort for Saver, Sonnet 5.5 at medium for Moderate, or GPT-6.3-Astra at high for
+When the bridge offers the model and effort, **Use recommendation** sets GPT-6.2 Sol at low
+effort for Saver, Opus 5.5 at medium for Moderate, or GPT-6.3 Astra at high for
 High-performance. Check the account beside the suggestion before applying it.
 
 **Fallback models** saves an ordered list of logins, models and effort levels for each

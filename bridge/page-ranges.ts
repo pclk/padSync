@@ -13,7 +13,11 @@ export function pageNumbers(input: string, last = 100_000) {
 }
 
 export function pageRanges(input: string) {
-  const pages = [...pageNumbers(input)].sort((a, b) => a - b);
+  return formatPageNumbers(pageNumbers(input));
+}
+
+export function formatPageNumbers(numbers: Iterable<number>) {
+  const pages = [...new Set(numbers)].sort((a, b) => a - b);
   const ranges: string[] = [];
   for (let i = 0; i < pages.length; i++) {
     const start = pages[i];

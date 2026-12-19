@@ -484,7 +484,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { routing?: RecoveryControls["routing"]; policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { roles?: import("./course-workflow.ts").RoleSettings; routing?: RecoveryControls["routing"]; policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
     const choices = pipelineChoices(primary, req.fallbacks, catalog.accounts, job.subagents?.disabled);
@@ -576,7 +576,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       const supportedEfforts = catalog.accounts
         .find((a) => a.id === login(choice) && a.agent === provider)
         ?.models.find((m) => m.id === baseOptions.model)?.efforts;
-      const o = phaseEffortOptions(baseOptions, phase, supportedEfforts);
+      const o = choice.role ? baseOptions : phaseEffortOptions(baseOptions, phase, supportedEfforts);
       const profile = profileEnv(provider, o);
       if ("error" in profile) throw new ProviderUnavailable(profile.error);
       const limits = usageTap(provider, o.account);
@@ -600,7 +600,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         await mkdir(join(dir, "out"));
         const env = { ...profile.env } as NodeJS.ProcessEnv;
         let guide = "";
-        if (recipe && policy?.enabled) {
+        if (recipe && !choice.role && policy?.enabled) {
           hx = await harness!.open({ jobId: job.id, dir, leadAgent: [provider, o.model, o.account].filter(Boolean).join(" "), policy, webSearch: false, signal: abort.signal, noBackground: true, idPrefix: step, deadline: Date.now() + PIPELINE_AGENT_MS });
           if (provider === "claude") env.MCP_TOOL_TIMEOUT = String(HARNESS_TOOL_TIMEOUT_S * 1000);
           if (provider === "antigravity") await harnessWorkspace(dir, hx);
@@ -617,7 +617,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         );
         // Concurrent writers may have reserved the last call while files were prepared.
         if (exhausted() || control.paused) throw new RouteChanged();
-        const capture = meter.begin(provider, phase, choice === primary ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "));
+        const capture = meter.begin(provider, phase, choice === primary || (choice.role && !choice.fallback) ? undefined : [o.model, login(choice), o.effort].filter(Boolean).join(" · "));
         const taskPrompt = directJson
           ? buildDirectJsonPrompt(prompt(dir), dir, files, outFile, cleanText)
           : onDraft
@@ -722,7 +722,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     // Keep the original input and checkpoint identity stable across switches.
     const id = createHash("sha256").update(JSON.stringify([cfg.server, job.id, input])).digest("hex");
     const resolve = () => liveRoute(primary, choices, req.policy?.mechanicalModel, req.policy?.separateReview === true,
-      control.routing, catalog.accounts, job.subagents?.disabled);
+      control.routing, catalog.accounts, job.subagents?.disabled, req.roles);
     resume = await resumablePipeline({
       choices, attempt, meter, progress: progress.route, signal: abort.signal,
       directory: join(dirname(configPath()), "pipeline-checkpoints", id),
@@ -743,7 +743,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (restored) log("job " + job.id + ": restored usage for " + restored + " calls");
     await controls();
     const initial = resolve();
-    const supportsImages = [...initial.choices, ...initial.mechanicalChoices ?? []].some(c => c.agent !== "antigravity");
+    const supportsImages = !!initial.byRole || [...initial.choices, ...initial.mechanicalChoices ?? []].some(c => c.agent !== "antigravity");
     const cal = cfg.calendar;
     const result = await runPipeline(req, {
       controls,

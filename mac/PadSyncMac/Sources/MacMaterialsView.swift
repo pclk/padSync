@@ -55,6 +55,7 @@ struct MaterialsReview: Decodable {
         let custom, followsPipeline, recommended: Bool
         let estimate: Estimate
     }
+    let orchestration: MacWorkflowData?
     let inspection: SourceInspectionData?
     let accounts: [Account]
     let recent: [Run]
@@ -118,6 +119,8 @@ struct MacMaterialsView: View {
     @State private var submitting = false
     @State private var revision = 0
     @State private var inspecting = false
+    @State private var planning = false
+    @State private var reviewingPlan = false
 
     private var course: String { model.selectedCourseId }
     private var job: MacSourcesModel.ActiveJob? { model.runningJob(courseId: course) }
@@ -163,17 +166,41 @@ struct MacMaterialsView: View {
                     }
                 }
             }
+            if let flow = review?.orchestration, job == nil {
+                HStack {
+                    Button("Strategy & model roles…") { planning = true }.buttonStyle(.link)
+                    Spacer()
+                    Text(flow.config.modeLabel).font(.caption).foregroundStyle(.secondary)
+                }.disabled(busy).sheet(isPresented: $planning) {
+                    MacCourseWorkflow(data: flow, config: flow.config) { value in
+                        planning = false
+                        send("workflow", ["workflow": value, "picked": picked])
+                    }
+                }
+                if flow.pending != nil || flow.report != nil {
+                    Button(flow.pending != nil ? "Review source plan…" : "Last source decisions…") { reviewingPlan = true }
+                        .disabled(busy).sheet(isPresented: $reviewingPlan) {
+                            if let plan = flow.pending ?? flow.report {
+                                MacReadingReview(plan: plan) { jobId, choices in
+                                    reviewingPlan = false
+                                    if let choices { send("approveReading", ["jobId":jobId, "changes":choices]) }
+                                    else { send("dismissReading", ["jobId":jobId]) }
+                                }
+                            }
+                        }
+                }
+            }
             HStack {
                 Button("Scan folder") { send("scan") }
                     .buttonStyle(.pad(needsScan || pending.isEmpty ? .primary : .secondary, small: true))
                     .disabled(job != nil || busy || review == nil)
                 if let data = review, job == nil, !data.refresh, data.proposal == nil,
                    data.topics > 0, !pending.isEmpty, matches(data) {
-                    Button("Update pages") {
+                    Button(data.orchestration?.config.mode == "assisted" ? "Plan update" : "Update pages") {
                         send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])
                     }.buttonStyle(.pad(.primary, small: true))
                         .disabled(busy || picked.isEmpty || error != nil ||
-                            data.inspection?.count == 0)
+                            data.inspection?.count == 0 || data.orchestration?.pending != nil)
                     #if DEBUG
                     .onAppear { model.updatePagesCourse = course }
                     .onDisappear { if model.updatePagesCourse == course { model.updatePagesCourse = nil } }
@@ -353,10 +380,10 @@ struct MacMaterialsView: View {
             defer { submitting = false }
             do {
                 let json = try await web.materials(request)
-                if action == "configure" || action == "sourcePlan" {
+                if action == "configure" || action == "sourcePlan" || action == "workflow" {
                     review = try JSONDecoder().decode(MaterialsReview.self, from: Data(json.utf8))
                 } else {
-                    if action == "process" { excluded = [] }
+                    if action == "process" || action == "approveReading" { excluded = [] }
                     revision += 1
                 }
             } catch { self.error = error.localizedDescription }

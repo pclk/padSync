@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultWorkflow } from "../bridge/course-workflow";
 import { macMaterials } from "@/lib/mac-materials";
 import { db } from "@/lib/db";
 import { cancelCourseJob, clearNotices, courseKeys, currentNotices, pipelineCompletionNotice, pollCourseJobs, startPipeline, startScan, writeValue } from "@/lib/course-jobs";
@@ -150,6 +151,61 @@ describe("course jobs", () => {
     const picked = await startPipeline(course, "process", { only: [paths[1], paths[2]], reusePending: true });
     expect(posted[1].pipeline?.only).toEqual([paths[2]]);
     await cancelCourseJob(picked);
+  });
+
+  it("reviews an Astra plan, rejects stale approvals and skips unchanged reserves on the next scheduled scan", async () => {
+    const folder = await makeCourse("CS1101");
+    const courseId = folder.id, keys = courseKeys(courseId);
+    const course = { code: "CS1101", concepts: [{id: "C1", week: 1, label: "Trees"}] };
+    await putEntities([{...folder, data: {...folder.data, course}}]);
+    const files = ["Week 1/lecture.pdf", "Week 1/notes.pdf"].map((path,i) => ({
+      path, sha256: String(i+1).repeat(64), class:"readable", size:2000, mtime:1,
+    }));
+    const scan = async () => {
+      const id = await startScan(courseId, course.code, true);
+      server.set(id, {...server.get(id)!, status:"done", output:JSON.stringify({
+        version:1,course:course.code,folder:"test",found:true,files,skipped:[],scannedAt:Date.now(),complete:true,
+      })});
+      await pollCourseJobs();
+    };
+    const workflow = {...defaultWorkflow, mode:"assisted" as const};
+    await macMaterials({courseId, action:"workflow", workflow});
+    writeValue(keys.schedule, "09:00");
+    await scan();
+    const jobId = inFlight()[0].id;
+    expect(posted.at(-1)).toMatchObject({agent:"codex", options:{model:"gpt-6.3-astra",effort:"high"},
+      pipeline:{version:3,step:"plan",roles:{},planning:{rounds:1}}});
+    const docs = await courseSources(courseId);
+    const sourcePlan = {strategy:"Require examples",criteria:["Working"],files:docs.map(s => ({
+      id:s.id, path:s.data.path, fingerprint:s.data.fingerprint, week:1, use:"read" as const, reason:"Core",
+    }))};
+    finish(jobId,{...proposal([]), step:"plan",proposal:undefined,sourcePlan});
+    await pollCourseJobs();
+    expect(inFlight()).toEqual([]);
+    expect(stored(keys.readingPlan).estimate).toMatch(/AI calls/);
+    const request = {courseId, action:"approveReading" as const, jobId, changes:{[docs[1].id]:"reserve" as const}};
+    await macMaterials({courseId,action:"workflow",workflow:{...workflow,rounds:2}});
+    await expect(macMaterials(request)).rejects.toThrow("settings changed");
+    await macMaterials({courseId,action:"workflow",workflow});
+    await macMaterials(request);
+    const approved = {...sourcePlan,files:[sourcePlan.files[0],{...sourcePlan.files[1],use:"reserve" as const,reason:"Your selection"}]};
+    expect(posted.at(-1)?.pipeline).toMatchObject({step:"process",planning:{approved}});
+    expect(stored(keys.readingPlan)).toBeNull();
+    finish(inFlight()[0].id,{...proposal([]),step:"process",proposal:undefined,sourcePlan:approved,
+      processed:[{id:docs[0].id,fingerprint:docs[0].data.fingerprint,units:2,dropped:0,events:0}],
+      coverage:{gaps:[],rounds:0,added:[],reason:"Sufficient"}});
+    await pollCourseJobs();
+    expect(stored(keys.workflow).strategy).toBe("Require examples");
+    expect(stored(keys.readingReport).coverage.reason).toBe("Sufficient");
+    await scan();
+    expect(inFlight()).toEqual([]);
+    files.push({...files[0],path:"Week 1/late.pdf",sha256:"c".repeat(64)});
+    await scan();
+    expect(posted.at(-1)?.pipeline).toMatchObject({step:"plan",planning:{strategy:"Require examples"}});
+    await cancelCourseJob(inFlight()[0].id);
+    await macMaterials({courseId,action:"workflow",workflow:{...workflow,mode:"auto"}});
+    await scan();
+    expect(posted.at(-1)?.pipeline).toMatchObject({step:"process",planning:{rounds:1}});
   });
 
   it("matches unassigned files before scheduled reading and reuses decisions until a file changes", async () => {

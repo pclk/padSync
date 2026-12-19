@@ -58,6 +58,19 @@ describe("Source review", () => {
     expect(inferWeek("lecture02 week 4", true)).toBe(4);
     expect(inferWeek("Week 01 - 2026-08-12 Wed", false)).toBe(1);
   });
+  it("narrows a mixed lecture to the selected teaching week and subtracts previous reading", () => {
+    const s = row("z", "Mixed.pdf");
+    const m = {id:"z",fingerprint:"z",week:1,topic:"C1",segments:[
+      {from:1,to:4,topic:"C1",week:1},{from:5,to:12,topic:"C2",week:2},
+    ]};
+    const p = {...plan,matches:{syllabus:syllabusKey(course),files:{z:m}}};
+    expect(sourceSelection([s],p,course).pageRanges).toEqual({z:"1-4"});
+    s.data.processed={at:1,fingerprint:"z",parts:["1-4"]};
+    expect(sourceSelection([s],p,course).files).toEqual([]);
+    expect(sourceSelection([s],{...p,week:2},course)).toMatchObject({pageRanges:{z:"5-12"},sourceWeeks:{z:2}});
+    expect(sourceSelection([s],{...p,mode:"through",week:2},course).pageRanges).toEqual({z:"5-12"});
+  });
+
   it("keeps personal choices ahead of AI and expires matches when pages, content or the syllabus change", () => {
     const filesWithMatch = {
       ...plan,

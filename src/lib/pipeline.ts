@@ -1,3 +1,4 @@
+import { roleDefaults, type SourceProposal, type Planning, type RoleSettings, type Coverage } from "../../bridge/course-workflow";
 import { db } from "./db";
 import { taskModel } from "./task-models";
 import type { StudyOpen } from "./for-you";
@@ -22,7 +23,7 @@ import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, Noteb
 
 export const CONCEPT_ID_RE = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
 
-export type PipelineStep = "concepts" | "assign" | "process" | "pages";
+export type PipelineStep = "concepts" | "assign" | "plan" | "process" | "pages";
 
 /** What the Mac returns (bridge/pipeline.ts PipelineResult). */
 export interface PipelineResult {
@@ -31,6 +32,8 @@ export interface PipelineResult {
   course: string;
   routing?: import("../../bridge/live-routing").RunRouting;
   tokenUsage?: import("../../bridge/pipeline-tokens").PipelineUsage;
+  sourcePlan?: SourceProposal;
+  coverage?: Coverage;
   assignments?: import("../../bridge/week-assignment").WeekAssignment[];
   proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[] };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
@@ -64,13 +67,13 @@ export interface PipelineJob {
 /** The pipeline.json a job carries: the course's tree and every live source. */
 export type ReadingReceipt = Pick<PipelineResult["processed"][number], "id" | "fingerprint" | "parts">;
 
-export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { receipts?:ReadingReceipt[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
+export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], step: PipelineStep, extra: { roles?: RoleSettings; escalate?: boolean; segment?: boolean; planning?: Planning; receipts?:ReadingReceipt[]; routing?: PipelineResult["routing"]; studio?:import("../../bridge/studio").StudioRequest; policy?: {adaptive: boolean; instructions: string; writers: number; separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string}; fallbacks?: import("./chat-ui").ModelChoice[]; only?: string[]; reusePending?: boolean; weekScope?: number[]; sourceWeeks?: Record<string, number>; pageRanges?: Record<string, string>; weeksToRender?: number[]; note?: string; previous?: CourseConcept[]; commentary?: boolean; smallParts?: boolean; fullBooks?: boolean; holdScans?: boolean; maxMathsPages?: number; priority?: { id: string; level: "high" | "medium" | "low" }[]; study?: Record<string, StudyOpen>; urgency?: number[]; plainFirst?: boolean; inkWeeks?: number[] } = {}) {
   const c = course.data.course!;
   // A plain-page follow-up can be queued before the first result passes review.
   // Supply its checked evidence without marking any source processed in the database.
   const {receipts, ...options} = extra;
   const ready = new Map(receipts?.map(item=>[item.id,item]));
-  const version = step === "assign" || extra.weekScope || extra.pageRanges || receipts?.some(r=>r.parts) ||
+  const version = extra.roles || extra.planning || extra.segment || step === "plan" ? 3 as const : step === "assign" || extra.weekScope || extra.pageRanges || receipts?.some(r=>r.parts) ||
     sources.some(s=>s.data.processed?.parts) ? 2 as const : 1 as const;
   return {
     version,
@@ -83,7 +86,7 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
       const checked = receipt?.fingerprint === data.fingerprint ? receipt : undefined;
       const previous = checked ?? data.processed;
       return {
-        id, path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass,
+        id, ...(extra.planning ? {size:data.size} : {}), path: data.path, name: data.name, fingerprint: data.fingerprint, class: data.class as SourceClass,
         ...(previous?.parts ? { readParts: previous.parts } : {}),
         state: checked ? "processed" as const : data.state, modifiedAt: data.modifiedAt,
         ...(previous ? { processed: previous.fingerprint } : {}),
@@ -98,6 +101,7 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
 const QUESTIONS: Record<PipelineStep, string> = {
   concepts: "Propose the concept tree",
   assign: "Assign source weeks",
+  plan: "Plan source reading",
   process: "Process new and changed sources",
   pages: "Render pages again",
 };
@@ -106,11 +110,22 @@ const QUESTIONS: Record<PipelineStep, string> = {
 export async function requestPipeline(course: FolderEntity, step: PipelineStep, extra: Parameters<typeof pipelineRequest>[3] = {}, options: Record<string, unknown> = {}, model = taskModel("pipeline"), snapshot?: SourceEntity[]): Promise<string> {
   const sources = snapshot ?? await courseSources(course.id);
   const body = pipelineRequest(course, sources, step, extra);
+  // Show the initial role on the queue. The bridge resolves enabled logins and
+  // fallbacks against its live catalog separately for every task.
+  const first = step === "assign" ? "reader" : step === "pages" ? "writer"
+    : step === "process" && !extra.planning ? "reader" : "planner";
+  const def = roleDefaults[first];
+  const role = extra.roles?.[first];
+  const [provider, login, ...name] = role?.model?.split(":") ?? [];
+  const lead = extra.roles ? { agent: provider || def.provider, options: {
+    account: login && login !== "claude" ? login : undefined,
+    model: name.join(":") || def.model, effort: (role?.effort ?? (provider ? undefined : def.effort)) || undefined,
+  } } : model;
   const res = await fetch("/api/jobs", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      kind: "pipeline", notebookId: course.id, agent: model.agent, options: { ...model.options, ...options },
+      kind: "pipeline", notebookId: course.id, agent: lead.agent, options: { ...lead.options, ...options },
       question: `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
       files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
     }),

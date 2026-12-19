@@ -1,3 +1,4 @@
+import { defaultWorkflow } from "../../../bridge/course-workflow";
 import { useSourceSelection } from "./SourceInspection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -68,6 +69,9 @@ const keyOf = (week: number, kind: string) => week + "/" + kind;
 export function PipelineWorkspace(props: Props) {
   const { course } = props;
   const selection = useSourceSelection(course,props.sources,props.picked);
+  const [workflow] = useCourseValue(courseKeys(course.id).workflow, defaultWorkflow);
+  const [pendingPlan] = useCourseValue(courseKeys(course.id).readingPlan, null);
+  const assisted = workflow.mode === "assisted";
   const allJobs = useCourseJobs(course.id);
   const jobs = allJobs.filter((j) => j.kind !== "scan");
   const [local] = useCourseValue<RunRecord[]>(courseKeys(course.id).runs, []);
@@ -95,7 +99,7 @@ export function PipelineWorkspace(props: Props) {
               at: Date.parse(j.createdAt),
               status: j.status,
               output: j.output,
-              kind: j.question.startsWith("Assign source weeks") ? "assign" : j.question.startsWith("Propose") ? "concepts" : j.question.startsWith("Process") ? "process" : "pages",
+              kind: j.question.startsWith("Plan source reading") ? "plan" : j.question.startsWith("Assign source weeks") ? "assign" : j.question.startsWith("Propose") ? "concepts" : j.question.startsWith("Process") ? "process" : "pages",
             })),
         );
       } catch {
@@ -150,17 +154,17 @@ export function PipelineWorkspace(props: Props) {
         {!allJobs.length && !active.length && !queue.first && !props.right && (
           course.data.course?.concepts?.length ? (
             <><button onClick={props.processing}>{selection.label} · {selection.files.length} {selection.files.length === 1 ? "file" : "files"}…</button>
-            <button
+            {pendingPlan ? <button onClick={props.processing}>Review source plan</button> : <button
               disabled={!selection.files.length}
               onClick={() => {
                 const only = props.picked;
                 void startPipeline(course, "process", only.length ? { only, reusePending: true } : {})
-                  .then(() => { choose(""); if (only.length) props.onPicked(); })
+                  .then(() => { choose(""); if (only.length) props.onPicked(); if (assisted) props.processing(); })
                   .catch((e) => fail(e.message));
               }}
             >
-              {props.picked.length ? "Process " + selection.files.length + " ticked" : "Process pending files"}
-            </button></>
+              {assisted ? "Plan update" : props.picked.length ? "Process " + selection.files.length + " ticked" : "Process pending files"}
+            </button>}</>
           ) : <button onClick={props.processing}>Set up concepts</button>
         )}
         {job && <button onClick={() => void cancelCourseJob(job.id).catch((e) => fail(e.message))}>Cancel run</button>}
