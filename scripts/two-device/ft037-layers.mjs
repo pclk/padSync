@@ -47,6 +47,9 @@ try {
   // The Mac: the layers came with the notebook; it adds Corrections through its layer control and draws.
   check(!!(await until(async () => (await readIndexedDb(mac.page, notebook)).some((r) => r.id === keep.id), 30_000)), "the Mac has Attempt 2");
   await until(() => mac.page.locator(`[data-section-id="${sectionId}"]`).count(), 20_000);
+  // A fresh desktop profile starts with the drawing tools collapsed.
+  const expand = mac.page.getByRole("button", { name: "Expand tools", exact: true });
+  if (await expand.isVisible()) await expand.click();
   await until(() => mac.page.locator("[data-layer-control]").first().isVisible(), 15_000);
   await mac.page.locator("[data-layer-control]").first().click();
   const listed = await mac.page.locator('[role="dialog"][aria-label="Handwriting layers"] [data-layer]').count();
