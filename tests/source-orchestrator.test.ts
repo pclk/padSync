@@ -69,3 +69,14 @@ it("admits a targeted supplement and blocks budget overruns, including unoffered
   expect(result.added).toEqual(["b"]);
   expect(read).toHaveBeenCalledWith(new Set(["b"]));
 });
+
+it("reserves recordings behind slides unless the user allows both", async () => {
+  const sources: PipelineSource[] = ["slides.pdf","recording.mp4"].map((name,i) => ({
+    id:name, path:name, name, fingerprint:name, class:i?"video":"readable", state:"new", modifiedAt:1,
+  }));
+  const run = (includeRecordings?:boolean) => proposeSources(sources,topics,planning,async()=>({week:1}),{
+    progress, agent: async () => ({strategy:"Lectures",criteria:["practice"],files:[0,1].map(slot=>({slot,use:"read"}))}),
+  },[],{includeRecordings});
+  expect((await run()).files.map(f=>f.use)).toEqual(["read","reserve"]);
+  expect((await run(true)).files.map(f=>f.use)).toEqual(["read","read"]);
+});

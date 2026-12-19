@@ -652,6 +652,56 @@ describe("runPipeline", () => {
     expect(ov.slice(ov.indexOf('data-concept="C5.1"'))).not.toContain("High priority");
   });
 
+  it("reads only the revised page and keeps all other weeks and page ranges out of extraction", async () => {
+    const name = "notes.pdf";
+    const seen: string[] = [];
+    const first = "An equivalence relation is reflexive, symmetric, and transitive.";
+    const second = "Each equivalence class is a member of a partition.";
+    const run = async (revision:string, disablePageReuse=false) => {
+      const source = {...sources()[0],name,path:name,fingerprint:sha(revision)};
+      await writeFile(join(root,"CS1231S",name),revision);
+      const pages = ["Unselected page", first, second + revision];
+      const req = request({ commentary:false,sources:[source,sources()[1]],quality:{disablePageReuse},
+        weekScope:[5],sourceWeeks:{[source.id]:5,"src-epp":6},pageRanges:{[source.id]:"2-3"} });
+      return runPipeline(req, {
+        root, progress:()=>{}, extract:async()=>pages,
+        layouts:async(_,ns)=>{
+          expect(ns).toEqual([2,3]);
+          return {2:{digest:"stable"},3:{digest:revision}};
+        },
+        agent:async t=>{
+          const text = String(t.files["source.txt"]);
+          seen.push(text);
+          return {units: pages.slice(1).filter(q=>text.includes(q)).map(quote=>({concepts:["C5.1"],quote,kind:"passage"}))};
+        },
+      });
+    };
+    for (const r of [await run("one"),await run("two"),await run("three",true)]) {
+      expect(r.failed).toEqual([]);
+      expect(r.processed.map(s=>[s.id,s.units])).toEqual([["src-notes",2]]);
+    }
+    expect(seen).toHaveLength(3);
+    expect(seen.join(" ")).not.toContain("Unselected");
+    expect(seen[0]).toContain(first);
+    expect(seen[1]).not.toContain(first);
+    expect(seen[1]).toContain(second+"two");
+    expect(seen[2]).toContain(first);
+  });
+
+  it("holds damaged OCR before spending a model call and respects the course override", async () => {
+    const name="scan.pdf";
+    await writeFile(join(root,"CS1231S",name),name);
+    const source={...sources()[0],name,path:name,fingerprint:sha(name)};
+    const model=vi.fn(async()=>({units:[]}));
+    const run=(holdWeak?:boolean)=>runPipeline(request({sources:[source],quality:{holdWeak},commentary:false}),{
+      root,progress:()=>{},agent:model,extract:async()=>({pages:["�".repeat(70)],ocr:[1]}),
+    });
+    expect((await run()).skipped[0].reason).toContain("Damaged OCR");
+    expect(model).not.toHaveBeenCalled();
+    expect((await run(false)).skipped).toEqual([]);
+    expect(model).toHaveBeenCalledOnce();
+  });
+
   it("reuses a disputed original on recovery, but lets explicit reprocessing try again", async () => {
     const name = "proof.pdf";
     const source = { ...sources()[0], name, path: name, fingerprint: sha(name) };
@@ -800,9 +850,9 @@ describe("runPipeline", () => {
     // The same open items: nothing written at all.
     await pages({ "C5.1": { gaps: [{ text: "Thinks symmetry alone is enough", at }], questions: [] } });
     expect(calls).toEqual([]);
-    // A new gap: only the For-you pass and its check run, and only the block differs.
+    // A new gap rewrites only For you. Its unchanged claims reuse their verdicts.
     const again = await pages({ "C5.1": { gaps: [{ text: "Thinks symmetry alone is enough", at }, { text: "Unsure why reflexive matters", at: at + 1 }], questions: [] } });
-    expect(calls).toEqual(["Week 5: write For you for C5.1", "Week 5: check 3 For-you claims against the sources"]);
+    expect(calls).toEqual(["Week 5: write For you for C5.1"]);
     const { withoutPersonal } = await import("../src/lib/pipeline");
     const a = first.pages.find((p) => p.kind === "reference")!.html, b = again.pages.find((p) => p.kind === "reference")!.html;
     expect(b).not.toBe(a);

@@ -26,9 +26,10 @@ import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { agentCommand, agentEnv, cleanOptions, runAgent, type Agent } from "../bridge/lib.ts";
-import { extractPages, renderPdfPages, renderFigure, runPipeline, type AgentTask, type Concept, type PipelineSource, type Week } from "../bridge/pipeline.ts";
+import { extractPages, renderPdfPages, renderFigure, runExtract, runPipeline, type AgentTask, type Concept, type PipelineSource, type Week } from "../bridge/pipeline.ts";
 import { COURSE_RE, defaultSourcesRoot, scanCourse } from "../bridge/sources.ts";
-import { compareMetrics, metricsOf, type EvalMetrics } from "../bridge/report.ts";
+import { pipelineMeter, type PipelineUsage } from "../bridge/pipeline-tokens.ts";
+import { compareMetrics, metricsOf, scoreCoverage, type EvalMetrics } from "../bridge/report.ts";
 import { agreement, checkJudgement, compareJudgements, judgeMeans, judgePrompt, sectionsOf, type Judgement } from "../bridge/judge.ts";
 import { scoreTree, stability, TREE_BAR } from "../bridge/tree-eval.ts";
 
@@ -52,6 +53,16 @@ const home = (p: string) => p.replace(/^~(?=\/|$)/, homedir());
 const readJson = async <T>(p: string): Promise<T> => JSON.parse(await readFile(home(p), "utf8")) as T;
 
 // ── Model calls, printed as they go ────────────────────────────────────────────────────────────
+if (positionals[0] === "score") {
+  const [, run, review] = positionals;
+  if (!run || !review) throw new Error("Usage: pipeline-eval.ts score <metrics.json or result.json> <reviewed-ids.json>");
+  const {report, tokenUsage} = await readJson<{report: EvalMetrics["report"]; tokenUsage?: PipelineUsage}>(run);
+  if (!report || !tokenUsage) throw new Error("Scoring requires a generation report and measured usage.");
+  console.log(JSON.stringify(scoreCoverage(report, tokenUsage, await readJson(review)), null, 2));
+  process.exit(0);
+}
+
+const meter = pipelineMeter();
 let calls = 0;
 const timings: EvalMetrics["calls"] = [];
 function makeTask(agent: Agent): AgentTask {
@@ -75,7 +86,7 @@ function makeTask(agent: Agent): AgentTask {
       }
       await mkdir(join(dir, "out"));
       const command = agentCommand(agent, {}, images?.length ? images : false, { ...o, allowEdits: true, allowCode: false, webSearch: false });
-      const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: 30 * 60_000, onText: stream, onThinking: stream, env: agentEnv() as NodeJS.ProcessEnv });
+      const r = await runAgent({ cwd: dir, prompt: prompt(dir), command, timeoutMs: 30 * 60_000, onLine: meter.begin(agent, phase), onText: stream, onThinking: stream, env: agentEnv() as NodeJS.ProcessEnv });
       if (values.stream && shown) process.stdout.write("\n");
       if (r.status !== "done") throw new Error(`${label}: ${r.error ?? r.status}`);
       const text = await readFile(join(dir, "out", outFile), "utf8").catch(() => null);
@@ -182,7 +193,8 @@ const deps = (cacheDir: string) => ({
   root: defaultSourcesRoot(),
   cacheDir,
   agent: task,
-  pdfPages: (file: string, numbers: number[], side?: number) => renderPdfPages(file, numbers, undefined, undefined, side),
+  layouts: async (file: string, numbers: number[]) => JSON.parse(await runExtract(["layouts", file, ...numbers.map(String)], "uv")),
+  pdfPages: (file: string, numbers: number[], side?: number, crops?: Map<number, number>) => renderPdfPages(file, numbers, undefined, undefined, side, crops),
   extract: (file: string) => extractPages(file),
   figure: (file: string, page: number, o: string) => renderFigure(file, page, o),
   progress: (line: string) => console.log(line),
@@ -219,7 +231,7 @@ if (step === "tree-eval") {
 const only = values.only ? new RegExp(values.only, "i") : null;
 const res = await runPipeline(
   {
-    version: 1, course, step: step as "concepts" | "process" | "pages", concepts: state.concepts, weeks: state.weeks, sources,
+    version: 1, course, quality: {}, step: step as "concepts" | "process" | "pages", concepts: state.concepts, weeks: state.weeks, sources,
     ...(step === "process" ? { only: sources.filter((s) => !only || only.test(s.path)).filter((s) => s.class !== "video").map((s) => s.id) } : {}),
     ...(step === "pages" ? { weeksToRender: (values.weeks ?? "").split(",").filter(Boolean).map(Number) } : {}),
     ...(values.note ? { note: values.note } : {}),
@@ -242,12 +254,12 @@ for (const p of res.pages) {
 }
 await writeFile(statePath, JSON.stringify(state, null, 1));
 if (res.report) {
-  const metrics: EvalMetrics = { step, at: new Date().toISOString(), agent, metrics: metricsOf(res.report), report: res.report, calls: timings };
+  const metrics: EvalMetrics = { step, at: new Date().toISOString(), agent, metrics: metricsOf(res.report), report: res.report, tokenUsage: meter.result(), calls: timings };
   await writeFile(join(out, "metrics.json"), JSON.stringify(metrics, null, 1));
   const m = metrics.metrics;
   console.log(`\nmetrics: ${m.written}/${m.concepts} concepts written · coverage ${Object.entries(m.coverage).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(", ")} · ${Math.round(m.dropRate * 1000) / 10}% quotes dropped · ${Math.round(m.rejectRate * 1000) / 10}% claims rejected · ${m.readingMinutes.mean} min mean reading`);
 }
-await writeFile(join(out, `result-${step}.json`), JSON.stringify({ ...res, pages: res.pages.map((p) => ({ doc: p.doc, bytes: p.html.length })) }, null, 1));
+await writeFile(join(out, `result-${step}.json`), JSON.stringify({ ...res, tokenUsage: meter.result(), pages: res.pages.map((p) => ({ doc: p.doc, bytes: p.html.length })) }, null, 1));
 console.log(`\n${step}: ${calls} AI calls, ${Math.round((Date.now() - started) / 60_000)} min. processed ${res.processed.length}, failed ${res.failed.length}, pages ${res.pages.length}`);
 for (const f of res.failed) console.log(`  failed ${f.id}: ${f.error}`);
 for (const w of res.warnings) console.log(`  note: ${w}`);

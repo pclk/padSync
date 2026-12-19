@@ -68,7 +68,7 @@ export async function inspectPdf(
   let hits = 0;
   for (const n of maths) {
     signal?.throwIfAborted();
-    const saved = await readJson<string | { disputed?: boolean }>(join(work, "transcriptions", fp, n + ".json"));
+    const saved = await readJson<string | { disputed?: boolean }>(join(work, "maths-v2", fp, n + ".json"));
     if (
       typeof saved === "string" ||
       (saved?.disputed &&

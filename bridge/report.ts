@@ -5,6 +5,7 @@
 // Erasable TypeScript only (see lib.ts).
 
 import type { Composed, ConceptWriting, WriteReport } from "./compose.ts";
+import type { PipelineUsage } from "./pipeline-tokens.ts";
 import type { PageUnit } from "./pages.ts";
 
 /** What a concept's section should have, in the order a student meets them (docs/developer/10-courses-and-pipeline.md). */
@@ -217,7 +218,25 @@ export function conceptReport(c: { id: string; label: string }, o: {
 export const weekRejected = (report?: WriteReport) => report?.rejected ?? [];
 
 /** What an evaluation writes (scripts/pipeline-eval.ts metrics.json). */
+// Review the rendered pages first. Structural coverage by itself cannot establish correctness.
+export function scoreCoverage(report: GenerationReport, usage: PipelineUsage, reviewed: unknown) {
+  if (!Array.isArray(reviewed) || !reviewed.every(id => typeof id === "string")) throw new Error("Expected a JSON array of reviewed concept IDs.");
+  const rows = report.weeks.flatMap(w => w.concepts);
+  const correct = [...new Set<string>(reviewed)];
+  for (const id of correct) {
+    const row = rows.find(c => c.concept === id);
+    if (!row || !(row.sources || row.written || Object.values(row.coverage).some(Boolean)))
+      throw new Error("Missing evidence for " + id);
+  }
+  const tokens = usage.input + usage.output;
+  const complete = usage.reported === usage.calls && Number.isSafeInteger(tokens);
+  return { correct, concepts: rows.length, calls: usage.calls, reported: usage.reported,
+    tokens: complete ? tokens : null,
+    tokensPerCorrectConcept: complete && correct.length ? Math.round(tokens / correct.length) : null };
+}
+
 export interface EvalMetrics {
+  tokenUsage?: PipelineUsage;
   step: string;
   at: string;
   /** The writer's family (claude, codex): the judge is another (bridge/judge.ts). */
@@ -241,6 +260,8 @@ export function compareMetrics(a: EvalMetrics, b: EvalMetrics, weights?: Record<
     const mark = d === 0 ? " " : (d > 0) === (better === "up") ? "+" : "−";
     lines.push(`${mark} ${label.padEnd(26)} ${f(x).padStart(8)} → ${f(y).padStart(8)}`);
   };
+  if (a.tokenUsage && b.tokenUsage && [a.tokenUsage, b.tokenUsage].every(u => u.calls === u.reported))
+    num("input + output tokens", a.tokenUsage.input + a.tokenUsage.output, b.tokenUsage.input + b.tokenUsage.output, "down");
   num("concepts written", a.metrics.written, b.metrics.written, "up");
   for (const role of ROLES) num(`with ${ROLE_LABELS[role]}`, a.metrics.coverage[role], b.metrics.coverage[role], "up", true);
   num("quotes dropped", a.metrics.dropRate, b.metrics.dropRate, "down", true);

@@ -489,8 +489,8 @@ export function referencePage(ctx: PageContext & { review?: boolean }) {
   const trees = ctx.concepts.map((c) => {
     const units = ctx.units.get(c.id) ?? [];
     const problems = units.filter((u) => u.kind === "problem" && u.concepts[0] === c.id).sort(byPastYear);
-    const sol = problems.filter((u) => u.solution).map((u) => `**${u.title ?? "Problem"}** (${plainCite(u)})\n\n${u.solution!.split(/\n\s*\n/).map((p) => `> ${p.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
-    for (const p of ctx.extras?.practice?.[c.id] ?? []) if (p.unit.solution) sol.push(`**${p.unit.title ?? "Problem"}** (${plainCite(p.unit)}, practice)\n\n${p.unit.solution.split(/\n\s*\n/).map((x) => `> ${x.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
+    const sol = problems.filter((u) => u.solution && !u.originalPage).map((u) => `**${u.title ?? "Problem"}** (${plainCite(u)})\n\n${u.solution!.split(/\n\s*\n/).map((p) => `> ${p.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
+    for (const p of ctx.extras?.practice?.[c.id] ?? []) if (p.unit.solution && !p.unit.originalPage) sol.push(`**${p.unit.title ?? "Problem"}** (${plainCite(p.unit)}, practice)\n\n${p.unit.solution.split(/\n\s*\n/).map((x) => `> ${x.replace(/\s+/g, " ").trim()}`).join("\n>\n")}`);
     if (sol.length) solutions[c.id] = sol.join("\n\n");
     const w = ctx.writing?.composed.get(c.id);
     const report = ctx.report?.concepts.find((r) => r.concept === c.id);

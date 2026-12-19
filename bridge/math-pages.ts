@@ -15,6 +15,12 @@ const TWO_D_MATHS = /[∫∑∏√]/u;
 /** Whether a page's text layer is likely to have lost maths or spacing. */
 export function needsPageImage(text: string) {
   if (!text.trim()) return false;
+  if (/\b(?:dy|dx)\b/i.test(text) && /\bwhat is\b/i.test(text) && /[=*‡]/.test(text)) return true;
+  // Printed lead-ins followed by handwritten working, stacked derivatives and
+  // flattened superscripts on an exercise sheet are invisible to ordinary OCR.
+  if (/\b(?:solution|answer)\b[.:\s]*(?:(?:by|using)\b[^\n]{0,100}[,:])?\s*$/i.test(text) ||
+      /\b(?:differentiate|derivative|evaluate|find|lim)\b/i.test(text) &&
+      /(?:\b[a-z]\s?\d\b|\bd[xy]\s+d[xt]\b|[′→∞]|[a-z]\s*[=^*]\s*[a-z])/i.test(text)) return true;
   // Private Use Area / replacement glyphs: Symbol, MT Extra or Wingdings fonts read as noise.
   if (/[\uE000-\uF8FF\uFFFD]/.test(text)) return true;
   // Letters from other scripts inside a line of maths: a maths font read as text
@@ -158,14 +164,29 @@ function mathStructure(s: string) {
   return text.match(/\\(?:frac|sqrt|bar|cup|cap|sum|prod|int|notin|subset|supset|supseteq|forall|exists|div)\b|[\d^_∑∏∫√∪∩±≠×÷∈∉⊂⊆⊃⊇∧∨¬∀∃⁰-₟¹²³]/gu)?.join("") ?? "";
 }
 
+// Prose can tolerate a spelling difference. A single changed variable, function or
+// operator matters even on a page with hundreds of otherwise identical words.
+export function formulaTokens(input: string) {
+  let value = input.normalize("NFC").replace(/\\(?:left|right|quad|qquad|displaystyle)\b|\\[,;! ]/g, "")
+    .replace(/\\[dt]frac\b/g, "\\frac").replace(/\\(?:bar|overline)\b/g, "\\bar")
+    .replace(/\\(?:neg|lnot)\b/g, "¬").replace(/\\(?:wedge|land)\b/g, "∧").replace(/\\(?:vee|lor)\b/g, "∨")
+    .replace(/−/g, "-").replace(/[’′]/g, "'").replace(/\*\*/g, "");
+  for (const [re, symbol] of LATEX_SYMBOLS) value = value.replace(re, symbol);
+  const parts = value.split(/(\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$[^$]+\$)/g);
+  return parts.map((part,i) => i % 2
+    ? part.replace(/\\[()[\]]|\$|\s/g, "")
+    : (part.match(/\\[a-zA-Z]+|\b(?:[a-zA-Z]|[a-zA-Z]*\d+[a-zA-Z]*|(?:arc)?(?:sin|cos|tan|sec|csc|cot)h?|lim|log|ln|exp|det|[dD][a-zA-Z])\b|[α-ωΑ-Ω𝑎-𝑧]|[\d.+\-*/=<>^_′'!≤≥±×÷∈∉∫∑√%]/gu) ?? []).join(" ")).join("|");
+}
+
 /** Compare every digit, sign and structural operator, then the prose. */
 export const agree = (a: string, b: string) =>
-  mathsOf(a) === mathsOf(b) && mathStructure(a) === mathStructure(b) && likeness(a, b) >= 0.97;
+  mathsOf(a) === mathsOf(b) && formulaTokens(a) === formulaTokens(b) && mathStructure(a) === mathStructure(b) && likeness(a, b) >= 0.97;
 
-const PROMPT = (names: string[]) =>
+export const mathsPrompt = (names: string[]) =>
   [
     `The attached images are pages of course material: ${names.map((n) => `\`${n}\``).join(", ")}, in that order (the number in each name is its page).`,
     "Transcribe each page exactly, as Markdown:",
+    "- Use consistent LaTeX: \\frac{a}{b}, \\sin and \\tan, ^{2}, \\ln, \\cdot. Use the question labels exactly as printed. Include legible handwritten working after Solution. Omit unreadable pages.",
     "- every word on the page, in reading order, as written: no summary, no corrections, no added explanation;",
     "- maths in LaTeX: inline \\( … \\), display \\[ … \\]; every sign, exponent, subscript, bound and fraction as shown;",
     "- headings as `#`, lists as `-` or `1.`, bold as `**`, tables as Markdown tables;",
@@ -184,12 +205,16 @@ export async function transcribeBatch(agent: AgentTask, images: Record<string, U
   const pageList = (names: string[]) => `page${names.length === 1 ? "" : "s"} ${names.map((n) => n.match(/\d+/)?.[0]).join(", ")}`;
   const read = async (names: string[], what: string, escalate = false) => {
     const label = `${what}${o.where ? `: ${o.where},` : ":"} ${pageList(names)}`;
-    const raw = (await agent({ files: Object.fromEntries(names.map((n) => [n, images[n]])), images: names, label, phase: "maths", escalate, outFile: "pages.json", prompt: () => PROMPT(names) })) as Record<string, unknown> | null;
+    const raw = (await agent({ files: Object.fromEntries(names.map((n) => [n, images[n]])), images: names, label, phase: "maths", escalate, outFile: "pages.json", prompt: () => mathsPrompt(names) })) as Record<string, unknown> | null;
     const out: Record<string, string> = {};
     const off: string[] = [];
     for (const n of names) {
       const t = raw?.[n];
-      if (typeof t === "string" && t.trim() && t.length <= 40_000 && matchesTextLayer(layer(n), t, repeated)) out[n] = t.trim();
+      // OCR commonly confuses ln(x) with In(x). Only relax this text-layer
+      // spelling check on a scan. The two image readings must still agree.
+      const scan = o.scanned?.has(Number(n.match(/\d+/)?.[0]));
+      if (typeof t === "string" && t.trim() && t.length <= 40_000 && (matchesTextLayer(layer(n), t, repeated) ||
+          (scan && matchesTextLayer(layer(n).replace(/\bIn(?=[a-z(])/g, "ln"), t, repeated)))) out[n] = t.trim();
       else off.push(n);
     }
     return { out, label, off };

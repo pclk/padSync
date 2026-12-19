@@ -195,6 +195,16 @@ Counts precede syllabus filtering and can change as the cache fills. Identical f
 matching extracted text, similar export names and recordings with slides in the same
 week are flagged for review. Different examples or annotations may make both files useful.
 
+**Source quality and reuse** in Inspect sources on the Mac or web saves choices for
+this course on this device. By default the selection removes exact copies with the same
+week, file class and page range after applying holds and lecture groups. An explicitly
+picked file can still be read. In All weeks, uncertain AI assignments wait for review.
+The automatic planner reserves recordings when it selects slides for that week, unless
+you give specific planning instructions. Each behaviour has its own override. The
+damaged scan hold pauses a PDF before model calls when at least half the selected
+pages have OCR with fewer than 12 characters or over one eighth broken characters.
+This is separate from holding every mostly scanned PDF.
+
 Enter PDF page numbers such as **4-12, 17** to include just an assigned chapter, even
 under the book exclusion. Local extraction can read the whole PDF. Only the selected
 pages reach image transcription and passage selection. Quotes, figures and solutions
@@ -241,7 +251,21 @@ with the same inputs verifies those selections again locally.
 For long documents and recordings, the model can return pairs of block numbers for
 passages and answers. The Mac restores the text, verifies it against the source and
 looks up page numbers and timestamps. For a partial block it can specify unique opening and closing words or quote it verbatim.
-The bridge removes white margins from maths images. For eligible Codex extraction and
+The bridge removes white margins from maths images. On unrotated, searchable
+pages it can also omit an introductory paragraph when both text extractions agree and
+a clear gap separates plain prose from the rest. It restores that paragraph after checking
+the transcription. Scans retain the full page. Select full maths pages to disable cropping.
+
+Small PDF tasks from the same week and reading pass may share a model call, up to
+three files, six images or 18,000 characters of text. Separate slots and image names keep
+the results with their file. Each quotation must match that file. A missing slot is retried
+alone. Choose separate calls to isolate files. For revised PDFs or shared slides, the
+bridge checks the rendered pixels, text, scan status, figures, week and reading context.
+It reuses complete local passages and self-contained questions. It checks neighbours
+before reusing worked problems and skips reuse of uncertain images. Disable page reuse
+to index revised PDFs afresh. Explicit reprocessing also bypasses reuse of page units.
+
+For eligible Codex extraction and
 transcription calls the bridge sends the text and images together, disables shell tools
 and asks for JSON in a single turn. Malformed replies get one retry using files.
 Both attempts count toward the run allowance. Writing and review retain their configured models.
@@ -276,7 +300,7 @@ turn on separate models in Manual. **Assisted** asks for approval before reading
 | Match weeks, outline and extract | GPT-6.2 Sol | Low |
 | Transcribe maths | GPT-6.3 Astra | Medium |
 | Write pages, summaries and study notes | Opus 5.5 | High |
-| Verify claims | Gemini 4 Neon | Medium |
+| Verify claims | Gemini 4 Neon | Low for simple claims, medium for maths, longer excerpts or multiple citations. An explicit effort wins. |
 
 Choose a model, login, effort and optional fallback for each role. The bridge checks
 the available models on each call. A missing role pauses the job for recovery if
@@ -433,7 +457,7 @@ For each new, changed or previously failed file, the Mac:
      that looks like that is rendered and transcribed to Markdown with LaTeX. A long,
      unambiguous transcription matching the ordered PDF text including punctuation needs
      one model reading. Scans, broken glyphs, stacked expressions and uncertain matches
-     still need two independent readings. Disagreement on digits, signs or layout triggers
+     still need two independent readings. Disagreement on variables, functions, digits, signs or layout triggers
      a third. Without agreement the page appears as its original picture. The bridge
      caches checked text and remembers three-way disagreements for automatic retries.
      Explicit reprocessing retries those disputed pages.
@@ -502,18 +526,27 @@ Writing happens in passes, and the AI may only write from the sources:
    copies of a slide, folded together with "also in …") and its problems, and arranges them into
    blocks: a source **shown** as it is; its own short **sentences** joining them, each citing what it
    rests on; two or three sources **compared** where they differ (notation, rigour, angle);
-   **pitfalls**; a **worked example**; then 2 or 3 **check yourself** questions and the problems,
+   **pitfalls**; a **worked example**; then 1 or 2 **check yourself** questions and the problems,
    easiest first. For the Overview: a two-sentence **preview**, a **question to guess** before the
    lecture (answered in the Reference) and what to **watch for**.
 2. **The week**: a summary, why it matters, and the week's one idea.
-3. **The check**: every sentence the AI wrote is sent, with the full text of what it cites, to a
+3. **The check**: each new claim goes with the full text of what it cites to a
    checking pass that rejects anything the sources don't support (with a sub-agent from another model
    family when allowed). Code has already dropped any sentence citing nothing, or citing a source the
    concept doesn't have. Rejected sentences are left out and counted; writing that couldn't be
-   checked isn't shown.
+   checked isn't shown. A rejected preview also removes weekly text that cites it.
+   The Mac reuses passed and rejected verdicts only for matching claims, full citations,
+   checking instructions and reviewer settings. An incomplete check saves no new verdicts.
 4. **Caching**: checked writing is cached by its inputs, so **Render all pages again** writes nothing
    new unless a concept's sources changed. Each entry is also kept under its evidence alone, whatever
    recipe (`COMPOSE_VERSION`) wrote it, for the run's time budget below.
+
+A concept with only unanswered questions goes directly to practice. A matched solution
+can support an explanation even when no separate lecture prose is available. A late
+practice sheet can update the questions without rewriting stable paragraphs. When
+passages change, the writer receives new excerpts and code retains blocks whose cited
+sources are unchanged. Checked blocks are keyed by the complete evidence, including
+the solution beyond the quoted excerpt, its location and the source file identity.
 
 A week's concepts are written a few calls at a time (`sources.writers` in `bridge.json`, default 2,
 at most 4); each batch's result is read back in order, so the pages are the same whichever finishes
@@ -891,6 +924,13 @@ node scripts/pipeline-eval.ts MA1521 concepts --out ~/padsync-eval/ma1521
 node scripts/pipeline-eval.ts MA1521 process --only 'Week 05|lec_week05' --out ~/padsync-eval/ma1521
 node scripts/pipeline-eval.ts MA1521 pages --weeks 5 --out ~/padsync-eval/ma1521
 ```
+
+The evaluation records provider usage by phase. After reviewing the actual pages,
+save the correctly covered concept IDs for that run as a JSON array. Run
+`node scripts/pipeline-eval.ts score metrics.json reviewed-ids.json` to get total
+tokens per reviewed concept. It also accepts a bridge `result.json`. Review the same
+target concepts on both runs. The score counts cached input and output once and
+returns no ratio when usage is incomplete or the reviewed list is empty.
 
 Render the same weeks before and after a change and compare them side by side. Each run also
 writes `metrics.json` (`bridge/report.ts`): the share of concepts with each part of their coverage,

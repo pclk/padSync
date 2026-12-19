@@ -7,6 +7,7 @@ import {
   editPlan,
   estimateFiles,
   pickerWeeks,
+  qualityControls,
   sourceSelection,
   type FileChoice,
   type PlanEdit,
@@ -215,6 +216,19 @@ export function SourceInspection({ review: r }: { review: Review }) {
               choices and week labels win. Limited updates skip uncertain matches. File ticks narrow one run. Automatic scans
               use the saved choices on this device.
             </p>
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium">Source quality and reuse</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {qualityControls(r.plan).map(({ key, label, enabled }) => (
+                  <label key={key} className="flex items-center gap-2">
+                    <input type="checkbox" checked={enabled} disabled={!!active || assigning}
+                      onChange={e => r.edit({quality: {...r.plan.quality, [key]: e.target.checked}})} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-slate-600">Questions without verified answers stay available for practice. Conflicting answers are withheld from study pages and grading.</p>
+            </details>
             {error && (
               <p role="alert" className="text-xs text-red-700">
                 {error}

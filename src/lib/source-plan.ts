@@ -1,3 +1,4 @@
+import type { QualitySettings } from "../../bridge/course-workflow";
 import { formatPageNumbers, pageNumbers, pageRanges } from "../../bridge/page-ranges";
 import type { WeekAssignment } from "../../bridge/week-assignment";
 import { bookPdf } from "./course-processing";
@@ -14,10 +15,24 @@ export interface SourcePlan {
   week: number;
   lectures: boolean;
   lectureGroup?: number;
+  quality?: QualitySettings;
   autoAssign?: boolean;
   matches?: { syllabus: string; files: Record<string, WeekAssignment> };
   files: Record<string, FileChoice>;
 }
+export const qualityOptions: { key: keyof QualitySettings; label: string; initial: boolean }[] = [
+  { key: "holdWeak", label: "Hold severely damaged scans for review", initial: true },
+  { key: "allowUncertain", label: "Allow uncertain AI matches in All weeks", initial: false },
+  { key: "keepDuplicates", label: "Include identical copies", initial: false },
+  { key: "includeRecordings", label: "Allow recordings alongside slides in automatic plans", initial: false },
+  { key: "separateFiles", label: "Read each file in a separate AI call", initial: false },
+  { key: "wholeMathsPages", label: "Transcribe full maths pages instead of cropping", initial: false },
+  { key: "disablePageReuse", label: "Disable page reuse across revised and shared PDFs", initial: false },
+];
+export function qualityControls(plan: SourcePlan) {
+  return qualityOptions.map(({ key, label, initial }) => ({key, label, enabled: plan.quality?.[key] ?? initial}));
+}
+
 export const defaultPlan: SourcePlan = { mode: "all", week: 1, lectures: false, files: {} };
 
 export function courseWeeks(course: CourseData) {
@@ -234,6 +249,7 @@ export function sourceSelection(
           choice.role === "reference" ? "Reference only" : choice.role === "replace" ? "Waiting for replacement" : "On hold";
       else if (want && !want.has(s.id)) reason = "Not selected";
       else if (outsideGroup) reason = "Outside selected lecture group · L" + lectureGroup(d.path);
+      else if (!scope && !week && match && choice.week == null && !plan.quality?.allowUncertain) reason = "Check uncertain week match";
       else if (scope && !week) reason = "Assign a week";
       else if (scope && (plan.mode === "only" ? week !== plan.week : week > plan.week)) reason = "Outside selected weeks";
       else if (scope && !scope.includes(week)) reason = "Awaiting Week " + week + " topics";
@@ -260,6 +276,26 @@ export function sourceSelection(
         book: bookPdf(d.path),
       };
     });
+  // Deduplicate only among eligible copies, after all holds, week and range choices.
+  // A copy outside this group must never block the selected one.
+  if (!plan.quality?.keepDuplicates) {
+    const seen = new Map<string, string>();
+    if (!want) for (const s of live) {
+      const d = s.data;
+      if (!d.fingerprint || d.processed?.fingerprint !== d.fingerprint || !inLectureGroup(plan, d.path) || fileChoice(plan,s).role) continue;
+      const parts = d.processed.parts?.length ? d.processed.parts : d.state === "processed" ? [undefined] : [];
+      for (const part of parts) seen.set(JSON.stringify([d.fingerprint, getWeek(s), part, d.class]), d.path);
+    }
+    for (const row of rows) {
+      if (row.reason || !row.fingerprint) continue;
+      const key = JSON.stringify([row.fingerprint, row.week, row.pages, byId.get(row.id)?.data.class]);
+      const copy = seen.get(key);
+      if (copy && copy !== row.path) {
+        row.reason = "Duplicate of " + copy;
+        row.canAssign = false;
+      } else seen.set(key, row.path);
+    }
+  }
   const included = rows.filter((row) => !row.reason);
   const ids = new Set(included.map((r) => r.id));
   return {

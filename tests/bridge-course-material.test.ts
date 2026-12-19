@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkComposed, clusterUnits, evidenceFor } from "../bridge/compose";
+import { checkComposed, clusterUnits, evidenceFor, sameFormula } from "../bridge/compose";
 import { agree, likeness, mathsOf, matchesTextLayer, needsPageImage, skeleton, transcribeBatch, repeatedLines } from "../bridge/math-pages";
 import { joinAnswers, overlap, pairKey, pairSources, questionLabel } from "../bridge/pairs";
 import { byPriority, conceptMap, inline, markdown, renderOverview, renderReference, type PageUnit } from "../bridge/pages";
@@ -214,7 +214,7 @@ describe("the week's writing", () => {
           kept.push(u);
           continue;
         }
-        const same = kept.find((k) => k.kind === u.kind && k.t === undefined === (u.t === undefined) && k.quote.length >= 60 && overlap(k.quote, u.quote) >= 0.7);
+        const same = kept.find((k) => k.kind === u.kind && k.t === undefined === (u.t === undefined) && k.quote.length >= 60 && overlap(k.quote, u.quote) >= 0.7 && sameFormula(k.quote, u.quote));
         if (same) (same.alsoIn ??= []).push({ id: u.id, sourceId: u.sourceId, sourceName: u.sourceName, page: u.page, t: u.t });
         else kept.push({ ...u, alsoIn: undefined });
       }

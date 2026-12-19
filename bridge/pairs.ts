@@ -114,6 +114,10 @@ export function joinAnswers(units: PageUnit[], pairs: Map<string, string>, warn?
   const incomplete = new Set<PageUnit>();
   for (const u of units) {
     if (u.kind !== "problem" || !u.solution) continue;
+    if (u.originalPage) {
+      delete u.solution;
+      continue;
+    }
     // Some PDFs expose just the heading or a lead-in before an image of the working.
     const body = u.solution.trim().replace(/^[*#\s]*(?:solution|answer|ans)\b[*.:\s]*/i, "");
     if (!body || /^(?:by|using|applying|from|we (?:get|have|obtain))\b[^=\n]{0,100}[,:]$/i.test(body)) {
@@ -123,7 +127,7 @@ export function joinAnswers(units: PageUnit[], pairs: Map<string, string>, warn?
     }
   }
   for (const questionId of new Set(pairs.values())) {
-    const questions = units.filter(u => u.sourceId === questionId && u.kind === "problem").map(statement);
+    const questions = units.filter(u => u.sourceId === questionId && !u.originalPage && u.kind === "problem").map(statement);
     const answers = units.filter(u => pairs.get(u.sourceId) === questionId && u.kind === "problem" && (u.solution || incomplete.has(u))).map(statement);
     const matches = new Map<PageUnit, PageUnit[]>();
     for (const a of answers) {
