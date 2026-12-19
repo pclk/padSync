@@ -120,7 +120,7 @@ struct MacCommandPalette: View {
             Command(id: "go-sources", title: "Sources", subtitle: "Course files and jobs", icon: "doc.on.doc", shortcut: nil) { app.openSources() },
             Command(id: "go-settings", title: "Settings", subtitle: nil, icon: "gearshape", shortcut: "⌘,") { app.route = .settings },
             Command(id: "go-deleted", title: "Recently deleted", subtitle: nil, icon: "trash", shortcut: nil) { app.route = .deleted },
-            Command(id: "go-help", title: "Help and developer documentation", subtitle: nil, icon: "questionmark.circle", shortcut: nil) { app.openWeb("/doc", title: "Help and developer documentation") },
+            Command(id: "go-help", title: "Help and developer documentation", subtitle: nil, icon: "questionmark.circle", shortcut: nil) { app.navigate(to: "/doc") },
             Command(id: "new-notebook", title: "New notebook…", subtitle: nil, icon: "plus", shortcut: "⌘N") { app.route = .library; app.libraryDialog = .newNotebook(under: app.currentFolderId) },
             Command(id: "new-course", title: "New course…", subtitle: nil, icon: "graduationcap", shortcut: nil) { app.route = .library; app.libraryDialog = .newCourse(under: "") },
             Command(id: "new-folder", title: "New folder…", subtitle: nil, icon: "folder.badge.plus", shortcut: nil) { app.route = .library; app.libraryDialog = .folderName(under: app.currentFolderId, group: nil) },

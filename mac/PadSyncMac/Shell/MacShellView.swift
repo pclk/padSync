@@ -13,7 +13,10 @@ struct MacShellView: View {
     /// re-initializes SwiftUI hierarchies (<10 ms warm route swaps).
     @State private var mountedSources = false
     @State private var width: CGFloat = 1200
-    private var compact: Bool { (isSources || isCards || isLibraryGroup || app.route == .chats) && width < (isSources || isCards ? 1150 : 965) }
+    private var compact: Bool {
+        if isCards || isSources { return !sidebarVisible || width < (isCards && app.cardChatVisible ? 1360 : 1150) }
+        return (isLibraryGroup || app.route == .chats) && width < 965
+    }
     @State private var showNavigation = false
     private var isWeb: Bool { if case .web = app.route { return true }; return false }
     @State private var activeNotebook: String?
@@ -85,6 +88,7 @@ struct MacShellView: View {
             Button("OK") { app.notice = nil }
             Button("Open Chats") { app.route = .chats }
         } message: { Text(app.notice ?? "") }
+        .sheet(item: $app.tool) { tool in MacToolSheet(app: app, tool: tool) }
         .sheet(isPresented: $app.shortcutsOpen) { MacShortcutsSheet(app: app) }
         .overlay {
             if app.showSetup {
@@ -127,8 +131,8 @@ struct MacShellView: View {
                     model: app.cards,
                     notebooks: app.library.snapshot.notebooks,
                     tab: $app.cardsTab,
-                    onOpenWebCards: { app.openWebCards($0, chat: $1) },
-                    active: !showNavigation && !app.parked && !app.paletteOpen && !app.shortcutsOpen && !app.showSetup,
+                    app: app,
+                    active: app.tool == nil && !showNavigation && !app.parked && !app.paletteOpen && !app.shortcutsOpen && !app.showSetup,
                     onLeave: { app.route = .library }
                 )
                 .opacity(isCards ? 1 : 0)
@@ -145,7 +149,7 @@ struct MacShellView: View {
                     webController: app.webController,
                     onBackToLibrary: { app.goBack() },
                     onOpenWebEditor: { app.openWeb("/notebook?id=\(nb)", title: "Write on this Mac") },
-                    onOpenReview: { job in app.openWeb("/review?job=\(job)&notebook=\(nb)", title: "Review AI results") }
+                    onOpenReview: { job in app.tool = .review(job, nb, "") }
                 )
                 .id(nb)
                 .opacity(showingNb ? 1 : 0)
@@ -178,7 +182,7 @@ struct MacShellView: View {
                     model: app.settings,
                     store: app.store,
                     onSignIn: onSignIn,
-                    onOpenWebSettings: { app.openWeb("/settings" + $0, title: "Full settings") },
+                    onOpenTool: { app.tool = .settings($0) },
                     onDone: { app.leaveSettings() }, here: $app.settingsSection
                 )
                 .opacity(app.route == .settings ? 1 : 0)
@@ -190,7 +194,11 @@ struct MacShellView: View {
                 MacChatsView(app: app).zIndex(1)
             }
 
-            // Scoped WebView (only when explicitly on /doc or web fallback route)
+            if case .guide(let chapter) = app.route {
+                MacGuide(chapter: chapter, back: app.goBack).zIndex(1)
+            }
+
+            // Explicit web editor or an unrecognised site path.
             if case .web(let path, _) = app.route {
                 ScopedWebView(controller: app.webController, path: path)
                     .zIndex(2)

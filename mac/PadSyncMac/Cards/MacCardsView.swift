@@ -17,7 +17,8 @@ struct MacCardsView: View {
     @Bindable var model: MacCardsModel
     let notebooks: [LibraryNotebook]
     @Binding var tab: Tab
-    let onOpenWebCards: (ReviewCard?, Bool) -> Void
+    let app: MacAppModel
+    @State private var availableWidth: CGFloat = 900
     var active = true
     let onLeave: () -> Void
 
@@ -45,9 +46,18 @@ struct MacCardsView: View {
                 PadInlineError(message: error, fixTitle: "Dismiss") { model.changeError = nil }.padding(8)
             }
             if model.remote.connected { Text("Phone remote connected").font(Pad.xs).foregroundStyle(Pad.emerald700) }
-            if tab == .review { reviewView }
-            else if tab == .approve { approveView }
-            else { browseView }
+            if app.cardChatVisible {
+                if availableWidth >= 1060 {
+                    HSplitView {
+                        cardContent.frame(minWidth: 680)
+                        conversation.frame(minWidth: 350, idealWidth: 410, maxWidth: 600)
+                    }
+                } else { conversation }
+            } else { cardContent }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+        .onChange(of: model.deckNotebookId) { _, deck in
+            if app.cardChat?.scopeId != "cards:" + deck { app.cardChat = nil }
         }
         .background(Pad.chrome)
         .disabled(!active)
@@ -104,6 +114,16 @@ struct MacCardsView: View {
         }
     }
 
+    @ViewBuilder private var cardContent: some View {
+        if tab == .review { reviewView }
+        else if tab == .approve { approveView }
+        else { browseView }
+    }
+    private var conversation: some View {
+        MacCardsConversation(app: app, deck: model.deckNotebookId, card: displayedCard)
+            .id(model.deckNotebookId)
+    }
+
     private var displayedCard: ReviewCard? {
         switch tab {
         case .review: model.queueResult.queue.first?.card
@@ -113,7 +133,7 @@ struct MacCardsView: View {
     }
 
     private var remoteStep: RemoteOffer? {
-        guard active, editing == nil, requesting == nil, !showSettings, tab != .browse else { return nil }
+        guard active, !(app.cardChatVisible && availableWidth < 1060), editing == nil, requesting == nil, !showSettings, tab != .browse else { return nil }
         let card = displayedCard
         let stamp = model.snapshot.cards.first { $0.id == card?.id }?.hlc ?? ""
         let step = "\(card?.id ?? "")-\(stamp)-\(offerRetry)"
@@ -173,11 +193,13 @@ struct MacCardsView: View {
                 .accessibilityLabel("To approve, \(pending)")
                 .help("AI-made cards waiting for you")
             }
+            Button { app.setCardChat(!app.cardChatVisible) } label: {
+                Image(systemName: app.cardChatVisible ? "bubble.left.fill" : "bubble.left")
+            }.buttonStyle(.padIcon).help(app.cardChatVisible ? "Hide Cards Chat" : "Show Cards Chat")
             Button { editing = Editing(card: nil) } label: { Image(systemName: "plus") }
                 .buttonStyle(.padIcon)
                 .help("New card")
             Menu {
-                Button("Cards Chat…") { onOpenWebCards(displayedCard, true) }
                 Button("Review settings…") { showSettings = true }
                 Button("To approve") { tab = .approve }
             } label: {
@@ -398,7 +420,7 @@ struct MacCardsView: View {
                                     }
                             }
                         } else {
-                            Button("Send to AI…") { onOpenWebCards(card, false) }.buttonStyle(.padPrimary)
+                            Button("Send to AI…") { app.tool = .revisions(Array(Set(shown.map(\.notebookId))).sorted()) }.buttonStyle(.padPrimary)
                         }
                     }.background {
                         if card.status != "excluded" { Button("") { decide(card, "excluded") }.keyboardShortcut("q", modifiers: []).hidden() }

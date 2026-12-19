@@ -48,6 +48,9 @@ struct MacNotebookView: View {
         VStack(spacing: 0) {
             toolbar
             NotebookPageStatus(model: model)
+            if model.lecture != nil || model.contextOptions.restoredBox != nil {
+                MacSessionBar(model: model)
+            }
             HSplitView {
                 if showOutline && !compact {
                     outline.frame(minWidth: 180, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
@@ -61,7 +64,7 @@ struct MacNotebookView: View {
                     }
                     .overlay(alignment: .top) { followChip }
                 if model.showChatPanel {
-                    MacChatView(model: model.chat, notebook: model, onOpenWebFallback: onOpenWebEditor, onReview: onOpenReview,
+                    MacChatView(model: model.chat, notebook: model, onReview: onOpenReview,
                                 ipadPages: ipadPages, contextPages: pageRange(model.contextSections(model.chat.contextScope)))
                         .task { await model.observeDialogue() }
                         .task(id: model.chat.selectedThreadId) {
@@ -255,7 +258,10 @@ struct MacNotebookView: View {
         guard model.showChatPanel else { return .none }
         let scope = model.chat.contextScope
         switch scope {
-        case .none, .selection: return .none
+        case .none: return .none
+        case .selection:
+            if let box = model.contextOptions.restoredBox, let page = model.contextOptions.selectionPage { return .passage(page, box) }
+            return .none
         case .screen: return .screen(remote: model.remoteFollowTarget != nil)
         case .wholeNotebook where !model.contextOptions.recent: return .all
         case .activePage where !model.contextOptions.recent:

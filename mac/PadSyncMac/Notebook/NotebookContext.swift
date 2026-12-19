@@ -5,6 +5,12 @@ import PadModel
 struct NotebookContextOptions: Sendable {
     var picked: Set<String> = []
     var selectionPage: String?
+    var restoredIDs: Set<String>?
+    var restoredBox: CGRect?
+    mutating func clearRestoredInk() {
+        restoredIDs = nil
+        restoredBox = nil
+    }
     var highlighted = ""
     var lasso: [CGPoint] = []
     var renders = true
@@ -30,20 +36,22 @@ struct NotebookContextOptions: Sendable {
     }
 
     /// Only selected strokes are drawn. A lasso must never attach the underlying page.
-    func inkSelection(_ strokes: [QuartzRenderer.StrokeSpec]) -> (QuartzRenderer.PageSpec, CGRect)? {
-        guard lasso.count > 2 else { return nil }
+    func inkSelection(_ strokes: [QuartzRenderer.StrokeSpec], ids: [String] = []) -> (QuartzRenderer.PageSpec, CGRect)? {
+        guard restoredIDs != nil || lasso.count > 2 else { return nil }
         let path = CGMutablePath()
         path.addLines(between: lasso)
         path.closeSubpath()
         var bounds = CGRect.null
-        let selected = strokes.filter { stroke in
+        let selected = strokes.enumerated().filter { index, stroke in
             let points = stride(from: 0, to: stroke.pts.count - 1, by: stroke.stride).map {
                 CGPoint(x: stroke.pts[$0], y: stroke.pts[$0 + 1])
             }
-            guard points.contains(where: { path.contains($0) }) else { return false }
+            if let restoredIDs {
+                guard ids.indices.contains(index), restoredIDs.contains(ids[index]) else { return false }
+            } else if !points.contains(where: { path.contains($0) }) { return false }
             for point in points { bounds = bounds.union(CGRect(origin: point, size: CGSize(width: 1, height: 1))) }
             return true
-        }
+        }.map(\.element)
         guard !selected.isEmpty else { return nil }
         bounds = bounds.insetBy(dx: -18, dy: -18)
         return (.init(width: bounds.maxX, height: bounds.maxY, template: "plain", pdf: nil,
@@ -53,12 +61,17 @@ struct NotebookContextOptions: Sendable {
 
 extension MacNotebookModel.SectionBundle {
     var selectableText: String {
-        let data = entity.data
+        ([MacNotebookModel.pageText(entity.data)] + texts.map(\.text)).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+}
+
+extension MacNotebookModel {
+    nonisolated static func pageText(_ data: JSONValue) -> String {
         let blocks = (data["blocks"]?.array ?? []).compactMap { block in
             AskBundles.studyBlockMarkdown(block, answers: false) ?? block["text"]?.string ?? block["code"]?.string ?? block["caption"]?.string
         }
         let html = data["html"]?["semantic"]?["text"]?.string ?? AskBundles.htmlText(data["html"]?["body"]?.string ?? "")
-        return (blocks + [html, data["pdf"]?["text"]?.string ?? ""] + texts.map(\.text))
+        return (blocks + [html, data["pdf"]?["text"]?.string ?? ""])
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 }
@@ -113,7 +126,10 @@ extension MacNotebookModel {
             var specs: [QuartzRenderer.PageSpec] = []
             if scope == .selection, let page = pages.first {
                 var sel: [String: JSONValue] = ["sectionId": .string(page.id), "text": .string(options.highlighted)]
-                if let (ink, rect) = options.inkSelection(page.strokes) { sel["crop"] = try image(ink, crop: rect) }
+                if let (ink, rect) = options.inkSelection(page.strokes, ids: page.strokeIDs) { sel["crop"] = try image(ink, crop: rect) }
+                else if options.restoredIDs != nil {
+                    throw MacChatClient.Failure.server("The selected ink is unavailable. Wait for sync or choose another context.")
+                }
                 selection = .object(sel)
             } else if scope == .screen || options.renders {
                 for page in pages {

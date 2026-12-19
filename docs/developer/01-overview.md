@@ -66,7 +66,7 @@ recognition and speech synthesis for spoken conversations, and serving lecture v
 
 The Mac app runs the Library, notebook reader, Cards, Sources, chat and Settings in Swift.
 It follows the iPad even while hidden. It also handles notifications, the Dock badge, the bridge
-menu and [[handoff]]. A [[wkwebview]] opens shared tools such as the web editor and Cards Chat.
+menu and [[handoff]]. Cards Chat and review run in SwiftUI. A [[wkwebview]] runs the optional web editor.
 The browser tab stays supported. See [The Mac app](#md-the-mac-app).
 
 ## How they fit together

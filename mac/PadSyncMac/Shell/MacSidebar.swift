@@ -143,7 +143,7 @@ struct MacSidebar: View {
                 .help("\(job.runningLabel)…")
                 .popover(isPresented: $showActivity, arrowEdge: .top) { ActivityCentre(sources: app.sources, open: { app.openSources(courseId: $0) }) }
             }
-            Button { app.openWeb("/doc", title: "Help and developer documentation") } label: {
+            Button { app.navigate(to: "/doc") } label: {
                 Image(systemName: "questionmark.circle")
             }
             .buttonStyle(.padIcon(size: 28))

@@ -9,7 +9,7 @@ struct MacSettingsView: View {
     @Bindable var model: MacSettingsModel
     let store: MacStore
     let onSignIn: () -> Void
-    let onOpenWebSettings: (String) -> Void
+    let onOpenTool: (String) -> Void
     @AppStorage("padsync.library.view") private var libraryView = "grid"
     @AppStorage("padsync.library.sort") private var librarySort = LibrarySort.recent.rawValue
     @AppStorage("padsync.books.sort") private var bookSort = "recent"
@@ -192,9 +192,9 @@ struct MacSettingsView: View {
             divider
             toggle("Show Copy Page as Image in the toolbar", $copyButton)
         case "writing":
-            webRow("Touch gestures", "Configure taps, swipes and gesture feedback in the web editor.", "#gestures")
+            toolRow("Touch gestures", "Configure taps, swipes and gesture feedback in the web editor.", "#gestures")
             divider
-            webRow("Lasso", "Choose how the web editor selects strokes and which actions appear.", "#lasso")
+            toolRow("Lasso", "Choose how the web editor selects strokes and which actions appear.", "#lasso")
         case "ai", "agents":
             if model.prefsLoaded {
                 Group {
@@ -205,7 +205,7 @@ struct MacSettingsView: View {
             if model.timings["followMs"] != nil {
                 MacTimingSettings(model: model)
                 divider
-                webRow("Usage and latency", "See the request forecast and timings measured by the web editor.", "#performance")
+                toolRow("Usage and latency", "See the request forecast and timings measured by the web editor.", "#performance")
             } else { unavailable }
         case "canvas":
             row("Canvas token", detail: model.canvasConfigured ? "Configured on the server" : "No token configured on the server") {
@@ -268,7 +268,7 @@ struct MacSettingsView: View {
             }
             divider
             row("Manage devices", detail: "Review signed-in devices and revoke access to this account.") {
-                Button("Open devices…") { here = "account"; onOpenWebSettings("#devices") }.disabled(login == nil)
+                Button("Open devices…") { here = "account"; onOpenTool("#devices") }.disabled(login == nil)
             }
             divider
             row("Sync recovery", detail: "Fetch every synced notebook again on this Mac. Pending edits are kept.") {
@@ -312,10 +312,6 @@ struct MacSettingsView: View {
             Text("Device tokens let this Mac answer AI requests for your account. Set it up from the menu-bar item.")
                 .font(Pad.font(13)).foregroundStyle(Pad.textMuted).padding(.horizontal, 20).padding(.top, 2)
             tokens
-            divider
-            row("Troubleshooting", detail: "Touch gestures, the lasso, NUS Canvas, performance presets, caches and logs.") {
-                Button("Open full settings") { onOpenWebSettings("") }.buttonStyle(.padSecondary)
-            }
         }
     }
 
@@ -323,9 +319,9 @@ struct MacSettingsView: View {
         row(title) { Toggle(title, isOn: binding).labelsHidden().toggleStyle(.switch) }
     }
 
-    private func webRow(_ title: String, _ detail: String, _ fragment: String) -> some View {
+    private func toolRow(_ title: String, _ detail: String, _ fragment: String) -> some View {
         row(title, detail: detail) {
-            Button("Open in web editor") { here = Self.settings.first { $0.value.contains(title) }?.key ?? here; onOpenWebSettings(fragment) }.buttonStyle(.padSecondary)
+            Button(fragment == "#models" || fragment == "#performance" ? "View details…" : "Configure…") { here = Self.settings.first { $0.value.contains(title) }?.key ?? here; onOpenTool(fragment) }.buttonStyle(.padSecondary)
         }
     }
 
@@ -358,7 +354,7 @@ struct MacSettingsView: View {
             }.font(Pad.smMedium).padding(20)
             divider
         }
-        webRow("Account usage", "Check the remaining quota for each login.", "#models")
+        toolRow("Account usage", "Check the remaining quota for each login.", "#models")
     }
 
     @ViewBuilder private func job(_ title: String, _ key: String) -> some View {

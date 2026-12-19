@@ -51,8 +51,8 @@ tool ("Let me check…") is moved into the thinking, so the answer reads cleanly
 
 On the Mac, check the context preview and attachments before sending. Set the model, account
 and effort for the next question. After sending, the message details show the context that was
-actually sent. Open a citation to jump to its notebook page or view the source in the shared
-reader. The activity line expands to show helper progress, timing and cost when available.
+actually sent. Open a citation to jump to its notebook page, inspect a highlighted PDF region
+or open a recording at the cited time. Close the source to return to the conversation. The activity line expands to show helper progress, timing and cost when available.
 
 - **Thread list**: new chat, search, filters (*This notebook*, *All*, *Archived*), and threads grouped
   as Pinned, Today, Yesterday, Previous 7 days, Previous 30 days and Older. A new chat reuses an

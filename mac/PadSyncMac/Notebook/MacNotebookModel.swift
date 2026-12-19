@@ -21,6 +21,7 @@ final class MacNotebookModel {
         let width: Double
         var height: Double
         let pdfRef: QuartzRenderer.PdfPageRef?
+        var strokeIDs: [String] = []
         let strokes: [QuartzRenderer.StrokeSpec]
         let compiledStrokes: [QuartzRenderer.CompiledStroke]
         let texts: [QuartzRenderer.TextBoxSpec]
@@ -87,6 +88,26 @@ final class MacNotebookModel {
     }
 
     var contextOptions = NotebookContextOptions()
+    var lecture: JSONValue?
+
+    func restorePassage(_ passage: JSONValue?) {
+        if contextOptions.restoredIDs != nil {
+            contextOptions.clearRestoredInk()
+            contextOptions.selectionPage = nil
+            if chat.contextScope == .selection { chat.contextScope = .activePage }
+        }
+        guard let passage, let page = passage["sectionId"]?.string, let box = passage["box"],
+              let x = box["minX"]?.jsNumber, let y = box["minY"]?.jsNumber,
+              let right = box["maxX"]?.jsNumber, let bottom = box["maxY"]?.jsNumber,
+              right >= x, bottom >= y else { return }
+        contextOptions.restoredBox = CGRect(x: x, y: y, width: max(1, right - x), height: max(1, bottom - y))
+        contextOptions.restoredIDs = Set(passage["ids"]?.array?.compactMap(\.string) ?? [])
+        contextOptions.selectionPage = page
+        contextOptions.highlighted = ""
+        contextOptions.lasso = []
+        chat.contextScope = .selection
+        showChatPanel = true
+    }
 
     func screenPages(_ view: LiveViewFrame) -> [SectionBundle] {
         let ids = view.screen.isEmpty ? [view.sectionId] : Array(view.screen.keys)
@@ -223,6 +244,7 @@ final class MacNotebookModel {
         }
 
         let secStrokes = strokeRows
+        var strokeIDs: [String] = []
         var strokes: [QuartzRenderer.StrokeSpec] = []
         var compiledStrokes: [QuartzRenderer.CompiledStroke] = []
         strokes.reserveCapacity(secStrokes.count)
@@ -240,6 +262,7 @@ final class MacNotebookModel {
                 pts: pts,
                 stride: stride
             )
+            strokeIDs.append(s.id)
             strokes.append(spec)
             if let compiled = Self.cachedCompiledStroke(id: s.id, hlc: s.hlc, spec: spec) {
                 compiledStrokes.append(compiled)
@@ -293,6 +316,7 @@ final class MacNotebookModel {
             width: 1376,
             height: height,
             pdfRef: pdfRef,
+            strokeIDs: strokeIDs,
             strokes: strokes,
             compiledStrokes: compiledStrokes,
             texts: texts,
