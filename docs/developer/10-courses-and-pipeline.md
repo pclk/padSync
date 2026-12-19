@@ -142,9 +142,32 @@ with the course on this device, including scheduled updates. Ticking files narro
 
 An explicit Week 01, W1 or Wk 1 in the path assigns a file automatically. Turn on lecture
 number matching for courses where Lecture01 means Week 1. Tutorial numbers, lecture groups
-like L2, dates and ambiguous paths need a manual assignment. A limited update leaves
+like L2 and dates alone do not identify a week. A limited update leaves
 unassigned files waiting. Weeks detected from file names can be planned before topic
 approval. Their files wait until the week has at least one approved topic. To use a shared source, assign it a week and optionally choose a chapter.
+
+Once you approve the syllabus topics, **Assign weeks with AI** matches pending, unassigned
+files. Tick files to narrow this pass. **Auto-assign after scans** is off by default. Turn it
+on to match new material after each complete folder scan, including scheduled scans.
+The first scan also covers previously unmatched files. A scheduled update waits for matching
+and then checks the selected weeks again. A manual scan never starts a page update.
+
+Matching compares short text samples across the full approved syllabus, independently
+of the week limit on page updates. The Mac uses saved transcripts only. It skips admin
+files, held files and whole books in book folders unless you explicitly select pages
+or enter **all** and the preset permits whole books. It uses local extraction and OCR,
+without starting maths or speech transcription. For a chapter, the model sees only samples
+from the selected pages. `bridge/week-assignment.ts` groups identical content and ranges,
+sends up to 12 samples of at most 1,440 characters each per call and checks each high-confidence
+match against a quoted excerpt and an approved topic. The topic determines the week.
+Model calls use the course settings and count toward this job's usage limits.
+
+Check **AI assigned** for the topic and PDF page, or **Unassigned** for uncertain files.
+Use the week menu to override a match or **Leave unassigned** to prevent automatic matching.
+Limited updates skip unassigned files. **All weeks** still includes them. Scans reuse even
+uncertain decisions on this device until the content, selected pages or approved syllabus
+change. **Assign weeks with AI** can retry uncertain files.
+
 **Reference only** and **Hold** keep the original available and leave it out of new readings.
 **Wait for replacement** waits for the next changed fingerprint. Replace the original in
 Finder, then scan again. A replacement with a previous page selection waits for review.

@@ -156,7 +156,10 @@ struct MacMaterialsView: View {
                     Text("Applies to scheduled updates too.").font(Pad.xs).foregroundStyle(.secondary)
                 }.disabled(busy).sheet(isPresented: $inspecting) {
                     if let data = review?.inspection {
-                        MacSourceInspection(data: data, model: model, web: web, course: course, busy: busy, error: error, change: planEdit)
+                        MacSourceInspection(data: data, model: model, web: web, course: course, busy: busy, error: error, change: planEdit) {
+                            inspecting = false
+                            send("assign", ["picked": picked])
+                        }
                     }
                 }
             }

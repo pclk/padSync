@@ -57,8 +57,41 @@ try {
   const inspection = mac.page.getByRole("dialog",{name:"Inspect sources"});
   await inspection.getByLabel("Weeks to update").selectOption("only");
   await inspection.getByText("0 of 2 files in this update").waitFor({timeout:5000});
-  await inspection.getByLabel("Week for Proofs.pdf").selectOption("1");
+  const { token } = await api("/api/tokens", { name: "Workspace test" });
+  const claimPipeline = () => until(
+    async () =>
+      (
+        await api(
+          "/api/bridge/claim",
+          { agents: ["codex", "claude", "antigravity"], features: ["pipeline"], notebookId: id },
+          token,
+        )
+      ).job,
+  );
   await inspection.getByLabel("PDF pages for Proofs.pdf").fill("17");
+  await inspection.getByLabel("Auto-assign after scans").check();
+  const assigning = mac.page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
+  await inspection.getByRole("button", { name: "Assign weeks with AI · 1" }).click();
+  const plan = JSON.parse((await assigning).postDataJSON().files.find(f=>f.path==="pipeline.json").text);
+  assert.equal(plan.step, "assign");
+  assert.deepEqual(plan.sources.map(s => s.id), [id + "-source"]);
+  assert.deepEqual(plan.pageRanges, { [id + "-source"]: "17" });
+  const match = (await claimPipeline()).value;
+  await api("/api/bridge/jobs/" + match.id, {
+    claimId: match.claimId, status: "done", output: "Matched one file.",
+    files: [{ path: "result.json", mime: "application/json", text: JSON.stringify({
+      version: 1, course: plan.course, step: "assign", assignments: [
+        {id:id+"-source", fingerprint:"proofs", week:1, topic:"C1", page:17, pages:"17"},
+      ], processed: [], failed: [], skipped: [], pages: [], deferredWeeks: [], touched: [], warnings: [],
+    }) }],
+  }, token);
+  await mac.page.getByRole("button", {name:"Inspect sources", exact:true}).click({timeout:15000});
+  await inspection.getByText("AI · Week 1 · Proof · p. 17", {exact:true}).waitFor({timeout:5000});
+  assert.equal(await inspection.getByLabel("Auto-assign after scans").isChecked(), true);
+  await inspection.getByLabel("Week for Proofs.pdf").selectOption("0");
+  await inspection.getByText("0 of 2 files in this update").waitFor({timeout:5000});
+  await inspection.getByLabel("Week for Proofs.pdf").selectOption("");
+  console.log("✓ Week matching samples only unassigned files and respects manual overrides");
   await inspection.getByText("1 of 2 files in this update").waitFor({timeout:5000});
   await inspection.getByRole("button",{name:"Done",exact:true}).click();
   await mac.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
@@ -70,19 +103,7 @@ try {
   assert.deepEqual(request.only,[id+"-source"]);
   assert.deepEqual(request.pageRanges,{[id+"-source"]:"17"});
   console.log("✓ Saved week assignment and PDF selection exclude later lectures before the bridge starts");
-  const { token } = await api("/api/tokens", { name: "Workspace test" });
-  const claim = await until(
-    async () =>
-      (
-        await api(
-          "/api/bridge/claim",
-          { agents: ["codex", "claude", "antigravity"], features: ["pipeline"], notebookId: id },
-          token,
-        )
-      ).job,
-  );
-  assert.ok(claim);
-  const job = claim.value;
+  const job = (await claimPipeline()).value;
   const page = { doc: "cs1231s/w01/reference", week: 1, kind: "reference", title: "Live reference", solutions: {} };
   const send = (state, provisional = false) =>
     api(

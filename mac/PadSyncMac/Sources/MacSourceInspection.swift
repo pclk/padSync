@@ -11,6 +11,7 @@ struct SourceInspectionData: Decodable {
         let id, path, fingerprint, reason: String
         let size: Int64
         let week, inferred: Int
+        let assignment: String?
         let choice: Choice
         let warnings: [String]
         let pdf, duplicate: Bool
@@ -18,7 +19,7 @@ struct SourceInspectionData: Decodable {
         var included: Bool { reason.isEmpty }
         func edit(week: Int? = nil, role: String? = nil, pages: String? = nil) -> [String: Any] {
             var setting = [String: Any]()
-            if let n = week ?? choice.week, n > 0 { setting["week"] = n }
+            if let n = week ?? choice.week, n >= 0 { setting["week"] = n }
             if let value = role ?? choice.role, !value.isEmpty { setting["role"] = value }
             if let value = pages ?? choice.pages, !value.isEmpty { setting["pages"] = value }
             return ["id": id, "fingerprint": fingerprint, "choice": setting]
@@ -27,6 +28,8 @@ struct SourceInspectionData: Decodable {
     let mode, label: String
     let week, count: Int
     let lectures: Bool
+    let autoAssign, ready: Bool?
+    let candidates: Int?
     let available: [Int]
     let rows: [Row]
 }
@@ -61,6 +64,7 @@ struct MacSourceInspection: View {
     let busy: Bool
     let error: String?
     let change: ([String: Any]) -> Void
+    let assign: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var filter = "All"
@@ -97,6 +101,7 @@ struct MacSourceInspection: View {
             case "Included": return row.included
             case "Waiting": return !row.included
             case "Unassigned": return row.week == 0
+            case "AI assigned": return row.assignment != nil && row.week > 0
             case "Warnings": return !row.warnings.isEmpty || errors[row.key] != nil || results[row.key]?.warning == true || similar[row.key] != nil
             default: return true
             }
@@ -123,13 +128,22 @@ struct MacSourceInspection: View {
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }.disabled(busy)
-            Text("Week labels take priority. Limited updates leave unassigned files pending. Choices save on this Mac for scheduled updates too. File ticks narrow this run only.")
-                .foregroundStyle(.secondary)
+            if let count = data.candidates {
+                HStack(spacing: 18) {
+                    Button("Assign weeks with AI · \(count)", action: assign)
+                        .disabled(count == 0 || checkTask != nil)
+                    Toggle("Auto-assign after scans", isOn: Binding(
+                        get: { data.autoAssign == true }, set: { change(["autoAssign": $0]) }))
+                    if data.ready == false { Text("Approve topics with teaching weeks first.").foregroundStyle(.secondary) }
+                }.disabled(busy)
+                Text("AI compares short samples from unassigned files with the full syllabus, even during a week limit. Manual choices and week labels win. Limited updates skip uncertain matches. Ticks narrow one run. Automatic scans use the saved choices on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let error { PadInlineError(message: error) }
             HStack {
                 TextField("Find a file or folder", text: $search).textFieldStyle(.roundedBorder)
                 Picker("Show", selection: $filter) {
-                    ForEach(["All", "Included", "Waiting", "Unassigned", "Warnings"], id: \.self) { Text($0) }
+                    ForEach(["All", "Included", "Waiting", "Unassigned", "AI assigned", "Warnings"], id: \.self) { Text($0) }
                 }.labelsHidden().frame(width: 138)
                 if checkTask != nil {
                     ProgressView().controlSize(.small)
@@ -182,8 +196,9 @@ struct MacSourceInspection: View {
             HStack {
                 Text(ByteCountFormatter.string(fromByteCount: row.size, countStyle: .file)).foregroundStyle(.secondary)
                     .frame(width: 72, alignment: .leading)
-                Picker("Week", selection: Binding(get: { row.choice.week ?? 0 }, set: { change(row.edit(week: $0)) })) {
-                    Text(row.inferred > 0 ? "Auto · Week \(row.inferred)" : "Auto · Unassigned").tag(0)
+                Picker("Week", selection: Binding(get: { row.choice.week ?? -1 }, set: { change(row.edit(week: $0)) })) {
+                    Text(row.inferred > 0 ? "Auto · Week \(row.inferred)" : "Auto · Unassigned").tag(-1)
+                    Text("Leave unassigned").tag(0)
                     ForEach(data.available, id: \.self) { Text("Week \($0)").tag($0) }
                 }.labelsHidden().frame(width: 154)
                 Picker("Handling", selection: Binding(get: { row.choice.role ?? "" }, set: { change(row.edit(role: $0)) })) {
@@ -208,6 +223,9 @@ struct MacSourceInspection: View {
                         .help("Reveal in Finder to inspect or replace the original")
                 }
             }.disabled(busy)
+            if let assignment = row.assignment {
+                Text(assignment).font(.caption).foregroundStyle(row.week > 0 ? Color.accentColor : .orange)
+            }
             if row.choice.role == "replace" {
                 Text("Replace the original in Finder, then scan the folder again. Check page numbers after replacement.").font(.caption)
             }

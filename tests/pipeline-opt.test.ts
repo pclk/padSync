@@ -130,6 +130,10 @@ describe("lean single-turn Claude pipeline mode", () => {
 
   it("accepts intentional omissions but retries misformatted inline replies", () => {
     const pages = ["page-1.jpg", "page-2.jpg"];
+    expect(canDirectJson("codex", false, { "samples.json": "[]" }, [], "assign")).toBe(true);
+    expect(phaseEffortOptions({ effort: "high" }, "assign").effort).toBe("low");
+    expect(validExtraction({ matches: [] }, "assign")).toBe(true);
+    expect(validExtraction({ units: [] }, "assign")).toBe(false);
     expect(validExtraction({}, "maths", pages)).toBe(true);
     expect(validExtraction({ "page-1.jpg": "A", problems: ["blur"] }, "maths", pages)).toBe(true);
     expect(validExtraction({ pages: {} }, "maths", pages)).toBe(false);

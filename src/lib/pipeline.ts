@@ -22,7 +22,7 @@ import type { CourseConcept, CourseData, CourseWeek, Entity, FolderEntity, Noteb
 
 export const CONCEPT_ID_RE = /^C\d{1,3}(\.\d{1,3}){0,3}$/;
 
-export type PipelineStep = "concepts" | "process" | "pages";
+export type PipelineStep = "concepts" | "assign" | "process" | "pages";
 
 /** What the Mac returns (bridge/pipeline.ts PipelineResult). */
 export interface PipelineResult {
@@ -31,6 +31,7 @@ export interface PipelineResult {
   course: string;
   routing?: import("../../bridge/live-routing").RunRouting;
   tokenUsage?: import("../../bridge/pipeline-tokens").PipelineUsage;
+  assignments?: import("../../bridge/week-assignment").WeekAssignment[];
   proposal?: { concepts: CourseConcept[]; weeks: CourseWeek[]; added: string[] };
   processed: { id: string; fingerprint: string; parts?: string[]; units: number; dropped: number; events: number }[];
   failed: { id: string; error: string }[];
@@ -69,7 +70,7 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
   // Supply its checked evidence without marking any source processed in the database.
   const {receipts, ...options} = extra;
   const ready = new Map(receipts?.map(item=>[item.id,item]));
-  const version = extra.weekScope || extra.pageRanges || receipts?.some(r=>r.parts) ||
+  const version = step === "assign" || extra.weekScope || extra.pageRanges || receipts?.some(r=>r.parts) ||
     sources.some(s=>s.data.processed?.parts) ? 2 as const : 1 as const;
   return {
     version,
@@ -89,13 +90,14 @@ export function pipelineRequest(course: FolderEntity, sources: SourceEntity[], s
       };
     }),
     // What students still found hard in a section, for the Mac to write it again with (plan 4.1).
-    ...(c.writingNotes && Object.keys(c.writingNotes).length ? { notes: Object.fromEntries(Object.entries(c.writingNotes).map(([k, v]) => [k, v.note])) } : {}),
+    ...(step !== "assign" && c.writingNotes && Object.keys(c.writingNotes).length ? { notes: Object.fromEntries(Object.entries(c.writingNotes).map(([k, v]) => [k, v.note])) } : {}),
     ...options,
   };
 }
 
 const QUESTIONS: Record<PipelineStep, string> = {
   concepts: "Propose the concept tree",
+  assign: "Assign source weeks",
   process: "Process new and changed sources",
   pages: "Render pages again",
 };

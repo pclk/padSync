@@ -6,7 +6,7 @@
 // Erasable TypeScript only (see lib.ts).
 
 /** Mirrors src/lib/run-steps.ts RUN_PHASES. */
-export const RUN_PHASES = ["concepts", "outline", "maths", "breakdown", "clips", "write", "summary", "check", "personal", "judge"] as const;
+export const RUN_PHASES = ["concepts", "assign", "outline", "maths", "breakdown", "clips", "write", "summary", "check", "personal", "judge"] as const;
 export type RunPhase = (typeof RUN_PHASES)[number];
 
 /** Mirrors src/lib/run-steps.ts. */

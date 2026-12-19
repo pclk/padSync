@@ -13,7 +13,7 @@ interface Request {
   edit?: PlanEdit;
   file?:string;
   fingerprint?:string;
-  action: "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  action: "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -104,6 +104,7 @@ export async function macMaterials(request: Request) {
     const picked = request.picked && new Set(request.picked);
     const sources = picked ? pending.filter(s => picked.has(s.id)) : pending;
     if (picked && sources.length !== picked.size) throw new Error("The file list changed. Reload to review it.");
+    if (action === "assign") return await startPipeline(folder, "assign", { only: request.picked });
     if (action === "process") {
       const ids = new Set(request.pending);
       if (!concepts.length || !sources.length || ids.size !== pending.length || pending.some(s => !ids.has(s.id)))
@@ -113,7 +114,7 @@ export async function macMaterials(request: Request) {
       return await startPipeline(folder, "process", { only: sources.map(s => s.id), reusePending: true });
     }
     if (action === "inspect") {
-      const row = sourceSelection(all,plan,available).rows.find(r=>r.id===request.file);
+      const row = sourceSelection(all,plan,course).rows.find(r=>r.id===request.file);
       if (!row?.pdf || row.fingerprint!==request.fingerprint) throw new Error("The PDF changed. Reload the list.");
       return (await import("./inspect-pdf")).checkPdf(course.code,row.path,row.fingerprint,row.choice.pages,row.admin);
     }
@@ -124,11 +125,11 @@ export async function macMaterials(request: Request) {
       prefs = configureProcessing(prefs, preset, request.change ?? {}, catalog);
       writeValue(keys.processing, prefs);
     }
-    const estimate = sourceSelection(all,plan,available,request.picked);
-    const {rows,files,label} = sourceSelection(all,plan,available,request.picked,processingFor(prefs).excludeBookPdfs);
+    const estimate = sourceSelection(all,plan,course,request.picked);
+    const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
     return {
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs),
-      inspection:{rows, label, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
+      inspection:{rows, label, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
       refresh, notes: read(keys.notes, null), last: read(keys.pipelineLast, null), scan: read(keys.scanLast, null),

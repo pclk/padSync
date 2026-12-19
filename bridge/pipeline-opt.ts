@@ -18,10 +18,10 @@ export const PIPELINE_SYSTEM_PROMPT =
 export const INLINE_TEXT_MAX = 250_000;
 
 /** Mechanical phases that do not benefit from extended reasoning above "low". */
-export const LOW_EFFORT_PHASES: ReadonlySet<RunPhase> = new Set(["maths", "breakdown", "summary"]);
+export const LOW_EFFORT_PHASES: ReadonlySet<RunPhase> = new Set(["assign", "maths", "breakdown", "summary"]);
 
 /** Pure extraction/OCR phases eligible for a lighter mechanical model (e.g. Sonnet). */
-export const MECHANICAL_MODEL_PHASES: ReadonlySet<RunPhase> = new Set(["maths", "breakdown"]);
+export const MECHANICAL_MODEL_PHASES: ReadonlySet<RunPhase> = new Set(["assign", "maths", "breakdown"]);
 
 export type MechanicalChoice = { agent: Agent; options: JobOptions };
 
@@ -163,6 +163,7 @@ export function buildDirectJsonPrompt(
  * misnamed page map is a protocol error and merits the one file-mode retry. */
 export function validExtraction(value: unknown, phase?: RunPhase, images?: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (phase === "assign") return Array.isArray((value as { matches?: unknown }).matches);
   if (phase === "breakdown") return Array.isArray((value as { units?: unknown }).units);
   return phase === "maths" && Object.entries(value).every(([key, text]) =>
     key === "problems" || (images?.includes(key) && typeof text === "string"));

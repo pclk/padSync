@@ -241,6 +241,49 @@ describe("runPipeline", () => {
     recipes = {};
   });
 
+  it("matches sampled chapters to inherited syllabus weeks without maths, speech or page writes", async () => {
+    const docs = await Promise.all(["chapter", "ambiguous", "scan", "wrong", "duplicate", "unknown"].map(async id => {
+      const path = "Textbooks/" + id + ".pdf";
+      await writeFile(join(root, "CS1231S", path), id);
+      return { ...sources()[0], id, path, name: id + ".pdf", fingerprint: sha(id) };
+    }));
+    const speech = vi.fn(), pictures = vi.fn(), calendar = vi.fn();
+    const model = vi.fn<AgentTask>(async task => {
+      expect(task.phase).toBe("assign");
+      expect(Object.keys(task.files)).toEqual(["syllabus.json", "samples.json"]);
+      expect(JSON.parse(String(task.files["syllabus.json"])).topics).toContainEqual(["C5.1", 5, "Equivalence relations"]);
+      const samples = JSON.parse(String(task.files["samples.json"]));
+      expect(samples).toHaveLength(5);
+      expect(samples[0].excerpts.map((e: {page: number}) => e.page)).toEqual([2, 2, 2]);
+      expect(samples[0].excerpts.map((e: {text: string}) => e.text).join("").length).toBeLessThanOrEqual(1440);
+      const high = { slot: 0, topic: "C5.1", week: 6, confidence: "high", page: 2, quote: "equivalence relation" };
+      return { matches: [
+        high, { ...high, slot: 1, confidence: "uncertain" },
+        { ...high, slot: 2, quote: "a hallucinated theorem" },
+        { ...high, slot: 3 }, { ...high, slot: 3, topic: "C6" },
+        { ...high, slot: 4, topic: "C12" },
+      ] };
+    });
+    const r = await runPipeline(request({ step: "assign", version: 2, holdScans: true,
+      sources: [...docs, { ...docs[0], id: "copy" }, ...sources().slice(3)],
+      pageRanges: { chapter: "2", copy: "2" },
+    }), {
+      root, agent: model, progress: () => {}, pdfPages: pictures, transcribe: speech, calendar,
+      extract: async file => ({ pages: ["another week", EPP.repeat(100), "unrelated ending"],
+        ocr: file.endsWith("scan.pdf") ? [1,2] : [] }),
+    });
+    expect(r.assignments?.filter(a => a.week)).toEqual(["chapter","copy"].map(id => ({
+      id, fingerprint: docs[0].fingerprint, week: 5, page: 2, pages: "2", topic: "C5.1",
+    })));
+    expect(r.assignments?.find(a => a.id === "scan")?.reason).toMatch(/scanned/);
+    expect(r.assignments?.find(a => a.id === "src-video")?.reason).toMatch(/transcript/);
+    expect(r.assignments).toHaveLength(8);
+    expect(resultSummary(r, new Map())).toMatch(/2 files.*6 need review/);
+    expect(r).toMatchObject({ processed: [], failed: [], pages: [], touched: [], deferredWeeks: [] });
+    expect(model).toHaveBeenCalledTimes(1);
+    for (const fn of [pictures, speech, calendar]) expect(fn).not.toHaveBeenCalled();
+  });
+
   it("holds a scan before mapping it and rejects empty input without spending model calls", async () => {
     const docs = await Promise.all(["scan", "empty", "clean"].map(async id => {
       const path = "Textbooks/" + id + ".pdf";

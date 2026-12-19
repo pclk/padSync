@@ -62,6 +62,7 @@ final class MacSourcesModel {
             switch kind {
             case "scan": "Scanning folder"
             case "concepts": "Proposing concepts"
+            case "assign": "Assigning source weeks"
             case "process": "Processing files"
             case "pages": "Updating page layout"
             default: "Working"
