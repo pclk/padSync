@@ -322,6 +322,31 @@ export function packClaims(claims: ReturnType<typeof claimsOf>) {
   return { sources, claims: packed };
 }
 
+// Leave room for the prompt and environment on providers that pass it as an argument.
+// Split only between claims, keeping all the evidence for each. A bad batch fails the whole check.
+async function verifyClaims(agent: AgentTask, label: string, claims: ReturnType<typeof claimsOf>) {
+  const verdicts = new Map<string, string>();
+  async function check(batch: typeof claims) {
+    const json = JSON.stringify(packClaims(batch));
+    if (Buffer.byteLength(json) > 80_000 && batch.length > 1) {
+      const middle = Math.ceil(batch.length / 2);
+      await check(batch.slice(0, middle));
+      await check(batch.slice(middle));
+      return;
+    }
+    const raw = await agent({ label, phase: "check", files: { "claims.json": json }, outFile: "verdict.json",
+      recipe: VERIFY_RECIPE, prompt: dir => verifyPrompt(join(dir, "claims.json")) }) as { reject?: unknown } | null;
+    if (!Array.isArray(raw?.reject)) throw new Error("no verdict");
+    const keys = new Set(batch.map(c => c.key));
+    for (const r of raw.reject) {
+      if (!keys.has(r?.key)) throw new Error("unrecognized claim in verdict");
+      verdicts.set(r.key, typeof r.why === "string" && r.why.trim() ? r.why.trim().slice(0, 400) : "not supported by its sources");
+    }
+  }
+  await check(claims);
+  return verdicts;
+}
+
 /** Removes what the check rejected; returns how many claims went. */
 export function applyVerdict(composed: Composed[], week: WeekComposed, reject: Set<string>) {
   let n = 0;
@@ -609,13 +634,7 @@ export async function writeWeek(o: {
       o.progress(`${o.label}: checking ${claims.length} written claims against their sources`);
       const label = `${o.label}: check ${claims.length} written claim${claims.length === 1 ? "" : "s"} against the sources`;
       try {
-        const raw = (await o.agent({ label, phase: "check", files: { "claims.json": JSON.stringify(packClaims(claims)) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
-        if (!raw || !Array.isArray(raw.reject)) throw new Error("no verdict");
-        const verdicts = new Map<string, string>();
-        for (const r of raw.reject) {
-          const x = (r ?? {}) as { key?: unknown; why?: unknown };
-          if (typeof x.key === "string" && claims.some((c) => c.key === x.key)) verdicts.set(x.key, typeof x.why === "string" && x.why.trim() ? x.why.trim().slice(0, 400) : "not supported by its sources");
-        }
+        const verdicts = await verifyClaims(o.agent, label, claims);
         // The reasons go with the writing they came from, before the claims are taken out.
         const textOf = new Map(claims.map((c) => [c.key, c.text]));
         for (const [key, why] of verdicts) {
@@ -824,13 +843,7 @@ export async function writeForYou(o: {
   const checkLabel = `${o.label}: check ${claims.length} For-you claim${claims.length === 1 ? "" : "s"} against the sources`;
   try {
     if (claims.length) {
-      const raw = (await o.agent({ label: checkLabel, phase: "check", files: { "claims.json": JSON.stringify(packClaims(claims)) }, outFile: "verdict.json", recipe: VERIFY_RECIPE, prompt: (dir) => verifyPrompt(join(dir, "claims.json")) })) as { reject?: unknown } | null;
-      if (!raw || !Array.isArray(raw.reject)) throw new Error("no verdict");
-      const verdicts = new Map<string, string>();
-      for (const r of raw.reject) {
-        const x = (r ?? {}) as { key?: unknown; why?: unknown };
-        if (typeof x.key === "string" && claims.some((c) => c.key === x.key)) verdicts.set(x.key, typeof x.why === "string" && x.why.trim() ? x.why.trim().slice(0, 400) : "not supported by its sources");
-      }
+      const verdicts = await verifyClaims(o.agent, checkLabel, claims);
       const textOf = new Map(claims.map((c) => [c.key, c.text]));
       for (const [key, why] of verdicts) fresh.find((x) => x.f.concept === key.split("/")[0])?.f.report?.rejected.push({ text: (textOf.get(key) ?? "").slice(0, 500), why });
       applyVerdict(asComposed, {}, new Set(verdicts.keys()));

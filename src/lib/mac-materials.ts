@@ -150,7 +150,7 @@ export async function macMaterials(request: Request) {
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs),
       orchestration: {config:read(keys.workflow,defaultWorkflow), models:liveModels(catalog),
         defaults:roles.map(id => ({id,...roleDefaults[id]})), pending:read(keys.readingPlan,null), report:read(keys.readingReport,null)},
-      inspection:{rows, label, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
+      inspection:{rows, label, groups:estimate.groups, lectureGroup:plan.lectureGroup ?? 0, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },
       refresh, notes: read(keys.notes, null), last: read(keys.pipelineLast, null), scan: read(keys.scanLast, null),

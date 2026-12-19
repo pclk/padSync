@@ -254,3 +254,13 @@ describe("single-turn Codex reading", () => {
     expect(cmd.args).not.toContain('model_reasoning_summary="detailed"');
   });
 });
+
+it("checks cited claims inline with Neon or Codex and leaves other reviews alone", () => {
+  for (const agent of ["antigravity", "codex"] as const) {
+    expect(canDirectJson(agent, false, { "claims.json": "{}" }, [], "check")).toBe(true);
+    expect(canDirectJson(agent, true, { "claims.json": "{}" }, [], "check")).toBe(false);
+    expect(canDirectJson(agent, false, { "review.json": "{}" }, [], "check")).toBe(false);
+  }
+  expect(validExtraction({ reject: [] }, "check")).toBe(true);
+  expect(validExtraction({ passed: true }, "check")).toBe(false);
+});

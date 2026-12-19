@@ -140,6 +140,13 @@ sources**. Select **Only Week 1** to read that week's files. **Through Week 3** 
 late additions from weeks 1 and 2. **All weeks** is the initial setting. These choices stay
 with the course on this device, including scheduled updates. Ticking files narrows one update.
 
+If paths include group tags such as L1, L2 or Lecture Group 2, **Lecture group**
+lets you pick a group. **All groups** is the default. Shared and unmarked files stay
+eligible. A label like Lecture02 or L02 is treated as a session number. This filter
+applies before week matching, estimates, scheduled reading and maths transcription.
+Page rebuilds also exclude other groups’ cached material. Check the included list
+before processing courses that use L1 and L2 as session numbers.
+
 An explicit Week 01, W1 or Wk 1 in the path assigns a file automatically. Turn on lecture
 number matching for courses where Lecture01 means Week 1. Tutorial numbers, lecture groups
 like L2 and dates alone do not identify a week. A limited update leaves
@@ -287,7 +294,14 @@ In **Only Week 1**, for example, matching may consider the whole syllabus. Subse
 maths transcription and reading receive only the eligible Week 1 pages, excluding
 previously read ranges. A manual week assignment overrides a split.
 
-Planning starts after applying the file, week and page selections. Astra receives
+Planning starts after applying the group, file, week and page selections. Exact
+copies with the same week, page range and source class count once. With no saved
+strategy, instructions or criteria, an unlocked selection of up to four PDFs and
+12 known pages in total skips AI planning. Assisted mode still shows the choices
+for approval. The local check flags topics without checked evidence, excluding
+parent topics and ignoring unverified images as evidence. It cannot assess depth.
+
+For larger, uncertain or customized selections Astra receives
 metadata, up to two short excerpts from cached text per candidate and a summary of
 existing evidence. It proposes a reusable course strategy, coverage criteria and
 a reason for each file. Edit priorities or lock the strategy to keep it unchanged.
@@ -296,8 +310,15 @@ the original primary selection. Changes to the syllabus, eligible files, ranges 
 processing settings invalidate approval. Planning and approved processing are
 separate jobs with their own usage limits.
 
-After reading, Astra checks topic counts and short examples. A missing item can
-trigger up to two reserve files per round within the approved selection. The default
+On default autonomous runs, padSync checks for missing evidence locally if there
+is no reserve to read or a supplement would erase the expected savings. It estimates
+the work avoided by skipping distinct files, counting at least one unit per file
+and one per six PDF pages, rounded up. It keeps two units in reserve for planning
+and checking. This is a heuristic. Saved priorities and explicitly approved reserves
+take precedence.
+
+When a deeper check is needed, Astra checks topic counts and short examples. A missing item can
+trigger up to two reserve files per round for distinct topics within the approved selection. The default
 is one round. Choose zero to report gaps only, or two for more evidence. Inspect
 **Last source decisions** to see supplements, remaining gaps and the stopping reason.
 Skipped and unused reserve files stay pending. Scheduled scans skip an unchanged
@@ -382,7 +403,11 @@ topic for explanations. Maths transcription has a separate all-pages scenario. T
 45 seconds per call and allows for parallel work. Tool context, cached work, retries, personal
 notes and extra agents can change usage. Subscription limits depend on the provider.
 
-**Recent runs and token usage** shows the main model’s reported input (including cached
+Neon checks claims and their cited evidence directly in the prompt. Large sets
+are split between claims. Missing verdicts and unknown claim keys cause the
+affected writing to be withheld. Only the final usage receipt counts for each call.
+
+**Recent runs and token usage** shows reported input across pipeline roles (including cached
 tokens), output and thinking per completed job. Follow-ups appear separately. Output can
 include thinking, so avoid adding the two. Missing reports are marked, including partial jobs.
 Thinking estimates use the last six jobs on this device and need at least three calls in total
@@ -441,7 +466,12 @@ For each new, changed or previously failed file, the Mac:
    - **Answers in another file** (`bridge/pairs.ts`): files such as `tut05qns` and `tut05ans_post`,
      or `… qns` and `… solns`, in the same folder, are a pair. Each is processed on its own; when
      pages are written, a problem takes the solution from the answer file's copy of the same
-     question (same number or same wording).
+     question only when the statements match uniquely in both directions. Labels
+     such as Q01.9, Q01.10 and Q2(b) stay distinct. Conflicting numbers, functions,
+     signs and operands block the transfer. An incomplete lead-in like “By the
+     quotient rule,” is withheld. Check warnings and the original pages when
+     solutions are missing. Rebuilding uses the saved extracts and applies these
+     checks again before writing, rendering and grading.
 5. **Makes the pictures**: each figure cropped from its page (at most 900 px wide) and a key frame for
    each lecture clip (640 px wide), as small JPEGs embedded in the pages so they stay
    self-contained.

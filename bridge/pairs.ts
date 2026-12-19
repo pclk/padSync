@@ -25,25 +25,31 @@ export function pairKey(path: string): { kind: "question" | "answer"; key: strin
 /** answer file id → question file id, for files in the same folder with the same name otherwise. */
 export function pairSources(sources: { id: string; path: string }[]): Map<string, string> {
   const questions = new Map<string, string>();
+  const ambiguous = new Set<string>();
   const answers: [string, string][] = [];
   for (const s of sources) {
     const k = pairKey(s.path);
-    if (k?.kind === "question") questions.set(k.key, s.id);
-    else if (k?.kind === "answer") answers.push([k.key, s.id]);
+    if (k?.kind === "question") {
+      if (questions.has(k.key)) ambiguous.add(k.key);
+      questions.set(k.key, s.id);
+    } else if (k?.kind === "answer") answers.push([k.key, s.id]);
   }
   const out = new Map<string, string>();
   for (const [key, id] of answers) {
     const q = questions.get(key);
-    // Two answer files for one question file (ans_post and answer_sheet_ans): the first found pairs.
-    if (q && ![...out.values()].includes(q)) out.set(id, q);
+    if (q && !ambiguous.has(key)) out.set(id, q);
   }
   return out;
 }
 
-/** "Tutorial 5 Q2(b)", "Week 05 Mon Q4(a)", "Question 3" → "2b", "4a", "3". */
+// Keep the full exercise number, including nested parts. Never match a prefix of 01.10.
+const LABEL = /\b(?:q|qn|question|ex(?:ercise)?|problem)\.?\s*(\d+(?:\.\d+)*)([a-z]|[ivx]+)?((?:\s*\((?:[a-z]|[ivx]+|\d+)\))*)(?!\w|\.\d)/i;
 export function questionLabel(title?: string) {
-  const m = title?.match(/\b(?:q|qn|question|ex(?:ercise)?|problem)\.?\s*(\d+)\s*(?:\(?([a-z]|[ivx]+)\)?)?(?![\w])/i);
-  return m ? `${m[1]}${(m[2] ?? "").toLowerCase()}` : null;
+  const m = title?.match(LABEL);
+  if (!m) return null;
+  const parts = [...m[3].matchAll(/\((\w+)\)/g)].map(x => x[1]);
+  const first = m[2] || (/^[a-z]/i.test(parts[0] ?? "") ? parts.shift()! : "");
+  return (m[1] + first + parts.map(p => "(" + p + ")").join("")).toLowerCase();
 }
 
 /** A text's four-word shingles (lower case, LaTeX commands dropped); one shingle for a shorter text. */
@@ -79,32 +85,72 @@ export function shingleCache() {
   };
 }
 
-/**
- * Joins each answer file to its question file: a question-file problem without a solution takes the
- * solution of the answer file's matching problem (same question number, or the same wording), and
- * that problem stops being a separate one. Units are changed in place; returns the copies folded away
- * (the units themselves: ids come from the quote, so a copy can share its question's id).
- */
-export function joinAnswers(units: PageUnit[], pairs: Map<string, string>): Set<PageUnit> {
+// Compare the actual statements. Shingles discard LaTeX commands, so even a very high
+// overlap can hide a changed function, sign or operand. Normalize presentation only.
+function statement(u: PageUnit) {
+  const text = u.quote.trim().replace(/^[#*\s]+/, "");
+  const heading = text.match(LABEL);
+  const prefix = heading?.index === 0 ? heading[0] : "";
+  const fromQuote = questionLabel(prefix);
+  const fromTitle = questionLabel(u.title);
+  const label = fromQuote ?? fromTitle;
+  const conflict = !!(fromQuote && fromTitle && fromQuote !== fromTitle);
+  const body = text.slice(prefix.length).replace(/^(?:[.:](?!\d)|\*{2}|\s)+|[.\s]+$/g, "")
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, power => "^" + power.normalize("NFKC"))
+    .normalize("NFC").replace(/[−–]/g, "-").replace(/′/g, "'")
+    .replace(/\\(?:left|right|displaystyle)\b|\\[,;! ]|\$|\\[()[\]]/g, "")
+    .replace(/\\(sin|cos|tan|sec|csc|cot|lim|ln|log|exp)\b/g, "$1")
+    .replace(/\^\{(\d+)\}/g, "^$1")
+    .replace(/\bmodulo\b/gi, "mod").replace(/\bintegers (?:Z|ℤ|\\mathbb\{Z\})$/, "integers");
+  const tokens = body.match(/[\p{L}]+|\d+|[^\s]/gu) ?? [];
+  return { u, label, conflict, key: tokens.length >= 3 ? JSON.stringify(tokens) : "" };
+}
+
+/** Only transfer a solution when the match is unique in both directions, across all
+ * answer variants. Unmatched answers stay with their own question. Conflicting solutions
+ * are withheld from both the writer and grading on these copies, never from the cache. */
+export function joinAnswers(units: PageUnit[], pairs: Map<string, string>, warn?: (reason: string) => void): Set<PageUnit> {
   const folded = new Set<PageUnit>();
-  const sh = shingleCache();
-  const overlap = (a: string, b: string) => shingleOverlap(sh(a), sh(b));
-  for (const [answerId, questionId] of pairs) {
-    const questions = units.filter((u) => u.sourceId === questionId && u.kind === "problem");
-    const answers = units.filter((u) => u.sourceId === answerId && u.kind === "problem" && u.solution);
-    const used = new Set<PageUnit>();
-    for (const q of questions) {
-      const label = questionLabel(q.title);
-      const match =
-        (label && answers.find((a) => !used.has(a) && questionLabel(a.title) === label && overlap(a.quote, q.quote) >= 0.3)) ||
-        answers.find((a) => !used.has(a) && overlap(a.quote, q.quote) >= 0.6) ||
-        (label && answers.filter((a) => !used.has(a) && questionLabel(a.title) === label).length === 1 ? answers.find((a) => !used.has(a) && questionLabel(a.title) === label) : undefined);
-      if (!match) continue;
-      used.add(match);
-      folded.add(match);
+  const incomplete = new Set<PageUnit>();
+  for (const u of units) {
+    if (u.kind !== "problem" || !u.solution) continue;
+    // Some PDFs expose just the heading or a lead-in before an image of the working.
+    const body = u.solution.trim().replace(/^[*#\s]*(?:solution|answer|ans)\b[*.:\s]*/i, "");
+    if (!body || /^(?:by|using|applying|from|we (?:get|have|obtain))\b[^=\n]{0,100}[,:]$/i.test(body)) {
+      warn?.(u.sourceName + ": withheld incomplete solution for " + (u.title || "a problem") + ". Check the source page.");
+      incomplete.add(u);
+      delete u.solution;
+    }
+  }
+  for (const questionId of new Set(pairs.values())) {
+    const questions = units.filter(u => u.sourceId === questionId && u.kind === "problem").map(statement);
+    const answers = units.filter(u => pairs.get(u.sourceId) === questionId && u.kind === "problem" && (u.solution || incomplete.has(u))).map(statement);
+    const matches = new Map<PageUnit, PageUnit[]>();
+    for (const a of answers) {
+      const possible = questions.filter(q => !a.conflict && !q.conflict && a.key && a.key === q.key &&
+        (!a.label || !q.label || a.label === q.label));
+      if (possible.length === 1) {
+        const q = possible[0].u;
+        if (incomplete.has(a.u)) { folded.add(a.u); continue; }
+        const list = matches.get(q) ?? [];
+        list.push(a.u);
+        matches.set(q, list);
+      } else if (a.conflict || (a.label && questions.some(q => q.label === a.label))) {
+        warn?.(a.u.sourceName + ": withheld solution for " + (a.u.title || a.label) + " because the question number or wording conflicts or is ambiguous.");
+        folded.add(a.u);
+      }
+    }
+    for (const [q, copies] of matches) {
+      if (copies.length !== 1) {
+        warn?.(q.sourceName + ": multiple solutions for " + (q.title || "one problem") + ". Check the answer files.");
+        for (const a of copies) delete a.solution;
+        continue;
+      }
+      const [a] = copies;
+      folded.add(a);
       if (!q.solution) {
-        q.solution = match.solution;
-        q.solutionFrom = { sourceId: match.sourceId, sourceName: match.sourceName, page: match.page };
+        q.solution = a.solution;
+        q.solutionFrom = { sourceId: a.sourceId, sourceName: a.sourceName, page: a.page };
       }
     }
   }

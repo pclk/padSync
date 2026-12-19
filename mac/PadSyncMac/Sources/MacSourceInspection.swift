@@ -28,6 +28,8 @@ struct SourceInspectionData: Decodable {
     let mode, label: String
     let week, count: Int
     let lectures: Bool
+    let lectureGroup: Int?
+    let groups: [Int]?
     let autoAssign, ready: Bool?
     let candidates: Int?
     let available: [Int]
@@ -128,6 +130,13 @@ struct MacSourceInspection: View {
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }.disabled(busy)
+            if let groups = data.groups, !groups.isEmpty {
+                Picker("Lecture group", selection: Binding(
+                    get: { data.lectureGroup ?? 0 }, set: { change(["lectureGroup": $0]) })) {
+                    Text("All groups").tag(0)
+                    ForEach(groups, id: \.self) { group in Text("L\(group) and shared").tag(group) }
+                }.fixedSize().disabled(busy)
+            }
             if let count = data.candidates {
                 HStack(spacing: 18) {
                     Button("Assign weeks with AI · \(count)", action: assign)

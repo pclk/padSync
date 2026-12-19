@@ -33,6 +33,17 @@ describe("Source review", () => {
     row("c", "Lecture01_Intro.pdf"),
     row("d", "Books/Shared.pdf"),
   ];
+  it("filters lecture groups before matching, estimates and reading without narrowing shared files", () => {
+    const all = [...files, row("f", "Lectures (L2 group)/Notes.pdf"), row("g", "L1/L2 Week 01.pdf"),
+      row("h", "Lecture Group 1/Week 01.pdf"), row("i", "L02.pdf")];
+    const first = sourceSelection(all, { ...plan, lectureGroup: 1 }, course);
+    expect(first.groups).toEqual([1, 2]);
+    expect(first.files.map(f => f.id)).toEqual(["v", "g", "h"]);
+    expect(first.rows.find(r => r.id === "a")?.reason).toContain("lecture group");
+    expect(first.candidates.map(r => r.id)).toEqual(["c", "i"]);
+    expect(sourceSelection(all, { ...plan, lectureGroup: 2 }, course).files.map(f => f.id)).toEqual(["a", "v", "g"]);
+    expect(sourceSelection(all, plan, course).files.map(f => f.id)).toEqual(["a", "v", "g", "h"]);
+  });
   it("can plan before approval and never files later material under earlier topics", () => {
     expect(pickerWeeks({ code: "MA1521" }, files, plan)).toEqual([1, 2]);
     const selection = sourceSelection(

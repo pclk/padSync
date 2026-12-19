@@ -1298,7 +1298,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       }
     }
     // Answer files join their question files: a problem takes its solution, and the answer file's copy goes.
-    const folded = joinAnswers(all, pairSources(req.sources.filter((s) => done.has(s.id))));
+    const folded = joinAnswers(all, pairSources(req.sources.filter((s) => done.has(s.id))), includePictures ? message => result.warnings.push(message) : undefined);
     for (const u of all) {
       if (folded.has(u)) continue;
       unitById.set(u.id, u);
@@ -1325,12 +1325,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
     const todo = req.sources.filter((s) => (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
     const planning = req.planning;
-    const teaching = topics.map(c => ({id:c.id, label:c.label, week:conceptWeek(c.id, byId)}));
+    const teaching = topics.map(c => ({id:c.id, parent:c.parent, label:c.label, week:conceptWeek(c.id, byId)}));
+    const summarize = async () => evidenceSummary(teaching, (await indexEvidence(false)).unitById.values());
     if (req.step === "plan" && !planning) throw new Error("Choose Assisted or Autonomous processing first.");
     if (planning) {
       result.sourcePlan = planning.approved ?? await proposeSources(todo, teaching, planning, async s => ({
         week: req.sourceWeeks?.[s.id], pages: rangeOf(s), cached: await cachedText(s),
-      }), deps, evidenceSummary(teaching, done));
+      }), deps, await summarize());
       checkProposal(result.sourcePlan, todo, req.pageRanges, req.sourceWeeks);
       if (req.step === "plan") return result;
     }
@@ -1749,7 +1750,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     await execute(primaryFiles, false);
     if (planning && result.sourcePlan) {
       try {
-        result.coverage = await fillGaps(result.sourcePlan, teaching, done, planning.rounds, async ids => {
+        result.coverage = await fillGaps(result.sourcePlan, teaching, summarize, planning, async ids => {
           const extra = todo.filter(s => ids.has(s.id) && !attempted.has(s.id) && decisions.get(s.id)?.use === "reserve");
           for (const s of extra) attempted.add(s.id);
           total += extra.length;
