@@ -218,6 +218,16 @@ export function SourceInspection({ review: r }: { review: Review }) {
             </p>
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Source quality and reuse</summary>
+              <label className="mt-3 flex items-center gap-2">Handwriting detail
+                <select className="field" disabled={!!active || assigning} value={r.plan.inkDetail??""}
+                  onChange={e=>r.edit({inkDetail:(e.target.value||undefined) as import("../../../bridge/ink-steps").InkDetail|undefined})}>
+                  <option value="">Automatic · complete for maths</option>
+                  <option value="answers">Answers only</option>
+                  <option value="standard">Standard · matching lines</option>
+                  <option value="complete">Complete working · check each step</option>
+                  <option value="archival">Archival · include notes and crossings-out</option>
+                </select>
+              </label>
               <label className="mt-3 flex items-center gap-2">Handwriting verification
                 <select className="field" disabled={!!active || assigning} value={r.plan.handwriting??"balanced"}
                   onChange={e=>r.edit({handwriting:e.target.value as import("../../../bridge/handwriting").VerificationMode})}>
@@ -228,6 +238,19 @@ export function SourceInspection({ review: r }: { review: Review }) {
                 </select>
               </label>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <label>Extra readings per dispute
+                  <select className="field w-full" disabled={!!active || assigning || r.plan.handwriting==="economy"} value={r.plan.inkRetries??2}
+                    onChange={e=>r.edit({inkRetries:Number(e.target.value)})}>
+                    <option value={0}>None</option><option value={1}>One</option><option value={2}>Two with escalation</option>
+                  </select>
+                </label>
+                <label>Extra tokens per run
+                  <select className="field w-full" disabled={!!active || assigning || r.plan.handwriting==="economy" || r.plan.inkRetries===0}
+                    value={r.plan.inkBudget??48000} onChange={e=>r.edit({inkBudget:Number(e.target.value)})}>
+                    {[16000,32000,48000,96000].map(n=><option key={n} value={n}>{n.toLocaleString()}</option>)}
+                  </select>
+                </label>
+                <p className="text-xs text-slate-600 sm:col-span-2">The extra token budget is checked between automatic retries. A call may finish over budget. Economy uses one reading.</p>
                 {qualityControls(r.plan).map(({ key, label, enabled }) => (
                   <label key={key} className="flex items-center gap-2">
                     <input type="checkbox" checked={enabled} disabled={!!active || assigning}

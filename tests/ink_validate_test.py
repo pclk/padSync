@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge"))
-from ink_validate import validate
+from ink_validate import validate, validate_step
 
 
 class CalculusCheck(unittest.TestCase):
@@ -22,9 +22,24 @@ class CalculusCheck(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertEqual(validate(dict(question=question, answer=answer)), "verified")
 
+    def test_working(self):
+        q = r"If \(xy-\ln y=1\), find \(\frac{dy}{dx}\)"
+        dy = r"\frac{dy}{dx}"
+        for line in [r"y+x"+dy+r"-\frac{1}{y}"+dy+"=0",r"\frac{d}{dx}(xy)=1\cdot y+x"+dy]:
+            self.assertEqual(validate_step(dict(question=q,line=line))["check"],"verified")
+        self.assertEqual(validate_step(dict(question=q,line=dy+r"=-\frac{y^2}{1-xy}"))["check"],"mismatch")
+        item=dict(question=q,line="x",compare=["x",r"1\cdot x"])
+        self.assertTrue(validate_step(item)["equivalent"])
+        self.assertFalse(validate_step(item | {"compare":["x","-x"]})["equivalent"])
+        self.assertEqual(validate_step(dict(question=q,line="__import__(os)"))["check"],"unknown")
+
     def test_correction_and_unknown(self):
         q = r"If \(y=\frac{x}{x+5}\), find \(\frac{d^2y}{dx^2}\)"
         self.assertEqual(validate(dict(question=q, answer=r"10(x+5)^{-3}")), "mismatch")
+        item = dict(question=q, line=r"\frac{dy}{dx}=-5\cdot(x+5)^{-2}")
+        self.assertNotIn("sign",validate_step(item))
+        self.assertEqual(validate_step(item | {"correction":True})["sign"],r"\frac{dy}{dx}=5\cdot(x+5)^{-2}")
+        self.assertNotIn("sign",validate_step(item | {"line":r"\frac{dy}{dx}=6(x+5)^{-2}","correction":True}))
         for value in ["", "x^999999999", r"\frac{1}", "x + unknown", "1/0", "x." * 60]:
             self.assertEqual(validate(dict(question=q, answer=value)), "unknown")
         self.assertEqual(validate(dict(question="Find the area", answer="1")), "unknown")

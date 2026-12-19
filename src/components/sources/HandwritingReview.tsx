@@ -15,7 +15,7 @@ function Formula({value}:{value:string}){
 function HandwritingItem({row,busy}:{row:ReviewEntity;busy:boolean}){
   const r=row.data;
   const [target,setTarget]=useState(r.decision?.target??r.target??"");
-  const [text,setText]=useState(r.decision?.text??r.text??r.choices[0]??"");
+  const [text,setText]=useState(r.decision?.text??r.draft??r.text??r.choices[0]??"");
   const [error,setError]=useState("");
   const [rect,setRect]=useState<Rect>();
   const [saving,setSaving]=useState(false);
@@ -33,6 +33,19 @@ function HandwritingItem({row,busy}:{row:ReviewEntity;busy:boolean}){
       if(e.type!=="pointermove")start.current=null;
     }
   }
+  const [aspect,setAspect]=useState(1);
+  const [selected,select]=useState<number>();
+  const step=selected===undefined?undefined:r.steps?.[selected];
+  const disputed=r.steps?.filter(s=>s.status!=="confirmed").length;
+  function replaceStep(value:string){
+    if(!step)return;
+    const pieces=text.split("\n\n");
+    const index=r.steps!.slice(0,selected).filter(s=>s.tex).length;
+    if(!step.tex)pieces.splice(index,0,"\\("+value+"\\)");
+    else if([step.tex,...step.choices].some(t=>pieces[index]==="\\("+t+"\\)"))pieces[index]="\\("+value+"\\)";
+    else {setError("This line was edited. Change it in the solution editor to keep your edits.");return}
+    setText(pieces.join("\n\n"));setError("");
+  }
   async function act(action:InkDecision["action"]){
     setSaving(true);setError("");
     try{
@@ -43,12 +56,31 @@ function HandwritingItem({row,busy}:{row:ReviewEntity;busy:boolean}){
   return <details className="border-t border-slate-200 py-3">
     <summary className="cursor-pointer font-medium">Week {r.week} · {r.file} · p. {r.page}{r.endPage && "–"+r.endPage} · {waiting(r)?"Awaiting render":r.status}</summary>
     <div className="space-y-2 pt-3">
-      <p>{r.reason} <span className="text-slate-500">Original answer check · {r.check}</span></p>
+      <p>{r.reason} <span className="text-slate-500">Answer check · {r.check}</span></p>
       <div className="relative touch-none select-none overflow-hidden rounded border bg-white" onPointerDown={draw} onPointerMove={draw} onPointerUp={draw} onPointerCancel={()=>{start.current=null}}>
-        <img draggable={false} className="w-full" alt="Original handwritten working" src={"data:image/jpeg;base64,"+r.image}/>
+        <img onLoad={e=>setAspect(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)} draggable={false} className="w-full" alt="Original handwritten working" src={"data:image/jpeg;base64,"+r.image}/>
         {rect && <div className="pointer-events-none absolute rounded-lg border-2 border-blue-600 bg-blue-400/10" style={{left:rect[0]*100+"%",top:rect[1]*100+"%",width:(rect[2]-rect[0])*100+"%",height:(rect[3]-rect[1])*100+"%"}}/>}
       </div>
       <p className="text-xs">Drag over a detail to read again. {rect && <button className="underline" onClick={()=>setRect(undefined)}>Clear selection</button>}</p>
+      {!!r.steps?.length && <div className="space-y-2">
+        <p className="text-xs text-slate-600">{r.steps.length} steps · {disputed} to check{r.partial && " · Only agreed steps and the answer are used for grading."}</p>
+        <div className="flex flex-wrap gap-1">{r.steps.map((s,i)=>
+          <button className={"rounded border px-2 py-1 text-xs "+(selected===i?"bg-blue-700 text-white":s.status==="confirmed"?"bg-slate-50":"bg-amber-50 text-amber-950")}
+            key={i} onClick={()=>{select(i);setRect(s.mark??s.rect)}}>Step {i+1} · {s.status}</button>)}</div>
+        {step && <div className="space-y-1 rounded border p-2">
+          {rect && <svg className="mx-auto max-h-36 w-full" role="img" aria-label="Selected detail"
+            viewBox={[rect[0]*1000*aspect-28,rect[1]*1000-30,(rect[2]-rect[0])*1000*aspect+56,(rect[3]-rect[1])*1000+60].join(" ")}>
+            <image href={"data:image/jpeg;base64,"+r.image} width={1000*aspect} height={1000} preserveAspectRatio="none"/>
+          </svg>}
+          <p className="text-xs">Step {selected!+1} · Algebra check {step.check??"unknown"}</p>
+          {step.signSuggestion && <p className="text-xs">The second sign passes the algebra check. Confirm it against the handwritten correction.</p>}
+          {step.choices.map((choice,i)=><div key={i} className="flex items-center gap-2">
+            <button className="btn btn-secondary btn-sm shrink-0" onClick={()=>replaceStep(choice)}>Use {step.symbols?.[i]??"option "+(i+1)}</button>
+            <Formula value={"\\("+choice+"\\)"}/>
+          </div>)}
+          {!step.tex && <p>Check for missing working here. Add it in the editor or reread the selection.</p>}
+        </div>}
+      </div>}
       <label className="block">Link to question
         <select className="field w-full" value={target} onChange={e=>setTarget(e.target.value)}>
           <option value="">Select a question</option>
@@ -56,6 +88,7 @@ function HandwritingItem({row,busy}:{row:ReviewEntity;busy:boolean}){
         </select>
       </label>
       <Formula value={r.questions.find(q=>q.id===target)?.quote??""}/>
+      {r.draft && <button className="btn btn-secondary btn-sm mr-1" onClick={()=>setText(r.draft!)}>Restore steps</button>}
       {r.choices.map((choice,i)=><button className="btn btn-secondary btn-sm mr-1" key={i} onClick={()=>setText(choice)}>Use reading {i+1}</button>)}
       <textarea maxLength={4000} className="field w-full font-mono text-xs" rows={4} aria-label="Edit solution" value={text} onChange={e=>setText(e.target.value)}/>
       <Formula value={text}/>

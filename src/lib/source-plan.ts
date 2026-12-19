@@ -1,3 +1,4 @@
+import type { InkOptions } from "../../bridge/ink-steps";
 import type { QualitySettings } from "../../bridge/course-workflow";
 import { formatPageNumbers, pageNumbers, pageRanges } from "../../bridge/page-ranges";
 import type { WeekAssignment } from "../../bridge/week-assignment";
@@ -10,7 +11,7 @@ export interface FileChoice {
   pages?: string;
   fingerprint?: string;
 }
-export interface SourcePlan {
+export interface SourcePlan extends InkOptions {
   mode: "all" | "through" | "only";
   week: number;
   lectures: boolean;

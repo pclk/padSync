@@ -765,6 +765,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       agent,
       reviewer: JSON.stringify((initial.byRole?.reviewer ?? initial.choices).map(c =>
         [c.agent, c.options.account, c.options.model, c.options.effort, req.roles?.reviewer?.effort, req.policy?.separateReview])),
+      tokensUsed: () => meter.result().input + meter.result().output,
       ink: supportsImages ? inkTools(cfg.speech && cfg.speech.uvBin || "uv",abort.signal) : undefined,
       layouts: async (file, pages) => JSON.parse(await runExtract(["layouts", file, ...pages.map(String)],
         cfg.speech && cfg.speech.uvBin || "uv", abort.signal)),

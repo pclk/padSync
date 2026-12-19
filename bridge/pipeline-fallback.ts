@@ -161,7 +161,7 @@ interface Options extends Route {
 // Checkpoints are private to this job. Include the normalized prompt and all
 // inputs so a reclaimed job never reuses output for a changed task.
 function taskKey(task: Task) {
-  const hash = createHash("sha256").update(JSON.stringify([task.label, task.phase, task.prompt("."), task.outFile, task.images, task.recipe, task.escalate]));
+  const hash = createHash("sha256").update(JSON.stringify([task.label, task.phase, task.prompt("."), task.outFile, task.images, task.recipe, task.escalate, ...(task.independentInk ? ["independent-ink"] : [])]));
   for (const [path, bytes] of Object.entries(task.files)) {
     hash.update(JSON.stringify([path, Buffer.byteLength(bytes)])).update(bytes);
   }
@@ -219,7 +219,7 @@ export async function resumablePipeline(o: Options) {
         const route = o.route ? await o.route() : o;
         o.signal.throwIfAborted();
         const mechanical = route.mechanicalChoices ?? [];
-        const role = task.escalate ? "planner" : roleFor(task.phase);
+        const role = task.independentInk ? "writer" : task.escalate ? "planner" : roleFor(task.phase);
         const pool = route.byRole?.[role] ?? (task.phase && MECHANICAL_MODEL_PHASES.has(task.phase)
           ? [...mechanical, ...route.choices.filter(c => !mechanical.some(m => key(m) === key(c)))]
           : route.choices);
