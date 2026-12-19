@@ -152,6 +152,63 @@ describe("course jobs", () => {
     await cancelCourseJob(picked);
   });
 
+  it("matches unassigned files before scheduled reading and reuses decisions until a file changes", async () => {
+    const folder = await makeCourse("CS1111");
+    const courseId = folder.id;
+    const course = { code: "CS1111", concepts: [{ id: "C1", label: "Logic", week: 1 }, { id: "C2", label: "Graphs", week: 2 }] };
+    await putEntities([{ ...folder, data: { ...folder.data, course } }]);
+    const files = ["notes.pdf", "mixed.pdf", "Week 2/Lecture.pdf", "syllabus.pdf"].map((path, i) => ({
+      path, sha256: String(i + 1).repeat(64), class: i === 3 ? "admin" : "readable", size: 12000, mtime: 1,
+    }));
+    const scan = async (scheduled = false, complete = true) => {
+      const id = await startScan(courseId, course.code, scheduled);
+      server.set(id, { ...server.get(id)!, status: "done", output: JSON.stringify({
+        version: 1, course: course.code, folder: "test", found: true, files, skipped: [], scannedAt: Date.now(), complete,
+      }) });
+      await pollCourseJobs();
+    };
+    await scan();
+    expect(inFlight()).toHaveLength(0);
+    const review = await macMaterials({ courseId, action: "sourcePlan", edit: { mode: "only", week: 1, autoAssign: true } });
+    expect(review).toMatchObject({ inspection: { count: 0, candidates: 2, autoAssign: true } });
+    await scan(false, false);
+    expect(inFlight()).toHaveLength(0);
+    const keys = courseKeys(courseId);
+    writeValue(keys.schedule, "08:00");
+    await scan(true);
+    const request = posted.at(-1)!.pipeline!;
+    expect(request).toMatchObject({ version: 2, step: "assign" });
+    expect(request.weekScope).toBeUndefined();
+    const sent = request.sources as { id: string; path: string; fingerprint: string }[];
+    expect(sent.map(s => s.path).sort()).toEqual(["mixed.pdf", "notes.pdf"]);
+    const notes = sent.find(s => s.path === "notes.pdf")!;
+    const mixed = sent.find(s => s.path === "mixed.pdf")!;
+    finish(inFlight()[0].id, { ...proposal([]), step: "assign", proposal: undefined, course: course.code,
+      assignments: [{ ...notes, topic: "C1", page: 3, week: 1 }, { ...mixed, week: 0, reason: "Mixed material" }] });
+    await pollCourseJobs();
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "process", only: [notes.id], sourceWeeks: { [notes.id]: 1 }, weekScope: [1] });
+    expect((await courseSources(courseId)).every(s => s.data.state === "new")).toBe(true);
+    await cancelCourseJob(inFlight()[0].id);
+    await scan();
+    expect(inFlight()).toHaveLength(0);
+    expect(await macMaterials({ courseId, action: "review" })).toMatchObject({ inspection: { count: 1, candidates: 1 } });
+    files[0].sha256 = "a".repeat(64);
+    files[0].mtime++;
+    await scan();
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "assign", sources: [{ id: notes.id, fingerprint: files[0].sha256 }] });
+    finish(inFlight()[0].id, { ...proposal([]), step: "assign", assignments: [{ ...notes, topic: "C1", week: 1 }] });
+    await pollCourseJobs();
+    expect(await macMaterials({ courseId, action: "review" })).toMatchObject({ inspection: { count: 0 } });
+    await macMaterials({ courseId, action: "assign", picked: [mixed.id] });
+    expect(posted.at(-1)?.pipeline).toMatchObject({ step: "assign", sources: [{ id: mixed.id }] });
+    await putEntities([{ ...folder, data: { ...folder.data, course: { ...course, concepts: course.concepts.slice(0, 1) } } }]);
+    finish(inFlight()[0].id, { ...proposal([]), step: "assign", assignments: [{ ...mixed, topic: "C1", week: 1 }] });
+    await pollCourseJobs();
+    expect(stored(keys.notes)).toContain("syllabus changed");
+    expect(inFlight()).toHaveLength(0);
+    writeValue(keys.schedule, "");
+  });
+
   it("keeps a chapter pending for later weeks and never widens a scheduled run",async()=>{
     const folder=await makeCourse("CS1010");
     const courseId=folder.id;

@@ -7,11 +7,12 @@
 import type { Subtask } from "./chat-types";
 
 /** What kind of work a step is, for grouping (in the order a run does them). */
-export const RUN_PHASES = ["concepts", "outline", "maths", "breakdown", "clips", "write", "summary", "check", "personal", "judge"] as const;
+export const RUN_PHASES = ["concepts", "assign", "outline", "maths", "breakdown", "clips", "write", "summary", "check", "personal", "judge"] as const;
 export type RunPhase = (typeof RUN_PHASES)[number];
 
 export const PHASE_LABELS: Record<RunPhase, string> = {
   concepts: "Concept tree",
+  assign: "Assigning weeks",
   outline: "Mapping textbooks",
   maths: "Reading maths",
   breakdown: "Picking passages",

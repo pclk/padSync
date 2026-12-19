@@ -1,4 +1,5 @@
 import { pageNumbers, pageRanges } from "../../bridge/page-ranges";
+import type { WeekAssignment } from "../../bridge/week-assignment";
 import { bookPdf } from "./course-processing";
 import type { CourseConcept, CourseData, SourceEntity } from "./types";
 
@@ -12,6 +13,8 @@ export interface SourcePlan {
   mode: "all" | "through" | "only";
   week: number;
   lectures: boolean;
+  autoAssign?: boolean;
+  matches?: { syllabus: string; files: Record<string, WeekAssignment> };
   files: Record<string, FileChoice>;
 }
 export const defaultPlan: SourcePlan = { mode: "all", week: 1, lectures: false, files: {} };
@@ -36,17 +39,21 @@ export function scopeWeeks(plan: SourcePlan, weeks: number[]) {
   if (plan.mode === "all") return undefined;
   return weeks.filter((n) => n === plan.week || (plan.mode === "through" && n < plan.week));
 }
+function teachingWeek(topic: CourseConcept | undefined, byId: Map<string, CourseConcept>) {
+  const seen = new Set<string>();
+  while (topic && topic.week === undefined && topic.parent && !seen.has(topic.id)) {
+    seen.add(topic.id);
+    topic = byId.get(topic.parent);
+  }
+  return topic?.week;
+}
+
 export function selectedTopics(concepts: CourseConcept[], scope?: number[]) {
   if (!scope) return concepts;
   const byId = new Map(concepts.map((c) => [c.id, c]));
   return concepts.filter((c) => {
-    let topic: CourseConcept | undefined = c;
-    const seen = new Set<string>();
-    while (topic && topic.week === undefined && topic.parent && !seen.has(topic.id)) {
-      seen.add(topic.id);
-      topic = byId.get(topic.parent);
-    }
-    return !!topic?.week && scope.includes(topic.week);
+    const week = teachingWeek(c, byId);
+    return !!week && scope.includes(week);
   });
 }
 export function scopeLabel(plan: SourcePlan) {
@@ -79,14 +86,38 @@ export function fileChoice(plan: SourcePlan, s: SourceEntity) {
   return entry;
 }
 
+// Related links, study activity and page edits do not change the syllabus.
+export function syllabusKey(course: CourseData) {
+  return JSON.stringify([
+    course.code,
+    course.weeks?.map(({ n, from, label }) => [n, from, label]),
+    course.concepts?.map(({ id, label, parent, week }) => [id, label, parent, week]),
+  ]);
+}
+
 export function sourceSelection(
   sources: SourceEntity[],
   plan: SourcePlan,
-  weeks: number[],
+  course: CourseData,
   picked?: string[],
   excludeBooks = false,
 ) {
+  const weeks = courseWeeks(course);
   const scope = scopeWeeks(plan, weeks);
+  const matches = plan.matches && plan.matches.syllabus === syllabusKey(course) ? plan.matches.files : undefined;
+  const topics = new Map(course.concepts?.map((c) => [c.id, c]));
+  const matchFor = (s: SourceEntity) => {
+    const match = matches?.[s.id];
+    if (!match || match.fingerprint !== s.data.fingerprint || inferWeek(s.data.path, plan.lectures)) return;
+    const pages = fileChoice(plan, s).pages;
+    try {
+      if (match.pages !== (pages && pages !== "all" ? pageRanges(pages) : undefined)) return;
+    } catch {
+      return;
+    }
+    if (match.week && (!match.topic || teachingWeek(topics.get(match.topic), topics) !== match.week)) return;
+    return match;
+  };
   const want = picked ? new Set(picked) : null;
   const live = sources.filter((s) => !s.deleted && s.data.state !== "deleted");
   const base = live.filter((s) => (want ? want.has(s.id) : s.data.state !== "processed"));
@@ -101,7 +132,8 @@ export function sourceSelection(
       .replace(/\.[^.]+$/, "")
       .replace(/(?:[ _-]+(?:copy|export|print|handout|annotated|full|slides|recording|\(\d+\)))+$/i, "")
       .replace(/[^\p{L}\p{N}]/gu, "");
-  const getWeek = (s: SourceEntity) => fileChoice(plan, s).week ?? inferWeek(s.data.path, plan.lectures);
+  const inferredWeek = (s: SourceEntity) => inferWeek(s.data.path, plan.lectures) || matchFor(s)?.week || 0;
+  const getWeek = (s: SourceEntity) => fileChoice(plan, s).week ?? inferredWeek(s);
   const slides = new Set<number>();
   for (const s of [...live].sort((a, b) => Number(b.data.state === "processed") - Number(a.data.state === "processed"))) {
     if (!byHash.has(s.data.fingerprint)) byHash.set(s.data.fingerprint, s.id);
@@ -114,7 +146,8 @@ export function sourceSelection(
     .map((s) => {
       const d = s.data,
         choice = fileChoice(plan, s),
-        inferred = inferWeek(d.path, plan.lectures),
+        match = matchFor(s),
+        inferred = inferWeek(d.path, plan.lectures) || match?.week || 0,
         week = choice.week ?? inferred;
       const pdf = /\.pdf$/i.test(d.path);
       const read = d.processed?.fingerprint === d.fingerprint ? d.processed.parts : undefined;
@@ -146,6 +179,25 @@ export function sourceSelection(
           reason = (e as Error).message;
         }
       } else if (read?.length && choice.pages !== "all") reason = "Choose more pages or enter all";
+      // Matching is a separate course-wide pass over unassigned files. Keep every
+      // other gate, including explicit "Leave unassigned" and previously read pages.
+      const canAssign =
+        !!weeks.length &&
+        !reason &&
+        !choice.role &&
+        choice.week == null &&
+        !week &&
+        (!want || want.has(s.id)) &&
+        d.class !== "admin" &&
+        d.state !== "processed" &&
+        d.size > 0 &&
+        (!bookPdf(d.path) || !!pages || (!excludeBooks && choice.pages === "all"));
+      const assignment =
+        choice.week == null && match
+          ? match.week
+            ? `AI · Week ${match.week} · ${topics.get(match.topic!)?.label}` + (pdf && match.page ? ` · p. ${match.page}` : "")
+            : match.reason
+          : undefined;
       if (choice.role)
         reason =
           choice.role === "reference" ? "Reference only" : choice.role === "replace" ? "Waiting for replacement" : "On hold";
@@ -164,6 +216,9 @@ export function sourceSelection(
         admin: d.class === "admin",
         week,
         inferred,
+        assignment,
+        attempted: !!match,
+        canAssign,
         choice,
         pages,
         warnings,
@@ -177,6 +232,7 @@ export function sourceSelection(
   const ids = new Set(included.map((r) => r.id));
   return {
     rows,
+    candidates: rows.filter((row) => row.canAssign),
     scope,
     label: scopeLabel(plan),
     files: base.filter((s) => ids.has(s.id)),
@@ -186,7 +242,11 @@ export function sourceSelection(
 }
 
 export type SelectionRow = ReturnType<typeof sourceSelection>["rows"][number];
-export type PlanEdit = Partial<Omit<SourcePlan, "files">> & { id?: string; fingerprint?: string; choice?: FileChoice };
+export type PlanEdit = Partial<Omit<SourcePlan, "files" | "matches">> & {
+  id?: string;
+  fingerprint?: string;
+  choice?: FileChoice;
+};
 
 export function editPlan(plan: SourcePlan, edit: PlanEdit, sources: SourceEntity[]): SourcePlan {
   const { id, fingerprint, choice, ...settings } = edit;

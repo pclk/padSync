@@ -99,6 +99,8 @@ export function PipelinePanel({ course, sources, onError, picked = [], onPicked 
                   : job.status === "running"
                     ? (job.kind === "concepts"
                       ? "The Mac is reading the syllabus…"
+                      : job.kind === "assign"
+                        ? "Matching source samples to syllabus weeks…"
                       : job.chain
                         ? `The Mac is writing what the last run left (follow-up ${job.chain})…`
                         : job.kind === "process" && job.count !== undefined
@@ -232,7 +234,7 @@ function PagesToImprove({ course, busy, onError }: { course: FolderEntity; busy:
   );
 }
 
-const RUN_KINDS: Record<PipelineStep, string> = { concepts: "Concept tree", process: "Processing", pages: "Rendering pages" };
+const RUN_KINDS: Record<PipelineStep, string> = { concepts: "Concept tree", assign: "Week assignments", process: "Processing", pages: "Rendering pages" };
 
 /** The course's last few runs: each opens to every AI step it took (src/lib/run-steps.ts). */
 function RecentRuns({ courseId, running }: { courseId: string; running?: string }) {

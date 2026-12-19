@@ -1,6 +1,6 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
-import { courseWeeks, defaultPlan, sourceSelection } from "./source-plan";
+import { defaultPlan, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
 import { taskModel } from "./task-models";
 import { db } from "./db";
@@ -47,6 +47,7 @@ export interface CourseJob {
   /** A job queued by the one before it for what that one left (plan 3.1): how many links so far. */
   chain?: number;
   scheduled?: boolean;
+  syllabus?: string;
   /** Freeze the resolved model and reading choices across reloads and follow-up jobs. */
   weekScope?: number[];
   receipts?: ReadingReceipt[];
@@ -101,6 +102,7 @@ const GIVE_UP_MS = 24 * 3_600_000;
 export const LABELS: Record<CourseJobKind, { running: string; done: string; failed: string }> = {
   // Plain names (P-06, L-376, L-397); a failure names the action (L-039).
   scan: { running: "Scanning folder", done: "Folder scanned", failed: "Could not scan the folder" },
+  assign: { running: "Assigning source weeks", done: "Source weeks assigned", failed: "Could not assign source weeks" },
   concepts: { running: "Proposing concepts", done: "Concepts proposed", failed: "Could not propose concepts" },
   process: { running: "Processing files", done: "Files processed", failed: "Could not process the files" },
   pages: { running: "Updating page layout", done: "Page layout updated", failed: "Could not update the page layout" },
@@ -271,8 +273,46 @@ export function courseProcessing(courseId: string) {
   return processingFor(read(courseKeys(courseId).processing, DEFAULT_PROCESSING));
 }
 
+// Manual runs may retry an uncertain match. Automatic scans only pay for
+// previously unseen files, changed content, new page ranges or a new syllabus.
+async function queueAssignments(folder: FolderEntity, picked?: string[], afterScan?: CourseJob) {
+  const course = folder.data.course!;
+  const keys = courseKeys(folder.id);
+  const sources = await courseSources(folder.id);
+  const plan = read(keys.sourcePlan, defaultPlan);
+  if (afterScan && !plan.autoAssign) return;
+  const selected = courseProcessing(folder.id);
+  const processing = { ...selected, model: selected.model ?? taskModel("pipeline") };
+  const { candidates } = sourceSelection(sources, plan, course, picked, selected.excludeBookPdfs);
+  const pending = candidates.filter(row => !afterScan || !row.attempted);
+  if (!pending.length) return;
+  const ids = new Set(pending.map(row => row.id));
+  const pageRanges = Object.fromEntries(pending.flatMap(row => row.pages ? [[row.id, row.pages]] : []));
+  const { maxCalls, maxTokens, mechanicalModel } = read(keys.policy, defaultPolicy);
+  const id = await requestPipeline(folder, "assign", {
+    pageRanges, holdScans: selected.holdScans, fallbacks: selected.fallbacks,
+    policy: { ...defaultPolicy, maxCalls, maxTokens, mechanicalModel },
+  }, {}, processing.model, sources.filter(s => ids.has(s.id)));
+  add({ id, courseId: folder.id, code: course.code, kind: "assign", at: Date.now(), count: pending.length,
+    processing, syllabus: syllabusKey(course), scheduled: afterScan?.scheduled });
+  return id;
+}
+
+async function processScheduled(job: CourseJob, folder: FolderEntity) {
+  const keys = courseKeys(job.courseId);
+  if (!job.scheduled || !read(keys.schedule, "") || !folder.data.course?.concepts?.length) return;
+  const selection = sourceSelection(await courseSources(job.courseId), read(keys.sourcePlan, defaultPlan),
+    folder.data.course, undefined, courseProcessing(job.courseId).excludeBookPdfs);
+  if (selection.files.length) await startPipeline(folder, "process", { plainFirst: false });
+}
+
 /** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
 export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing } = {}) {
+  if (step === "assign") {
+    const id = await queueAssignments(folder, extra.only);
+    if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
+    return id;
+  }
   const selected = opts.processing ?? courseProcessing(folder.id);
   const processing = { ...selected, commentary: extra.commentary ?? selected.commentary, model: selected.model ?? taskModel("pipeline") };
   if (step !== "concepts") {
@@ -310,7 +350,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   const sources = await courseSources(folder.id);
   if (step === "process") {
     const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
-    const selection = sourceSelection(sources, plan, courseWeeks(folder.data.course!), extra.only, selected.excludeBookPdfs);
+    const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs);
     count = selection.files.length;
     if (selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
       if (!count) throw new Error("No files left to process. Check weeks, pages and held files in Inspect sources.");
@@ -448,15 +488,6 @@ async function finish(job: CourseJob, done: ServerJob) {
       return;
     }
     const r = await saveScan(job.courseId, scan);
-    if (job.scheduled && read(keys.schedule, "") && scan.complete !== false) {
-      const folder = await course(job.courseId);
-      const settings = courseProcessing(job.courseId);
-      if (folder?.data.course?.concepts?.length) {
-        const selection = sourceSelection(await courseSources(job.courseId), read(keys.sourcePlan, defaultPlan),
-          courseWeeks(folder.data.course), undefined, settings.excludeBookPdfs);
-        if (selection.files.length) await startPipeline(folder, "process", {plainFirst:false});
-      }
-    }
     const down = downloadSummary(scan);
     const line = summary(r);
     // A partial scan (a folder it couldn't read, or the file limit) only marks files gone where it looked.
@@ -464,9 +495,42 @@ async function finish(job: CourseJob, done: ServerJob) {
     writeValue(keys.scanLast, `${down.line ? `${down.line} · ` : ""}${line}${partial}${scan.skipped.length ? ` · skipped ${scan.skipped.length}: ${scan.skipped.slice(0, 3).join("; ")}` : ""} · ${new Date(scan.scannedAt).toLocaleString()}`);
     if (down.errors.length) writeValue(keys.notes, down.errors.slice(0, 5).join("\n"));
     showNotice({ tone: "done", message: `${job.code}: ${line}`, href: sourcesHref(job.courseId), action: "Open" });
+    if (scan.complete !== false && (job.scheduled || read(keys.sourcePlan, defaultPlan).autoAssign)) {
+      const folder = await course(job.courseId);
+      if (folder?.data.course?.concepts?.length && !folder.deleted) {
+        if (read(keys.sourcePlan, defaultPlan).autoAssign && await queueAssignments(folder, undefined, job)) return;
+        await processScheduled(job, folder);
+      }
+    }
     return;
   }
   if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
+  if (job.kind === "assign") {
+    if (result.step !== "assign" || !Array.isArray(result.assignments)) throw new Error("Missing week assignments. Update the Mac bridge.");
+    const folder = await course(job.courseId);
+    const data = folder?.data.course;
+    if (!folder || !data || folder.deleted) return;
+    if (!job.syllabus || job.syllabus !== syllabusKey(data)) throw new Error("The syllabus changed. Assign weeks again.");
+    const sources = await courseSources(job.courseId);
+    const plan = read(keys.sourcePlan, defaultPlan);
+    const { candidates } = sourceSelection(sources, plan, data, undefined, courseProcessing(job.courseId).excludeBookPdfs);
+    const eligible = new Map(candidates.map(row => [row.id, row]));
+    const files = plan.matches?.syllabus === job.syllabus ? { ...plan.matches.files } : {};
+    let assigned = 0, uncertain = 0;
+    for (const match of result.assignments) {
+      const row = eligible.get(match.id);
+      if (!row || row.fingerprint !== match.fingerprint || row.pages !== match.pages) continue;
+      files[row.id] = match;
+      if (match.week) assigned++;
+      else uncertain++;
+    }
+    writeValue(keys.sourcePlan, { ...plan, matches: { syllabus: job.syllabus, files } });
+    const line = `Assigned weeks to ${assigned} files · ${uncertain} need review`;
+    writeValue(keys.pipelineLast, line);
+    showNotice({ tone: "done", message: `${job.code}: ${line}`, href: sourcesHref(job.courseId, "pages"), action: "Open" });
+    await processScheduled(job, folder);
+    return;
+  }
   // What the run left (weeks past its time budget, plain pages to write, stale writing) goes to the
   // next job at once, whatever happens to this result (plan 3.1, 3.2, 3.4).
   const next = job.kind === "concepts" ? [] : chainedWeeks(result).filter(n=>!job.weekScope || job.weekScope.includes(n));
@@ -567,7 +631,7 @@ export async function pollCourseJobs() {
       const since = cursors.get(job.id) ?? 0;
       const delta = await readWorkspace(job.id, since).catch(() => undefined);
       activity = delta ? delta.progress : progress.get(job.id)?.activity;
-      if (delta && job.kind !== "concepts")
+      if (delta && (job.kind === "process" || job.kind === "pages"))
         await once(job.id, () => publishNew(job, since, delta, s.control)).catch(() => {});
     }
     const lines = s.status === "running" ? s.output.split("\n").filter(Boolean) : [];

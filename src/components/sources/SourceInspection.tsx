@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { courseKeys, useCourseValue } from "@/lib/course-jobs";
+import { courseKeys, startPipeline, useCourseValue } from "@/lib/course-jobs";
 import { DEFAULT_PROCESSING, processingFor } from "@/lib/course-processing";
 import {
   courseWeeks,
@@ -20,15 +20,17 @@ export function useSourceSelection(course: FolderEntity, sources: SourceEntity[]
   const keys = courseKeys(course.id);
   const [plan, save] = useCourseValue(keys.sourcePlan, defaultPlan);
   const [prefs] = useCourseValue(keys.processing, DEFAULT_PROCESSING);
-  const available = courseWeeks(course.data.course!);
+  const data = course.data.course!;
   const ids = picked.length ? picked : undefined;
-  const selection = sourceSelection(sources, plan, available, ids, processingFor(prefs).excludeBookPdfs);
+  const selection = sourceSelection(sources, plan, data, ids, processingFor(prefs).excludeBookPdfs);
   return {
     ...selection,
+    ready: courseWeeks(data).length > 0,
+    assign: () => startPipeline(course, "assign", { only: ids }),
     plan,
     available: pickerWeeks(course.data.course!, sources, plan),
     code: course.data.course!.code,
-    estimates: estimateFiles(sourceSelection(sources, plan, available, ids)),
+    estimates: estimateFiles(sourceSelection(sources, plan, data, ids)),
     edit: (patch: PlanEdit) => save(editPlan(plan, patch, sources)),
   };
 }
@@ -81,6 +83,20 @@ function Scope({ review: r }: { review: Review }) {
 
 export function SourceInspection({ review: r }: { review: Review }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [assigning, setAssigning] = useState(false);
+  const [error, setError] = useState("");
+  const assign = async () => {
+    setAssigning(true);
+    setError("");
+    try {
+      await r.assign();
+      ref.current?.close();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAssigning(false);
+    }
+  };
   const [opened, setOpened] = useState(false);
   const [filter, setFilter] = useState("all");
   const [find, setFind] = useState("");
@@ -122,6 +138,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
           (filter === "included" && !row.reason) ||
           (filter === "held" && row.reason) ||
           (filter === "unknown" && !row.week) ||
+          (filter === "ai" && row.assignment && row.week) ||
           (filter === "review" && (warnings.length || checked?.broken || checked?.soft || checked?.sparse || checked?.ocr))),
     )
     .sort(
@@ -153,7 +170,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
         className="m-auto w-[min(960px,95vw)] rounded-2xl p-0 shadow-xl backdrop:bg-slate-900/30"
       >
         <div className="flex max-h-[86dvh] flex-col text-sm text-slate-800">
-          <header className="space-y-3 border-b border-slate-200 p-4">
+          <header className="max-h-[60dvh] shrink-0 space-y-3 overflow-y-auto border-b border-slate-200 p-4">
             <div className="flex items-center justify-between gap-2">
               <strong className="text-lg">Inspect sources · {r.code}</strong>
               <button className="btn btn-primary btn-sm" onClick={() => ref.current?.close()}>
@@ -161,14 +178,38 @@ export function SourceInspection({ review: r }: { review: Review }) {
               </button>
             </div>
             <Scope review={r} />
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={r.plan.lectures} onChange={(e) => r.edit({ lectures: e.target.checked })} />
-              Treat lecture numbers as week numbers
-            </label>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+              <button
+                className="btn btn-secondary btn-sm"
+                disabled={!r.candidates.length || assigning || !!active}
+                onClick={() => void assign()}
+              >
+                Assign weeks with AI · {r.candidates.length}
+              </button>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={!!r.plan.autoAssign}
+                  onChange={(e) => r.edit({ autoAssign: e.target.checked })}
+                />
+                Auto-assign after scans
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={r.plan.lectures} onChange={(e) => r.edit({ lectures: e.target.checked })} />
+                Treat lecture numbers as week numbers
+              </label>
+            </div>
             <p className="text-xs text-slate-600">
-              Week labels take priority. Limited updates leave unassigned files pending. Choices save here for this course,
-              including scheduled updates. Ticks in the file list narrow this run only.
+              {!r.ready && <strong>Approve syllabus topics with teaching weeks first. </strong>}
+              AI compares short samples from unassigned files with the full syllabus, even during a week limit. Manual
+              choices and week labels win. Limited updates skip uncertain matches. File ticks narrow one run. Automatic scans
+              use the saved choices on this device.
             </p>
+            {error && (
+              <p role="alert" className="text-xs text-red-700">
+                {error}
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <input
                 type="search"
@@ -183,6 +224,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
                 <option value="included">Included</option>
                 <option value="held">Waiting</option>
                 <option value="unknown">Unassigned</option>
+                <option value="ai">AI assigned</option>
                 <option value="review">Warnings</option>
               </select>
               {active ? (
@@ -225,6 +267,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
                       className="rounded-lg border border-slate-200 p-1.5"
                     >
                       <option value="">Auto · {row.inferred ? "Week " + row.inferred : "Unassigned"}</option>
+                      <option value="0">Leave unassigned</option>
                       {r.available.map((n) => (
                         <option key={n} value={n}>
                           Week {n}
@@ -265,6 +308,9 @@ export function SourceInspection({ review: r }: { review: Review }) {
                       </>
                     )}
                   </div>
+                  {row.assignment && (
+                    <p className={row.week ? "text-xs text-brand-700" : "text-xs text-amber-800"}>{row.assignment}</p>
+                  )}
                   {row.choice.role === "replace" && (
                     <p className="text-xs">
                       Replace the original in the Mac course folder and scan again. Check page ranges after replacement.

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { defaultPlan, editPlan, inferWeek, pickerWeeks, sourceSelection, type SourcePlan } from "@/lib/source-plan";
+import {
+  defaultPlan,
+  editPlan,
+  inferWeek,
+  pickerWeeks,
+  sourceSelection,
+  syllabusKey,
+  type SourcePlan,
+} from "@/lib/source-plan";
 import type { SourceEntity } from "@/lib/types";
 import { inspectText } from "../bridge/inspect-pdf";
 import { pageRanges } from "../bridge/page-ranges";
@@ -11,6 +19,13 @@ const row = (id: string, path: string, fp = id) =>
 
 describe("Source review", () => {
   const plan: SourcePlan = { ...defaultPlan, mode: "only", week: 1 };
+  const course = {
+    code: "MA1521",
+    concepts: [
+      { id: "C1", week: 1, label: "Limits" },
+      { id: "C2", week: 2, label: "Derivatives" },
+    ],
+  };
   const files = [
     row("a", "Lectures/L2 Week 01 1st.pdf"),
     row("b", "Week 02/L1.pdf"),
@@ -20,14 +35,18 @@ describe("Source review", () => {
   ];
   it("can plan before approval and never files later material under earlier topics", () => {
     expect(pickerWeeks({ code: "MA1521" }, files, plan)).toEqual([1, 2]);
-    const selection = sourceSelection(files, { ...plan, mode: "through", week: 2 }, [1]);
+    const selection = sourceSelection(
+      files,
+      { ...plan, mode: "through", week: 2 },
+      { ...course, concepts: course.concepts.slice(0, 1) },
+    );
     expect(selection.rows.find((row) => row.id === "b")?.reason).toBe("Awaiting Week 2 topics");
     expect(selection.files.map((f) => f.id)).toEqual(["a", "v"]);
   });
   it("keeps uncertain files out, supports lecture numbering, and catches late arrivals", () => {
-    expect(sourceSelection(files, plan, [1, 2]).files.map((f) => f.id)).toEqual(["a", "v"]);
-    expect(sourceSelection(files, { ...plan, lectures: true }, [1, 2], ["b", "c"]).files.map((f) => f.id)).toEqual(["c"]);
-    expect(sourceSelection(files, { ...plan, mode: "through", week: 2 }, [1, 2]).files.map((f) => f.id)).toEqual([
+    expect(sourceSelection(files, plan, course).files.map((f) => f.id)).toEqual(["a", "v"]);
+    expect(sourceSelection(files, { ...plan, lectures: true }, course, ["b", "c"]).files.map((f) => f.id)).toEqual(["c"]);
+    expect(sourceSelection(files, { ...plan, mode: "through", week: 2 }, course).files.map((f) => f.id)).toEqual([
       "a",
       "b",
       "v",
@@ -39,26 +58,59 @@ describe("Source review", () => {
     expect(inferWeek("lecture02 week 4", true)).toBe(4);
     expect(inferWeek("Week 01 - 2026-08-12 Wed", false)).toBe(1);
   });
+  it("keeps personal choices ahead of AI and expires matches when pages, content or the syllabus change", () => {
+    const filesWithMatch = {
+      ...plan,
+      matches: {
+        syllabus: syllabusKey(course),
+        files: {
+          c: { id: "c", fingerprint: "c", topic: "C2", week: 2, page: 7 },
+        },
+      },
+    };
+    const selected = (p = filesWithMatch, data = course, list = files) =>
+      sourceSelection(list, p, data).rows.find((r) => r.id === "c")!;
+    expect(sourceSelection(files, plan, course).candidates.map((r) => r.id)).toEqual(["c"]);
+    expect(sourceSelection(files, plan, course, ["a"]).candidates).toEqual([]);
+    expect(selected()).toMatchObject({
+      week: 2,
+      assignment: "AI · Week 2 · Derivatives · p. 7",
+      reason: "Outside selected weeks",
+    });
+    expect(selected({ ...filesWithMatch, lectures: true }).week).toBe(1);
+    const invalid = { ...filesWithMatch.matches.files.c, week: 1 };
+    expect(selected({ ...plan, matches: { ...filesWithMatch.matches, files: { c: invalid } } }).week).toBe(0);
+    expect(selected(filesWithMatch, { ...course, concepts: course.concepts.slice(0, 1) }).week).toBe(0);
+    expect(selected(filesWithMatch, course, [row("c", "Loose.pdf", "new")]).week).toBe(0);
+    const change = (choice: { week?: number; pages?: string; role?: "hold" }) =>
+      sourceSelection(files, editPlan(filesWithMatch, { id: "c", fingerprint: "c", choice }, files), course).rows[3];
+    expect(change({ week: 1 })).toMatchObject({ week: 1, reason: "" });
+    expect(change({ week: 0 })).toMatchObject({ week: 0, canAssign: false });
+    expect(change({ pages: "1-2" })).toMatchObject({ week: 0, canAssign: true });
+    expect(change({ role: "hold", pages: "1-2" }).canAssign).toBe(false);
+    expect(change({ pages: "2-1" }).canAssign).toBe(false);
+  });
+
   it("keeps holds across schedules, revisits replacements, and detects duplicates", () => {
     const p = editPlan(plan, { id: "a", fingerprint: "a", choice: { role: "replace" } }, files);
-    expect(sourceSelection(files, p, [1, 2]).files.map((f) => f.id)).toEqual(["v"]);
+    expect(sourceSelection(files, p, course).files.map((f) => f.id)).toEqual(["v"]);
     const replaced = row("a", files[0].data.path, "replaced");
-    const result = sourceSelection([replaced, row("copy", "W1 copy.pdf", "replaced")], p, [1, 2]);
+    const result = sourceSelection([replaced, row("copy", "W1 copy.pdf", "replaced")], p, course);
     expect(result.files[0].id).toBe("a");
     expect(result.rows[1].duplicate).toBe(true);
     expect(
-      sourceSelection(files, p, [1, 2])
+      sourceSelection(files, p, course)
         .rows.find((r) => r.video)
         ?.warnings.join(),
     ).toMatch(/slides/);
   });
   it("reads assigned chapters once and never silently expands the range after a file change", () => {
     const p = editPlan(plan, { id: "d", fingerprint: "d", choice: { week: 1, pages: "7, 4–6" } }, files);
-    expect(sourceSelection(files, p, [1, 2], ["d"], true).pageRanges).toEqual({ d: "4-7" });
+    expect(sourceSelection(files, p, course, ["d"], true).pageRanges).toEqual({ d: "4-7" });
     const book = row("d", "Books/Shared.pdf");
     book.data.processed = { fingerprint: "d", parts: ["4-7"], at: 0 };
-    expect(sourceSelection([book], p, [1, 2]).files).toEqual([]);
-    expect(sourceSelection([row("d", book.data.path, "new")], p, [1, 2]).files).toEqual([]);
+    expect(sourceSelection([book], p, course).files).toEqual([]);
+    expect(sourceSelection([row("d", book.data.path, "new")], p, course).files).toEqual([]);
     expect(() => pageRanges("3-1")).toThrow();
     expect(() => pageRanges("0")).toThrow();
   });

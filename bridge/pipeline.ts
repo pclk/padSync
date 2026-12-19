@@ -1,9 +1,10 @@
 // The source pipeline (docs/developer/10-courses-and-pipeline.md, plan §4–§9): turns a course's files into concept-keyed
 // pieces and the weekly Overview and Reference pages. Runs on the Mac as a `pipeline` job; padSync
 // sends what it knows (the approved concept tree, the course's source rows) as pipeline.json and
-// gets result.json back. Three steps:
+// gets result.json back. Four steps:
 //
 //   concepts  the syllabus and schedule → a proposed concept tree (you approve it in padSync)
+//   assign    short text samples → approved syllabus weeks, without processing the files
 //   process   each new or changed source → its text → {concept: passage | problem | exercise} units,
 //             every quote checked word for word against the file; then the weeks those units
 //             touch are rendered again (bridge/pages.ts) and course events go to the calendar
@@ -22,6 +23,7 @@ import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { joinAnswers, pairSources } from "./pairs.ts";
 import { pageNumbers, pageRanges } from "./page-ranges.ts";
+import { assignWeeks, type WeekAssignment } from "./week-assignment.ts";
 import { selectBookPages } from "./book-outline.ts";
 import { needsPageImage, transcribeBatch } from "./math-pages.ts";
 import { readableClips } from "./clips.ts";
@@ -72,7 +74,7 @@ export interface PipelineSource {
   readParts?: string[];
 }
 
-export type PipelineStep = "concepts" | "process" | "pages";
+export type PipelineStep = "concepts" | "assign" | "process" | "pages";
 
 import { studioPage, type StudioRequest } from "./studio.ts";
 export interface PipelineRequest {
@@ -169,6 +171,7 @@ export interface PageOut {
 const semantics = (sections: PageSection[]) => Object.fromEntries(sections.filter((s) => s.concept).map((s) => [s.concept, s.semantic]));
 
 export interface PipelineResult {
+  assignments?: WeekAssignment[];
   version: 1;
   step: PipelineStep;
   course: string;
@@ -1036,7 +1039,7 @@ function parseRequest(raw: unknown): PipelineRequest {
   const r = (raw ?? {}) as Partial<PipelineRequest>;
   if (r.version !== 1 && r.version !== 2) throw new Error("This Mac's bridge is older than padSync's pipeline: update it.");
   if (typeof r.course !== "string" || !COURSE_RE.test(r.course)) throw new Error("A pipeline job needs a course folder name.");
-  if (r.step !== "concepts" && r.step !== "process" && r.step !== "pages") throw new Error(`Unknown pipeline step "${String(r.step)}".`);
+  if (r.step !== "concepts" && r.step !== "assign" && r.step !== "process" && r.step !== "pages") throw new Error(`Unknown pipeline step "${String(r.step)}".`);
   if (r.maxMathsPages !== undefined && (!Number.isSafeInteger(r.maxMathsPages) || r.maxMathsPages < 0))
     throw new Error("The per-PDF maths limit must be a non-negative whole number.");
   const concepts = (Array.isArray(r.concepts) ? r.concepts : []).filter((c) => c && CONCEPT_ID_RE.test(c.id) && typeof c.label === "string");
@@ -1064,11 +1067,15 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     return file;
   };
   type Text = { pages: string[]; times?: [number, number][]; words?: [number, number, string][]; figures?: number[]; ocr?: number[] };
-  const textOf = async (s: PipelineSource, file: string): Promise<Text> => {
+  const cachedText = async (s: PipelineSource) => {
     const key = join("text", `${s.fingerprint}.json`);
     const cached = await readJson<Text>(join(work, key)) ?? (deps.cacheDir ? await readJson<Text>(join(workDir(folder), key)) : null);
     // Text read before cleanText existed is cleaned on the way out.
-    if (cached) return { ...cached, pages: cached.pages.map(cleanText) };
+    return cached ? { ...cached, pages: cached.pages.map(cleanText) } : null;
+  };
+  const textOf = async (s: PipelineSource, file: string): Promise<Text> => {
+    const cached = await cachedText(s);
+    if (cached) return cached;
     let text: Text;
     if (s.class === "video") {
       if (!deps.transcribe) throw new Error(`recordings need speech on this Mac (${deps.transcribeOff ?? "turned off"})`);
@@ -1196,6 +1203,22 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   if (scope !== undefined && (!Array.isArray(scope) || !scope.length || scope.some(w=>!Number.isSafeInteger(w) || w < 1)))
     throw new Error("Choose at least one valid teaching week.");
   const byId = new Map(req.concepts.map((c) => [c.id, c]));
+  if (req.step === "assign") {
+    if (scope) throw new Error("Assign weeks separately from a limited page update.");
+    const picked = req.only && new Set(req.only);
+    const sources = req.sources.filter(s => (!picked || picked.has(s.id)) &&
+      s.class !== "admin" && s.state !== "processed" && s.state !== "deleted");
+    const topics = req.concepts.map(({id, label}) => ({id, label, week: conceptWeek(id, byId)}))
+      .filter(t => Number.isSafeInteger(t.week) && t.week > 0);
+    deps.progress(`Sampling text from ${sources.length} files`);
+    await prefetchOffice(sources);
+    result.assignments = await assignWeeks(sources, topics, req.weeks, req.pageRanges ?? {}, !!req.holdScans, async s => {
+      // Never start speech, maths transcription or page generation just to decide a week.
+      if (s.class === "video") return cachedText(s);
+      return textOf(s, await fileOf(s));
+    }, deps);
+    return result;
+  }
   const inScope = (week:number) => !scope || scope.includes(week);
   const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
   if (!topics.length) throw new Error("There are no approved topics for the selected weeks.");
@@ -1995,6 +2018,10 @@ export function pageTitle(course: string, week: number, kind: "overview" | "refe
 export function resultSummary(r: PipelineResult, names: Map<string, string>) {
   const name = (id: string) => names.get(id) ?? id;
   const lines: string[] = [];
+  if (r.assignments) {
+    const n = r.assignments.filter(a => a.week).length;
+    lines.push(`Assigned weeks to ${n} files. ${r.assignments.length - n} need review.`);
+  }
   if (r.proposal) lines.push(`Proposed ${r.proposal.concepts.length} concepts${r.proposal.added.length ? `, ${r.proposal.added.length} new` : ""}.`);
   if (r.processed.length) lines.push(`Processed ${r.processed.length}: ${r.processed.map((p) => `${name(p.id)} (${p.units} piece${p.units === 1 ? "" : "s"})`).join(", ")}.`);
   if (r.failed.length) lines.push(`Failed ${r.failed.length}: ${r.failed.map((f) => `${name(f.id)}: ${f.error}`).join("; ")}.`);

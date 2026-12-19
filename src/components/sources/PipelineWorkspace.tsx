@@ -95,7 +95,7 @@ export function PipelineWorkspace(props: Props) {
               at: Date.parse(j.createdAt),
               status: j.status,
               output: j.output,
-              kind: j.question.startsWith("Propose") ? "concepts" : j.question.startsWith("Process") ? "process" : "pages",
+              kind: j.question.startsWith("Assign source weeks") ? "assign" : j.question.startsWith("Propose") ? "concepts" : j.question.startsWith("Process") ? "process" : "pages",
             })),
         );
       } catch {
