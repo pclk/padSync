@@ -1,6 +1,7 @@
 import AppKit
 import GRDB
 import PadData
+import PDFKit
 import PadModel
 import XCTest
 @testable import padSync
@@ -29,6 +30,94 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-webShell"]), .web)
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-testControlPort", "47811"]), .web)
         XCTAssertEqual(AppDelegate.initialShellMode(arguments: ["padSync", "-testControlPort", "47811", "-nativeShell"]), .native)
+    }
+
+    func testMacRoutesPreserveDeckAndReturnThroughTemporaryTools() throws {
+        let defaults = UserDefaults.standard
+        let saved = defaults.string(forKey: MacAppModel.lastRouteKey)
+        defer { defaults.set(saved, forKey: MacAppModel.lastRouteKey) }
+        let db = try AppDatabase.inMemory()
+        let app = MacAppModel(store: MacStore(database: db, transport: StubTransport()), webController: WebController())
+        let url = try XCTUnwrap(URL(string: "padsync://cards?tab=cards&notebook=math&card=two"))
+        app.navigate(to: try XCTUnwrap(Links.path(from: url)))
+        XCTAssertEqual(app.cardsTab, .browse)
+        XCTAssertEqual(app.cards.deckNotebookId, "math")
+        XCTAssertEqual(app.cards.selectedID, "two")
+        XCTAssertEqual(MacRoute.from(path: "/cards?tab=browse"), app.route)
+        app.cardsTab = .approve
+        XCTAssertEqual(app.route, .cards(.approve))
+        app.cardsTab = .browse
+        app.openWebCards(.init(id: "two", notebookId: "math", sectionId: "", data: .object([:])), chat: true)
+        XCTAssertEqual(app.route.webPath, "/cards?tab=cards&notebook=math&card=two&chat=1")
+        app.goBack()
+        XCTAssertEqual(app.route, .cards(.browse))
+        XCTAssertEqual(app.cards.selectedID, "two")
+        app.route = .chats
+        app.openNotebook("math", sectionId: "one")
+        let book = app.notebookModel(for: "math")
+        let original = book.jump
+        app.navigate(to: "/notebook?id=math#section-four")
+        XCTAssertEqual(book.contextFocus, "four")
+        XCTAssertNotEqual(original, book.jump)
+        app.route = .settings
+        app.settingsSection = "writing"
+        app.openWeb("/settings#lasso")
+        app.goBack()
+        XCTAssertEqual(app.settingsSection, "writing")
+        app.leaveSettings()
+        XCTAssertEqual(app.route, .notebook(id: "math", sectionId: "four"))
+        app.goBack()
+        XCTAssertEqual(app.route, .chats)
+        app.goForward()
+        XCTAssertEqual(app.route, .notebook(id: "math", sectionId: "four"))
+    }
+
+    func testReplySeparatesCitationsAndEvidenceEvenWhenIncomplete() {
+        let output = """
+        See [cite:c1] and [cite:gone].
+        ```padsync-citations
+        {"c1":{"kind":"section","sectionId":"s1","notebookId":"nb","label":"Convergence"}}
+        ```
+        ```padsync-differences
+        [{"claim":"Boundary","positions":[{"who":"lead","says":"Open"}],"decided":"Use the strict bound"}]
+        ```
+        """
+        let reply = MacReply(output)
+        XCTAssertEqual(reply.text, "See (Convergence) and (Source unavailable).")
+        XCTAssertEqual(reply.sources.first?.anchor?["sectionId"]?.string, "s1")
+        XCTAssertNil(reply.sources.last?.anchor)
+        XCTAssertTrue(reply.evidence.joined().contains("strict bound"))
+        XCTAssertEqual(MacReply("Page [cite:c1]\n```padsync-citations\n[{\"id\":\"c1\"").text, "Page (Source unavailable)")
+        XCTAssertEqual(MacReply("```swift\nprint(1)\n```").text, "```swift\nprint(1)\n```")
+    }
+
+    func testDecisionsRejectStaleVersionsAndUndoRestoresDeletedRow() async throws {
+        let db = try AppDatabase.inMemory()
+        let cards = MacCardsModel(database: db, sync: SyncEngine(db: db, transport: StubTransport()))
+        var original = Entity(id: "pending", kind: .card, notebookId: "math", parentId: "",
+                              data: .object(["status": "pending", "type": "basic", "front": "Question", "back": "Answer",
+                                             "source": .object(["quote": "The ratio"]), "warnings": .array(["Missing absolute value"])]),
+                              hlc: "", deleted: false, dirty: true)
+        var request = original
+        request.id = "request"
+        request.data["feedback"] = "Rewrite"
+        var draft = original
+        draft.id = "draft"
+        draft.data["drafting"] = .object(["jobId": "job"])
+        try db.save([original, request, draft])
+        for _ in 0..<100 where cards.snapshot.reviewCards.count != 3 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(cards.pendingCards.map(\.id), ["pending"])
+        let card = try XCTUnwrap(cards.pendingCards.first)
+        XCTAssertEqual(card.sourceQuote, "The ratio")
+        XCTAssertTrue(card.issues.contains("Missing absolute value"))
+        try cards.change(card) { $0.deleted = true }
+        XCTAssertEqual(try cards.undoDecision(), "pending")
+        let restored = try await db.writer.read { try Entity.fetchOne($0, key: "pending") }
+        XCTAssertEqual(restored?.deleted, false)
+        XCTAssertEqual(restored?.data, original.data)
+        original.data["back"] = "Updated elsewhere"
+        try db.save([original])
+        XCTAssertThrowsError(try cards.decide(card, status: "approved"))
     }
 
     func testNativeLibraryCRUDAndSearch() async throws {
@@ -100,6 +189,41 @@ final class HybridShellTests: XCTestCase {
         try cards.setStatus(cardId: "card-pending", status: "approved")
         let updatedPending = try db.writer.read { try Entity.fetchOne($0, key: "card-pending") }
         XCTAssertEqual(updatedPending?.data["status"]?.string, "approved")
+    }
+
+    func testColdPrintedExportWaitsForEveryPage() async throws {
+        let db = try AppDatabase.inMemory()
+        let store = MacStore(database: db, transport: StubTransport())
+        let book = UUID().uuidString
+        let titles = ["Convergence", "Remainder", "Comparison", "Boundary"]
+        let pages = titles.enumerated().map { i, title in
+            Entity(id: "p\(i)", kind: .section, notebookId: book, parentId: "",
+                   data: .object(["order": .int(Int64(i)), "title": .string(title + " " + book),
+                                  "blocks": .array([]), "template": .string("plain")]),
+                   hlc: "", deleted: false, dirty: true)
+        }
+        try db.save(pages)
+        let model = MacNotebookModel(notebookId: book, store: store, artifactMaker: ArtifactMaker())
+        let bytes = await model.buildVectorPDFData()
+        let doc = try XCTUnwrap(PDFDocument(data: try XCTUnwrap(bytes)))
+        XCTAssertEqual(doc.pageCount, titles.count)
+        for (index, title) in titles.enumerated() {
+            XCTAssertTrue(doc.page(at: index)?.string?.contains(title) == true, "Missing printed content on page \(index + 1)")
+        }
+        XCTAssertTrue(model.pendingPages.isEmpty)
+    }
+
+    func testUnavailablePDFBlocksExport() async throws {
+        let db = try AppDatabase.inMemory()
+        let store = MacStore(database: db, transport: StubTransport())
+        let missing = Entity(id: "missing", kind: .section, notebookId: "book", parentId: "",
+                             data: .object(["pdf": .object(["documentId": .string(UUID().uuidString), "page": 1])]),
+                             hlc: "", deleted: false, dirty: true)
+        try db.save([missing])
+        let model = MacNotebookModel(notebookId: "book", store: store, artifactMaker: ArtifactMaker())
+        let bytes = await model.buildVectorPDFData()
+        XCTAssertNil(bytes)
+        XCTAssertEqual(model.pendingPages.map(\.id), ["missing"])
     }
 
     func testNativeNotebookReadAndQuartzExport() async throws {

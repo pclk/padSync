@@ -13,6 +13,7 @@ struct MacLibraryView: View {
     @Bindable var app: MacAppModel
     let mode: Mode
 
+    @AppStorage("padsync.sidebar.visible") private var sidebarVisible = true
     @State private var query = ""
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
     @AppStorage("padsync.library.view") private var view = "grid"
@@ -64,10 +65,7 @@ struct MacLibraryView: View {
         .background(Pad.chrome)
         .overlay { dialogOverlay }
         .overlay(alignment: .bottom) { bottomBars }
-        .onChange(of: app.currentFolderId) { _, _ in
-            selected = []
-            selectMode = false
-        }
+        .onChange(of: app.importRequested) { pickAndImport(into: current, asBook: false) }
     }
 
     // MARK: - Library
@@ -83,7 +81,9 @@ struct MacLibraryView: View {
 
         let courseItems = courses.map { f in
             let n = model.inside(f.id)
-            let metaText = (searching ? "In \(model.location(.folder(f))) · " : "") + plural(n, "item")
+            let sources = app.sources.sourcesByCourse[f.id]?.filter { $0.state != "deleted" }.count ?? 0
+            let metaText = [n == 0 ? nil : plural(n, "library item"), sources == 0 ? nil : plural(sources, "source file")]
+                .compactMap { $0 }.joined(separator: " · ")
             let activity = app.sources.runningJob(courseId: f.id).map(activityText)
             return LibraryGridSnapshot.FolderItem(
                 id: f.id,
@@ -251,6 +251,10 @@ struct MacLibraryView: View {
         let here = path.last
         let course = path.last { $0.courseCode != nil }
         return HStack(alignment: .bottom, spacing: 16) {
+            if !sidebarVisible {
+                Button { sidebarVisible = true } label: { Image(systemName: "sidebar.left") }.buttonStyle(.padIcon).help("Show sidebar")
+                Button { app.paletteOpen = true } label: { Image(systemName: "magnifyingglass") }.buttonStyle(.padIcon).help("Search and commands (⌘K)")
+            }
             VStack(alignment: .leading, spacing: 4) {
                 if !path.isEmpty {
                     HStack(spacing: 4) {
@@ -286,7 +290,9 @@ struct MacLibraryView: View {
                     // An arrow into a tray means Import everywhere (L-015).
                     Button { pickAndImport(into: current, asBook: false) } label: { Label("Import…", systemImage: "tray.and.arrow.down") }
                         .buttonStyle(.padSecondary)
-                        .help("Import PDFs or EPUBs")
+                        .help("Import PDFs, EPUBs or HTML")
+                    Button { app.importOptions(folder: current) } label: { Image(systemName: "slider.horizontal.3") }
+                        .buttonStyle(.padIcon).help("Import options · preview and PDF storage")
                 }
                 newMenu(makeCourse: course == nil ? here : nil)
             }
@@ -336,7 +342,7 @@ struct MacLibraryView: View {
                       onOpenActivity: { a in
                           if a.kind == "onboarding", a.route == "/" { dialog = .newCourse(under: "") }
                           else { app.navigate(to: a.route) }
-                      }, onResume: { resume_() })
+                      }, onResume: app.resumeSession)
                 .padding(.bottom, 8)
         }
     }
@@ -351,7 +357,10 @@ struct MacLibraryView: View {
             .padding(.bottom, 16)
         }
         if let err = model.importError {
-            PadInlineError(message: err.components(separatedBy: "\n").first ?? err, detail: err, fixTitle: "Try again") { pickAndImport(into: current, asBook: false) }
+            PadInlineError(message: err.components(separatedBy: "\n").first ?? err, detail: err, fixTitle: "Choose again") { pickAndImport(into: current, asBook: false) }
+            ForEach(app.failedImports, id: \.url) { failed in
+                Button("Retry " + failed.url.lastPathComponent) { app.importFiles([failed.url], into: failed.folder) }
+            }
                 .padding(.bottom, 16)
         }
     }
@@ -628,18 +637,6 @@ struct MacLibraryView: View {
         }
     }
 
-    private func resume_() {
-        Task {
-            let lib = model
-            guard let r = await app.today.resolveRemote(notebookExists: { id in lib.snapshot.notebooks.contains { $0.id == id } }) else { return }
-            guard let nb = r.notebookId else {
-                error = "The notebook you were studying on the other device was deleted."
-                return
-            }
-            app.openNotebook(nb, sectionId: r.sectionId)
-        }
-    }
-
     private func moveTo(_ ids: [String], _ to: String) {
         let all = model.items(ids)
         if all.contains(where: { $0.isFolder && !to.isEmpty && Library.isWithin(to, $0.id, folders: model.snapshot.folderMap) }) && model.movable(all, to: to).isEmpty {
@@ -674,19 +671,15 @@ struct MacLibraryView: View {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "epub") ?? .data]
+        panel.allowedContentTypes = [.pdf, UTType(filenameExtension: "epub") ?? .data] + (asBook ? [] : [.html])
+        panel.message = "Import to " + (model.snapshot.folderMap[folder]?.name ?? "Library") + " · EPUBs go to Books"
         guard panel.runModal() == .OK else { return }
         importFiles(panel.urls, into: folder, asBook: asBook)
     }
 
     private func importFiles(_ urls: [URL], into folder: String, asBook: Bool = false) {
-        Task {
-            var last: String?
-            for url in urls {
-                last = await model.importFile(url: url, folderId: folder.isEmpty ? nil : folder, asBook: asBook) ?? last
-            }
-            // One import: stay here and highlight it (M-068).
-            if urls.count == 1, let last { selected = [last]; anchor = last; gridFocused = true }
+        app.importFiles(urls, into: folder, asBook: asBook) { last in
+            selected = [last]; anchor = last; gridFocused = true
         }
     }
 
@@ -805,7 +798,7 @@ struct MacLibraryView: View {
                 Text("Recently deleted").font(Pad.font(Pad.largeTitle, .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
                 Text("Deleted notebooks and folders stay here for 30 days.").font(Pad.sm).foregroundStyle(Pad.slate500).padding(.top, 4).padding(.bottom, 24)
                 if model.snapshot.deleted.isEmpty {
-                    PadEmpty(icon: "trash", title: "Nothing deleted", message: "What you delete on any device waits here for 30 days.") { EmptyView() }
+                    PadEmpty(icon: "trash", title: "Nothing deleted", message: "") { EmptyView() }
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(model.snapshot.deleted.enumerated()), id: \.element.id) { i, item in

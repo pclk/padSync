@@ -7,7 +7,7 @@ import type { CardEntity, CardStateEntity } from "@/lib/types";
  * step come back while you sit there), answering, and taking back the last answer. Shared by the
  * Mac's Review and review on the phone (PhoneCards).
  */
-export function useReview(cards: CardEntity[], states: Map<string, CardStateEntity>, retention: number, newPerDay: number) {
+export function useReview(cards: CardEntity[], states: Map<string, CardStateEntity>, retention: number, newPerDay: number, initialCard?: string | null) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 15_000);
@@ -22,7 +22,7 @@ export function useReview(cards: CardEntity[], states: Map<string, CardStateEnti
   }, [states, now]);
   const { queue, counts } = useMemo(() => buildQueue(cards, states, now, newPerDay, global), [cards, states, now, newPerDay, global]);
   const [last, setLast] = useState<{ id: string; previous: CardStateEntity | undefined } | null>(null);
-  const item: QueueItem | undefined = queue[0];
+  const item: QueueItem | undefined = (initialCard && !last ? queue.find(({ card }) => card.id === initialCard) : undefined) ?? queue[0];
 
   const rate = useCallback(async (it: QueueItem, rating: Rating, tookMs: number) => {
     const id = stateId(it.card.id, it.n);

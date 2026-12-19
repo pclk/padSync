@@ -25,7 +25,8 @@ enum Links {
         case "open":
             return safePath(query.first { $0.name == "path" }?.value)
         default:
-            return screens[kind]
+            guard let path = screens[kind] else { return nil }
+            return path + (parts?.percentEncodedQuery.map { "?" + $0 } ?? "")
         }
     }
 

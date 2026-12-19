@@ -57,6 +57,11 @@ struct MacPipelineWorkspace: View {
     @State private var previewIndex = 0
     @State private var filter = ""
     @State private var showOriginal = true
+    @State private var originalTab = true
+    @State private var activityExpanded = false
+    @State private var workspaceWidth: CGFloat = 600
+    private var singlePane: Bool { workspaceWidth < 740 }
+    private var needsAttention: Bool { live || !data.str("warning").isEmpty || !data.rows("queue").isEmpty }
     @State private var grouping = "Week"
     @State private var pageFilter = ""
     @State private var highlightSource = ""
@@ -122,6 +127,8 @@ struct MacPipelineWorkspace: View {
             }
         }
         .controlSize(.small)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { workspaceWidth = $0 }
+        .onChange(of: needsAttention, initial: true) { _, shown in activityExpanded = shown }
         .onChange(of: autoTarget, initial: true) { _, target in
             guard model.followOriginal else { return }
             if let target {
@@ -135,6 +142,7 @@ struct MacPipelineWorkspace: View {
             model.followOriginal = false
             highlightSource = model.selectedSourceId ?? ""
             showOriginal = true
+            originalTab = true
         }
         .onChange(of: [current.str("book"), current.str("state"), part.rowID], initial: true) { _, _ in
             model.rewriteTarget = current.str("book").isEmpty || current.str("state") == "draft" || part.rowID.isEmpty ? nil :
@@ -310,13 +318,13 @@ struct MacPipelineWorkspace: View {
             }
             Spacer()
             if busy { ProgressView().controlSize(.small) }
-            if !data.str("status").isEmpty {
+            if !data.str("status").isEmpty && (!singlePane || live) {
                 let status = activity["status"]?.string ?? (live && control.yes("paused") ? "Paused" : data.str("status").capitalized)
                 Circle().fill(status == "Running" ? Color.green : live ? Color.orange : Color.secondary).frame(width: 7, height: 7)
                 Text(status).font(Pad.smMedium)
             }
             Button { Task { await refresh(); await reloadTab() } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh")
-            Button("Create page…") { note = ""; sheet = .create }.disabled(busy || !initialized)
+            Button(singlePane ? "Create…" : "Create page…") { note = ""; sheet = .create }.disabled(busy || !initialized)
         }.padding(.horizontal, 14).padding(.vertical, 9)
     }
 
@@ -331,62 +339,90 @@ struct MacPipelineWorkspace: View {
     }
 
     private var inspector: some View {
-        VSplitView {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Picker("Run", selection: $run) {
-                        Text("Latest run").tag("")
-                        ForEach(data.rows("jobs"), id: \.rowID) { j in
-                            Text("\(j.str("time").prefix(16)) · \(j.str("status")) · \(j.str("title"))").tag(j.rowID)
-                        }
-                    }.onChange(of: run) { _, _ in doc = ""; book = ""; step = "" }
-                    Picker("Call", selection: $step) {
-                        Text("Live output").tag("")
-                        ForEach(data.rows("steps"), id: \.rowID) { s in
-                            Text("\(s.rowID) · \(s.str("status")) · \(s.str("title"))").tag(s.rowID)
+        VStack(spacing: 0) {
+            HStack {
+                if singlePane {
+                    Picker("Preview", selection: $originalTab) {
+                        Text("Original").tag(true)
+                        Text("Page").tag(false)
+                    }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 180)
+                }
+                Spacer()
+                Button { activityExpanded.toggle() } label: {
+                    Label(live ? "Live activity" : "Run details", systemImage: activityExpanded ? "chevron.up" : "chevron.down")
+                }.buttonStyle(.plain)
+            }.padding(.horizontal, 12).padding(.vertical, 7)
+            Divider()
+            VSplitView {
+                if activityExpanded { runActivity }
+                Group {
+                    if singlePane {
+                        if originalTab { originalPane } else { studyPage }
+                    } else {
+                        HSplitView {
+                            if showOriginal { originalPane.frame(minWidth: 320) }
+                            studyPage.frame(minWidth: 335)
                         }
                     }
-                    Button("Inputs…") { perform("inspect", ["step": step], show: .inputs) }.disabled(step.isEmpty || busy)
-                    Toggle("Follow", isOn: $follow)
+                }.frame(maxWidth: .infinity, minHeight: 195, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var runActivity: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Picker("Run", selection: $run) {
+                    Text("Latest run").tag("")
+                    ForEach(data.rows("jobs"), id: \.rowID) { j in
+                        Text("\(j.str("time").prefix(16)) · \(j.str("status")) · \(j.str("title"))").tag(j.rowID)
+                    }
+                }.onChange(of: run) { _, _ in doc = ""; book = ""; step = "" }
+                Picker("Call", selection: $step) {
+                    Text("Live output").tag("")
+                    ForEach(data.rows("steps"), id: \.rowID) { s in
+                        Text("\(s.rowID) · \(s.str("status")) · \(s.str("title"))").tag(s.rowID)
+                    }
                 }
-                if !data.str("warning").isEmpty { Text(data.str("warning")).foregroundStyle(.orange) }
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        Text(stream.isEmpty ? "Waiting for model activity" : stream)
-                            .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                        Color.clear.frame(height: 1).id("end")
-                    }.background(.background, in: RoundedRectangle(cornerRadius: 7))
-                    .onChange(of: stream, initial: true) { _, _ in if follow { proxy.scrollTo("end") } }
-                    .onChange(of: follow) { _, on in if on { proxy.scrollTo("end") } }
+                Button("Inputs…") { perform("inspect", ["step": step], show: .inputs) }.disabled(step.isEmpty || busy)
+                Toggle("Follow", isOn: $follow)
+            }
+            if !data.str("warning").isEmpty { Text(data.str("warning")).foregroundStyle(.orange) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    Text(stream.isEmpty ? "Waiting for model activity" : stream)
+                        .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    Color.clear.frame(height: 1).id("end")
+                }.background(.background, in: RoundedRectangle(cornerRadius: 7))
+                .onChange(of: stream, initial: true) { _, _ in if follow { proxy.scrollTo("end") } }
+                .onChange(of: follow) { _, on in if on { proxy.scrollTo("end") } }
+            }
+            controls
+        }.padding(12).frame(minHeight: 135, idealHeight: 220)
+    }
+
+    private var originalPane: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Picker("Original", selection: Binding(get: { model.selectedSourceId ?? "" }, set: { id in
+                    model.followOriginal = false; highlightSource = id; cite(id, nil, nil)
+                })) {
+                    Text("Choose file").tag("")
+                    ForEach(files) { f in Text(f.name).tag(f.id) }
                 }
-                controls
-            }.padding(12).frame(minHeight: 135, idealHeight: 220)
-            HSplitView {
-                if showOriginal {
-                VStack(spacing: 0) {
-                    HStack {
-                        Picker("Original", selection: Binding(get: { model.selectedSourceId ?? "" }, set: { id in
-                            model.followOriginal = false; highlightSource = id; cite(id, nil, nil)
-                        })) {
-                            Text("Choose file").tag("")
-                            ForEach(files) { f in Text(f.name).tag(f.id) }
-                        }
-                        Toggle("Auto", isOn: $model.followOriginal).help("Follow the current file while reading and the first citation on each page")
-                        Button("Details…") { perform("trace", ["file": model.selectedSourceId ?? ""], show: .file) }
-                            .disabled(model.selectedSource == nil || busy)
-                    }.padding(10)
-                    Divider()
-                    if model.selectedSource != nil { original.frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    else if live && model.followOriginal {
-                        placeholder("Following original", reading != .null
-                                    ? "Unable to identify a single matching file. Choose one above."
-                                    : "The current source opens here as soon as it’s available.")
-                    } else { placeholder("No original selected", "Import a course file or choose one above.") }
-                }.frame(minWidth: 245)
-                }
-                studyPage.frame(minWidth: 275)
-            }.frame(minHeight: 200, idealHeight: 450)
+                .labelsHidden().help(model.selectedSource?.name ?? "Choose original")
+                Toggle("Auto", isOn: $model.followOriginal).help("Follow the current file while reading and the first citation on each page")
+                Button("Details…") { perform("trace", ["file": model.selectedSourceId ?? ""], show: .file) }
+                    .disabled(model.selectedSource == nil || busy)
+            }.padding(10)
+            Divider()
+            if model.selectedSource != nil { original.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else if live && model.followOriginal {
+                placeholder("Following original", reading != .null
+                            ? "Unable to identify a single matching file. Choose one above."
+                            : "The current source opens here as soon as it’s available.")
+            } else { placeholder("No original selected", "Import a course file or choose one above.") }
         }
     }
 
@@ -514,7 +550,9 @@ struct MacPipelineWorkspace: View {
     private var studyPage: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Button { showOriginal.toggle() } label: { Image(systemName: "sidebar.left") }.help("Show or hide original")
+                if !singlePane {
+                    Button { showOriginal.toggle() } label: { Image(systemName: "sidebar.left") }.help("Show or hide original")
+                }
                 Menu {
                     Picker("Group by", selection: $grouping) {
                         ForEach(["Week", "Run order", "Source", "Concept", "Warnings"], id: \.self) { Text($0) }

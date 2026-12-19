@@ -11,8 +11,8 @@ The SwiftUI course board, live pipeline, reviews and study tools share a backgro
 WebKit job service with the browser implementation. Native mode keeps the Sources
 route out of the web shell. PDFKit and AVKit open original files from disk. Separate
 local readers display Markdown, generated notebook content and interactive activities.
-WebKit also serves the Developer Guide, chat widgets, canonical artifacts and optional
-Web Mode (⌘⌥W).
+WebKit also serves the Developer Guide, chat widgets, canonical artifacts, Cards Chat and
+other shared tools. Use Back to return to the native screen, or ⌘⌥W for full Web Mode.
 
 ## Why an app at all
 
@@ -44,12 +44,12 @@ The app fixes that, and adds what a tab can't do:
 │  │    └─ stays awake natively; drives Dock badge, card notices & live   │
 │  │       iPad ink/scroll frames even when WebKit is unloaded            │
 │  ├─ MainWindowController: Hybrid Native Shell ↔ Web Mode (⌘⌥W)          │
-│  │    ├─ MacShellView (SwiftUI NavigationSplitView):                    │
+│  │    ├─ MacShellView (SwiftUI):                                        │
 │  │    │    • MacLibraryView (folders, search, Books, native PDF/EPUB)   │
-│  │    │    • MacCardsView (FSRS Review + keyboard Approval A/X/D/E)     │
+│  │    │    • MacCardsView (FSRS Review + keyboard Approval D/Q/W/E)     │
 │  │    │    • MacNotebookView (AppKit CATiledLayer PDFKit/Artifact +     │
 │  │    │      CoreGraphics ink + live iPad follow + Quartz PDF export +  │
-│  │    │      collapsible ScopedWebView Chat panel)                      │
+│  │    │      resizable SwiftUI Chat panel)                              │
 │  │    └─ WebController (lazy WKWebView on PADSYNC_HOST):                │
 │  │         • handler "padsyncMac" (notify, badge)                       │
 │  │         • handler "padsyncMacArtifact" (ArtifactMaker for iPad)      │
@@ -65,7 +65,7 @@ The app fixes that, and adds what a tab can't do:
 | `Config/Base.xcconfig` | `PADSYNC_HOST`, `PADSYNC_SYNC_HOST` and the bundle id. A team in `Config/Local.xcconfig` is needed only for Handoff. |
 | `PadSyncMac/App/` | `AppDelegate` (start-up, links, Handoff, menu actions), `MainMenu`, `Server`, `Links`, `Notifier`. |
 | `PadSyncMac/Data/` | `MacAccount` (Keychain PKCE `Session-Token` + WebKit cookie fallback), `MacStore` (GRDB `AppDatabase`, `SyncEngine`, `SyncSocket`, live `ink`/`view` frames, native pending-card badge). |
-| `PadSyncMac/Shell/` | `MacAppModel` (hybrid router) and `MacShellView` (`NavigationSplitView`). |
+| `PadSyncMac/Shell/` | `MacAppModel` (routing and history) and `MacShellView` (sidebar and adaptive content). |
 | `PadSyncMac/Library/` | `MacLibraryModel` and `MacLibraryView` (Library, Books, Recently Deleted, native PDFKit/EPUB import), drawn to match `src/components/Library.tsx` and `Bookshelf.tsx`: page previews (`MacThumbnails`, Quartz, cached per edit in `~/Library/Caches/padSync/thumbs`), Courses/Folders/Notebooks groups, selection with its action bar, Move/Cut/Paste/Group, drag onto folders, delete with Undo (`MacLibraryActions`), and the dialogs in `LibraryDialogs`. |
 | `PadSyncMac/Design/` | `PadTheme`: the web's palette (`src/globals.css`, light and dark) and its cards, buttons, fields, segmented controls and dialogs in SwiftUI. Native screens use these, not system defaults, so they look like their web pages. |
 | `PadSyncMac/Render/MacPaper.swift` | Every paper pattern, colour, line weight and size of `src/lib/paper.ts` (as `ios/PadSync/Notebook/Paper.swift`), for the New notebook dialog, previews and `QuartzRenderer.drawPaper`. |
@@ -164,13 +164,14 @@ it has to run with no window open. The app only shows and steers it (`PadSyncMac
 
 ## Links and Handoff
 
-`Links.swift` turns what arrives from outside into a path on the site, opened the way a link would
-(`padsyncNavigate`, without reloading the page):
+`Links.swift` turns external links and Handoff into paths. `MacAppModel` opens native destinations
+and passes web destinations to `WebController`. Web Mode uses `padsyncNavigate` to change pages.
 
 | From | Opens |
 | --- | --- |
 | `padsync://notebook/<id>` | the notebook (the same links as the iPad's widget) |
 | `padsync://notebook/<id>?section=<id>` | the notebook at that page |
+| `padsync://cards?notebook=<id>&tab=cards&card=<id>` | the selected card in Browse (also accepts `tab=browse`) |
 | `padsync://library`, `cards`, `settings`, `sources`, `doc` | that screen |
 | `padsync://open?path=/…` | any path on the site |
 | Handoff from the iPad's notebook editor | the notebook at the page the iPad shows |
@@ -178,6 +179,20 @@ it has to run with no window open. The app only shows and steers it (`PadSyncMac
 The iPad app publishes the Handoff activity (`ios/PadSync/Notebook/Handoff.swift`) while a notebook
 is open, with the notebook and page ids and the page's address on the site, so a Mac without the
 app continues in Safari instead. Handoff needs both apps signed by the same team.
+
+## Working in the native window
+
+- **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
+  ⌘[ and ⌘] step through history, including folder and deck selections.
+- **Import** with ⌘I. The Mac reads PDFs and EPUBs directly and opens HTML in the shared
+  converter. **Import options** opens the web preview. For a local-only PDF, the original stays
+  in this Mac’s web editor. Notebook entries, HTML pages and book contents still sync when signed in.
+- **Read** with ⇧⌘F to filter Contents. Chat remembers its width. Resume restores the page,
+  offset and conversation when available and reports missing context. Sessions that include
+  selected passages or lecture playback use the shared editor.
+- **Export as PDF** with ⌘E. Page display and export share a serial renderer. A missing PDF or
+  failed page stops export so you can retry without saving an incomplete document.
+- **Account** offers sync recovery and a link to Manage devices in web settings.
 
 ## The rest of the window
 

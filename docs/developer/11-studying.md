@@ -176,6 +176,11 @@ Cards the AI makes from a week's pages wait in an **[[approval-queue]]** before 
   left to exclude. Change requests go to the AI together, and revised cards come back to re-check,
   shown against the card they replace.
 
+On the Mac, **A** or **D** approves, **X** or **Q** excludes, **W** requests a change and
+**E** edits. Use **⌘Z** to undo. Delete is a menu action. Drafts and outstanding requests stay
+out of the queue. The Mac checks for changes before saving a decision from the keyboard or
+phone remote. Daily limits and target retention apply to this Mac.
+
 Cards made before the queue existed have no status and count as approved, and so do cards you tick in
 a cards chat, since ticking them is approving them.
 

@@ -37,7 +37,7 @@ final class MacLibraryModel {
 
     private(set) var snapshot = Snapshot()
     private(set) var importStatus: String?
-    private(set) var importError: String?
+    var importError: String?
     /// The notebook open on the iPad (its newest presence row), to follow from the sidebar.
     private(set) var ipadNotebookId: String?
     /// When each notebook was last opened on this Mac, for Continue (`readRecentOpened`).

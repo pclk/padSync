@@ -170,13 +170,15 @@ final class MacTodayModel {
     }
 
     /// Where to go to resume it: the notebook and page, when they still exist.
-    func resolveRemote(notebookExists: (String) -> Bool) async -> (notebookId: String?, sectionId: String?, notice: String?)? {
-        guard let remote else { return nil }
+    func resolveRemote(_ remote: JSONValue, notebookExists: Bool) async -> JSONValue {
         let notebookId = remote["notebookId"]?.string ?? ""
         let sections = (try? await database.writer.read { db in try AppDatabase.liveSections(db, notebookId: notebookId).map(\.id) }) ?? []
-        let facts = Today.SessionFacts(notebookExists: notebookExists(notebookId), sections: sections, chatExists: true, lectureReachable: false)
-        let restore = Today.restore(remote, facts: facts)
-        return (restore["notebookId"]?.string, restore["sectionId"]?.string, Today.restoreNotice(restore))
+        var chatExists = false
+        if let thread = remote["chatThreadId"]?.string, !thread.isEmpty {
+            chatExists = (try? await MacChatClient().getThread(id: thread)) != nil
+        }
+        return Today.restore(remote, facts: .init(notebookExists: notebookExists, sections: sections,
+                                                  chatExists: chatExists, lectureReachable: false))
     }
 
     /// The page number of the remote session's section in its notebook (1-based), if known.

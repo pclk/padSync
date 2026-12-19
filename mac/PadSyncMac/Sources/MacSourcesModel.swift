@@ -107,6 +107,7 @@ final class MacSourcesModel {
             searchQuery = ""
         }
     }
+    var requestedChat: String?
     var workspaceTab = "Pipeline"
     var followOriginal = true
     var sourceSelection = 0

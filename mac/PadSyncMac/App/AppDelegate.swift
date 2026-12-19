@@ -188,6 +188,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// ⌃⌘S. The shell reads the same default through @AppStorage.
+    @objc func runCommand(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String, let command = MacCommand(rawValue: key) else { return }
+        command.run(appModel)
+    }
+
     @objc func toggleSidebar(_ sender: Any?) {
         let d = UserDefaults.standard
         let visible = d.object(forKey: "padsync.sidebar.visible") as? Bool ?? true
@@ -207,9 +212,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if web.hasStarted { web.reload() }
     }
 
-    @objc func goBack(_ sender: Any?) { web.web.goBack() }
+    @objc func goBack(_ sender: Any?) {
+        if window?.shellMode == .native { appModel.goBack() } else { web.web.goBack() }
+    }
 
-    @objc func goForward(_ sender: Any?) { web.web.goForward() }
+    @objc func goForward(_ sender: Any?) {
+        if window?.shellMode == .native { appModel.goForward() } else { web.web.goForward() }
+    }
 
     @objc func hidePadSync(_ sender: Any?) { window.park() }
 
@@ -220,7 +229,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func zoomIn(_ sender: Any?) {
         if window?.shellMode == .native, case .notebook(let id, _) = appModel.route {
             let nb = appModel.notebookModel(for: id)
-            nb.zoom = min(3, nb.zoom + 0.1)
+            nb.fitsWidth = false
+            nb.zoom = min(4, nb.zoom + 0.1)
         } else {
             web.web.pageZoom = min(3, web.web.pageZoom + 0.1)
         }
@@ -229,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func zoomOut(_ sender: Any?) {
         if window?.shellMode == .native, case .notebook(let id, _) = appModel.route {
             let nb = appModel.notebookModel(for: id)
+            nb.fitsWidth = false
             nb.zoom = max(0.25, nb.zoom - 0.1)
         } else {
             web.web.pageZoom = max(0.5, web.web.pageZoom - 0.1)
@@ -237,7 +248,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func actualSize(_ sender: Any?) {
         if window?.shellMode == .native, case .notebook(let id, _) = appModel.route {
-            appModel.notebookModel(for: id).zoom = 1
+            let nb = appModel.notebookModel(for: id)
+            nb.fitsWidth = false
+            nb.zoom = 1
         } else {
             web.web.pageZoom = 1
         }
@@ -245,8 +258,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
-        case #selector(goBack(_:)): return web.hasStarted && web.web.canGoBack
-        case #selector(goForward(_:)): return web.hasStarted && web.web.canGoForward
+        case #selector(runCommand(_:)):
+            guard window?.shellMode == .native, let raw = item.representedObject as? String else { return false }
+            return MacCommand(rawValue: raw)?.enabled(appModel) == true
+        case #selector(goBack(_:)): return window?.shellMode == .native ? appModel.canGoBack : web.hasStarted && web.web.canGoBack
+        case #selector(goForward(_:)): return window?.shellMode == .native ? appModel.canGoForward : web.hasStarted && web.web.canGoForward
         case #selector(setUpBridge(_:)): return bridge != nil
         case #selector(toggleShellMode(_:)):
             item.title = window?.shellMode == .native ? "Switch to Web Mode" : "Switch to Native Mode"

@@ -202,6 +202,11 @@ final class MacSettingsModel {
         }
     }
 
+    func recoverSync() {
+        store.sync.redownload()
+        flash("Re-download requested")
+    }
+
     func syncNow() {
         store.sync.requestSync(after: 0, reason: "settings")
         flash("Sync requested")

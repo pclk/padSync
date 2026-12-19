@@ -1,8 +1,11 @@
 # The web app
 
-The web app is every screen of padSync except the native notebook editor: the library, the notebook
-editor on the Mac (and in the iPad's browser), the side panel and chat, flashcards, course pages,
-settings and this guide. This chapter covers how it is built and served, how it works offline, and
+The web app includes the library, notebook editor, side panel and chat, flashcards, course pages,
+settings and this guide. The Mac app also uses the web route `/mac-tools` (`MacReaderTools.tsx`)
+for import options, citation sources and session restore. A reference or saved session travels in
+the URL fragment, which stays on the device.
+
+This chapter covers how it is built and served, how it works offline, and
 the screens around the editor. The editor and the handwriting engine have their own chapter,
 [Ink and the notebook editor](#md-ink-and-the-notebook-editor).
 

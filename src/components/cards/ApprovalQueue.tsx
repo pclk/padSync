@@ -33,16 +33,23 @@ export async function decideCard(c: CardEntity, data: Partial<CardData>) {
   await saveCards([{ ...c, data: { ...c.data, ...data } }]);
 }
 
-export function ApprovalQueue({ cards, large = false }: { cards: CardEntity[]; large?: boolean }) {
-  const [view, setView] = useState<View>("pending");
+export function ApprovalQueue({ cards, large = false, initialCard, requests: showRequests, onCurrent }: {
+  cards: CardEntity[]; large?: boolean; initialCard?: string | null; requests?: boolean; onCurrent?(card: CardEntity | null): void;
+}) {
+  const [view, setView] = useState<View>(() => {
+    if (showRequests) return "requests";
+    const selected = cards.find(c => c.id === initialCard);
+    return (selected && (Object.keys(VIEWS) as View[]).find(v => inView(selected, v))) || "pending";
+  });
   const [concept, setConcept] = useState("");
-  const [at, setAt] = useState(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState<{ before: CardEntity; label: string } | null>(null);
   const list = useMemo(() => cards.filter((c) => inView(c, view) && (!concept || c.data.concept === concept)).sort((a, b) => (a.data.concept ?? "").localeCompare(b.data.concept ?? "", undefined, { numeric: true })), [cards, view, concept]);
+  const [at, setAt] = useState(() => Math.max(0, list.findIndex(c => c.id === initialCard)));
   const index = Math.min(at, Math.max(0, list.length - 1));
   const card = list[index];
+  useEffect(() => onCurrent?.(card ?? null), [card, onCurrent]);
   const counts = useMemo(() => Object.fromEntries((Object.keys(VIEWS) as View[]).map((v) => [v, cards.filter((c) => inView(c, v)).length])) as Record<View, number>, [cards]);
   const requests = cards.filter((c) => inView(c, "requests"));
   const concepts = [...new Set(cards.filter((c) => c.data.status).map((c) => c.data.concept).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));

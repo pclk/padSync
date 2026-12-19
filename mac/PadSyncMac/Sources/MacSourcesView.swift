@@ -62,10 +62,9 @@ struct MacSourcesView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
-                    courseSidebar
-                        .frame(minWidth: showSidebar ? 308 : 0, idealWidth: showSidebar ? 348 : 0,
-                               maxWidth: showSidebar ? 460 : 0)
-                        .clipped().accessibilityHidden(!showSidebar)
+                    if inlineSidebar { courseSidebar
+                        .frame(minWidth: 308, idealWidth: 348, maxWidth: 410)
+                    }
                     MacPipelineWorkspace(model: model, web: web, active: active, openNotebook: openNotebook, original: AnyView(preview)) { id, page, time in
                         if model.selectedSourceId != id { model.selectedSourceId = id }
                         if citationPage != page { model.previewedTextContext = nil }
@@ -79,6 +78,10 @@ struct MacSourcesView: View {
             }
         }
         .background(Pad.chrome)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 830 } action: { narrow = $0; showSidebar = !$0 }
+        .popover(isPresented: Binding(get: { narrow && showSidebar }, set: { if narrow { showSidebar = $0 } })) {
+            courseSidebar.frame(width: 350, height: 495)
+        }
         .onChange(of: model.selectedCourseId) { _, _ in
             citationPage = nil
             seconds = nil
@@ -93,6 +96,13 @@ struct MacSourcesView: View {
         }
         .onChange(of: model.selectedSourceId) { _, id in
             if id == nil && panel == .preview { panel = nil }
+        }
+        .onChange(of: active) { if !active { panel = nil } }
+        .onChange(of: model.requestedChat, initial: true) { _, id in
+            guard let id else { return }
+            model.requestedChat = nil
+            panel = .chat
+            Task { await model.chat.selectThread(id) }
         }
         .sheet(item: $panel) { item in
             switch item {
@@ -144,6 +154,8 @@ struct MacSourcesView: View {
     }
 
     @State private var showSidebar = true
+    @State private var narrow = false
+    private var inlineSidebar: Bool { showSidebar && !narrow }
     @State private var showStudy = false
     @State private var showEstimate = false
 
@@ -163,13 +175,14 @@ struct MacSourcesView: View {
                         studyMaterials.padding(.top, 8)
                     }.font(Pad.smMedium)
                     Divider()
-                    fileList { showEstimate = true }.id(Anchor.files)
+                    fileList.id(Anchor.files)
                 }.padding(14)
             }
         }.id(model.selectedCourseId)
     }
 
     private func selectFile(_ id: String) {
+        if narrow { showSidebar = false }
         citationPage = nil
         seconds = nil
         model.selectedSourceId = id
@@ -308,7 +321,7 @@ struct MacSourcesView: View {
         }
     }
 
-    private func fileList(back: @escaping () -> Void) -> some View {
+    private var fileList: some View {
         let pending = files.filter(\.needsProcessing)
         let shown = model.filteredSources
         return VStack(alignment: .leading, spacing: 12) {
@@ -316,16 +329,13 @@ struct MacSourcesView: View {
                 Text("Course files").font(Pad.font(16, .semibold)).foregroundStyle(Pad.text)
                 PadChip(text: String(files.filter { $0.state != "deleted" }.count))
                 Spacer()
-                if !pending.isEmpty && model.runningJob(courseId: model.selectedCourseId) == nil {
-                    Button("Review cost", action: back).buttonStyle(.pad(.ghost, small: true))
-                }
             }
             if processingFiles {
                 Text("Saved file results update when this run is applied. See live progress above.")
                     .font(Pad.xs).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if !pending.isEmpty {
                 HStack {
-                    Text("\(pending.count - pending.filter { excluded.contains($0.id) }.count) of \(pending.count) pending selected")
+                    Text("\(pending.count) awaiting processing")
                         .font(Pad.xs).foregroundStyle(Pad.textMuted)
                     Spacer()
                     Button("Select all") { excluded = [] }
@@ -335,7 +345,7 @@ struct MacSourcesView: View {
                 if !failed.isEmpty && model.runningJob(courseId: model.selectedCourseId) == nil {
                     Button("Select only failed files (\(failed.count))") {
                         excluded = Set(pending.filter { $0.state != "failed" }.map(\.id))
-                        back()
+                        showEstimate = true
                     }.buttonStyle(.link)
                 }
             }
@@ -446,8 +456,19 @@ struct MacSourcesView: View {
                 }
             } else {
                 PadEmpty(icon: "doc.questionmark", title: "Not on this Mac",
-                         message: "Expected at ~/padSync/Courses/\(model.selectedCourse?.courseCode ?? "")/\(src.path)") { EmptyView() }
-                    .frame(maxWidth: 480)
+                         message: "Expected at ~/padSync/Courses/\(model.selectedCourse?.courseCode ?? "")/\(src.path)") {
+                    Button("Rescan folder") {
+                        let course = model.selectedCourseId
+                        Task {
+                            do {
+                                _ = try await web.materials(["action": "scan", "courseId": course])
+                                needsScan.remove(course)
+                                receipt = "Scanning the course folder…"
+                            } catch { message = error.localizedDescription }
+                        }
+                    }.buttonStyle(.padSecondary).disabled(model.runningJob(courseId: model.selectedCourseId) != nil)
+                }
+                .frame(maxWidth: 480)
             }
         }
     }

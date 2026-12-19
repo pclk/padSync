@@ -71,9 +71,9 @@ export interface Outgoing {
   bytes?: number;
 }
 
-export function useChat(p: { notebookId: string; visible: boolean }) {
+export function useChat(p: { initialThread?: string; notebookId: string; visible: boolean }) {
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
-  const [id, setId] = useState("");
+  const [id, setId] = useState(p.initialThread ?? "");
   const [turns, setTurns] = useState<Turn[]>([]);
   // The question being sent, shown at once (performance plan 2.1) until the server's turn replaces it.
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
@@ -109,7 +109,7 @@ export function useChat(p: { notebookId: string; visible: boolean }) {
   const [prices, setPrices] = useState<Record<string, Price> | null>(null);
   const [loadedId, setLoadedId] = useState("");
   const [error, setError] = useState("");
-  const [draft, setDraft] = useState(() => readDraft(""));
+  const [draft, setDraft] = useState(() => readDraft(p.initialThread ?? ""));
   // The draft as typed now, which a send that took a while compares with what it sent.
   const draftNow = useRef(draft);
   useEffect(() => {

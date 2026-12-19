@@ -21,7 +21,7 @@ import { CitationViewer } from "../CitationViewer";
 import { startOutbox } from "@/lib/offline-ask";
 import { QueuedAsks } from "./QueuedAsks";
 export function ChatPanel(
-  p: ContextProps & { desktop?: boolean; mode: PanelMode; visible: boolean },
+  p: ContextProps & { initialThread?: string; desktop?: boolean; mode: PanelMode; visible: boolean },
 ) {
   const { open: menuOpen, setOpen: setMenuOpen, ref: menuRef } = usePopover();
   // A citation in an answer, opened beside it (FT-017).
