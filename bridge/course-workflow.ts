@@ -1,0 +1,113 @@
+// Wire types and defaults shared by the Mac bridge and both Sources interfaces.
+import type { RunPhase } from "./steps.ts";
+
+export const roleDefaults = {
+  planner: { label: "Orchestrator", provider: "codex", model: "gpt-6.3-astra", name: "GPT-6.3 Astra", effort: "high" },
+  reader: {
+    label: "Classification & extraction",
+    provider: "codex",
+    model: "gpt-6.2-sol",
+    name: "GPT-6.2 Sol",
+    effort: "low",
+  },
+  maths: {
+    label: "Maths transcription",
+    provider: "codex",
+    model: "gpt-6.3-astra",
+    name: "GPT-6.3 Astra",
+    effort: "medium",
+  },
+  writer: { label: "Study page writing", provider: "claude", model: "claude-opus-5-5", name: "Opus 5.5", effort: "high" },
+  reviewer: {
+    label: "Verification",
+    provider: "antigravity",
+    model: "gemini-4-neon",
+    name: "Gemini 4 Neon",
+    effort: "medium",
+  },
+} as const;
+export type Role = keyof typeof roleDefaults;
+export const roles = Object.keys(roleDefaults) as Role[];
+export type RoleSetting = { model?: string; effort?: string; fallback?: string; fallbackEffort?: string };
+export type RoleSettings = Partial<Record<Role, RoleSetting>>;
+export const roleFor = (phase?: RunPhase): Role => {
+  switch (phase) {
+    case "concepts":
+    case "plan":
+    case "coverage":
+      return "planner";
+    case "assign":
+    case "breakdown":
+    case "outline":
+    case "clips":
+      return "reader";
+    case "maths":
+      return "maths";
+    case "check":
+    case "judge":
+      return "reviewer";
+    default:
+      return "writer";
+  }
+};
+export type Use = "read" | "reserve" | "skip";
+export type Workflow = {
+  mode: "manual" | "assisted" | "auto";
+  useRoles: boolean;
+  roles: RoleSettings;
+  escalate: boolean;
+  rounds: number;
+  instructions: string;
+  strategy: string;
+  criteria: string[];
+  locked: boolean;
+};
+export const defaultWorkflow: Workflow = {
+  mode: "manual",
+  useRoles: false,
+  roles: {},
+  escalate: true,
+  rounds: 1,
+  instructions: "",
+  strategy: "",
+  criteria: [],
+  locked: false,
+};
+export interface Decision {
+  id: string;
+  path: string;
+  fingerprint: string;
+  pages?: string;
+  week: number;
+  use: Use;
+  reason: string;
+  estimate?: number;
+}
+export interface SourceProposal {
+  strategy: string;
+  criteria: string[];
+  files: Decision[];
+}
+export interface Gap {
+  topic: string;
+  missing: string;
+}
+export interface Coverage {
+  gaps: Gap[];
+  rounds: number;
+  added: string[];
+  reason: string;
+}
+export interface Planning {
+  locked?: boolean;
+  instructions: string;
+  strategy: string;
+  criteria: string[];
+  rounds: number;
+  approved?: SourceProposal;
+}
+export type RoleModel = { id: string; label: string; effortOptions: string[] };
+export function defaultModel(role: Role, models: RoleModel[]) {
+  const { provider, model } = roleDefaults[role];
+  return models.find((m) => m.id.startsWith(provider + ":") && m.id.endsWith(":" + model));
+}

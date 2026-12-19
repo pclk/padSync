@@ -1,4 +1,4 @@
-import { pageNumbers, pageRanges } from "../../bridge/page-ranges";
+import { formatPageNumbers, pageNumbers, pageRanges } from "../../bridge/page-ranges";
 import type { WeekAssignment } from "../../bridge/week-assignment";
 import { bookPdf } from "./course-processing";
 import type { CourseConcept, CourseData, SourceEntity } from "./types";
@@ -116,6 +116,7 @@ export function sourceSelection(
       return;
     }
     if (match.week && (!match.topic || teachingWeek(topics.get(match.topic), topics) !== match.week)) return;
+    if (match.segments?.some((p) => teachingWeek(topics.get(p.topic), topics) !== p.week)) return;
     return match;
   };
   const want = picked ? new Set(picked) : null;
@@ -147,7 +148,9 @@ export function sourceSelection(
       const d = s.data,
         choice = fileChoice(plan, s),
         match = matchFor(s),
-        inferred = inferWeek(d.path, plan.lectures) || match?.week || 0,
+        segments = choice.week == null ? match?.segments : undefined,
+        selected = segments?.filter((p) => !scope || scope.includes(p.week)),
+        inferred = inferWeek(d.path, plan.lectures) || selected?.[0]?.week || match?.week || 0,
         week = choice.week ?? inferred;
       const pdf = /\.pdf$/i.test(d.path);
       const read = d.processed?.fingerprint === d.fingerprint ? d.processed.parts : undefined;
@@ -165,7 +168,12 @@ export function sourceSelection(
       if (read?.length) warnings.push("Already read PDF pages " + read.join(", "));
       let pages: string | undefined;
       let reason = "";
-      if (choice.pages && choice.pages !== "all") {
+      if (segments && selected) {
+        const prior = new Set(read?.flatMap((r) => [...pageNumbers(r)]));
+        const fresh = selected.flatMap((p) => [...pageNumbers(p.from + "-" + p.to)]).filter((n) => !prior.has(n));
+        if (!fresh.length) reason = selected.length ? "Selected pages already read" : "Outside selected weeks";
+        else pages = formatPageNumbers(fresh);
+      } else if (choice.pages && choice.pages !== "all") {
         try {
           pages = pageRanges(choice.pages);
           if (!pdf) reason = "Only PDFs support page selection";
@@ -194,9 +202,12 @@ export function sourceSelection(
         (!bookPdf(d.path) || !!pages || (!excludeBooks && choice.pages === "all"));
       const assignment =
         choice.week == null && match
-          ? match.week
-            ? `AI · Week ${match.week} · ${topics.get(match.topic!)?.label}` + (pdf && match.page ? ` · p. ${match.page}` : "")
-            : match.reason
+          ? segments
+            ? "AI · " + segments.map((p) => "Week " + p.week + " pp. " + p.from + "–" + p.to).join(" · ")
+            : match.week
+              ? `AI · Week ${match.week} · ${topics.get(match.topic!)?.label}` +
+                (pdf && match.page ? ` · p. ${match.page}` : "")
+              : match.reason
           : undefined;
       if (choice.role)
         reason =

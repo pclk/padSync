@@ -178,13 +178,13 @@ const PROMPT = (names: string[]) =>
  * Transcribes rendered pages and returns only those verified by a precise text-layer
  * match or independent model agreement and a matching text layer (`pages`, 1-based by the number in the name).
  */
-export async function transcribeBatch(agent: AgentTask, images: Record<string, Uint8Array>, pages: string[], o: { where?: string; outcome?: StepOutcome; scanned?: ReadonlySet<number>; noConsensus?: (name: string) => void } = {}): Promise<Record<string, string>> {
+export async function transcribeBatch(agent: AgentTask, images: Record<string, Uint8Array>, pages: string[], o: { where?: string; outcome?: StepOutcome; scanned?: ReadonlySet<number>; escalate?: boolean; noConsensus?: (name: string) => void } = {}): Promise<Record<string, string>> {
   const layer = (name: string) => pages[Number(name.match(/\d+/)?.[0]) - 1] ?? "";
   const repeated = repeatedLines(pages);
   const pageList = (names: string[]) => `page${names.length === 1 ? "" : "s"} ${names.map((n) => n.match(/\d+/)?.[0]).join(", ")}`;
-  const read = async (names: string[], what: string) => {
+  const read = async (names: string[], what: string, escalate = false) => {
     const label = `${what}${o.where ? `: ${o.where},` : ":"} ${pageList(names)}`;
-    const raw = (await agent({ files: Object.fromEntries(names.map((n) => [n, images[n]])), images: names, label, phase: "maths", outFile: "pages.json", prompt: () => PROMPT(names) })) as Record<string, unknown> | null;
+    const raw = (await agent({ files: Object.fromEntries(names.map((n) => [n, images[n]])), images: names, label, phase: "maths", escalate, outFile: "pages.json", prompt: () => PROMPT(names) })) as Record<string, unknown> | null;
     const out: Record<string, string> = {};
     const off: string[] = [];
     for (const n of names) {
@@ -220,7 +220,7 @@ export async function transcribeBatch(agent: AgentTask, images: Record<string, U
   }
   o.outcome?.(r2.label, disputed.length ? `**Agree** on ${pageList(candidates.filter((n) => !disputed.includes(n)))}. **Disagree** on ${pageList(disputed)} (a digit, sign or their order differs): a third reading decides.` : "**Agree** on every page, digit for digit and sign for sign.");
   if (disputed.length) {
-    const r3 = await read(disputed, "Read the disputed maths a third time");
+    const r3 = await read(disputed, "Read the disputed maths a third time", o.escalate);
     const settled: string[] = [];
     for (const n of disputed) {
       const third = r3.out[n];

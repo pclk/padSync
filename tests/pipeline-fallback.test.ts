@@ -242,3 +242,32 @@ it("backs off across parallel files after a rejection and restores throughput on
   expect(outstanding.slice(0, 2)).toEqual([1, 1]);
   expect(Math.max(...outstanding)).toBeGreaterThan(1);
 });
+
+it("selects the five role models and preserves their efforts, including escalation and explicit fallback", async () => {
+  const catalog: CatalogAccount[] = [
+    { agent:"codex", id:"codex_work", label:"Work", models:["gpt-6.3-astra","gpt-6.2-sol"].map(id=>({ id,label:id,efforts:["low","medium","high"] })) },
+    { agent:"claude", id:"claude", label:"Claude", models:[{id:"claude-opus-5-5",label:"Opus",efforts:["high","medium"]}] },
+    { agent:"antigravity", id:"antigravity_personal", label:"AG", models:[{id:"gemini-4-neon",label:"Neon",efforts:["medium"]}] },
+  ];
+  const defaults = liveRoute(primary, choices, "auto", true, null, catalog, {}, {});
+  const seen:string[] = [];
+  const {agent} = await resumablePipeline({...setup(), ...defaults, attempt:async choice => {
+    seen.push([choice.options.model,choice.options.effort].join(" "));
+    return {};
+  }});
+  for (const phase of ["plan","assign","breakdown","maths","summary","check","coverage"] as const)
+    await agent({...task, phase});
+  await agent({...task,phase:"maths",escalate:true});
+  expect(seen).toEqual(["gpt-6.3-astra high", "gpt-6.2-sol low", "gpt-6.2-sol low","gpt-6.3-astra medium",
+    "claude-opus-5-5 high","gemini-4-neon medium","gpt-6.3-astra high","gpt-6.3-astra high"]);
+  const disabled = {codex_work:["gpt-6.2-sol"]};
+  const unavailable = liveRoute(primary,choices,"auto",false,null,catalog,disabled,{});
+  expect(unavailable.byRole?.reader).toEqual([]);
+  expect(unavailable.unavailable?.reader).toContain("unavailable");
+  const replaced = liveRoute(primary,choices,"auto",false,null,catalog,disabled,{
+    reader:{fallback:"claude:claude:claude-opus-5-5",fallbackEffort:"medium"},
+    maths:{model:"antigravity:antigravity_personal:gemini-4-neon"},
+  });
+  expect(replaced.byRole?.reader).toMatchObject([{options:{model:"claude-opus-5-5",effort:"medium"}}]);
+  expect(replaced.byRole?.maths).toEqual([]);
+});

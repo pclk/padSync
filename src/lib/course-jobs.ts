@@ -1,7 +1,9 @@
+import { defaultWorkflow, type Workflow, type Use, type SourceProposal, type Coverage } from "../../bridge/course-workflow";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useMemo, useSyncExternalStore } from "react";
-import { defaultPlan, sourceSelection, syllabusKey } from "./source-plan";
+import { defaultPlan, selectedTopics, sourceSelection, syllabusKey } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, type Processing } from "./course-processing";
+import { describeEstimate, estimateRun } from "./pipeline-estimate";
 import { taskModel } from "./task-models";
 import { db } from "./db";
 import { progressLines, runFraction, type PipelineProgress } from "./pipeline-progress";
@@ -35,6 +37,18 @@ export { clearNotices, currentNotices, dismissNotice, showNotice, useCourseNotic
 
 export type CourseJobKind = "scan" | PipelineStep;
 
+export interface ReadingPlan {
+  jobId: string;
+  proposal: SourceProposal;
+  context: string;
+  estimate?: string;
+  settings: string;
+  picked?: string[];
+  reusePending?: boolean;
+  scope: string;
+}
+export interface ReadingReport { proposal: SourceProposal; coverage?: Coverage; scope: string; deferredContext?: string }
+
 export interface CourseJob {
   id: string;
   courseId: string;
@@ -48,6 +62,8 @@ export interface CourseJob {
   chain?: number;
   scheduled?: boolean;
   syllabus?: string;
+  workflow?: Workflow;
+  review?: Omit<ReadingPlan, "jobId" | "proposal">;
   /** Freeze the resolved model and reading choices across reloads and follow-up jobs. */
   weekScope?: number[];
   receipts?: ReadingReceipt[];
@@ -102,6 +118,7 @@ const GIVE_UP_MS = 24 * 3_600_000;
 export const LABELS: Record<CourseJobKind, { running: string; done: string; failed: string }> = {
   // Plain names (P-06, L-376, L-397); a failure names the action (L-039).
   scan: { running: "Scanning folder", done: "Folder scanned", failed: "Could not scan the folder" },
+  plan: { running: "Planning source reading", done: "Source plan ready", failed: "Could not plan source reading" },
   assign: { running: "Assigning source weeks", done: "Source weeks assigned", failed: "Could not assign source weeks" },
   concepts: { running: "Proposing concepts", done: "Concepts proposed", failed: "Could not propose concepts" },
   process: { running: "Processing files", done: "Files processed", failed: "Could not process the files" },
@@ -115,6 +132,9 @@ export const courseKeys = (courseId: string) => ({
   schedule: `padsync.pipeline.daily.${courseId}`,
   policy: `padsync.pipeline.policy.${courseId}`,
   manual: `padsync.pipeline.manual.${courseId}`,
+  workflow: `padsync.pipeline.workflow.${courseId}`,
+  readingPlan: `padsync.pipeline.readingPlan.${courseId}`,
+  readingReport: `padsync.pipeline.readingReport.${courseId}`,
   sourcePlan: `padsync.pipeline.sourcePlan.${courseId}`,
   processing: `padsync.pipeline.processing.${courseId}`,
   proposal: `padsync.pipeline.proposal.${courseId}`,
@@ -273,6 +293,23 @@ export function courseProcessing(courseId: string) {
   return processingFor(read(courseKeys(courseId).processing, DEFAULT_PROCESSING));
 }
 
+function roleOptions(workflow: Workflow) {
+  return workflow.useRoles || workflow.mode !== "manual" ? { roles: workflow.roles, escalate: workflow.escalate } : {};
+}
+
+export async function approveReadingPlan(folder: FolderEntity, jobId: string, changes: Record<string, Use>) {
+  const key = courseKeys(folder.id).readingPlan;
+  const pending = read<ReadingPlan | null>(key, null);
+  if (!pending || pending.jobId !== jobId) throw new Error("The plan changed. Review it again.");
+  const proposal = { ...pending.proposal, files: pending.proposal.files.map(d =>
+    Object.hasOwn(changes, d.id) ? { ...d, use: changes[d.id], reason: "Your selection" } : d) };
+  if (!proposal.files.some(d => d.use === "read")) throw new Error("Choose at least one primary file.");
+  const id = await startPipeline(folder, "process", { only: pending.picked, reusePending: pending.reusePending },
+    { approved: { ...pending, proposal } });
+  writeValue(key, null);
+  return id;
+}
+
 // Manual runs may retry an uncertain match. Automatic scans only pay for
 // previously unseen files, changed content, new page ranges or a new syllabus.
 async function queueAssignments(folder: FolderEntity, picked?: string[], afterScan?: CourseJob) {
@@ -289,7 +326,9 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
   const ids = new Set(pending.map(row => row.id));
   const pageRanges = Object.fromEntries(pending.flatMap(row => row.pages ? [[row.id, row.pages]] : []));
   const { maxCalls, maxTokens, mechanicalModel } = read(keys.policy, defaultPolicy);
+  const workflow = read(keys.workflow, defaultWorkflow);
   const id = await requestPipeline(folder, "assign", {
+    ...roleOptions(workflow), segment: workflow.mode !== "manual" || undefined,
     pageRanges, holdScans: selected.holdScans, fallbacks: selected.fallbacks,
     policy: { ...defaultPolicy, maxCalls, maxTokens, mechanicalModel },
   }, {}, processing.model, sources.filter(s => ids.has(s.id)));
@@ -298,21 +337,50 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
   return id;
 }
 
+function readingSettings(folder: FolderEntity, scope: number[] | undefined, processing: Processing) {
+  const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
+  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy]);
+}
+
+function readingContext(settings: string, workflow: Workflow, files: [string, string, number, string | undefined][]) {
+  return JSON.stringify([settings, workflow, files.sort(([a],[b]) => a.localeCompare(b))]);
+}
+
 async function processScheduled(job: CourseJob, folder: FolderEntity) {
   const keys = courseKeys(job.courseId);
-  if (!job.scheduled || !read(keys.schedule, "") || !folder.data.course?.concepts?.length) return;
+  if (!job.scheduled || read(keys.readingPlan, null) || !read(keys.schedule, "") || !folder.data.course?.concepts?.length) return;
   const selection = sourceSelection(await courseSources(job.courseId), read(keys.sourcePlan, defaultPlan),
     folder.data.course, undefined, courseProcessing(job.courseId).excludeBookPdfs);
-  if (selection.files.length) await startPipeline(folder, "process", { plainFirst: false });
+  if (!selection.files.length) return;
+  const workflow = read(keys.workflow, defaultWorkflow);
+  const report = read<ReadingReport | null>(keys.readingReport, null);
+  if (workflow.mode !== "manual" && report?.deferredContext) {
+    const selected = courseProcessing(job.courseId);
+    const processing = { ...selected, commentary: selected.commentary, model: selected.model ?? taskModel("pipeline") };
+    const settings = readingSettings(folder, selection.scope, processing);
+    const context = readingContext(settings, workflow, selection.files.map(s =>
+      [s.id, s.data.fingerprint, selection.sourceWeeks[s.id], selection.pageRanges[s.id]]));
+    // A scan with only the same deferred files cannot improve this plan.
+    if (context === report.deferredContext) return;
+  }
+  await startPipeline(folder, "process", { plainFirst: false });
 }
 
 /** A pipeline step for a course, on the Mac. Proposing concepts clears the proposal waiting to be reviewed. */
-export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing } = {}) {
+export async function startPipeline(folder: FolderEntity, step: PipelineStep, extra: Parameters<typeof requestPipeline>[2] = {}, opts: { chain?: number; processing?: Processing; workflow?: Workflow; approved?: ReadingPlan } = {}) {
   if (step === "assign") {
     const id = await queueAssignments(folder, extra.only);
     if (!id) throw new Error("No unassigned files to match. Check the approved topics and file selection.");
     return id;
   }
+  const keys = courseKeys(folder.id);
+  const workflow = opts.workflow ?? read(keys.workflow, defaultWorkflow);
+  const adaptive = workflow.mode !== "manual" && step === "process";
+  const planning = adaptive && workflow.mode === "assisted" && !opts.approved;
+  if (step === "plan") throw new Error("Choose Assisted mode and start a page update.");
+  if (opts.approved && (!adaptive || workflow.mode !== "assisted")) throw new Error("The reading mode changed. Plan again.");
+  if (planning && read(keys.readingPlan, null)) throw new Error("Approve or dismiss the pending source plan first.");
+  extra = { ...extra, ...roleOptions(workflow) };
   const selected = opts.processing ?? courseProcessing(folder.id);
   const processing = { ...selected, commentary: extra.commentary ?? selected.commentary, model: selected.model ?? taskModel("pipeline") };
   if (step !== "concepts") {
@@ -345,6 +413,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     extra = { ...extra, policy: { ...defaultPolicy, maxCalls: policy.maxCalls, maxTokens: policy.maxTokens } };
   }
   let count: number | undefined;
+  let review: CourseJob["review"];
   // Freeze the fingerprints used for the review. A concurrent scan must never
   // transfer a chapter selection to a replacement that reuses the source ID.
   const sources = await courseSources(folder.id);
@@ -352,7 +421,17 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     const plan = read(courseKeys(folder.id).sourcePlan, defaultPlan);
     const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs);
     count = selection.files.length;
-    if (selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
+    if (adaptive) {
+      const settings = readingSettings(folder, selection.scope, processing);
+      const context = readingContext(settings, workflow, selection.files.map(s =>
+        [s.id, s.data.fingerprint, selection.sourceWeeks[s.id], selection.pageRanges[s.id]]));
+      review = {settings, context, picked:extra.only, reusePending:extra.reusePending, scope:selection.label};
+      if (opts.approved && context !== opts.approved.context) throw new Error("Files, weeks or settings changed. Dismiss this plan and plan again.");
+      extra.planning = { instructions:workflow.instructions, strategy:workflow.strategy,
+        criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
+      extra.sourceWeeks = selection.sourceWeeks;
+    }
+    if (adaptive || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
       if (!count) throw new Error("No files left to process. Check weeks, pages and held files in Inspect sources.");
       if (!extra.only) extra.reusePending = true;
       extra.only = selection.files.map(s => s.id);
@@ -363,9 +442,10 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
       if (Object.keys(selection.pageRanges).length) extra.pageRanges = selection.pageRanges;
     }
   }
+  if (planning) step = "plan";
   const id = await requestPipeline(folder, step, extra, {}, processing.model, sources);
   if (step === "concepts") writeValue(courseKeys(folder.id).proposal, null);
-  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
+  add({ id, courseId: folder.id, code: folder.data.course?.code ?? folder.data.name, kind: step, processing, workflow, review, weekScope:extra.weekScope, receipts:extra.receipts, at: Date.now(), ...(count !== undefined ? { count } : {}), ...(opts.chain ? { chain: opts.chain } : {}) });
   return id;
 }
 
@@ -505,6 +585,32 @@ async function finish(job: CourseJob, done: ServerJob) {
     return;
   }
   if (!result) throw new Error("The Mac's result couldn't be read. Is its bridge up to date?");
+  if (job.kind === "plan") {
+    if (result.step !== "plan" || !result.sourcePlan || !job.review) throw new Error("Missing source plan. Update the Mac bridge.");
+    const folder = await course(job.courseId);
+    if (!folder?.data.course || folder.deleted) return;
+    const primary = new Map(result.sourcePlan.files.filter(f => f.use === "read").map(f => [f.id, f]));
+    const files = (await courseSources(job.courseId)).flatMap(s => {
+      const d = primary.get(s.id);
+      return d && d.fingerprint === s.data.fingerprint ? [{...s, readingPages:d.pages}] : [];
+    });
+    const estimate = files.length === primary.size ? describeEstimate(estimateRun(files,
+      selectedTopics(folder.data.course.concepts ?? [], job.weekScope), job.processing)) : undefined;
+    writeValue<ReadingPlan>(keys.readingPlan, {jobId:job.id, proposal:result.sourcePlan, ...job.review, estimate});
+    showNotice({tone:"done",message:job.code + " · Source plan ready for review", href:sourcesHref(job.courseId, "pages"), action:"Review"});
+    return;
+  }
+  if (job.kind === "process" && result.sourcePlan && job.review) {
+    const proposal = result.sourcePlan;
+    const current = read(keys.workflow, defaultWorkflow);
+    const unchanged = JSON.stringify(current) === JSON.stringify(job.workflow);
+    const next = current.locked ? current : {...current, strategy:proposal.strategy, criteria:proposal.criteria};
+    if (unchanged && !current.locked) writeValue(keys.workflow, next);
+    const deferred = proposal.files.filter(f => f.use !== "read" && !result.coverage?.added.includes(f.id));
+    const deferredContext = unchanged && result.coverage && deferred.length && !job.review.picked ?
+      readingContext(job.review.settings, next, deferred.map(f => [f.id, f.fingerprint, f.week, f.pages])) : undefined;
+    writeValue<ReadingReport>(keys.readingReport, {proposal, coverage:result.coverage, scope:job.review.scope, deferredContext});
+  }
   if (job.kind === "assign") {
     if (result.step !== "assign" || !Array.isArray(result.assignments)) throw new Error("Missing week assignments. Update the Mac bridge.");
     const folder = await course(job.courseId);
@@ -537,7 +643,7 @@ async function finish(job: CourseJob, done: ServerJob) {
   if (next.length && (job.chain ?? 0) < MAX_CHAIN) {
     const folder = await course(job.courseId);
     const receipts = job.receipts ?? result.processed.map(({id,fingerprint,parts})=>({id,fingerprint,parts}));
-    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, processing: job.processing }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
+    if (folder) await startPipeline(folder, "pages", { weeksToRender: next, weekScope:job.weekScope, receipts, routing: result.routing }, { chain: (job.chain ?? 0) + 1, processing: job.processing, workflow: job.workflow }).catch((e: Error) => writeValue(keys.notes, `Couldn't queue weeks ${next.join(", ")}: ${e.message}`));
   }
   if (job.kind === "concepts") {
     writeValue<{ jobId: string; result: PipelineResult }>(keys.proposal, { jobId: job.id, result });

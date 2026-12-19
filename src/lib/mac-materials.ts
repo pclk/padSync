@@ -1,19 +1,22 @@
-import { pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
+import { defaultWorkflow, roleDefaults, roles, type Workflow, type Use } from "../../bridge/course-workflow";
+import { approveReadingPlan, pendingReviews, activeCourseJobs, cancelCourseJob, courseKeys, read, startPipeline, startScan, type RunRecord, writeValue } from "./course-jobs";
 import { changeControls, pipelineCommand, readWorkspace } from "./pipeline-workspace";
 import { courseWeeks, defaultPlan, editPlan, estimateFiles, pickerWeeks, scopeWeeks, selectedTopics, sourceSelection, type PlanEdit } from "./source-plan";
 import { DEFAULT_PROCESSING, processingFor, PRESETS, type Preset } from "./course-processing";
 import { db } from "./db";
 import { approveConcepts, type PipelineResult } from "./pipeline";
-import { configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
+import { liveModels, configureProcessing, processingCatalog, processingReview, type ProcessingChange } from "./mac-processing";
 import { courseSources } from "./sources";
 import type { FolderEntity } from "./types";
 
 interface Request {
   courseId: string;
+  workflow?: Workflow;
+  changes?: Record<string,Use>;
   edit?: PlanEdit;
   file?:string;
   fingerprint?:string;
-  action: "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  action: "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -87,6 +90,21 @@ export async function macMaterials(request: Request) {
     const available = courseWeeks(course);
     let plan = read(keys.sourcePlan,defaultPlan);
     const refresh = !!read(keys.refresh, null) || (await pendingReviews(courseId)).length > 0;
+    if (action === "approveReading") {
+      if (refresh || proposal) throw new Error("Review pending changes first.");
+      return await approveReadingPlan(folder, request.jobId ?? "", request.changes ?? {});
+    }
+    if (action === "dismissReading") {
+      if (read<{jobId:string}|null>(keys.readingPlan,null)?.jobId !== jobId) throw new Error("Reload the latest plan.");
+      writeValue(keys.readingPlan,null);
+      return;
+    }
+    if (action === "workflow") {
+      const config = request.workflow;
+      if (!config || !["manual","assisted","auto"].includes(config.mode) || ![0,1,2].includes(config.rounds))
+        throw new Error("Choose a planning mode and up to two supplementary rounds.");
+      writeValue(keys.workflow, config);
+    }
     if (action === "pages") {
       if (!weeks.length || refresh || proposal) throw new Error("Reload to review changes before rendering.");
       const scope = scopeWeeks(plan,available);
@@ -111,7 +129,8 @@ export async function macMaterials(request: Request) {
         throw new Error("Files or topics are still syncing. Reload to review the latest list.");
       if (refresh || proposal || !preset || !Object.hasOwn(PRESETS, preset)) throw new Error("Review the pending changes first.");
       writeValue(keys.processing, { ...prefs, selected: preset });
-      return await startPipeline(folder, "process", { only: sources.map(s => s.id), reusePending: true });
+      const useAll = sources.length === pending.length && read(keys.workflow, defaultWorkflow).mode !== "manual";
+      return await startPipeline(folder, "process", { only: useAll ? undefined : sources.map(s => s.id), reusePending: true });
     }
     if (action === "inspect") {
       const row = sourceSelection(all,plan,course).rows.find(r=>r.id===request.file);
@@ -129,6 +148,8 @@ export async function macMaterials(request: Request) {
     const {rows,files,label,candidates} = sourceSelection(all,plan,course,request.picked,processingFor(prefs).excludeBookPdfs);
     return {
       ...processingReview(catalog, prefs, estimateFiles(estimate), selectedTopics(concepts,estimate.scope), runs),
+      orchestration: {config:read(keys.workflow,defaultWorkflow), models:liveModels(catalog),
+        defaults:roles.map(id => ({id,...roleDefaults[id]})), pending:read(keys.readingPlan,null), report:read(keys.readingReport,null)},
       inspection:{rows, label, autoAssign:!!plan.autoAssign, candidates:candidates.length, ready:!!available.length, count:files.length, available:pickerWeeks(course,all,plan), mode:plan.mode, week:plan.week, lectures:plan.lectures},
       topics: concepts.length, weeks, pending: pending.map(s => s.id),
       proposal: proposal && { id: saved?.jobId, concepts: proposal.concepts, added: proposal.added },

@@ -7,9 +7,10 @@ import { cleanOptions, type Agent, type JobOptions } from "./lib.ts";
 import type { pipelineMeter } from "./pipeline-tokens.ts";
 import type { RecoveryStatus, RunRouting } from "./live-routing.ts";
 import { MECHANICAL_MODEL_PHASES, resolveMechanicalChoices } from "./pipeline-opt.ts";
+import { roleDefaults, roleFor, roles, type Role, type RoleSettings } from "./course-workflow.ts";
 import type { AgentTask } from "./pipeline.ts";
 
-export type Choice = { agent: Agent; options: JobOptions };
+export type Choice = { agent: Agent; options: JobOptions; role?: Role; fallback?: boolean };
 type Task = Parameters<AgentTask>[0];
 
 export function login(c: Choice) { return c.options.account ?? c.agent; }
@@ -52,7 +53,7 @@ export class QuotaRejected extends Error {}
  * stale model must never fall through to a different account or a CLI default. */
 export function liveRoute(
   primary: Choice, originals: Choice[], mechanical: unknown, review: boolean,
-  routing: RunRouting | null | undefined, accounts: CatalogAccount[], disabled: Record<string, string[]> = {},
+  routing: RunRouting | null | undefined, accounts: CatalogAccount[], disabled: Record<string, string[]> = {}, roleSettings?: RoleSettings,
 ): Route {
   const resolve = (id: string, effort?: string): Choice => {
     const account = accounts.find(a => id.startsWith(a.agent + ":" + a.id + ":"));
@@ -68,6 +69,32 @@ export function liveRoute(
     return { agent: account.agent, options };
   };
   try {
+    // An explicit live recovery route supersedes the saved role map for this job.
+    if (roleSettings && !routing) {
+      const byRole: Partial<Record<Role, Choice[]>> = {};
+      const unavailable: Partial<Record<Role, string>> = {};
+      for (const role of roles) {
+        const def = roleDefaults[role];
+        const saved = roleSettings[role];
+        const account = accounts.find(a => a.agent === def.provider && !disabled[a.id]?.includes(def.model)
+          && a.models.some(m => m.id === def.model));
+        const id = saved?.model || (account && [account.agent, account.id, def.model].join(":"));
+        const list: Choice[] = [];
+        const add = (id: string | undefined, effort?: string, fallback = false) => {
+          if (!id) return;
+          try {
+            const choice = resolve(id, effort || undefined);
+            if (role === "maths" && choice.agent === "antigravity") return;
+            if (!list.some(c => key(c) === key(choice))) list.push({ ...choice, role, fallback });
+          } catch { /* An unavailable choice never falls through to a CLI default. */ }
+        };
+        add(id, saved?.effort ?? (saved?.model ? undefined : def.effort));
+        add(saved?.fallback, saved?.fallbackEffort, true);
+        byRole[role] = list;
+        if (!list.length) unavailable[role] = def.label + " model unavailable. Check the login or choose a live recovery model.";
+      }
+      return { choices: originals, byRole, unavailable, applied: null };
+    }
     const lead = routing?.primary ? resolve(routing.primary, routing.effort) : primary;
     const backups = routing?.fallbacks?.map(id => resolve(id)) ?? originals.slice(1);
     const choices = [lead, ...backups.filter(c => key(c) !== key(lead))];
@@ -109,6 +136,8 @@ export function providerRefusal(output: string) {
 interface Route {
   /** With an explicit token allowance, wait for each usage receipt. */
   serial?: boolean;
+  byRole?: Partial<Record<Role, Choice[]>>;
+  unavailable?: Partial<Record<Role, string>>;
   choices: Choice[];
   mechanicalChoices?: Choice[];
   separateReview?: boolean;
@@ -132,7 +161,7 @@ interface Options extends Route {
 // Checkpoints are private to this job. Include the normalized prompt and all
 // inputs so a reclaimed job never reuses output for a changed task.
 function taskKey(task: Task) {
-  const hash = createHash("sha256").update(JSON.stringify([task.label, task.phase, task.prompt("."), task.outFile, task.images, task.recipe]));
+  const hash = createHash("sha256").update(JSON.stringify([task.label, task.phase, task.prompt("."), task.outFile, task.images, task.recipe, task.escalate]));
   for (const [path, bytes] of Object.entries(task.files)) {
     hash.update(JSON.stringify([path, Buffer.byteLength(bytes)])).update(bytes);
   }
@@ -190,15 +219,16 @@ export async function resumablePipeline(o: Options) {
         const route = o.route ? await o.route() : o;
         o.signal.throwIfAborted();
         const mechanical = route.mechanicalChoices ?? [];
-        const pool = task.phase && MECHANICAL_MODEL_PHASES.has(task.phase)
+        const role = task.escalate ? "planner" : roleFor(task.phase);
+        const pool = route.byRole?.[role] ?? (task.phase && MECHANICAL_MODEL_PHASES.has(task.phase)
           ? [...mechanical, ...route.choices.filter(c => !mechanical.some(m => key(m) === key(c)))]
-          : route.choices;
+          : route.choices);
         const eligible = pool.filter(c => !task.images?.length || c.agent !== "antigravity");
         if (route.separateReview && task.phase === "check" && eligible.length > 1) eligible.push(eligible.shift()!);
         // Consume each explicit retry just once, including across a restart.
         if (route.retryToken && route.retryToken !== lastRetry && !route.error) {
           lastRetry = route.retryToken;
-          for (const c of [...mechanical, ...route.choices]) {
+          for (const c of [...mechanical, ...route.choices, ...Object.values(route.byRole ?? {}).flat()]) {
             const id = key(c);
             if (blocked.has(id) || errors.has(id)) blocked.set(id, 0);
             errors.delete(id);
@@ -217,14 +247,15 @@ export async function resumablePipeline(o: Options) {
         const describe = (selected?: Choice) => {
           const first = waiting.values().next().value;
           o.report?.({
-            primary: name(route.choices[0]), mechanical: mechanical.map(name), fallbacks: route.choices.slice(1).map(name),
+            primary: route.byRole ? (pool[0] ? name(pool[0]) : roleDefaults[role].label) : name(route.choices[0]),
+            mechanical: mechanical.map(name), fallbacks: (route.byRole ? pool : route.choices).slice(1).map(name),
             separateReview: !!route.separateReview, selected: selected ? name(selected) : undefined,
             applied: route.applied, retryToken: lastRetry, ...first,
           });
         };
         if (!choice) {
           const next = route.error ? Infinity : Math.min(...eligible.filter(c => !errors.has(key(c))).map(until));
-          const reason = route.error ?? (!eligible.length ? "Choose an image-capable model for this step." :
+          const reason = route.error ?? route.unavailable?.[role] ?? (!eligible.length ? "Choose an image-capable model for this step." :
             Number.isFinite(next) ? (eligible.some(c => transient.has(key(c)) && until(c) === next)
               ? "Provider unreachable · retrying " : "Usage paused · retrying ") + new Date(next).toLocaleString() :
             errors.get(key(eligible[0])) ?? "Choose another model.");
@@ -241,7 +272,10 @@ export async function resumablePipeline(o: Options) {
         waiting.delete(ticket);
         describe(choice);
         if (current !== name(choice)) {
-          if (!waiting.size) o.progress("Usage resumed · using " + name(choice));
+          if (!waiting.size) {
+            const status = choice.role && !lastPause ? roleDefaults[choice.role].label : "Usage resumed";
+            o.progress(status + " · using " + name(choice));
+          }
           lastPause = "";
           current = name(choice);
         }

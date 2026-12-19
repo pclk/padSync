@@ -94,16 +94,44 @@ try {
   console.log("✓ Week matching samples only unassigned files and respects manual overrides");
   await inspection.getByText("1 of 2 files in this update").waitFor({timeout:5000});
   await inspection.getByRole("button",{name:"Done",exact:true}).click();
-  await mac.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
-  await mac.page.getByRole("button", {name:/Only Week 1 · 1 files?/}).waitFor({timeout:15000});
+  await mac.page.getByRole("button", {name:"Strategy & model roles", exact:true}).click();
+  const settings = mac.page.getByRole("dialog",{name:"Strategy and model roles"});
+  await settings.getByLabel("Source planning").selectOption("assisted");
+  assert.equal(await settings.getByLabel("Orchestrator effort",{exact:true}).inputValue(),"high");
+  assert.match(await settings.getByLabel("Orchestrator model",{exact:true}).locator("option:checked").textContent(), /Astra/);
+  await settings.getByRole("button",{name:"Done"}).click();
+  const planning = mac.page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
+  await mac.page.getByRole("button",{name:"Plan update",exact:true}).click({timeout:10000});
+  const body = (await planning).postDataJSON();
+  assert.equal(body.options.model,"gpt-6.3-astra");
+  const draft = JSON.parse(body.files.find(f => f.path === "pipeline.json").text);
+  assert.equal(draft.step,"plan");
+  assert.equal(draft.version,3);
+  assert.deepEqual(draft.weekScope,[1]);
+  assert.deepEqual(draft.only,[id+"-source"]);
+  const proposal = (await claimPipeline()).value;
+  const sourcePlan = {strategy:"Use proofs",criteria:["Examples"],files:[
+    {id:id+"-source",fingerprint:"proofs",path:"Proofs.pdf",pages:"17",week:1,use:"read",reason:"Core lecture"},
+  ]};
+  await api("/api/bridge/jobs/" + proposal.id, {
+    claimId:proposal.claimId,status:"done",output:"Plan ready.",
+    files:[{path:"result.json",mime:"application/json",text:JSON.stringify({
+      version:1, course:plan.course, step:"plan", sourcePlan, processed:[],failed:[],skipped:[],pages:[],deferredWeeks:[],touched:[],warnings:[],
+    })}],
+  },token);
+  const approve = mac.page.getByRole("button",{name:"Approve · read 1 first"});
+  await approve.waitFor({timeout:15000});
   const queued = mac.page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method() === "POST");
-  await mac.page.getByRole("button", { name: "Process pending files" }).click({ timeout: 20000 });
+  await approve.click();
   const request = JSON.parse((await queued).postDataJSON().files.find(f=>f.path==="pipeline.json").text);
+  assert.deepEqual(request.planning.approved,sourcePlan);
+  assert.equal(request.step,"process");
   assert.deepEqual(request.weekScope,[1]);
   assert.deepEqual(request.only,[id+"-source"]);
   assert.deepEqual(request.pageRanges,{[id+"-source"]:"17"});
   console.log("✓ Saved week assignment and PDF selection exclude later lectures before the bridge starts");
   const job = (await claimPipeline()).value;
+  await mac.page.goto(BASE + "/sources?course=" + id + "&panel=workspace");
   const page = { doc: "cs1231s/w01/reference", week: 1, kind: "reference", title: "Live reference", solutions: {} };
   const send = (state, provisional = false) =>
     api(

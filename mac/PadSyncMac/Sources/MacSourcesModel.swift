@@ -63,6 +63,7 @@ final class MacSourcesModel {
             case "scan": "Scanning folder"
             case "concepts": "Proposing concepts"
             case "assign": "Assigning source weeks"
+            case "plan": "Planning source reading"
             case "process": "Processing files"
             case "pages": "Updating page layout"
             default: "Working"
