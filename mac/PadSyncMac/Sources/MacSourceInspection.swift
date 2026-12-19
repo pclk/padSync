@@ -34,6 +34,7 @@ struct SourceInspectionData: Decodable {
         let key, label: String
         let enabled: Bool
     }
+    let handwriting: String?
     let quality: [Quality]?
     let choices: [String: Bool]?
     let autoAssign, ready: Bool?
@@ -138,6 +139,14 @@ struct MacSourceInspection: View {
             }.disabled(busy)
             if let quality = data.quality {
                 Menu("Source quality and reuse") {
+                    Picker("Handwriting verification", selection: Binding(get: { data.handwriting ?? "balanced" },
+                        set: { change(["handwriting": $0]) })) {
+                        Text("Economy · one reading").tag("economy")
+                        Text("Balanced · independent readings").tag("balanced")
+                        Text("Strict · require symbolic verification").tag("strict")
+                        Text("Manual · approve every answer").tag("manual")
+                    }
+                    Divider()
                     ForEach(quality, id: \.key) { option in
                         Toggle(option.label, isOn: Binding(get: { option.enabled }, set: { value in
                             var choices = data.choices ?? [:]

@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { browserServer } from "./devices.mjs";
 
-const all = ["check", "live", "ink", "subagents", "cards", "cards-phone", "cards-phone-deck", "course-offline", "citations", "resume", "capture", "problem-sheet", "study-questions"];
+const all = ["check", "live", "ink", "subagents", "cards", "cards-phone", "cards-phone-deck", "course-offline", "citations", "resume", "capture", "problem-sheet", "study-questions", "handwriting"];
 const requested = process.argv.slice(2);
 for (const name of requested) if (!all.includes(name)) throw new Error(`Unknown scenario: ${name}. Choose from ${all.join(", ")}`);
 const browser = await browserServer();

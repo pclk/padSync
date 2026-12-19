@@ -14,7 +14,7 @@ public struct Entity: Sendable, Hashable, Identifiable {
         case card, cardstate
         /// A course's source files (src/lib/sources.ts) and its study records (src/lib/study.ts);
         /// kept and synced, shown by the web screens.
-        case source, study
+        case source, study, mathreview
     }
 
     public var id: String

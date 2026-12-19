@@ -1,3 +1,4 @@
+import { storeInk } from "./handwriting";
 import { db } from "./db";
 import { courseNotes, recordFlags, traceChangedEvidence, type EvidenceReviewFlag } from "./evidence-diff";
 import { patchCourse, planPage, writePagePlan, type ApplySummary, type PageChange, type PagePlan, type PipelineResult } from "./pipeline";
@@ -102,6 +103,7 @@ export async function applyCourseRefresh(shown: CourseRefreshPlan, r: PipelineRe
     }
   }
   await putEntities(marks);
+  if (r.inkReviews?.length) await storeInk(plan.courseId,r.inkReviews,[...rows.values()]);
   await recordFlags(plan.courseId, plan.evidence);
   const fresh = plan.sources.filter((s) => s.state === "processed").map((s) => s.name);
   if (r.step === "process" && fresh.length && r.touched.length) await markReopened(plan.courseId, r.touched, fresh.slice(0, 3).join(", ") + (fresh.length > 3 ? ", …" : ""), now);

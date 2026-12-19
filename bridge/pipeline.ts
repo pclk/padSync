@@ -23,6 +23,7 @@ import { changedPassages, type ChangedPassage } from "./evidence.ts";
 import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
+import { attachInk, handwriting, packReviews, type InkRun, type InkReview, type InkDecision, type VerificationMode } from "./handwriting.ts";
 import { joinAnswers, pairSources, pairKey } from "./pairs.ts";
 import { pageNumbers, pageRanges } from "./page-ranges.ts";
 import { checkProposal, evidenceSummary, fillGaps, proposeSources } from "./source-orchestrator.ts";
@@ -118,6 +119,9 @@ export interface PipelineRequest {
   /** Leave the whole PDF pending if at least half its pages needed local OCR. */
   holdScans?: boolean;
   quality?: import("./course-workflow.ts").QualitySettings;
+  handwriting?: VerificationMode;
+  applyHandwriting?: boolean;
+  inkDecisions?: InkDecision[];
   /** Per PDF, after section selection and cache lookup. Absent means unlimited. */
   maxMathsPages?: number;
   /** Concepts highest priority first, as padSync works it out (src/lib/priority.ts): the Overview's order. */
@@ -181,6 +185,7 @@ export interface PageOut {
 const semantics = (sections: PageSection[]) => Object.fromEntries(sections.filter((s) => s.concept).map((s) => [s.concept, s.semantic]));
 
 export interface PipelineResult {
+  inkReviews?: InkReview[];
   assignments?: WeekAssignment[];
   sourcePlan?: SourceProposal;
   coverage?: Coverage;
@@ -268,6 +273,8 @@ export type UnitLevel = (typeof UNIT_LEVELS)[number];
 export const BREAKDOWN_VERSION = 2;
 
 export interface Breakdown {
+  inkPages?:number[];
+  freshInk?:number[];
   version: 1 | 2;
   fingerprint: string;
   units: Unit[];
@@ -1008,6 +1015,7 @@ type PipelineControl = { retryFailed?: boolean; priority: number | null; skip: n
 
 
 export interface PipelineDeps {
+  ink?: InkRun;
   /** Original queue time, supplied only after restoring this job's local checkpoints. */
   resumedJobCreatedAt?: number;
   /** Resolved verification settings for checked writing and verdict caches. */
@@ -1262,7 +1270,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   // A range has its own cache key. It must never satisfy a whole-document read.
   const partKey = (fp:string, range:string) => createHash("sha256").update(JSON.stringify(["pdf-part", fp, range])).digest("hex");
   const joinParts = (a:Breakdown, b:Breakdown): Breakdown => ({
-    ...b, units:[...a.units,...b.units], events:[...a.events,...b.events], dropped:[...a.dropped,...b.dropped],
+    ...b, inkPages:[...new Set([...(a.inkPages??[]),...(b.inkPages??[])])], units:[...a.units,...b.units], events:[...a.events,...b.events], dropped:[...a.dropped,...b.dropped],
   });
   for (const s of req.sources) {
     if (s.state !== "deleted" && s.processed === s.fingerprint && s.readParts?.length) {
@@ -1283,6 +1291,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
 
   // Never let file completion order decide duplicate IDs or paired solutions.
   // Both passes work on copies. Drafts omit heavy embedded images.
+  let inkReviews:InkReview[]=[];
   async function indexEvidence(includePictures: boolean) {
     const byConcept = new Map<string, PageUnit[]>();
     const unitById = new Map<string, PageUnit>();
@@ -1300,6 +1309,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (!b) continue;
       for (const u of b.units) {
         const { image: file, ...unit } = u;
+        if (unit.page && b.inkPages?.includes(unit.page) && (req.handwriting==="manual" || req.handwriting==="strict" ||
+            inkReviews.some(r=>r.source===sid && (r.page===unit.page || r.endPage===unit.page)))) delete unit.solution;
         // Ids come from the quote: the same words in two files (a question and its answer file) get the file's id too.
         const rest = ids.has(u.id) ? { ...unit, id: `${u.id}-${sid}` } : unit;
         ids.add(rest.id);
@@ -1309,6 +1320,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     // Answer files join their question files: a problem takes its solution, and the answer file's copy goes.
     const folded = joinAnswers(all, pairSources(req.sources.filter((s) => done.has(s.id))), includePictures ? message => result.warnings.push(message) : undefined);
+    attachInk(all,inkReviews);
     for (const u of all) {
       if (folded.has(u)) continue;
       unitById.set(u.id, u);
@@ -1465,6 +1477,31 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const transcribed = new Set<number>();
           const pdfPages = deps.pdfPages;
           const scanned = new Set(ocr);
+          // Registered scans already have a checked printed prompt. Skip the
+          // redundant whole-page transcription, but retain the original image.
+          const registered = new Set<number>();
+          const partner = pdf && deps.ink && !req.studio && !req.quality?.wholeMathsPages && ocr?.length
+            ? pairSources(req.sources).get(s.id) : undefined;
+          const sheet = partner && result.processed.some(r=>r.id===partner) && req.sources.find(q=>q.id===partner);
+          if (sheet && pdfPages && /\.pdf$/i.test(sheet.path)) {
+            const counts:Record<number,number>={};
+            for (const u of done.get(sheet.id)?.units ?? []) {
+              if (u.kind==="problem" && u.page && !u.originalPage && conceptIds.has(u.concepts[0]))
+                counts[u.page]=(counts[u.page]??0)+1;
+            }
+            const check=eligible.filter(n=>scanned.has(n) && (counts[n] || counts[n-1]));
+            if (check.length && check.length<=32) {
+              try {
+                const regions=await deps.ink!<{page:number;endPage?:number;registered:boolean}[]>({
+                  file,questions:await fileOf(sheet),pages:check,counts,locateOnly:true
+                });
+                for(const r of regions)if(r.registered){
+                  registered.add(r.page);
+                  if(r.endPage)registered.add(r.endPage);
+                }
+              } catch { aborted(); } // Ordinary whole-page recovery is still available.
+            }
+          }
           if (still) scanned.add(1);
           const keys = pageKeys(layouts, pages, inputHash, req.sourceWeeks?.[s.id] ?? 0, scanned, figures);
           const reusablePages = new Map<number, Unit[]>();
@@ -1473,6 +1510,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const pageFile = (key: string) => join(work, "page-units", key + ".json");
           const reusePages = !req.quality?.disablePageReuse && !forced(s);
           for (const [n,key] of keys) {
+            if(registered.has(n))continue;
             const entry = reusePages ? await readJson<PageEntry>(pageFile(key)) : null;
             if (entry?.key === key && Array.isArray(entry.units) && entry.units.length) {
               const text = entry.transcript ?? pages[n-1];
@@ -1501,6 +1539,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               originals.set(number, originalName(number));
             };
             for (const [p, page] of pages.entries()) {
+              if(registered.has(p+1))continue;
               if (transcribed.has(p+1) || reusablePages.has(p+1) || (selected && !selected.has(p + 1)) || !(still || needsPageImage(page))) continue;
               const saved = await readJson<string | { disputed?: boolean }>(join(cache, `${p + 1}.json`));
               if (typeof saved === "string") {
@@ -1511,8 +1550,17 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
                 recordOriginal(p + 1);
               } else pending.push(p + 1);
             }
-            if (pdf && req.maxMathsPages !== undefined && pending.length > req.maxMathsPages)
-              return hold(`${pending.length} pages need new maths transcription, above the limit of ${req.maxMathsPages}. Raise the limit in Customize to include this PDF.`);
+            if (pdf && req.maxMathsPages !== undefined && pending.length+registered.size > req.maxMathsPages)
+              return hold(`${pending.length+registered.size} pages need new maths transcription, above the limit of ${req.maxMathsPages}. Raise the limit in Customize to include this PDF.`);
+            if(registered.size) {
+              status("reading registered answers by question");
+              await mkdir(join(work,"figures"),{recursive:true});
+              for(const n of registered){
+                const jpeg=(await pdfPages(file,[n],1100))["page-"+n+".jpg"];
+                await writeFile(join(work,"figures",originalName(n)),jpeg);
+                recordOriginal(n);
+              }
+            }
             // A file can use all free reading slots while other files are still extracting text.
             const batches: number[][] = [];
             for (let k = 0; k < pending.length; k += TRANSCRIBE_BATCH) batches.push(pending.slice(k, k + TRANSCRIBE_BATCH));
@@ -1581,26 +1629,38 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             aborted();
           }
           extra.mathsPictures = [...originals.keys()].sort((x, y) => x - y);
-          for (const number of extra.mathsPictures)
+          for (const number of extra.mathsPictures) if(!registered.has(number))
             result.warnings.push(s.name + ", page " + number + ": its maths couldn't be read reliably. Only material matched to a topic is shown as a picture. Check the original PDF.");
           extra.ocrPages = ocr?.length ?? 0;
           extra.skippedPages = selected ? pages.length - selected.size : 0;
           if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
-          if (pdf && chars < 30 * pageCount) throw new Error("Too little readable text after OCR. Try a searchable PDF or a clearer scan.");
+          if (pdf && !registered.size && chars < 30 * pageCount) throw new Error("Too little readable text after OCR. Try a searchable PDF or a clearer scan.");
           // Without reliable text a drawing still belongs in the course.
           // Route its original pixels to a concept, never invent a transcript.
           const pictureOnly = still && !pages[0]?.trim();
           if (pictureOnly && !pdfPages) throw new Error("No readable text. Choose an image-capable model to index this picture.");
-          const included = eligible.filter(n => !reusablePages.has(n)).map(n => n - 1);
+          const included = eligible.filter(n => !reusablePages.has(n) && !registered.has(n)).map(n => n - 1);
           const fresh = new Set(included);
           const freshPages = pages.map((v,i) => fresh.has(i) ? v : "");
           const freshFigures = figures?.map((v,i) => fresh.has(i) ? v : 0);
           const size = req.smallParts ? CHUNK_CHARS / 2 : CHUNK_CHARS;
-          const addressed = video || (s.class !== "admin" && chars >= 1500);
-          const parts: { text: string; from: number; spans?: Span[] }[] = !included.length ? [] : addressed ? addressedParts(pages, included, video, size)
+          const questions = pdf && transcribed.size > 0 && pairKey(s.path)?.kind==="question";
+          const addressed = video || (s.class !== "admin" && (questions || chars >= 1500));
+          const parts: { text: string; from: number; spans?: Span[] }[] = !included.length ? [] : addressed ? addressedParts(pages, included, video, size, questions)
             : chunkPages(included.map((index) => pages[index]), size, (k) => `page ${included[k] + 1}`);
           const units: Unit[] = [...reusablePages.values()].flat();
+          // Located sheets need no second classification of garbled OCR. Keep
+          // their original page alongside the topics of the verified prompts.
+          if(sheet && registered.size){
+            const problems=done.get(sheet.id)!.units.filter(u=>u.kind==="problem" && !u.originalPage);
+            for(const page of registered){
+              const prompts=problems.filter(u=>u.page===page);
+              const prior=problems.filter(u=>u.page===page-1).slice(-1);
+              const concepts=[...new Set((prompts.length ? prompts : prior).flatMap(u=>u.concepts).filter(c=>conceptIds.has(c)))];
+              if(concepts.length)units.push({kind:"figure",id:unitId(s.id+"-ink-"+page),quote:"",page,concepts,image:originals.get(page)});
+            }
+          }
           const events: CalendarEvent[] = [];
           const dropped: string[] = [];
           const checkpoints: string[] = [];
@@ -1664,7 +1724,10 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               delete unit.solution;
             }
           }
-          if (reusablePages.size) units.sort((a,b) => (a.page ?? 0) - (b.page ?? 0));
+          if (questions) {
+            const position=(unit:Unit)=>normalizeText(pages[(unit.page??0)-1]??"").indexOf(normalizeText(unit.quote));
+            units.sort((a,b)=>(a.page??0)-(b.page??0) || position(a)-position(b));
+          } else if (reusablePages.size) units.sort((a,b) => (a.page ?? 0) - (b.page ?? 0));
           if (!dropped.length && !req.quality?.disablePageReuse) {
             for (const [n,key] of keys) {
               if (reusablePages.has(n) || originals.has(n)) continue;
@@ -1672,7 +1735,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               if (entry) await writeJson(pageFile(key), entry);
             }
           }
-          b = { version: BREAKDOWN_VERSION, fingerprint: keyOf(s), units, events, dropped, at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash, ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
+          const inkPages = pdf && pairKey(s.path)?.kind==="answer"
+            ? [...new Set([...extra.mathsPictures,...eligible.filter(n=>scanned.has(n) && needsPageImage(pages[n-1]))])] : [];
+          b = { version: BREAKDOWN_VERSION, fingerprint: keyOf(s), units, events, dropped, ...(inkPages.length ? {inkPages}:{}), at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash, ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
           // Made again for the same file: what it had before counts as touched, so pages drop what moved.
           if (prev) touch(prev.units);
           await writeJson(join(work, "units", `${keyOf(s)}.json`), b);
@@ -1736,6 +1801,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         const previous = range && s.processed === s.fingerprint ? s.readParts ?? [] : [];
         const parts = range ? [...new Set([...previous, range])] : undefined;
         const prior = done.get(s.id);
+        b={...b,freshInk:b.inkPages??[]};
         done.set(s.id, prior && range && previous.length && !previous.includes(range) ? joinParts(prior,b) : b);
         result.processed.push({ id: s.id, fingerprint: s.fingerprint, ...(parts ? { parts } : {}), units: b.units.length, dropped: b.dropped.length, events: b.events.length });
         reportSources.push(sourceReport(s, b, extra));
@@ -1872,12 +1938,28 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const w of req.weeksToRender ?? []) if (Number.isInteger(w) && inScope(w)) weeksTouched.add(w);
   }
 
+  let reviewBytes=0;
+  if(deps.ink && !req.studio){
+    inkReviews=await handwriting({req,result,work,done,fileOf,week:u=>conceptWeek(u.concepts[0],byId),
+      ink:deps.ink,agent:deps.agent,signal:deps.signal,progress:deps.progress});
+    const changedSources=new Set(result.processed.map(s=>s.id));
+    const relevant=inkReviews.filter(r=>req.step==="pages" || changedSources.has(r.source) || changedSources.has(r.questionSource));
+    for(const row of relevant) weeksTouched.add(row.week);
+    if(relevant.length) {
+      const packed=packReviews(relevant);
+      result.inkReviews=packed.kept;
+      reviewBytes=packed.bytes;
+      if(packed.deferred.length)result.warnings.push("Some handwriting previews exceeded the return size. Resolve pending items and render one week at a time for weeks "+packed.deferred.join(", ")+".");
+      const count=relevant.filter(r=>r.status==="pending").length;
+      if(count)result.warnings.push(count+(count===1?" handwritten region needs":" handwritten regions need")+" review. Unresolved answers stay out of grading.");
+    }
+  }
   // ── Pages: every unit in use, under each concept it serves ──
   const { byConcept, unitById } = await indexEvidence(true);
   const primary = (id: string) => (byConcept.get(id) ?? []).filter((u) => u.concepts[0] === id);
   /** Writing for concepts of other weeks, read from the cache only (for the refresh questions). */
   const earlierWriting = new Map<string, Awaited<ReturnType<typeof cachedComposed>>>();
-  let size = 0;
+  let size = reviewBytes;
   const nowMs = deps.now ?? Date.now;
   const writeStart = nowMs();
   let written = 0;
@@ -1903,7 +1985,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
   const policy = req.policy;
   const writers = Number.isInteger(policy?.writers) && policy!.writers > 0 ? Math.min(4, policy!.writers) : deps.writers;
-  if (policy?.adaptive && weekOrder.length && req.commentary !== false && !req.plainFirst) {
+  const reviewOnly = req.step==="pages" && req.applyHandwriting===true;
+  if (!reviewOnly && policy?.adaptive && weekOrder.length && req.commentary !== false && !req.plainFirst) {
     const label = "Plan the study sequence";
     deps.progress(label);
     const outline = weekOrder.map(week => ({
@@ -1969,7 +2052,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     }
     const writeNow = req.commentary !== false && !req.plainFirst;
     // Past the time budget, a week renders only from the cache (an older recipe's included) or waits (plan 3.1, 3.4).
-    const cacheOnly = writeNow && written > 0 && nowMs() - writeStart > (req.budgetMs ?? WRITE_BUDGET_MS);
+    const cacheOnly = reviewOnly || (writeNow && written > 0 && nowMs() - writeStart > (req.budgetMs ?? WRITE_BUDGET_MS));
     const missing: string[] = [];
     let writing: WeekWriting | undefined;
     const preview = deps.snapshot && !cacheOnly ? async (draft: Pick<WeekWriting, "composed" | "week" | "rest" | "alsoIn">) => {
@@ -1984,7 +2067,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const notes = direction ? Object.fromEntries(concepts.map(c => [c.id, [req.notes?.[c.id], direction].filter(Boolean).join("\n")])) : req.notes;
     if (writeNow) {
       try {
-        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, preview, notes, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
@@ -2009,7 +2092,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         for (const u of clips) if (tidy.has(u.id)) u.readable = tidy.get(u.id);
       }
     }
-    if (cacheOnly && missing.length) {
+    if (cacheOnly && missing.length && !reviewOnly) {
       // Not all of it is in the cache: rather than a page half written, the week waits for the next job.
       result.deferredWeeks.push(week);
       deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
@@ -2072,7 +2155,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     let pages = render(true, true);
     let cost = pageCost(pages);
     for (const [r, o, note] of [[false, true, "the Reference's pictures"], [false, false, "its pictures"]] as const) {
-      if (cost <= PAGE_BUDGET) break;
+      if (cost + reviewBytes <= PAGE_BUDGET) break;
       pages = render(r, o);
       cost = pageCost(pages);
       result.warnings.push(`Week ${week}: left out ${note} (too big for one result)`);

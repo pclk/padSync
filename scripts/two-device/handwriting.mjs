@@ -1,0 +1,50 @@
+// A signed-in tablet edits a pending reading. The other client receives
+// that decision before any render and can withdraw it without a model call.
+import assert from "node:assert/strict";
+import { BASE, devices } from "./devices.mjs";
+import { api } from "./pdf-fixture.mjs";
+
+const t=Date.now(), course="ink-course-"+t, id=t.toString(16).padStart(64,"a");
+const q="sheet-"+t, a="key-"+t;
+const {mac,ipad,close}=await devices();
+try {
+  let n=0;
+  const row=(id,kind,data,parentId="")=>({id,kind,notebookId:course,parentId,data,deleted:0,hlc:t+"-000"+(++n)+"-seed"});
+  const source=(name,fingerprint)=>({name,path:name,class:"lecture",fingerprint,state:"processed",modifiedAt:t,seenAt:t,size:100});
+  const changes=[
+    row(course,"folder",{name:"Test",createdAt:t,course:{code:"Ink",concepts:[{id:"c",label:"Calculus",week:1}]}}),
+    row(q,"source",source("L1 qns.pdf","sheet")),
+    row(a,"source",source("L1 solns.pdf","answer")),
+    row("math-"+id,"mathreview",{id,source:a,questionSource:q,fingerprint:"answer",questionFingerprint:"sheet",
+      file:"L1 solns.pdf",page:3,week:1,reason:"Corrected sign",check:"unknown",status:"pending",target:"p",
+      questions:[{id:"p",quote:"Differentiate x",week:1,page:3}],choices:["-1"],image:""},a)
+  ];
+  await api("/api/sync",{method:"POST",body:JSON.stringify({since:0,events:[],changes})});
+  const open=async({page})=>{
+    await page.goto(BASE+"/sources?course="+course);
+    await page.getByRole("button",{name:/Handwriting · 1 to review/}).click({timeout:30000});
+    const dialog=page.getByRole("dialog",{name:""}).filter({hasText:"Handwritten solutions"});
+    await dialog.locator("summary").click();
+    return dialog;
+  };
+  const [desktop,tablet]=await Promise.all([open(mac),open(ipad)]);
+  await tablet.getByLabel("Edit solution").fill("Corrected value 1");
+  await tablet.getByText("Approve edited solution").click();
+  await desktop.getByText("Render reviewed weeks (1)").waitFor({timeout:20000});
+  await desktop.locator("summary").click();
+  assert.equal(await desktop.getByLabel("Edit solution").inputValue(),"Corrected value 1");
+  await desktop.getByText("Keep image only").click();
+  await ipad.page.waitForFunction(async key=>{
+    const databases=await indexedDB.databases();
+    for(const item of databases){
+      const db=await new Promise(resolve=>{const r=indexedDB.open(item.name);r.onsuccess=()=>resolve(r.result)});
+      try {
+        if(!db.objectStoreNames.contains("entities"))continue;
+        const row=await new Promise(resolve=>{const r=db.transaction("entities").objectStore("entities").get(key);r.onsuccess=()=>resolve(r.result)});
+        if(row?.data?.decision?.action==="image")return true;
+      } finally {db.close()}
+    }
+    return false;
+  },"math-"+id,{timeout:20000});
+  console.log("✓ Handwriting review synced in both directions with one pending week");
+} finally {await close()}

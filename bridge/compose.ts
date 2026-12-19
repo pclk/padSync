@@ -534,6 +534,8 @@ export async function writeWeek(o: {
    * recipe's entries, and say what's missing so the week can wait for the next job.
    */
   cacheOnly?: boolean;
+  /** A review updates solution blocks and keeps only still-supported commentary. */
+  reviewOnly?: boolean;
   /** What students still found hard per concept (plan 4.1): part of its evidence, so its own cache entry. */
   notes?: Record<string, string>;
 }): Promise<WeekWriting> {
@@ -566,7 +568,7 @@ export async function writeWeek(o: {
       cachedIds.add(c.id);
       continue;
     }
-    if (o.cacheOnly) {
+    if (o.cacheOnly && !o.reviewOnly) {
       const old = await readCache<{ version: number; composed: Composed }>(anyFile(o.cacheDir, [o.reviewer, ev.json, stamps]));
       if (old?.composed) {
         composed.set(c.id, old.composed);
@@ -578,6 +580,13 @@ export async function writeWeek(o: {
     const prior = await readCache<SavedSection>(join(o.cacheDir, "sections", slot + ".json"));
     const patch = prior && prior.key !== key && prior.section?.concept === c.id && prior.stamps
       ? updateSection(ev, prior, stamps) : undefined;
+    if (o.reviewOnly) {
+      if (patch) {
+        composed.set(c.id, patch.keep);
+        cachedIds.add(c.id);
+      } else why.set(c.id, "reviewed solutions shown without generating new commentary");
+      continue;
+    }
     if (patch && !patch.delta) {
       // A late solution only changes the source block. No prose or new claim is needed.
       composed.set(c.id, patch.keep);
@@ -682,7 +691,7 @@ export async function writeWeek(o: {
       staleIds.push("week");
     } else missing.push("week");
   }
-  const weekFresh = !week && weekInput.concepts.length > 0 && !o.cacheOnly;
+  const weekFresh = !week && weekInput.concepts.length > 0 && !o.cacheOnly && !o.reviewOnly;
   if (weekFresh) {
     try {
       const raw = (await o.agent({ label: `${o.label}: write the week's summary`, phase: "summary", files: { "week.json": JSON.stringify(weekInput) }, outFile: "week.json", prompt: (dir) => weekPrompt(join(dir, "week.json")) })) as Record<string, unknown> | null;

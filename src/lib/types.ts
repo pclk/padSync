@@ -11,7 +11,7 @@ export const SCHEMA_VERSION = 2;
 export const PAGE_WIDTH = 1376; // iPad Pro 13" (M4) landscape width in CSS px
 export const SCREEN_HEIGHT = 1032; // landscape height, used for default section sizes
 
-export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate" | "source" | "study";
+export type EntityKind = "notebook" | "section" | "stroke" | "textbox" | "image" | "presence" | "folder" | "card" | "cardstate" | "source" | "study" | "mathreview";
 
 export interface Entity<K extends EntityKind = EntityKind, D = unknown> {
   id: string;

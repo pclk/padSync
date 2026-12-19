@@ -508,6 +508,57 @@ A processed recording is also added to Lectern (`~/Lectern/library/<CODE>/`), th
 Lecture tab plays: linked rather than copied, with the transcript as subtitles and one chapter per
 concept clip. A recording Lectern already has (same length within two seconds) isn't added twice.
 
+### Handwritten solutions
+
+**Inspect sources → Handwriting verification** controls how the Mac reads an
+annotated PDF with a paired question sheet. Choose a mode before processing.
+Reprocess older pairs together once to create the review index. The feature
+needs an image-capable reader. The ordinary text matching rules still govern
+typed keys. A separate answer booklet without matching page numbers, an
+unpaired scan or a missing checked question can still require the original PDF.
+
+| Mode | Automatic use in grading |
+| --- | --- |
+| Economy | One clear reading beside a matched printed prompt. Keep uncertain results as pictures. |
+| Balanced (default) | Two independent readings agree on the question and final answer. Retry disagreements once. |
+| Strict | Also require the local calculus check to confirm the result. Unsupported notation goes to review. |
+| Manual | Hold each recovered handwritten answer for a person. |
+
+The Mac compares the printed pixels of corresponding admitted pages. When they
+line up, it keeps a picture of the original, reuses the checked topics and reads
+the handwriting around each exercise. Overlapping margins preserve fractions.
+A possible next-page continuation needs two agreeing readings and symbolic
+confirmation. A correction or a failed calculus check holds the answer even
+when two readers agree. Working is included automatically only when the lines
+agree too. A check on the final expression says nothing about the validity of
+every intermediate step. The local checker handles a limited grammar of rational
+limits at infinity and derivatives, including some implicit second derivatives.
+It can return unknown. Course content is never executed.
+
+Open **Review handwriting** in Mac Materials or the iPad course folder, or
+**Handwriting** on the web Sources screen. Compare the crop and question,
+choose a reading, edit the maths, approve, or keep only the picture. On iPad,
+turn on **Mark a detail** and circle a symbol with Pencil. On the web, drag a
+rectangle. **Reread selection** requests a focused read with its surrounding
+question and leaves the result for review. **Render reviewed weeks** on the
+Mac or web applies saved decisions in the selected scope. Other questions and
+weeks can proceed while the review is pending. Previously built pages update
+when rendered and applied.
+
+The Mac stores indexed crops and readings in `.padsync/handwriting`. The
+`mathreview` sync row carries the thumbnail, checked question options, readings
+and decision. A decision is bound to the source pair, page, crop pixels,
+question IDs and week. A new reading of the same marked detail requires a new
+request. Changing course group or week limits which reviews the Mac applies.
+Rendering reviewed weeks preserves supported cached commentary and makes
+no new writing calls. An explicit reread uses the model. The result size limit
+prioritizes pending reviews over optional previews. For a large queue, apply
+edits and render individual weeks to load the next previews.
+
+Run `npm run check:devices -- handwriting` against a private local Worker to
+check two signed-in clients editing one reading. The calculation and cropping
+helpers run locally with pinned Python packages via `uv`.
+
 ## Step 3: writing the pages
 
 Every **week touched** (the weeks of every concept that new units serve, plus those a changed file's

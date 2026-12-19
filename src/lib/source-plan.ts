@@ -16,6 +16,7 @@ export interface SourcePlan {
   lectures: boolean;
   lectureGroup?: number;
   quality?: QualitySettings;
+  handwriting?: import("../../bridge/handwriting").VerificationMode;
   autoAssign?: boolean;
   matches?: { syllabus: string; files: Record<string, WeekAssignment> };
   files: Record<string, FileChoice>;

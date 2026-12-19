@@ -65,6 +65,7 @@ import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptio
 import { blockedUntil } from "./usage-windows.ts";
 import { pipelineMeter, reachedLimit } from "./pipeline-tokens.ts";
 import { readingFiles } from "./reading-input.ts";
+import { inkTools } from "./handwriting.ts";
 import { discoverCatalog, type Catalog } from "./catalog.ts";
 import { Speech, uvVersion } from "./speech.ts";
 import { dialoguePartsOf, nextSentences, speakable } from "./speech-text.ts";
@@ -764,6 +765,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       agent,
       reviewer: JSON.stringify((initial.byRole?.reviewer ?? initial.choices).map(c =>
         [c.agent, c.options.account, c.options.model, c.options.effort, req.roles?.reviewer?.effort, req.policy?.separateReview])),
+      ink: supportsImages ? inkTools(cfg.speech && cfg.speech.uvBin || "uv",abort.signal) : undefined,
       layouts: async (file, pages) => JSON.parse(await runExtract(["layouts", file, ...pages.map(String)],
         cfg.speech && cfg.speech.uvBin || "uv", abort.signal)),
       pdfPages: !supportsImages ? undefined : (file, pages, side, crops) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side, crops),

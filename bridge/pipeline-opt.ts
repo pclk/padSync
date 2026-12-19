@@ -171,6 +171,8 @@ export function validExtraction(value: unknown, phase?: RunPhase, images?: strin
   if (phase === "coverage") return "gaps" in value && Array.isArray(value.gaps);
   if (phase === "assign") return Array.isArray((value as { matches?: unknown }).matches);
   if (phase === "breakdown") return Array.isArray((value as { units?: unknown }).units);
+  if(phase==="maths" && images?.[0]?.startsWith("ink-"))
+    return Object.entries(value).every(([key,r])=>key==="problems" || (images.includes(key) && r && typeof r==="object" && !Array.isArray(r)));
   return phase === "maths" && Object.entries(value).every(([key, text]) =>
     key === "problems" || (images?.includes(key) && typeof text === "string"));
 }
