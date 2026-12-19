@@ -358,10 +358,10 @@ final class MacLibraryModel {
 
     /// Native PDF / EPUB import directly from disk using PDFKit + CryptoKit or PadModel.Epub.
     @discardableResult
-    func importFile(url: URL, folderId: String? = nil, asBook: Bool = false) async -> String? {
+    func importFile(url: URL, folderId: String? = nil, asBook: Bool = false, upload: Bool = false, drafts: [JSONValue]? = nil, prepared: Data? = nil) async -> String? {
         importError = nil
         let ext = url.pathExtension.lowercased()
-        guard ext == "pdf" || ext == "epub" else {
+        guard ext == "pdf" || ext == "epub" || (!asBook && ["html","htm","xhtml"].contains(ext)) else {
             importError = "Unsupported file type .\(ext). Drop a PDF or EPUB file."
             return nil
         }
@@ -369,30 +369,69 @@ final class MacLibraryModel {
         defer { importStatus = nil }
 
         do {
-            let data = try Data(contentsOf: url)
+            let data: Data
+            if let prepared { data = prepared }
+            else { data = try await MacImportFile.read(url) }
             if ext == "epub" {
                 return try await importEPUB(data: data, fileName: url.lastPathComponent)
-            } else {
-                return try await importPDF(data: data, fileName: url.lastPathComponent, folderId: folderId, asBook: asBook)
+            } else if ext == "pdf" {
+                return try await importPDF(data: data, fileName: url.lastPathComponent, folderId: folderId, asBook: asBook, upload: upload, drafts: drafts)
             }
+            let page = try await MacImportFile.html(data, name: url.lastPathComponent)
+            return try saveConverted(title: page.str("title"), sections: page["sections"]?.array ?? [], folder: folderId)
         } catch {
             importError = error.localizedDescription
             return nil
         }
     }
 
-    private func importPDF(data: Data, fileName: String, folderId: String?, asBook: Bool) async throws -> String {
+    private func importPDF(data: Data, fileName: String, folderId: String?, asBook: Bool, upload: Bool, drafts: [JSONValue]?) async throws -> String {
         let extracted = try await Task.detached(priority: .userInitiated) {
             try NativeBridge.extractPDF(data: data, includePreview: false)
         }.value
 
+        guard !extracted.pages.isEmpty, extracted.pages.allSatisfy({ $0.width > 0 && $0.height > 0 && $0.height / $0.width <= 8 }) else {
+            throw MacChatClient.Failure.server("Unsupported PDF dimensions or empty document.")
+        }
         let notebookId = Self.nanoid()
-        let documentId = "local-\(Self.nanoid())"
+        let documentId = upload ? try await MacImportFile.upload(data, extracted, name: fileName, notebook: notebookId) { self.importStatus = $0 } : "local-\(Self.nanoid())"
         let localFile = PDFFiles.localURL(documentId)
-        try data.write(to: localFile, options: .atomic)
+        do {
+            try data.write(to: localFile, options: .atomic)
+            let title = (fileName as NSString).deletingPathExtension
+            if let drafts {
+                let result = try await MacFileCodec.convert(.object(["op":"sheet", "drafts":.array(drafts),
+                    "source":.object(["attachmentId":.string(documentId), "name":.string(fileName)])]))
+                return try saveConverted(title: title, sections: result.array ?? [], folder: folderId, id: notebookId)
+            }
+            return try savePDF(extracted, documentId: documentId, notebookId: notebookId, title: title, fileName: fileName,
+                               folderId: folderId, asBook: asBook)
+        } catch {
+            try? FileManager.default.removeItem(at: localFile)
+            if upload { await MacImportFile.abort(documentId) }
+            throw error
+        }
+    }
 
+    private func saveConverted(title: String, sections: [JSONValue], folder: String?, id: String = MacLibraryModel.nanoid()) throws -> String {
+        guard !sections.isEmpty else { throw MacChatClient.Failure.server("No pages found. Check the file and retry.") }
         let now = Int64(Date.now.timeIntervalSince1970 * 1000)
-        let title = (fileName as NSString).deletingPathExtension
+        var book: JSONValue = .object(["title":.string(title), "createdAt":.int(now)])
+        if let folder, !folder.isEmpty { book["folderId"] = .string(folder) }
+        var rows = [Entity(id: id, kind: .notebook, notebookId: id, parentId: "", data: book, hlc: "", deleted: false, dirty: true)]
+        for (i, var section) in sections.enumerated() {
+            section["order"] = .int(Int64(i + 1))
+            section["createdAt"] = .int(now + Int64(i))
+            rows.append(Entity(id: Self.nanoid(), kind: .section, notebookId: id, parentId: "", data: section, hlc: "", deleted: false, dirty: true))
+        }
+        try database.save(rows)
+        sync.requestEditSync()
+        return id
+    }
+
+    private func savePDF(_ extracted: NativeBridge.ExtractedPDF, documentId: String, notebookId: String, title: String,
+                         fileName: String, folderId: String?, asBook: Bool) throws -> String {
+        let now = Int64(Date.now.timeIntervalSince1970 * 1000)
         var nbData: [String: JSONValue] = [
             "title": .string(title.isEmpty ? "Imported PDF" : title),
             "createdAt": .int(now),

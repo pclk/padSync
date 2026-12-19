@@ -79,7 +79,7 @@ extension WebController {
             if let url = web.url, Server.isServer(url),
                (try? await web.evaluateJavaScript("typeof window.padsyncMaterials === 'function'") as? Bool) == true {
                 let result = try await web.callAsyncJavaScript("""
-                    const duration = request.action === "inspect" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
+                    const duration = request.action === "inspect" || request.op === "revise" || ["tool:pdf", "tool:workbook"].includes(request.op) ? 300000 : 20000;
                     const timeout = new Promise((_, reject) => setTimeout(() =>
                       reject(new Error("No response. Reload to check the job before trying again.")), duration));
                     try {

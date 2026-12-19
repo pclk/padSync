@@ -113,6 +113,7 @@ struct NotebookContextPicker: View {
     private func choose(_ scope: Scope) {
         error = nil
         if scope == .selection, book.contextOptions.selectionPage != book.contextFocus {
+            book.contextOptions.clearRestoredInk()
             book.contextOptions.selectionPage = book.contextFocus
             book.contextOptions.highlighted = ""
             book.contextOptions.lasso = []
@@ -167,6 +168,7 @@ struct NotebookContextPicker: View {
                     }
                     .onChange(of: selection) { _, value in
                         if case .selection(let range) = value?.indices {
+                            if !range.isEmpty { book.contextOptions.clearRestoredInk() }
                             book.contextOptions.highlighted = String(text[range])
                         } else { book.contextOptions.highlighted = "" }
                     }
@@ -177,6 +179,7 @@ struct NotebookContextPicker: View {
                     context.scaleBy(x: scale, y: scale)
                     context.withCGContext { QuartzRenderer.drawCompiledStrokes(page.compiledStrokes, in: $0) }
                     var path = Path()
+                    if let box = book.contextOptions.restoredBox { path.addRect(box) }
                     path.addLines(book.contextOptions.lasso)
                     path.closeSubpath()
                     context.fill(path, with: .color(Pad.accent.opacity(0.1)))
@@ -185,6 +188,7 @@ struct NotebookContextPicker: View {
                 .frame(width: page.width * scale, height: page.height * scale)
                 .background(.white).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { point in
+                    book.contextOptions.clearRestoredInk()
                     if point.translation == .zero { book.contextOptions.lasso = [] }
                     book.contextOptions.lasso.append(CGPoint(x: point.location.x / scale, y: point.location.y / scale))
                 })
@@ -192,6 +196,7 @@ struct NotebookContextPicker: View {
             if text.isEmpty && page.strokes.isEmpty { Text("No selectable text or ink on this page.") }
             Button("Clear selection") {
                 selection = nil
+                book.contextOptions.clearRestoredInk()
                 book.contextOptions.highlighted = ""
                 book.contextOptions.lasso = []
             }

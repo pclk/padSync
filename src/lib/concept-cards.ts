@@ -69,7 +69,7 @@ export async function startConceptCards(notebookId: string, concept: string, mod
   const target = sections.find((s) => s.data.html?.concept === concept);
   if (!target && mode === "make") throw Error("The Reference has no section for this concept.");
   const all = (await liveCards(reference.id)).filter((c) => c.data.status !== "excluded");
-  const cards = mode === "revise" ? all.filter((c) => c.data.feedback && c.data.status === "pending") : all;
+  const cards = mode === "revise" ? all.filter((c) => c.data.feedback && c.data.status === "pending" && !c.data.drafting) : all;
   if (mode !== "make" && !cards.length) throw Error(mode === "revise" ? "There are no change requests." : "Generate some cards for this week first.");
   const files: BundleFile[] = [];
   const text = (path: string, content: string) => files.push({path, mime: "text/plain", text: content});

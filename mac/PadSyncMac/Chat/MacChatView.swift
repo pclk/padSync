@@ -9,7 +9,6 @@ import SwiftUI
 struct MacChatView: View {
     @Bindable var model: MacChatModel
     var notebook: MacNotebookModel? = nil
-    var onOpenWebFallback: (() -> Void)? = nil
     /// Opens the dedicated review of what a turn sent back (P-27), by job id.
     var onReview: ((String) -> Void)? = nil
 
@@ -176,7 +175,7 @@ struct MacChatView: View {
 
     private var sourceItems: [PadDropdownItem] {
         [
-            PadDropdownItem(id: "sources", title: "Sources", icon: "doc.text", selected: model.contextScope != .none) {
+            PadDropdownItem(id: "sources", title: model.scopeId.hasPrefix("cards:") ? "Cards" : "Sources", icon: "doc.text", selected: model.contextScope != .none) {
                 model.contextScope = .activePage
             },
             PadDropdownItem(id: "none", title: "No context", icon: "bubble.left", selected: model.contextScope == .none) {
@@ -429,7 +428,7 @@ struct MacChatView: View {
                     PadDropdown(items: sourceItems, width: 220, edge: .top) {
                         HStack(spacing: 4) {
                             Image(systemName: model.contextScope == .none ? "bubble.left" : "doc.text")
-                            Text(model.contextScope == .none ? "No context" : "Sources")
+                            Text(model.contextScope == .none ? "No context" : model.scopeId.hasPrefix("cards:") ? "Cards" : "Sources")
                             Image(systemName: "chevron.down").font(Pad.font(9, .semibold))
                         }
                         .font(Pad.font(12, .medium)).foregroundStyle(Pad.textBody)
@@ -492,6 +491,7 @@ struct MacChatView: View {
     }
 
     private var emptyPrompt: String {
+        if model.scopeId.hasPrefix("cards:") { return model.contextScope == .none ? "Ask anything." : "Ask about this deck or propose changes." }
         if notebook == nil { return model.contextScope == .none ? "Ask anything." : "Ask about your sources." }
         switch model.contextScope {
         case .none: return "Ask anything."
@@ -514,7 +514,8 @@ struct MacChatView: View {
 
     /// At most two, chosen by what's attached (P-25).
     private var suggestions: [String] {
-        switch model.contextScope {
+        if model.scopeId.hasPrefix("cards:"), model.contextScope != .none { return ["Explain this card", "Find gaps in this deck"] }
+        return switch model.contextScope {
         case .activePage: ["Explain this page", "Check my working"]
         case .above, .below, .picked: ["Explain these pages", "Quiz me"]
         case .screen, .selection: ["Explain this", "Check my working"]

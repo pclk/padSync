@@ -11,8 +11,10 @@ The SwiftUI course board, live pipeline, reviews and study tools share a backgro
 WebKit job service with the browser implementation. Native mode keeps the Sources
 route out of the web shell. PDFKit and AVKit open original files from disk. Separate
 local readers display Markdown, generated notebook content and interactive activities.
-WebKit also serves the Developer Guide, chat widgets, canonical artifacts, Cards Chat and
-other shared tools. Use Back to return to the native screen, or ⌘⌥W for full Web Mode.
+The Mac bundles a searchable Developer Guide. Cards Chat, import options, source viewing,
+session restore and AI result review use native windows. WebKit renders interactive content
+and runs the HTML sanitizer in a disposable document. Choose Write on This Mac for the
+web editor or ⌘⌥W for full Web Mode.
 
 ## Why an app at all
 
@@ -73,7 +75,7 @@ The app fixes that, and adds what a tab can't do:
 | `PadSyncMac/Cards/` | `MacCardsModel` and `MacCardsView` (FSRS Review, keyboard Approval Queue, Browse/Edit). |
 | `PadSyncMac/Render/` | `MacRichText` (native Markdown, `SwiftMath` LaTeX, color spans, callouts, code blocks, tables, and lazy sandboxed `InteractiveWidgetWebView`). |
 | `PadSyncMac/Chat/` | `MacChatClient`, `MacChatModel`, `MacChatView`, and `MacDialogueEngine` (`AVAudioEngine` VAD + `AVSpeechSynthesizer` streaming TTS). |
-| `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`) manage local appearance, library and notebook preferences, synced AI models and sub-agents, Canvas status and bridge tokens. `MacTimingSettings` edits shared sync presets and timings for admins. Gesture and lasso controls open in the web editor. |
+| `PadSyncMac/Settings/` | `MacSettingsModel` and `MacSettingsView` (`⌘,`) manage local appearance, library and notebook preferences, synced AI models and sub-agents, Canvas status and bridge tokens. `MacTimingSettings` edits shared sync presets and timings for admins. Native gesture and lasso controls configure this Mac’s web editor. |
 | `PadSyncMac/Sources/` | `MacSourcesModel` and `MacSourcesView` (GRDB course sources, direct-from-disk `PDFKit`/`AVKit`/`MacRichText` preview, Pipeline job runner & watcher). `MacSourceInspection` shares the browser’s week assignments, PDF ranges and file checks through the same job service. |
 | `PadSyncMac/Notebook/` | `MacNotebookModel`, `MacNotebookCanvas` (windowed `NSScrollView` + `CATiledLayer` + split settled/live CoreGraphics ink) and `MacNotebookView` (with native `MacChatView` split panel and Quartz vector PDF export). |
 | `PadSyncMac/Web/` | `WebController` (lazy scoped web view), `ArtifactMaker` (canonical layouts for iPad), `NativeBridge` (`padsyncMacNative` PDFKit/Quartz offloads) and `QuartzRenderer`. |
@@ -184,15 +186,24 @@ app continues in Safari instead. Handoff needs both apps signed by the same team
 
 - **Navigate** with ⌘K to find notebooks, conversations and commands. ⌃⌘S toggles the sidebar.
   ⌘[ and ⌘] step through history, including folder and deck selections.
-- **Import** with ⌘I. The Mac reads PDFs and EPUBs directly and opens HTML in the shared
-  converter. **Import options** opens the web preview. For a local-only PDF, the original stays
-  in this Mac’s web editor. Notebook entries, HTML pages and book contents still sync when signed in.
+- **Import** with ⌘I. Direct PDF imports keep the original on this Mac. In **Import options**,
+  preview a batch and opt in to uploading originals. A single PDF can become a problem sheet
+  with paired solutions. Notebook entries, extracted text, HTML and EPUB content still sync
+  when signed in. EPUBs go to Books.
 - **Read** with ⇧⌘F to filter Contents. Chat remembers its width. Resume restores the page,
-  offset and conversation when available and reports missing context. Sessions that include
-  selected passages or lecture playback use the shared editor.
+  offset, conversation and selected ink. Recordings open at the saved time with playback
+  paused. If a recording is unavailable, you can retry it without leaving the page.
+- **Review AI results** in the chat. Inspect proposed card and page changes before applying
+  them. If another device edited an item, reload the review before trying again.
 - **Export as PDF** with ⌘E. Page display and export share a serial renderer. A missing PDF or
   failed page stops export so you can retry without saving an incomplete document.
-- **Account** offers sync recovery and a link to Manage devices in web settings.
+- **Account** offers sync recovery and **Manage devices**. Signing out another device stops
+  sync there and leaves its local notebooks in place.
+
+`MacFileCodec.swift` runs the shared file parsers from `mac/reader/tools.ts` in JavaScriptCore.
+HTML uses an isolated DOM with network access blocked. The Mac writes accepted items to
+its native store. The background job service handles revision requests, sync forecasts and
+preferences that belong to the optional writing editor.
 
 ## The rest of the window
 

@@ -1,9 +1,9 @@
 # The web app
 
 The web app includes the library, notebook editor, side panel and chat, flashcards, course pages,
-settings and this guide. The Mac app also uses the web route `/mac-tools` (`MacReaderTools.tsx`)
-for import options, citation sources and session restore. A reference or saved session travels in
-the URL fragment, which stays on the device.
+settings and this guide. Older Mac builds can still open `/mac-tools` (`MacReaderTools.tsx`)
+for import options, sources and session restore. Current builds handle those tasks in SwiftUI.
+The background service shares editor preferences and the revision queue through `mac-tools.ts`.
 
 This chapter covers how it is built and served, how it works offline, and
 the screens around the editor. The editor and the handwriting engine have their own chapter,

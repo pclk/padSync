@@ -181,6 +181,12 @@ On the Mac, **A** or **D** approves, **X** or **Q** excludes, **W** requests a c
 out of the queue. The Mac checks for changes before saving a decision from the keyboard or
 phone remote. Daily limits and target retention apply to this Mac.
 
+The chat button in Mac Cards opens the selected deck’s conversations. The current card
+goes first, alongside the deck and any recorded study gaps. **Include notes** also sends
+the notebook’s text. Choose No context to omit the deck. Review proposed edits before
+applying them. Removals start unchecked and need confirmation. In Change requests,
+**Send to AI** submits each affected notebook to the shared revision queue.
+
 Cards made before the queue existed have no status and count as approved, and so do cards you tick in
 a cards chat, since ticking them is approving them.
 

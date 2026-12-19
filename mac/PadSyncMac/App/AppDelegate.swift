@@ -15,9 +15,8 @@ enum Main {
 }
 
 /// The Mac app (`docs/mac-app-plan.md`, `docs/mac-native-plan.md`):
-/// Hybrid Native Shell over GRDB `PadData` + `PadModel` (Library, Books, Cards/Approve, PDFKit/Artifact
-/// Notebook Canvas) paired with a lazy scoped `WKWebView` for Chat, Course Sources, Settings, and
-/// canonical artifact production.
+/// SwiftUI and AppKit workspaces over PadData and PadModel. WebKit is loaded lazily for
+/// document content, the background job service, the writing editor and Web Mode.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     static var shared: AppDelegate?

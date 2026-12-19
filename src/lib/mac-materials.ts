@@ -18,7 +18,7 @@ interface Request {
   fingerprint?:string;
   decision?: import("../../bridge/handwriting").InkDecision;
   stamp?:string;
-  action: "renderInk" | "ink" | "decideInk" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
+  action: "nativeTool" | "renderInk" | "ink" | "decideInk" | "workflow" | "approveReading" | "dismissReading" | "assign" | "sourcePlan" | "inspect" | "workspace" | "command" | "configure" | "review" | "scan" | "concepts" | "approve" | "dismiss" | "process" | "cancel" | "pages";
   op?: string;
   jobId?: string;
   keep?: string[];
@@ -35,6 +35,7 @@ interface Request {
 const submitting = new Set<string>();
 export async function macMaterials(request: Request) {
   const { courseId, action, jobId, preset } = request;
+  if (action === "nativeTool") return (await import("./mac-tools")).runTool(courseId, request.op, request.note);
   if (action === "workspace") return (await import("./mac-sources")).nativeSources({ ...request, op: request.op ?? "" });
   const edit = action !== "ink" && action !== "review" && action !== "inspect";
   if (edit && submitting.has(courseId)) throw new Error("A course action is already in progress.");

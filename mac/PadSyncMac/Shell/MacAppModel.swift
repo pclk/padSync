@@ -6,8 +6,7 @@ import PadData
 import PadModel
 
 /// Top-level route for the Native Mac Shell.
-/// The primary workspaces run in SwiftUI and AppKit. A returnable web route hosts tools
-/// shared with the browser, including the HTML converter, Cards Chat and source viewers.
+/// Web Mode and the optional writing editor use WebController.
 enum MacRoute: Hashable {
     case library
     case books
@@ -17,6 +16,7 @@ enum MacRoute: Hashable {
     case sources(courseId: String?)
     case settings
     case chats
+    case guide(String)
     case web(path: String, title: String)
 
     /// Maps any `padsync://` or site path into the native shell's route.
@@ -53,7 +53,7 @@ enum MacRoute: Hashable {
         case "/chats":
             return .chats
         case "/doc":
-            return .web(path: path, title: "Developer Guide")
+            return .guide(comps.fragment ?? "")
         default:
             return .web(path: path, title: "padSync")
         }
@@ -76,6 +76,7 @@ enum MacRoute: Hashable {
             return "/settings"
         case .chats:
             return "/chats"
+        case .guide(let chapter): return "/doc" + (chapter.isEmpty ? "" : "#" + chapter)
         case .web(let path, _):
             return path
         }
@@ -111,6 +112,7 @@ final class MacAppModel {
         }
     }
 
+    var tool: MacTool?
     var parked = false
     var settingsSection = "account"
     var importRequested = 0
@@ -132,6 +134,8 @@ final class MacAppModel {
         let selection: Set<String>
         let deck: String
         let card: String?
+        let chatVisible: Bool
+        let thread: String?
         let index: Int
         let filter: String
         let course: String
@@ -150,7 +154,7 @@ final class MacAppModel {
             destination = .notebook(id: id, sectionId: notebookCache[id]?.activeSectionId ?? section)
         }
         return Visit(route: destination, folder: currentFolderId, selection: librarySelection,
-                     deck: cards.deckNotebookId, card: cards.selectedID, index: cards.approvalIndex,
+                     deck: cards.deckNotebookId, card: cards.selectedID, chatVisible: cardChatVisible, thread: cardThread ?? cardChat?.selectedThreadId, index: cards.approvalIndex,
                      filter: cards.approvalFilter, course: sources.selectedCourseId,
                      panel: sources.workspaceTab, settings: settingsSection)
     }
@@ -172,6 +176,8 @@ final class MacAppModel {
         if case .cards = target.route {
             cards.deckNotebookId = target.deck
             cards.selectedID = target.card
+            cardChatVisible = target.chatVisible
+            cardThread = target.thread
             cards.approvalFilter = target.filter
             cards.approvalIndex = target.index
         }
@@ -200,7 +206,7 @@ final class MacAppModel {
     }
 
     var webPath: String {
-        if case .cards = route { return cardsPath(deck: cards.deckNotebookId, card: cards.selectedID) }
+        if case .cards = route { return cardsPath(deck: cards.deckNotebookId, card: cards.selectedID, chat: cardChatVisible, thread: cardChatVisible ? cardThread ?? cardChat?.selectedThreadId : nil, requests: cardsTab == .approve && cards.approvalFilter == "requests") }
         return route.webPath
     }
 
@@ -217,9 +223,16 @@ final class MacAppModel {
         return path.string ?? "/cards"
     }
 
-    func openWebCards(_ card: ReviewCard?, chat: Bool) {
-        let path = cardsPath(deck: cards.deckNotebookId, card: card?.id, chat: chat, requests: !chat)
-        openWeb(path, title: chat ? "Cards Chat" : "Send change requests")
+    var cardChatVisible = false
+    var cardThread: String?
+    var cardChat: MacChatModel?
+
+    func setCardChat(_ visible: Bool) {
+        guard visible != cardChatVisible else { return }
+        if visible { record() }
+        cardChatVisible = visible
+        cardThread = nil
+        persistRoute()
     }
 
     static let lastRouteKey = "padsync.lastRoute"
@@ -268,13 +281,14 @@ final class MacAppModel {
 
         settings.onChatSettingsChanged = { [weak self] in
             guard let self else { return }
-            for chat in [self.sources.chat] + self.notebookCache.values.map(\.chat) {
+            for chat in [self.sources.chat] + [self.cardChat].compactMap({ $0 }) + self.notebookCache.values.map(\.chat) {
                 chat.applySettings(self.settings)
             }
         }
         store.onChatOrJobHint = { [weak self] msg in
             guard let self else { return }
             self.sources.chat.handleRoomHint(msg)
+            self.cardChat?.handleRoomHint(msg)
             for nb in self.notebookCache.values {
                 nb.chat.handleRoomHint(msg)
             }
@@ -292,16 +306,21 @@ final class MacAppModel {
     }
 
     func navigate(to path: String) {
+        if let url = URLComponents(string: path), presentNativeTool(url) { return }
         let next = MacRoute.from(path: path)
         if next == .library { currentFolderId = "" }
         if case .cards = next {
             let items = URLComponents(string: path)?.queryItems ?? []
-            if items.contains(where: { $0.name == "chat" && $0.value == "1" }) {
-                openWeb(path, title: "Cards Chat")
-                return
-            }
+            let showChat = items.contains { $0.name == "chat" && $0.value == "1" }
+            let deck = items.first { $0.name == "notebook" }?.value ?? ""
+            if route == next && (deck != cards.deckNotebookId || cardChatVisible != showChat) { record() }
             route = next
-            cards.deckNotebookId = items.first { $0.name == "notebook" }?.value ?? ""
+            if deck != cards.deckNotebookId { cardChat = nil }
+            cards.deckNotebookId = deck
+            cardChatVisible = showChat
+            cardThread = items.first { $0.name == "thread" }?.value
+            cards.approvalIndex = 0
+            cards.approvalFilter = items.contains { $0.name == "queue" && $0.value == "requests" } ? "requests" : "pending"
             cards.selectedID = items.first { $0.name == "card" }?.value
             persistRoute()
             return
@@ -344,7 +363,7 @@ final class MacAppModel {
             return
         }
         if notebookId.hasPrefix("cards:") {
-            openWeb(cardsPath(deck: String(notebookId.dropFirst(6)), card: nil, chat: true, thread: threadId), title: "Cards Chat")
+            navigate(to: cardsPath(deck: String(notebookId.dropFirst(6)), card: nil, chat: true, thread: threadId))
             return
         }
         let notebook = notebookModel(for: notebookId)
@@ -356,14 +375,14 @@ final class MacAppModel {
 
     var notice: String?
 
-    private func openCitation(_ anchor: JSONValue) {
+    func openCitation(_ anchor: JSONValue) {
         if anchor["kind"]?.string == "section", let id = anchor["notebookId"]?.string,
            case .notebook(let current, _) = route, current == id, let section = anchor["sectionId"]?.string,
            notebookModel(for: id).sections.contains(where: { $0.id == section }) {
             openNotebook(id, sectionId: section)
             return
         }
-        openWeb("/mac-tools?show=source#" + anchor.serialized().base64EncodedString(), title: anchor["label"]?.string ?? "Source")
+        tool = .source(anchor)
     }
 
     func resumeSession() {
@@ -371,17 +390,21 @@ final class MacAppModel {
             if let id = library.ipadNotebookId { openNotebook(id) }
             return
         }
-        if session["selectedPassage"]?.object != nil || session["lecture"]?.object != nil {
-            openWeb("/mac-tools?show=session#" + session.serialized().base64EncodedString(), title: "Resume study session")
-            return
-        }
+        resume(session, id: id)
+    }
+
+    func resume(_ session: JSONValue, id: String) {
+        let origin = route
         Task {
             let result = await today.resolveRemote(session, notebookExists: library.snapshot.notebooks.contains { $0.id == id })
+            guard route == origin else { return }
             notice = Today.restoreNotice(result)
             guard let book = result["notebookId"]?.string else { return }
             openNotebook(book, sectionId: result["sectionId"]?.string, offset: result["offsetY"]?.jsNumber ?? 0)
+            let notebook = notebookModel(for: book)
+            notebook.restorePassage(result["passage"])
+            notebook.lecture = MacRecording.anchor(result["lecture"])
             if let chat = result["chatThreadId"]?.string {
-                let notebook = notebookModel(for: book)
                 notebook.showChatPanel = true
                 await notebook.chat.selectThread(chat)
             }

@@ -36,6 +36,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
     enum ContextMarker: Equatable {
         case none
         case pages(Set<String>)
+        case passage(String, CGRect)
         case all
         case screen(remote: Bool)
     }
@@ -691,6 +692,7 @@ final class NotebookColumnView: NSView {
         switch marker {
         case .none: region = nil
         case .all: region = page.bounds
+        case .passage(let section, let box): region = section == id ? box : nil
         case .pages(let ids): region = ids.contains(id) ? page.bounds : nil
         case .screen(let remote): region = remote ? screen[id] : local
         }

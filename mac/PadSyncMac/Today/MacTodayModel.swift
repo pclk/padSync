@@ -178,7 +178,7 @@ final class MacTodayModel {
             chatExists = (try? await MacChatClient().getThread(id: thread)) != nil
         }
         return Today.restore(remote, facts: .init(notebookExists: notebookExists, sections: sections,
-                                                  chatExists: chatExists, lectureReachable: false))
+                                                  chatExists: chatExists, lectureReachable: MacRecording.anchor(remote["lecture"]) != nil))
     }
 
     /// The page number of the remote session's section in its notebook (1-based), if known.

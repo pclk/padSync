@@ -21,7 +21,7 @@ final class HybridShellTests: XCTestCase {
         XCTAssertEqual(MacRoute.from(path: "/notebook?id=nb1#section-s4"), .notebook(id: "nb1", sectionId: "s4"))
         XCTAssertEqual(MacRoute.from(path: "/sources?course=c1"), .sources(courseId: "c1"))
         XCTAssertEqual(MacRoute.from(path: "/settings"), .settings)
-        XCTAssertEqual(MacRoute.from(path: "/doc"), .web(path: "/doc", title: "Developer Guide"))
+        XCTAssertEqual(MacRoute.from(path: "/doc"), .guide(""))
         XCTAssertEqual(MacRoute.notebook(id: "nb1", sectionId: "s4").webPath, "/notebook?id=nb1#section-s4")
         XCTAssertEqual(MacRoute.sources(courseId: "c1").webPath, "/sources?course=c1")
         XCTAssertEqual(MacRoute.settings.webPath, "/settings")
@@ -47,8 +47,10 @@ final class HybridShellTests: XCTestCase {
         app.cardsTab = .approve
         XCTAssertEqual(app.route, .cards(.approve))
         app.cardsTab = .browse
-        app.openWebCards(.init(id: "two", notebookId: "math", sectionId: "", data: .object([:])), chat: true)
-        XCTAssertEqual(app.route.webPath, "/cards?tab=cards&notebook=math&card=two&chat=1")
+        app.setCardChat(true)
+        XCTAssertEqual(app.route, .cards(.browse))
+        XCTAssertEqual(app.webPath, "/cards?tab=cards&notebook=math&card=two&chat=1")
+        XCTAssertFalse(app.webController.hasStarted)
         app.goBack()
         XCTAssertEqual(app.route, .cards(.browse))
         XCTAssertEqual(app.cards.selectedID, "two")
@@ -61,8 +63,10 @@ final class HybridShellTests: XCTestCase {
         XCTAssertNotEqual(original, book.jump)
         app.route = .settings
         app.settingsSection = "writing"
-        app.openWeb("/settings#lasso")
-        app.goBack()
+        app.navigate(to: "/settings#lasso")
+        XCTAssertEqual(app.tool?.title, "Lasso")
+        XCTAssertEqual(app.route, .settings)
+        app.tool = nil
         XCTAssertEqual(app.settingsSection, "writing")
         app.leaveSettings()
         XCTAssertEqual(app.route, .notebook(id: "math", sectionId: "four"))
