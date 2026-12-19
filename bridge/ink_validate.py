@@ -142,3 +142,97 @@ def validate(item):
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
     return "unknown"
+
+
+def _derivatives(question):
+    parts = re.findall(r"\\\((.*?)\\\)|\$([^$]+)\$",question)
+    first = clean(next(v for pair in parts for v in pair if v))
+    lhs,rhs = first.split("=")
+    f = parse(lhs)-parse(rhs)
+    if not f.has(x) or not s.diff(f,y):
+        raise ValueError()
+    dy = -s.diff(f,x)/s.diff(f,y)
+    return dy, s.diff(dy,x)+s.diff(dy,y)*dy
+
+
+def _line(value):
+    value = clean(value).lstrip("=")
+    # Treat dy/dx as a formal variable only in expressions that don't use t.
+    if "t" not in re.sub(r"\\[a-z]+","",value):
+        value = value.replace(r"\frac{dy}{dx}","t").replace("y'","t")
+    return value
+
+
+def _same(a,b):
+    return s.trigsimp(s.cancel(a-b)) == 0
+
+
+def _compare(line):
+    parts = _line(line).split("=")
+    if len(parts)==1:
+        return ("expression",parse(parts[0]))
+    lhs,rhs = parts
+    return ("equation",parse(lhs)-parse(rhs))
+
+
+def _check(question, line):
+    value = _line(line)
+    if "=" in value:
+        lhs,rhs = value.split("=")
+        if "t" in value and (r"\frac{dy}{dx}" in clean(line) or "y'" in clean(line)):
+            dy,_ = _derivatives(question)
+            # Explicit derivatives, product/chain-rule notes, and rearranged
+            # implicit equations. Unsupported notation remains unknown.
+            if lhs.startswith(r"\frac{d}{dx}"):
+                f = parse(lhs[len(r"\frac{d}{dx}"):])
+                left = s.diff(f,x)+s.diff(f,y)*dy
+            else:
+                left = parse(lhs).subs(t,dy)
+            right = parse(rhs).subs(t,dy)
+        elif lhs.replace("{","").replace("}","") == r"\fracd^2ydx^2":
+            _,left = _derivatives(question)
+            right = parse(rhs)
+        else:
+            return "unknown"
+    elif clean(line).startswith("="):
+        # Only compare a continued RHS to the requested derivative when the
+        # question fixes that order. A setup/substitution may be unrelated.
+        left = expected(question)
+        right = parse(value)
+        if right.has(t) and r"\frac{dy}{dx}" in clean(line):
+            right = right.subs(t,_derivatives(question)[0])
+        return "verified" if _same(left,right) else "unknown"
+    else:
+        return "unknown"
+    if _same(left,right):
+        return "verified"
+    if (left-right).is_rational_function(x,y,t):
+        return "mismatch"
+    return "unknown"
+
+
+def validate_step(item):
+    signal.signal(signal.SIGALRM,timeout)
+    signal.setitimer(signal.ITIMER_REAL, .55)
+    result = dict(check="unknown",equivalent=False)
+    try:
+        choices = item.get("compare",[])
+        if 2 <= len(choices) <= 4:
+            kind,first = _compare(choices[0])
+            result["equivalent"] = all(k==kind and (_same(first,v) or
+                (kind=="equation" and _same(first,-v))) for k,v in map(_compare,choices[1:]))
+        result["check"] = _check(item["question"],item["line"])
+        # An explicit correction can suggest a sign toggle. It is never a
+        # transcription vote, and requires both a symbolic check and a person.
+        if item.get("correction") and result["check"] == "mismatch":
+            lhs,rhs = item["line"].split("=")
+            rhs = rhs.strip()
+            if re.match(r"^[+\-−]?\d",rhs):
+                alternate = lhs + "=" + (rhs[1:] if rhs[0] in "-−" else "-"+rhs.lstrip("+"))
+                if _check(item["question"],alternate) == "verified":
+                    result["sign"] = alternate
+    except Exception:
+        pass
+    finally:
+        signal.setitimer(signal.ITIMER_REAL,0)
+    return result

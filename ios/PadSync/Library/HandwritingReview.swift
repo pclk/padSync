@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import PadModel
 #if os(macOS)
 import AppKit
@@ -11,6 +12,21 @@ struct HandwritingRecord: Decodable, Identifiable {
         let id, quote: String
         let page: Int
     }
+    struct Step: Decodable {
+        let tex, status: String
+        let choices: [String]
+        let symbols: [String]?
+        let rect, mark: [CGFloat]?
+        let check: String?
+        let signSuggestion: Bool?
+        var focus: CGRect? {
+            guard let box = mark ?? rect, box.count == 4 else { return nil }
+            return CGRect(x: box[0], y: box[1], width: box[2]-box[0], height: box[3]-box[1])
+        }
+    }
+    let steps: [Step]?
+    let draft: String?
+    let partial: Bool?
     struct Decision: Decodable {
         let nonce, action: String
         let text, target: String?
@@ -94,6 +110,7 @@ private struct HandwritingCard: View {
     @State private var error: String?
     @State private var selection: CGRect?
     @State private var marking = false
+    @State private var selectedStep: Int?
     @State private var didLoad = false
 
     private func submit(_ action: String) {
@@ -124,6 +141,57 @@ private struct HandwritingCard: View {
         return UIImage(data: data).map { Image(uiImage: $0) }
         #endif
     }
+    private func detail(_ rect: CGRect) -> Image? {
+        guard let data = Data(base64Encoded: row.image),
+              let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let pixels = rect.applying(CGAffineTransform(scaleX: CGFloat(image.width), y: CGFloat(image.height)))
+        guard let crop = image.cropping(to: pixels.insetBy(dx: -10, dy: -10).integral) else { return nil }
+        return Image(decorative: crop, scale: 1)
+    }
+    private func use(_ choice: String, at i: Int, in steps: [HandwritingRecord.Step]) {
+        var lines = text.components(separatedBy: "\n\n")
+        let index = steps.prefix(i).filter { !$0.tex.isEmpty }.count
+        let options = [steps[i].tex] + steps[i].choices
+        guard lines.indices.contains(index), options.contains(where: { lines[index] == "\\(\($0)\\)" }) else {
+            error = "This line was edited. Change it in the solution editor to keep your edits."
+            return
+        }
+        lines[index] = "\\(\(choice)\\)"
+        text = lines.joined(separator: "\n\n")
+        error = nil
+    }
+    @ViewBuilder private func stepReview(_ steps: [HandwritingRecord.Step]) -> some View {
+        Text("\(steps.count) steps · \(steps.filter { $0.status != "confirmed" }.count) to check").font(.subheadline)
+        if row.partial == true { Text("Only agreed steps and the answer are used for grading.").font(.caption) }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], alignment: .leading) {
+            ForEach(steps.indices, id: \.self) { i in
+                Button("Step \(i+1) · \(steps[i].status)") {
+                    selectedStep = i
+                    selection = steps[i].focus
+                    marking = false
+                }.buttonStyle(.bordered).tint(steps[i].status == "confirmed" ? Color.accentColor : .orange)
+            }
+        }
+        if let i = selectedStep, steps.indices.contains(i) {
+            let step = steps[i]
+            if let selection, let image = detail(selection) {
+                image.resizable().scaledToFit().frame(maxHeight: 135)
+            }
+            Text("Step \(i+1) · Algebra check \(step.check ?? "unknown")").font(.caption)
+            if step.signSuggestion == true {
+                Text("The second sign passes the algebra check. Confirm it against the handwritten correction.").font(.caption)
+            }
+            ForEach(step.choices.indices, id: \.self) { j in
+                HStack {
+                    let label = step.symbols.flatMap { $0.indices.contains(j) ? $0[j] : nil }
+                    Button("Use \(label ?? "option \(j+1)")") { use(step.choices[j], at: i, in: steps) }
+                    formula("\\(\(step.choices[j])\\)")
+                }
+            }
+            if step.tex.isEmpty { Text("Check for missing working here. Add it in the editor or reread the selection.") }
+        }
+    }
     private func overlay(_ size: CGSize) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear
@@ -143,7 +211,7 @@ private struct HandwritingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Week \(row.week) · \(row.file) · p. \(row.page)\(row.endPage.map { "–\($0)" } ?? "")").font(.headline)
-            Text("\(row.waiting ? "Awaiting render" : row.status.capitalized) · Original answer check \(row.check)").foregroundStyle(.secondary)
+            Text("\(row.waiting ? "Awaiting render" : row.status.capitalized) · Answer check \(row.check)").foregroundStyle(.secondary)
             if !row.reason.isEmpty { Text(row.reason) }
             if let source {
                 source.resizable().scaledToFit().overlay { GeometryReader { proxy in overlay(proxy.size) } }
@@ -154,6 +222,7 @@ private struct HandwritingCard: View {
                 if marking { Text("Circle the area to read again.").font(.caption) }
                 if selection != nil { Button("Clear") { selection = nil } }
             }
+            if let steps = row.steps, !steps.isEmpty { stepReview(steps) }
             Picker("Link to question", selection: $target) {
                 Text("Choose question").tag("")
                 ForEach(Array(row.questions.enumerated()), id:\.element.id) { i,q in
@@ -161,6 +230,7 @@ private struct HandwritingCard: View {
                 }
             }
             if let question = row.questions.first(where: { $0.id == target }) { formula(question.quote) }
+            if let draft = row.draft { Button("Restore steps") { text = draft } }
             HStack {
                 ForEach(row.choices.indices,id:\.self) { i in Button("Reading \(i+1)") { text = row.choices[i] } }
             }
@@ -178,7 +248,7 @@ private struct HandwritingCard: View {
         }.onAppear {
             guard !didLoad else { return }
             target = row.decision?.target ?? row.target ?? ""
-            text = row.decision?.text ?? row.text ?? row.choices.first ?? ""
+            text = row.decision?.text ?? row.draft ?? row.text ?? row.choices.first ?? ""
             didLoad = true
         }
     }

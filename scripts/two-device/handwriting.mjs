@@ -17,7 +17,11 @@ try {
     row(a,"source",source("L1 solns.pdf","answer")),
     row("math-"+id,"mathreview",{id,source:a,questionSource:q,fingerprint:"answer",questionFingerprint:"sheet",
       file:"L1 solns.pdf",page:3,week:1,reason:"Corrected sign",check:"unknown",status:"pending",target:"p",
-      questions:[{id:"p",quote:"Differentiate x",week:1,page:3}],choices:["-1"],image:""},a)
+      questions:[{id:"p",quote:"Differentiate x",week:1,page:3}],choices:["-1"],image:"",
+      draft:"\\(x=2\\)\n\n\\(=-1\\)",steps:[
+        {tex:"x=2",choices:["x=2"],status:"confirmed"},
+        {tex:"=-1",choices:["=-1","=+1"],symbols:["-","+"],rect:[0,.4,.9,1],mark:[.1,.45,.3,.55],status:"conflict"}
+      ]},a)
   ];
   await api("/api/sync",{method:"POST",body:JSON.stringify({since:0,events:[],changes})});
   const open=async({page})=>{
@@ -28,11 +32,15 @@ try {
     return dialog;
   };
   const [desktop,tablet]=await Promise.all([open(mac),open(ipad)]);
-  await tablet.getByLabel("Edit solution").fill("Corrected value 1");
+  await tablet.getByRole("button",{name:"Step 2 · conflict"}).click();
+  await tablet.getByRole("img",{name:"Selected detail"}).waitFor();
+  await tablet.getByRole("button",{name:"Use +",exact:true}).click();
+  const edited="\\(x=2\\)\n\n\\(=+1\\)";
+  assert.equal(await tablet.getByLabel("Edit solution").inputValue(),edited);
   await tablet.getByText("Approve edited solution").click();
   await desktop.getByText("Render reviewed weeks (1)").waitFor({timeout:20000});
   await desktop.locator("summary").click();
-  assert.equal(await desktop.getByLabel("Edit solution").inputValue(),"Corrected value 1");
+  assert.equal(await desktop.getByLabel("Edit solution").inputValue(),edited);
   await desktop.getByText("Keep image only").click();
   await ipad.page.waitForFunction(async key=>{
     const databases=await indexedDB.databases();

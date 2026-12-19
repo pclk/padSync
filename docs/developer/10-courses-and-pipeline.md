@@ -520,24 +520,55 @@ unpaired scan or a missing checked question can still require the original PDF.
 | Mode | Automatic use in grading |
 | --- | --- |
 | Economy | One clear reading beside a matched printed prompt. Keep uncertain results as pictures. |
-| Balanced (default) | Two independent readings agree on the question and final answer. Retry disagreements once. |
+| Balanced (default) | Two independent readings agree on the question and final answer. Retry a disputed answer once if the budget allows. |
 | Strict | Also require the local calculus check to confirm the result. Unsupported notation goes to review. |
 | Manual | Hold each recovered handwritten answer for a person. |
+
+**Handwriting detail** sets how much to recover. Automatic chooses Complete
+working for paired exercises containing maths and Standard otherwise.
+
+| Detail | What the reader keeps |
+| --- | --- |
+| Answers only | Final answers and correction warnings. |
+| Standard | The full reading when both copies agree line for line, or the agreed answer. |
+| Complete working | Each transformation, condition, substitution and side calculation, in order. |
+| Archival | The same steps plus positioned notes and crossings-out for inspection on the original image. |
 
 The Mac compares the printed pixels of corresponding admitted pages. When they
 line up, it keeps a picture of the original, reuses the checked topics and reads
 the handwriting around each exercise. Overlapping margins preserve fractions.
 A possible next-page continuation needs two agreeing readings and symbolic
 confirmation. A correction or a failed calculus check holds the answer even
-when two readers agree. Working is included automatically only when the lines
-agree too. A check on the final expression says nothing about the validity of
-every intermediate step. The local checker handles a limited grammar of rational
+when two readers agree.
+
+For detailed readings, the second reader sees the ink with matching print
+removed when the pages align. The Mac uses whitespace to locate bands of ink
+and compares steps by position, order and mathematical notation. A confirmed
+step has two matching readings. Equivalent forms agree algebraically but still
+need a visual decision. Uncertain steps lack a second reading. Conflicts have
+different readings or a failed check. The page keeps agreed steps and marks
+gaps while disputed text stays out of grading. An answer can be correct even
+when an intermediate sign is wrong. The local checker handles a limited grammar of rational
 limits at infinity and derivatives, including some implicit second derivatives.
 It can return unknown. Course content is never executed.
 
+**Extra readings per dispute** allows zero, one or two extra looks. The Mac
+batches disputed steps into enlarged crops without showing the candidates to
+the next reader. With model roles and escalation enabled, the first uses the
+orchestrator (Astra by default). Persistent disputes can go to the writing
+model (Opus by default). The default allowance for automatic retries is
+48,000 reported input and output tokens per run, checked between calls. A
+call can finish over budget. Economy makes a single reading. A prompted
+reread is separate. Page rebuilds reuse the cached steps and decisions.
+
 Open **Review handwriting** in Mac Materials or the iPad course folder, or
 **Handwriting** on the web Sources screen. Compare the crop and question,
-choose a reading, edit the maths, approve, or keep only the picture. On iPad,
+select a step to enlarge it, and choose the differing symbol or edit the maths.
+A suggested sign on a corrected expression must pass the local check. Confirm
+it against the original. Approve the solution or keep only the picture.
+The Mac rechecks supported edited equations and the answer. A failed check
+returns the solution to review. An unknown result means the local checker
+could not verify the expression. On iPad,
 turn on **Mark a detail** and circle a symbol with Pencil. On the web, drag a
 rectangle. **Reread selection** requests a focused read with its surrounding
 question and leaves the result for review. **Render reviewed weeks** on the

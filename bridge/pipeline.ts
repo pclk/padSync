@@ -120,6 +120,9 @@ export interface PipelineRequest {
   holdScans?: boolean;
   quality?: import("./course-workflow.ts").QualitySettings;
   handwriting?: VerificationMode;
+  inkDetail?: import("./ink-steps.ts").InkDetail;
+  inkRetries?: number;
+  inkBudget?: number;
   applyHandwriting?: boolean;
   inkDecisions?: InkDecision[];
   /** Per PDF, after section selection and cache lookup. Absent means unlimited. */
@@ -980,6 +983,7 @@ export function breakdownPrompt(p: { tree: string; text: string; meta: string; p
  */
 export type AgentTask = (t: {
   reviewEffort?: "low" | "medium";
+  independentInk?: boolean;
   figurePages?: number[];
   escalate?: boolean;
   source?: { id: string; name: string };
@@ -1016,6 +1020,7 @@ type PipelineControl = { retryFailed?: boolean; priority: number | null; skip: n
 
 export interface PipelineDeps {
   ink?: InkRun;
+  tokensUsed?: ()=>number;
   /** Original queue time, supplied only after restoring this job's local checkpoints. */
   resumedJobCreatedAt?: number;
   /** Resolved verification settings for checked writing and verdict caches. */
@@ -1941,7 +1946,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   let reviewBytes=0;
   if(deps.ink && !req.studio){
     inkReviews=await handwriting({req,result,work,done,fileOf,week:u=>conceptWeek(u.concepts[0],byId),
-      ink:deps.ink,agent:deps.agent,signal:deps.signal,progress:deps.progress});
+      ink:deps.ink,agent:deps.agent,tokensUsed:deps.tokensUsed,signal:deps.signal,progress:deps.progress});
     const changedSources=new Set(result.processed.map(s=>s.id));
     const relevant=inkReviews.filter(r=>req.step==="pages" || changedSources.has(r.source) || changedSources.has(r.questionSource));
     for(const row of relevant) weeksTouched.add(row.week);

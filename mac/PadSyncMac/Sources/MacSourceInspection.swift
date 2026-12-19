@@ -34,7 +34,8 @@ struct SourceInspectionData: Decodable {
         let key, label: String
         let enabled: Bool
     }
-    let handwriting: String?
+    let handwriting, inkDetail: String?
+    let inkRetries, inkBudget: Int?
     let quality: [Quality]?
     let choices: [String: Bool]?
     let autoAssign, ready: Bool?
@@ -139,6 +140,14 @@ struct MacSourceInspection: View {
             }.disabled(busy)
             if let quality = data.quality {
                 Menu("Source quality and reuse") {
+                    Picker("Handwriting detail", selection: Binding(get: { data.inkDetail ?? "" },
+                        set: { change(["inkDetail": $0.isEmpty ? NSNull() as Any : $0]) })) {
+                        Text("Automatic · complete for maths").tag("")
+                        Text("Answers only").tag("answers")
+                        Text("Standard · matching lines").tag("standard")
+                        Text("Complete working · check each step").tag("complete")
+                        Text("Archival · include notes and crossings-out").tag("archival")
+                    }
                     Picker("Handwriting verification", selection: Binding(get: { data.handwriting ?? "balanced" },
                         set: { change(["handwriting": $0]) })) {
                         Text("Economy · one reading").tag("economy")
@@ -146,6 +155,16 @@ struct MacSourceInspection: View {
                         Text("Strict · require symbolic verification").tag("strict")
                         Text("Manual · approve every answer").tag("manual")
                     }
+                    Picker("Extra readings per dispute", selection: Binding(get: { data.inkRetries ?? 2 },
+                        set: { change(["inkRetries": $0]) })) {
+                        Text("None").tag(0)
+                        Text("One").tag(1)
+                        Text("Two with escalation").tag(2)
+                    }.disabled(data.handwriting == "economy")
+                    Picker("Extra tokens per run · checked between calls", selection: Binding(get: { data.inkBudget ?? 48000 },
+                        set: { change(["inkBudget": $0]) })) {
+                        ForEach([16000,32000,48000,96000], id: \.self) { n in Text(n.formatted()).tag(n) }
+                    }.disabled(data.handwriting == "economy" || data.inkRetries == 0)
                     Divider()
                     ForEach(quality, id: \.key) { option in
                         Toggle(option.label, isOn: Binding(get: { option.enabled }, set: { value in
