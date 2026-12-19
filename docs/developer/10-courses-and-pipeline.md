@@ -524,8 +524,9 @@ unpaired scan or a missing checked question can still require the original PDF.
 | Strict | Also require the local calculus check to confirm the result. Unsupported notation goes to review. |
 | Manual | Hold each recovered handwritten answer for a person. |
 
-**Handwriting detail** sets how much to recover. Automatic chooses Complete
-working for paired exercises containing maths and Standard otherwise.
+**Handwriting detail** defaults to Complete working with Balanced verification,
+including on saved plans without a detail setting. Choose Automatic to use
+Complete working for paired exercises containing maths and Standard otherwise.
 
 | Detail | What the reader keeps |
 | --- | --- |

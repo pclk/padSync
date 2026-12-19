@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultPlan,
+  handwritingSettings,
   editPlan,
   inferWeek,
   pickerWeeks,
@@ -157,4 +158,14 @@ describe("Source review", () => {
       inspectText({ pages: ["", "∫ x dx over the interval given on this page.", "a\ufffd"], ocr: [1, 2] }, "2-3"),
     ).toMatchObject({ total: 3, count: 2, maths: [2, 3], broken: 1, ocr: 1, sparse: 1, sample: 3 });
   });
+});
+
+it("defaults new and older plans to complete balanced working and preserves explicit overrides", () => {
+  const legacy: SourcePlan = { mode: "only", week: 2, lectures: false, files: {} };
+  for (const plan of [defaultPlan, legacy])
+    expect(handwritingSettings(plan)).toEqual({ inkDetail: "complete", handwriting: "balanced" });
+  expect(handwritingSettings({ ...legacy, inkDetail: "answers", handwriting: "economy" }))
+    .toEqual({ inkDetail: "answers", handwriting: "economy" });
+  const automatic = JSON.parse(JSON.stringify({ ...defaultPlan, inkDetail: null }));
+  expect(handwritingSettings(automatic).inkDetail).toBeUndefined();
 });

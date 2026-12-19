@@ -24,6 +24,23 @@ try {
       ]},a)
   ];
   await api("/api/sync",{method:"POST",body:JSON.stringify({since:0,events:[],changes})});
+  const settings=async page=>{
+    await page.goto(BASE+"/sources?course="+course);
+    await page.getByRole("button",{name:"Study pages",exact:true}).first().click();
+    await page.getByRole("button",{name:"Inspect sources",exact:true}).click({timeout:20000});
+    const dialog=page.getByRole("dialog",{name:"Inspect sources"});
+    await dialog.getByText("Source quality and reuse",{exact:true}).click();
+    return [dialog.getByLabel(/^Handwriting detail/),dialog.getByLabel(/^Handwriting verification/)];
+  };
+  const [detail,verification]=await settings(mac.page);
+  assert.equal(await detail.inputValue(),"complete");
+  assert.equal(await verification.inputValue(),"balanced");
+  await detail.selectOption("");
+  await verification.selectOption("strict");
+  const [savedDetail,savedVerification]=await settings(mac.page);
+  assert.equal(await savedDetail.inputValue(),"");
+  assert.equal(await savedVerification.inputValue(),"strict");
+  console.log("✓ Complete working and Balanced are selected initially, and explicit overrides survive reload");
   const open=async({page})=>{
     await page.goto(BASE+"/sources?course="+course);
     await page.getByRole("button",{name:/Handwriting · 1 to review/}).click({timeout:30000});
