@@ -26,6 +26,8 @@ enum MainMenu {
         app.addItem(withTitle: "Quit padSync", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = submenu(main, "File")
+        for command in [MacCommand.importFiles, .options, .export] { file.addItem(command.menuItem(target)) }
+        file.addItem(.separator())
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
         let edit = submenu(main, "Edit")
@@ -46,9 +48,7 @@ enum MainMenu {
 
         let view = submenu(main, "View")
         view.addItem(item("Reload Page", "r", #selector(AppDelegate.reloadPage(_:)), target))
-        let sidebar = item("Toggle Sidebar", "s", #selector(AppDelegate.toggleSidebar(_:)), target)
-        sidebar.keyEquivalentModifierMask = [.command, .control]
-        view.addItem(sidebar)
+        view.addItem(MacCommand.sidebar.menuItem(target))
         view.addItem(.separator())
         view.addItem(item("Actual Size", "0", #selector(AppDelegate.actualSize(_:)), target))
         view.addItem(item("Zoom In", "+", #selector(AppDelegate.zoomIn(_:)), target))
@@ -59,6 +59,8 @@ enum MainMenu {
 
         let go = submenu(main, "Go")
         go.addItem(item("Go to or Do Anything…", "k", #selector(AppDelegate.openPalette(_:)), target))
+        go.addItem(.separator())
+        for command in [MacCommand.find, .resume] { go.addItem(command.menuItem(target)) }
         go.addItem(.separator())
         go.addItem(item("Back", "[", #selector(AppDelegate.goBack(_:)), target))
         go.addItem(item("Forward", "]", #selector(AppDelegate.goForward(_:)), target))
@@ -97,5 +99,61 @@ enum MainMenu {
         item.target = target
         item.representedObject = path
         return item
+    }
+}
+
+/// Shared by the native menus, command palette and keyboard reference.
+enum MacCommand: String, CaseIterable {
+    case importFiles, options, export, find, resume, sidebar
+
+    var title: String {
+        switch self {
+        case .importFiles: "Import…"
+        case .options: "Import options…"
+        case .export: "Export as PDF…"
+        case .find: "Find in notebook…"
+        case .resume: "Resume iPad session"
+        case .sidebar: "Show or hide sidebar"
+        }
+    }
+    var key: String {
+        switch self {
+        case .importFiles: "i"
+        case .export: "e"
+        case .find: "f"
+        case .sidebar: "s"
+        default: ""
+        }
+    }
+    var shortcut: String? {
+        if key.isEmpty { return nil }
+        return (self == .find ? "⇧⌘" : self == .sidebar ? "⌃⌘" : "⌘") + key.uppercased()
+    }
+    @MainActor func menuItem(_ target: AppDelegate) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(AppDelegate.runCommand(_:)), keyEquivalent: key)
+        item.keyEquivalentModifierMask = self == .find ? [.command, .shift] : self == .sidebar ? [.command, .control] : [.command]
+        item.target = target
+        item.representedObject = rawValue
+        return item
+    }
+    @MainActor func enabled(_ app: MacAppModel) -> Bool {
+        switch self {
+        case .find: app.currentNotebook != nil
+        case .export: !app.exportIDs.isEmpty
+        case .resume: app.canResume
+        default: true
+        }
+    }
+    @MainActor func run(_ app: MacAppModel) {
+        switch self {
+        case .importFiles: app.route = .library; app.importRequested += 1
+        case .options: app.importOptions(folder: app.currentFolderId)
+        case .export: app.exportNotebooksVectorPDF(app.exportIDs)
+        case .find: app.currentNotebook?.findPages += 1
+        case .resume: app.resumeSession()
+        case .sidebar:
+            let d = UserDefaults.standard
+            d.set(!(d.object(forKey: "padsync.sidebar.visible") as? Bool ?? true), forKey: "padsync.sidebar.visible")
+        }
     }
 }

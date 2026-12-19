@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import PadModel
 import SwiftUI
 
@@ -19,6 +20,8 @@ struct MacChatView: View {
     @State private var following = true
     @State private var scrolling = false
     @State private var copiedTurn: Int?
+    @State private var editingTurn: Int?
+    @State private var questionDraft = ""
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -38,7 +41,7 @@ struct MacChatView: View {
                         Label("iPad · \(ipadPages)", systemImage: "ipad.landscape")
                             .foregroundStyle(Pad.amber700)
                     }
-                    Label("Sent to AI · \(contextPages)", systemImage: "doc.text")
+                    Label("With next message · \(contextPages)", systemImage: "doc.text")
                         .foregroundStyle(Pad.accent)
                     Spacer(minLength: 0)
                 }
@@ -59,8 +62,13 @@ struct MacChatView: View {
                 .padding(.horizontal, 12)
             }
             composerArea
+                .dropDestination(for: URL.self) { urls, _ in
+                    model.attach(urls)
+                    return urls.contains(where: \.isFileURL)
+                }
         }
         .background(Pad.surface)
+        .onChange(of: model.selectedThreadId) { editingTurn = nil }
         .onAppear { model.start() }
         .onDisappear { model.stop() }
     }
@@ -263,19 +271,37 @@ struct MacChatView: View {
         let turnNum = Int(turn["turn"]?.jsNumber ?? 0)
         let question = turn["question"]?.string ?? ""
         let thinking = turn["thinking"]?.string ?? ""
-        let output = turn["output"]?.string ?? ""
+        let reply = MacReply(turn["output"]?.string ?? "")
+        let output = reply.text
         let status = turn["status"]?.string ?? "done"
         let errMsg = turn["error"]?.string
         let live = status == "queued" || status == "running" || status == "uploading"
 
         VStack(alignment: .leading, spacing: 10) {
             if !question.isEmpty {
-                userBubble(question)
+                if editingTurn == turnNum {
+                    TextEditor(text: $questionDraft).frame(minHeight: 76)
+                    HStack {
+                        Button("Cancel") { editingTurn = nil }
+                        Button("Send edited question") {
+                            let question = questionDraft
+                            editingTurn = nil
+                            Task { await model.editQuestion(question, turn: turnNum) }
+                        }.disabled(questionDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                } else {
+                    userBubble(question)
+                    if !live {
+                        Button("Edit question") { editingTurn = turnNum; questionDraft = question }
+                            .buttonStyle(.borderless).font(Pad.xs).disabled(model.isStreaming)
+                    }
+                }
+                TurnReceipt(turn: turn)
             }
 
             let subtasks = turn["subtasks"]?.array ?? []
-            if live || !thinking.isEmpty || !subtasks.isEmpty {
-                ActivityLine(turn: turn, live: live, thinking: thinking, subtasks: subtasks,
+            if live || !thinking.isEmpty || !subtasks.isEmpty || !reply.evidence.isEmpty || turn["finishedAt"]?.string != nil {
+                ActivityLine(model: model, evidence: reply.evidence, turn: turn, live: live, thinking: thinking, subtasks: subtasks,
                              size: CGFloat(readingSize - 1), following: $following)
             }
             if !output.isEmpty {
@@ -285,6 +311,19 @@ struct MacChatView: View {
                     MacRichTextView(markdown: output, fontSize: CGFloat(readingSize))
                         .lineSpacing(4)
                 }
+            }
+
+            ForEach(reply.sources) { source in
+                if let anchor = source.anchor {
+                    Button { model.openCitation?(anchor) } label: {
+                        Label(source.label, systemImage: "doc.text.magnifyingglass").multilineTextAlignment(.leading)
+                    }.buttonStyle(.borderless).help(anchor["quote"]?.string ?? "Open source")
+                } else {
+                    Text("Source unavailable · the reply did not include a location.").font(Pad.sm)
+                }
+            }
+            if isLast && (status == "error" || status == "cancelled") {
+                Button("Retry") { Task { await model.regenerate(turnNumber: turnNum) } }
             }
 
             // What the AI sent back is reviewed in its own view (P-27, L-275).
@@ -315,7 +354,7 @@ struct MacChatView: View {
                     .buttonStyle(.borderless)
                     .help("Copy answer")
 
-                    if isLast {
+                    if isLast && status == "done" {
                         Button {
                             Task { await model.regenerate(turnNumber: turnNum) }
                         } label: {
@@ -358,6 +397,7 @@ struct MacChatView: View {
     private var composerArea: some View {
         let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 0) {
+            AttachmentStrip(model: model)
             // Return makes a new line; ⌘Return sends (M-102).
             // The hidden text sizes the editor: one line empty, up to eight as you type.
             Text(model.draft.isEmpty ? " " : model.draft + " ")
@@ -371,6 +411,7 @@ struct MacChatView: View {
                         }
                         TextEditor(text: $model.draft)
                             .focused($writing)
+                            .onPasteCommand(of: [.image, .pdf, .fileURL]) { _ in model.pasteFiles() }
                             .font(.system(size: CGFloat(readingSize)))
                             .foregroundStyle(Pad.text)
                             .scrollContentBackground(.hidden)
@@ -408,6 +449,16 @@ struct MacChatView: View {
                     .contentShape(Rectangle())
                 }
                 .help("Model")
+                if let choice = model.catalog.first(where: { $0.agent == model.selectedAgent && $0.model == model.selectedModel && $0.account == model.selectedAccount }) {
+                    Menu {
+                        Text("Account · " + (choice.account.isEmpty ? choice.agent : choice.account))
+                        Picker("Effort", selection: $model.selectedEffort) {
+                            Text("Default").tag(String?.none)
+                            ForEach(choice.efforts, id: \.self) { Text($0.capitalized).tag(Optional($0)) }
+                        }
+                    } label: { Image(systemName: "slider.horizontal.3") }
+                    .fixedSize().menuStyle(.borderlessButton).help("Account and effort")
+                }
                 Spacer()
                 VoiceButton(dialogue: model.dialogue, toggle: model.toggleDialogue)
                 if model.isStreaming {
@@ -513,6 +564,8 @@ private struct DialogueReply: View {
 
 /// Keep the latest progress visible without letting a long activity log displace the answer.
 private struct ActivityLine: View {
+    let model: MacChatModel
+    let evidence: [String]
     let turn: JSONValue
     let live: Bool
     let thinking: String
@@ -545,7 +598,7 @@ private struct ActivityLine: View {
     }
 
     var body: some View {
-        let details = !thinking.isEmpty || !subtasks.isEmpty
+        let details = !thinking.isEmpty || !subtasks.isEmpty || !evidence.isEmpty || turn["finishedAt"]?.string != nil
         VStack(alignment: .leading, spacing: 9) {
             Button {
                 // Keep the start of a long disclosure in view for reading.
@@ -567,10 +620,22 @@ private struct ActivityLine: View {
             .buttonStyle(.plain).disabled(!details)
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                if !thinking.isEmpty { MacRichTextView(markdown: thinking, fontSize: size).lineSpacing(3) }
+                if let start = turn["createdAt"]?.string.flatMap(ISO8601DateFormatter.padChat.date),
+                   let end = turn["finishedAt"]?.string.flatMap(ISO8601DateFormatter.padChat.date) {
+                    Text("Total time \(String(format: "%.1f", end.timeIntervalSince(start))) s").font(Pad.sm)
+                }
+                if let cost = model.estimate(turn) { Text(cost).font(Pad.sm) }
+                if !evidence.isEmpty {
+                    Text("Evidence and differences").font(Pad.baseMedium)
+                    ForEach(Array(evidence.enumerated()), id: \.offset) { _, text in Text(text).font(Pad.sm).textSelection(.enabled) }
+                }
                 ForEach(Array(subtasks.enumerated()), id: \.offset) { _, task in
                     let name = task["title"]?.string ?? task["role"]?.string ?? "Background task"
                     let result = task["error"]?.string ?? task["output"]?.string ?? ""
+                    if ["running", "queued"].contains(task["status"]?.string ?? ""),
+                       let id = task["id"]?.string, let job = turn["jobId"]?.string {
+                        Button("Stop helper · \(name)") { Task { await model.stopHelper(job: job, task: id) } }
+                    }
                     DisclosureGroup {
                         MacRichTextView(markdown: result, fontSize: size).lineSpacing(3)
                     } label: {
@@ -582,6 +647,7 @@ private struct ActivityLine: View {
                     }
                     .disabled(result.isEmpty)
                 }
+                if !thinking.isEmpty { MacRichTextView(markdown: thinking, fontSize: size).lineSpacing(3) }
             } else if live && !thinking.isEmpty && (turn["output"]?.string ?? "").isEmpty {
                 Text(String(thinking.suffix(480)).trimmingCharacters(in: .whitespacesAndNewlines))
                     .font(.system(size: size)).lineSpacing(3).lineLimit(4).truncationMode(.head)

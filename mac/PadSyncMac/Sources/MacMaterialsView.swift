@@ -129,6 +129,11 @@ struct MacMaterialsView: View {
         (model.sourcesByCourse[course] ?? []).filter(\.needsProcessing)
     }
 
+    private var selectionSummary: String {
+        let count = (model.sourcesByCourse[course] ?? []).filter { $0.state != "deleted" }.count
+        return "\(picked.count) selected for update out of \(count) course files"
+    }
+
     private var picked: [String] { pending.map(\.id).filter { !excluded.contains($0) } }
     private var busy: Bool { submitting || refreshing }
     private func matches(_ data: MaterialsReview) -> Bool {
@@ -141,7 +146,7 @@ struct MacMaterialsView: View {
                 if let job, job.kind == "process" {
                     Button("View course files", action: showFiles).buttonStyle(.link)
                 } else if !pending.isEmpty {
-                    Button("\(review?.inspection?.count ?? picked.count) of \(pending.count) files included", action: showFiles)
+                    Button(selectionSummary, action: showFiles)
                         .buttonStyle(.link).help("Choose files below")
                 } else {
                     Text(needsScan ? "Files copied. Scan to include them." : "No files waiting to process.")
@@ -154,7 +159,7 @@ struct MacMaterialsView: View {
                 }.buttonStyle(.padIcon).help("Reload models and course details").disabled(busy)
             }
             if let inspection = review?.inspection, job == nil {
-                VStack(alignment: .leading, spacing: 6) {
+                DisclosureGroup("Source scope and inspections") {
                     MacScopePicker(data: inspection, change: planEdit)
                     HStack {
                         Button("Inspect sources…") { inspecting = true }.buttonStyle(.link)
@@ -179,10 +184,9 @@ struct MacMaterialsView: View {
                 }
             }
             if let flow = review?.orchestration, job == nil {
-                HStack {
+                DisclosureGroup("Strategy · " + flow.config.modeLabel) {
                     Button("Strategy & model roles…") { planning = true }.buttonStyle(.link)
-                    Spacer()
-                    Text(flow.config.modeLabel).font(.caption).foregroundStyle(.secondary)
+
                 }.disabled(busy).sheet(isPresented: $planning) {
                     MacCourseWorkflow(data: flow, config: flow.config) { value in
                         planning = false
@@ -203,10 +207,10 @@ struct MacMaterialsView: View {
                 }
             }
             HStack {
-                Button("Scan folder") { send("scan") }
+                Button(needsScan || pending.isEmpty ? "Scan folder" : "Rescan") { send("scan") }
                     .buttonStyle(.pad(needsScan || pending.isEmpty ? .primary : .secondary, small: true))
                     .disabled(job != nil || busy || review == nil)
-                if let data = review, job == nil, !data.refresh, data.proposal == nil,
+                if let data = review, job == nil, !needsScan, !data.refresh, data.proposal == nil,
                    data.topics > 0, !pending.isEmpty, matches(data) {
                     Button(data.orchestration?.config.mode == "assisted" ? "Plan update" : "Update pages") {
                         send("process", ["preset": data.selected, "pending": data.pending, "picked": picked])

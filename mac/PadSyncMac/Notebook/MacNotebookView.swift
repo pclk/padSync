@@ -9,7 +9,6 @@ struct MacNotebookView: View {
     @Bindable var model: MacNotebookModel
     let store: MacStore
     let webController: WebController
-    let initialSectionId: String?
     let onBackToLibrary: () -> Void
     let onOpenWebEditor: () -> Void
     var onOpenReview: (String) -> Void = { _ in }
@@ -22,6 +21,11 @@ struct MacNotebookView: View {
     @AppStorage("padsync.mac.followIdleSeconds") private var followIdle = 5
     @State private var scrolling = false
     @State private var outlineFilter = ""
+    @State private var floatingContents = false
+    @State private var width: CGFloat = 1000
+    @AppStorage("padsync.notebook.chatWidth") private var chatWidth = 460.0
+    @FocusState private var finding: Bool
+    private var compact: Bool { width < (model.showChatPanel ? 1200 : 820) }
 
     private var iPadHere: Bool {
         guard let v = store.latestRemoteView else { return false }
@@ -43,12 +47,13 @@ struct MacNotebookView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            NotebookPageStatus(model: model)
             HSplitView {
-                if showOutline {
+                if showOutline && !compact {
                     outline.frame(minWidth: 180, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
                 }
                 canvasPane
-                    .frame(minWidth: 376, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: min(530, max(320, width - 350)), maxWidth: .infinity, maxHeight: .infinity)
                     // The whole page shows beside the chat: fit to the pane until you zoom yourself.
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                         paneWidth = w
@@ -80,16 +85,25 @@ struct MacNotebookView: View {
                             model.publishFocus(closed: true)
                             model.publishStatus(closed: true)
                         }
-                        .frame(minWidth: 340, idealWidth: model.iPadRecentlyActive ? 460 : 540, maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 340, idealWidth: min(chatWidth, max(340, width - 530)), maxWidth: .infinity, maxHeight: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                            if width > 1100 && w >= 340 && w < width - 530 { chatWidth = w }
+                        }
                 }
             }
         }
         .task { await store.observeSavedView() }
-        .onAppear {
-            if initialSectionId == nil, let remote = model.remoteFollowTarget {
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: model.findPages) {
+            if compact { floatingContents = true } else { showOutline = true }
+            finding = true
+        }
+        .onChange(of: model.jump, initial: true) { _, target in
+            if let target {
+                jumpTo(sectionId: target.section, offsetY: target.offset)
+                model.jump = nil
+            } else if scrollTarget == nil, let remote = model.remoteFollowTarget {
                 jumpTo(sectionId: remote.sectionId, offsetY: remote.offsetY, stamp: remote.at)
-            } else if let initialSectionId {
-                jumpTo(sectionId: initialSectionId, offsetY: 0)
             }
         }
         .task(id: resumeDelay) {
@@ -98,7 +112,7 @@ struct MacNotebookView: View {
             resumeFollow()
         }
         .onChange(of: store.latestRemoteView) { _, next in
-            guard model.followIPad, let next, next.notebookId == model.notebookId else { return }
+            guard let next, next == model.remoteFollowTarget else { return }
             jumpTo(sectionId: next.sectionId, offsetY: next.offsetY, stamp: next.at)
         }
     }
@@ -108,6 +122,7 @@ struct MacNotebookView: View {
     }
 
     private func resumeFollow() {
+        model.ignoreFramesThrough = 0
         model.pausedForScroll = false
         model.followIPad = true
         if let v = store.latestRemoteView, v.notebookId == model.notebookId {
@@ -156,8 +171,9 @@ struct MacNotebookView: View {
             Button(action: onBackToLibrary) { Image(systemName: "chevron.left") }
                 .buttonStyle(.padIcon)
                 .help("Back").accessibilityLabel("Back")
-            Button { showOutline.toggle() } label: { Image(systemName: "sidebar.left") }
-                .buttonStyle(.padIcon(size: 32, active: showOutline))
+            Button { if compact { floatingContents.toggle() } else { showOutline.toggle() } } label: { Image(systemName: "sidebar.left") }
+                .buttonStyle(.padIcon(size: 32, active: compact ? floatingContents : showOutline))
+                .popover(isPresented: $floatingContents) { outline.frame(width: 320, height: 430) }
                 .help("Show or hide contents").accessibilityLabel("Contents")
             Text(model.title).font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text).lineLimit(1)
             if let pageIndex, model.sections.count > 1 {
@@ -187,7 +203,6 @@ struct MacNotebookView: View {
             Menu {
                 Button("Copy Page as Image") { Task { await model.copySectionPNGToClipboard(sectionId: model.activeSectionId) } }
                 Button("Export as PDF…") { Task { await model.exportVectorPDFWithSavePanel() } }
-                    .keyboardShortcut("e", modifiers: .command)
                 Divider()
                 Button("Zoom In") { model.fitsWidth = false; model.zoom = min(4.0, model.zoom + 0.1) }
                 Button("Zoom Out") { model.fitsWidth = false; model.zoom = max(0.25, model.zoom - 0.1) }
@@ -211,14 +226,13 @@ struct MacNotebookView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("Contents").font(Pad.baseMedium).foregroundStyle(Pad.text)
                 .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
-            if model.sections.count > 12 {
-                PadField(placeholder: "Filter pages", text: $outlineFilter, icon: "magnifyingglass").padding(.horizontal, 8).padding(.top, 8)
-            }
+            PadField(placeholder: "Filter pages", text: $outlineFilter, icon: "magnifyingglass").padding(.horizontal, 8).padding(.top, 8).focused($finding)
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(rows) { sec in
                         ContentsRow(index: sec.index, title: sec.title, here: model.activeSectionId == sec.id) {
-                            jumpTo(sectionId: sec.id, offsetY: 0)
+                            floatingContents = false
+                            model.requestJump(sec.id, offset: 0)
                             pauseFollow()
                         }
                     }
@@ -276,7 +290,7 @@ struct MacNotebookView: View {
                     marker: contextMarker,
                     onColumn: { model.column = $0 },
                     onVisibleSectionChanged: { secId in
-                        if model.remoteFollowTarget == nil { model.activeSectionId = secId }
+                        if model.remoteFollowTarget == nil && scrollTarget == nil { model.activeSectionId = secId }
                     },
                     onZoomChanged: { nextZoom in
                         if abs(model.zoom - nextZoom) > 0.005 {
@@ -286,7 +300,7 @@ struct MacNotebookView: View {
                     },
                     onUserScroll: { active in
                         scrolling = active
-                        if active { pauseFollow() }
+                        if active { scrollTarget = nil; pauseFollow() }
                     }
                 )
             }
@@ -298,6 +312,30 @@ struct MacNotebookView: View {
         scrollTarget = MacNotebookCanvas.ScrollTarget(sectionId: sectionId, offsetY: offsetY, token: scrollToken, stamp: stamp)
         model.activeSectionId = sectionId
     }
+}
+
+// Keep the page scan independent of live stroke and follow updates.
+private struct NotebookPageStatus: View {
+    let model: MacNotebookModel
+    @ViewBuilder var body: some View {
+        let pending = model.pendingPages
+        if !pending.isEmpty {
+            let failed = pending.contains { model.pageState($0) == .failed }
+            HStack {
+                if !failed { ProgressView().controlSize(.small) }
+                Menu(failed ? "Some pages couldn’t load" : "Preparing \(pending.count) pages…") {
+                    ForEach(pending, id: \.id) { page in
+                        Button("Page \(page.index + 1) · \(model.pageState(page) == .failed ? "Failed" : "Loading")") {
+                            model.requestJump(page.id, offset: 0)
+                        }
+                    }
+                }.fixedSize()
+                if failed { Button("Retry", action: model.retryPages) }
+                Spacer()
+            }.padding(.horizontal).padding(.bottom, 6)
+        }
+    }
+
 }
 
 private struct ContentsRow: View {
@@ -332,6 +370,7 @@ struct ScopedWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let container = NSView()
         attach(to: container)
+        context.coordinator.lastPath = path
         controller.ensureStartedAndShow(path)
         return container
     }

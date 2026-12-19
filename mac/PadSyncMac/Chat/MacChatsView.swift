@@ -12,6 +12,15 @@ struct MacChatsView: View {
     @State private var error: String?
     private let client = MacChatClient()
 
+    private func name(_ scope: String, _ notebooks: [String: String]) -> String? {
+        if scope == "sources" { return "Sources" }
+        if scope.hasPrefix("cards:") {
+            let deck = String(scope.dropFirst(6))
+            return deck.isEmpty ? "Cards · All notebooks" : "Cards · " + (notebooks[deck] ?? "Unavailable deck")
+        }
+        return notebooks[scope]
+    }
+
     var body: some View {
         let notebooks = Dictionary(uniqueKeysWithValues: app.library.snapshot.notebooks.map { ($0.id, $0.title) })
         let groups = Dictionary(grouping: threads) { $0.notebookId ?? "" }
@@ -42,11 +51,11 @@ struct MacChatsView: View {
                 } else {
                     ForEach(groups, id: \.key) { group in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(group.key.isEmpty ? "Other" : notebooks[group.key] ?? "A deleted notebook")
+                            Text(name(group.key, notebooks) ?? (group.key.isEmpty ? "Other" : "Notebook unavailable"))
                                 .font(Pad.baseMedium).foregroundStyle(Pad.text).padding(.bottom, 6)
                             VStack(spacing: 1) {
                                 ForEach(group.value.sorted { ($0.pinned ? 0 : 1, $1.updatedAt) < ($1.pinned ? 0 : 1, $0.updatedAt) }) { t in
-                                    ChatRow(thread: t, enabled: notebooks[t.notebookId ?? ""] != nil) {
+                                    ChatRow(thread: t, enabled: name(group.key, notebooks) != nil) {
                                         if let nb = t.notebookId { app.openChat(threadId: t.id, notebookId: nb) }
                                     }
                                 }
@@ -64,8 +73,10 @@ struct MacChatsView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Pad.chrome)
-        .task { await load() }
-        .onChange(of: query) { _, q in if q.isEmpty { Task { await load() } } }
+        .task(id: query) {
+            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
+            if !Task.isCancelled { await load() }
+        }
     }
 
     private func load() async {
@@ -73,9 +84,11 @@ struct MacChatsView: View {
         defer { loading = false }
         do {
             let raw = try await client.listThreads(notebookId: nil, query: query.trimmingCharacters(in: .whitespaces).isEmpty ? nil : query)
+            guard !Task.isCancelled else { return }
             threads = raw.compactMap(MacChatModel.ThreadRow.init(json:)).filter { !$0.archived }
             error = nil
         } catch {
+            if Task.isCancelled { return }
             self.error = "Could not load your chats"
         }
     }

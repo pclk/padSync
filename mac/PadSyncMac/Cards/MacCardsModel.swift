@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import GRDB
 import Observation
@@ -19,13 +20,24 @@ final class MacCardsModel {
         let stateId: String
         let previousState: Entity?
         let eventId: String
+        let stamp: String
     }
 
     private(set) var snapshot = Snapshot()
     private(set) var now: Int64 = MacCardsModel.clock()
     var deckNotebookId: String = ""
-    var retention: Double = FSRS.defaultRetention
-    var newPerDay: Int = 20
+    var retention = UserDefaults.standard.object(forKey: "padsync.cards.retention") as? Double ?? FSRS.defaultRetention {
+        didSet { UserDefaults.standard.set(retention, forKey: "padsync.cards.retention") }
+    }
+    var newPerDay = UserDefaults.standard.object(forKey: "padsync.cards.newPerDay") as? Int ?? 20 {
+        didSet { UserDefaults.standard.set(newPerDay, forKey: "padsync.cards.newPerDay") }
+    }
+    var selectedID: String?
+    var approvalFilter = "pending"
+    var approvalIndex = 0
+    var changeError: String?
+    private(set) var decision: (before: Entity, stamp: String)?
+    let remote = MacCardRemote()
     private(set) var reviewedInSession: Int = 0
     private(set) var lastUndo: UndoRecord?
 
@@ -116,7 +128,7 @@ final class MacCardsModel {
     }
 
     var pendingCards: [ReviewCard] {
-        deckReviewCards.filter { $0.status == "pending" }
+        deckReviewCards.filter { $0.needsApproval }
     }
 
     func browseCards(query: String) -> [ReviewCard] {
@@ -168,28 +180,81 @@ final class MacCardsModel {
             synced: false
         )
         try database.writer.write { db in
+            guard let original = try Entity.fetchOne(db, key: item.card.id), !original.deleted, original.data == item.card.data else {
+                throw Conflict.changed
+            }
+            let current = try Entity.fetchOne(db, key: item.stateId)
+            guard (current?.deleted == true ? nil : current?.hlc) == prev?.hlc else { throw Conflict.changed }
             stateEntity.hlc = database.hlc.now()
             stateEntity.dirty = true
             try stateEntity.save(db)
             try event.insert(db, onConflict: .ignore)
         }
-        lastUndo = UndoRecord(stateId: item.stateId, previousState: prev, eventId: eventId)
+        lastUndo = UndoRecord(stateId: item.stateId, previousState: prev, eventId: eventId, stamp: stateEntity.hlc)
         reviewedInSession += 1
         sync.requestEditSync()
     }
 
     func undoLastAnswer() throws {
         guard let undo = lastUndo else { return }
-        if var prev = undo.previousState {
-            prev.dirty = true
-            try database.save([prev])
-        } else if var current = try fetchEntity(undo.stateId) {
-            current.deleted = true
-            try database.save([current])
+        guard let shown = try fetchEntity(undo.stateId), shown.hlc == undo.stamp else { throw Conflict.changed }
+        _ = try mutate(shown) { row in
+            if let previous = undo.previousState { row = previous } else { row.deleted = true }
         }
         lastUndo = nil
         reviewedInSession = max(0, reviewedInSession - 1)
+    }
+
+    // Validate against the exact version on screen inside the write transaction.
+    // Undo is a fresh sync edit, including for a soft deletion.
+    func change(_ card: ReviewCard, _ update: (inout Entity) -> Void) throws {
+        guard let shown = snapshot.cards.first(where: { $0.id == card.id }), shown.data == card.data else {
+            throw Conflict.changed
+        }
+        let saved = try mutate(shown, update)
+        decision = (shown, saved.hlc)
+    }
+
+    enum Conflict: LocalizedError {
+        case changed
+        var errorDescription: String? { "This card changed. Review the latest version before saving." }
+    }
+
+    private func mutate(_ shown: Entity, _ update: (inout Entity) -> Void) throws -> Entity {
+        let saved = try database.writer.write { db in
+            guard var e = try Entity.fetchOne(db, key: shown.id), e.hlc == shown.hlc else { throw Conflict.changed }
+            update(&e)
+            e.hlc = database.hlc.now()
+            e.dirty = true
+            try e.save(db)
+            return e
+        }
         sync.requestEditSync()
+        return saved
+    }
+
+    func undoDecision() throws -> String? {
+        guard let decision else { return nil }
+        var current = decision.before
+        current.hlc = decision.stamp
+        _ = try mutate(current) { $0 = decision.before }
+        self.decision = nil
+        return current.id
+    }
+
+    func decide(_ card: ReviewCard, status: String, request: String? = nil) throws {
+        guard !card.isDraft else { throw Conflict.changed }
+        try change(card) { row in
+            row.data["status"] = .string(status)
+            row.data["feedback"] = request.map(JSONValue.string)
+            if status == "approved" { row.data["revisionOf"] = nil }
+        }
+    }
+
+    func edit(_ card: ReviewCard, data: JSONValue) throws -> ReviewCard {
+        guard let original = try fetchEntity(card.id), !original.deleted, original.data == card.data else { throw Conflict.changed }
+        let saved = try mutate(original) { $0.data = data }
+        return ReviewCard(id: card.id, notebookId: card.notebookId, sectionId: card.sectionId, data: saved.data)
     }
 
     func setStatus(cardId: String, status: String) throws {
@@ -199,30 +264,15 @@ final class MacCardsModel {
         sync.requestEditSync()
     }
 
-    func deleteCard(cardId: String) throws {
-        guard var e = try fetchEntity(cardId) else { return }
-        e.deleted = true
-        try database.save([e])
-        sync.requestEditSync()
-    }
-
-    func updateCard(cardId: String, front: String, back: String) throws {
-        guard var e = try fetchEntity(cardId) else { return }
-        e.data["front"] = .string(front)
-        e.data["back"] = .string(back)
-        try database.save([e])
-        sync.requestEditSync()
-    }
-
     private func fetchEntity(_ id: String) throws -> Entity? {
         try database.writer.read { db in try Entity.fetchOne(db, key: id) }
     }
 
     @discardableResult
-    func createCard(notebookId: String, front: String, back: String, type: String = "basic") throws -> String {
+    func createCard(notebookId: String, front: String, back: String, type: String = "basic", suspended: Bool = false, quote: String = "", cite: String = "") throws -> String {
         let id = MacLibraryModel.nanoid()
         let now = Self.clock()
-        let card = Entity(
+        var card = Entity(
             id: id,
             kind: .card,
             notebookId: notebookId,
@@ -238,8 +288,23 @@ final class MacCardsModel {
             deleted: false,
             dirty: true
         )
+        card.data["suspended"] = .bool(suspended)
+        if !quote.isEmpty || !cite.isEmpty {
+            card.data["source"] = .object(["quote": .string(quote), "cite": .string(cite)])
+        }
         try database.save([card])
         sync.requestEditSync()
         return id
+    }
+}
+
+extension ReviewCard {
+    var isDraft: Bool { data["drafting"] != nil && data["drafting"] != .null && data["drafting"]?.bool != false }
+    var changeRequest: String { data["feedback"]?.string ?? "" }
+    var needsApproval: Bool { status == "pending" && !isDraft && changeRequest.isEmpty }
+    var sourceQuote: String { data["source"]?["quote"]?.string ?? data["sourceQuote"]?.string ?? "" }
+    var verdicts: [String] { data["warnings"]?.array?.compactMap(\.string) ?? [] }
+    var issues: [String] {
+        verdicts + Cards.checks(type: type, front: front, back: back, sourceQuote: sourceQuote, why: data["why"]?.string)
     }
 }

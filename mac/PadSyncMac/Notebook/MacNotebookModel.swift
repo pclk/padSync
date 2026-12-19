@@ -52,13 +52,26 @@ final class MacNotebookModel {
     var showChatPanel = UserDefaults.standard.object(forKey: "padsync.mac.showChat") as? Bool ?? true
     var pausedForScroll = false
     var activeSectionId: String?
+    struct Jump: Equatable {
+        let token = UUID()
+        let section: String
+        let offset: Double
+    }
+    var jump: Jump?
+    var findPages = 0
+    var ignoreFramesThrough: Int64 = 0
+    func requestJump(_ section: String, offset: Double) {
+        ignoreFramesThrough = max(store.latestRemoteView?.at ?? 0, Int64(Date.now.timeIntervalSince1970 * 1000))
+        activeSectionId = section
+        jump = Jump(section: section, offset: offset)
+    }
     @ObservationIgnored weak var column: NotebookColumnView?
 
     @ObservationIgnored private let store: MacStore
     @ObservationIgnored private let artifactMaker: ArtifactMaker
     @ObservationIgnored private var observation: Task<Void, Never>?
-    @ObservationIgnored private var loadingPDFs = Set<String>()
-    @ObservationIgnored private var loadingArtifacts = Set<String>()
+    private var loadingPDFs = Set<String>()
+    private var loadingArtifacts = Set<String>()
 
     init(notebookId: String, store: MacStore, artifactMaker: ArtifactMaker) {
         self.notebookId = notebookId
@@ -370,13 +383,60 @@ final class MacNotebookModel {
     }
 
     var remoteFollowTarget: LiveViewFrame? {
-        guard followIPad, let v = store.latestRemoteView, v.notebookId == notebookId else { return nil }
+        guard followIPad, let v = store.latestRemoteView, v.at > ignoreFramesThrough, v.notebookId == notebookId else { return nil }
         return v
+    }
+
+    enum PageState: Equatable { case loading, ready, failed }
+
+    func pageState(_ page: SectionBundle) -> PageState {
+        if let pdf = page.pdfRef {
+            if loadingPDFs.contains(pdf.documentId) { return .loading }
+            return pdfDocuments[pdf.documentId]?.page(at: pdf.page) == nil ? .failed : .ready
+        }
+        if let rev = page.layoutRevision {
+            if loadingArtifacts.contains(rev) { return .loading }
+            return artifactDocuments[rev]?.page(at: 1) == nil ? .failed : .ready
+        }
+        return .ready
+    }
+
+    var pendingPages: [SectionBundle] { sections.filter { pageState($0) != .ready } }
+    func retryPages() {
+        for page in pendingPages where pageState(page) == .failed {
+            if let ref = page.pdfRef { pdfDocuments[ref.documentId] = nil }
+            if let rev = page.layoutRevision { artifactDocuments[rev] = nil }
+        }
+        statusMessage = nil
+        warmAssets(for: sections)
+    }
+
+    private func waitForAssets(sectionID: String?) async -> Bool {
+        let deadline = Date.now.addingTimeInterval(120)
+        repeat {
+            if loaded {
+                let pages = sectionID.map { id in sections.filter { $0.id == id } } ?? sections
+                guard !pages.isEmpty else { return false }
+                let states = pages.map { pageState($0) }
+                if states.contains(.failed) { return false }
+                if !states.contains(.loading) { return true }
+            }
+            do { try await Task.sleep(for: .milliseconds(60)) } catch { return false }
+        } while Date.now < deadline
+        return false
+    }
+
+    static func exportError(_ message: String = "Some pages are unavailable. Retry loading them before exporting.") {
+        let alert = NSAlert()
+        alert.messageText = "Couldn’t export the complete document"
+        alert.informativeText = message
+        alert.runModal()
     }
 
     // MARK: - Native Quartz Vector PDF Export & Section PNG Copy
 
     func buildVectorPDFData() async -> Data? {
+        guard await waitForAssets(sectionID: nil) else { return nil }
         let snapshotSections = sections
         let pdfs = pdfDocuments.mapValues(SendablePDFDoc.init)
         let arts = artifactDocuments.mapValues(SendablePDFDoc.init)
@@ -408,16 +468,20 @@ final class MacNotebookModel {
     func exportVectorPDFWithSavePanel() async {
         statusMessage = "Exporting vector PDF…"
         defer { statusMessage = nil }
-        guard let data = await buildVectorPDFData() else { return }
+        guard let data = await buildVectorPDFData() else { return Self.exportError() }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         let safeName = title.replacingOccurrences(of: "/", with: "-")
         panel.nameFieldStringValue = "\(safeName).pdf"
         guard panel.runModal() == .OK, let dest = panel.url else { return }
-        try? data.write(to: dest, options: .atomic)
+        do { try data.write(to: dest, options: .atomic) } catch { Self.exportError(error.localizedDescription) }
     }
 
     func copySectionPNGToClipboard(sectionId: String?) async {
+        guard await waitForAssets(sectionID: sectionId) else {
+            statusMessage = "Page unavailable. Retry before copying."
+            return
+        }
         guard let target = sections.first(where: { $0.id == sectionId }) ?? sections.first else { return }
         let pdfs = pdfDocuments.mapValues(SendablePDFDoc.init)
         let arts = artifactDocuments.mapValues(SendablePDFDoc.init)

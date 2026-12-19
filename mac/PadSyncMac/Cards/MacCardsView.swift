@@ -17,16 +17,18 @@ struct MacCardsView: View {
     @Bindable var model: MacCardsModel
     let notebooks: [LibraryNotebook]
     @Binding var tab: Tab
-    let onOpenWebCards: () -> Void
+    let onOpenWebCards: (ReviewCard?, Bool) -> Void
+    var active = true
     let onLeave: () -> Void
 
     @State private var revealed = false
     @State private var searchQuery = ""
     @State private var editing: Editing?
-    @State private var approveFilter = "pending"
-    @State private var approveIndex = 0
-    @State private var lastDecision: (id: String, status: String?)?
-    @State private var browseSelection: String?
+    @State private var filter = "All"
+    @State private var showSettings = false
+    @State private var requesting: ReviewCard?
+    @State private var feedback = ""
+    @State private var offerRetry = 0
 
     struct Editing: Identifiable {
         let id = UUID()
@@ -39,31 +41,103 @@ struct MacCardsView: View {
                 topBar(compact: false)
                 topBar(compact: true)
             }
-            ZStack {
-                switch tab {
-                case .review: reviewView
-                case .approve: approveView
-                case .browse: browseView
-                }
+            if let error = model.changeError {
+                PadInlineError(message: error, fixTitle: "Dismiss") { model.changeError = nil }.padding(8)
             }
+            if model.remote.connected { Text("Phone remote connected").font(Pad.xs).foregroundStyle(Pad.emerald700) }
+            if tab == .review { reviewView }
+            else if tab == .approve { approveView }
+            else { browseView }
         }
         .background(Pad.chrome)
-        .onChange(of: model.queueResult.queue.first?.card.id) { _, _ in revealed = false }
+        .disabled(!active)
+        .onChange(of: model.queueResult.queue.first?.stateId) { _, _ in revealed = false }
         .onChange(of: tab) { _, _ in revealed = false }
-        .overlay {
-            if let editing {
-                CardEditorDialog(title: editing.card == nil ? "New card" : "Change card", front: editing.card?.front ?? "", back: editing.card?.back ?? "",
-                                 onCancel: { self.editing = nil }) { front, back in
-                    if let card = editing.card {
-                        try? model.updateCard(cardId: card.id, front: front, back: back)
-                    } else {
-                        let target = model.deckNotebookId.isEmpty ? (notebooks.first?.id ?? "") : model.deckNotebookId
-                        _ = try? model.createCard(notebookId: target, front: front, back: back)
-                    }
-                    self.editing = nil
+        .onChange(of: remoteStep, initial: true) { _, step in
+            model.remote.show(step) { action in
+                guard remoteStep == step else { return }
+                if tab == .approve {
+                    if action == .undo { undo() }
+                    else if let card = candidate { decide(card, action == .right ? "approved" : "excluded") }
+                } else if action == .tap { revealed = true }
+                else if action == .undo { perform { try model.undoLastAnswer(); revealed = false } }
+                else if let item = model.queueResult.queue.first {
+                    perform { try model.answer(item, grade: action == .right ? .good : .again); revealed = false }
                 }
+                offerRetry += 1
             }
         }
+        .onDisappear { model.remote.close() }
+        .sheet(item: $editing) { edit in
+            CardEditor(model: model, notebooks: notebooks, card: edit.card,
+                       defaultDeck: model.deckNotebookId.isEmpty ? displayedCard?.notebookId ?? "" : model.deckNotebookId,
+                       dismiss: { editing = nil })
+        }
+        .sheet(item: $requesting) { card in
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Request a change").font(.headline)
+                Text(card.front).lineLimit(3)
+                PadTextArea(placeholder: "What should the AI change?", text: $feedback)
+                Text("Save the request, then use Send to AI in Change requests.").font(Pad.xs)
+                HStack {
+                    Spacer()
+                    Button("Cancel") { requesting = nil }.keyboardShortcut(.cancelAction)
+                    Button("Save request") {
+                        perform {
+                            try model.decide(card, status: "pending", request: feedback.trimmingCharacters(in: .whitespacesAndNewlines))
+                            model.approvalFilter = "requests"
+                            model.approvalIndex = 0
+                        }
+                        requesting = nil
+                    }.keyboardShortcut(.defaultAction).disabled(feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }.padding(24).frame(width: 460)
+        }
+        .sheet(isPresented: $showSettings) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Review on this Mac").font(.headline)
+                Text("Target recall · \(Int((model.retention * 100).rounded()))%")
+                Slider(value: $model.retention, in: 0.8...0.97, step: 0.01).accessibilityLabel("Target recall")
+                Stepper("New cards a day · \(model.newPerDay)", value: $model.newPerDay, in: 0...500)
+                Button("Done") { showSettings = false }.keyboardShortcut(.defaultAction)
+            }.padding(24).frame(width: 360)
+        }
+    }
+
+    private var displayedCard: ReviewCard? {
+        switch tab {
+        case .review: model.queueResult.queue.first?.card
+        case .browse: filtered.first { $0.id == model.selectedID } ?? filtered.first
+        case .approve: candidate
+        }
+    }
+
+    private var remoteStep: RemoteOffer? {
+        guard active, editing == nil, requesting == nil, !showSettings, tab != .browse else { return nil }
+        let card = displayedCard
+        let stamp = model.snapshot.cards.first { $0.id == card?.id }?.hlc ?? ""
+        let step = "\(card?.id ?? "")-\(stamp)-\(offerRetry)"
+        var labels: [RemoteAction: String] = [:]
+        if tab == .approve ? model.decision != nil : model.lastUndo != nil { labels[.undo] = "Undo" }
+        guard let card else { return RemoteOffer(token: step, stage: "done", title: "All caught up", labels: labels) }
+        let n = tab == .review ? model.queueResult.queue.first?.n : nil
+        let snippet = Remote.promptSnippet(type: card.type, front: card.front, n: n)
+        if tab == .approve {
+            guard card.needsApproval else { return nil }
+            labels[.left] = "Exclude"
+            labels[.right] = "Approve"
+            var offer = RemoteOffer(token: step, stage: "approve", title: "To approve", snippet: snippet, labels: labels)
+            if !card.issues.isEmpty { offer.badge = ("Warnings", .hard) }
+            return offer
+        }
+        if revealed { labels[.left] = "Again"; labels[.right] = "Good" }
+        else { labels[.tap] = "Show answer" }
+        return RemoteOffer(token: step + "-\(n ?? 0)", stage: revealed ? "answer" : "question",
+                           title: "\(model.queueResult.queue.count) left", snippet: snippet, labels: labels)
+    }
+
+    private func perform(_ block: () throws -> Void) {
+        do { try block(); model.changeError = nil } catch { model.changeError = error.localizedDescription }
     }
 
     // MARK: - Top bar
@@ -78,12 +152,16 @@ struct MacCardsView: View {
                 .init(value: .review, label: "Review", icon: nil, help: "Study this deck"),
                 .init(value: .browse, label: "Browse", icon: nil, help: "Every card in this deck"),
             ])
-            PadSelect(selection: $model.deckNotebookId,
+            PadSelect(selection: Binding(get: { model.deckNotebookId }, set: {
+                model.deckNotebookId = $0
+                model.approvalIndex = 0
+                model.selectedID = nil
+            }),
                       options: [("", "All notebooks")] + notebooks.filter { !$0.onShelf }.map { ($0.id, $0.title) },
                       width: compact ? 108 : 150)
             Spacer()
             // The inbox shows only while cards wait (P-50, P-04).
-            if pending > 0 || tab == .approve {
+            if pending > 0 || tab == .approve || model.deckReviewCards.contains(where: { !$0.changeRequest.isEmpty }) {
                 Button { tab = tab == .approve ? .review : .approve } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "tray").font(Pad.font(12))
@@ -99,7 +177,9 @@ struct MacCardsView: View {
                 .buttonStyle(.padIcon)
                 .help("New card")
             Menu {
-                Button("Cards Chat…", action: onOpenWebCards)
+                Button("Cards Chat…") { onOpenWebCards(displayedCard, true) }
+                Button("Review settings…") { showSettings = true }
+                Button("To approve") { tab = .approve }
             } label: {
                 Image(systemName: "ellipsis").font(Pad.font(14, .semibold)).foregroundStyle(Pad.textMuted).frame(width: 30, height: 30).contentShape(Rectangle())
             }
@@ -234,98 +314,104 @@ struct MacCardsView: View {
 
     // MARK: - To approve (a keyboard triage queue)
 
-    private func checks(_ card: ReviewCard) -> [String] {
-        Cards.checks(type: card.type, front: card.front, back: card.back, sourceQuote: card.data["sourceQuote"]?.string, why: card.data["why"]?.string)
-    }
-
     private var approveGroups: [(id: String, label: String, cards: [ReviewCard])] {
-        let all = model.deckReviewCards
-        let pending = model.pendingCards
+        let all = model.deckReviewCards.filter { !$0.isDraft }
         return [
-            ("pending", "Needs approval", pending),
-            ("warnings", "With warnings", pending.filter { !checks($0).isEmpty }),
+            ("pending", "Needs approval", model.pendingCards),
+            ("requests", "Change requests", all.filter { $0.status == "pending" && !$0.changeRequest.isEmpty }),
+            ("recheck", "Re-check", model.pendingCards.filter { $0.data["revisionOf"] != nil }),
+            ("warnings", "With warnings", all.filter { $0.status == "pending" && !$0.verdicts.isEmpty }),
             ("approved", "Approved", all.filter { ($0.status ?? "approved") == "approved" }),
-            ("excluded", "Excluded", model.snapshot.reviewCards.filter { $0.status == "excluded" && (model.deckNotebookId.isEmpty || $0.notebookId == model.deckNotebookId) }),
+            ("excluded", "Excluded", all.filter { $0.status == "excluded" })
         ]
     }
 
-    @ViewBuilder
+    private var shown: [ReviewCard] {
+        approveGroups.first { $0.id == model.approvalFilter }?.cards ?? []
+    }
+
+    private var candidate: ReviewCard? {
+        let rows = shown
+        return rows.isEmpty ? nil : rows[min(model.approvalIndex, rows.count - 1)]
+    }
+
     private var approveView: some View {
-        let groups = approveGroups
-        let group = groups.first { $0.id == approveFilter } ?? groups[0]
-        let shown = group.cards
-        let index = min(approveIndex, max(0, shown.count - 1))
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                // The groups behind one filter (P-34).
-                PadDropdown(items: groups.map { g in
-                    PadDropdownItem(id: g.id, title: "\(g.label) (\(g.cards.count))", selected: group.id == g.id) {
-                        approveFilter = g.id
-                        approveIndex = 0
-                    }
-                }) {
-                    HStack(spacing: 4) { Text(group.label); Image(systemName: "chevron.down").font(Pad.font(9, .semibold)) }
-                        .font(Pad.smMedium).foregroundStyle(Pad.textBody)
-                }
-                .fixedSize()
-                if !shown.isEmpty {
-                    Text("\(index + 1) of \(shown.count)").font(Pad.numbers(12, .regular)).foregroundStyle(Pad.textFaint)
-                }
-                Spacer()
-                if let last = lastDecision {
-                    Button("Undo") { try? model.setStatus(cardId: last.id, status: last.status ?? "pending"); lastDecision = nil }
-                        .buttonStyle(.pad(.ghost, small: true))
-                        .keyboardShortcut("z", modifiers: .command)
-                }
-            }
-            if shown.indices.contains(index) {
-                let card = shown[index]
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        MacRichTextView(markdown: card.front, fontSize: 18)
-                        Rectangle().fill(Pad.cardBorder).frame(height: 1)
-                        MacRichTextView(markdown: card.back, fontSize: 16)
-                        let notes = checks(card)
-                        if !notes.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                ForEach(notes, id: \.self) { Text($0).font(Pad.sm).foregroundStyle(Pad.amber700) }
-                            }
+        let rows = shown
+        let index = min(model.approvalIndex, max(0, rows.count - 1))
+        return GeometryReader { space in
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Picker("Queue", selection: Binding(get: { model.approvalFilter }, set: { model.approvalFilter = $0; model.approvalIndex = 0 })) {
+                        ForEach(approveGroups, id: \.id) { group in
+                            Text(group.cards.isEmpty ? group.label : "\(group.label) (\(group.cards.count))").tag(group.id)
                         }
-                    }
-                    .padding(22)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padCard()
-                    evidence(card).frame(width: 280)
-                }
-                HStack(spacing: 8) {
+                    }.labelsHidden().fixedSize()
+                    if !rows.isEmpty { Text("\(index + 1) of \(rows.count)").font(Pad.xs) }
                     Spacer()
-                    if card.status != "excluded" {
-                        Button("Exclude") { decide(card, "excluded", count: shown.count) }
-                            .buttonStyle(.padSecondary).keyboardShortcut("x", modifiers: []).help("Exclude (X)")
-                    }
-                    Button("Change…") { editing = Editing(card: card) }
-                        .buttonStyle(.padSecondary).keyboardShortcut("e", modifiers: []).help("Change it (E)")
-                    if card.status != "approved" && card.status != nil {
-                        Button("Approve") { decide(card, "approved", count: shown.count) }
-                            .buttonStyle(.padPrimary).keyboardShortcut("a", modifiers: []).help("Approve (A)")
+                    if model.decision != nil {
+                        Button("Undo", action: undo).keyboardShortcut("z", modifiers: .command)
                     }
                 }
-                .background {
-                    // ← and → move between cards; D deletes, as before.
-                    Button("") { approveIndex = max(0, index - 1) }.keyboardShortcut(.leftArrow, modifiers: []).hidden()
-                    Button("") { approveIndex = min(shown.count - 1, index + 1) }.keyboardShortcut(.rightArrow, modifiers: []).hidden()
-                    Button("") { try? model.deleteCard(cardId: card.id) }.keyboardShortcut("d", modifiers: []).hidden()
+                if let card = candidate {
+                    ScrollView {
+                        let layout = space.size.width < 740 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                        layout {
+                            VStack(alignment: .leading, spacing: 14) {
+                                MacRichTextView(markdown: card.front, fontSize: 18)
+                                Divider()
+                                MacRichTextView(markdown: card.back, fontSize: 16)
+                                if !card.changeRequest.isEmpty { Text("Requested change · \(card.changeRequest)").font(Pad.sm) }
+                                if let old = card.data["revisionOf"]?.object {
+                                    DisclosureGroup("Revised card · see previous version") {
+                                        Text([old["front"]?.string, old["back"]?.string].compactMap { $0 }.joined(separator: "\n"))
+                                            .font(Pad.sm).frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                ForEach(Array(card.issues.enumerated()), id: \.offset) { _, note in
+                                    Text(note).font(Pad.sm).foregroundStyle(Pad.amber700)
+                                }
+                            }.padding(20).frame(maxWidth: .infinity, alignment: .leading).padCard()
+                            evidence(card).frame(maxWidth: space.size.width < 740 ? .infinity : 270)
+                        }.padding(2)
+                    }
+                    HStack {
+                        Button { model.approvalIndex = max(0, index - 1) } label: { Image(systemName: "chevron.left") }
+                            .keyboardShortcut(.leftArrow, modifiers: []).disabled(index == 0).help("Previous card")
+                        Button { model.approvalIndex = index + 1 } label: { Image(systemName: "chevron.right") }
+                            .keyboardShortcut(.rightArrow, modifiers: []).disabled(index + 1 >= rows.count).help("Next card")
+                        Spacer()
+                        Menu {
+                            Button("Delete card", role: .destructive) { perform { try model.change(card) { $0.deleted = true } } }
+                        } label: { Image(systemName: "ellipsis") }.fixedSize().help("More actions")
+                        if card.status != "excluded" {
+                            Button("Exclude") { decide(card, "excluded") }.keyboardShortcut("x", modifiers: []).help("Exclude (X or Q)")
+                        }
+                        Button("Edit…") { editing = Editing(card: card) }.keyboardShortcut("e", modifiers: []).help("Edit (E)")
+                        if card.changeRequest.isEmpty {
+                            Button("Request change…") { feedback = ""; requesting = card }.keyboardShortcut("w", modifiers: []).help("Request change (W)")
+                            if card.status != "approved" && card.status != nil {
+                                Button("Approve") { decide(card, "approved") }.buttonStyle(.padPrimary)
+                                    .help("Approve (A or D)")
+                                    .background {
+                                        Button("") { decide(card, "approved") }.keyboardShortcut("a", modifiers: []).hidden()
+                                        Button("") { decide(card, "approved") }.keyboardShortcut("d", modifiers: []).hidden()
+                                    }
+                            }
+                        } else {
+                            Button("Send to AI…") { onOpenWebCards(card, false) }.buttonStyle(.padPrimary)
+                        }
+                    }.background {
+                        if card.status != "excluded" { Button("") { decide(card, "excluded") }.keyboardShortcut("q", modifiers: []).hidden() }
+                    }
+                } else {
+                    PadEmpty(icon: "tray", title: "Nothing waiting", message: "") { EmptyView() }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            } else {
-                PadEmpty(icon: "tray", title: approveFilter == "pending" ? "Nothing to approve" : "No cards here",
-                         message: approveFilter == "pending" ? "Cards the AI makes wait here." : "") { EmptyView() }
             }
-            Spacer(minLength: 0)
+            .padding(space.size.width < 600 ? 10 : 20)
+            .frame(maxWidth: 1040, maxHeight: .infinity, alignment: .top)
+            .frame(width: space.size.width, height: space.size.height, alignment: .top)
         }
-        .frame(maxWidth: 1040)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// Where the card came from and why, beside it (P-34).
@@ -349,20 +435,55 @@ struct MacCardsView: View {
         .background(Pad.slate50, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func decide(_ card: ReviewCard, _ status: String, count: Int) {
-        lastDecision = (card.id, card.status)
-        try? model.setStatus(cardId: card.id, status: status)
-        if approveIndex >= count - 1 { approveIndex = max(0, count - 2) }
+    private func decide(_ card: ReviewCard, _ status: String) {
+        perform {
+            try model.decide(card, status: status)
+            model.approvalIndex = min(model.approvalIndex, max(0, shown.count - 2))
+        }
+    }
+
+    private func undo() {
+        perform {
+            let previous = model.decision?.before
+            _ = try model.undoDecision()
+            if let previous {
+                model.approvalFilter = previous.data["feedback"]?.string != nil ? "requests" : previous.data["status"]?.string ?? "approved"
+                model.approvalIndex = model.deckReviewCards.prefix { $0.id != previous.id }.filter {
+                    switch model.approvalFilter {
+                    case "pending": return $0.needsApproval
+                    case "requests": return !$0.changeRequest.isEmpty
+                    default: return ($0.status ?? "approved") == model.approvalFilter
+                    }
+                }.count
+            }
+        }
+    }
+
+    private var filtered: [ReviewCard] {
+        model.browseCards(query: searchQuery).filter { card in
+            let states = Cards.prompts(card).compactMap { model.snapshot.schedules[Cards.stateId(card.id, $0)] }
+            switch filter {
+            case "New": return card.scheduled && states.isEmpty
+            case "Due": return card.scheduled && states.contains { $0.due <= model.now }
+            case "Upcoming": return card.scheduled && states.contains { $0.due > model.now }
+            case "Suspended": return card.suspended
+            default: return true
+            }
+        }
     }
 
     // MARK: - Browse (a list with the editor beside it)
 
     private var browseView: some View {
-        let cards = model.browseCards(query: searchQuery)
-        let selected = cards.first { $0.id == browseSelection } ?? cards.first
+        let cards = filtered
+        let selected = cards.first { $0.id == model.selectedID } ?? cards.first
         return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 PadField(placeholder: "Search cards…", text: $searchQuery, icon: "magnifyingglass")
+                Picker("Show", selection: $filter) {
+                    ForEach(["All", "New", "Due", "Upcoming", "Suspended"], id: \.self) { Text($0) }
+                }
+                if model.decision != nil { Button("Undo last decision", action: undo) }
                 if cards.isEmpty {
                     PadEmpty(icon: "rectangle.on.rectangle.angled", title: searchQuery.isEmpty ? "No cards in this deck" : "No cards match “\(searchQuery)”", message: "") {
                         Button("New card") { editing = Editing(card: nil) }.buttonStyle(.padSecondary)
@@ -371,19 +492,18 @@ struct MacCardsView: View {
                     ScrollView {
                         LazyVStack(spacing: 1) {
                             ForEach(cards) { card in
-                                BrowseRow(card: card, selected: card.id == selected?.id) { browseSelection = card.id }
+                                BrowseRow(card: card, selected: card.id == selected?.id) { model.selectedID = card.id }
                             }
                         }
                     }
                 }
             }
             .padding(12)
-            .frame(width: 340)
+            .frame(minWidth: 160, idealWidth: 240, maxWidth: 300)
             .frame(maxHeight: .infinity, alignment: .top)
             Rectangle().fill(Pad.cardBorder).frame(width: 1)
             if let selected {
-                InlineCardEditor(card: selected, onSave: { f, b in try? model.updateCard(cardId: selected.id, front: f, back: b) },
-                                 onDelete: { try? model.deleteCard(cardId: selected.id) })
+                CardEditor(model: model, notebooks: notebooks, card: selected, defaultDeck: selected.notebookId)
                     .id(selected.id)
             } else {
                 Color.clear
@@ -418,95 +538,5 @@ private struct BrowseRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-    }
-}
-
-/// The selected card, edited in place with a rendered preview (P-35). Changes save as you pause.
-private struct InlineCardEditor: View {
-    let card: ReviewCard
-    let onSave: (String, String) -> Void
-    let onDelete: () -> Void
-    @State private var front = ""
-    @State private var back = ""
-    @State private var saveTask: Task<Void, Never>?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(card.type == "cloze" ? "Cloze card" : "Card").font(Pad.font(Pad.small, .semibold)).foregroundStyle(Pad.textMuted)
-                    Spacer()
-                    Button("Delete", role: .destructive, action: onDelete).buttonStyle(.pad(.danger, small: true))
-                }
-                Text("Front").font(Pad.smMedium).foregroundStyle(Pad.textBody)
-                PadTextArea(placeholder: "Question, or cloze text with {{c1::answer}}", text: $front)
-                Text("Back").font(Pad.smMedium).foregroundStyle(Pad.textBody)
-                PadTextArea(placeholder: "Answer", text: $back)
-                Text("Preview").font(Pad.font(Pad.small, .semibold)).foregroundStyle(Pad.textMuted).padding(.top, 8)
-                VStack(alignment: .leading, spacing: 12) {
-                    MacRichTextView(markdown: front, fontSize: 16)
-                    Rectangle().fill(Pad.cardBorder).frame(height: 1)
-                    MacRichTextView(markdown: back, fontSize: 14)
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padCard()
-            }
-            .padding(20)
-            .frame(maxWidth: 720, alignment: .leading)
-        }
-        .onAppear { front = card.front; back = card.back }
-        .onChange(of: front) { _, _ in scheduleSave() }
-        .onChange(of: back) { _, _ in scheduleSave() }
-        .onDisappear { flush() }
-    }
-
-    private func scheduleSave() {
-        saveTask?.cancel()
-        saveTask = Task {
-            try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled else { return }
-            flush()
-        }
-    }
-
-    private func flush() {
-        guard front != card.front || back != card.back, !front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        onSave(front, back)
-    }
-}
-
-/// New card / Edit card, as the web's card editor dialog.
-private struct CardEditorDialog: View {
-    let title: String
-    @State var front: String
-    @State var back: String
-    let onCancel: () -> Void
-    let onSave: (String, String) -> Void
-
-    var body: some View {
-        PadDialog(title: title, width: 520, onClose: onCancel) {
-            VStack(alignment: .leading, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Front").font(Pad.smMedium).foregroundStyle(Pad.slate800)
-                    PadTextArea(placeholder: "Question, or cloze text with {{c1::answer}}", text: $front)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Back").font(Pad.smMedium).foregroundStyle(Pad.slate800)
-                    PadTextArea(placeholder: "Answer", text: $back)
-                }
-                Text("Markdown and LaTeX ($…$) work on both sides.").font(Pad.xs).foregroundStyle(Pad.slate500)
-            }
-            .padding(.top, 16)
-            HStack(spacing: 8) {
-                Spacer()
-                Button("Cancel", action: onCancel).buttonStyle(.padSecondary).keyboardShortcut(.cancelAction)
-                Button("Save") { onSave(front, back) }
-                    .buttonStyle(.padPrimary)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(front.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.top, 20)
-        }
     }
 }

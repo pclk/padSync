@@ -12,38 +12,67 @@ struct MacShellView: View {
     /// Settings never tears down AppKit representables (`NSScrollView`/`CATiledLayer`/`PDFView`) or
     /// re-initializes SwiftUI hierarchies (<10 ms warm route swaps).
     @State private var mountedSources = false
-    @State private var mountedSettings = false
-    @State private var mountedCards = false
-    @State private var activeNotebook: (id: String, sectionId: String?)?
+    @State private var width: CGFloat = 1200
+    private var compact: Bool { (isSources || isCards || isLibraryGroup || app.route == .chats) && width < (isSources || isCards ? 1150 : 965) }
+    @State private var showNavigation = false
+    private var isWeb: Bool { if case .web = app.route { return true }; return false }
+    @State private var activeNotebook: String?
+
+    private var navigation: some View {
+        MacSidebar(
+            app: app,
+            onSignIn: onSignIn,
+            onNewCourse: { app.route = .library; app.libraryDialog = .newCourse(under: "") },
+            onNewFolder: { app.route = .library; app.libraryDialog = .folderName(under: "", group: nil) }
+        )
+    }
 
     var body: some View {
+        GeometryReader { bounds in
+            shell.frame(width: bounds.size.width, height: bounds.size.height)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    private var shell: some View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
             // Settings replaces the sidebar with its own list (P-36).
-            if sidebarVisible && !isNotebookRoute && app.route != .settings {
-                MacSidebar(
-                    app: app,
-                    onSignIn: onSignIn,
-                    onNewCourse: { app.route = .library; app.libraryDialog = .newCourse(under: "") },
-                    onNewFolder: { app.route = .library; app.libraryDialog = .folderName(under: "", group: nil) }
-                )
-                .frame(width: 240)
+            if sidebarVisible && !compact && !isWeb && !isNotebookRoute && app.route != .settings {
+                navigation.frame(width: 240)
             }
             VStack(spacing: 0) {
-                if case .web = app.route {
-                    // A web page has no native bar to drag the window by.
-                    WindowDragArea().frame(height: 28).background(Pad.chrome)
+                if case .web(_, let title) = app.route {
+                    HStack {
+                        Button(action: app.goBack) { Label("Back", systemImage: "chevron.left") }.buttonStyle(.pad(.ghost, small: true))
+                        Text(title).font(Pad.baseMedium).lineLimit(1)
+                        Spacer()
+                        Button("Done", action: app.goBack).buttonStyle(.pad(.secondary, small: true))
+                    }
+                    .padding(.leading, 82).padding(.trailing, 16).frame(height: 44)
+                    .background(WindowDragArea()).background(Pad.chrome).zIndex(3)
+                } else if compact && (sidebarVisible || isSources || isCards) {
+                    HStack {
+                        Button { showNavigation.toggle() } label: { Image(systemName: "sidebar.left") }
+                            .help("Show sidebar")
+                            .popover(isPresented: $showNavigation) { navigation.frame(width: 240, height: 450) }
+                        Button(action: app.goBack) { Image(systemName: "chevron.left") }.help("Back").disabled(!app.canGoBack)
+                        Button { app.paletteOpen = true } label: { Label("Go to…", systemImage: "magnifyingglass") }
+                        Spacer()
+                    }.buttonStyle(.plain).foregroundStyle(Pad.textBody).padding(.leading, 82)
+                        .frame(height: 36).background(WindowDragArea()).background(Pad.chrome).zIndex(3)
                 }
                 detailView
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
             }
             .overlay(alignment: .top) {
                 // Pages with open space at the top drag from there; screens with a top bar drag from the bar.
-                if isLibraryGroup || app.route == .chats { WindowDragArea().frame(height: 28) }
+                if !compact && (isLibraryGroup || app.route == .chats) { WindowDragArea().frame(height: 28) }
             }
         }
+        .onChange(of: app.cards.deckNotebookId) { app.persistRoute() }
         .background(Pad.chrome)
-        .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .top) {
             if app.paletteOpen {
                 ZStack(alignment: .top) {
@@ -52,6 +81,10 @@ struct MacShellView: View {
                 }
             }
         }
+        .alert("Resume study session", isPresented: Binding(get: { app.notice != nil }, set: { if !$0 { app.notice = nil } })) {
+            Button("OK") { app.notice = nil }
+            Button("Open Chats") { app.route = .chats }
+        } message: { Text(app.notice ?? "") }
         .sheet(isPresented: $app.shortcutsOpen) { MacShortcutsSheet(app: app) }
         .overlay {
             if app.showSetup {
@@ -62,16 +95,16 @@ struct MacShellView: View {
             trackMounted(app.route)
             if MacFirstRun.shouldShow() { app.showSetup = true }
         }
-        .onChange(of: app.route) { _, next in trackMounted(next) }
+        .onChange(of: app.route) { _, next in showNavigation = false; trackMounted(next) }
+        .onChange(of: app.currentFolderId) { showNavigation = false }
+        .onChange(of: app.paletteOpen) { if app.paletteOpen { showNavigation = false } }
         .onChange(of: app.library.snapshot.loaded) { _, loaded in if loaded { app.restoreLastRoute() } }
     }
 
     private func trackMounted(_ route: MacRoute) {
         switch route {
         case .sources: mountedSources = true
-        case .settings: mountedSettings = true
-        case .cards: mountedCards = true
-        case .notebook(let id, let sec): activeNotebook = (id, sec)
+        case .notebook(let id, _): activeNotebook = id
         default: break
         }
     }
@@ -81,9 +114,11 @@ struct MacShellView: View {
         ZStack {
             // Library / Books / Deleted (always fast, stays mounted)
             MacLibraryView(app: app, mode: libraryMode)
-            .opacity(isLibraryGroup ? 1 : 0)
-            .allowsHitTesting(isLibraryGroup)
-            .zIndex(isLibraryGroup ? 1 : 0)
+                .opacity(isLibraryGroup ? 1 : 0)
+                .allowsHitTesting(isLibraryGroup)
+                .accessibilityHidden(!isLibraryGroup)
+                .disabled(!isLibraryGroup)
+                .zIndex(isLibraryGroup ? 1 : 0)
 
             // Cards is mounted only while shown: its single-key shortcuts (Space, 1–4, A, X, E, arrows)
             // must not act on other screens.
@@ -92,8 +127,9 @@ struct MacShellView: View {
                     model: app.cards,
                     notebooks: app.library.snapshot.notebooks,
                     tab: $app.cardsTab,
-                    onOpenWebCards: { app.openWeb(app.route.webPath, title: "Cards Chat") },
-                    onLeave: { app.cardsTab = .review; app.route = .library }
+                    onOpenWebCards: { app.openWebCards($0, chat: $1) },
+                    active: !showNavigation && !app.parked && !app.paletteOpen && !app.shortcutsOpen && !app.showSetup,
+                    onLeave: { app.route = .library }
                 )
                 .opacity(isCards ? 1 : 0)
                 .allowsHitTesting(isCards)
@@ -102,19 +138,20 @@ struct MacShellView: View {
 
             // Active Notebook (kept alive across quick switches to Settings/Sources/Library)
             if let nb = activeNotebook {
-                let showingNb = isNotebook(nb.id)
+                let showingNb = isNotebook(nb)
                 MacNotebookView(
-                    model: app.notebookModel(for: nb.id),
+                    model: app.notebookModel(for: nb),
                     store: app.store,
                     webController: app.webController,
-                    initialSectionId: nb.sectionId,
                     onBackToLibrary: { app.goBack() },
-                    onOpenWebEditor: { app.openWeb("/notebook?id=\(nb.id)", title: "Write on this Mac") },
-                    onOpenReview: { job in app.openWeb("/review?job=\(job)&notebook=\(nb.id)", title: "Review AI results") }
+                    onOpenWebEditor: { app.openWeb("/notebook?id=\(nb)", title: "Write on this Mac") },
+                    onOpenReview: { job in app.openWeb("/review?job=\(job)&notebook=\(nb)", title: "Review AI results") }
                 )
-                .id(nb.id)
+                .id(nb)
                 .opacity(showingNb ? 1 : 0)
                 .allowsHitTesting(showingNb)
+                .accessibilityHidden(!showingNb)
+                .disabled(!showingNb)
                 .zIndex(showingNb ? 1 : 0)
             }
 
@@ -130,6 +167,8 @@ struct MacShellView: View {
                 )
                 .opacity(isSources ? 1 : 0)
                 .allowsHitTesting(isSources)
+                .accessibilityHidden(!isSources)
+                .disabled(!isSources)
                 .zIndex(isSources ? 1 : 0)
             }
 
@@ -140,7 +179,7 @@ struct MacShellView: View {
                     store: app.store,
                     onSignIn: onSignIn,
                     onOpenWebSettings: { app.openWeb("/settings" + $0, title: "Full settings") },
-                    onDone: { app.leaveSettings() }
+                    onDone: { app.leaveSettings() }, here: $app.settingsSection
                 )
                 .opacity(app.route == .settings ? 1 : 0)
                 .allowsHitTesting(app.route == .settings)
@@ -184,29 +223,12 @@ struct MacShellView: View {
         return false
     }
 
-    private var isLibrary: Bool { app.route == .library }
     private var isNotebookRoute: Bool {
         if case .notebook = app.route { return true }
-        return false
-    }
-    private var isCardsReview: Bool {
-        if case .cards(let t) = app.route { return t == .review || t == .browse }
-        return false
-    }
-    private var isCardsApprove: Bool {
-        if case .cards(.approve) = app.route { return true }
         return false
     }
     private var isSources: Bool {
         if case .sources = app.route { return true }
         return false
-    }
-    private func isWebPrefix(_ prefix: String) -> Bool {
-        if case .web(let path, _) = app.route { return path.hasPrefix(prefix) }
-        return false
-    }
-
-    private var dueCardsCount: Int {
-        app.cards.queueResult.queue.count
     }
 }

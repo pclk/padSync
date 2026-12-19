@@ -289,7 +289,7 @@ final class MacStore {
                     let count = try await database.writer.read { db in
                         try Int.fetchOne(
                             db,
-                            sql: "SELECT count(*) FROM entity WHERE kind = 'card' AND deleted = 0 AND json_extract(data, '$.status') = 'pending'"
+                            sql: "SELECT count(*) FROM entity WHERE kind = 'card' AND deleted = 0 AND json_extract(data, '$.status') = 'pending' AND coalesce(json_extract(data, '$.drafting'), 0) = 0 AND coalesce(json_extract(data, '$.feedback'), '') = ''"
                         ) ?? 0
                     }
                     guard count != lastPending else { continue }

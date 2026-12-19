@@ -6,10 +6,8 @@ import PadData
 import PadModel
 
 /// Top-level route for the Native Mac Shell.
-/// All core study & hub surfaces (Library, Books, Cards/Approve, Notebook PDFKit/Artifact Canvas +
-/// Native AI Chat & Dialogue, Course Sources & Pipeline, and Settings) run 100% natively in
-/// SwiftUI/AppKit over GRDB `PadData`; `ScopedWebView` is mounted lazily only for Developer Guide
-/// (`/doc`) or explicit Web Editor / Web Mode (`⌘⌥W`) fallbacks.
+/// The primary workspaces run in SwiftUI and AppKit. A returnable web route hosts tools
+/// shared with the browser, including the HTML converter, Cards Chat and source viewers.
 enum MacRoute: Hashable {
     case library
     case books
@@ -33,7 +31,7 @@ enum MacRoute: Hashable {
             let tab = query.first { $0.name == "tab" }?.value
             switch tab {
             case "approve": return .cards(.approve)
-            case "browse": return .cards(.browse)
+            case "cards", "browse": return .cards(.browse)
             default: return .cards(.review)
             }
         case "/notebook":
@@ -68,7 +66,7 @@ enum MacRoute: Hashable {
             switch tab {
             case .review: return "/cards"
             case .approve: return "/cards?tab=approve"
-            case .browse: return "/cards?tab=browse"
+            case .browse: return "/cards?tab=cards"
             }
         case .notebook(let id, let sec):
             return sec.map { "/notebook?id=\(id)#section-\($0)" } ?? "/notebook?id=\(id)"
@@ -99,35 +97,150 @@ final class MacAppModel {
     /// Where you are. A fresh window starts on the last place used on this Mac (H-025); web pages
     /// and notebooks that no longer exist fall back to the library.
     var route: MacRoute = .library {
+        willSet {
+            if case .notebook(let a, _) = route, case .notebook(let b, _) = newValue, a == b {
+                if !restoring { future.removeAll() }
+            } else if route != newValue && !restoring { record() }
+        }
         didSet {
-            if case .web = route {} else { UserDefaults.standard.set(route.webPath, forKey: Self.lastRouteKey) }
-            // Back from a notebook returns exactly where you came from (P-48).
-            if case .notebook = route {
-                if case .notebook = oldValue {} else { backRoute = oldValue; backFolderId = currentFolderId }
+            if case .notebook(let id, let section?) = route {
+                notebookModel(for: id).requestJump(section, offset: jumpOffset)
+                jumpOffset = 0
             }
-            if route == .settings, oldValue != .settings { settingsBack = oldValue }
+            persistRoute()
         }
     }
-    private var backRoute: MacRoute = .library
-    private var settingsBack: MacRoute = .library
 
-    /// Done in Settings goes back to where it was opened from.
-    func leaveSettings() { route = settingsBack == .settings ? .library : settingsBack }
-    private var backFolderId = ""
-
-    /// Leaves a notebook for the place it was opened from: the same folder, Cards, Sources…
-    func goBack() {
-        currentFolderId = backFolderId
-        route = backRoute
+    var parked = false
+    var settingsSection = "account"
+    var importRequested = 0
+    var failedImports: [(url: URL, folder: String, reason: String)] = []
+    var canResume: Bool { today.remote != nil || library.ipadNotebookId != nil }
+    var currentNotebook: MacNotebookModel? {
+        if case .notebook(let id, _) = route { return notebookModel(for: id) }
+        return nil
     }
+    var exportIDs: [String] {
+        if case .notebook(let id, _) = route { return [id] }
+        guard route == .library else { return [] }
+        return library.items(librarySelection.sorted()).filter { !$0.isFolder }.map(\.id)
+    }
+    private var jumpOffset = 0.0
+    private struct Visit {
+        let route: MacRoute
+        let folder: String
+        let selection: Set<String>
+        let deck: String
+        let card: String?
+        let index: Int
+        let filter: String
+        let course: String
+        let panel: String
+        let settings: String
+    }
+    private var past: [Visit] = []
+    private var future: [Visit] = []
+    private var restoring = false
+    var canGoBack: Bool { !past.isEmpty || route != .library }
+    var canGoForward: Bool { !future.isEmpty }
+
+    private func visit() -> Visit {
+        var destination = route
+        if case .notebook(let id, let section) = route {
+            destination = .notebook(id: id, sectionId: notebookCache[id]?.activeSectionId ?? section)
+        }
+        return Visit(route: destination, folder: currentFolderId, selection: librarySelection,
+                     deck: cards.deckNotebookId, card: cards.selectedID, index: cards.approvalIndex,
+                     filter: cards.approvalFilter, course: sources.selectedCourseId,
+                     panel: sources.workspaceTab, settings: settingsSection)
+    }
+
+    private func record() {
+        past.append(visit())
+        if past.count > 80 { past.removeFirst() }
+        future.removeAll()
+    }
+
+    private func restore(_ target: Visit?) {
+        restoring = true
+        defer { restoring = false }
+        guard let target else { route = .library; return }
+        if target.route == .library {
+            currentFolderId = target.folder
+            librarySelection = target.selection
+        }
+        if case .cards = target.route {
+            cards.deckNotebookId = target.deck
+            cards.selectedID = target.card
+            cards.approvalFilter = target.filter
+            cards.approvalIndex = target.index
+        }
+        if case .sources = target.route {
+            sources.selectedCourseId = target.course
+            sources.workspaceTab = target.panel
+        }
+        if target.route == .settings { settingsSection = target.settings }
+        route = target.route
+    }
+
+    func leaveSettings() { goBack() }
+    func goBack() {
+        guard canGoBack else { return }
+        future.append(visit())
+        restore(past.popLast())
+    }
+    func goForward() {
+        guard let next = future.popLast() else { return }
+        past.append(visit())
+        restore(next)
+    }
+    func persistRoute() {
+        if case .web = route { return }
+        UserDefaults.standard.set(webPath, forKey: Self.lastRouteKey)
+    }
+
+    var webPath: String {
+        if case .cards = route { return cardsPath(deck: cards.deckNotebookId, card: cards.selectedID) }
+        return route.webPath
+    }
+
+    private func cardsPath(deck: String, card: String?, chat: Bool = false, thread: String? = nil, requests: Bool = false) -> String {
+        var path = URLComponents()
+        path.path = "/cards"
+        var items = [URLQueryItem(name: "tab", value: requests || cardsTab == .approve ? "approve" : cardsTab == .browse ? "cards" : "review")]
+        if !deck.isEmpty { items.append(URLQueryItem(name: "notebook", value: deck)) }
+        if let card { items.append(URLQueryItem(name: "card", value: card)) }
+        if chat { items.append(URLQueryItem(name: "chat", value: "1")) }
+        if let thread { items.append(URLQueryItem(name: "thread", value: thread)) }
+        if requests { items.append(URLQueryItem(name: "queue", value: "requests")) }
+        path.queryItems = items
+        return path.string ?? "/cards"
+    }
+
+    func openWebCards(_ card: ReviewCard?, chat: Bool) {
+        let path = cardsPath(deck: cards.deckNotebookId, card: card?.id, chat: chat, requests: !chat)
+        openWeb(path, title: chat ? "Cards Chat" : "Send change requests")
+    }
+
     static let lastRouteKey = "padsync.lastRoute"
     /// ⌘K and the ⌘/ shortcuts sheet (P-12).
     var paletteOpen = false
     var shortcutsOpen = false
     /// The first-run setup (P-32), and Help → Set Up padSync….
     var showSetup = false
-    var currentFolderId: String = ""
-    var cardsTab: MacCardsView.Tab = .review
+    var currentFolderId: String = "" {
+        willSet {
+            if !restoring && newValue != currentFolderId {
+                if route == .library { record() }
+                librarySelection.removeAll()
+                librarySelectMode = false
+            }
+        }
+    }
+    var cardsTab: MacCardsView.Tab {
+        get { if case .cards(let tab) = route { return tab }; return .review }
+        set { route = .cards(newValue) }
+    }
     /// The library's open dialog; the sidebar opens New course and New folder here too.
     var libraryDialog: LibraryDialog?
     /// The library's selection, kept while you visit a notebook and come back.
@@ -147,7 +260,10 @@ final class MacAppModel {
         self.thumbs = MacThumbnails(store: store)
 
         webController.onCourseJobs = { [weak self] in self?.sources.updateJobs($0) }
+        sources.chat.openCitation = { [weak self] in self?.openCitation($0) }
         let cards = self.cards
+        cards.remote.socket = store.socket
+        store.socket.onCards = { [weak cards] in cards?.remote.receive($0) }
         today.newPerDay = { cards.newPerDay }
 
         settings.onChatSettingsChanged = { [weak self] in
@@ -177,7 +293,19 @@ final class MacAppModel {
 
     func navigate(to path: String) {
         let next = MacRoute.from(path: path)
-        if case .cards(let t) = next { cardsTab = t }
+        if next == .library { currentFolderId = "" }
+        if case .cards = next {
+            let items = URLComponents(string: path)?.queryItems ?? []
+            if items.contains(where: { $0.name == "chat" && $0.value == "1" }) {
+                openWeb(path, title: "Cards Chat")
+                return
+            }
+            route = next
+            cards.deckNotebookId = items.first { $0.name == "notebook" }?.value ?? ""
+            cards.selectedID = items.first { $0.name == "card" }?.value
+            persistRoute()
+            return
+        }
         if case .sources(let cid) = next {
             sources.courseSetup = library.snapshot.folders.first { $0.id == cid && $0.courseCode == nil }
             if let cid, !cid.isEmpty, sources.courseSetup == nil { sources.selectedCourseId = cid }
@@ -202,16 +330,62 @@ final class MacAppModel {
         route = .sources(courseId: courseId)
     }
 
-    func openNotebook(_ id: String, sectionId: String? = nil) {
+    func openNotebook(_ id: String, sectionId: String? = nil, offset: Double = 0) {
+        jumpOffset = offset
         library.markOpened(id)
         route = .notebook(id: id, sectionId: sectionId)
     }
 
     /// Opens a chat from the Chats list: its notebook, with that chat selected (P-49).
     func openChat(threadId: String, notebookId: String) {
-        let chat = notebookModel(for: notebookId).chat
+        if notebookId == "sources" {
+            openSources()
+            sources.requestedChat = threadId
+            return
+        }
+        if notebookId.hasPrefix("cards:") {
+            openWeb(cardsPath(deck: String(notebookId.dropFirst(6)), card: nil, chat: true, thread: threadId), title: "Cards Chat")
+            return
+        }
+        let notebook = notebookModel(for: notebookId)
+        notebook.showChatPanel = true
+        let chat = notebook.chat
         openNotebook(notebookId)
         Task { await chat.selectThread(threadId) }
+    }
+
+    var notice: String?
+
+    private func openCitation(_ anchor: JSONValue) {
+        if anchor["kind"]?.string == "section", let id = anchor["notebookId"]?.string,
+           case .notebook(let current, _) = route, current == id, let section = anchor["sectionId"]?.string,
+           notebookModel(for: id).sections.contains(where: { $0.id == section }) {
+            openNotebook(id, sectionId: section)
+            return
+        }
+        openWeb("/mac-tools?show=source#" + anchor.serialized().base64EncodedString(), title: anchor["label"]?.string ?? "Source")
+    }
+
+    func resumeSession() {
+        guard let session = today.remote, let id = session["notebookId"]?.string else {
+            if let id = library.ipadNotebookId { openNotebook(id) }
+            return
+        }
+        if session["selectedPassage"]?.object != nil || session["lecture"]?.object != nil {
+            openWeb("/mac-tools?show=session#" + session.serialized().base64EncodedString(), title: "Resume study session")
+            return
+        }
+        Task {
+            let result = await today.resolveRemote(session, notebookExists: library.snapshot.notebooks.contains { $0.id == id })
+            notice = Today.restoreNotice(result)
+            guard let book = result["notebookId"]?.string else { return }
+            openNotebook(book, sectionId: result["sectionId"]?.string, offset: result["offsetY"]?.jsNumber ?? 0)
+            if let chat = result["chatThreadId"]?.string {
+                let notebook = notebookModel(for: book)
+                notebook.showChatPanel = true
+                await notebook.chat.selectThread(chat)
+            }
+        }
     }
 
     func openWeb(_ path: String, title: String = "padSync") {
@@ -225,6 +399,7 @@ final class MacAppModel {
             notebookCache.removeValue(forKey: first)
         }
         let created = MacNotebookModel(notebookId: id, store: store, artifactMaker: webController.artifacts)
+        created.chat.openCitation = { [weak self] in self?.openCitation($0) }
         notebookCache[id] = created
         return created
     }
@@ -237,14 +412,11 @@ final class MacAppModel {
             let merged = PDFDocument()
             for id in ids {
                 let model = notebookCache[id] ?? MacNotebookModel(notebookId: id, store: store, artifactMaker: webController.artifacts)
-                var attempts = 0
-                while !model.loaded && attempts < 40 {
-                    try? await Task.sleep(for: .milliseconds(25))
-                    attempts += 1
-                }
-                guard let data = await model.buildVectorPDFData(), let doc = PDFDocument(data: data) else { continue }
+                guard let data = await model.buildVectorPDFData(), let doc = PDFDocument(data: data),
+                      doc.pageCount > 0 else { return MacNotebookModel.exportError() }
                 for i in 0..<doc.pageCount {
-                    if let page = doc.page(at: i) { merged.insert(page, at: merged.pageCount) }
+                    guard let page = doc.page(at: i) else { return MacNotebookModel.exportError() }
+                    merged.insert(page, at: merged.pageCount)
                 }
             }
             guard merged.pageCount > 0, let data = merged.dataRepresentation() else { return }
@@ -252,19 +424,13 @@ final class MacAppModel {
             panel.allowedContentTypes = [.pdf]
             panel.nameFieldStringValue = "\(ids.count) notebooks.pdf"
             guard panel.runModal() == .OK, let dest = panel.url else { return }
-            try? data.write(to: dest, options: .atomic)
+            do { try data.write(to: dest, options: .atomic) } catch { MacNotebookModel.exportError(error.localizedDescription) }
         }
     }
 
     func exportNotebookVectorPDF(_ id: String) {
         let model = notebookModel(for: id)
         Task {
-            // Brief yield if freshly opened so initial GRDB snapshot populates.
-            var attempts = 0
-            while !model.loaded && attempts < 20 {
-                try? await Task.sleep(for: .milliseconds(25))
-                attempts += 1
-            }
             await model.exportVectorPDFWithSavePanel()
         }
     }

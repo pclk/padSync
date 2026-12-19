@@ -21,8 +21,28 @@ struct MacSettingsView: View {
     var onDone: () -> Void = {}
 
     @State private var newTokenName = ""
-    @State private var here = "account"
+    @Binding var here: String
     @State private var query = ""
+    @State private var destination: String?
+    @State private var recovering = false
+    private static let settings: [String: [String]] = [
+        "account": ["Sync", "Manage devices", "Sync recovery"],
+        "appearance": ["Theme"],
+        "library": ["Library layout", "Sort notebooks", "Sort books", "Expand today’s session"],
+        "notebook": ["Return to iPad view after", "Show page contents", "Open new notebooks with chat", "Show Copy Page as Image in the toolbar"],
+        "writing": ["Touch gestures", "Lasso"],
+        "ai": ["New chats", "Course pipeline", "Study record", "Account usage"],
+        "agents": ["Let the chat model consult other models", "Allowed models"],
+        "performance": ["Usage and latency"], "canvas": ["Canvas token"], "advanced": ["Troubleshooting"]
+    ]
+    private func matching(_ section: Section, _ query: String) -> [String] {
+        (Self.settings[section.id] ?? []).filter { title in
+            var words = title.lowercased()
+            if title == "Sync recovery" { words += " re-download everything redownload restore repair refresh" }
+            if title == "Manage devices" { words += " signed-in devices sessions revoke sign out" }
+            return query.split(separator: " ").allSatisfy { words.contains($0) }
+        }
+    }
 
     private struct Section: Identifiable {
         let id: String
@@ -47,7 +67,7 @@ struct MacSettingsView: View {
 
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces).localizedLowercase
-        let shown = sections.filter { q.isEmpty || $0.title.localizedLowercase.contains(q) || $0.keywords.contains(q) }
+        let shown = sections.filter { q.isEmpty || $0.title.localizedLowercase.contains(q) || $0.keywords.contains(q) || !matching($0, q).isEmpty }
         let current = shown.first { $0.id == here } ?? shown.first
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
@@ -64,7 +84,14 @@ struct MacSettingsView: View {
                 ScrollView {
                     VStack(spacing: 2) {
                         ForEach(shown) { s in
-                            NavRow(title: s.title, icon: s.icon, here: current?.id == s.id) { here = s.id }
+                            NavRow(title: s.title, icon: s.icon, here: current?.id == s.id) { here = s.id; destination = nil }
+                            if !q.isEmpty {
+                                ForEach(matching(s, q), id: \.self) { label in
+                                    Button(label) { here = s.id; destination = label }
+                                        .buttonStyle(.plain).font(Pad.sm).foregroundStyle(Pad.brand700)
+                                        .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 26).padding(.vertical, 4)
+                                }
+                            }
                         }
                     }
                 }
@@ -75,10 +102,14 @@ struct MacSettingsView: View {
             .background(Pad.rail)
             .overlay(alignment: .trailing) { Rectangle().fill(Pad.cardBorder).frame(width: 1) }
 
+            ScrollViewReader { reader in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let current {
                         Text(current.title).font(Pad.font(Pad.largeTitle, .semibold)).tracking(-0.4).foregroundStyle(Pad.text)
+                        if ["appearance", "library", "notebook"].contains(current.id) {
+                            Text("These preferences apply to this Mac.").font(Pad.sm).foregroundStyle(Pad.textMuted)
+                        }
                         if let err = model.error {
                             PadInlineError(message: err)
                         }
@@ -103,6 +134,24 @@ struct MacSettingsView: View {
             }
             .id(current?.id)
             .background(Pad.chrome)
+            .task(id: [destination, current?.id, q]) {
+                guard let current else { return }
+                let id = current.id
+                let target = destination ?? (q.isEmpty ? nil : matching(current, q).first)
+                if let target, Self.settings[id]?.contains(target) == true {
+                    await Task.yield()
+                    reader.scrollTo(target, anchor: .center)
+                }
+            }
+            }
+        }
+        .onChange(of: query) { destination = nil }
+        .alert("Re-download everything on this Mac?", isPresented: $recovering) {
+            Button("Cancel", role: .cancel) {}
+            Button("Re-download") { model.recoverSync() }
+        } message: {
+            Text("Local edits are sent first. This Mac then requests all synced data again.")
+
         }
         .task { await model.refresh() }
     }
@@ -183,6 +232,8 @@ struct MacSettingsView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
+        .background(destination == title ? Pad.brand50 : .clear)
+        .id(title)
     }
 
     private var divider: some View { Rectangle().fill(Pad.cardBorder).frame(height: 1) }
@@ -214,6 +265,14 @@ struct MacSettingsView: View {
             // Silent when healthy (P-07): one line says it's up to date, or what needs you.
             row("Sync", detail: syncLine) {
                 Button("Sync now") { model.syncNow() }.buttonStyle(.pad(.secondary, small: true))
+            }
+            divider
+            row("Manage devices", detail: "Review signed-in devices and revoke access to this account.") {
+                Button("Open devices…") { here = "account"; onOpenWebSettings("#devices") }.disabled(login == nil)
+            }
+            divider
+            row("Sync recovery", detail: "Fetch every synced notebook again on this Mac. Pending edits are kept.") {
+                Button("Re-download everything…") { recovering = true }.disabled(login == nil)
             }
         }
     }
@@ -266,7 +325,7 @@ struct MacSettingsView: View {
 
     private func webRow(_ title: String, _ detail: String, _ fragment: String) -> some View {
         row(title, detail: detail) {
-            Button("Open in web editor") { onOpenWebSettings(fragment) }.buttonStyle(.padSecondary)
+            Button("Open in web editor") { here = Self.settings.first { $0.value.contains(title) }?.key ?? here; onOpenWebSettings(fragment) }.buttonStyle(.padSecondary)
         }
     }
 

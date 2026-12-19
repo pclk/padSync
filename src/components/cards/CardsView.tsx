@@ -55,13 +55,18 @@ const modalOpen = () => !!document.querySelector('[aria-modal="true"]');
 
 export default function CardsView() {
   const [params] = useSearchParams();
+  return <CardsScreen key={params.toString()} params={params} />;
+}
+
+function CardsScreen({ params }: { params: URLSearchParams }) {
+  const target = params.get("card");
   const navigate = useNavigate();
   const notebookId = params.get("notebook") ?? "";
-  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "approve" ? "approve" : params.get("tab") === "cards" ? "cards" : "review"));
+  const [tab, setTab] = useState<Tab>(() => (params.get("tab") === "approve" ? "approve" : (params.get("tab") === "cards" || params.get("tab") === "browse") ? "cards" : "review"));
   const [retention, setRetention] = useCardRetention();
   const [newPerDay, setNewPerDay] = useCardsPerDay();
   // Review opens with the chat closed so the card has the room; the chat button toggles it on demand.
-  const [chatOpen, setChatOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(params.get("chat") === "1");
   // A card's citation, opened beside it (FT-017): the card stays as it was (revealed or not).
   const [citing, setCiting] = useState<CitationAnchor | null>(null);
   useEffect(() => {
@@ -138,7 +143,12 @@ export default function CardsView() {
       aria-label="Cards from"
       className="h-9 min-w-0 max-w-[min(16rem,40vw)] truncate rounded-lg border border-slate-200 bg-white px-2 text-sm text-slate-700"
       value={notebookId}
-      onChange={(e) => navigate(e.target.value ? `/cards?notebook=${encodeURIComponent(e.target.value)}` : "/cards", { replace: true })}
+      onChange={(event) => {
+        const next = new URLSearchParams({ tab });
+        if (event.target.value) next.set("notebook", event.target.value);
+        if (chatOpen) next.set("chat", "1");
+        navigate("/cards?" + next, { replace: true });
+      }}
     >
       <option value="">All notebooks</option>
       {(notebooks ?? [])
@@ -204,9 +214,10 @@ export default function CardsView() {
               onCurrent={setCurrent}
             />
           ) : tab === "review" ? (
-            <Review large={phone} cards={cards} states={states} retention={retention} newPerDay={newPerDay} onCurrent={setCurrent} onBrowse={() => setTab("cards")} />
-          ) : tab === "approve" ? <ApprovalQueue cards={cards} large={phone} /> : (
-            <Browse cards={cards} states={states} notebookId={notebookId} onCurrent={setCurrent} />
+            <Review initialCard={target} large={phone} cards={cards} states={states} retention={retention} newPerDay={newPerDay} onCurrent={setCurrent} onBrowse={() => setTab("cards")} />
+          ) : tab === "approve" ? <ApprovalQueue cards={cards} large={phone} initialCard={target}
+            requests={params.get("queue") === "requests"} onCurrent={setCurrent} /> : (
+            <Browse initialCard={target} cards={cards} states={states} notebookId={notebookId} onCurrent={setCurrent} />
           )}
         </main>
         {citing && (
@@ -225,6 +236,7 @@ export default function CardsView() {
               <div className="flex min-h-0 flex-1">
               <ChatPanel
                 mode="drawing"
+                initialThread={params.get("thread") ?? undefined}
                 visible={chatOpen}
                 notebookId={`cards:${notebookId}`}
                 notebookTitle={deckTitle}
@@ -259,8 +271,8 @@ function Settings(p: { retention: number; setRetention(v: number): void; newPerD
 
 // ── Review ───────────────────────────────────────────────────────────────────────────────────
 
-function Review(p: { large: boolean; cards: CardEntity[]; states: Map<string, CardStateEntity>; retention: number; newPerDay: number; onCurrent(c: CardEntity | null): void; onBrowse(): void }) {
-  const { now, counts, item, rate, undo, nextDue } = useReview(p.cards, p.states, p.retention, p.newPerDay);
+function Review(p: { initialCard: string | null; large: boolean; cards: CardEntity[]; states: Map<string, CardStateEntity>; retention: number; newPerDay: number; onCurrent(c: CardEntity | null): void; onBrowse(): void }) {
+  const { now, counts, item, rate, undo, nextDue } = useReview(p.cards, p.states, p.retention, p.newPerDay, p.initialCard);
   const { onCurrent } = p;
   useEffect(() => onCurrent(item?.card ?? null), [item?.card, onCurrent]);
 
@@ -428,8 +440,8 @@ function stateLabel(card: CardEntity, states: Map<string, CardStateEntity>, now:
 type DueFilter = "all" | "due" | "later" | "new";
 const dueGroup = (label: string): Exclude<DueFilter, "all"> | null => (label === "due" ? "due" : label === "new" ? "new" : label.startsWith("in ") ? "later" : null);
 
-function Browse(p: { cards: CardEntity[]; states: Map<string, CardStateEntity>; notebookId: string; onCurrent(c: CardEntity | null): void }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+function Browse(p: { initialCard: string | null; cards: CardEntity[]; states: Map<string, CardStateEntity>; notebookId: string; onCurrent(c: CardEntity | null): void }) {
+  const [selectedId, setSelectedId] = useState(p.initialCard);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<DueFilter>("all");
   const [now] = useState(() => Date.now());

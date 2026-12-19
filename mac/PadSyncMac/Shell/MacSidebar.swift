@@ -44,6 +44,8 @@ struct MacSidebar: View {
                     app.cardsTab = .review
                     app.route = .cards(.review)
                 }
+                .help("\(counts.due) due · \(counts.fresh) new · \(app.store.pendingCardsCount) to approve")
+                .accessibilityValue("\(counts.due) due, \(counts.fresh) new, \(app.store.pendingCardsCount) to approve")
                 row("Chats", icon: "bubble.left.and.bubble.right", here: app.route == .chats) { app.route = .chats }
                 row("Books", icon: "book", here: app.route == .books) { app.route = .books }
                 row("Sources", icon: "doc.on.doc", here: showingSources) { app.openSources() }
@@ -52,11 +54,7 @@ struct MacSidebar: View {
                     // strip needn't show the notebook again (H-095).
                     row(nb.title, icon: "ipad.landscape", here: isNotebook(nb.id), hint: "On your iPad") {
                         guard app.today.remote?["notebookId"]?.string == nb.id else { return app.openNotebook(nb.id) }
-                        let lib = model
-                        Task {
-                            let r = await app.today.resolveRemote(notebookExists: { id in lib.snapshot.notebooks.contains { $0.id == id } })
-                            app.openNotebook(nb.id, sectionId: r?.sectionId)
-                        }
+                        app.resumeSession()
                     }
                 }
             }
@@ -186,7 +184,7 @@ struct MacSidebar: View {
     }
 
     private func importFiles(_ urls: [URL], _ to: String) {
-        Task { for url in urls { _ = await model.importFile(url: url, folderId: to.isEmpty ? nil : to) } }
+        app.importFiles(urls, into: to)
     }
 
     // MARK: State

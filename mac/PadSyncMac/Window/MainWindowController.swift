@@ -52,7 +52,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     func setShellMode(_ mode: ShellMode) {
         guard mode != shellMode else { return }
-        let currentWebPath = appModel.route.webPath
+        let currentWebPath = appModel.webPath
         shellMode = mode
         applyShellMode(mode)
         if mode == .web {
@@ -66,12 +66,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
 
     private func applyShellMode(_ mode: ShellMode) {
         guard let window else { return }
+        appModel.parked = parked || mode == .web
         switch mode {
         case .native:
             let host = nativeHost ?? NSHostingView(rootView: MacShellView(
                 app: appModel,
                 onSignIn: { [weak self] in self?.onSignIn() }
             ))
+            // Keep the user’s frame when a long card or a hidden split view changes its ideal size.
+            host.sizingOptions = []
             nativeHost = host
             // Like the web page, the native shell reaches the top of the window: the title bar is
             // transparent and untitled, its traffic lights over the sidebar.
@@ -111,6 +114,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     // MARK: Parking
 
     func park(scheduledLaunch: Bool = false) {
+        appModel.parked = true
         guard let window, !parked else { return }
         if window.styleMask.contains(.fullScreen) {
             parkAfterFullScreen = true
@@ -133,6 +137,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func unpark() {
+        appModel.parked = shellMode == .web
         guard let window, parked else { return }
         parked = false
         (window as? ParkingWindow)?.scheduledLaunch = false

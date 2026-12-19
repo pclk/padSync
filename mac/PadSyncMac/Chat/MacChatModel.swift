@@ -146,6 +146,9 @@ final class MacChatModel {
     /// After "Start new chat from here": the chat it came from, for a link back (L-243).
     private(set) var branchedFrom: (id: String, title: String)?
 
+    var attachments: [JSONValue] = []
+    private(set) var prices: [String: JSONValue] = [:]
+    var openCitation: ((JSONValue) -> Void)?
     var draft: String = ""
     var searchQuery: String = ""
     var showAllThreads: Bool = false
@@ -166,7 +169,7 @@ final class MacChatModel {
     /// Keep the Markdown rule in the stored reply for older readers. Only dual-output
     /// turns use it as a boundary, including when it arrives across several frames.
     static func dialogueParts(_ turn: JSONValue) -> (spoken: String, reference: String?) {
-        let text = turn["output"]?.string ?? ""
+        let text = MacReply(turn["output"]?.string ?? "").text
         guard turn["options"]?["dialogueVisual"]?.bool == true else { return (text, nil) }
         guard let rule = text.range(of: #"\n[ \t]*---[ \t]*(?:\r?\n|$)"#, options: .regularExpression) else {
             return (text.replacingOccurrences(of: #"\n[ \t]*-{1,2}$"#, with: "", options: .regularExpression), nil)
@@ -236,10 +239,12 @@ final class MacChatModel {
         guard !active else { return }
         active = true
         Task {
+            async let pricing = try? client.json("/api/chat/pricing")
             async let catTask: Void = loadCatalogAndPrefs()
             async let threadsTask: Void = refreshThreads(selectFirstIfNeeded: true)
             _ = await (catTask, threadsTask)
             startPolling()
+            prices = await pricing?["prices"]?.object ?? [:]
         }
     }
 
@@ -422,7 +427,29 @@ final class MacChatModel {
 
     // MARK: - Sending & Actions
 
+    func stopHelper(job: String, task: String) async {
+        do {
+            try await client.cancelSubtask(jobId: job, subtaskId: task)
+            await refreshSelectedThread(full: true)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func editQuestion(_ question: String, turn: Int) async {
+        guard let id = selectedThreadId, let path = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return }
+        do {
+            let data = try await client.json("/api/chat/threads/\(path)/turns/\(turn)/edit",
+                                             method: "POST", body: .object(["question": .string(question)]))
+            guard id == selectedThreadId, let next = data["thread"]?["id"]?.string else { return }
+            await selectThread(next)
+            await refreshThreads()
+            await refreshSelectedThread(full: true)
+        } catch { self.error = error.localizedDescription }
+    }
+
     func send() async {
+        guard outgoing == nil else { return }
+        let files = attachments
+        let conversation = selectedThreadId
         let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty else { return }
         if let sourceCommand, question.range(of: #"^/(pause|resume|next|skip|direct|repair|create|rewrite)(?:\s|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
@@ -438,7 +465,9 @@ final class MacChatModel {
         outgoing = OutgoingTurn(question: question, stage: "Preparing context…", startedAt: .now)
 
         do {
-            let bundle = try await contextProvider?(contextScope) ?? Attachment()
+            var bundle = try await contextProvider?(contextScope) ?? Attachment()
+            guard conversation == selectedThreadId else { throw MacChatClient.Failure.server("The conversation changed. Check the draft and send again.") }
+            bundle.files += files
             let ctx = try bundle.metadata()
             let tid: String
             if let existing = selectedThreadId {
@@ -457,13 +486,15 @@ final class MacChatModel {
             outgoing?.stage = "Sending…"
             let turn = try await client.sendTurn(threadId: tid, question: question, files: bundle.files,
                 context: ctx, options: selectedOptions.merging(["allowEdits": .bool(bundle.allowEdits)]) { _, new in new })
+            attachments.removeAll { files.contains($0) }
+            guard selectedThreadId == tid else { outgoing = nil; return }
             if dialogue.active { spokenJob = turn["jobId"]?.string }
             outgoing = nil
             turns = ChatTurns.merge(turns, [turn])
             await refreshSelectedThread()
         } catch {
             outgoing = nil
-            draft = question
+            draft = draft.isEmpty ? question : question + "\n" + draft
             self.error = error.localizedDescription
         }
     }
@@ -572,7 +603,7 @@ final class MacChatModel {
         if let title = selectedThread?.title { lines.append("# \(title)\n") }
         for t in turns {
             let q = t["question"]?.string ?? ""
-            let a = t["output"]?.string ?? ""
+            let a = MacReply(t["output"]?.string ?? "").text
             if !q.isEmpty { lines.append("## You\n\n\(q)\n") }
             if !a.isEmpty { lines.append("## Assistant\n\n\(a)\n") }
         }

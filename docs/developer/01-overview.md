@@ -64,17 +64,16 @@ recognition and speech synthesis for spoken conversations, and serving lecture v
 
 ### 5. The Mac app (`mac/`)
 
-A small native macOS app, in Swift, that shows the web app in a [[wkwebview]] and adds only what a
-browser tab can't do: its window keeps working while it's out of sight, so the Mac hears the iPad's
-ink and the AI's replies at once; notifications and a Dock badge; the bridge in the menu bar; and
-padsync:// links and [[handoff]] from the iPad. It's the main way to use padSync on the Mac, and the
-browser tab stays supported. See [The Mac app](#md-the-mac-app).
+The Mac app runs the Library, notebook reader, Cards, Sources, chat and Settings in Swift.
+It follows the iPad even while hidden. It also handles notifications, the Dock badge, the bridge
+menu and [[handoff]]. A [[wkwebview]] opens shared tools such as the web editor and Cards Chat.
+The browser tab stays supported. See [The Mac app](#md-the-mac-app).
 
 ## How they fit together
 
 ```
- iPad app (native editor + web screens)        Mac app or browser (web app, side panel, chat)
-   GRDB SQLite ─┐                                    ┌─ IndexedDB (Dexie)
+ iPad app (native editor + web screens)        Mac app or browser (side panel, chat)
+   GRDB SQLite ─┐                                    ┌─ GRDB (Mac) or IndexedDB (web)
                 │  WebSocket /ws: push dirty rows,   │
                 └────── pull since cursor, ──────────┘
                         rows of other devices pushed straight down

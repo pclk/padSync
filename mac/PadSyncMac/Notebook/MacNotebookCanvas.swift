@@ -135,7 +135,10 @@ struct MacNotebookCanvas: NSViewRepresentable {
         guard let target = scrollTarget,
               let y = column.yOffset(for: target.sectionId, innerOffsetY: target.offsetY) else { return }
         // An artifact can finish after the last iPad sample. Re-anchor only if the page actually moved.
-        let reflowed = structureChanged && following && target.stamp != nil && coordinator.lastTargetY != y
+        let viewport = scroll.documentVisibleRect.size
+        let reflowed = (structureChanged && (following || target.stamp == nil) && coordinator.lastTargetY != y)
+            || (target.stamp == nil && coordinator.lastViewport != viewport && !coordinator.isLiveMagnifying)
+        coordinator.lastViewport = viewport
         guard coordinator.lastScrollToken != target.token || reflowed else { return }
         if reflowed { coordinator.stopPlayback() }
         coordinator.lastTargetY = y
@@ -211,6 +214,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
         nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
         weak var column: NotebookColumnView?
         var lastTargetY: CGFloat?
+        var lastViewport: CGSize?
         var lastScrollToken: Int = -1
         var lastSectionsRevision: Int = -1
         var lastDocumentsRevision: Int = -1
@@ -267,6 +271,7 @@ struct MacNotebookCanvas: NSViewRepresentable {
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.stopPlayback()
+                    self?.lastReportedSection = nil
                     self?.isLiveScrolling = true
                     self?.settleTask?.cancel()
                     self?.onUserScroll(true)
@@ -1044,7 +1049,7 @@ private final class ContextMark: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     private let badge = NSView()
-    private let label = NSTextField(labelWithString: "Sent to AI")
+    private let label = NSTextField(labelWithString: "With next message")
     private var lastZoom: CGFloat = 0
 
     override init(frame: NSRect) {

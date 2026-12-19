@@ -238,13 +238,24 @@ function report(files: ImportItem[], made: string[], errors: { name: string; err
 }
 
 /** `inline`: full dropzone card (shown when the library is empty); when false, only active import status/errors and the on-demand Import dialog render. */
-export default function PdfImport({ folderId, inline = true, books = false, ref }: { folderId?: string; inline?: boolean; books?: boolean; ref?: Ref<PdfImportHandle> }) {
+export default function PdfImport({ folderId, inline = true, books = false, ref, transfer }: { transfer?: string; folderId?: string; inline?: boolean; books?: boolean; ref?: Ref<PdfImportHandle> }) {
   const navigate = useNavigate();
   const { busy, status, problems, progress, preview: firstPage } = useSyncExternalStore(subscribe, () => state, () => state);
   const [local,setLocal] = useState(false), [offline,setOffline] = useState(false), [over,setOver] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [retry, setRetry] = useState<{ file: ImportItem; into: string; book: boolean }[]>([]);
+  const [queued, setQueued] = useState<File[]>([]);
+  useEffect(() => {
+    if (!transfer) return;
+    const receive = (event: Event) => {
+      const { id, file } = (event as CustomEvent<{ id: string; file: File }>).detail;
+      if (id === transfer && file instanceof File) setQueued(old => [...old, file]);
+    };
+    window.addEventListener("padsync-import", receive);
+    return () => window.removeEventListener("padsync-import", receive);
+  }, [transfer]);
   const [asking, setAsking] = useState<{ report: ConversionReport; answer: (ok: boolean) => void } | null>(null);
   useEffect(() => {
     let open: ((ok: boolean) => void) | null = null;
@@ -258,9 +269,17 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   useEffect(() => { opener = (id) => navigate(`/notebook?id=${id}`); return () => { opener = null; }; }, [navigate]);
   useEffect(() => { const update = () => setOffline(!navigator.onLine); update(); window.addEventListener('online',update); window.addEventListener('offline',update); return () => { window.removeEventListener('online',update); window.removeEventListener('offline',update); }; },[]);
   // On the Books shelf every file is a book; elsewhere PDFs are notebooks and EPUBs still go to Books.
-  const run = (list: FileList | ImportItem[] | null | undefined, into = folderId ?? '', asBook = books, hooks?: ImportHooks) => {
+  const run = (list: FileList | ImportItem[] | null | undefined, into = folderId ?? '', asBook = books, hooks?: ImportHooks, retrying = false) => {
     setDialogOpen(false);
-    return runImport(list, into, { local, asBook, preview }, hooks);
+    const items = Array.from(list ?? []);
+    return runImport(items, into, { local, asBook, preview }, hooks).then(result => {
+      if (result.started) {
+        const failures = result.results.flatMap((r, i) => !r.ok && items[i] && r.error !== "Not imported: cancelled at the preview." ? [{ file: items[i], into, book: asBook }] : []);
+        setRetry(old => retrying ? [...old.filter(item => item.file !== items[0]), ...failures] : failures);
+        setQueued([]);
+      }
+      return result;
+    });
   };
   useImperativeHandle(ref, () => ({ importFiles: (files, into, asBook, hooks) => run(files, into, asBook, hooks), open: () => setDialogOpen(true) }));
   const previewDialog = asking && <FidelityPreviewDialog report={asking.report} onCancel={() => asking.answer(false)} onContinue={() => asking.answer(true)} />;
@@ -274,7 +293,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
   const about = 'Drop PDFs or padSync HTML pages here; each becomes a notebook. A PDF has one page per section; an HTML page sits beside the pad. EPUBs go to Books. Up to 100 MiB each.';
   const accept = books ? 'application/epub+zip,.epub,application/pdf,.pdf' : 'application/pdf,.pdf,application/epub+zip,.epub,text/html,.html,.htm';
   const noun = books ? 'books' : 'PDFs, books or pages';
-  const statusBlock = (busy || status || (inline && offline)) && (
+  const statusBlock = (busy || status || retry.length > 0 || (inline && offline)) && (
     <div className={inline ? 'w-full space-y-2 border-t border-slate-100 pt-3' : 'mb-5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-card space-y-2'}>
       {offline && <p className="text-sm text-amber-700">Offline — local import is available.</p>}
       {busy && <div className="flex items-center gap-3">
@@ -289,6 +308,8 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
           </button>
         )}
       </div>
+      {!busy && retry.map(({ file, into, book }, index) => <button type="button" key={index} className="btn btn-secondary btn-sm"
+        onClick={() => void run([file], into, book, undefined, true)}>Retry {file.name}</button>)}
       {!busy && !!problems.length && <ul className="list-disc space-y-0.5 break-words pl-5 text-sm text-rose-700">{problems.map((p,i) => <li key={i}>{p}</li>)}</ul>}
     </div>
   );
@@ -338,7 +359,7 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
     </>;
   }
 
-  return <div id="pdf-import" data-over={over} className="dropzone flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5"
+  return <div id="pdf-import" data-transfer={transfer} data-over={over} className="dropzone flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5"
     onDragOver={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); if (!busy) setOver(true); }} onDragLeave={() => setOver(false)}
     onDrop={e => { if (!dragHasFiles(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); if (!busy) void run(e.dataTransfer.files); }}>
     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-lg text-rose-600"><Icon name="upload" /></span>
@@ -357,6 +378,10 @@ export default function PdfImport({ folderId, inline = true, books = false, ref 
       <input aria-label={`Import ${noun}`} type="file" accept={accept} multiple disabled={busy} className="sr-only" onChange={e => { void run(e.target.files && Array.from(e.target.files)); e.target.value = ''; }} />
     </label>
     {!books && <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSheetOpen(true)} title="Each question gets a page with room to work, its solution hidden until you reveal it">Import as problem sheet…</button>}
+    {!!queued.length && <div className="w-full space-y-2">
+      {queued.map((file, i) => <div className="truncate text-sm" key={i}>{file.name}</div>)}
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(queued)}>Import selected files ({queued.length})</button>
+    </div>}
     {statusBlock}
     {previewDialog}
     {sheetOpen && <Suspense fallback={null}><ProblemSheetImport folderId={folderId || undefined} local={local || offline} onClose={() => setSheetOpen(false)} onOpen={(id) => navigate(`/notebook?id=${id}`)} /></Suspense>}

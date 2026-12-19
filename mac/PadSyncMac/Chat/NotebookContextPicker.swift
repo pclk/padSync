@@ -203,7 +203,8 @@ struct NotebookContextPicker: View {
         defer { preparing = false }
         error = nil
         do {
-            let bundle = try await book.buildChatContext(scope: chat.contextScope)
+            var bundle = try await book.buildChatContext(scope: chat.contextScope)
+            bundle.files += chat.attachments
             _ = try bundle.metadata()
             preview = bundle
         } catch { self.error = error.localizedDescription }

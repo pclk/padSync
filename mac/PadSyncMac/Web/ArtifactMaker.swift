@@ -48,21 +48,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
               let json = try? JSONSerialization.data(withJSONObject: section), let text = String(data: json, encoding: .utf8) else {
             return (nil, "bad request")
         }
-        // One section at a time: the web view holds one.
-        let previous = queue
-        let task = Task { () -> Made? in
-            await previous?.value
-            // Never longer than half a minute: a stuck page must not hold up every later one.
-            return try? await withThrowingTaskGroup(of: Made.self) { group in
-                group.addTask { try await self.make(sectionJSON: text, index: index) }
-                group.addTask { try await Task.sleep(for: .seconds(30)); throw CocoaError(.userCancelled) }
-                defer { group.cancelAll() }
-                guard let first = try await group.next() else { throw CocoaError(.userCancelled) }
-                return first
-            }
-        }
-        queue = Task { _ = await task.value }
-        guard let made = await task.value, let geometry = try? JSONSerialization.jsonObject(with: Data(made.geometry.utf8)) else {
+        guard let made = try? await make(sectionJSON: text, index: index), let geometry = try? JSONSerialization.jsonObject(with: Data(made.geometry.utf8)) else {
             return (nil, "could not lay the page out")
         }
         return (["pdf": made.pdf, "geometry": geometry], nil)
@@ -76,6 +62,24 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     }
 
     func make(sectionJSON: String, index: Int) async throws -> Made {
+        // Both native warming and the script handler share this single-page renderer.
+        // Serialize the whole render, including print, across MainActor suspension points.
+        let previous = queue
+        let task = Task {
+            await previous?.value
+            try Task.checkCancellation()
+            return try await render(sectionJSON: sectionJSON, index: index)
+        }
+        queue = Task { _ = await task.result }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    private func render(sectionJSON: String, index: Int) async throws -> Made {
+        let timeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            self?.reset(URLError(.timedOut))
+        }
+        defer { timeout.cancel() }
         let web = try await prepare()
         let result = try await web.callAsyncJavaScript("return await padsyncRender(JSON.parse(entity), index)",
                                                         arguments: ["entity": sectionJSON, "index": index], in: nil, contentWorld: .page)
@@ -89,6 +93,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         let config = WKPDFConfiguration()
         config.rect = CGRect(x: 0, y: 0, width: Self.pageWidth, height: height)
         let pdf = try await web.pdf(configuration: config)
+        guard self.web === web else { throw URLError(.timedOut) }
         return Made(pdf: pdf.base64EncodedString(), geometry: text)
     }
 
@@ -124,6 +129,7 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard web === webView else { return }
         let c = loaded; loaded = nil; c?.resume()
     }
 
@@ -138,6 +144,9 @@ final class ArtifactMaker: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reset(CocoaError(.executableLoad)) }
 
     private func reset(_ error: Error) {
+        web?.navigationDelegate = nil
+        web?.stopLoading()
+        window?.orderOut(nil)
         ready = false
         web = nil
         window = nil

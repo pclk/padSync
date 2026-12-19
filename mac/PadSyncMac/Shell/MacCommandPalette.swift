@@ -8,6 +8,7 @@ struct MacCommandPalette: View {
     @Bindable var app: MacAppModel
     @State private var query = ""
     @State private var index = 0
+    @State private var matches: [MacChatModel.ThreadRow] = []
     @FocusState private var focused: Bool
 
     struct Command: Identifiable {
@@ -71,7 +72,16 @@ struct MacCommandPalette: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Pad.cardBorder))
         .shadow(color: Pad.shadowStrong, radius: 24, y: 12)
         .onAppear { focused = true }
-        .onChange(of: query) { _, _ in index = 0 }
+        .onChange(of: query) { _, _ in index = 0; matches = [] }
+        .task(id: query) {
+            guard query.count >= 2 else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+                let rows = try await MacChatClient().listThreads(query: query)
+                try Task.checkCancellation()
+                matches = rows.compactMap(MacChatModel.ThreadRow.init(json:)).filter { !$0.archived }
+            } catch { /* Local results remain usable offline. */ }
+        }
     }
 
     private func run(_ list: [Command]) {
@@ -116,6 +126,15 @@ struct MacCommandPalette: View {
             Command(id: "new-folder", title: "New folder…", subtitle: nil, icon: "folder.badge.plus", shortcut: nil) { app.route = .library; app.libraryDialog = .folderName(under: app.currentFolderId, group: nil) },
             Command(id: "shortcuts", title: "Keyboard shortcuts", subtitle: nil, icon: "keyboard", shortcut: "⌘/") { app.shortcutsOpen = true },
         ]
+        for command in MacCommand.allCases where command.enabled(app) {
+            out.append(Command(id: command.rawValue, title: command.title, subtitle: nil, icon: "command", shortcut: command.shortcut) { command.run(app) })
+        }
+        for row in matches {
+            guard let scope = row.notebookId, scope == "sources" || scope.hasPrefix("cards:") || lib.snapshot.notebooks.contains(where: { $0.id == scope }) else { continue }
+            out.append(Command(id: "thread-" + row.id, title: row.title, subtitle: "Chat", icon: "bubble.left", shortcut: nil) {
+                app.openChat(threadId: row.id, notebookId: scope)
+            })
+        }
         if let id = lib.ipadNotebookId, let nb = lib.snapshot.notebooks.first(where: { $0.id == id }) {
             out.insert(Command(id: "ipad", title: nb.title, subtitle: "On your iPad", icon: "ipad.landscape", shortcut: nil) { app.openNotebook(nb.id) }, at: 0)
         }
@@ -137,11 +156,12 @@ struct MacCommandPalette: View {
 struct MacShortcutsSheet: View {
     @Bindable var app: MacAppModel
     private let groups: [(String, [(String, String)])] = [
-        ("Anywhere", [("⌘K", "Go to or do anything"), ("⌘1", "Library"), ("⌘2", "Cards"), ("⌘3", "To approve"), ("⌘,", "Settings"), ("⌃⌘S", "Show or hide the sidebar"), ("⌘/", "This sheet")]),
+        ("Anywhere", [("⌘K", "Go to or do anything"), ("⌘1", "Library"), ("⌘2", "Cards"), ("⌘3", "To approve"), ("⌘,", "Settings"), ("⌘[ / ⌘]", "Back and forward"), ("⌘/", "This sheet")]),
         ("Library", [("Return", "Open the selection"), ("⌘N", "New notebook"), ("⌘⌫", "Move to Recently deleted"), ("⌘Z", "Undo"), ("⌘A", "Select all"), ("⌘X / ⌘V", "Cut and paste to move")]),
-        ("Notebook", [("⌘+ / ⌘−", "Zoom"), ("⌘0", "Actual size"), ("⌘E", "Export as PDF")]),
+        ("Notebook", [("⌘+ / ⌘−", "Zoom"), ("⌘0", "Actual size")]),
+        ("Commands", MacCommand.allCases.compactMap { command in command.shortcut.map { ($0, command.title) } }),
         ("Chat", [("⌘Return", "Send"), ("Return", "New line"), ("Esc", "Stop the reply")]),
-        ("Cards", [("Space", "Show the answer"), ("1–4", "Again, Hard, Good, Easy"), ("A / X / E", "Approve, exclude, ask for a change")]),
+        ("Cards", [("Space", "Show the answer"), ("1–4", "Again, Hard, Good, Easy"), ("A or D", "Approve"), ("X or Q", "Exclude"), ("E / W", "Edit / request change"), ("⌘Z", "Undo decision")]),
     ]
 
     var body: some View {

@@ -61,13 +61,13 @@ export default function SettingsView() {
   const active = useActiveSection(shown.map((s) => s.id));
 
   // A link such as /settings#models lands before the signed-in sections exist: jump once they do.
-  const jumped = useRef(false);
+  const jumped = useRef("");
   useEffect(() => {
-    if (!status || jumped.current) return;
-    jumped.current = true;
     const id = window.location.hash.slice(1);
-    if (id) document.getElementById(id)?.scrollIntoView();
-  }, [status]);
+    if (!status || !id || jumped.current === id) return;
+    const element = document.getElementById(id);
+    if (element) { jumped.current = id; element.scrollIntoView(); }
+  });
 
   const body: Record<SectionId, React.ReactNode> = {
     account: <AccountSettings status={status} />,
@@ -331,7 +331,7 @@ export function SignedInDevices() {
   };
   const live = (sessions ?? []).filter((s) => !s.revokedAt && Date.parse(s.expiresAt) > (list?.at ?? 0));
   return (
-    <div className="space-y-2" data-signed-in-devices>
+    <div id="devices" className="space-y-2" data-signed-in-devices>
       <h3 className="text-sm font-semibold text-slate-900">Signed-in iPads and iPhones</h3>
       {error && <p className="text-sm text-rose-700">{error}</p>}
       {sessions && !live.length && <p className="text-sm text-slate-500">None. The padSync app signs in from its Settings.</p>}
