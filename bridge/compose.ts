@@ -7,15 +7,16 @@
 // setting allows one) rejects any sentence its sources don't support, and the result is cached by
 // its inputs, so a week renders again without the model. Erasable TypeScript only (see lib.ts).
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { formulaTokens } from "./math-pages.ts";
 import { shingleCache, shingleOverlap } from "./pairs.ts";
 import { byPriority, type PageUnit } from "./pages.ts";
 import type { AgentTask, Concept, StepOutcome } from "./pipeline.ts";
 
 /** Bumped when the prompt or the shape changes, so cached writing is made again. */
-export const COMPOSE_VERSION = 1;
+export const COMPOSE_VERSION = 2;
 
 /** A claim in the model's words, with the sources it rests on (unit ids). */
 export interface Said {
@@ -71,6 +72,14 @@ export function sourceKind(u: PageUnit) {
   return "the course's lecture notes or slides";
 }
 
+// Overlapping prose must never hide a changed worked formula.
+export function sameFormula(a: string, b: string) {
+  const group = /\s*\(L\d+ group\)\s*$/i;
+  a = a.replace(group, "");
+  b = b.replace(group, "");
+  return !/[\\=^_+\d∫∑<>]|\b(?:sin|cos|tan|lim|log|ln|exp)\b|\b[a-z]\s*[-*/]\s*[a-z]\b/i.test(a + " " + b) || formulaTokens(a) === formulaTokens(b);
+}
+
 /**
  * Near-duplicates folded together: two lecture groups' copies of a slide, a summary repeating the
  * lecture, two books saying the same. The course's own material, then the fuller copy, represents
@@ -86,7 +95,7 @@ export function clusterUnits(units: PageUnit[]): PageUnit[] {
       kept.push(u);
       continue;
     }
-    const same = kept.find((k) => k.kind === u.kind && k.t === undefined === (u.t === undefined) && k.quote.length >= 60 && shingleOverlap(sh(k.quote), sh(u.quote)) >= 0.7);
+    const same = kept.find((k) => k.kind === u.kind && k.t === undefined === (u.t === undefined) && k.quote.length >= 60 && shingleOverlap(sh(k.quote), sh(u.quote)) >= 0.7 && sameFormula(k.quote, u.quote));
     if (same) (same.alsoIn ??= []).push({ id: u.id, sourceId: u.sourceId, sourceName: u.sourceName, page: u.page, t: u.t });
     else kept.push({ ...u, alsoIn: undefined });
   }
@@ -110,7 +119,8 @@ const citeOf = (u: PageUnit) => (u.t !== undefined ? `${u.sourceName} at ${Math.
 /** One concept's sources, as the model sees them: course material first, every source taking turns. */
 export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Concept>, note?: string): Evidence {
   const ids = new Map<string, PageUnit>();
-  const reps = clusterUnits(units.filter((u) => u.kind === "passage" || u.kind === "figure"));
+  const usable = units.filter(u => !u.originalPage);
+  const reps = clusterUnits(usable.filter((u) => u.kind === "passage" || u.kind === "figure"));
   // Round robin over sources, in priority order, so one long set of slides can't take every place.
   const bySource = new Map<string, PageUnit[]>();
   for (const u of reps.sort(byPriority)) bySource.set(u.sourceId, [...(bySource.get(u.sourceId) ?? []), u]);
@@ -121,7 +131,7 @@ export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Con
     chosen.push(...next.slice(0, MAX_EVIDENCE - chosen.length));
   }
   const rest = reps.filter((u) => !chosen.includes(u));
-  const problems = units.filter((u) => (u.kind === "problem" || u.kind === "exercise") && u.concepts[0] === c.id);
+  const problems = usable.filter((u) => (u.kind === "problem" || u.kind === "exercise") && u.concepts[0] === c.id);
   const sources = chosen.sort(byPriority).map((u, i) => {
     const id = `s${i + 1}`;
     ids.set(id, u);
@@ -141,10 +151,13 @@ export function evidenceFor(c: Concept, units: PageUnit[], tree: Map<string, Con
   const parent = c.parent ? tree.get(c.parent) : undefined;
   const children = [...tree.values()].filter((x) => x.parent === c.id).map((x) => `${x.id} ${x.label}`);
   const linked = (c.related ?? []).map((id) => tree.get(id)).filter(Boolean).map((x) => `${x!.id} ${x!.label}`);
+  const scope = !chosen.length ? "worked examples" : chosen.every(u => u.role === "definition" || u.role === "notation") ? "definition"
+    : chosen.some(u => u.role === "proof" || u.role === "worked-example" || u.role === "theorem") ? "explanation"
+    : "direct evidence";
   return {
     ids,
     rest,
-    json: { concept: c.id, label: c.label, ...(parent ? { part_of: `${parent.id} ${parent.label}` } : {}), ...(children.length ? { subtopics: children } : {}), ...(linked.length ? { linked } : {}), ...(note ? { reader_feedback: note.slice(0, 1200) } : {}), sources, problems: probs },
+    json: { concept: c.id, label: c.label, scope, ...(parent ? { part_of: `${parent.id} ${parent.label}` } : {}), ...(children.length ? { subtopics: children } : {}), ...(linked.length ? { linked } : {}), ...(note ? { reader_feedback: note.slice(0, 1200) } : {}), sources, problems: probs },
   };
 }
 
@@ -158,31 +171,12 @@ export function composePrompt(file: string) {
     "",
     `\`${file}\` has, per concept, its sources (\`s1\`, \`s2\`, … : passages quoted from the course's files, figures, lecture clips) and its problems (\`p1\`, …).`,
     "",
-    "For each concept, write the Reference section as an ordered `body` of blocks:",
-    '- `{"t":"show","id":"s3","why":"…"}`: a source, shown to the student exactly as it is. `why` (optional, at most 12 words) says what to notice in it.',
-    '- `{"t":"say","text":"…","cite":["s3","s5"]}`: your own words, 1–3 sentences, that lead into a source, connect two, or explain a step in plainer language. Every `say` cites the sources that support everything in it.',
-    '- `{"t":"compare","ids":["s2","s7"],"text":"…","cite":["s2","s7"]}`: two or three sources shown side by side, with how they differ (notation, rigour, angle, an example). Only where the difference helps understanding.',
-    '- `{"t":"pitfall","text":"…","cite":["s4"]}`: a mistake students make here, or a distinction that trips them up, as the sources show it.',
-    '- `{"t":"example","id":"p2"}`: a problem shown with its worked solution as an example inside the explanation (only one that has a `solution`).',
-    "",
-    "Shape the section so it reads well, not to a fixed template. Usually: why the idea matters or where it comes from → the course's own definition or statement → an intuition (from a different source or angle if there is one) → the formal version and how notation differs between sources → a worked example → pitfalls → how it links to the related concepts. Aim for 5–8 minutes of reading.",
-    "- Show the sources rather than retelling them; your sentences are the thread between them.",
-    "- Show each idea once: where sources say the same, show the clearest (the course's own first) and leave the rest out. Use the multiple sources for different angles, not repetition.",
-    "- Then `recall`: 2–3 questions to answer with the page closed (explain why, give an example, state precisely), each with its `a` (answer) and `cite`.",
-    "- Then `problems`: the problem ids not used as examples, easiest first.",
-    "",
-    "And for the Overview, before the lecture:",
-    "- `preview`: two plain sentences: what the idea is about and why it is worth knowing, with no term the student hasn't met. `cite` the sources.",
-    "- `prequestion`: one question the student can guess at before learning it (predict what happens, estimate, which of two statements is true), with its `a`. The answer must be in the sources; it is revealed in the Reference.",
-    "- `watch`: one thing to look out for in the lecture (a subtle condition, a surprising step). `cite` the sources.",
-    "",
-    "Rules:",
-    "- Everything you write must be supported by the sources you cite: no facts, examples or claims from elsewhere. If the sources are too thin for something, leave it out.",
-    "- Where sources disagree on a definition, convention or assumption (what \"path\" allows, whether 0 is a natural number), the lecturer's own material decides (a recording, the lecture notes or slides, the lecture summary): use its convention in every `say`, `recall` and example, and add a `compare` block showing it beside the other source, saying how the assumptions differ. Tutorial and recitation material comes next; a textbook or outside reference last.",
-    "- Maths in LaTeX inside \\( … \\) or \\[ … \\]; **bold** for terms being defined. Use the sources' notation (the lecturer's, where they differ).",
-    "- Plain, direct sentences for a first-year student. No \"In this section\" or \"Let's\".",
-    "- A concept with `reader_feedback` was written before, and students who read it still found what it says hard. Write it so those points are clear: pick and order the sources that settle them, join them where the step was missing, and add a `pitfall` where the sources show the mistake. Still only from the sources; don't mention the feedback.",
-    "",
+    "Every statement, question and answer must be directly supported by its cited excerpts. Keep exact conditions. No inference from headings, figure labels, missing working or general knowledge. Omit unsupported fields.",
+    "Make one ordered body. Show evidence once, using {\"t\":\"show\",\"id\":\"s1\"} or {\"t\":\"example\",\"id\":\"p1\"} for a supplied worked solution. Include at least one of these. An unsolved problem belongs only in the practice order.",
+    "Connect evidence with short say blocks, each with text and cite (source IDs or solved problem IDs). Pitfall blocks require an explicit mistake in the evidence. Compare blocks require ids of 2 or 3 distinct sources plus text and cite. Prefer the lecturer's conventions.",
+    "Respect scope. For definition give only the definition and a plain explanation. For worked examples show a solved problem and explain only its demonstrated steps. For direct evidence stay with what the extracts teach. For explanation connect supported steps. No invented examples or repeated claims.",
+    "For update write only new blocks and recall from these excerpts. Retained paragraphs are added automatically. Address reader_feedback only where supported.",
+    "Give 1–2 distinct recall questions and order remaining problems easiest first. Overview fields are optional: a two-sentence preview, a prequestion to guess before class, and one condition to watch. Use concise first-year prose with inline \\( … \\) or display \\[ … \\] maths.",
     'Write `out/composed.json`: `{ "C5.1": { "body": [ … ], "recall": [ {"q":"…","a":"…","cite":["s2"]} ], "problems": ["p3","p1"], "preview": {"text":"…","cite":["s1"]}, "prequestion": {"q":"…","a":"…","cite":["s2"]}, "watch": {"text":"…","cite":["s4"]} }, … }`, one entry per concept in the file.',
   ].join("\n");
 }
@@ -229,7 +223,7 @@ export function checkComposed(raw: unknown, concept: string, ev: Evidence, dropp
   const said = (v: unknown, max = 700): Said | undefined => {
     const x = (v ?? {}) as Record<string, unknown>;
     const t = text(x.text, max);
-    const c = cites(x.cite, isSource);
+    const c = cites(x.cite, id => isSource(id) || (/^p\d+$/.test(id) && !!unit(id)?.solution));
     if (!t) return undefined;
     if (!c.length) {
       dropped.push(`${concept}: "${t.slice(0, 60)}…" cites no source`);
@@ -324,7 +318,14 @@ export function packClaims(claims: ReturnType<typeof claimsOf>) {
 
 // Leave room for the prompt and environment on providers that pass it as an argument.
 // Split only between claims, keeping all the evidence for each. A bad batch fails the whole check.
-async function verifyClaims(agent: AgentTask, label: string, claims: ReturnType<typeof claimsOf>) {
+export function reviewEffort(claims: ReturnType<typeof claimsOf>) {
+  const difficult = claims.some(c => c.cites.length > 1 || [c.text, ...c.cites.map(s => s.text)].some(t =>
+    t.length > 500 || /[\\=^_∫∑√≤≥≠]|(?:\d|\w)\s*[+\-*/]\s*\w|\b(?:prove|proof|theorem|derivative|integral|except|unless)\b/i.test(t)));
+  return difficult ? "medium" : "low";
+}
+
+export async function verifyClaims(o: {agent: AgentTask; cacheDir: string; reviewer?: string; progress?: (s: string) => void},
+  label: string, claims: ReturnType<typeof claimsOf>) {
   const verdicts = new Map<string, string>();
   async function check(batch: typeof claims) {
     const json = JSON.stringify(packClaims(batch));
@@ -334,7 +335,7 @@ async function verifyClaims(agent: AgentTask, label: string, claims: ReturnType<
       await check(batch.slice(middle));
       return;
     }
-    const raw = await agent({ label, phase: "check", files: { "claims.json": json }, outFile: "verdict.json",
+    const raw = await o.agent({ label, phase: "check", reviewEffort: reviewEffort(batch), files: { "claims.json": json }, outFile: "verdict.json",
       recipe: VERIFY_RECIPE, prompt: dir => verifyPrompt(join(dir, "claims.json")) }) as { reject?: unknown } | null;
     if (!Array.isArray(raw?.reject)) throw new Error("no verdict");
     const keys = new Set(batch.map(c => c.key));
@@ -343,7 +344,27 @@ async function verifyClaims(agent: AgentTask, label: string, claims: ReturnType<
       verdicts.set(r.key, typeof r.why === "string" && r.why.trim() ? r.why.trim().slice(0, 400) : "not supported by its sources");
     }
   }
-  await check(claims);
+  // Key by the complete cited text (including the solution), role and claim kind,
+  // independent of the block's shifting position. Never cache a partial or malformed verdict.
+  const files = new Map<string, string>();
+  const recipe = hash([verifyPrompt(""), o.reviewer, COMPOSE_VERSION]);
+  await Promise.all(claims.map(async c => {
+    const key = hash([recipe, c.key.replace(/\/\d+$/, ""), c.text, c.cites]);
+    const file = join(o.cacheDir, "verdicts", key + ".json");
+    const prior = await readCache<{key: string; why: string | null}>(file);
+    if (prior?.key === key && (prior.why === null || !!prior.why && typeof prior.why === "string")) {
+      if (prior.why) verdicts.set(c.key, prior.why);
+    } else files.set(c.key, key);
+  }));
+  const pending = claims.filter(c => files.has(c.key));
+  if (pending.length < claims.length) o.progress?.(label + " · reused " + (claims.length - pending.length) + " checked claims");
+  if (pending.length) {
+    await check(pending);
+    await Promise.all(pending.map(c => {
+      const key = files.get(c.key)!;
+      return writeCache(join(o.cacheDir, "verdicts", key + ".json"), {key, why: verdicts.get(c.key) ?? null});
+    }));
+  }
   return verdicts;
 }
 
@@ -365,7 +386,7 @@ export function applyVerdict(composed: Composed[], week: WeekComposed, reject: S
     }
   }
   for (const k of ["summary", "why", "oneIdea"] as const) {
-    if (week[k] && reject.has(`week/${k}`)) {
+    if (week[k] && (reject.has("week/" + k) || week[k].cite.some(id => reject.has(id + "/preview")))) {
       delete week[k];
       n++;
     }
@@ -387,7 +408,7 @@ async function readCache<T>(file: string): Promise<T | null> {
 
 async function writeCache(file: string, v: unknown) {
   await mkdir(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
+  const tmp = file + "." + randomUUID() + ".tmp";
   await writeFile(tmp, JSON.stringify(v));
   await rename(tmp, file);
 }
@@ -432,10 +453,54 @@ export interface WeekWriting {
   alsoIn: Map<string, NonNullable<PageUnit["alsoIn"]>>;
 }
 
+// Persist only checked sections. Stable unit IDs plus full, unclipped evidence protect
+// against a changed solution, a moved citation, or an edit past the writer's excerpt.
+type SavedSection = { key: string; stamps: Record<string,string>; section: Composed };
+function sectionKeys(ev: Evidence, reviewer?: string) {
+  const json = ev.json as { sources: {id: string}[]; problems: unknown[]; scope: string };
+  const context = { ...json, sources: undefined, problems: undefined, scope: undefined };
+  const stamps = Object.fromEntries([...ev.ids.values()].map(u =>
+    [u.id, hash([u.sourceId, u.sourceName, u.page, u.t, u.kind, u.role, u.title, u.quote, u.solution, u.solutionFrom])]));
+  return { slot: hash([COMPOSE_VERSION, reviewer, context]), key: hash([COMPOSE_VERSION, reviewer, json, stamps]), stamps };
+}
+function updateSection(ev: Evidence, prior: SavedSection, stamps: Record<string,string>) {
+  const stable = (id: string) => !!stamps[id] && prior.stamps[id] === stamps[id];
+  const old = prior.section;
+  const body = old.body.filter(b => {
+    if (b.t === "show" || b.t === "example") return stable(b.id);
+    return b.cite.every(stable) && (b.t !== "compare" || b.ids.every(stable));
+  });
+  if (!body.some(b => b.t === "show" || b.t === "compare" || b.t === "example")) return;
+  const keep: Composed = { concept: old.concept, body, recall: old.recall.filter(r => r.cite.every(stable)), problems: [] };
+  const shown = new Set(body.flatMap(b => b.t === "example" ? [b.id] : []));
+  const problems = [...ev.ids].filter(([id,u]) => id.startsWith("p") && !shown.has(u.id)).map(([,u]) => u.id);
+  keep.problems = [...new Set([...old.problems.filter(id => problems.includes(id)), ...problems])];
+  if (old.preview?.cite.every(stable)) keep.preview = old.preview;
+  if (old.prequestion?.cite.every(stable)) keep.prequestion = old.prequestion;
+  if (old.watch?.cite.every(stable)) keep.watch = old.watch;
+  const data = ev.json as { sources: {id: string}[]; problems: {id: string; solution?: string}[] };
+  const changed = data.sources.filter(s => !stable(ev.ids.get(s.id)!.id));
+  // Revisit changed working when an explanation used the original answer.
+  // Extra practice questions can be rendered directly without a writing call.
+  const revised = data.problems.filter(p => p.solution && !stable(ev.ids.get(p.id)!.id) &&
+    old.body.some(b => b.t === "example" && b.id === ev.ids.get(p.id)!.id));
+  if (!changed.length && !revised.length) return { keep };
+  const ids = new Map([...changed, ...revised].map(s => [s.id, ev.ids.get(s.id)!]));
+  const delta: Evidence = { ids, rest: [], json: { ...data, sources: changed, problems: revised, update: true } };
+  return { keep, delta };
+}
+function appendBlocks(keep: Composed | undefined, fresh: Composed) {
+  if (!keep) return fresh;
+  const shown = new Set(fresh.body.flatMap(b => b.t === "example" ? [b.id] : []));
+  return { ...keep, ...fresh, body: [...keep.body, ...fresh.body], problems: keep.problems.filter(id => !shown.has(id)),
+    recall: [...keep.recall, ...fresh.recall].slice(-4) };
+}
+
 /** A concept's checked writing if it is cached (another week's concept, for its refresh question). */
-export async function cachedComposed(c: Concept, units: PageUnit[], tree: Map<string, Concept>, cacheDir: string, note?: string): Promise<Composed | null> {
-  if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) return null;
-  return readCache<Composed>(join(cacheDir, "compose", `${hash([COMPOSE_VERSION, evidenceFor(c, units, tree, note).json])}.json`));
+export async function cachedComposed(c: Concept, units: PageUnit[], tree: Map<string, Concept>, cacheDir: string, note?: string, reviewer?: string): Promise<Composed | null> {
+  if (!units.some(u => !u.originalPage && (u.kind === "passage" || (u.kind === "figure" && u.quote.trim()) ||
+      (u.kind === "problem" && u.concepts[0] === c.id && u.solution)))) return null;
+  return readCache<Composed>(join(cacheDir, "compose", `${sectionKeys(evidenceFor(c, units, tree, note), reviewer).key}.json`));
 }
 
 /** A week's writing calls run this many at a time by default (bridge.json sources.writers), at most MAX_WRITERS. */
@@ -455,6 +520,7 @@ export async function writeWeek(o: {
   tree: Map<string, Concept>;
   units: (id: string) => PageUnit[];
   agent: AgentTask;
+  reviewer?: string;
   cacheDir: string;
   progress: (s: string) => void;
   warnings: string[];
@@ -475,7 +541,7 @@ export async function writeWeek(o: {
   const rest = new Map<string, PageUnit[]>();
   const alsoIn = new Map<string, NonNullable<PageUnit["alsoIn"]>>();
   const byId = new Map<string, PageUnit>();
-  const todo: { c: Concept; ev: Evidence; key: string }[] = [];
+  const todo: { c: Concept; ev: Evidence; key: string; keep?: Composed }[] = [];
   const evs = new Map<string, Evidence>();
   const why = new Map<string, string>();
   const cachedIds = new Set<string>();
@@ -484,7 +550,8 @@ export async function writeWeek(o: {
   for (const c of o.concepts) {
     const units = o.units(c.id);
     for (const u of units) byId.set(u.id, u);
-    if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) {
+    if (!units.some((u) => !u.originalPage && (u.kind === "passage" || (u.kind === "figure" && u.quote.trim()) ||
+        (u.kind === "problem" && u.concepts[0] === c.id && u.solution)))) {
       why.set(c.id, "its sources have only problems, so there is nothing to explain from");
       continue;
     }
@@ -492,7 +559,7 @@ export async function writeWeek(o: {
     evs.set(c.id, ev);
     rest.set(c.id, ev.rest);
     for (const u of [...ev.ids.values(), ...ev.rest]) if (u.alsoIn?.length) alsoIn.set(u.id, u.alsoIn);
-    const key = hash([COMPOSE_VERSION, ev.json]);
+    const {key, slot, stamps} = sectionKeys(ev, o.reviewer);
     const cached = await readCache<Composed>(join(o.cacheDir, "compose", `${key}.json`));
     if (cached) {
       composed.set(c.id, cached);
@@ -500,7 +567,7 @@ export async function writeWeek(o: {
       continue;
     }
     if (o.cacheOnly) {
-      const old = await readCache<{ version: number; composed: Composed }>(anyFile(o.cacheDir, ev.json));
+      const old = await readCache<{ version: number; composed: Composed }>(anyFile(o.cacheDir, [o.reviewer, ev.json, stamps]));
       if (old?.composed) {
         composed.set(c.id, old.composed);
         cachedIds.add(c.id);
@@ -508,7 +575,16 @@ export async function writeWeek(o: {
       } else missing.push(c.id);
       continue;
     }
-    todo.push({ c, ev, key });
+    const prior = await readCache<SavedSection>(join(o.cacheDir, "sections", slot + ".json"));
+    const patch = prior && prior.key !== key && prior.section?.concept === c.id && prior.stamps
+      ? updateSection(ev, prior, stamps) : undefined;
+    if (patch && !patch.delta) {
+      // A late solution only changes the source block. No prose or new claim is needed.
+      composed.set(c.id, patch.keep);
+      cachedIds.add(c.id);
+      await writeCache(join(o.cacheDir, "compose", key + ".json"), patch.keep);
+      await writeCache(join(o.cacheDir, "sections", slot + ".json"), {key, stamps, section: patch.keep});
+    } else todo.push({ c, ev: patch?.delta ?? ev, key, keep: patch?.keep });
   }
   // The model's writing, a few concepts per call.
   const fresh: { c: Concept; key: string; composed: Composed }[] = [];
@@ -548,7 +624,7 @@ export async function writeWeek(o: {
         outFile: "composed.json",
         onDraft: o.preview ? async partial => {
           for (const t of batch) {
-            const c = checkComposed(partial[t.c.id], t.c.id, t.ev, []);
+            const c = appendBlocks(t.keep, checkComposed(partial[t.c.id], t.c.id, t.ev, []));
             if (c.body.length || c.preview) provisional.set(t.c.id, c);
           }
           await preview();
@@ -558,11 +634,11 @@ export async function writeWeek(o: {
       const lines: string[] = [];
       for (const t of batch) {
         const own: string[] = [];
-        const c = checkComposed(raw?.[t.c.id], t.c.id, t.ev, own);
+        const c = appendBlocks(t.keep, checkComposed(raw?.[t.c.id], t.c.id, t.ev, own));
         const uncited = [...new Set(own)];
         dropped.push(...uncited);
         c.report = { uncited: uncited.map((d) => d.replace(/^[^:]+: /, "")), rejected: [] };
-        if (c.body.some((b) => b.t === "show" || b.t === "compare")) {
+        if (c.body.some((b) => b.t === "show" || b.t === "compare" || b.t === "example")) {
           fresh.push({ c: t.c, key: t.key, composed: c });
           lines.push(`- **${t.c.id}** ${blockLine(c)}${uncited.length ? `; left out ${uncited.length} sentence${uncited.length === 1 ? "" : "s"} citing nothing` : ""}`);
         } else {
@@ -597,10 +673,10 @@ export async function writeWeek(o: {
     if (p) previews.set(c.id, p);
   }
   const weekInput = { concepts: o.concepts.filter((c) => previews.has(c.id)).map((c) => ({ id: c.id, label: c.label, ...(c.parent ? { part_of: c.parent } : {}), preview: previews.get(c.id) })) };
-  const weekKey = hash([COMPOSE_VERSION, "week", weekInput]);
+  const weekKey = hash([COMPOSE_VERSION, o.reviewer, "week", weekInput]);
   let week = (await readCache<WeekComposed>(join(o.cacheDir, "compose", `week-${weekKey}.json`))) ?? null;
   if (!week && o.cacheOnly && weekInput.concepts.length) {
-    const old = await readCache<{ version: number; composed: WeekComposed }>(anyFile(o.cacheDir, ["week", weekInput]));
+    const old = await readCache<{ version: number; composed: WeekComposed }>(anyFile(o.cacheDir, ["week", o.reviewer, weekInput]));
     if (old?.composed) {
       week = old.composed;
       staleIds.push("week");
@@ -634,7 +710,13 @@ export async function writeWeek(o: {
       o.progress(`${o.label}: checking ${claims.length} written claims against their sources`);
       const label = `${o.label}: check ${claims.length} written claim${claims.length === 1 ? "" : "s"} against the sources`;
       try {
-        const verdicts = await verifyClaims(o.agent, label, claims);
+        const verdicts = await verifyClaims(o, label, claims);
+        for (const k of ["summary", "why", "oneIdea"] as const) {
+          if (week[k]?.cite.some(id => verdicts.has(id + "/preview"))) {
+            if (weekFresh) verdicts.set("week/" + k, "A supporting preview failed verification.");
+            else delete week[k];
+          }
+        }
         // The reasons go with the writing they came from, before the claims are taken out.
         const textOf = new Map(claims.map((c) => [c.key, c.text]));
         for (const [key, why] of verdicts) {
@@ -662,12 +744,14 @@ export async function writeWeek(o: {
   }
   for (const f of fresh) {
     composed.set(f.c.id, f.composed);
+    const { key, stamps, slot } = sectionKeys(evs.get(f.c.id)!, o.reviewer);
+    await writeCache(join(o.cacheDir, "sections", slot + ".json"), { key, stamps, section: f.composed });
     await writeCache(join(o.cacheDir, "compose", `${f.key}.json`), f.composed);
-    await writeCache(anyFile(o.cacheDir, evs.get(f.c.id)!.json), { version: COMPOSE_VERSION, composed: f.composed });
+    await writeCache(anyFile(o.cacheDir, [o.reviewer, evs.get(f.c.id)!.json, stamps]), { version: COMPOSE_VERSION, composed: f.composed });
   }
   if (weekFresh) {
     await writeCache(join(o.cacheDir, "compose", `week-${weekKey}.json`), week);
-    await writeCache(anyFile(o.cacheDir, ["week", weekInput]), { version: COMPOSE_VERSION, composed: week });
+    await writeCache(anyFile(o.cacheDir, ["week", o.reviewer, weekInput]), { version: COMPOSE_VERSION, composed: week });
   }
   const rows = conceptRows(o.concepts, composed, evs, why, cachedIds).map((r) => ({ ...r, ...(staleIds.includes(r.concept) ? { stale: true } : {}), ...(o.notes?.[r.concept] && r.written ? { rewritten: true } : {}) }));
   return { composed, concepts: rows, week, rest, alsoIn, ...(missing.length ? { missing } : {}), ...(staleIds.length ? { stale: staleIds } : {}) };
@@ -714,7 +798,7 @@ function conceptRows(concepts: Concept[], composed: Map<string, Composed>, evs: 
 // ── For you: the student's open gaps, answered from the sources (docs/course-generation-plan.md 2.3) ──
 
 /** Bumped when the For-you prompt or shape changes. */
-export const FOR_YOU_VERSION = 1;
+export const FOR_YOU_VERSION = 2;
 
 /** What's open in a concept's study record (src/lib/study.ts), as padSync sends it. */
 export interface StudyOpen {
@@ -776,6 +860,7 @@ export async function writeForYou(o: {
   units: (id: string) => PageUnit[];
   study: Record<string, StudyOpen> | undefined;
   agent: AgentTask;
+  reviewer?: string;
   cacheDir: string;
   label: string;
   warnings: string[];
@@ -793,9 +878,9 @@ export async function writeForYou(o: {
     if (!basis.length) continue;
     const units = o.units(c.id);
     for (const u of units) byId.set(u.id, u);
-    if (!units.some((u) => u.kind === "passage" || u.kind === "figure")) continue;
+    if (!units.some((u) => !u.originalPage && (u.kind === "passage" || (u.kind === "figure" && u.quote.trim())))) continue;
     const ev = evidenceFor(c, units, o.tree);
-    const key = hash([FOR_YOU_VERSION, ev.json, basis.map((b) => [b.kind, b.text])]);
+    const key = hash([FOR_YOU_VERSION, sectionKeys(ev, o.reviewer).key, basis.map((b) => [b.kind, b.text])]);
     const cached = await readCache<ForYou>(join(o.cacheDir, "for-you", `${key}.json`));
     if (cached) out.set(c.id, { ...cached, basis });
     else todo.push({ c, ev, key, basis });
@@ -843,7 +928,7 @@ export async function writeForYou(o: {
   const checkLabel = `${o.label}: check ${claims.length} For-you claim${claims.length === 1 ? "" : "s"} against the sources`;
   try {
     if (claims.length) {
-      const verdicts = await verifyClaims(o.agent, checkLabel, claims);
+      const verdicts = await verifyClaims(o, checkLabel, claims);
       const textOf = new Map(claims.map((c) => [c.key, c.text]));
       for (const [key, why] of verdicts) fresh.find((x) => x.f.concept === key.split("/")[0])?.f.report?.rejected.push({ text: (textOf.get(key) ?? "").slice(0, 500), why });
       applyVerdict(asComposed, {}, new Set(verdicts.keys()));

@@ -339,8 +339,8 @@ async function queueAssignments(folder: FolderEntity, picked?: string[], afterSc
 
 function readingSettings(folder: FolderEntity, scope: number[] | undefined, processing: Processing) {
   const policy = { ...defaultPolicy, ...read(courseKeys(folder.id).policy, defaultPolicy) };
-  const group = read(courseKeys(folder.id).sourcePlan, defaultPlan).lectureGroup;
-  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : [])]);
+  const { lectureGroup: group, quality } = read(courseKeys(folder.id).sourcePlan, defaultPlan);
+  return JSON.stringify([syllabusKey(folder.data.course!), scope, processing, policy, ...(group ? [group] : []), ...(quality ? [quality] : [])]);
 }
 
 function readingContext(settings: string, workflow: Workflow, files: [string, string, number, string | undefined][]) {
@@ -423,6 +423,8 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "process") {
     const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs);
     count = selection.files.length;
+    extra.quality = plan.quality ?? {};
+    if (Object.values(selection.sourceWeeks).some(Boolean)) extra.sourceWeeks = selection.sourceWeeks;
     if (adaptive) {
       const settings = readingSettings(folder, selection.scope, processing);
       const context = readingContext(settings, workflow, selection.files.map(s =>
@@ -433,7 +435,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
         criteria:workflow.criteria, locked:workflow.locked, rounds:workflow.rounds, approved:opts.approved?.proposal };
       extra.sourceWeeks = selection.sourceWeeks;
     }
-    if (adaptive || plan.lectureGroup || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
+    if (adaptive || plan.lectureGroup || selection.rows.some(r => r.reason.startsWith("Duplicate of ") || r.reason === "Check uncertain week match") || Object.keys(selection.pageRanges).length || selected.excludeBookPdfs || selection.scope || Object.keys(plan.files).length || sources.some(s=>s.data.processed?.parts?.length)) {
       if (!count) throw new Error("No files left to process. Check weeks, pages and held files in Inspect sources.");
       if (!extra.only) extra.reusePending = true;
       extra.only = selection.files.map(s => s.id);

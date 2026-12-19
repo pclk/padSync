@@ -570,13 +570,17 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       } while (true);
       return control;
     };
-    const attempt = async (choice: Choice, { files: inputsForTask, prompt, outFile, label, recipe, images, phase, onDraft, source }: Parameters<AgentTask>[0], fileMode = false) => {
+    const attempt = async (choice: Choice, { files: inputsForTask, prompt, outFile, label, recipe, images, phase, onDraft, source, reviewEffort }: Parameters<AgentTask>[0], fileMode = false) => {
       const files = readingFiles(inputsForTask, phase);
       const { agent: provider, options: baseOptions } = choice;
       const supportedEfforts = catalog.accounts
         .find((a) => a.id === login(choice) && a.agent === provider)
         ?.models.find((m) => m.id === baseOptions.model)?.efforts;
-      const o = choice.role ? baseOptions : phaseEffortOptions(baseOptions, phase, supportedEfforts);
+      // Explicit model settings and fallback efforts always win.
+      const adaptiveCheck = choice.role === "reviewer" && !choice.fallback && !req.roles?.reviewer?.effort &&
+        baseOptions.model === "gemini-4-neon" && reviewEffort && (!supportedEfforts || supportedEfforts.includes(reviewEffort));
+      const o = adaptiveCheck ? { ...baseOptions, effort: reviewEffort } :
+        choice.role ? baseOptions : phaseEffortOptions(baseOptions, phase, supportedEfforts);
       const profile = profileEnv(provider, o);
       if ("error" in profile) throw new ProviderUnavailable(profile.error);
       const limits = usageTap(provider, o.account);
@@ -758,7 +762,11 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       },
       root: sourcesRoot(cfg),
       agent,
-      pdfPages: !supportsImages ? undefined : (file, pages, side) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side),
+      reviewer: JSON.stringify((initial.byRole?.reviewer ?? initial.choices).map(c =>
+        [c.agent, c.options.account, c.options.model, c.options.effort, req.roles?.reviewer?.effort, req.policy?.separateReview])),
+      layouts: async (file, pages) => JSON.parse(await runExtract(["layouts", file, ...pages.map(String)],
+        cfg.speech && cfg.speech.uvBin || "uv", abort.signal)),
+      pdfPages: !supportsImages ? undefined : (file, pages, side, crops) => renderPdfPages(file, pages, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal, side, crops),
       extract: (file) => extractPages(file, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       extractBatch: (files) => extractOfficeBatch(files, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),
       figure: (file, page, out) => renderFigure(file, page, out, cfg.speech ? cfg.speech.uvBin : undefined, abort.signal),

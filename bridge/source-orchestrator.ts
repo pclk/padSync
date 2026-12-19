@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { Coverage, Decision, Gap, Planning, SourceProposal, Use } from "./course-workflow.ts";
+import type { Coverage, Decision, Gap, Planning, SourceProposal, Use, QualitySettings } from "./course-workflow.ts";
 import type { PageUnit } from "./pages.ts";
 import type { PipelineDeps, PipelineSource } from "./pipeline.ts";
 import { pageNumbers } from "./page-ranges.ts";
@@ -51,6 +51,7 @@ export async function proposeSources(
   inventory: (s: PipelineSource) => Promise<Inventory>,
   deps: Deps,
   prior: ReturnType<typeof evidenceSummary>,
+  quality?: QualitySettings,
 ): Promise<SourceProposal> {
   const files: Decision[] = [];
   const candidates = [];
@@ -59,7 +60,7 @@ export async function proposeSources(
     deps.signal?.throwIfAborted();
     const info = await inventory(s);
     const key = JSON.stringify([s.fingerprint, info.pages, info.week, s.class]);
-    const duplicate = s.fingerprint && seen.get(key);
+    const duplicate = !quality?.keepDuplicates && s.fingerprint && seen.get(key);
     const item = describe(s, info, files.length);
     files.push({
       id: s.id,
@@ -120,6 +121,16 @@ export async function proposeSources(
     if (!d || !uses.has(d.use) || raw.files.filter((v) => v?.slot === slot).length !== 1) continue;
     files[slot].use = d.use;
     files[slot].reason = brief(d.reason) || "Selected by the course planner";
+  }
+  if (!quality?.includeRecordings && !customized(plan)) {
+    const covered = new Set(candidates.filter(c => c.week && c.type === "readable" &&
+      /\.(?:pdf|pptx?)$/i.test(c.name) && files[c.slot].use === "read").map(c => c.week));
+    for (const c of candidates) {
+      const file = files[c.slot];
+      if (c.type !== "video" || !c.week || !covered.has(c.week) || file.use === "skip") continue;
+      file.use = "reserve";
+      file.reason = "Read slides first. Retrieve the recording only for a named gap.";
+    }
   }
   if (!files.some((d) => d.use === "read"))
     throw new Error("No primary source was identified. Select files manually or refine the strategy.");

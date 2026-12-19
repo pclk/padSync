@@ -324,7 +324,49 @@ def inspect_page(path, number):
     print(json.dumps({"image": base64.b64encode(buf.getvalue()).decode(), "soft": soft}))
 
 
+def page_layouts(path, numbers):
+    """Fingerprint visible content. Offer a crop only below a verified band of prose."""
+    import hashlib, pypdfium2
+    doc = pypdfium2.PdfDocument(path)
+    result = {}
+    for number in numbers:
+        page = doc[number - 1]
+        width, height = page.get_size()
+        image = page.render(scale=min(3, 1400 / max(width, height))).to_pil().convert("RGB")
+        digest = hashlib.sha256(str(image.size).encode() + image.tobytes()).hexdigest()
+        item = {"digest": digest}
+        # Only trim a plain-text introduction, separated from the remaining ink by
+        # white space. No OCR, illustrations, table rules or handwriting in this band.
+        if not page.get_rotation():
+            text = page.get_textpage()
+            top = max((o.get_pos()[3] for o in page.get_objects()
+                       if o.type != pypdfium2.raw.FPDF_PAGEOBJ_TEXT), default=0)
+            ink = image.convert("L").point(lambda x: 255 if x < 241 else 0)
+            ys = ink.getprojection()[1]
+            for j in range(int(image.height * .77), int(image.height * .22), -1):
+                # Check each gap once, immediately above its next inked line.
+                if j + 7 >= len(ys) or not ys[j+7] or any(ys[j-6:j+7]):
+                    continue
+                y = height * (1 - j / image.height)
+                if top > y:
+                    continue
+                prefix = text.get_text_bounded(bottom=y).strip()
+                if len(prefix) < 65 or not re.fullmatch(r"[A-Za-z\s,.:;?!’'“”()-]+", prefix):
+                    continue
+                if not prefix.endswith((".", ":", "?")):
+                    continue
+                item.update(prefix=prefix, cut=j / image.height)
+                break
+            text.close()
+        result[number] = item
+        page.close()
+    doc.close()
+    print(json.dumps(result))
+
+
 def main(argv):
+    if argv[1] == "layouts":
+        return page_layouts(argv[2], map(int, argv[3:]))
     if argv[1] == "inspect":
         return inspect_page(argv[2], int(argv[3]))
     if argv[1] == "pages":
@@ -339,11 +381,15 @@ def main(argv):
             return
         doc = pypdfium2.PdfDocument(argv[2])
         side = int(argv[4])
-        for number in map(int, argv[5:]):
+        for spec in argv[5:]:
+            num, _, fraction = spec.partition(":")
+            number = int(num)
             page = doc[number - 1]
             width, height = page.get_size()
             image = page.render(scale=min(3, side / max(width, height))).to_pil()
             image = image.convert("RGB")
+            if fraction and 0 < float(fraction) < .8:
+                image = image.crop((0, round(float(fraction) * image.height), image.width, image.height))
             if side > 1200:
                 image = trim_white_margins(image)
             image.save(Path(argv[3]) / f"page-{number}.jpg", quality=85 if side > 1200 else 70, optimize=True)

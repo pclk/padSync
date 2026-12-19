@@ -30,6 +30,12 @@ struct SourceInspectionData: Decodable {
     let lectures: Bool
     let lectureGroup: Int?
     let groups: [Int]?
+    struct Quality: Decodable {
+        let key, label: String
+        let enabled: Bool
+    }
+    let quality: [Quality]?
+    let choices: [String: Bool]?
     let autoAssign, ready: Bool?
     let candidates: Int?
     let available: [Int]
@@ -130,6 +136,19 @@ struct MacSourceInspection: View {
                 Spacer()
                 if busy { ProgressView().controlSize(.small) }
             }.disabled(busy)
+            if let quality = data.quality {
+                Menu("Source quality and reuse") {
+                    ForEach(quality, id: \.key) { option in
+                        Toggle(option.label, isOn: Binding(get: { option.enabled }, set: { value in
+                            var choices = data.choices ?? [:]
+                            choices[option.key] = value
+                            change(["quality": choices])
+                        }))
+                    }
+                    Divider()
+                    Text("Unverified answers are withheld from study pages and grading.")
+                }.fixedSize().disabled(busy)
+            }
             if let groups = data.groups, !groups.isEmpty {
                 Picker("Lecture group", selection: Binding(
                     get: { data.lectureGroup ?? 0 }, set: { change(["lectureGroup": $0]) })) {

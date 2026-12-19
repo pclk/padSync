@@ -33,6 +33,20 @@ describe("Source review", () => {
     row("c", "Lecture01_Intro.pdf"),
     row("d", "Books/Shared.pdf"),
   ];
+  it("deduplicates only eligible copies in the same week and remembers a processed twin", () => {
+    const a = row("a","Week 01/Slides.pdf","same");
+    const b = row("b","Week 01/Copy.pdf","same");
+    const c = row("c","Week 02/Slides.pdf","same");
+    const all = { ...plan, mode:"all" as const };
+    const ids = (p:SourcePlan, picked?:string[]) => sourceSelection([a,b,c],p,course,picked).files.map(f=>f.id);
+    expect(ids(all)).toEqual(["a","c"]);
+    expect(ids({...all,quality:{keepDuplicates:true}})).toEqual(["a","b","c"]);
+    expect(ids({...all,files:{ a:{ fingerprint:"same", role:"hold" } }})).toEqual(["b","c"]);
+    a.data.state = "processed";
+    a.data.processed = { fingerprint:"same", at:1 };
+    expect(ids(all)).toEqual(["c"]);
+    expect(ids(all,["b"])).toEqual(["b"]);
+  });
   it("filters lecture groups before matching, estimates and reading without narrowing shared files", () => {
     const all = [...files, row("f", "Lectures (L2 group)/Notes.pdf"), row("g", "L1/L2 Week 01.pdf"),
       row("h", "Lecture Group 1/Week 01.pdf"), row("i", "L02.pdf")];

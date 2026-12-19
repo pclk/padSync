@@ -111,3 +111,14 @@ export function defaultModel(role: Role, models: RoleModel[]) {
   const { provider, model } = roleDefaults[role];
   return models.find((m) => m.id.startsWith(provider + ":") && m.id.endsWith(":" + model));
 }
+
+// Optional overrides. Omission preserves conservative automatic choices.
+export interface QualitySettings {
+  separateFiles?: boolean;
+  disablePageReuse?: boolean;
+  wholeMathsPages?: boolean;
+  holdWeak?: boolean;
+  keepDuplicates?: boolean;
+  includeRecordings?: boolean;
+  allowUncertain?: boolean;
+}
