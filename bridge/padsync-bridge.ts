@@ -65,7 +65,7 @@ import {
 import type { RecoveryControls, RecoveryStatus } from "./live-routing.ts";
 import { liveRoute, login, pipelineChoices, providerFailure, providerRefusal, ProviderUnavailable, RetryWithFiles, RouteChanged, resumablePipeline, type Choice } from "./pipeline-fallback.ts";
 import { buildDirectJsonPrompt, canDirectJson, parseJsonOutput, phaseEffortOptions, PIPELINE_SYSTEM_PROMPT, validExtraction } from "./pipeline-opt.ts";
-import { blockedUntil } from "./usage-windows.ts";
+import { blockedUntil, reserveUntil } from "./usage-windows.ts";
 import { pipelineMeter, reachedLimit } from "./pipeline-tokens.ts";
 import { readingFiles } from "./reading-input.ts";
 import { inkTools } from "./handwriting.ts";
@@ -493,7 +493,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
     if (cfg.sources === false) throw new Error("Sources are turned off in this Mac's bridge.json.");
     const input = job.files?.find((f) => f.path === "pipeline.json")?.text;
     if (!input) throw new Error("The pipeline job came without its pipeline.json.");
-    const req = JSON.parse(input) as { roles?: import("./course-workflow.ts").RoleSettings; routing?: RecoveryControls["routing"]; policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
+    const req = JSON.parse(input) as { reservePercent?:number; roles?: import("./course-workflow.ts").RoleSettings; routing?: RecoveryControls["routing"]; policy?: { separateReview?: boolean; maxCalls?: number; maxTokens?: number; mechanicalModel?: string }; fallbacks?: unknown; sources?: { id: string; name: string }[] };
     const o = cleanOptions(job.agent, job.options);
     const primary = { agent: job.agent, options: o };
     const choices = pipelineChoices(primary, req.fallbacks, catalog.accounts, job.subagents?.disabled);
@@ -545,6 +545,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
       });
     };
     const meter = pipelineMeter();
+    const reserve = req.reservePercent ?? 0;
     const callLimit = () => control.maxCalls ?? req.policy?.maxCalls ?? 0;
     const tokenLimit = () => control.maxTokens ?? req.policy?.maxTokens ?? 0;
     const exhausted = () => reachedLimit(meter.result(), callLimit(), tokenLimit());
@@ -719,6 +720,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
           if (Array.isArray(notes)) for (const p of problemLines(notes.filter(n => typeof n === "string").join("\n")))
             progress.line(label + ": problem reported: " + p);
         }
+        if(reserve && provider==="codex") await refreshCodexUsage(cfg,login(choice),15_000).catch(()=>{});
         await exchange("call/" + step, { ...artifact, output: parsed });
         await sendUsage();
         end({ status: "done", raw: parsed });
@@ -744,6 +746,7 @@ async function handlePipelineJob(api: BridgeApi, cfg: BridgeConfig, job: Claimed
         return { ...resolve(), retryToken: control.retryToken, serial: tokenLimit() > 0 };
       },
       report: (status) => { recovery = status; publishRecovery(); },
+      reserveUntil: choice => reserveUntil(usage?.get(login(choice)),reserve,choice.options.model),
       resetAt: async choice => {
         const account = login(choice);
         if (choice.agent === "codex") await refreshCodexUsage(cfg, account);

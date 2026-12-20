@@ -110,8 +110,23 @@ export function estimateRun(sources: (SourceEntity & {readingPages?:string})[], 
   const reasoningTokens = estimateReasoning(settings, runs, {
     breakdown: reading, outline: outlineCalls, write: batches * writingWeeks, summary: writingWeeks, check: writingWeeks,
   });
+  // Use stage-specific rates on this course and login. Avoid extrapolating
+  // from one unusually fast response or time spent queued for a plan reset.
+  const seconds = (phase:RunPhase) => {
+    let ms=0, samples=0;
+    const selected=settings.model;
+    if(selected?.options.model)for(const {model,tokenUsage:u} of runs){
+      if(model?.agent!==selected.agent || model.options.model!==selected.options.model ||
+        model.options.effort!==selected.options.effort || model.options.account!==selected.options.account ||
+        !u || u.fallbackModels?.length || u.calls!==u.reported || !u.phaseMs?.[phase])continue;
+      ms+=u.phaseMs[phase];
+      samples+=u.phases[phase]?.calls??0;
+    }
+    return samples>=3 ? ms/(samples*1000) : SECONDS_PER_CALL;
+  };
   const minutes = (maths: number) => calls ? Math.max(1, Math.round(
-    (Math.max(longestRead, Math.ceil((reading + outlineCalls) / 2)) + maths / 3 + writingWeeks * (Math.ceil(batches / WRITERS) + 2)) * SECONDS_PER_CALL / 60,
+    (Math.max(longestRead, Math.ceil((reading + outlineCalls) / 2))*seconds("breakdown") + maths / 3 * seconds("maths") +
+      writingWeeks * (Math.ceil(batches / WRITERS)*seconds("write") + seconds("summary") + seconds("check"))) / 60,
   )) : 0;
   return { excludedBooks: sources.length - included.length, calls: [calls, calls + mathsHigh], minutes: [minutes(0), minutes(mathsHigh)], weeks: touched,
     sourceTokens, writingCalls, inputTokens: [low.input, high.input], outputTokens: [low.output, high.output], reasoningTokens,

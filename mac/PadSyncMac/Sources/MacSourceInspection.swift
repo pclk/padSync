@@ -34,6 +34,9 @@ struct SourceInspectionData: Decodable {
         let key, label: String
         let enabled: Bool
     }
+    let teaching: String?
+    let reservePercent: Int?
+    let requireAll: Bool?
     let handwriting, inkDetail: String?
     let inkRetries, inkBudget: Int?
     let quality: [Quality]?
@@ -140,6 +143,21 @@ struct MacSourceInspection: View {
             }.disabled(busy)
             if let quality = data.quality {
                 Menu("Source quality and reuse") {
+                    Picker("Reference writing", selection: Binding(get: { data.teaching ?? "balanced" },
+                        set: { change(["teaching": $0]) })) {
+                        Text("Learning-first · more original examples").tag("learning")
+                        Text("Balanced · explain from evidence").tag("balanced")
+                        Text("Source-faithful · only supplied working").tag("faithful")
+                    }
+                    Toggle("Require every eligible file in automatic plans", isOn: Binding(
+                        get: { data.requireAll ?? false }, set: { change(["requireAll": $0]) }))
+                    Picker("Keep plan capacity free", selection: Binding(get: { data.reservePercent ?? 0 },
+                        set: { change(["reservePercent": $0]) })) {
+                        Text("Provider limits only").tag(0)
+                        ForEach([5, 10, 20, 30], id: \.self) { percent in
+                            Text("\(percent)% where usage is reported").tag(percent)
+                        }
+                    }
                     Picker("Handwriting detail", selection: Binding(get: { data.inkDetail ?? "" },
                         set: { change(["inkDetail": $0.isEmpty ? NSNull() as Any : $0]) })) {
                         Text("Automatic · complete for maths").tag("")

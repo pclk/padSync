@@ -79,13 +79,13 @@ export async function proposeSources(
   if (!candidates.length) throw new Error("No eligible sources to plan.");
   // Do not spend a planner turn picking between a handful of explicitly bounded inputs.
   // Unknown sizes, recordings and course-specific priorities still go to the planner.
-  if (!customized(plan) && candidates.length <= 4 &&
-      candidates.reduce((n, c) => n + (c.estimate ?? Infinity), 0) <= 12) {
+  if (plan.requireAll || (!customized(plan) && candidates.length <= 4 &&
+      candidates.reduce((n, c) => n + (c.estimate ?? Infinity), 0) <= 12)) {
     for (const { slot } of candidates) {
       files[slot].use = "read";
-      files[slot].reason = "Small selection · read locally selected pages without AI planning";
+      files[slot].reason = plan.requireAll ? "Required by your file selection" : "Small selection · read locally selected pages without AI planning";
     }
-    return { strategy: "", criteria: [], files };
+    return { strategy: plan.strategy, criteria: plan.criteria, files };
   }
   const label = "Plan source reading";
   deps.progress(label);
@@ -213,6 +213,7 @@ export async function fillGaps(
   settings: Planning,
   read: (ids: Set<string>) => Promise<void>,
   deps: Deps,
+  targeted = false,
 ): Promise<Coverage> {
   const report: Coverage = { gaps: [], rounds: 0, added: [], reason: "" };
   const available = new Map(plan.files.flatMap((f, i) => (f.use === "reserve" ? [[i, f] as const] : [])));
@@ -229,6 +230,8 @@ export async function fillGaps(
     if (!distinct.has(key)) budget += readingWeight(f);
     distinct.add(key);
   }
+  if (targeted && (!max || !available.size))
+    return localCoverage(topics, await summarize(), "No supplementary reading available.");
   if (!prioritizeCoverage) {
     if (!max || !available.size) return localCoverage(topics, await summarize(), "No supplementary reading available.");
     if (![...available.values()].some(f => readingWeight(f) <= budget))
@@ -243,6 +246,10 @@ export async function fillGaps(
       ? [...available].filter(([, f]) => prioritizeCoverage || readingWeight(f) <= budget)
           .map(([slot, f]) => ({ slot, name: f.path, week: f.week, reason: f.reason }))
       : [];
+    if (targeted && !reserve.length) {
+      const latest = localCoverage(topics, await summarize(), "Supplementary reading complete.");
+      return { ...latest, rounds: report.rounds, added: report.added };
+    }
     const result = (await deps.agent({
       label,
       phase: "coverage",

@@ -374,7 +374,7 @@ function block(b: Block, ctx: PageContext): PageNode {
   const u = (id: string) => ctx.byId?.get(id);
   switch (b.t) {
     case "say":
-      return written(b, ctx.byId, "ai", "say");
+      return written(b.origin ? {...b, text:(b.origin==="derived" ? "AI derivation · " : "AI example · ")+b.text} : b, ctx.byId, "ai", "say");
     case "pitfall":
       return written(b, ctx.byId, "ai pitfall", "pitfall", label("Watch out"));
     case "show": {
@@ -505,7 +505,9 @@ export function referencePage(ctx: PageContext & { review?: boolean }) {
       "\n");
   });
   if (ctx.concepts.length && ctx.review !== false) trees.push(reviewNode(ctx));
-  const keyText = "Shaded blocks are your sources, word for word. Plain text joining them is written by AI from the sources named after it, and was checked against them.";
+  const additions = [...ctx.writing?.composed.values() ?? []].some(c=>c.body.some(b=>"origin" in b && b.origin));
+  const keyText = additions ? "Shaded blocks come from your sources. Labelled AI derivations and examples explain the material and are excluded from grading." :
+    "Shaded blocks are your sources, word for word. Plain text joining them is written by AI from the sources named after it, and was checked against them.";
   const key = ctx.writing?.composed.size ? `${toHtml(frame("p", { class: "key", "data-frame": true }, keyText, keyText))}\n` : "";
   const title = `${ctx.course} · ${weekTitle(ctx)} Reference`;
   return { html: `${head(title, ctx.doc ?? "", 0.55)}${key}${trees.map((t) => toHtml(t)).join("\n")}\n</body>\n</html>\n`, solutions, sections: sectionsOf(trees) };

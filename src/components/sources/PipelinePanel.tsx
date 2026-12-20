@@ -264,6 +264,7 @@ function RecentRuns({ courseId, running }: { courseId: string; running?: string 
               <p>{[r.model?.options.model, r.model?.options.effort, ...(r.tokenUsage.fallbackModels ?? [])].filter(Boolean).join(" · ")}</p>
               {r.tokenUsage.reported ? <>
                 {r.tokenUsage.input.toLocaleString()} input{r.tokenUsage.cached !== undefined && ` (${r.tokenUsage.cached.toLocaleString()} cached)`} · {r.tokenUsage.output.toLocaleString()} output · {r.tokenUsage.reasoning === undefined ? "Thinking unreported" : `${r.tokenUsage.reasoning.toLocaleString()} thinking`}
+                {r.tokenUsage.cacheAmbiguous && " · Provider cache counts inconsistent"}
                 {r.tokenUsage.calls !== r.tokenUsage.reported && ` · Partial (${r.tokenUsage.reported} of ${r.tokenUsage.calls} calls)`}
               </> : r.tokenUsage.calls ? "Token usage unreported" : "No model calls"}
             </div>}

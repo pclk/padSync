@@ -20,7 +20,8 @@
 import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
-import { cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
+import { lectureClips, mapPassages, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
+import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
 import { attachInk, handwriting, packReviews, type InkRun, type InkReview, type InkDecision, type VerificationMode } from "./handwriting.ts";
@@ -118,6 +119,8 @@ export interface PipelineRequest {
   fullBooks?: boolean;
   /** Leave the whole PDF pending if at least half its pages needed local OCR. */
   holdScans?: boolean;
+  teaching?: import("./course-workflow.ts").TeachingMode;
+  reservePercent?: number;
   quality?: import("./course-workflow.ts").QualitySettings;
   handwriting?: VerificationMode;
   inkDetail?: import("./ink-steps.ts").InkDetail;
@@ -900,10 +903,11 @@ export async function loadBreakdown(work: string, fingerprint: string): Promise<
  * parents, weeks), the file's class (admin files also give events) and the breakdown instructions.
  * A cached breakdown made from anything else is made again.
  */
-export function breakdownInputHash(concepts: Pick<Concept, "id" | "label" | "parent" | "week">[], sourceClass: string, reading: Pick<PipelineRequest, "smallParts" | "fullBooks"> = {}) {
+export function breakdownInputHash(concepts: Pick<Concept, "id" | "label" | "parent" | "week">[], sourceClass: string, reading: Pick<PipelineRequest, "smallParts" | "fullBooks" | "teaching"> = {}) {
   const tree = [...concepts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(({ id, label, parent, week }) => ({ id, label, parent, week }));
   return createHash("sha256").update(JSON.stringify({ v: BREAKDOWN_VERSION, sourceClass, concepts: tree, prompt: breakdownPrompt.toString(), maths: 2,
     // Keep the existing hash for standard reads. A different scope must never reuse a partial read.
+    ...(reading.teaching && reading.teaching!=="faithful" ? {library:1, teaching:reading.teaching} : {}),
     ...(reading.smallParts ? { smallParts: true } : {}), ...(reading.fullBooks ? { fullBooks: true } : {}) })).digest("hex");
 }
 
@@ -1249,14 +1253,17 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       // Never start speech, maths transcription or page generation just to decide a week.
       if (s.class === "video") return cachedText(s);
       return textOf(s, await fileOf(s));
-    }, deps, req.segment);
+    }, deps, req.segment, req.teaching==="balanced" || req.teaching==="learning");
     return result;
   }
+  const teaching = req.teaching === "learning" || req.teaching === "balanced" ? req.teaching : undefined;
   const inScope = (week:number) => !scope || scope.includes(week);
   const topics = req.concepts.filter(c=>inScope(conceptWeek(c.id, byId)));
   if (!topics.length) throw new Error("There are no approved topics for the selected weeks.");
-  const conceptIds = new Set(topics.map(c=>c.id));
-  const tree = JSON.stringify(topics.map(({ id, label, parent }) => ({ id, label, parent, week: conceptWeek(id, byId) })));
+  const sourceTopics = (s:PipelineSource) => {
+    const assigned=req.sourceWeeks?.[s.id];
+    return teaching && assigned && s.class!=="admin" ? topics.filter(c=>conceptWeek(c.id,byId)===assigned) : topics;
+  };
   const weeksTouched = new Set<number>();
   const touched = new Set<string>();
   const touch = (units: Unit[]) => {
@@ -1297,6 +1304,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   // Never let file completion order decide duplicate IDs or paired solutions.
   // Both passes work on copies. Drafts omit heavy embedded images.
   let inkReviews:InkReview[]=[];
+  let inkCount=-1;
+  const recoverInk = async () => {
+    if(!deps.ink || req.studio || inkCount===result.processed.length)return;
+    inkReviews=await handwriting({req,result,work,done,fileOf,week:u=>conceptWeek(u.concepts[0],byId),
+      ink:deps.ink,agent:deps.agent,tokensUsed:deps.tokensUsed,signal:deps.signal,progress:deps.progress});
+    inkCount=result.processed.length;
+  };
   async function indexEvidence(includePictures: boolean) {
     const byConcept = new Map<string, PageUnit[]>();
     const unitById = new Map<string, PageUnit>();
@@ -1352,11 +1366,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // Apply before prefetch, file hashing, OCR, mathematical readings and retries.
     const todo = req.sources.filter((s) => (!scope || (req.sourceWeeks && scope.includes(req.sourceWeeks[s.id]))) && (want ? want.has(s.id) : s.state === "new" || s.state === "changed" || s.state === "failed") && s.state !== "deleted");
     const planning = req.planning;
-    const teaching = topics.map(c => ({id:c.id, parent:c.parent, label:c.label, week:conceptWeek(c.id, byId)}));
-    const summarize = async () => evidenceSummary(teaching, (await indexEvidence(false)).unitById.values());
+    const coverageTopics = topics.map(c => ({id:c.id, parent:c.parent, label:c.label, week:conceptWeek(c.id, byId)}));
+    const summarize = async () => evidenceSummary(coverageTopics, (await indexEvidence(false)).unitById.values());
     if (req.step === "plan" && !planning) throw new Error("Choose Assisted or Autonomous processing first.");
     if (planning) {
-      result.sourcePlan = planning.approved ?? await proposeSources(todo, teaching, planning, async s => ({
+      result.sourcePlan = planning.approved ?? await proposeSources(todo, coverageTopics, planning, async s => ({
         week: req.sourceWeeks?.[s.id], pages: rangeOf(s), cached: await cachedText(s),
       }), deps, await summarize(), req.quality);
       checkProposal(result.sourcePlan, todo, req.pageRanges, req.sourceWeeks);
@@ -1369,7 +1383,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const forced = (s: PipelineSource) => want?.has(s.id) && !(req.reusePending && pending(s));
     const reusable = async (s: PipelineSource) => {
       const prev = await loadBreakdown(work, keyOf(s));
-      if (!prev || prev.inputHash !== breakdownInputHash(topics, s.class, req)) return null;
+      if (!prev || prev.inputHash !== breakdownInputHash(sourceTopics(s), s.class, req)) return null;
       if (!forced(s)) return prev;
       // Earlier clients sent only the selected IDs, even for pending files.
       // On reclaim accept matching work completed since this job was queued.
@@ -1427,6 +1441,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
         let b = await reusable(s);
         const extra: Parameters<typeof sourceReport>[2] = { fresh: !b };
         if (!b) {
+          const topics=sourceTopics(s);
+          if(!topics.length){
+            result.skipped.push({id:s.id,reason:"No approved topics for this source’s assigned week."});
+            return;
+          }
+          const conceptIds = new Set(topics.map(c=>c.id));
+          const tree = JSON.stringify(topics.map(({ id, label, parent }) => ({ id, label, parent, week: conceptWeek(id, byId) })));
           const video = s.class === "video";
           if (video) status(`transcribing`);
           const text = await (video ? videos(() => textOf(s, file)) : textOf(s, file));
@@ -1462,7 +1483,14 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           }
           const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
           const outlineFile = (key: string) => join(work, "outlines", s.fingerprint, key + ".json");
-          const selected = explicit ?? (book && !req.fullBooks ? await selectBookPages(pages, tree, read, deps.progress, {
+          const ordinary = teaching && !req.quality?.wholeMathsPages && s.class==="readable" &&
+            !pairKey(s.path) && !protectedSource(s.path) && !still;
+          const bookTopics = topics.filter(t=>!topics.some(other=>other.parent===t.id));
+          const bookMap = ordinary && book && !explicit && !req.fullBooks && bookTopics.length
+            ? mapPassages(pages,bookTopics,teaching==="learning"?3:5) : undefined;
+          const localSelection = bookMap?.size ? new Set(bookMap.keys()) : undefined;
+          if(localSelection) status("matched "+localSelection.size+" textbook pages locally");
+          const selected = explicit ?? localSelection ?? (book && !req.fullBooks ? await selectBookPages(pages, tree, read, deps.progress, {
             name: s.name, outcome: deps.outcome,
             load: forced(s) ? undefined : key => readJson(outlineFile(key)),
             save: (key, ranges) => writeJson(outlineFile(key), ranges),
@@ -1535,6 +1563,27 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             }
           }
           if (reusablePages.size) status("reused checked pages " + [...reusablePages.keys()].join(", "));
+          // An exact excerpt with a unique syllabus match can go straight to
+          // the writer. Never use degraded text as a quotation.
+          const direct = new Map<number,Unit[]>();
+          if(ordinary){
+            const matches = bookMap ?? mapPassages(pages,topics)!;
+            for(const n of eligible){
+              const concepts=matches.get(n);
+              const quote=pages[n-1].trim();
+              if(!concepts || concepts.length!==1 || scanned.has(n) || reusablePages.has(n) ||
+                 figures?.[n-1] || protectedText(quote) || quote.length>2400)continue;
+              if(needsPageImage(quote)){
+                // Only an original image and a clean caption can bypass a
+                // transcription. No raw PDF maths enters the evidence.
+                const caption=quote.split("\n")[0].trim();
+                if(!pdf || !deps.figure || !caption || caption.length>180 || needsPageImage(caption) ||
+                   !caption.toLowerCase().includes(byId.get(concepts[0])!.label.toLowerCase()))continue;
+                direct.set(n,[{id:unitId("image "+n+" "+caption),kind:"figure",quote:caption,page:n,concepts}]);
+              }else direct.set(n,[{id:unitId(quote),kind:"passage",quote,page:n,concepts}]);
+            }
+            if(direct.size)status("indexed "+direct.size+" matched pages locally");
+          }
 
           if (pdfPages && (pdf || still) && s.class !== "admin") {
             const pending: number[] = [];
@@ -1544,7 +1593,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               originals.set(number, originalName(number));
             };
             for (const [p, page] of pages.entries()) {
-              if(registered.has(p+1))continue;
+              if(registered.has(p+1) || direct.has(p+1))continue;
               if (transcribed.has(p+1) || reusablePages.has(p+1) || (selected && !selected.has(p + 1)) || !(still || needsPageImage(page))) continue;
               const saved = await readJson<string | { disputed?: boolean }>(join(cache, `${p + 1}.json`));
               if (typeof saved === "string") {
@@ -1645,7 +1694,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           // Route its original pixels to a concept, never invent a transcript.
           const pictureOnly = still && !pages[0]?.trim();
           if (pictureOnly && !pdfPages) throw new Error("No readable text. Choose an image-capable model to index this picture.");
-          const included = eligible.filter(n => !reusablePages.has(n) && !registered.has(n)).map(n => n - 1);
+          const clips = teaching && video && times && !protectedSource(s.path) ? lectureClips(pages,times,topics,unitId) : [];
+          const included = clips.length ? [] : eligible.filter(n => !direct.has(n) && !reusablePages.has(n) && !registered.has(n)).map(n => n - 1);
           const fresh = new Set(included);
           const freshPages = pages.map((v,i) => fresh.has(i) ? v : "");
           const freshFigures = figures?.map((v,i) => fresh.has(i) ? v : 0);
@@ -1654,7 +1704,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const addressed = video || (s.class !== "admin" && (questions || chars >= 1500));
           const parts: { text: string; from: number; spans?: Span[] }[] = !included.length ? [] : addressed ? addressedParts(pages, included, video, size, questions)
             : chunkPages(included.map((index) => pages[index]), size, (k) => `page ${included[k] + 1}`);
-          const units: Unit[] = [...reusablePages.values()].flat();
+          const units: Unit[] = [...reusablePages.values(),...direct.values(),clips].flat()
+            .filter((u,i,all)=>all.findIndex(v=>v.id===u.id)===i);
           // Located sheets need no second classification of garbled OCR. Keep
           // their original page alongside the topics of the verified prompts.
           if(sheet && registered.size){
@@ -1732,7 +1783,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           if (questions) {
             const position=(unit:Unit)=>normalizeText(pages[(unit.page??0)-1]??"").indexOf(normalizeText(unit.quote));
             units.sort((a,b)=>(a.page??0)-(b.page??0) || position(a)-position(b));
-          } else if (reusablePages.size) units.sort((a,b) => (a.page ?? 0) - (b.page ?? 0));
+          } else if (reusablePages.size || direct.size) units.sort((a,b) => (a.page ?? 0) - (b.page ?? 0));
           if (!dropped.length && !req.quality?.disablePageReuse) {
             for (const [n,key] of keys) {
               if (reusablePages.has(n) || originals.has(n)) continue;
@@ -1874,7 +1925,11 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       try {
         // Short question sets together, then the corresponding answer files.
         const tail = (s: PipelineSource) => Number(!!eligibleWeek(s) && pairKey(s.path)?.kind === "answer");
-        await readSources([...files].sort((a,b) => tail(a) - tail(b)), deps.readers, async s => {
+        const urgency = (s:PipelineSource) => {
+          const i = req.urgency?.indexOf(req.sourceWeeks?.[s.id] ?? 0) ?? -1;
+          return teaching && i>=0 ? i : Number.MAX_SAFE_INTEGER;
+        };
+        await readSources([...files].sort((a,b) => urgency(a)-urgency(b) || tail(a) - tail(b)), deps.readers, async s => {
           await deps.controls?.();
           if (retried) result.failed = result.failed.filter(f => f.id !== s.id);
           try { await processSource(s, retried); } finally { batch.finish(s.id); }
@@ -1898,13 +1953,17 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     await execute(primaryFiles, false);
     if (planning && result.sourcePlan) {
       try {
-        result.coverage = await fillGaps(result.sourcePlan, teaching, summarize, planning, async ids => {
+        const canSupplement=teaching && planning.rounds>0 && result.sourcePlan.files.some(f=>f.use==="reserve");
+        result.coverage = await fillGaps(result.sourcePlan, coverageTopics, async ()=>{
+          if(canSupplement)await recoverInk();
+          return summarize();
+        }, planning, async ids => {
           const extra = todo.filter(s => ids.has(s.id) && !attempted.has(s.id) && decisions.get(s.id)?.use === "reserve");
           for (const s of extra) attempted.add(s.id);
           total += extra.length;
           await prepare(extra);
           await execute(extra, false);
-        }, deps);
+        }, deps, !!teaching);
       } catch (e) {
         aborted();
         result.warnings.push("Coverage check incomplete. No more supplementary reading. " + (e as Error).message);
@@ -1945,8 +2004,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
 
   let reviewBytes=0;
   if(deps.ink && !req.studio){
-    inkReviews=await handwriting({req,result,work,done,fileOf,week:u=>conceptWeek(u.concepts[0],byId),
-      ink:deps.ink,agent:deps.agent,tokensUsed:deps.tokensUsed,signal:deps.signal,progress:deps.progress});
+    await recoverInk();
     const changedSources=new Set(result.processed.map(s=>s.id));
     const relevant=inkReviews.filter(r=>req.step==="pages" || changedSources.has(r.source) || changedSources.has(r.questionSource));
     for(const row of relevant) weeksTouched.add(row.week);
@@ -1961,6 +2019,41 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   }
   // ── Pages: every unit in use, under each concept it serves ──
   const { byConcept, unitById } = await indexEvidence(true);
+  // A model can refer to an admitted unit, never supply a path or page number.
+  const admitted = (u:PageUnit) => {
+    const s=req.sources.find(s=>s.id===u.sourceId);
+    if(!s || !done.has(s.id) || !inScope(conceptWeek(u.concepts[0],byId)) ||
+       (scope && req.sourceWeeks?.[s.id] && !scope.includes(req.sourceWeeks[s.id])))return;
+    if(req.pageRanges?.[s.id] && (!u.page || !pageNumbers(pageRanges(req.pageRanges[s.id])).has(u.page)))return;
+    return s;
+  };
+  // Nearby prose gives the writer context. Only the checked unit can be
+  // cited. A problem never gains hidden solution text from the page.
+  const readPage: ReadPage = async u=>{
+    const s=admitted(u);
+    if(!s || s.class!=="readable" || u.kind!=="passage" || protectedSource(s.path) || !u.page)return;
+    const text=await cachedText(s);
+    const body=text?.pages[u.page-1];
+    if(!body || body===u.quote || text?.ocr?.includes(u.page) || needsPageImage(body) || protectedText(body))return;
+    const at=body.indexOf(u.quote);
+    if(at>=0)return body.slice(Math.max(0,at-450),at+u.quote.length+450);
+  };
+  const inspect:Inspect = async (u,region) => {
+    const s=admitted(u);
+    if(!s)return;
+    let image=u.image?.split(",")[1];
+    if(!image && u.page && deps.pdfPages && /\.pdf$/i.test(s.path) &&
+       (req.step==="pages" || result.processed.some(r=>r.id===s.id))){
+      const file=await fileOf(s);
+      const bytes=(await deps.pdfPages(file,[u.page],1600))["page-"+u.page+".jpg"];
+      if(bytes)image=Buffer.from(bytes).toString("base64");
+    }
+    if(region && image){
+      if(!deps.ink)return;
+      [image]=await deps.ink<string[]>({crops:[{image,rect:region,zoom:true}]});
+    }
+    if(image)return Buffer.from(image,"base64");
+  };
   const primary = (id: string) => (byConcept.get(id) ?? []).filter((u) => u.concepts[0] === id);
   /** Writing for concepts of other weeks, read from the cache only (for the refresh questions). */
   const earlierWriting = new Map<string, Awaited<ReturnType<typeof cachedComposed>>>();
@@ -1991,7 +2084,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   const policy = req.policy;
   const writers = Number.isInteger(policy?.writers) && policy!.writers > 0 ? Math.min(4, policy!.writers) : deps.writers;
   const reviewOnly = req.step==="pages" && req.applyHandwriting===true;
-  if (!reviewOnly && policy?.adaptive && weekOrder.length && req.commentary !== false && !req.plainFirst) {
+  if (!reviewOnly && policy?.adaptive && weekOrder.length && (!teaching || weekOrder.length > 1) && req.commentary !== false && !req.plainFirst) {
     const label = "Plan the study sequence";
     deps.progress(label);
     const outline = weekOrder.map(week => ({
@@ -2072,7 +2165,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const notes = direction ? Object.fromEntries(concepts.map(c => [c.id, [req.notes?.[c.id], direction].filter(Boolean).join("\n")])) : req.notes;
     if (writeNow) {
       try {
-        writing = await writeWeek({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, ...(writers ? { writers } : {}) });
+        writing = await writeWeek({ teaching, inspect, readPage, ink: deps.ink, concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), progress: deps.progress, warnings: result.warnings, label, outcome: deps.outcome, cacheOnly, reviewOnly, preview, notes, ...(writers ? { writers } : {}) });
         missing.push(...(writing.missing ?? []));
       } catch (e) {
         aborted();
@@ -2090,7 +2183,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       if (u) u.alsoIn = also;
     }
     // The week's lecture clips, tidied for reading (bridge/clips.ts); the words as heard stay behind them.
-    if (writeNow) {
+    if (writeNow && !teaching) {
       const clips = concepts.flatMap((c) => primary(c.id)).filter((u) => u.t !== undefined && u.kind === "passage" && !u.readable);
       if (clips.length) {
         const tidy = await readableClips(clips, deps.agent, work, (l) => deps.progress(`${label}: ${l}`), { where: label, outcome: deps.outcome, cacheOnly, missing }).catch(() => new Map<string, string>());
@@ -2115,7 +2208,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     for (const [id] of [...leans].sort((a, b) => b[1] - a[1])) {
       const w = conceptWeek(id, byId);
       if (!byId.has(id) || w >= week) continue;
-      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id], deps.reviewer ?? JSON.stringify(req.roles?.reviewer)));
+      if (!earlierWriting.has(id)) earlierWriting.set(id, await cachedComposed(byId.get(id)!, byConcept.get(id) ?? [], byId, work, req.notes?.[id], teachingReviewer(teaching, deps.reviewer ?? JSON.stringify(req.roles?.reviewer))));
       const r = earlierWriting.get(id)?.recall[0];
       buildsOn.push({ id, week: w, ...(r ? { q: r.q, a: r.text, cite: r.cite } : {}) });
       if (buildsOn.length >= 6) break;

@@ -114,7 +114,9 @@ export function canDirectJson(
   if (hasHarness) return false;
   const claims = phase === "check" && typeof files["claims.json"] === "string";
   const codexTask = provider === "codex" && phase &&
-    (MECHANICAL_MODEL_PHASES.has(phase) || phase === "plan" || phase === "coverage");
+    (MECHANICAL_MODEL_PHASES.has(phase) || phase === "plan" || phase === "coverage" ||
+      (phase === "write" && typeof files["concepts.json"] === "string") ||
+      (phase === "summary" && typeof files["week.json"] === "string"));
   if (provider !== "claude" && !claims && !codexTask) return false;
   const imageSet = new Set(images ?? []);
   let totalChars = 0;
@@ -167,6 +169,9 @@ export function buildDirectJsonPrompt(
 export function validExtraction(value: unknown, phase?: RunPhase, images?: string[]) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   if (phase === "plan") return ("files" in value && Array.isArray(value.files)) || ("weeks" in value && Array.isArray(value.weeks));
+  if (phase === "write") return ("requests" in value && Array.isArray(value.requests)) ||
+    Object.entries(value).some(([id,section])=>/^C\d+(?:\.\d+)*$/.test(id) && Array.isArray(section?.body));
+  if (phase === "summary") return ["summary","why","oneIdea"].some(k=>Object.hasOwn(value,k));
   if (phase === "check") return "reject" in value && Array.isArray(value.reject);
   if (phase === "coverage") return "gaps" in value && Array.isArray(value.gaps);
   if (phase === "assign") return Array.isArray((value as { matches?: unknown }).matches);

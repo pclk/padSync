@@ -98,7 +98,14 @@ export interface Coverage {
   added: string[];
   reason: string;
 }
+export type TeachingMode = "learning" | "balanced" | "faithful";
+export interface LearningOptions {
+  teaching?: TeachingMode;
+  reservePercent?: number;
+}
 export interface Planning {
+  /** All admitted files are required. There is no discretionary reading budget. */
+  requireAll?: boolean;
   locked?: boolean;
   instructions: string;
   strategy: string;

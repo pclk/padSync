@@ -264,3 +264,13 @@ it("checks cited claims inline with Neon or Codex and leaves other reviews alone
   expect(validExtraction({ reject: [] }, "check")).toBe(true);
   expect(validExtraction({ passed: true }, "check")).toBe(false);
 });
+
+it("uses direct JSON for the concept writer and weekly summary without inlining unrelated tasks",()=>{
+  expect(canDirectJson("codex",false,{"concepts.json":"[]"},[],"write")).toBe(true);
+  expect(canDirectJson("codex",false,{"week.json":"{}"},[],"summary")).toBe(true);
+  expect(canDirectJson("codex",true,{"concepts.json":"[]"},[],"write")).toBe(false);
+  expect(validExtraction({requests:[]},"write")).toBe(true);
+  expect(validExtraction({"C1.2":{body:[]}},"write")).toBe(true);
+  expect(validExtraction({summary:{}},"summary")).toBe(true);
+  expect(validExtraction({wrong:[]},"write")).toBe(false);
+});

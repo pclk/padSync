@@ -780,6 +780,8 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
                   <p>
                     {tokens.calls} calls · {tokens.input.toLocaleString()} input · {tokens.output.toLocaleString()} output
                     tokens · {tokens.reported} calls reported usage
+                    {tokens.cacheAmbiguous && <span> · Provider cache counts inconsistent. Cached share unknown.</span>}
+                    {tokens.phaseMs && tokens.reported>0 && <span> · {Math.round(Object.values(tokens.phaseMs).reduce((n,t)=>n+t,0)/tokens.reported/1000)} s per reported call</span>}
                     {tokens.cached !== undefined && <span> · {tokens.cached.toLocaleString()} cached input tokens</span>}
                   </p>
                 )}

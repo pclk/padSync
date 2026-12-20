@@ -219,6 +219,26 @@ export function SourceInspection({ review: r }: { review: Review }) {
             </p>
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">Source quality and reuse</summary>
+              <label className="mt-3 flex items-center gap-2">Reference writing
+                <select className="field" disabled={!!active || assigning} value={r.plan.teaching ?? "balanced"}
+                  onChange={e=>r.edit({teaching:e.target.value as SourcePlan["teaching"]})}>
+                  <option value="learning">Learning-first · more original examples</option>
+                  <option value="balanced">Balanced · explain from evidence</option>
+                  <option value="faithful">Source-faithful · only supplied working</option>
+                </select>
+              </label>
+              <p className="text-xs text-slate-600">AI examples and derivations are labelled and excluded from grading. Original answers keep the handwriting checks below.</p>
+              <label className="mt-3 flex items-center gap-2">
+                <input type="checkbox" disabled={!!active || assigning} checked={!!r.plan.requireAll}
+                  onChange={e=>r.edit({requireAll:e.target.checked})} />
+                Require every eligible file in automatic plans
+              </label>
+              <label className="mt-3 flex items-center gap-2">Keep plan capacity free
+                <select className="field" disabled={!!active || assigning} value={r.plan.reservePercent ?? 0}
+                  onChange={e=>r.edit({reservePercent:Number(e.target.value)})}>
+                  {[0,5,10,20,30].map(n=><option key={n} value={n}>{n ? n+"% where usage is reported" : "Provider limits only"}</option>)}
+                </select>
+              </label>
               <label className="mt-3 flex items-center gap-2">Handwriting detail
                 <select className="field" disabled={!!active || assigning} value={handwritingSettings(r.plan).inkDetail??""}
                   onChange={e=>r.edit({inkDetail:(e.target.value||null) as SourcePlan["inkDetail"]})}>
