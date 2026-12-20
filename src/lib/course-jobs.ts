@@ -392,7 +392,6 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
       extra.smallParts = selected.smallParts;
       extra.fullBooks = selected.fullBooks;
       if (selected.holdScans) extra.holdScans = true;
-      if (selected.maxMathsPages !== undefined) extra.maxMathsPages = selected.maxMathsPages;
     }
   }
   // The pages come out in priority order (the Overview reads most important first).
@@ -426,7 +425,12 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
   if (step === "process") {
     const selection = sourceSelection(sources, plan, folder.data.course!, extra.only, selected.excludeBookPdfs);
     count = selection.files.length;
-    extra.quality = plan.quality ?? {};
+    extra.quality = {...plan.quality};
+    if (plan.teaching==="faithful") extra.maxMathsPages = selected.maxMathsPages;
+    else {
+      delete extra.quality.wholeMathsPages;
+      delete extra.quality.disablePageReuse;
+    }
     if (Object.values(selection.sourceWeeks).some(Boolean)) extra.sourceWeeks = selection.sourceWeeks;
     if (adaptive) {
       const settings = readingSettings(folder, selection.scope, processing);
@@ -450,7 +454,7 @@ export async function startPipeline(folder: FolderEntity, step: PipelineStep, ex
     }
   }
   if (planning) step = "plan";
-  if(step==="process" || step==="pages"){
+  if((step==="process" || step==="pages") && (plan.teaching==="faithful" || extra.applyHandwriting)){
     Object.assign(extra, handwritingSettings(plan));
     extra.inkRetries=plan.inkRetries;
     extra.inkBudget=plan.inkBudget;
@@ -610,7 +614,7 @@ async function finish(job: CourseJob, done: ServerJob) {
       return d && d.fingerprint === s.data.fingerprint ? [{...s, readingPages:d.pages}] : [];
     });
     const estimate = files.length === primary.size ? describeEstimate(estimateRun(files,
-      selectedTopics(folder.data.course.concepts ?? [], job.weekScope), job.processing)) : undefined;
+      selectedTopics(folder.data.course.concepts ?? [], job.weekScope), job.processing, [], read(keys.sourcePlan,defaultPlan).teaching!=="faithful")) : undefined;
     writeValue<ReadingPlan>(keys.readingPlan, {jobId:job.id, proposal:result.sourcePlan, ...job.review, estimate});
     showNotice({tone:"done",message:job.code + " · Source plan ready for review", href:sourcesHref(job.courseId, "pages"), action:"Review"});
     return;

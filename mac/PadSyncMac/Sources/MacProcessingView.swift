@@ -197,17 +197,17 @@ struct MacProcessingView: View {
             if let excluded = e.excludedBooks, excluded > 0 {
                 Text("Leaving out \(excluded) book PDF\(excluded == 1 ? "" : "s") from this estimate and update.").font(Pad.smMedium)
             }
-            Text("About \(range(e.minutes)) min · \(range(e.calls)) calls · \(e.writingCalls) for writing and checking")
+            Text("About \(range(e.minutes)) min · \(range(e.calls)) calls · \(e.writingCalls) for writing and review")
                 .font(Pad.smMedium)
             Text("\(range(e.inputTokens)) input · \(range(e.outputTokens)) output · " +
                  (e.reasoningTokens.map { "\($0.formatted()) thinking" } ?? "Thinking needs matching run history"))
             if e.mathsTokens.input > 0 {
                 Text("Heavy maths transcription could add about \(e.mathsTokens.input.formatted()) input and \(e.mathsTokens.output.formatted()) output tokens.")
             }
-            if preset.holdScans == true || preset.maxMathsPages != nil {
+            if preset.holdScans == true || (preset.mathsLimits?.isEmpty == false && preset.maxMathsPages != nil) {
                 Text("PDF checks on · Estimates include text from files that may be held.")
             }
-            Text("Estimated API prices in USD cover input and output tokens only. Thinking, maths transcription and retries can add more. Subscription usage varies.")
+            Text("Estimated API prices in USD cover input and output tokens only. Thinking, images and retries can add more. Subscription usage varies.")
             DisclosureGroup("How usage is estimated") {
                 Text("About \(e.sourceTokens.formatted()) source tokens at four characters per token. Input includes instructions and repeated evidence. Output assumes 10–35% of the text is selected. Thinking needs at least three matching calls. Time assumes 45 seconds per call with some running together. A dash means no estimate is available.")
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
@@ -219,7 +219,7 @@ struct MacProcessingView: View {
     private func options(_ preset: Preset) -> some View {
         DisclosureGroup("Customize \(preset.label)") {
             VStack(alignment: .leading, spacing: 8) {
-                option(preset, "commentary", "Write and check explanations, summaries and personal notes", preset.commentary)
+                option(preset, "commentary", "Write explanations, summaries and personal notes", preset.commentary)
                 option(preset, "plainFirst", "Show source pages while writing, except on weeks with ink", preset.plainFirst)
                     .disabled(!preset.commentary)
                 option(preset, "smallParts", "Read in smaller batches of 30,000 characters", preset.smallParts)
@@ -230,15 +230,20 @@ struct MacProcessingView: View {
                     .disabled(preset.excludeBookPdfs == true)
                 if let limits = preset.mathsLimits {
                     option(preset, "holdScans", "Hold PDFs when at least half the pages needed OCR", preset.holdScans == true)
-                    Picker("New maths pages per PDF", selection: Binding(
-                        get: { preset.maxMathsPages ?? -1 },
-                        set: { configure(preset.id, ["maxMathsPages": $0]) }
-                    )) {
-                        Text("No limit").tag(-1)
-                        ForEach(limits, id: \.self) { n in Text(String(n)).tag(n) }
+                    if limits.isEmpty {
+                        Text("The writer reads original pages directly. Switch to Source-faithful to transcribe and verify.")
+                            .foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Picker("New maths pages per PDF", selection: Binding(
+                            get: { preset.maxMathsPages ?? -1 },
+                            set: { configure(preset.id, ["maxMathsPages": $0]) }
+                        )) {
+                            Text("No limit").tag(-1)
+                            ForEach(limits, id: \.self) { n in Text(String(n)).tag(n) }
+                        }
+                        Text("Held PDFs stay pending. The maths limit applies after textbook mapping and skips cached pages. Each new page can take up to three readings.")
+                            .foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("Held PDFs stay pending. The maths limit applies after textbook mapping and skips cached pages. Each new page can take up to three readings.")
-                        .foregroundStyle(Pad.textMuted).fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
                     Text("Saved on this Mac for this course. Scans use no model.").foregroundStyle(Pad.textMuted)

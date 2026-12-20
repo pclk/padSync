@@ -10,17 +10,16 @@
 //             touch are rendered again (bridge/pages.ts) and course events go to the calendar
 //   pages     render the given weeks again from the units already on the Mac
 //
-// The AI picks passages, and code checks each one is really in the file; pages whose maths the text
-// layer garbles are read from their image first (bridge/math-pages.ts). The week's writing joins the
-// passages into one explanation per concept, every sentence citing its sources and checked against
-// them (bridge/compose.ts). Units are cached on the Mac in
+// Direct study writing uses local passages and original page images. Source-faithful
+// reading also transcribes maths (bridge/math-pages.ts) and independently reviews
+// all claims (bridge/compose.ts). Units are cached on the Mac in
 // <course>/.padsync/ (hidden, so scans skip it), by content fingerprint: an unchanged file is never
 // read twice, and a moved one keeps its units. Erasable TypeScript only (see lib.ts).
 
 import { callPool, readSources } from "./source-queue.ts";
 import { addressedParts, resolveSpan, spanPrompt, type Span } from "./source-spans.ts";
 import { changedPassages, type ChangedPassage } from "./evidence.ts";
-import { lectureClips, mapPassages, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
+import { lectureClips, mapPassages, visualTopics, protectedSource, protectedText, type Inspect, type ReadPage } from "./source-library.ts";
 import { teachingReviewer, cachedComposed, writeForYou, writeWeek, type ForYou, type StudyOpen, type WeekWriting } from "./compose.ts";
 import { pageEntry, pageKeys, prosePrefix, type PageEntry, type PageLayout } from "./page-reuse.ts";
 import { batchReadings } from "./reading-batches.ts";
@@ -260,6 +259,8 @@ export interface Unit {
   tEnd?: number;
   /** The figure's picture, or the clip's key frame: a JPEG in <course>/.padsync/figures/. */
   image?: string;
+  /** Whole page offered to the study writer. Never an extracted answer. */
+  visual?: "question" | "answer" | "page";
   /** Its page's maths couldn't be read reliably: the page's picture is shown instead of the quote. */
   originalPage?: boolean;
   /** What the passage does (definition, intuition, theorem, proof, example, …), the breakdown's call. */
@@ -907,7 +908,7 @@ export function breakdownInputHash(concepts: Pick<Concept, "id" | "label" | "par
   const tree = [...concepts].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map(({ id, label, parent, week }) => ({ id, label, parent, week }));
   return createHash("sha256").update(JSON.stringify({ v: BREAKDOWN_VERSION, sourceClass, concepts: tree, prompt: breakdownPrompt.toString(), maths: 2,
     // Keep the existing hash for standard reads. A different scope must never reuse a partial read.
-    ...(reading.teaching && reading.teaching!=="faithful" ? {library:1, teaching:reading.teaching} : {}),
+    ...(reading.teaching && reading.teaching!=="faithful" ? {library:2, teaching:reading.teaching} : {}),
     ...(reading.smallParts ? { smallParts: true } : {}), ...(reading.fullBooks ? { fullBooks: true } : {}) })).digest("hex");
 }
 
@@ -1306,7 +1307,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
   let inkReviews:InkReview[]=[];
   let inkCount=-1;
   const recoverInk = async () => {
-    if(!deps.ink || req.studio || inkCount===result.processed.length)return;
+    if((teaching && !req.applyHandwriting) || !deps.ink || req.studio || inkCount===result.processed.length)return;
     inkReviews=await handwriting({req,result,work,done,fileOf,week:u=>conceptWeek(u.concepts[0],byId),
       ink:deps.ink,agent:deps.agent,tokensUsed:deps.tokensUsed,signal:deps.signal,progress:deps.progress});
     inkCount=result.processed.length;
@@ -1316,7 +1317,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     const unitById = new Map<string, PageUnit>();
     /** The picture as a data: URL, read when the page is rendered (pages are self-contained). */
     const picture = async (name?: string) => {
-      if (!name || !/^[0-9a-f]{16}-[ptm]\d+\.jpg$/.test(name)) return undefined;
+      if (!name || !/^[0-9a-f]{16}-[ptmv]\d+\.jpg$/.test(name)) return undefined;
       const buf = await readFile(join(work, "figures", name)).catch(() => null);
       return buf ? `data:image/jpeg;base64,${buf.toString("base64")}` : undefined;
     };
@@ -1327,8 +1328,12 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       const b = done.get(sid);
       if (!b) continue;
       for (const u of b.units) {
+        // Previously processed ranges of this PDF remain on disk. Only the
+        // range explicitly admitted to this update can become new evidence.
+        if (teaching && u.visual && req.pageRanges?.[sid] &&
+            (!u.page || !pageNumbers(pageRanges(req.pageRanges[sid])).has(u.page))) continue;
         const { image: file, ...unit } = u;
-        if (unit.page && b.inkPages?.includes(unit.page) && (req.handwriting==="manual" || req.handwriting==="strict" ||
+        if (unit.page && b.inkPages?.includes(unit.page) && ((teaching && !req.applyHandwriting) || req.handwriting==="manual" || req.handwriting==="strict" ||
             inkReviews.some(r=>r.source===sid && (r.page===unit.page || r.endPage===unit.page)))) delete unit.solution;
         // Ids come from the quote: the same words in two files (a question and its answer file) get the file's id too.
         const rest = ids.has(u.id) ? { ...unit, id: `${u.id}-${sid}` } : unit;
@@ -1464,7 +1469,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           const still = STILL_IMAGE.test(file);
           // An empty PDF cannot trigger maths transcription. Avoid mapping
           // hundreds of empty headings or charging for a blank text file.
-          if (!still && !pages.some(p => p.trim())) {
+          if (!still && !pages.some(p => p.trim()) && !(teaching && pdf && s.class!=="admin" && req.quality?.holdWeak===false)) {
             if (video) throw new Error("no speech found in the recording");
             throw new Error(pdf ? "No readable text after OCR. Try a searchable PDF or a clearer scan." : "No readable text. Check the file and try again.");
           }
@@ -1483,7 +1488,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           }
           const book = pages.length >= 80 && /(?:^|\/)(?:text ?books?|books?|readings?|references?)\//i.test(s.path);
           const outlineFile = (key: string) => join(work, "outlines", s.fingerprint, key + ".json");
-          const ordinary = teaching && !req.quality?.wholeMathsPages && s.class==="readable" &&
+          const ordinary = teaching && s.class==="readable" &&
             !pairKey(s.path) && !protectedSource(s.path) && !still;
           const bookTopics = topics.filter(t=>!topics.some(other=>other.parent===t.id));
           const bookMap = ordinary && book && !explicit && !req.fullBooks && bookTopics.length
@@ -1497,7 +1502,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           }) : null);
           const eligible = pages.map((_, i) => i + 1).filter(n => !selected || selected.has(n));
           const inputHash = breakdownInputHash(topics, s.class, req);
-          const optimized = pdf && s.class !== "admin" && (req.roles || req.planning || req.quality);
+          const optimized = !teaching && pdf && s.class !== "admin" && (req.roles || req.planning || req.quality);
           const layouts: Record<number,PageLayout> = optimized && deps.layouts && eligible.length &&
             (!req.quality?.disablePageReuse || !req.quality?.wholeMathsPages)
             ? await deps.layouts(file, eligible).catch(e => {
@@ -1513,7 +1518,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           // Registered scans already have a checked printed prompt. Skip the
           // redundant whole-page transcription, but retain the original image.
           const registered = new Set<number>();
-          const partner = pdf && deps.ink && !req.studio && !req.quality?.wholeMathsPages && ocr?.length
+          const partner = !teaching && pdf && deps.ink && !req.studio && !req.quality?.wholeMathsPages && ocr?.length
             ? pairSources(req.sources).get(s.id) : undefined;
           const sheet = partner && result.processed.some(r=>r.id===partner) && req.sources.find(q=>q.id===partner);
           if (sheet && pdfPages && /\.pdf$/i.test(sheet.path)) {
@@ -1566,26 +1571,51 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
           // An exact excerpt with a unique syllabus match can go straight to
           // the writer. Never use degraded text as a quotation.
           const direct = new Map<number,Unit[]>();
+          // In study mode the writer sees the admitted originals. Never turn
+          // damaged OCR or a model's interpretation into a quote or answer key.
+          if (teaching && (pdf || still) && s.class !== "admin") {
+            const pair = pairKey(s.path);
+            const matches = bookMap ?? mapPassages(pages, topics)!;
+            const visual = eligible.filter(n => still || pair || !pages[n-1].trim() || scanned.has(n) || figures?.[n-1] ||
+              needsPageImage(pages[n-1]) || s.class==="problem" || protectedSource(s.path));
+            if (visual.length && !pdfPages) return hold("Choose an image-capable writer to read the original pages.");
+            const routed = await visualTopics(topics.map(c=>({...c,week:conceptWeek(c.id,byId)})),
+              pages,visual,matches,s.name,read);
+            if (routed.size!==visual.length)
+              return hold("Assign the file or its page ranges to a week. Uncertain pages: "+
+                visual.filter(n=>!routed.has(n)).slice(0,12).join(", ")+".");
+            if (visual.length) {
+              status("indexing "+visual.length+" original pages locally");
+              await mkdir(join(work,"figures"),{recursive:true});
+              for (let i=0;i<visual.length;i+=8) {
+                aborted();
+                const batch = visual.slice(i,i+8);
+                const images = await pdfPages!(file,batch,1320);
+                for (const n of batch) {
+                  const bytes = images["page-"+n+".jpg"];
+                  if (!bytes?.length) throw new Error("Could not render page "+n+" for the writer.");
+                  const image = s.fingerprint.slice(0,16)+"-v"+n+".jpg";
+                  await writeFile(join(work,"figures",image),bytes);
+                  const concepts = routed.get(n)!;
+                  direct.set(n,[{id:unitId("visual "+s.fingerprint+" "+n),kind:"figure",quote:"",page:n,
+                    concepts,image,visual:pair?.kind ?? (s.class==="problem" ? "question" : "page")}]);
+                }
+              }
+            }
+          }
           if(ordinary){
             const matches = bookMap ?? mapPassages(pages,topics)!;
             for(const n of eligible){
               const concepts=matches.get(n);
               const quote=pages[n-1].trim();
-              if(!concepts || concepts.length!==1 || scanned.has(n) || reusablePages.has(n) ||
+              if(direct.has(n) || !concepts || concepts.length!==1 || scanned.has(n) || reusablePages.has(n) ||
                  figures?.[n-1] || protectedText(quote) || quote.length>2400)continue;
-              if(needsPageImage(quote)){
-                // Only an original image and a clean caption can bypass a
-                // transcription. No raw PDF maths enters the evidence.
-                const caption=quote.split("\n")[0].trim();
-                if(!pdf || !deps.figure || !caption || caption.length>180 || needsPageImage(caption) ||
-                   !caption.toLowerCase().includes(byId.get(concepts[0])!.label.toLowerCase()))continue;
-                direct.set(n,[{id:unitId("image "+n+" "+caption),kind:"figure",quote:caption,page:n,concepts}]);
-              }else direct.set(n,[{id:unitId(quote),kind:"passage",quote,page:n,concepts}]);
+              if(!needsPageImage(quote)) direct.set(n,[{id:unitId(quote),kind:"passage",quote,page:n,concepts}]);
             }
-            if(direct.size)status("indexed "+direct.size+" matched pages locally");
+            if(direct.size)status("indexed "+direct.size+" pages locally");
           }
 
-          if (pdfPages && (pdf || still) && s.class !== "admin") {
+          if (!teaching && pdfPages && (pdf || still) && s.class !== "admin") {
             const pending: number[] = [];
             const cache = join(work, optimized ? "maths-v2" : "transcriptions", s.fingerprint);
             const originalName = (number: number) => s.fingerprint.slice(0, 16) + "-m" + number + ".jpg";
@@ -1687,9 +1717,9 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
             result.warnings.push(s.name + ", page " + number + ": its maths couldn't be read reliably. Only material matched to a topic is shown as a picture. Check the original PDF.");
           extra.ocrPages = ocr?.length ?? 0;
           extra.skippedPages = selected ? pages.length - selected.size : 0;
-          if (ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
+          if (!teaching && ocr?.length) result.warnings.push(`${s.name}: ${ocr.length} scanned page${ocr.length === 1 ? "" : "s"} read by OCR; quotes from ${ocr.length === 1 ? "it" : "them"} may have OCR errors`);
           const chars = pages.reduce((n, p) => n + p.trim().length, 0);
-          if (pdf && !registered.size && chars < 30 * pageCount) throw new Error("Too little readable text after OCR. Try a searchable PDF or a clearer scan.");
+          if (pdf && !direct.size && !registered.size && chars < 30 * pageCount) throw new Error("Too little readable text after OCR. Try a searchable PDF or a clearer scan.");
           // Without reliable text a drawing still belongs in the course.
           // Route its original pixels to a concept, never invent a transcript.
           const pictureOnly = still && !pages[0]?.trim();
@@ -1791,7 +1821,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
               if (entry) await writeJson(pageFile(key), entry);
             }
           }
-          const inkPages = pdf && pairKey(s.path)?.kind==="answer"
+          const inkPages = !teaching && pdf && pairKey(s.path)?.kind==="answer"
             ? [...new Set([...extra.mathsPictures,...eligible.filter(n=>scanned.has(n) && needsPageImage(pages[n-1]))])] : [];
           b = { version: BREAKDOWN_VERSION, fingerprint: keyOf(s), units, events, dropped, ...(inkPages.length ? {inkPages}:{}), at: (deps.now ?? Date.now)(), solutionsWhole: true, inputHash, ...(prev?.lectern ? { lectern: prev.lectern } : {}) };
           // Made again for the same file: what it had before counts as touched, so pages drop what moved.
@@ -2132,7 +2162,8 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     aborted();
     // "(k/n)" lets devices show how far the run is, with a time left (src/lib/course-jobs.ts runFraction).
     deps.progress(`(${k + 1}/${weekOrder.length}) Week ${week}`);
-    const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week && primary(c.id).length));
+    const concepts = sortConcepts(req.concepts.filter((c) => conceptWeek(c.id, byId) === week &&
+      (primary(c.id).length || (teaching && byConcept.get(c.id)?.some(u=>u.visual && u.image)))));
     if (!concepts.length) {
       // Nothing left in the week: an empty page, so its old sections go to the orphan tray.
       for (const kind of ["reference", "overview"] as const) {
@@ -2175,7 +2206,7 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
     // The student's own block, from what their dialogues left open (plan 2.3): its own pass, cache and check.
     let forYou: Map<string, ForYou> | undefined;
     if (writeNow && req.study && Object.keys(req.study).length) {
-      forYou = await writeForYou({ concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), label, warnings: result.warnings, outcome: deps.outcome, progress: deps.progress, cacheOnly, missing })
+      forYou = await writeForYou({ teaching, concepts, tree: byId, units: (id) => byConcept.get(id) ?? [], study: req.study, agent: deps.agent, cacheDir: work, reviewer: deps.reviewer ?? JSON.stringify(req.roles?.reviewer), label, warnings: result.warnings, outcome: deps.outcome, progress: deps.progress, cacheOnly, missing })
         .catch((e: Error) => (aborted(), result.warnings.push(`${label}: no For you (${e.message})`), undefined));
     }
     for (const [id, also] of writing?.alsoIn ?? []) {
@@ -2195,6 +2226,13 @@ export async function runPipeline(rawRequest: unknown, deps: PipelineDeps): Prom
       result.deferredWeeks.push(week);
       deps.progress(`${label}: waits for the next job (the run's writing time is used up)`);
       continue;
+    }
+    // A shared sheet is only a candidate until the writer actually uses it.
+    // Close local availability gaps, never an orchestrator's substantive gap.
+    if (teaching && writing && result.coverage) {
+      const used = new Set([...writing.composed.values()].filter(c=>c.body.some(b=>
+        "cite" in b && b.cite.some(id=>unitById.get(id)?.visual))).map(c=>c.concept));
+      result.coverage.gaps = result.coverage.gaps.filter(g=>g.missing!=="No checked source material" || !used.has(g.topic));
     }
     if (writing?.stale?.length) (result.staleWeeks ??= []).push(week);
     // What the week builds on: earlier concepts its units also need, or that are linked to it.

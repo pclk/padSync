@@ -223,11 +223,13 @@ export function SourceInspection({ review: r }: { review: Review }) {
                 <select className="field" disabled={!!active || assigning} value={r.plan.teaching ?? "balanced"}
                   onChange={e=>r.edit({teaching:e.target.value as SourcePlan["teaching"]})}>
                   <option value="learning">Learning-first · more original examples</option>
-                  <option value="balanced">Balanced · explain from evidence</option>
-                  <option value="faithful">Source-faithful · only supplied working</option>
+                  <option value="balanced">Balanced · read originals and solve</option>
+                  <option value="faithful">Source-faithful · transcribe and verify</option>
                 </select>
               </label>
-              <p className="text-xs text-slate-600">AI examples and derivations are labelled and excluded from grading. Original answers keep the handwriting checks below.</p>
+              <p className="text-xs text-slate-600">{r.plan.teaching==="faithful"
+                ? "Reprocess files to transcribe maths, recover supplied answers and independently check the writing."
+                : "The writer reads original pages directly. Only flagged claims get a second review. AI working is labelled and excluded from grading."}</p>
               <label className="mt-3 flex items-center gap-2">
                 <input type="checkbox" disabled={!!active || assigning} checked={!!r.plan.requireAll}
                   onChange={e=>r.edit({requireAll:e.target.checked})} />
@@ -239,39 +241,43 @@ export function SourceInspection({ review: r }: { review: Review }) {
                   {[0,5,10,20,30].map(n=><option key={n} value={n}>{n ? n+"% where usage is reported" : "Provider limits only"}</option>)}
                 </select>
               </label>
-              <label className="mt-3 flex items-center gap-2">Handwriting detail
-                <select className="field" disabled={!!active || assigning} value={handwritingSettings(r.plan).inkDetail??""}
-                  onChange={e=>r.edit({inkDetail:(e.target.value||null) as SourcePlan["inkDetail"]})}>
-                  <option value="">Automatic · complete for maths</option>
-                  <option value="answers">Answers only</option>
-                  <option value="standard">Standard · matching lines</option>
-                  <option value="complete">Complete working · check each step</option>
-                  <option value="archival">Archival · include notes and crossings-out</option>
-                </select>
-              </label>
-              <label className="mt-3 flex items-center gap-2">Handwriting verification
-                <select className="field" disabled={!!active || assigning} value={handwritingSettings(r.plan).handwriting}
-                  onChange={e=>r.edit({handwriting:e.target.value as import("../../../bridge/handwriting").VerificationMode})}>
-                  <option value="economy">Economy · one read</option>
-                  <option value="balanced">Balanced · independent checks</option>
-                  <option value="strict">Strict · require symbolic verification</option>
-                  <option value="manual">Manual · approve every answer</option>
-                </select>
-              </label>
+              {r.plan.teaching==="faithful" && <>
+                <label className="mt-3 flex items-center gap-2">Handwriting detail
+                  <select className="field" disabled={!!active || assigning} value={handwritingSettings(r.plan).inkDetail??""}
+                    onChange={e=>r.edit({inkDetail:(e.target.value||null) as SourcePlan["inkDetail"]})}>
+                    <option value="">Automatic · complete for maths</option>
+                    <option value="answers">Answers only</option>
+                    <option value="standard">Standard · matching lines</option>
+                    <option value="complete">Complete working · check each step</option>
+                    <option value="archival">Archival · include notes and crossings-out</option>
+                  </select>
+                </label>
+                <label className="mt-3 flex items-center gap-2">Handwriting verification
+                  <select className="field" disabled={!!active || assigning} value={handwritingSettings(r.plan).handwriting}
+                    onChange={e=>r.edit({handwriting:e.target.value as import("../../../bridge/handwriting").VerificationMode})}>
+                    <option value="economy">Economy · one read</option>
+                    <option value="balanced">Balanced · independent checks</option>
+                    <option value="strict">Strict · require symbolic verification</option>
+                    <option value="manual">Manual · approve every answer</option>
+                  </select>
+                </label>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <label>Extra readings per dispute
+                    <select className="field w-full" disabled={!!active || assigning || r.plan.handwriting==="economy"} value={r.plan.inkRetries??2}
+                      onChange={e=>r.edit({inkRetries:Number(e.target.value)})}>
+                      <option value={0}>None</option><option value={1}>One</option><option value={2}>Two with escalation</option>
+                    </select>
+                  </label>
+                  <label>Extra tokens per run
+                    <select className="field w-full" disabled={!!active || assigning || r.plan.handwriting==="economy" || r.plan.inkRetries===0}
+                      value={r.plan.inkBudget??48000} onChange={e=>r.edit({inkBudget:Number(e.target.value)})}>
+                      {[16000,32000,48000,96000].map(n=><option key={n} value={n}>{n.toLocaleString()}</option>)}
+                    </select>
+                  </label>
+                  <p className="text-xs text-slate-600 sm:col-span-2">The extra token budget is checked between automatic retries. A call may finish over budget. Economy uses one reading.</p>
+                </div>
+              </>}
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <label>Extra readings per dispute
-                  <select className="field w-full" disabled={!!active || assigning || r.plan.handwriting==="economy"} value={r.plan.inkRetries??2}
-                    onChange={e=>r.edit({inkRetries:Number(e.target.value)})}>
-                    <option value={0}>None</option><option value={1}>One</option><option value={2}>Two with escalation</option>
-                  </select>
-                </label>
-                <label>Extra tokens per run
-                  <select className="field w-full" disabled={!!active || assigning || r.plan.handwriting==="economy" || r.plan.inkRetries===0}
-                    value={r.plan.inkBudget??48000} onChange={e=>r.edit({inkBudget:Number(e.target.value)})}>
-                    {[16000,32000,48000,96000].map(n=><option key={n} value={n}>{n.toLocaleString()}</option>)}
-                  </select>
-                </label>
-                <p className="text-xs text-slate-600 sm:col-span-2">The extra token budget is checked between automatic retries. A call may finish over budget. Economy uses one reading.</p>
                 {qualityControls(r.plan).map(({ key, label, enabled }) => (
                   <label key={key} className="flex items-center gap-2">
                     <input type="checkbox" checked={enabled} disabled={!!active || assigning}
@@ -280,7 +286,7 @@ export function SourceInspection({ review: r }: { review: Review }) {
                   </label>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-slate-600">Questions without verified answers stay available for practice. Conflicting answers are withheld from study pages and grading.</p>
+              <p className="mt-2 text-xs text-slate-600">Source-faithful mode can recover grading keys from original solutions. Reprocess the files after switching modes.</p>
             </details>
             {error && (
               <p role="alert" className="text-xs text-red-700">
