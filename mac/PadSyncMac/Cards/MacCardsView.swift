@@ -19,6 +19,7 @@ struct MacCardsView: View {
     @Binding var tab: Tab
     let app: MacAppModel
     @State private var availableWidth: CGFloat = 900
+    private var chatOnly: Bool { app.cardChatVisible && availableWidth < 1060 }
     var active = true
     let onLeave: () -> Void
 
@@ -47,7 +48,7 @@ struct MacCardsView: View {
             }
             if model.remote.connected { Text("Phone remote connected").font(Pad.xs).foregroundStyle(Pad.emerald700) }
             if app.cardChatVisible {
-                if availableWidth >= 1060 {
+                if !chatOnly {
                     HSplitView {
                         cardContent.frame(minWidth: 680)
                         conversation.frame(minWidth: 350, idealWidth: 410, maxWidth: 600)
@@ -120,7 +121,7 @@ struct MacCardsView: View {
         else { browseView }
     }
     private var conversation: some View {
-        MacCardsConversation(app: app, deck: model.deckNotebookId, card: displayedCard)
+        MacCardsConversation(app: app, deck: model.deckNotebookId, card: displayedCard, chatOnly: chatOnly)
             .id(model.deckNotebookId)
     }
 
@@ -133,7 +134,7 @@ struct MacCardsView: View {
     }
 
     private var remoteStep: RemoteOffer? {
-        guard active, !(app.cardChatVisible && availableWidth < 1060), editing == nil, requesting == nil, !showSettings, tab != .browse else { return nil }
+        guard active, !chatOnly, editing == nil, requesting == nil, !showSettings, tab != .browse else { return nil }
         let card = displayedCard
         let stamp = model.snapshot.cards.first { $0.id == card?.id }?.hlc ?? ""
         let step = "\(card?.id ?? "")-\(stamp)-\(offerRetry)"
@@ -162,13 +163,19 @@ struct MacCardsView: View {
 
     // MARK: - Top bar
 
+    // A tab click also returns from full-width chat, even on the already selected tab.
+    private func selectTab(_ next: Tab) {
+        tab = next
+        if chatOnly { app.setCardChat(false) }
+    }
+
     private func topBar(compact: Bool) -> some View {
         let pending = model.pendingCards.count
         return PadTopBar {
             if !compact {
                 Text("Cards").font(Pad.font(Pad.title, .semibold)).foregroundStyle(Pad.text)
             }
-            PadSegmented(selection: $tab, items: [
+            PadSegmented(selection: Binding(get: { tab }, set: selectTab), items: [
                 .init(value: .review, label: "Review", icon: nil, help: "Study this deck"),
                 .init(value: .browse, label: "Browse", icon: nil, help: "Every card in this deck"),
             ])
@@ -182,7 +189,7 @@ struct MacCardsView: View {
             Spacer()
             // The inbox shows only while cards wait (P-50, P-04).
             if pending > 0 || tab == .approve || model.deckReviewCards.contains(where: { !$0.changeRequest.isEmpty }) {
-                Button { tab = tab == .approve ? .review : .approve } label: {
+                Button { selectTab(tab == .approve && !chatOnly ? .review : .approve) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "tray").font(Pad.font(12))
                         if !compact { Text("To approve") }
@@ -201,7 +208,7 @@ struct MacCardsView: View {
                 .help("New card")
             Menu {
                 Button("Review settings…") { showSettings = true }
-                Button("To approve") { tab = .approve }
+                Button("To approve") { selectTab(.approve) }
             } label: {
                 Image(systemName: "ellipsis").font(Pad.font(14, .semibold)).foregroundStyle(Pad.textMuted).frame(width: 30, height: 30).contentShape(Rectangle())
             }
@@ -288,7 +295,7 @@ struct MacCardsView: View {
                         ? "Reviewed \(plural(model.reviewedInSession, "card")) this session."
                         : (result.counts.unseen > 0 ? "\(plural(result.counts.unseen, "new card")) wait for tomorrow." : "Nothing is due.")) {
                 if !model.pendingCards.isEmpty {
-                    Button("Approve \(plural(model.pendingCards.count, "card"))") { tab = .approve }.buttonStyle(.padPrimary)
+                    Button("Approve \(plural(model.pendingCards.count, "card"))") { selectTab(.approve) }.buttonStyle(.padPrimary)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

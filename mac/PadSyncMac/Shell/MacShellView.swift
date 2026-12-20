@@ -13,12 +13,18 @@ struct MacShellView: View {
     /// re-initializes SwiftUI hierarchies (<10 ms warm route swaps).
     @State private var mountedSources = false
     @State private var width: CGFloat = 1200
-    private var compact: Bool {
-        if isCards || isSources { return !sidebarVisible || width < (isCards && app.cardChatVisible ? 1360 : 1150) }
-        return (isLibraryGroup || app.route == .chats) && width < 965
+    private var sidebarThreshold: CGFloat? {
+        switch app.route {
+        case .library, .books, .deleted, .chats: 965
+        case .cards: app.cardChatVisible ? 1360 : 1150
+        case .sources: 1150
+        case .guide: 1120
+        case .notebook, .settings, .web: nil
+        }
     }
+    private var fitsSidebar: Bool { sidebarThreshold.map { width >= $0 } ?? false }
+    private var compact: Bool { sidebarThreshold != nil && (!sidebarVisible || !fitsSidebar) }
     @State private var showNavigation = false
-    private var isWeb: Bool { if case .web = app.route { return true }; return false }
     @State private var activeNotebook: String?
 
     private var navigation: some View {
@@ -42,7 +48,7 @@ struct MacShellView: View {
         HStack(spacing: 0) {
             // An open notebook takes the whole window; the sidebar hides on its own (P-23).
             // Settings replaces the sidebar with its own list (P-36).
-            if sidebarVisible && !compact && !isWeb && !isNotebookRoute && app.route != .settings {
+            if sidebarVisible && fitsSidebar {
                 navigation.frame(width: 240)
             }
             VStack(spacing: 0) {
@@ -55,9 +61,13 @@ struct MacShellView: View {
                     }
                     .padding(.leading, 82).padding(.trailing, 16).frame(height: 44)
                     .background(WindowDragArea()).background(Pad.chrome).zIndex(3)
-                } else if compact && (sidebarVisible || isSources || isCards) {
+                } else if compact {
                     HStack {
-                        Button { showNavigation.toggle() } label: { Image(systemName: "sidebar.left") }
+                        Button {
+                            sidebarVisible = true
+                            if !fitsSidebar { showNavigation.toggle() }
+                        } label: { Image(systemName: "sidebar.left") }
+                            .accessibilityLabel("Show sidebar")
                             .help("Show sidebar")
                             .popover(isPresented: $showNavigation) { navigation.frame(width: 240, height: 450) }
                         Button(action: app.goBack) { Image(systemName: "chevron.left") }.help("Back").disabled(!app.canGoBack)
@@ -99,6 +109,7 @@ struct MacShellView: View {
             trackMounted(app.route)
             if MacFirstRun.shouldShow() { app.showSetup = true }
         }
+        .onChange(of: compact) { if !compact { showNavigation = false } }
         .onChange(of: app.route) { _, next in showNavigation = false; trackMounted(next) }
         .onChange(of: app.currentFolderId) { showNavigation = false }
         .onChange(of: app.paletteOpen) { if app.paletteOpen { showNavigation = false } }
@@ -152,6 +163,7 @@ struct MacShellView: View {
                     onOpenReview: { job in app.tool = .review(job, nb, "") }
                 )
                 .id(nb)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .opacity(showingNb ? 1 : 0)
                 .allowsHitTesting(showingNb)
                 .accessibilityHidden(!showingNb)
@@ -169,6 +181,7 @@ struct MacShellView: View {
                     createCourse: { try app.library.createCourse(name: $0, code: $1, under: "") },
                     openNotebook: { app.openNotebook($0) }
                 )
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .opacity(isSources ? 1 : 0)
                 .allowsHitTesting(isSources)
                 .accessibilityHidden(!isSources)
@@ -195,7 +208,7 @@ struct MacShellView: View {
             }
 
             if case .guide(let chapter) = app.route {
-                MacGuide(chapter: chapter, back: app.goBack).zIndex(1)
+                MacGuide(chapter: chapter, showBack: !compact, back: app.goBack).zIndex(1)
             }
 
             // Explicit web editor or an unrecognised site path.
@@ -231,10 +244,6 @@ struct MacShellView: View {
         return false
     }
 
-    private var isNotebookRoute: Bool {
-        if case .notebook = app.route { return true }
-        return false
-    }
     private var isSources: Bool {
         if case .sources = app.route { return true }
         return false

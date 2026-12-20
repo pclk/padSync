@@ -596,6 +596,15 @@ final class LibraryDocumentView: NSView, NSDraggingSource {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        // AppKit notifies the document before its descendants have inherited the
+        // new appearance. Resolve all layer colours together after propagation.
+        DispatchQueue.main.async { [weak self] in self?.refreshPalette() }
+    }
+
+    private func refreshPalette() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         palette = ResolvedLibraryPalette.resolve(for: self)
         updateColors()
         for v in mountedCourses.values { v.refreshAppearance() }

@@ -51,52 +51,14 @@ struct MacNotebookView: View {
             if model.lecture != nil || model.contextOptions.restoredBox != nil {
                 MacSessionBar(model: model)
             }
-            HSplitView {
-                if showOutline && !compact {
-                    outline.frame(minWidth: 180, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
-                }
-                canvasPane
-                    .frame(minWidth: min(530, max(320, width - 350)), maxWidth: .infinity, maxHeight: .infinity)
-                    // The whole page shows beside the chat: fit to the pane until you zoom yourself.
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-                        paneWidth = w
-                        if model.fitsWidth { model.zoom = fitZoom(w) }
-                    }
-                    .overlay(alignment: .top) { followChip }
-                if model.showChatPanel {
-                    MacChatView(model: model.chat, notebook: model, onReview: onOpenReview,
-                                ipadPages: ipadPages, contextPages: pageRange(model.contextSections(model.chat.contextScope)))
-                        .task { await model.observeDialogue() }
-                        .task(id: model.chat.selectedThreadId) {
-                            while !Task.isCancelled {
-                                model.publishFocus()
-                                try? await Task.sleep(for: .seconds(300))
-                            }
-                        }
-                        .task(id: model.chat.dialogue.phase) {
-                            model.publishStatus()
-                            while !Task.isCancelled && model.chat.dialogue.active {
-                                do { try await Task.sleep(for: .seconds(60)) } catch { return }
-                                model.publishStatus()
-                            }
-                        }
-                        .onChange(of: model.chat.dialogue.caption) { model.publishStatus() }
-                        .onChange(of: model.chat.dialogue.lastError) { _, error in
-                            if error != nil { model.setDialogue(false) }
-                        }
-                        .onDisappear {
-                            model.publishFocus(closed: true)
-                            model.publishStatus(closed: true)
-                        }
-                        .frame(minWidth: 340, idealWidth: min(chatWidth, max(340, width - 530)), maxWidth: .infinity, maxHeight: .infinity)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
-                            if width > 1100 && w >= 340 && w < width - 530 { chatWidth = w }
-                        }
-                }
+            // Measure the space offered by the window, independent of the split's
+            // previous minimum size when switching from three panes to two.
+            GeometryReader { bounds in
+                panes.frame(width: bounds.size.width, height: bounds.size.height)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .task { await store.observeSavedView() }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: model.findPages) {
             if compact { floatingContents = true } else { showOutline = true }
             finding = true
@@ -117,6 +79,52 @@ struct MacNotebookView: View {
         .onChange(of: store.latestRemoteView) { _, next in
             guard let next, next == model.remoteFollowTarget else { return }
             jumpTo(sectionId: next.sectionId, offsetY: next.offsetY, stamp: next.at)
+        }
+    }
+
+    private var panes: some View {
+        HSplitView {
+            if showOutline && !compact {
+                outline.frame(minWidth: 180, idealWidth: 220, maxWidth: 320, maxHeight: .infinity)
+            }
+            canvasPane
+                .frame(minWidth: min(530, max(320, width - 350)), maxWidth: .infinity, maxHeight: .infinity)
+                // The whole page shows beside the chat: fit to the pane until you zoom yourself.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                    paneWidth = w
+                    if model.fitsWidth { model.zoom = fitZoom(w) }
+                }
+                .overlay(alignment: .top) { followChip }
+            if model.showChatPanel {
+                MacChatView(model: model.chat, notebook: model, onReview: onOpenReview,
+                            ipadPages: ipadPages, contextPages: pageRange(model.contextSections(model.chat.contextScope)))
+                    .task { await model.observeDialogue() }
+                    .task(id: model.chat.selectedThreadId) {
+                        while !Task.isCancelled {
+                            model.publishFocus()
+                            try? await Task.sleep(for: .seconds(300))
+                        }
+                    }
+                    .task(id: model.chat.dialogue.phase) {
+                        model.publishStatus()
+                        while !Task.isCancelled && model.chat.dialogue.active {
+                            do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                            model.publishStatus()
+                        }
+                    }
+                    .onChange(of: model.chat.dialogue.caption) { model.publishStatus() }
+                    .onChange(of: model.chat.dialogue.lastError) { _, error in
+                        if error != nil { model.setDialogue(false) }
+                    }
+                    .onDisappear {
+                        model.publishFocus(closed: true)
+                        model.publishStatus(closed: true)
+                    }
+                    .frame(minWidth: 340, idealWidth: min(chatWidth, max(340, width - 530)), maxWidth: .infinity, maxHeight: .infinity)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                        if width > 1100 && w >= 340 && w < width - 530 { chatWidth = w }
+                    }
+            }
         }
     }
 
@@ -198,7 +206,7 @@ struct MacNotebookView: View {
             }
             Button {
                 if model.followIPad { model.followIPad = false } else { resumeFollow() }
-            } label: { Label("Follow iPad", systemImage: "ipad.landscape") }
+            } label: { Label("Follow iPad", systemImage: "ipad.landscape").fixedSize() }
                 .buttonStyle(.pad(.ghost, small: true, pressed: model.followIPad && iPadHere))
                 .help(model.followIPad ? "Stop following the iPad" : "Scroll along with the iPad")
             Button { model.showChatPanel.toggle() } label: { Label("Chat", systemImage: "bubble.left") }

@@ -145,6 +145,20 @@ async function nativeShell(notebook, bridge) {
 
   // Open Notebook (with native Chat panel), Settings, and Course Sources — WebKit must remain unloaded!
   await act("open", { path: `/notebook?id=${notebook}` });
+  // Opening Contents and Chat together used to pin a 1,052 pt minimum across every later screen.
+  const initialLayout = await act("notebookLayout");
+  try {
+    for (const [width, panes] of [[1280, 3], [760, 2]]) {
+      let layout = await act("notebookLayout", { width });
+      const fits = await until(async () => {
+        layout = await act("notebookLayout");
+        return layout.width === width && layout.panes === panes && layout.left === 0 && layout.right === width;
+      }, 5000);
+      check(!!fits, `Native notebook fits ${panes} panes at ${width} pt`, JSON.stringify(layout));
+    }
+  } finally {
+    await act("notebookLayout", { width: initialLayout.width });
+  }
   await act("open", { path: "/settings" });
   await act("open", { path: "/sources" });
   const afterNativeNav = await state();
@@ -342,7 +356,8 @@ try {
   await once(socket, "listening");
   PORT = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
-  app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES"], {
+  app = spawn(binary, ["-nativeShell", "-testControlPort", String(PORT), "-noBridgeMenu", "-ApplePersistenceIgnoreState", "YES",
+    "-padsync.notebook.outline", "YES", "-padsync.mac.showChat", "YES"], {
     // The bridge set-up below writes its config here, never to ~/.config/padsync.
     env: { ...process.env, PADSYNC_TEST_BASE_URL: BASE, PADSYNC_TEST_SESSION: sessionToken(), PADSYNC_BRIDGE_CONFIG: path.join(work, "bridge.json") },
     stdio: ["ignore", "ignore", "pipe"],

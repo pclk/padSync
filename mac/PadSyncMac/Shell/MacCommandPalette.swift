@@ -171,7 +171,7 @@ struct MacShortcutsSheet: View {
                 Spacer()
                 Button("Done") { app.shortcutsOpen = false }.buttonStyle(.pad(.secondary, small: true)).keyboardShortcut(.cancelAction)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .top), GridItem(.flexible(), alignment: .top)], alignment: .leading, spacing: 18) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 32, alignment: .top), GridItem(.flexible(), alignment: .top)], alignment: .leading, spacing: 18) {
                 ForEach(groups, id: \.0) { group in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(group.0).font(Pad.font(Pad.small, .semibold)).foregroundStyle(Pad.textMuted)
@@ -187,6 +187,6 @@ struct MacShortcutsSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 560)
+        .frame(width: 600)
     }
 }

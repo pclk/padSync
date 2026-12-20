@@ -13,7 +13,6 @@ struct MacLibraryView: View {
     @Bindable var app: MacAppModel
     let mode: Mode
 
-    @AppStorage("padsync.sidebar.visible") private var sidebarVisible = true
     @State private var query = ""
     @AppStorage("padsync.library.sort") private var sortRaw = LibrarySort.recent.rawValue
     @AppStorage("padsync.library.view") private var view = "grid"
@@ -251,10 +250,6 @@ struct MacLibraryView: View {
         let here = path.last
         let course = path.last { $0.courseCode != nil }
         return HStack(alignment: .bottom, spacing: 16) {
-            if !sidebarVisible {
-                Button { sidebarVisible = true } label: { Image(systemName: "sidebar.left") }.buttonStyle(.padIcon).help("Show sidebar")
-                Button { app.paletteOpen = true } label: { Image(systemName: "magnifyingglass") }.buttonStyle(.padIcon).help("Search and commands (⌘K)")
-            }
             VStack(alignment: .leading, spacing: 4) {
                 if !path.isEmpty {
                     HStack(spacing: 4) {
