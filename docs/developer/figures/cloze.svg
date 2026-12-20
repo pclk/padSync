@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="692" viewBox="0 0 600 346" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>One flashcard with two cloze numbers has two independent schedules</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="346" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="346" fill="url(#dots)"/>
+<!-- Card content -->
+<rect x="73" y="22" width="454" height="94" rx="11" fill="#ffffff" stroke="#192d4c" stroke-width="1.8"/>
+<text x="300" y="49" text-anchor="middle" font-size="16" font-weight="600" fill="#425b77" font-family="Menlo, Consolas, monospace">ONE CARD</text>
+<text x="158" y="89" text-anchor="middle" font-size="22" font-weight="600" fill="#192d4c">A</text>
+<rect x="182" y="61" width="94" height="37" rx="6" fill="#dce4ff"/>
+<text x="229" y="87" text-anchor="middle" font-size="21" font-weight="600" fill="#4451ce">triangle</text>
+<text x="307" y="88" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">has</text>
+<rect x="337" y="61" width="72" height="37" rx="6" fill="#c7f3e7"/>
+<text x="373" y="87" text-anchor="middle" font-size="21" font-weight="600" fill="#007762">three</text>
+<text x="447" y="88" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">sides.</text>
+<path d="M229 98V133H152V158" stroke="#4451ce" stroke-width="2"/>
+<path d="M152 150L152 161" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M147 153L152 161l5 -8" stroke="#4451ce" stroke-width="2.6"/>
+<rect x="24" y="172" width="256" height="75" rx="9" fill="#ffffff" stroke="#4451ce" stroke-width="1.7"/>
+<text x="152" y="196" text-anchor="middle" font-size="16" font-weight="600" fill="#4451ce" font-family="Menlo, Consolas, monospace">c1</text>
+<text x="152" y="227" text-anchor="middle" font-size="18" font-weight="500" fill="#192d4c">A […] has three sides.</text>
+<path d="M152 257L152 279" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M147 271L152 279l5 -8" stroke="#4451ce" stroke-width="2.6"/>
+<rect x="48" y="290" width="208" height="37" rx="6" fill="#dce4ff"/>
+<text x="152" y="315" text-anchor="middle" font-size="17" font-weight="600" fill="#4451ce" font-family="Menlo, Consolas, monospace">cardstate · c1</text>
+<path d="M373 98V133H448V158" stroke="#007762" stroke-width="2"/>
+<path d="M448 150L448 161" stroke="#007762" stroke-width="2.6"/>
+<path d="M443 153L448 161l5 -8" stroke="#007762" stroke-width="2.6"/>
+<rect x="320" y="172" width="256" height="75" rx="9" fill="#ffffff" stroke="#007762" stroke-width="1.7"/>
+<text x="448" y="196" text-anchor="middle" font-size="16" font-weight="600" fill="#007762" font-family="Menlo, Consolas, monospace">c2</text>
+<text x="448" y="227" text-anchor="middle" font-size="18" font-weight="500" fill="#192d4c">A triangle has […] sides.</text>
+<path d="M448 257L448 279" stroke="#007762" stroke-width="2.6"/>
+<path d="M443 271L448 279l5 -8" stroke="#007762" stroke-width="2.6"/>
+<rect x="344" y="290" width="208" height="37" rx="6" fill="#c7f3e7"/>
+<text x="448" y="315" text-anchor="middle" font-size="17" font-weight="600" fill="#007762" font-family="Menlo, Consolas, monospace">cardstate · c2</text>
+</svg>

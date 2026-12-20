@@ -75,9 +75,16 @@ looks up known navigations, metadata and assets in the active build first, then
 falls back to the network on a cache miss. It leaves API requests alone.
 `UpdatePrompt.tsx` offers a reload when a new build is waiting.
 
+![The service worker caches the application files. The browser keeps notebook rows and downloaded PDF bytes separately in IndexedDB.](figures/offline-stores.svg)
+
 Offline assets let the UI start. IndexedDB holds the user's local rows and cached PDF
 bytes. Opening a notebook once does not prove all its original files are available.
 Check course readiness before disconnecting.
+
+The guide uses this same cache. `src/components/doc/guide.ts` reads each
+diagram’s dimensions so loading it cannot shift chapter links.
+`src/components/doc/DocFigures.tsx` resolves the SVGs to hashed asset URLs
+and opens the selected diagram in an enlarged view.
 
 ## The library
 

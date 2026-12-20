@@ -73,6 +73,24 @@ function glossaryChapter(terms: Record<string, GuideTerm>): string {
   ].join("\n");
 }
 
+// Only standalone, bundled figures are shared with MacGuide. Reserve their space
+// before lazy loading so a deep link doesn't move as the reader scrolls.
+async function prepareFigures(html: string) {
+  const figure = /<p><img data-src-path="(figures\/[a-z0-9-]+\.svg)" alt="([^"]+)" loading="lazy"><\/p>/g;
+  for (const [tag, file, alt] of html.matchAll(figure)) {
+    const svg = await readFile(path.join(DIR, file), "utf8");
+    const dimensions = /<svg\b[^>]*\bwidth="(\d+)"[^>]*\bheight="(\d+)"/.exec(svg);
+    if (!dimensions) throw new Error(`Missing SVG dimensions in ${file}`);
+    const [, width, height] = dimensions;
+    html = html.replace(tag, () =>
+      `<figure><button type="button" class="doc-figure" aria-haspopup="dialog" title="Enlarge diagram">` +
+      `<span class="sr-only">Enlarge diagram. </span><img data-figure="${file}" width="${width}" height="${height}" alt="${alt}" loading="lazy">` +
+      `</button></figure>`);
+  }
+  if (html.includes("<img data-src-path=")) throw new Error("Guide images need a standalone figures/name.svg and alt text");
+  return html;
+}
+
 export async function loadGuide() {
   const terms = JSON.parse(await readFile(path.join(DIR, "terms.json"), "utf8")) as Record<string, GuideTerm>;
   const files = (await readdir(DIR)).filter((f) => /^\d+-.*\.md$/.test(f)).sort();
@@ -84,6 +102,6 @@ export async function loadGuide() {
     else if (h.level === 2) chapters.at(-1)?.sections.push({ id: h.id, title: h.text });
   }
   // Each chapter in its own <section>, split where its h1 starts.
-  const parts = doc.html.split(/(?=<h1 id=")/).filter((p) => p.trim());
+  const parts = (await prepareFigures(doc.html)).split(/(?=<h1 id=")/).filter((p) => p.trim());
   return { chapters, parts, words: doc.words, terms };
 }

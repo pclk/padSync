@@ -101,6 +101,8 @@ algorithm that predicts when you're about to forget each card and schedules it j
 
 ### Cards and their schedules
 
+![One card says a triangle has three sides. Hiding triangle and hiding three make two prompts, each with its own review schedule.](figures/cloze.svg)
+
 | Field | Meaning |
 | --- | --- |
 | `type` | `basic` (the front asks, the back answers) or `cloze`. |

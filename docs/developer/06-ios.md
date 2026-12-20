@@ -136,6 +136,8 @@ page's undo. A private PencilKit method can keep the id but crashed a test, so i
 
 ## Printed content: canonical artifacts
 
+![The printed PDF, page actions and PencilKit drawing share coordinates. A tap can reveal a solution without moving the handwriting.](figures/page-layers.svg)
+
 Pages carry Markdown, [[KaTeX|katex]] maths, code, study blocks and HTML study pages, and ink written
 beside them must stay where it was written on every device. So a page's printed content has one
 layout per **layout revision** (its content, the renderer's version and the page width, hashed in

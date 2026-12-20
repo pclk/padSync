@@ -258,6 +258,8 @@ and `useVoice.ts`. They share chat turns but record and play audio differently.
 
 ### Where the speech happens
 
+![Native Mac dialogue runs Parakeet locally. Browser dialogue sends audio to Whisper on the Mac bridge. Both send text to chat and can use Kokoro for playback.](figures/voice-paths.svg)
+
 **Spoken reply and visual reference.** On Mac and web, the tutor decides on each turn
 whether a reference would help. Recall practice and quick checks usually stay spoken.
 A formula, comparison or worked example can appear alongside the narration. The listening

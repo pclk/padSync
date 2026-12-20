@@ -7,6 +7,8 @@ remain in Git history.
 
 ## Timeline
 
+![In 2026 the web notebook launched on 16 November, the native iPad work began on 21 November, sync moved to Cloudflare on 1 December and the first Mac app arrived on 7 December.](figures/timeline.svg)
+
 | When | What happened |
 | --- | --- |
 | 16 Nov 2026 | First version: an offline-first Pencil notebook as a [[PWA|pwa]], syncing to a Mac through Next.js API routes on Vercel and a Neon Postgres database. GitHub sign-in restricted to one account. |
@@ -149,6 +151,12 @@ in the scripts that run them.
    bundles every Markdown file, including the interface vocabulary.
    `mac/PadSyncMac/Shell/MacTools.swift` presents the chapters offline
    and searches their text. Rebuild the app to update that copy.
+5. For a diagram, save a self-contained SVG in `docs/developer/figures/`
+   with a lowercase, hyphenated filename, numeric width and height and a
+   matching viewBox. Put a Markdown image on its own line between paragraphs.
+   Use a relative path from the chapter and describe the conclusion in the
+   alt text. See the first image in `docs/developer/03-sync.md`. Check the
+   labels in both readers, including the enlarged view.
 
 ```bash
 node .claude/skills/dev-docs-sync/scripts/docs-check.mjs map
@@ -159,5 +167,5 @@ npm run build
 
 The map suggests affected chapters from changed code paths. The checker
 spots missing terms, unused definitions and stale paths. The rendered
-guide test checks the chapter list and internal links. A successful build
+guide test checks the chapter list, internal links and image references. A successful build
 alone cannot tell whether the text still describes the feature.

@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="854" viewBox="0 0 600 427" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>Local databases, one account room and a separate Mac bridge</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="427" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="427" fill="url(#dots)"/>
+<!-- Each client owns its own store -->
+<g transform="translate(47 23) rotate(-4) scale(0.56)">
+<rect x="0" y="3" width="144" height="182" rx="15" fill="#345073" stroke="#192d4c" stroke-width="2"/>
+<rect x="0" y="0" width="144" height="182" rx="15" fill="#192d4c" stroke="#345073" stroke-width="1.5"/>
+<rect x="7" y="7" width="130" height="168" rx="9" fill="#ffffff"/>
+<path d="M19 24h55" stroke="#192d4c" stroke-width="6"/>
+<path d="M18 38h103" stroke="#d6e2ef" stroke-width="4"/>
+<path d="M18 47h79" stroke="#d6e2ef" stroke-width="4"/>
+<g transform="translate(21 65) scale(0.95)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M19 140h102" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M19 150h85" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M18 154l89 -1" stroke="#ffb74f" stroke-width="3"/>
+<path d="M54 170h35" stroke="#192d4c" stroke-width="2.5"/>
+</g>
+<g transform="translate(106 60) rotate(4) scale(0.46)">
+<rect x="0" y="0" width="75" height="143" rx="13" fill="#192d4c" stroke="#345073" stroke-width="1.6"/>
+<rect x="5" y="5" width="65" height="133" rx="9" fill="#eef3fc"/>
+<rect x="26" y="8" width="23" height="5" rx="2.5" fill="#192d4c"/>
+<path d="M15 23h25" stroke="#192d4c" stroke-width="3.5"/>
+<rect x="11" y="34" width="53" height="61" rx="5" fill="#ffffff" stroke="#c0d0e6" stroke-width="1"/>
+<text x="37" y="58" text-anchor="middle" font-size="22" font-weight="400" fill="#4451ce" font-family="Georgia, Times New Roman, serif">?</text>
+<path d="M19 71h35" stroke="#4451ce" stroke-width="3"/>
+<path d="M19 79h25" stroke="#4451ce" stroke-width="3"/>
+<rect x="11" y="105" width="15" height="14" rx="4" fill="#ffdbc4"/>
+<rect x="30" y="105" width="15" height="14" rx="4" fill="#dce4ff"/>
+<rect x="49" y="105" width="15" height="14" rx="4" fill="#c7f3e7"/>
+<path d="M23 132h28" stroke="#192d4c" stroke-width="2"/>
+</g>
+<g transform="translate(228 35) scale(0.63)">
+<rect x="0" y="0" width="228" height="146" rx="10" fill="#192d4c" stroke="#345073" stroke-width="2"/>
+<rect x="6" y="6" width="216" height="132" rx="5" fill="#ffffff"/>
+<rect x="7" y="7" width="214" height="16" rx="4" fill="#eef3fc"/>
+<path d="M16 15h33" stroke="#345073" stroke-width="3"/>
+<rect x="7" y="24" width="29" height="113" rx="2" fill="#dce4ff"/>
+<path d="M14 36h15" stroke="#4451ce" stroke-width="4"/>
+<path d="M14 48h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M14 60h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M14 72h15" stroke="#98aadb" stroke-width="4"/>
+<path d="M48 38h58" stroke="#192d4c" stroke-width="5"/>
+<path d="M48 51h83" stroke="#d6e2ef" stroke-width="3"/>
+<path d="M48 59h61" stroke="#d6e2ef" stroke-width="3"/>
+<g transform="translate(50 72) scale(0.78)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M143 25v110" stroke="#d6e2ef" stroke-width="1.4"/>
+<rect x="164" y="34" width="49" height="22" rx="5" fill="#dce4ff"/>
+<path d="M173 42h31" stroke="#4451ce" stroke-width="2"/>
+<path d="M173 48h19" stroke="#4451ce" stroke-width="2"/>
+<path d="M154 69h53" stroke="#425b77" stroke-width="3"/>
+<path d="M154 77h59" stroke="#425b77" stroke-width="3"/>
+<path d="M154 85h46" stroke="#425b77" stroke-width="3"/>
+<rect x="153" y="109" width="61" height="19" rx="5" fill="#c7f3e7"/>
+<circle cx="203" cy="119" r="5" fill="#007762"/>
+<path d="M-14 146H242L230 155H-2Z" fill="#cad8e8" stroke="#192d4c" stroke-width="1.8"/>
+<path d="M97 149h31" stroke="#425b77" stroke-width="3"/>
+</g>
+<rect x="442" y="36" width="133" height="94" rx="9" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="454" cy="47" r="3.2" fill="#f48165"/>
+<circle cx="465" cy="47" r="3.2" fill="#ffb74f"/>
+<circle cx="476" cy="47" r="3.2" fill="#22b297"/>
+<path d="M443 57h131" stroke="#d6e2ef" stroke-width="1.5"/>
+<path d="M454 71h70" stroke="#d6e2ef" stroke-width="3"/>
+<path d="M454 79h43" stroke="#d6e2ef" stroke-width="3"/>
+<g transform="translate(491 80) scale(0.7)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3"/>
+</g>
+<text x="95" y="161" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">iPad · iPhone</text>
+<text x="95" y="185" text-anchor="middle" font-size="16" font-weight="600" fill="#425b77" font-family="Menlo, Consolas, monospace">SQLite</text>
+<path d="M95 198L95 230" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M90 222L95 230l5 -8" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M100 206L95 198l-5 8" stroke="#4451ce" stroke-width="2.6"/>
+<text x="300" y="161" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Mac app</text>
+<text x="300" y="185" text-anchor="middle" font-size="16" font-weight="600" fill="#425b77" font-family="Menlo, Consolas, monospace">SQLite</text>
+<path d="M300 198L300 230" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M295 222L300 230l5 -8" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M305 206L300 198l-5 8" stroke="#4451ce" stroke-width="2.6"/>
+<text x="505" y="161" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Browser</text>
+<text x="505" y="185" text-anchor="middle" font-size="16" font-weight="600" fill="#425b77" font-family="Menlo, Consolas, monospace">IndexedDB</text>
+<path d="M505 198L505 230" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M500 222L505 230l5 -8" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M510 206L505 198l-5 8" stroke="#4451ce" stroke-width="2.6"/>
+<!-- The Worker routes requests to per-account state and object storage -->
+<rect x="26" y="242" width="548" height="80" rx="14" fill="#152746"/>
+<text x="46" y="275" text-anchor="start" font-size="23" font-weight="600" fill="#ffffff">Worker</text>
+<text x="46" y="300" text-anchor="start" font-size="16" font-weight="600" fill="#c2caff" font-family="Menlo, Consolas, monospace">/api  /ws</text>
+<path d="M198 256v52" stroke="#486080" stroke-width="1.5"/>
+<path d="M426 256v52" stroke="#486080" stroke-width="1.5"/>
+<g transform="translate(238 283) scale(0.66)">
+<path d="M-35 -20V20a35 10 0 0 0 70 0V-20Z" fill="#c7f3e7" stroke="#192d4c" stroke-width="2"/>
+<path d="M-35 -7a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<path d="M-35 6a35 10 0 0 0 70 0" stroke="#007762" stroke-width="1.6"/>
+<ellipse cx="0" cy="-20" rx="35" ry="10" fill="#ffffff" stroke="#192d4c" stroke-width="2"/>
+<circle cx="23" cy="-1" r="2" fill="#007762"/>
+<circle cx="23" cy="12" r="2" fill="#007762"/>
+<circle cx="23" cy="25" r="2" fill="#007762"/>
+</g>
+<text x="280" y="275" text-anchor="start" font-size="21" font-weight="600" fill="#ffffff">SyncRoom</text>
+<text x="280" y="300" text-anchor="start" font-size="17" font-weight="400" fill="#65e1c2">Per account</text>
+<text x="498" y="275" text-anchor="middle" font-size="21" font-weight="600" fill="#ffffff">R2</text>
+<text x="498" y="300" text-anchor="middle" font-size="17" font-weight="400" fill="#65e1c2">Files</text>
+<path d="M300 332L300 364" stroke="#007762" stroke-width="2.6"/>
+<path d="M295 356L300 364l5 -8" stroke="#007762" stroke-width="2.6"/>
+<path d="M305 340L300 332l-5 8" stroke="#007762" stroke-width="2.6"/>
+<text x="278" y="353" text-anchor="end" font-size="16" font-weight="600" fill="#007762" font-family="Menlo, Consolas, monospace">/bridge</text>
+<rect x="162" y="375" width="28" height="24" rx="4" fill="#c7f3e7" stroke="#007762" stroke-width="1.7"/>
+<path d="M168 382l5 5 -5 5m8 0h7" stroke="#007762" stroke-width="1.8"/>
+<text x="204" y="395" text-anchor="start" font-size="22" font-weight="600" fill="#192d4c">Mac bridge</text>
+<path d="M332 387h25" stroke="#007762" stroke-width="2"/>
+<text x="368" y="394" text-anchor="start" font-size="20" font-weight="600" fill="#007762">AI tools</text>
+</svg>

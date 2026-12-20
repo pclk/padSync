@@ -1,5 +1,7 @@
 # Philosophy
 
+![A curve drawn on the iPad appears beside chat on the Mac. The iPhone shows a card for review.](figures/study-desk.svg)
+
 Everything else in this guide describes *how* padSync works. This chapter is about *why*: what the
 project values most, in what order, and how those values show up in the code. When you're unsure how
 to build something, or two good ideas pull in different directions, come back here.

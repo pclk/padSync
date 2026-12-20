@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="642" viewBox="0 0 600 321" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>Reclaiming a quiet job replaces its claim id and rejects late updates from the old run</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="321" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="321" fill="url(#dots)"/>
+<!-- Queue, claim, missed heartbeats, reclaim -->
+<text x="30" y="40" text-anchor="start" font-size="23" font-weight="600" fill="#192d4c">One job, two claims</text>
+<text x="30" y="95" text-anchor="start" font-size="17" font-weight="600" fill="#425b77" font-family="Menlo, Consolas, monospace">Worker</text>
+<text x="30" y="179" text-anchor="start" font-size="17" font-weight="600" fill="#425b77" font-family="Menlo, Consolas, monospace">Run A</text>
+<text x="30" y="262" text-anchor="start" font-size="17" font-weight="600" fill="#425b77" font-family="Menlo, Consolas, monospace">Run B</text>
+<path d="M121 89h449" stroke="#c6d6e9" stroke-width="1.6"/>
+<path d="M121 173h449" stroke="#c6d6e9" stroke-width="1.6"/>
+<path d="M121 256h449" stroke="#c6d6e9" stroke-width="1.6"/>
+<text x="157" y="75" text-anchor="middle" font-size="17" font-weight="600" fill="#192d4c">Queue</text>
+<circle cx="157" cy="89" r="6" fill="#192d4c"/>
+<text x="262" y="75" text-anchor="middle" font-size="17" font-weight="600" fill="#192d4c">Claim A</text>
+<circle cx="262" cy="89" r="6" fill="#192d4c"/>
+<text x="416" y="75" text-anchor="middle" font-size="17" font-weight="600" fill="#192d4c">Claim B</text>
+<circle cx="416" cy="89" r="6" fill="#192d4c"/>
+<text x="542" y="75" text-anchor="middle" font-size="17" font-weight="600" fill="#192d4c">Done</text>
+<circle cx="542" cy="89" r="6" fill="#192d4c"/>
+<path d="M262 98L262 164" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M257 156L262 164l5 -8" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M262 173h52" stroke="#4451ce" stroke-width="5"/>
+<circle cx="314" cy="173" r="5" fill="#4451ce"/>
+<path d="M314 173H489" stroke="#ae461b" stroke-width="2" stroke-dasharray="4 6"/>
+<path d="M483 167l12 12m0 -12 -12 12" stroke="#ae461b" stroke-width="3"/>
+<path d="M314 157V142H416V157" stroke="#425b77" stroke-width="1.6"/>
+<text x="356" y="130" text-anchor="middle" font-size="16" font-weight="600" fill="#ae461b">10 min quiet</text>
+<path d="M416 98L416 247" stroke="#007762" stroke-width="2.6"/>
+<path d="M411 239L416 247l5 -8" stroke="#007762" stroke-width="2.6"/>
+<path d="M416 256h126" stroke="#007762" stroke-width="5"/>
+<path d="M542 256L542 98" stroke="#007762" stroke-width="2.6"/>
+<path d="M547 106L542 98l-5 8" stroke="#007762" stroke-width="2.6"/>
+<text x="486" y="207" text-anchor="middle" font-size="17" font-weight="600" fill="#ae461b">Stale</text>
+<circle cx="542" cy="256" r="13" fill="#007762"/>
+<g transform="translate(542 256) scale(0.78)">
+<path d="M-8 0l6 6 11 -13" stroke="#ffffff" stroke-width="3.2"/>
+</g>
+<text x="478" y="293" text-anchor="middle" font-size="17" font-weight="600" fill="#007762">Current lease</text>
+</svg>

@@ -10,6 +10,8 @@ each device, start with [Philosophy](#md-philosophy). For a first local run, see
 [Testing and operations](#md-testing-and-operations). In the browser, hover, tap or focus a
 dotted term for its definition. The web glossary collects them all. The Mac app
 includes a searchable copy of the chapters under Help → Help and Developer Documentation.
+In either reader, select an illustration to enlarge it. **Zoom in** lets you inspect
+the labels and **Fit** returns to the whole drawing.
 
 ## The five programs
 
@@ -28,22 +30,7 @@ provider's login. Check those separately if a question stays queued.
 
 ## How they fit together
 
-```text
-iPad / iPhone         Mac native                 Browser / Mac editor
-PadData + GRDB        PadData + GRDB             Dexie + IndexedDB
-     |                     |                              |
-     +---------- HTTPS /api/* and /ws --------------------+
-                           |
-               Worker → SyncRoom per account
-                 |         |                 |
-            assets      SQLite              R2
-            out/        rows, jobs,         uploaded PDFs,
-                        chats, prefs        layout files
-                           |
-                /bridge and /api/bridge/*
-                           |
-               Mac bridge → local files, AI tools, speech
-```
+![The native apps use SQLite and the browser uses IndexedDB. Each connects to the Worker, which routes account data to SyncRoom and files to R2. A separate Mac bridge runs AI tools.](figures/architecture.svg)
 
 For a signed-in user, the [[room]] is a Cloudflare [[Durable Object|durable-object]].
 The room owns the account's [[SQLite|sqlite]] tables and connected sockets. The Worker

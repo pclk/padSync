@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="568" viewBox="0 0 600 284" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>A disputed sign is held for a visual decision before it can affect grading</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="284" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="284" fill="url(#dots)"/>
+<!-- An illustrative handwritten source crop -->
+<rect x="29" y="38" width="204" height="155" rx="6" fill="#ffffff" stroke="#425b77" stroke-width="1.6"/>
+<path d="M31 76h200" stroke="#cfdfef" stroke-width="1"/>
+<path d="M31 111h200" stroke="#cfdfef" stroke-width="1"/>
+<path d="M31 146h200" stroke="#cfdfef" stroke-width="1"/>
+<path d="M31 181h200" stroke="#cfdfef" stroke-width="1"/>
+<path d="M52 40v151" stroke="#f6b4a7" stroke-width="1.1"/>
+<g transform="translate(69 65) rotate(-6) scale(1.05)">
+<path d="M2 1q1 -10 8 -8t-7 18l13 -1m8 -10 12 13m1 -14 -13 14M52 3l13 -1m-13 7 13 -1m18 -4h15M120 -8Q102 1 108 10Q113 17 119 9T108 5" stroke="#4451ce" stroke-width="2.6"/>
+<path d="M2 31q13 -14 17 13m2 -16 -19 19m37 -10h15m-15 6h15m24 -4 19 0m16 -6q6 -8 9 -3t-2 7q11 10 -8 9" stroke="#4451ce" stroke-width="3.2"/>
+<path d="M62 70q7 -3 15 2t19 -1m14 -1 17 -4" stroke="#4451ce" stroke-width="2.5"/>
+</g>
+<rect x="146" y="80" width="32" height="32" rx="5" stroke="#ae461b" stroke-width="2.5"/>
+<path d="M178 82L249 67H284M249 67L284 139" stroke="#ae461b" stroke-width="1.9"/>
+<circle cx="249" cy="67" r="4" fill="#ae461b"/>
+<rect x="292" y="45" width="116" height="46" rx="8" fill="#ffffff" stroke="#425b77" stroke-width="1.6"/>
+<text x="350" y="76" text-anchor="middle" font-size="23" font-weight="400" fill="#192d4c" font-family="Georgia, Times New Roman, serif">x = −3</text>
+<rect x="292" y="116" width="116" height="46" rx="8" fill="#ffffff" stroke="#425b77" stroke-width="1.6"/>
+<text x="350" y="147" text-anchor="middle" font-size="23" font-weight="400" fill="#192d4c" font-family="Georgia, Times New Roman, serif">x = +3</text>
+<path d="M420 68h12q10 0 10 12v47q0 12 -10 12h-12" stroke="#ae461b" stroke-width="2"/>
+<path d="M442 104L483 104" stroke="#ae461b" stroke-width="2.6"/>
+<path d="M475 109L483 104l-8 -5" stroke="#ae461b" stroke-width="2.6"/>
+<circle cx="527" cy="104" r="30" fill="#ffdbc4" stroke="#ae461b" stroke-width="1.5"/>
+<text x="527" y="115" text-anchor="middle" font-size="32" font-weight="600" fill="#ae461b">?</text>
+<text x="130" y="231" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Source crop</text>
+<text x="130" y="258" text-anchor="middle" font-size="17" font-weight="400" fill="#425b77">Keep the ink</text>
+<text x="350" y="231" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Two readings</text>
+<text x="350" y="258" text-anchor="middle" font-size="17" font-weight="400" fill="#425b77">Sign differs</text>
+<text x="524" y="231" text-anchor="middle" font-size="21" font-weight="600" fill="#192d4c">Review</text>
+<text x="524" y="258" text-anchor="middle" font-size="17" font-weight="400" fill="#425b77">Key held</text>
+</svg>

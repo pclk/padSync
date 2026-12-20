@@ -44,7 +44,7 @@ check even in a clean checkout. `--include` adds one to the selected set.
 | Change | What to run and look for |
 | --- | --- |
 | Web, bridge or Worker logic | `npm test` runs [[Vitest|vitest]] with fake model programs, in-process Worker API tests using Node SQLite and the import/export corpus in `tests/fixtures/corpus/`. Run `npm run typecheck` and `npm run lint` too. |
-| Browser routes, offline assets or this guide | `npm run build` writes the production site to `out/`. Check the manifest generator with `npm test -- tests/offline-build.test.ts`. |
+| Browser routes, offline assets or this guide | `npm run build` writes the production site to `out/`. Check the manifest generator and guide assets with `npm test -- tests/offline-build.test.ts tests/developer-guide.test.ts`. |
 | Web ink | `npm run test:pencil` compares recordings and synthetic input to stored [[baselines|baseline]]. |
 | Shared TypeScript and Swift logic | Run `npm run check:golden`, `npm run check:ported` and the Swift tests below. Inspect differences before updating fixtures or the port manifest. |
 | Printed page layout | `npm run check:ios-renderer` compares the checked-in bundle used by the Mac to the source. Regenerate with `npm run build:ios-renderer` and check placement on both devices. |
@@ -119,6 +119,8 @@ client and assert on the other. See `scripts/two-device/README.md` for
 configuration and failure diagnostics.
 
 ## The native harness
+
+![The iPad simulator and Mac browser use separate fault proxies to reach one local Worker. The harness compares both client stores with the room.](figures/fault-proxies.svg)
 
 `npm run check:native-harness` runs the **real iOS app** in an iPad simulator (its SQLite store,
 PencilKit canvases, sync engine and socket) beside a signed-in Mac Chromium, against a local Worker

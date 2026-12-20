@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="800" viewBox="0 0 600 400" fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<title>Native page composition keeps handwriting aligned to the same layout revision</title>
+<defs><pattern id="dots" patternUnits="userSpaceOnUse" width="16" height="16"><circle cx="8" cy="8" r=".85" fill="#d4dfea"/></pattern></defs>
+<rect x="0" y="0" width="600" height="400" fill="#f3f6fb"/>
+<rect x="0" y="0" width="600" height="400" fill="url(#dots)"/>
+<!-- Exploded page in three planes -->
+<path d="M124 29v178" stroke="#8ba3bd" stroke-width="1.4" stroke-dasharray="4 6"/>
+<path d="M327 80v178" stroke="#8ba3bd" stroke-width="1.4" stroke-dasharray="4 6"/>
+<path d="M28 124v178" stroke="#8ba3bd" stroke-width="1.4" stroke-dasharray="4 6"/>
+<path d="M231 175v178" stroke="#8ba3bd" stroke-width="1.4" stroke-dasharray="4 6"/>
+<g transform="matrix(1 0.25 -0.6 0.6 124 207)">
+<rect width="203" height="160" rx="6" fill="#ffffff" fill-opacity="1" stroke="#192d4c" stroke-width="2.2"/>
+<path d="M20 22h95" stroke="#192d4c" stroke-width="8"/>
+<path d="M20 40h160" stroke="#425b77" stroke-width="4.5"/>
+<path d="M20 53h117" stroke="#425b77" stroke-width="4.5"/>
+<g transform="translate(24 72)">
+<path d="M-4 38H108M7 -4V64" stroke="#b7cce0" stroke-width="1.5"/>
+<g transform="translate(0 0)">
+<path d="M0 41C16 42 22 2 35 3S50 55 63 55S84 17 100 14" stroke="#4451ce" stroke-width="3.6"/>
+</g>
+</g>
+<path d="M144 97h36" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M144 110h29" stroke="#d6e2ef" stroke-width="5"/>
+<path d="M144 123h32" stroke="#d6e2ef" stroke-width="5"/>
+</g>
+<g transform="matrix(1 0.25 -0.6 0.6 124 118)">
+<rect width="203" height="160" rx="6" fill="#c7f3e7" fill-opacity="0.88" stroke="#007762" stroke-width="2.2"/>
+<rect x="18" y="20" width="120" height="19" rx="3" fill="#ffffff" stroke="#007762" stroke-width="1.6"/>
+<rect x="141" y="88" width="44" height="19" rx="3" fill="#ffffff" stroke="#007762" stroke-width="1.6"/>
+<rect x="141" y="119" width="44" height="19" rx="3" fill="#ffffff" stroke="#007762" stroke-width="1.6"/>
+<g transform="translate(163 98) scale(0.8)">
+<path d="M-8 0l6 6 11 -13" stroke="#007762" stroke-width="3.2"/>
+</g>
+<g transform="translate(163 129) scale(0.8)">
+<path d="M-8 0l6 6 11 -13" stroke="#007762" stroke-width="3.2"/>
+</g>
+<path d="M30 30h79" stroke="#007762" stroke-width="4"/>
+</g>
+<g transform="matrix(1 0.25 -0.6 0.6 124 29)">
+<rect width="203" height="160" rx="6" fill="#ffffff" fill-opacity="0.91" stroke="#4451ce" stroke-width="2.2"/>
+<path d="M17 37Q67 36 113 33M23 117C50 125 60 50 77 70S95 139 120 81M161 99q-18 2 -21 10m0 -9 -3 11 12 2" stroke="#4451ce" stroke-width="3.6"/>
+<path d="M127 79q21 -21 53 -2T171 134Q127 149 124 112T148 76" stroke="#ae461b" stroke-width="2.8"/>
+</g>
+<g transform="translate(203 105) rotate(-50)">
+<path d="M0 0L17 -6V6Z" fill="#ffdbc4" stroke="#192d4c" stroke-width="1.2"/>
+<rect x="16" y="-6" width="86" height="12" rx="5" fill="#ffffff" stroke="#192d4c" stroke-width="1.4"/>
+<path d="M86 -5v10" stroke="#4451ce" stroke-width="3"/>
+<path d="M1 0l5 -1v2Z" fill="#192d4c" stroke="#192d4c" stroke-width="1"/>
+</g>
+<path d="M333 81h35" stroke="#4451ce" stroke-width="1.7"/>
+<circle cx="332" cy="81" r="5" fill="#ffffff" stroke="#4451ce" stroke-width="2.6"/>
+<text x="382" y="87" text-anchor="start" font-size="22" font-weight="600" fill="#4451ce">Ink</text>
+<text x="382" y="114" text-anchor="start" font-size="18" font-weight="400" fill="#425b77">PencilKit</text>
+<path d="M333 170h35" stroke="#007762" stroke-width="1.7"/>
+<circle cx="332" cy="170" r="5" fill="#ffffff" stroke="#007762" stroke-width="2.6"/>
+<text x="382" y="176" text-anchor="start" font-size="22" font-weight="600" fill="#007762">Tap regions</text>
+<text x="382" y="203" text-anchor="start" font-size="18" font-weight="400" fill="#425b77">Page actions</text>
+<path d="M333 259h35" stroke="#192d4c" stroke-width="1.7"/>
+<circle cx="332" cy="259" r="5" fill="#ffffff" stroke="#192d4c" stroke-width="2.6"/>
+<text x="382" y="265" text-anchor="start" font-size="22" font-weight="600" fill="#192d4c">Printed page</text>
+<text x="382" y="292" text-anchor="start" font-size="18" font-weight="400" fill="#425b77">Vector PDF</text>
+</svg>
