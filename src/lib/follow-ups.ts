@@ -1,4 +1,4 @@
-import { askForJson, type Submit } from "./ask-job";
+import { askForJson, InvalidJobResult, type Submit } from "./ask-job";
 import { CONFIRM_DAYS, DAY, FIRST_CHECK_DAYS } from "./follow-up-schedule";
 import { db } from "./db";
 import { courseStudy, saveStudy } from "./study";
@@ -39,9 +39,9 @@ export async function materializeFollowUp(courseId: string, concept: string, che
 /** Makes the fresh problem a page (in the course's "Follow-up checks" notebook) from the job's answer. */
 export async function saveFollowUpProblem(course: FolderEntity, concept: string, checkId: string, json: string, now = Date.now()) {
   let raw: { title?: unknown; prompt?: unknown; solution?: unknown };
-  try { raw = JSON.parse(json); } catch { throw new Error("The Mac's problem couldn't be read."); }
-  const prompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "", solution = typeof raw.solution === "string" ? raw.solution.trim() : "";
-  if (!prompt || !solution) throw new Error("The Mac's problem had no question or no solution.");
+  try { raw = JSON.parse(json); } catch { throw new InvalidJobResult("The Mac's problem couldn't be read."); }
+  const prompt = typeof raw?.prompt === "string" ? raw.prompt.trim() : "", solution = typeof raw?.solution === "string" ? raw.solution.trim() : "";
+  if (!prompt || !solution) throw new InvalidJobResult("The Mac's problem had no question or no solution.");
   const title = typeof raw.title === "string" && raw.title.trim() ? raw.title.trim().slice(0, 120) : "Follow-up check";
   const data: Omit<SectionData, "order" | "createdAt"> = { kind: "problem", title, template: "dots", minHeight: 1032, blocks: [{ type: "markdown", text: prompt }, { type: "space", size: "xl" }], solution, revealAfterAttempt: true, followUp: { courseId: course.id, concept, checkId } };
   const existing = ((await db.entities.where("kind").equals("notebook").toArray()) as NotebookEntity[]).find((n) => !n.deleted && n.data.folderId === course.id && n.data.doc === "follow-ups");

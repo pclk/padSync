@@ -1298,6 +1298,36 @@ private func extractFileURLs(_ pb: NSPasteboard) -> [URL] {
     (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
 }
 
+private extension LibraryDocumentView {
+    func beginDrop(_ sender: any NSDraggingInfo, into itemId: String) -> NSDragOperation {
+        let pb = sender.draggingPasteboard
+        if extractLibraryDragIds(pb) != nil {
+            callbacks?.onSetDropTarget(itemId)
+            return .move
+        }
+        if hasFileURLs(pb) {
+            callbacks?.onSetDropTarget(itemId)
+            return .copy
+        }
+        return []
+    }
+
+    func acceptDrop(_ sender: any NSDraggingInfo, into itemId: String) -> Bool {
+        callbacks?.onSetDropTarget(nil)
+        let pb = sender.draggingPasteboard
+        if let ids = extractLibraryDragIds(pb), !ids.isEmpty {
+            callbacks?.onMoveItems(ids, itemId)
+            return true
+        }
+        let urls = extractFileURLs(pb)
+        if !urls.isEmpty {
+            callbacks?.onImportFiles(urls, itemId)
+            return true
+        }
+        return false
+    }
+}
+
 private func extractLibraryDragIds(_ pb: NSPasteboard) -> [String]? {
     guard let s = pb.string(forType: .string) else { return nil }
     return LibraryDrag.ids(s)
@@ -2109,16 +2139,7 @@ private final class FolderCardNSView: BaseCardNSView {
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        let pb = sender.draggingPasteboard
-        if extractLibraryDragIds(pb) != nil {
-            docView?.callbacks?.onSetDropTarget(itemId)
-            return .move
-        }
-        if hasFileURLs(pb) {
-            docView?.callbacks?.onSetDropTarget(itemId)
-            return .copy
-        }
-        return []
+        docView?.beginDrop(sender, into: itemId) ?? []
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -2126,18 +2147,7 @@ private final class FolderCardNSView: BaseCardNSView {
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        docView?.callbacks?.onSetDropTarget(nil)
-        let pb = sender.draggingPasteboard
-        if let ids = extractLibraryDragIds(pb), !ids.isEmpty {
-            docView?.callbacks?.onMoveItems(ids, itemId)
-            return true
-        }
-        let urls = extractFileURLs(pb)
-        if !urls.isEmpty {
-            docView?.callbacks?.onImportFiles(urls, itemId)
-            return true
-        }
-        return false
+        docView?.acceptDrop(sender, into: itemId) ?? false
     }
 }
 
@@ -2291,16 +2301,7 @@ private final class CourseCardNSView: BaseCardNSView {
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        let pb = sender.draggingPasteboard
-        if extractLibraryDragIds(pb) != nil {
-            docView?.callbacks?.onSetDropTarget(itemId)
-            return .move
-        }
-        if hasFileURLs(pb) {
-            docView?.callbacks?.onSetDropTarget(itemId)
-            return .copy
-        }
-        return []
+        docView?.beginDrop(sender, into: itemId) ?? []
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -2308,18 +2309,7 @@ private final class CourseCardNSView: BaseCardNSView {
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        docView?.callbacks?.onSetDropTarget(nil)
-        let pb = sender.draggingPasteboard
-        if let ids = extractLibraryDragIds(pb), !ids.isEmpty {
-            docView?.callbacks?.onMoveItems(ids, itemId)
-            return true
-        }
-        let urls = extractFileURLs(pb)
-        if !urls.isEmpty {
-            docView?.callbacks?.onImportFiles(urls, itemId)
-            return true
-        }
-        return false
+        docView?.acceptDrop(sender, into: itemId) ?? false
     }
 }
 
@@ -2674,16 +2664,7 @@ private final class ListRowNSView: NSView, NSDraggingSource {
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
         guard let data, data.isFolder else { return [] }
-        let pb = sender.draggingPasteboard
-        if extractLibraryDragIds(pb) != nil {
-            docView?.callbacks?.onSetDropTarget(data.id)
-            return .move
-        }
-        if hasFileURLs(pb) {
-            docView?.callbacks?.onSetDropTarget(data.id)
-            return .copy
-        }
-        return []
+        return docView?.beginDrop(sender, into: data.id) ?? []
     }
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) {
@@ -2692,17 +2673,6 @@ private final class ListRowNSView: NSView, NSDraggingSource {
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard let data, data.isFolder else { return false }
-        docView?.callbacks?.onSetDropTarget(nil)
-        let pb = sender.draggingPasteboard
-        if let ids = extractLibraryDragIds(pb), !ids.isEmpty {
-            docView?.callbacks?.onMoveItems(ids, data.id)
-            return true
-        }
-        let urls = extractFileURLs(pb)
-        if !urls.isEmpty {
-            docView?.callbacks?.onImportFiles(urls, data.id)
-            return true
-        }
-        return false
+        return docView?.acceptDrop(sender, into: data.id) ?? false
     }
 }

@@ -126,7 +126,7 @@ export async function requestPipeline(course: FolderEntity, step: PipelineStep, 
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      kind: "pipeline", notebookId: course.id, agent: lead.agent, options: { ...lead.options, ...options },
+      kind: "pipeline", notebookId: course.id, agent: lead.agent, options: { ...lead.options, ...options, pipelineStep: step },
       question: `${QUESTIONS[step]} for ${body.course}${body.weekScope ? " · Week " + body.weekScope.join(", ") : ""}`,
       files: [{ path: "pipeline.json", mime: "application/json", text: JSON.stringify(body) }],
     }),

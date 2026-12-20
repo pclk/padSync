@@ -108,7 +108,7 @@ export async function macMaterials(request: Request) {
     const weeks = [...new Set(concepts.flatMap(c => c.week === undefined ? [] : [c.week]))].sort((a, b) => a - b);
     const available = courseWeeks(course);
     let plan = read(keys.sourcePlan,defaultPlan);
-    const refresh = !!read(keys.refresh, null) || (await pendingReviews(courseId)).length > 0;
+    const refresh = (await pendingReviews(courseId)).length > 0;
     if (action === "approveReading") {
       if (refresh || proposal) throw new Error("Review pending changes first.");
       return await approveReadingPlan(folder, request.jobId ?? "", request.changes ?? {});

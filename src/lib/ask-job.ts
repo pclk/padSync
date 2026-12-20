@@ -17,6 +17,9 @@ export async function askForJson(notebookId: string, question: string, files: un
   return (await submit({ kind: "ask", notebookId, agent: model.agent, options: { ...model.options, allowEdits: true }, question, files })).id;
 }
 
+/** An invalid answer cannot be fixed by retrying a local save. */
+export class InvalidJobResult extends Error {}
+
 export type JobRead = { status: "running" } | { status: "done"; text: string } | { status: "failed"; error: string };
 export type Fetch = (jobId: string) => Promise<{ ok: boolean; job?: { status: string; error?: string; resultFiles?: { path: string; text?: string }[] } }>;
 export const fetchJob: Fetch = async (jobId) => {

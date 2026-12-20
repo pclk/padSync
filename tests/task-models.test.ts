@@ -35,7 +35,7 @@ describe("a job's model", () => {
     const { requestPipeline } = await import("@/lib/pipeline");
     await requestPipeline({ id: "c1", data: { name: "MA1521", course: { code: "MA1521" } } } as never, "concepts");
     expect(sent[0].agent).toBe("codex");
-    expect(sent[0].options).toEqual({ model: "gpt-6.2-sol", effort: "xhigh", account: "codex_work" });
+    expect(sent[0].options).toEqual({ pipelineStep: "concepts", model: "gpt-6.2-sol", effort: "xhigh", account: "codex_work" });
     vi.doUnmock("@/lib/sources");
   });
 });

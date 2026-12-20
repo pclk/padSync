@@ -478,6 +478,70 @@ describe("course jobs", () => {
     expect(server.get(id)?.status).toBe("cancelled");
   });
 
+  it("imports an older review once and removes only the job displayed", async () => {
+    const { pendingReviews, queueReview, removeReview } = await import("@/lib/course-jobs");
+    const { id } = await makeCourse("Import");
+    const key = courseKeys(id).refresh;
+    const old = { jobId: "old", result: proposal([]) };
+    writeValue(key, old);
+    await queueReview(id, { ...old, jobId: "next" });
+    await Promise.all([pendingReviews(id), pendingReviews(id)]);
+    expect(stored(key)).toBeNull();
+    expect((await pendingReviews(id)).map(r => r.jobId)).toEqual(["old", "next"]);
+    writeValue(key, old); // interrupted cleanup after a successful import
+    expect(await pendingReviews(id)).toHaveLength(2);
+    await removeReview(id, "old");
+    expect((await pendingReviews(id)).map(r => r.jobId)).toEqual(["next"]);
+    await removeReview(id, "next");
+    expect(await db.meta.get(key)).toBeUndefined();
+  });
+
+  it("combines active and saved runs, preferring explicit steps over translated titles", async () => {
+    const { pipelineRuns } = await import("@/lib/pipeline-runs");
+    const remote = { id: "other", question: "Propose something", options: { pipelineStep: "assign" as const },
+      createdAt: new Date(99).toISOString(), status: "queued" as const, output: "", error: null };
+    const local = { id: "local", kind: "plan" as const, at: 20, code: "X", courseId: "x" };
+    const history = [{ jobId: "local", kind: local.kind, at: 20, summary: "saved" }];
+    const jobs = [remote, { ...remote, id: "old", options: undefined }];
+    const { runs, selected } = pipelineRuns(history, [local], jobs);
+    expect(runs.map(r => r.kind)).toEqual(["assign", "concepts", "plan"]);
+    expect(selected).toMatchObject({ jobId: "local", summary: "saved", live: true });
+    expect(pipelineRuns(history, [local], jobs, "other").selected).toMatchObject({ observed: true, queued: true });
+    expect(pipelineRuns([], [local], []).selected?.jobId).toBe("local");
+  });
+
+  it("discards a malformed answer instead of retrying it on every poll", async () => {
+    const { addStudyJob, pendingTools, pollStudyJob } = await import("@/lib/study-jobs");
+    const course = await makeCourse("Incomplete");
+    const job = { jobId: "broken", kind: "followup" as const, concept: "C", checkId: "check" };
+    addStudyJob(course.id, job);
+    server.set(job.jobId, { status: "done", output: "", error: null, createdAt: "",
+      resultFiles: [{ path: "follow-up.json", text: "null" }] });
+    expect(await pollStudyJob(course, job)).toMatchObject({ kind: "failed" });
+    expect(pendingTools(course.id)).toEqual([]);
+  });
+
+  it("retains a study job on a failed save and shares one retry between concurrent polls", async () => {
+    const { addStudyJob, pendingTools, pollStudyJob } = await import("@/lib/study-jobs");
+    const followUps = await import("@/lib/follow-ups");
+    const course = await makeCourse("Study");
+    const job = { jobId: "follow", kind: "followup" as const, concept: "C", checkId: "check" };
+    addStudyJob(course.id, job);
+    server.set(job.jobId, { status: "done", output: "", error: null, createdAt: "",
+      resultFiles: [{ path: "follow-up.json", text: '{"prompt":"Q","solution":"A"}' }] });
+    const save = vi.spyOn(followUps, "saveFollowUpProblem").mockRejectedValueOnce(new Error("Write failed"))
+      .mockResolvedValue({ notebookId: "book", sectionId: "section" });
+    try {
+      await expect(pollStudyJob(course, job)).rejects.toThrow("Write failed");
+      expect(pendingTools(course.id)).toEqual([job]);
+      const results = await Promise.all([pollStudyJob(course, job), pollStudyJob(course, job)]);
+      expect(results[0]).toMatchObject({ notebookId: "book" });
+      expect(await pollStudyJob(course, job)).toBeUndefined();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(pendingTools(course.id)).toEqual([]);
+    } finally { save.mockRestore(); }
+  });
+
   it("queues independent reviews without overwriting earlier work or duplicating a job", async () => {
     const {queueReview,pendingReviews}=await import("@/lib/course-jobs");
     const course=await makeCourse("Q");

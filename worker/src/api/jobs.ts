@@ -59,6 +59,7 @@ export const jobOptionsSchema = z
   .object({
     model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,79}$/, "model: letters, digits and . _ : - [ ] only").optional(),
     effort: z.enum(EFFORTS).optional(),
+    pipelineStep: z.enum(["concepts", "assign", "plan", "process", "pages"]).optional(),
     webSearch: z.boolean().optional(),
     allowEdits: z.boolean().optional(),
     allowCode: z.boolean().optional(),

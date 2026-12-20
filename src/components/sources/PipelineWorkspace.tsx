@@ -1,3 +1,4 @@
+import { fetchPipelineRuns, pipelineRuns, type RemoteRun } from "@/lib/pipeline-runs";
 import { defaultWorkflow } from "../../../bridge/course-workflow";
 import { useSourceSelection } from "./SourceInspection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -20,9 +21,9 @@ import { pipelineProgress, progressLines, type PipelineProgress } from "@/lib/pi
 import { courseNotebooks } from "@/lib/sources";
 import { useLecternHost } from "@/lib/lectern";
 import { parseHtmlPage } from "@/lib/html-page";
-import { getPipelineJob, parseResult } from "@/lib/pipeline";
 import {
   changeControls,
+  finishedPages,
   commandGuide,
   pageRevision,
   pipelineCommand,
@@ -72,36 +73,16 @@ export function PipelineWorkspace(props: Props) {
   const [workflow] = useCourseValue(courseKeys(course.id).workflow, defaultWorkflow);
   const [pendingPlan] = useCourseValue(courseKeys(course.id).readingPlan, null);
   const assisted = workflow.mode === "assisted";
-  const allJobs = useCourseJobs(course.id);
-  const jobs = allJobs.filter((j) => j.kind !== "scan");
+  const jobs = useCourseJobs(course.id);
   const [local] = useCourseValue<RunRecord[]>(courseKeys(course.id).runs, []);
-  const [remote, setRemote] = useState<(RunRecord & { status: string; output: string })[]>([]);
+  const [remote, setRemote] = useState<{ courseId: string; rows: RemoteRun[] }>();
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
       try {
-        const r = await fetch("/api/jobs?notebookId=" + encodeURIComponent(course.id), { signal: controller.signal });
-        if (!r.ok) return;
-        const list = (await r.json()).jobs as {
-          kind: string;
-          id: string;
-          question: string;
-          createdAt: string;
-          status: string;
-          output: string;
-        }[];
-        setRemote(
-          list
-            .filter((j) => j.kind === "pipeline")
-            .map((j) => ({
-              jobId: j.id,
-              at: Date.parse(j.createdAt),
-              status: j.status,
-              output: j.output,
-              kind: j.question.startsWith("Plan source reading") ? "plan" : j.question.startsWith("Assign source weeks") ? "assign" : j.question.startsWith("Propose") ? "concepts" : j.question.startsWith("Process") ? "process" : "pages",
-            })),
-        );
+        const rows = await fetchPipelineRuns(course.id, controller.signal);
+        if (!controller.signal.aborted) setRemote({ courseId: course.id, rows });
       } catch {
         /* Local history remains available offline. */
       } finally {
@@ -114,16 +95,10 @@ export function PipelineWorkspace(props: Props) {
       clearTimeout(timer);
     };
   }, [course.id]);
-  const other = remote.filter((r) => !local.some((l) => l.jobId === r.jobId));
-  const runs = [...local, ...other].sort((a, b) => b.at - a.at);
-  const active = other.filter((r) => ["running", "queued"].includes(r.status));
-
   const queue = useReviewQueue(course.id);
   const [reviewOpen, openReview] = useState(false);
   const [chosen, choose] = useState("");
-  const run = runs.find((r) => r.jobId === chosen) ?? runs.find((r) => r.jobId === jobs[0]?.id) ?? active[0] ?? runs[0];
-  const job = jobs.find((j) => j.id === run?.jobId);
-  const observed = active.find((r) => r.jobId === run?.jobId);
+  const { runs, selected: run } = pipelineRuns(local, jobs, remote?.courseId === course.id ? remote.rows : [], chosen);
   const [error, fail] = useState("");
   return (
     <section className="pipeline-workspace" aria-label="Pipeline">
@@ -150,8 +125,8 @@ export function PipelineWorkspace(props: Props) {
             </option>
           ))}
         </select>
-        {observed && <span>Started on another device</span>}
-        {!allJobs.length && !active.length && !queue.first && !props.right && (
+        {run?.observed && <span>Started on another device</span>}
+        {!jobs.length && !runs.some(r => r.live) && !queue.first && !props.right && (
           course.data.course?.concepts?.length ? (
             <><button onClick={props.processing}>{selection.label} · {selection.files.length} {selection.files.length === 1 ? "file" : "files"}…</button>
             {pendingPlan ? <button onClick={props.processing}>Review source plan</button> : <button
@@ -167,16 +142,16 @@ export function PipelineWorkspace(props: Props) {
             </button>}</>
           ) : <button onClick={props.processing}>Set up concepts</button>
         )}
-        {job && <button onClick={() => void cancelCourseJob(job.id).catch((e) => fail(e.message))}>Cancel run</button>}
+        {run?.live && !run.observed && <button onClick={() => void cancelCourseJob(run.jobId).catch((e) => fail(e.message))}>Cancel run</button>}
       </header>
       {error && <p role="alert">{error}</p>}
       <Run
         key={run?.jobId ?? "empty"}
         {...props}
         run={run}
-        live={!!job || !!observed}
-        queued={!!job ? job.status !== "running" : observed?.status === "queued"}
-        output={job?.output ?? observed?.output}
+        live={!!run?.live}
+        queued={run?.queued ?? false}
+        output={run?.output}
       />
     </section>
   );
@@ -268,14 +243,8 @@ function Run({ course, sources, run, live, queued, output, ...board }: Props & {
         if (delta.recovery) setRecovery(delta.recovery);
         if (delta.control) setControl(delta.control);
         if (!live) {
-          const result = parseResult(await getPipelineJob(id));
-          for (const page of result?.pages ?? [])
-            if (!delta.snapshots.some((s) => s.page.doc === page.doc && s.state === "ready"))
-              delta.snapshots.push({
-                page,
-                state: "ready",
-                warnings: result?.warnings ?? [],
-              });
+          const result = await finishedPages(id, delta.snapshots);
+          if (result) delta.snapshots.push(...result.pages);
         }
         if (controller.signal.aborted) return;
         if (delta.snapshots.length) {
